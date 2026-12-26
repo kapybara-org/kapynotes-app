@@ -126,7 +126,6 @@ class _KapyAiChatsColumnState extends State<KapyAiChatsColumn> {
   );
 
   Widget _searchField(CalcPalette palette) => SidebarSearchField(
-    phone: true,
     placeholder: 'Search chats',
     query: _search.text,
     onClear: _search.clear,

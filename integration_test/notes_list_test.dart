@@ -23,7 +23,7 @@
 //   was, from the same corner, on the board and in a 400 wide window.
 // - ⌘F's find bar in a note (KAP-389): no matches, the second of three, and
 //   the match esc leaves selected.
-// - KAP-408's calm list: the View menu beside the search, the one chip for
+// - KAP-408's calm list: the View menu in the title row, the one chip for
 //   what narrows the list, the checklist pie, and the list at 400 px.
 // - The sidebar's hover preview (#540, KAP-715): a note's card beside its
 //   row while the pointer rests on it.
@@ -238,37 +238,31 @@ void main() {
     await click(tester, cell);
   }
 
-  testWidgets('Ask Kapy sits left of New note while no note is open, names '
-      'itself, and opens Kapy AI', (tester) async {
+  testWidgets("the bar at the page's foot names itself and its chord, opens "
+      'Quick find, whose Tab asks Kapy; the list has no sparkle', (
+    tester,
+  ) async {
     await launch(tester, bodies: []);
-    final ask = find.byKey(const ValueKey('sidebar-ask-kapy'));
-    expect(find.byKey(const ValueKey('page-kapy-ai')), findsNothing);
-    final newNote = find.byKey(const ValueKey('sidebar-new-note'));
-    expect(ask, findsOneWidget);
-    expect(tester.getRect(ask).right, tester.getRect(newNote).left);
-    expect(
-      tester.getCenter(ask).dy,
-      moreOrLessEquals(tester.getCenter(newNote).dy, epsilon: 0.5),
-    );
-
-    final tip = tester
-        .widget<Tooltip>(
-          find.descendant(of: ask, matching: find.byType(Tooltip)),
-        )
-        .message!;
-    expect(tip, startsWith('Ask Kapy  '));
-    final pointer = await hover(tester, ask);
-    expect(find.text(tip), findsOneWidget);
-    await shot(tester, 'ask-kapy');
+    expect(find.byKey(const ValueKey('sidebar-ask-kapy')), findsNothing);
+    final bar = find.byKey(const ValueKey('kapy-page-bar'));
+    expect(bar, findsOneWidget);
+    expect(find.text('Search or ask Kapy'), findsOneWidget);
+    final pointer = await hover(tester, bar);
+    await shot(tester, 'page-bar');
     await pointer.removePointer();
 
+    await click(tester, bar);
+    final field = find.byKey(const ValueKey('command-menu-field'));
+    expect(field, findsOneWidget);
+    await tester.enterText(field, 'lisbon');
+    await tester.pumpAndSettle();
+    await shot(tester, 'page-bar-menu');
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
     final panel = find.byKey(const ValueKey('kapy-ai-panel'));
-    await click(tester, ask);
     expect(panel, findsOneWidget);
-    await shot(tester, 'ask-kapy-panel');
-
-    await click(tester, ask);
-    expect(panel, findsOneWidget, reason: 'a second click keeps it open');
+    expect(bar, findsNothing, reason: "the panel's composer asks now");
+    await shot(tester, 'page-bar-panel');
   });
 
   testWidgets('with the list hidden, New beside show-list makes what the '
@@ -629,7 +623,7 @@ void main() {
     matching: find.byType(NoteField),
   );
 
-  testWidgets("KAP-408's calm list: the View menu beside the search holds "
+  testWidgets("KAP-408's calm list: the View menu in the title row holds "
       'Show, Media, Tags and Group by, one chip says what narrows the '
       'list, and the list keeps working at 400 px', (tester) async {
     await board(tester);
@@ -645,7 +639,7 @@ void main() {
     expect(
       tester.getCenter(view).dy,
       moreOrLessEquals(
-        tester.getCenter(find.byKey(const ValueKey('sidebar-search-box'))).dy,
+        tester.getCenter(find.byKey(const ValueKey('sidebar-new-note'))).dy,
         epsilon: 0.5,
       ),
     );
@@ -1500,7 +1494,7 @@ void main() {
 
     await click(tester, find.byKey(const ValueKey('notes-switch-notes')));
     await click(tester, row('5 lakh rupees'));
-    await click(tester, find.byKey(const ValueKey('sidebar-ask-kapy')));
+    await click(tester, find.byKey(const ValueKey('page-kapy-ai')));
     expect(find.text('This note · 5 lakh rupees'), findsOneWidget);
     await shot(tester, 'kap902-chip');
   });

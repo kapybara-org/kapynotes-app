@@ -968,6 +968,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _shareCoverEntry?.remove();
     _calendarMemory.removeListener(_onCalendarPanel);
     _kapyPanel.dispose();
+    _barAsides.dispose();
     _calendarMemory.dispose();
     if (widget.calendarTimes == null) {
       (_calendarTimes as KeptCalendarTimes).dispose();
@@ -5296,15 +5297,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     });
   }
 
-  /// What the phone's and Tasks' search fields read: Drawings' names what
-  /// it finds, and the rest offer to ask Kapy AI only while it can be asked.
-  /// The list beside the rail just says Search.
+  /// What a phone's search field reads: Drawings' names what it finds, and
+  /// the rest offer to ask Kapy AI only while it can be asked.
   String get _searchPlaceholder => _kapyAiOn && _space != LibrarySpace.drawings
       ? 'Search or ask Kapy AI'
       : _space == LibrarySpace.drawings
       ? 'Search drawings'
-      : _offersFolders && !_touchLayout
-      ? 'Search notes and notebooks'
       : 'Search';
 
   /// What [period] holds for a chat about it, read as its recap reads it:
@@ -5825,6 +5823,71 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       child: page,
     );
   }
+
+  /// [page] with the bar at its foot, "Search or ask Kapy ⌘K", which opens
+  /// ⌘K (KAP-1008, step 4). Drawings has none, so the canvas keeps its foot
+  /// free, and nor does a page too short or, beside a panel, too narrow to
+  /// spare the room. While Kapy AI's panel is open the bar is its composer
+  /// at the panel's foot instead, so there is one place to ask. The page
+  /// keeps its place in the tree
+  /// whether the bar shows or not, so nothing on it starts over.
+  Widget _withPageBar(Widget page, {required bool cramped}) {
+    return LayoutBuilder(
+      builder: (context, box) => ListenableBuilder(
+        listenable: Listenable.merge([_kapyPanel, _barAsides]),
+        builder: (context, _) {
+          final aside = _barAsides.width;
+          final shown =
+              _space != LibrarySpace.drawings &&
+              !cramped &&
+              !_kapyPanel.isOpen &&
+              box.maxWidth - aside >= KapyPageBar.leastWidth;
+          return Stack(
+            children: [
+              Positioned.fill(
+                child: KapyBarScope(
+                  asides: _barAsides,
+                  child: KapyBarRoom(
+                    room: shown ? KapyPageBar.roomOf(context) : 0,
+                    child: page,
+                  ),
+                ),
+              ),
+              if (shown)
+                Positioned(
+                  left: KapyPageBar.margin,
+                  right: KapyPageBar.margin + aside,
+                  bottom:
+                      KapyPageBar.margin + MediaQuery.paddingOf(context).bottom,
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        maxWidth: KapyPageBar.maxWidth,
+                      ),
+                      child: ToastClearance(
+                        child: KapyPageBar(
+                          asks: _kapyAiOn,
+                          shortcut: AppPlatform.hasPointer
+                              ? widget.shortcuts
+                                    .hintFor(ShortcutAction.findNotes)
+                                    ?.keycapLabel
+                              : null,
+                          onOpen: () => unawaited(_openCommandMenu()),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  /// What stands at the page's right over its foot, such as a notebook's
+  /// Add notes, which the bar keeps left of.
+  final _barAsides = KapyBarAsides();
 
   /// The person's calendars; null where the app was built without them.
   CalendarSource? get _calendars => CalendarScope.peek(context);
@@ -7527,19 +7590,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       underList: !listFits && listShown,
                       offersNew: true,
                     );
-                    // The list header always asks, as the board draws it. The page bar
-                    // asks beside it once a note is open, as the board draws it too,
-                    // and says nothing while the page is empty, where two would
-                    // stand side by side.
-                    final listAsksKapy =
-                        _kapyAiOn && space != LibrarySpace.drawings;
-                    final assistant =
-                        listAsksKapy && listShown && selected == null
-                        ? null
-                        : _kapyAiButton(
-                            extent: PageToolbar.buttonExtent,
-                            pageBar: true,
-                          );
+                    final assistant = _kapyAiButton(
+                      extent: PageToolbar.buttonExtent,
+                      pageBar: true,
+                    );
                     // Pinned from View all is a list of its own under its own
                     // title.
                     final pinnedPage = _showingPinnedOnly;
@@ -7608,9 +7662,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                           : _startSharing,
                       tab: _sidebarTab,
                       onTabChanged: _setSidebarTab,
-                      searchShortcut: widget.shortcuts.hintFor(
-                        ShortcutAction.findNotes,
-                      ),
                       archiveShortcut: widget.shortcuts.hintFor(
                         ShortcutAction.deleteNote,
                       ),
@@ -7621,10 +7672,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                           : () => _createNote(drawing: true),
                       engine: widget.engines.engine,
                       now: widget.notes.now,
-                      controls: _notesControls(
-                        space,
-                        sort: !_specialMode && !_showingPinnedOnly,
-                      ),
                       filterChip: _notesFilterChip(space),
                       grouping: widget.prefs.notesGrouping,
                       previews: widget.prefs.notesPreviews,
@@ -7698,10 +7745,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                         hideShortcut: widget.shortcuts.hintFor(
                           ShortcutAction.toggleSidebar,
                         ),
-                        onAskKapy: listAsksKapy ? _openKapyAi : null,
-                        askKapyShortcut: widget.shortcuts.hintFor(
-                          ShortcutAction.toggleKapyAi,
-                        ),
+                        view: _foldersShown
+                            ? null
+                            : _notesControls(
+                                space,
+                                sort: !_specialMode && !_showingPinnedOnly,
+                              ),
                       ),
                     );
                     return CalendarKeys(
@@ -7796,11 +7845,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                   onFilter: (filter) =>
                                       setState(() => _taskFilter = filter),
                                   labelOf: _taskNoteLabel,
-                                  onSearch: _openCommandMenu,
-                                  searchShortcut: widget.shortcuts.hintFor(
-                                    ShortcutAction.findNotes,
-                                  ),
-                                  searchPlaceholder: _searchPlaceholder,
                                   onNoteMenu: _showTaskNoteMenu,
                                   onGotIt: switch (_taskFolds) {
                                     final folds? when !folds.howSeen =>
@@ -7838,94 +7882,109 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                           left: false,
                           bottom: false,
                           child: _withKapyAi(
-                            PagePane(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  if (agenda != null) ...[
-                                    if (!cramped)
-                                      _clearOfWindowButtons(
-                                        PageToolbar(
-                                          crumb: CalendarPageTitle(
-                                            memory: _calendarMemory,
-                                          ),
-                                          listVisible: listFits && listShown,
-                                          underList: !listFits && listShown,
-                                          onShowList: _rowListAction,
-                                          showListShortcut: _rowListShortcut,
-                                          showListLabel: _rowListLabel,
-                                          actions: [
-                                            CalendarViewControls(
+                            _withPageBar(
+                              PagePane(
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    if (agenda != null) ...[
+                                      if (!cramped)
+                                        _clearOfWindowButtons(
+                                          PageToolbar(
+                                            crumb: CalendarPageTitle(
                                               memory: _calendarMemory,
                                             ),
-                                          ],
-                                          assistant: _kapyAiButton(
-                                            extent: PageToolbar.buttonExtent,
-                                            pageBar: true,
-                                          ),
-                                          moreActions: const [
-                                            KapyMenuAction(
-                                              value: 'calendar-settings',
-                                              label: 'Calendar settings',
-                                              icon: KapyIcons
-                                                  .settingsGearOutlined,
+                                            listVisible: listFits && listShown,
+                                            underList: !listFits && listShown,
+                                            onShowList: _rowListAction,
+                                            showListShortcut: _rowListShortcut,
+                                            showListLabel: _rowListLabel,
+                                            actions: [
+                                              CalendarViewControls(
+                                                memory: _calendarMemory,
+                                              ),
+                                            ],
+                                            assistant: _kapyAiButton(
+                                              extent: PageToolbar.buttonExtent,
+                                              pageBar: true,
                                             ),
-                                          ],
-                                          onMore: (_, _) => _showSettings(
-                                            section: SettingsSection.calendars,
+                                            moreActions: const [
+                                              KapyMenuAction(
+                                                value: 'calendar-settings',
+                                                label: 'Calendar settings',
+                                                icon: KapyIcons
+                                                    .settingsGearOutlined,
+                                              ),
+                                            ],
+                                            onMore: (_, _) => _showSettings(
+                                              section:
+                                                  SettingsSection.calendars,
+                                            ),
+                                            updates: widget.updates,
                                           ),
-                                          updates: widget.updates,
+                                        ),
+                                      Expanded(
+                                        child: CalendarPageBody(
+                                          memory: _calendarMemory,
+                                          source: _calendars,
+                                          agenda: agenda,
+                                          times: _calendarTimes,
+                                          actions: _calendarActions,
+                                          now: widget.notes.now,
                                         ),
                                       ),
-                                    Expanded(
-                                      child: CalendarPageBody(
-                                        memory: _calendarMemory,
-                                        source: _calendars,
-                                        agenda: agenda,
-                                        times: _calendarTimes,
-                                        actions: _calendarActions,
-                                        now: widget.notes.now,
-                                      ),
-                                    ),
-                                  ] else if (tasks != null)
-                                    _buildTasksPage(
-                                      tasks,
-                                      listVisible: listFits && listShown,
-                                      underList: !listFits && listShown,
-                                      create: create,
-                                    )
-                                  else
-                                    Expanded(
-                                      child: RowFold(
-                                        page: (selected?.id, _folderInFront),
-                                        // The row's glass reads the page under
-                                        // it once for every capsule.
-                                        child: BackdropGroup(
-                                          child: Stack(
-                                            children: [
-                                              Positioned.fill(
-                                                child: RowInset.under(
-                                                  cramped
-                                                      ? null
-                                                      : toolbarLayout,
-                                                  child: BackForwardSlide(
-                                                    child: LayoutBuilder(
-                                                      builder: (context, page) => DateLineSaved(
-                                                        save:
-                                                            selected == null ||
-                                                                _folderInFront !=
-                                                                    null
-                                                            ? null
-                                                            : _save,
-                                                        child: switch (widget
-                                                            .folders) {
-                                                          final folders? =>
-                                                            NoteFolders(
-                                                              tree:
-                                                                  folders.tree,
-                                                              onOpenFolder:
-                                                                  _openFolder,
-                                                              child: _buildWideWorkspace(
+                                    ] else if (tasks != null)
+                                      _buildTasksPage(
+                                        tasks,
+                                        listVisible: listFits && listShown,
+                                        underList: !listFits && listShown,
+                                        create: create,
+                                      )
+                                    else
+                                      Expanded(
+                                        child: RowFold(
+                                          page: (selected?.id, _folderInFront),
+                                          // The row's glass reads the page under
+                                          // it once for every capsule.
+                                          child: BackdropGroup(
+                                            child: Stack(
+                                              children: [
+                                                Positioned.fill(
+                                                  child: RowInset.under(
+                                                    cramped
+                                                        ? null
+                                                        : toolbarLayout,
+                                                    child: BackForwardSlide(
+                                                      child: LayoutBuilder(
+                                                        builder: (context, page) => DateLineSaved(
+                                                          save:
+                                                              selected ==
+                                                                      null ||
+                                                                  _folderInFront !=
+                                                                      null
+                                                              ? null
+                                                              : _save,
+                                                          child: switch (widget
+                                                              .folders) {
+                                                            final folders? =>
+                                                              NoteFolders(
+                                                                tree: folders
+                                                                    .tree,
+                                                                onOpenFolder:
+                                                                    _openFolder,
+                                                                child: _buildWideWorkspace(
+                                                                  sidebar(
+                                                                    widget
+                                                                        .prefs
+                                                                        .sidebarWidth,
+                                                                  ),
+                                                                  cramped:
+                                                                      cramped,
+                                                                ),
+                                                              ),
+                                                            _ =>
+                                                              _buildWideWorkspace(
                                                                 sidebar(
                                                                   widget
                                                                       .prefs
@@ -7934,213 +7993,207 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                                                 cramped:
                                                                     cramped,
                                                               ),
-                                                            ),
-                                                          _ =>
-                                                            _buildWideWorkspace(
-                                                              sidebar(
-                                                                widget
-                                                                    .prefs
-                                                                    .sidebarWidth,
-                                                              ),
-                                                              cramped: cramped,
-                                                            ),
-                                                        },
+                                                          },
+                                                        ),
                                                       ),
                                                     ),
                                                   ),
                                                 ),
-                                              ),
-                                              if (!cramped)
-                                                Positioned(
-                                                  left: 0,
-                                                  top: 0,
-                                                  right: 0,
-                                                  child: HidingPart(
-                                                    hides: _rowHides,
-                                                    reveal: _rowReveal,
-                                                    child: Stack(
-                                                      clipBehavior: Clip.none,
-                                                      children: [
-                                                        Positioned(
-                                                          left: 0,
-                                                          top: 0,
-                                                          right: 0,
-                                                          child: RowEdge(
-                                                            toolbar:
-                                                                toolbarLayout,
+                                                if (!cramped)
+                                                  Positioned(
+                                                    left: 0,
+                                                    top: 0,
+                                                    right: 0,
+                                                    child: HidingPart(
+                                                      hides: _rowHides,
+                                                      reveal: _rowReveal,
+                                                      child: Stack(
+                                                        clipBehavior: Clip.none,
+                                                        children: [
+                                                          Positioned(
+                                                            left: 0,
+                                                            top: 0,
+                                                            right: 0,
+                                                            child: RowEdge(
+                                                              toolbar:
+                                                                  toolbarLayout,
+                                                            ),
                                                           ),
-                                                        ),
-                                                        _clearOfWindowButtons(
-                                                          PageToolbar(
-                                                            tabs:
-                                                                _ownPage ||
-                                                                    _workspace
-                                                                        .tabs
-                                                                        .isEmpty
-                                                                ? null
-                                                                : BackForwardArea(
-                                                                    steps:
-                                                                        _pageSteps,
-                                                                    onStep:
-                                                                        _stepTabs,
-                                                                    child:
-                                                                        _buildTabRow(),
-                                                                  ),
-                                                            openTabs: _workspace
-                                                                .tabs
-                                                                .length,
-                                                            path: _pagePath(
-                                                              selected,
-                                                            ),
-                                                            date: pageDate,
-                                                            onOpenFolder:
-                                                                widget.folders ==
-                                                                    null
-                                                                ? null
-                                                                : _openFolder,
-                                                            listVisible:
-                                                                listFits &&
-                                                                listShown,
-                                                            underList:
-                                                                !listFits &&
-                                                                listShown,
-                                                            onShowList:
-                                                                _rowListAction,
-                                                            showListShortcut:
-                                                                _rowListShortcut,
-                                                            showListLabel:
-                                                                _rowListLabel,
-                                                            listNoticeWaiting:
-                                                                _trialNotice
-                                                                    ?.waiting ??
-                                                                false,
-                                                            create: create,
-                                                            unloadedPictures:
-                                                                unloaded.length,
-                                                            onShowUnloadedPicture:
-                                                                unloaded.isEmpty
-                                                                ? null
-                                                                : () => _selectedEditor
-                                                                      ?.showAttachment(
-                                                                        unloaded
-                                                                            .first
-                                                                            .offset,
-                                                                      ),
-                                                            members:
-                                                                _selectedMembers,
-                                                            present:
-                                                                _selectedPresence,
-                                                            currentUserId:
-                                                                widget
-                                                                    .account
-                                                                    ?.sharing
-                                                                    ?.userId ??
-                                                                '',
-                                                            onShare:
-                                                                _shareSelected,
-                                                            calculations:
-                                                                _folderInFront ==
-                                                                    null
-                                                                ? _calculationsButton(
-                                                                    selected,
-                                                                    phone:
-                                                                        false,
-                                                                    extent: PageToolbar
-                                                                        .buttonExtent,
-                                                                    radius: PageToolbar
-                                                                        .buttonRadius,
-                                                                    iconSize:
-                                                                        17,
-                                                                  )
-                                                                : null,
-                                                            calendar:
-                                                                _calendars ==
-                                                                    null
-                                                                ? null
-                                                                : CalendarPanelButton(
-                                                                    window:
-                                                                        _calendarMemory,
-                                                                    extent: PageToolbar
-                                                                        .buttonExtent,
-                                                                    radius: PageToolbar
-                                                                        .buttonRadius,
-                                                                  ),
-                                                            assistant:
-                                                                assistant,
-                                                            actions:
-                                                                _folderInFront ==
-                                                                    null
-                                                                ? null
-                                                                : const [],
-                                                            moreActions:
-                                                                moreActions,
-                                                            assistantInMore: () => KapyMenuAction(
-                                                              value: 'kapy-ai',
-                                                              label:
-                                                                  _kapyPanel
-                                                                      .isOpen
-                                                                  ? 'Close Kapy AI'
-                                                                  : 'Ask Kapy AI',
-                                                              icon: KapyIcons
-                                                                  .sparklesOutlined,
-                                                              hint: widget
-                                                                  .shortcuts
-                                                                  .hintFor(
-                                                                    ShortcutAction
-                                                                        .toggleKapyAi,
-                                                                  )
-                                                                  ?.keycapLabel,
-                                                            ),
-                                                            calendarInMore: () => KapyMenuAction(
-                                                              value:
-                                                                  'show-calendar',
-                                                              label:
-                                                                  _calendarMemory
-                                                                      .panelOpen
-                                                                  ? 'Close calendar'
-                                                                  : 'Show calendar',
-                                                              icon: KapyIcons
-                                                                  .calendarDateOutlined,
-                                                            ),
-                                                            calculationsInMore:
-                                                                true,
-                                                            onMore:
-                                                                moreActions
-                                                                    .isEmpty
-                                                                ? null
-                                                                : (
-                                                                    action,
-                                                                    at,
-                                                                  ) => _runPageAction(
-                                                                    action,
-                                                                    selected,
-                                                                    at,
-                                                                  ),
-                                                            onSubmenu:
-                                                                (
-                                                                  action,
-                                                                  beside,
-                                                                ) =>
-                                                                    _openPageSubmenu(
+                                                          _clearOfWindowButtons(
+                                                            PageToolbar(
+                                                              tabs:
+                                                                  _ownPage ||
+                                                                      _workspace
+                                                                          .tabs
+                                                                          .isEmpty
+                                                                  ? null
+                                                                  : BackForwardArea(
+                                                                      steps:
+                                                                          _pageSteps,
+                                                                      onStep:
+                                                                          _stepTabs,
+                                                                      child:
+                                                                          _buildTabRow(),
+                                                                    ),
+                                                              openTabs:
+                                                                  _workspace
+                                                                      .tabs
+                                                                      .length,
+                                                              path: _pagePath(
+                                                                selected,
+                                                              ),
+                                                              date: pageDate,
+                                                              onOpenFolder:
+                                                                  widget.folders ==
+                                                                      null
+                                                                  ? null
+                                                                  : _openFolder,
+                                                              listVisible:
+                                                                  listFits &&
+                                                                  listShown,
+                                                              underList:
+                                                                  !listFits &&
+                                                                  listShown,
+                                                              onShowList:
+                                                                  _rowListAction,
+                                                              showListShortcut:
+                                                                  _rowListShortcut,
+                                                              showListLabel:
+                                                                  _rowListLabel,
+                                                              listNoticeWaiting:
+                                                                  _trialNotice
+                                                                      ?.waiting ??
+                                                                  false,
+                                                              create: create,
+                                                              unloadedPictures:
+                                                                  unloaded
+                                                                      .length,
+                                                              onShowUnloadedPicture:
+                                                                  unloaded
+                                                                      .isEmpty
+                                                                  ? null
+                                                                  : () => _selectedEditor?.showAttachment(
+                                                                      unloaded
+                                                                          .first
+                                                                          .offset,
+                                                                    ),
+                                                              members:
+                                                                  _selectedMembers,
+                                                              present:
+                                                                  _selectedPresence,
+                                                              currentUserId:
+                                                                  widget
+                                                                      .account
+                                                                      ?.sharing
+                                                                      ?.userId ??
+                                                                  '',
+                                                              onShare:
+                                                                  _shareSelected,
+                                                              calculations:
+                                                                  _folderInFront ==
+                                                                      null
+                                                                  ? _calculationsButton(
+                                                                      selected,
+                                                                      phone:
+                                                                          false,
+                                                                      extent: PageToolbar
+                                                                          .buttonExtent,
+                                                                      radius: PageToolbar
+                                                                          .buttonRadius,
+                                                                      iconSize:
+                                                                          17,
+                                                                    )
+                                                                  : null,
+                                                              calendar:
+                                                                  _calendars ==
+                                                                      null
+                                                                  ? null
+                                                                  : CalendarPanelButton(
+                                                                      window:
+                                                                          _calendarMemory,
+                                                                      extent: PageToolbar
+                                                                          .buttonExtent,
+                                                                      radius: PageToolbar
+                                                                          .buttonRadius,
+                                                                    ),
+                                                              assistant:
+                                                                  assistant,
+                                                              actions:
+                                                                  _folderInFront ==
+                                                                      null
+                                                                  ? null
+                                                                  : const [],
+                                                              moreActions:
+                                                                  moreActions,
+                                                              assistantInMore: () => KapyMenuAction(
+                                                                value:
+                                                                    'kapy-ai',
+                                                                label:
+                                                                    _kapyPanel
+                                                                        .isOpen
+                                                                    ? 'Close Kapy AI'
+                                                                    : 'Ask Kapy AI',
+                                                                icon: KapyIcons
+                                                                    .sparklesOutlined,
+                                                                hint: widget
+                                                                    .shortcuts
+                                                                    .hintFor(
+                                                                      ShortcutAction
+                                                                          .toggleKapyAi,
+                                                                    )
+                                                                    ?.keycapLabel,
+                                                              ),
+                                                              calendarInMore: () => KapyMenuAction(
+                                                                value:
+                                                                    'show-calendar',
+                                                                label:
+                                                                    _calendarMemory
+                                                                        .panelOpen
+                                                                    ? 'Close calendar'
+                                                                    : 'Show calendar',
+                                                                icon: KapyIcons
+                                                                    .calendarDateOutlined,
+                                                              ),
+                                                              calculationsInMore:
+                                                                  true,
+                                                              onMore:
+                                                                  moreActions
+                                                                      .isEmpty
+                                                                  ? null
+                                                                  : (
+                                                                      action,
+                                                                      at,
+                                                                    ) => _runPageAction(
                                                                       action,
                                                                       selected,
-                                                                      beside,
+                                                                      at,
                                                                     ),
-                                                            updates:
-                                                                widget.updates,
+                                                              onSubmenu:
+                                                                  (
+                                                                    action,
+                                                                    beside,
+                                                                  ) => _openPageSubmenu(
+                                                                    action,
+                                                                    selected,
+                                                                    beside,
+                                                                  ),
+                                                              updates: widget
+                                                                  .updates,
+                                                            ),
                                                           ),
-                                                        ),
-                                                      ],
+                                                        ],
+                                                      ),
                                                     ),
                                                   ),
-                                                ),
-                                            ],
+                                              ],
+                                            ),
                                           ),
                                         ),
                                       ),
-                                    ),
-                                ],
+                                  ],
+                                ),
                               ),
+                              cramped: cramped,
                             ),
                           ),
                         ),

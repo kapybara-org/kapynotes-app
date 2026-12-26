@@ -7417,6 +7417,14 @@ void main() {
 
         expect(await startRecording(tester), blank);
         expect(notes.allNotes, hasLength(before));
+        expect(
+          tester.getRect(discardButton).bottom,
+          lessThan(
+            tester.getRect(find.byKey(const ValueKey('kapy-page-bar'))).top,
+          ),
+          reason: "the recording's bar stands above the bar at the page's "
+              'foot, never under it',
+        );
         await goSilent(tester);
         await discard(tester, discardSilent);
 
@@ -9744,7 +9752,7 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('the field opens the menu, and the list is never narrowed', (
+    testWidgets('the bar opens the menu, and the list is never narrowed', (
       tester,
     ) async {
       await pumpApp(tester);
@@ -9752,7 +9760,7 @@ void main() {
       notes.create(body: 'Car\ntyres 240');
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('sidebar-search-field')));
+      await tester.tap(find.byKey(const ValueKey('kapy-page-bar')));
       await tester.pumpAndSettle();
       expect(
         find.descendant(
@@ -9792,7 +9800,7 @@ void main() {
       tester,
     ) async {
       await pumpApp(tester);
-      await tester.tap(find.byKey(const ValueKey('sidebar-search-field')));
+      await tester.tap(find.byKey(const ValueKey('kapy-page-bar')));
       await tester.pumpAndSettle();
       await tester.enterText(
         find.byKey(const ValueKey('command-menu-field')),
@@ -9811,7 +9819,7 @@ void main() {
       tester,
     ) async {
       await pumpApp(tester);
-      await tester.tap(find.byKey(const ValueKey('sidebar-search-field')));
+      await tester.tap(find.byKey(const ValueKey('kapy-page-bar')));
       await tester.pumpAndSettle();
       await search(tester, 'time zone');
       await tester.tap(menuRow('Time zone'));
@@ -9901,20 +9909,15 @@ void main() {
       );
       expect(
         find.descendant(
-          of: find.byKey(const ValueKey('sidebar-search-field')),
+          of: find.byKey(const ValueKey('sidebar-query')),
           matching: find.text('sintra'),
         ),
         findsOneWidget,
       );
       await tester.tap(find.byTooltip('Clear search'));
       await tester.pumpAndSettle();
-      expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('sidebar-search-field')),
-          matching: find.text('Search'),
-        ),
-        findsOneWidget,
-      );
+      expect(find.byKey(const ValueKey('sidebar-query')), findsNothing);
+      expect(find.byType(NoteRow), findsNWidgets(1));
 
       await pressShortcut(
         tester,
@@ -10121,16 +10124,11 @@ void main() {
     final rail = tester.getRect(find.byType(SpacesRail));
     final sidebar = tester.getRect(find.byType(Sidebar));
     final bar = tester.getRect(find.byType(SidebarWindowBar));
-    final search = tester.getRect(
-      find.byKey(const ValueKey('sidebar-search-field')),
-    );
 
     expect(sidebar.left, rail.right);
     expect(sidebar.width, LayoutPrefs.defaultSidebarWidth);
     expect(bar.top, sidebar.top);
-    expect(search.top, greaterThanOrEqualTo(bar.bottom));
-    expect(search.left - sidebar.left, greaterThanOrEqualTo(12));
-    expect(sidebar.right - search.right, greaterThanOrEqualTo(12));
+    expect(find.byKey(const ValueKey('sidebar-search-field')), findsNothing);
     // New note is the bar's +, as it is beside the page.
     expect(
       find.descendant(
@@ -10145,54 +10143,32 @@ void main() {
     );
   });
 
-  testWidgets(
-    'the search field is a card fill with no border, and under the pointer '
-    'its shortcut sits at its end, plain Geist in T3',
-    (tester) async {
-      await pumpApp(tester);
-      final searchKeycap = find.byKey(
-        const ValueKey('sidebar-search-shortcut'),
-      );
-      expect(searchKeycap, findsNothing);
-      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-      await mouse.addPointer(location: Offset.zero);
-      addTearDown(mouse.removePointer);
-      await mouse.moveTo(
-        tester.getCenter(find.byKey(const ValueKey('sidebar-search-box'))),
-      );
-      await tester.pumpAndSettle();
-
-      final binding = shortcuts.bindingFor(ShortcutAction.findNotes)!;
-      final search = find.byKey(const ValueKey('sidebar-search-box'));
-      final palette = tester.element(search).palette;
-      final box = tester.widget<Container>(search).decoration! as BoxDecoration;
-      expect(box.color, palette.cardBackground);
-      expect(box.border, isNull);
-      expect(
-        box.boxShadow,
-        palette.brightness == Brightness.dark ? isNull : listCardEdge(palette),
-      );
-      expect(box.borderRadius, BorderRadius.circular(AppRadii.group));
-      expect(
-        find.descendant(of: search, matching: find.byType(Keycap)),
-        findsNothing,
-      );
-      final field = tester.getRect(search);
-      final keycap = tester.getRect(searchKeycap);
-      final hint = tester.widget<Text>(searchKeycap);
-      expect(hint.data, binding.keycapLabel);
-      expect(hint.style!.fontFamily, AppFonts.ui);
-      expect(hint.style!.fontSize, 11);
-      expect(hint.style!.height, 14 / 11);
-      expect(hint.style!.fontWeight, FontWeight.w400);
-      expect(hint.style!.color, palette.textTertiary);
-      expect(keycap.right, lessThan(field.right));
-      expect(field.right - keycap.right, lessThanOrEqualTo(12));
-      expect(keycap.center.dy, closeTo(field.center.dy, 1));
-      // The hint used to fill the field and leave the placeholder no width.
-      expect(tester.getSize(find.text('Search')).width, greaterThan(40));
-    },
-  );
+  testWidgets("the bar at the page's foot prints Search's chord at its end, "
+      'plain Geist in T3, and the list has no field of its own', (
+    tester,
+  ) async {
+    await pumpApp(tester);
+    expect(find.byKey(const ValueKey('sidebar-search-box')), findsNothing);
+    final binding = shortcuts.bindingFor(ShortcutAction.findNotes)!;
+    final bar = tester.getRect(find.byKey(const ValueKey('kapy-page-bar')));
+    final keycap = find.byKey(const ValueKey('kapy-page-bar-keycap'));
+    expect(tester.widget<Keycap>(keycap).label, binding.keycapLabel);
+    expect(tester.widget<Keycap>(keycap).plain, isTrue);
+    final hint = find.descendant(
+      of: keycap,
+      matching: find.text(binding.keycapLabel),
+    );
+    final style = tester.widget<Text>(hint).style!;
+    final palette = tester.element(keycap).palette;
+    expect(style.fontFamily, AppFonts.ui);
+    expect(style.color, palette.textTertiary);
+    expect(bar.right - tester.getRect(keycap).right, lessThanOrEqualTo(16));
+    expect(tester.getCenter(keycap).dy, closeTo(bar.center.dy, 1));
+    expect(
+      tester.getRect(find.text('Search notes, tasks and events')).width,
+      greaterThan(40),
+    );
+  });
 
   group('drawings', () {
     Finder plus() => find.byKey(const ValueKey('sidebar-new-note'));
@@ -10273,12 +10249,11 @@ void main() {
         ),
         findsNothing,
       );
+      expect(find.byKey(const ValueKey('sidebar-search-field')), findsNothing);
       expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('sidebar-search-field')),
-          matching: find.text('Search'),
-        ),
-        findsOneWidget,
+        find.byKey(const ValueKey('kapy-page-bar')),
+        findsNothing,
+        reason: "the canvas keeps its foot free",
       );
     });
 
@@ -10417,7 +10392,7 @@ void main() {
       Finder row(String title) =>
           find.byKey(ValueKey('command-menu-row-$title'));
       Future<void> search(String text) async {
-        await tester.tap(find.byKey(const ValueKey('sidebar-search-field')));
+        await tester.tap(find.byKey(const ValueKey('kapy-page-bar')));
         await tester.pumpAndSettle();
         await tester.enterText(
           find.byKey(const ValueKey('command-menu-field')),
@@ -10436,8 +10411,24 @@ void main() {
       expect(spaceTitle(tester), 'Drawings');
       expect(titles(tester), ['Garden plan']);
       expect(find.byType(DrawingCanvas), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('kapy-page-bar')),
+        findsNothing,
+        reason: 'Drawings keeps its foot free',
+      );
 
-      await search('Garden');
+      // Drawings alone are a pill away in the menu ⌘K opens.
+      await pressShortcut(
+        tester,
+        shortcuts.bindingFor(ShortcutAction.findNotes)!,
+      );
+      await tester.tap(find.byKey(const ValueKey('command-scope-drawings')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('command-menu-field')),
+        'Garden',
+      );
+      await tester.pumpAndSettle();
       expect(row('Garden plan'), findsOneWidget);
       expect(row('Garden tools'), findsNothing);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
@@ -11220,7 +11211,7 @@ void main() {
         final phone = bar.evaluate().isNotEmpty;
         await tapAndSettle(
           tester,
-          phone ? bar : find.byKey(const ValueKey('sidebar-search-field')),
+          phone ? bar : find.byKey(const ValueKey('kapy-page-bar')),
         );
         await tester.enterText(
           find.byKey(ValueKey(phone ? 'kapy-ask-field' : 'command-menu-field')),
@@ -13502,7 +13493,7 @@ void main() {
       await tester.tap(find.widgetWithText(NoteRow, 'Third'));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('sidebar-search-field')));
+      await tester.tap(find.byKey(const ValueKey('kapy-page-bar')));
       await tester.pumpAndSettle();
       await tester.enterText(
         find.byKey(const ValueKey('command-menu-field')),
@@ -18544,7 +18535,7 @@ void main() {
       );
     });
 
-    testWidgets('New note is the + in the bar over the search, its chord '
+    testWidgets('New note is the + in the bar over the list, its chord '
         'in its tooltip', (tester) async {
       await notes.load();
       notes.create(body: 'Something written');
@@ -18552,12 +18543,8 @@ void main() {
 
       final add = find.byKey(const ValueKey('sidebar-new-note'));
       final bar = tester.getRect(find.byType(SidebarWindowBar));
-      final search = tester.getRect(
-        find.byKey(const ValueKey('sidebar-search-field')),
-      );
       expect(add, findsOneWidget);
       expect(tester.getCenter(add).dy, closeTo(bar.center.dy, 0.5));
-      expect(tester.getRect(add).bottom, lessThanOrEqualTo(search.top));
       expect(
         find.text(shortcuts.bindingFor(ShortcutAction.newNote)!.keycapLabel),
         findsNothing,
@@ -18568,10 +18555,6 @@ void main() {
         ),
         findsOneWidget,
       );
-      // The search field under it keeps clear of the list's edges.
-      final sidebar = tester.getRect(find.byType(Sidebar));
-      expect(search.left - sidebar.left, greaterThanOrEqualTo(12));
-      expect(sidebar.right - search.right, greaterThanOrEqualTo(12));
 
       await tester.tap(add);
       await tester.pumpAndSettle();
@@ -19696,8 +19679,8 @@ void main() {
       expect(tester.getRect(notice).bottom, low);
     });
 
-    testWidgets('a notice beside the list keeps low as the list slides open, '
-        'its Notes and Folders switch beside it', (tester) async {
+    testWidgets('a notice beside the list keeps its place as the list slides '
+        "open, just above the bar at the page's foot", (tester) async {
       await notes.load();
       notes.create(body: 'Narrow note');
       final folders = FolderStore(store);
@@ -19722,11 +19705,10 @@ void main() {
       expect(tester.getRect(notice).bottom, low);
       expect(
         low,
-        greaterThan(
-          tester
-              .getRect(find.byKey(const ValueKey('notes-folders-switch')))
-              .top,
+        lessThan(
+          tester.getRect(find.byKey(const ValueKey('kapy-page-bar'))).top,
         ),
+        reason: 'above the bar at the foot of the page, never under it',
       );
       expect(
         tester.getCenter(notice).dx,
@@ -19855,10 +19837,6 @@ void main() {
       expect(bar.height, SpacesRail.titleBarHeight);
       expect(
         tester.getRect(find.byKey(const ValueKey('rail-notes'))).top,
-        greaterThanOrEqualTo(bar.bottom),
-      );
-      expect(
-        tester.getRect(find.byKey(const ValueKey('sidebar-search-field'))).top,
         greaterThanOrEqualTo(bar.bottom),
       );
       // The page runs flush to the window's top and right, under the row,
