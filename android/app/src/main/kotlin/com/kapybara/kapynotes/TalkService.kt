@@ -8,6 +8,8 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
@@ -160,7 +162,7 @@ class TalkService : Service() {
                 // A call's own look: the hang-up red, after Mute.
                 val kapy = Person.Builder()
                     .setName(context.getString(R.string.talk_title))
-                    .setIcon(IconCompat.createWithResource(context, R.drawable.ic_call))
+                    .setIcon(kapyFace(context))
                     .setImportant(true)
                     .build()
                 builder.setStyle(
@@ -174,6 +176,22 @@ class TalkService : Service() {
                 builder.addExtras(Bundle().apply { putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, true) })
             }
             return builder.build()
+        }
+
+        /** Who is on the line: Kapy, as the app's icon draws it. */
+        private var face: IconCompat? = null
+
+        private fun kapyFace(context: Context): IconCompat {
+            face?.let { return it }
+            val size = 288
+            val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            canvas.drawColor(ContextCompat.getColor(context, R.color.ic_launcher_background))
+            ContextCompat.getDrawable(context, R.mipmap.ic_launcher_foreground)?.apply {
+                setBounds(0, 0, size, size)
+                draw(canvas)
+            }
+            return IconCompat.createWithAdaptiveBitmap(bitmap).also { face = it }
         }
 
         private fun ensureChannel(context: Context) {
