@@ -135,7 +135,11 @@ class KapyAskBar extends StatelessWidget {
                     key: const ValueKey('kapy-ask-bar-open'),
                     behavior: HitTestBehavior.opaque,
                     onTap: onOpen,
-                    child: Padding(
+                    // The whole height of the bar is the target, not only
+                    // its line of words.
+                    child: Container(
+                      constraints: const BoxConstraints(minHeight: height),
+                      alignment: Alignment.centerLeft,
                       padding: EdgeInsets.only(
                         left: 16,
                         right: end == null ? 16 : 10,
@@ -1099,30 +1103,37 @@ class _Chip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    // 36 tall as B1 draws it, in a 44 target to a finger.
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      excludeFromSemantics: true,
+    // 36 tall as B1 draws it, in a 44 target to a finger, which is also
+    // the one button a screen reader finds.
+    return Semantics(
+      button: true,
+      label: label,
       onTap: onPressed,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Material(
-          color: palette.cardBackground,
-          shape: const StadiumBorder(),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onPressed,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 36),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: 6,
-                  children: [
-                    KapyIcon(icon, size: 16, color: palette.textSecondary),
-                    Text(label, style: kapyText(14, 18, palette.textPrimary)),
-                  ],
+      excludeSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        excludeFromSemantics: true,
+        onTap: onPressed,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Material(
+            color: palette.cardBackground,
+            shape: const StadiumBorder(),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onPressed,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 36),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 6,
+                    children: [
+                      KapyIcon(icon, size: 16, color: palette.textSecondary),
+                      Text(label, style: kapyText(14, 18, palette.textPrimary)),
+                    ],
+                  ),
                 ),
               ),
             ),

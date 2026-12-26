@@ -153,6 +153,23 @@ void main() {
         .widget<Text>(find.byKey(const ValueKey('kapy-ask-bar-words')))
         .data!;
 
+    testWidgets('its whole height opens it, to a finger and a screen reader', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      var opened = 0;
+      await pump(tester, asks: false, onOpen: () => opened++);
+      final node = tester.getSemantics(
+        find.bySemanticsLabel('Search notes, tasks and events'),
+      );
+      expect(node.rect.height, KapyAskBar.height);
+      final bar = tester.getRect(find.byKey(const ValueKey('kapy-ask-bar')));
+      expect(bar.height, KapyAskBar.height);
+      await tester.tapAt(Offset(bar.center.dx, bar.top + 4));
+      expect(opened, 1);
+      semantics.dispose();
+    });
+
     testWidgets('finds and asks with Kapy AI, and only searches without it', (
       tester,
     ) async {
@@ -665,5 +682,17 @@ void main() {
     ]) {
       expect(tester.getSize(finder).height, greaterThanOrEqualTo(44));
     }
+  });
+
+  // What a screen reader and phone_v2's check find: each button's own node,
+  // which must be the whole target, not the words or the chip drawn in it.
+  testWidgets("each button's node is the whole 44 pt target", (tester) async {
+    final semantics = tester.ensureSemantics();
+    await _open(tester, ai: _ai());
+    for (final label in ['Chats', 'View']) {
+      final size = tester.getSemantics(find.bySemanticsLabel(label)).rect.size;
+      expect(size.height, greaterThanOrEqualTo(44), reason: label);
+    }
+    semantics.dispose();
   });
 }
