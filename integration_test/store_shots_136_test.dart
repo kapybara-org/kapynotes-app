@@ -854,10 +854,11 @@ void main() {
     // Kapy AI reads only meetings a calendar view has read, as after a look
     // at the day.
     await onTab(tester, 'calendar');
-    await onTab(tester, 'kapyAi');
-    // The tab lists the chats; the one about the call opens as a person
-    // opens it.
-    await tap(tester, key('kapy-ai-page-chat-ready'));
+    // The ask bar's Chats lists the chats (KAP-1000); the one about the
+    // call opens as a person opens it.
+    await tap(tester, key('kapy-ask-bar'));
+    await tap(tester, key('kapy-ask-chats'));
+    await tap(tester, key('kapy-ai-chat-ready'));
     FocusManager.instance.primaryFocus?.unfocus();
     await settleKeyboard(tester, up: false);
     expect(

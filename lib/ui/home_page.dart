@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:file_selector/file_selector.dart' show XFile;
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart'
     show
         Clipboard,
@@ -20,6 +21,7 @@ import '../calendar/calendar_source.dart';
 import '../calendar/calendar_times.dart';
 import '../calendar/meeting_notes.dart';
 import '../calendar/upcoming_meetings.dart';
+import '../ai/page_suggestions.dart';
 import '../ai/meeting_brief.dart';
 import '../audio/voice_player.dart';
 import '../audio/dictation.dart';
@@ -147,8 +149,9 @@ import 'phone_tab_row.dart';
 import 'hidden_notes_gate.dart';
 import 'kapy_ai/kapy_ai_mentions.dart' show KapyMentionPlace;
 import 'kapy_ai/kapy_ai_attach.dart' show kapyAttachFiles;
-import 'kapy_ai/kapy_ai_page.dart';
+import 'kapy_ai/kapy_ai_chats_column.dart';
 import 'kapy_ai/kapy_ai_panel.dart';
+import 'kapy_ai/kapy_ask_bar.dart';
 import 'kapy_ai/kapy_ai_quick.dart';
 import 'kapy_ai/kapy_ai_settings.dart';
 import 'note_hover_preview.dart';
@@ -677,6 +680,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Whether Back from the phone's page opens Quick find again, and whether
   /// it came from the list's search field.
   ({bool field})? _findOnBack;
+
+  /// The words Back from the phone's page opens the ask bar's box again
+  /// with, after a note it found (KAP-488), or null.
+  String? _askOnBack;
 
   /// The key of the page on top of a phone's notes: the same whichever tab
   /// it shows, so a tab opens its note in place.
@@ -2302,6 +2309,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         )) {
       _phonePageOpen = false;
       _findOnBack = null;
+      _askOnBack = null;
     }
     for (final id in _workspace.tabbedNoteIds) {
       if (widget.notes.byId(id) != null) continue;
@@ -4929,7 +4937,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   late final _taskNotePanel = TaskNotePanelController(widget.prefs);
 
   /// The phone's Kapy AI page, whose header's New chat starts a new chat.
-  final _kapyAiPage = GlobalKey<KapyAiPageState>();
 
   /// Which of the timeline's cards are open, for as long as the app runs.
   final _recapFolds = RecapFolds();
@@ -4995,7 +5002,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// note Kapy AI may not read. A note open beside the Tasks list will
   /// count once that panel arrives.
   String? get _kapyNoteOnScreen {
-    if (_tasksMode || _calendarMode || _phoneTab == PhoneTab.kapyAi) {
+    if (_tasksMode || _calendarMode || _regularChats) {
       return null;
     }
     if (_windowLayout == WindowLayout.phone && !_phonePageOpen) return null;
@@ -5078,10 +5085,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     unawaited(_shares.tellKapyAi(on: _kapyAiOn));
     setState(() {
       _kapyAiWasOn = _kapyAiOn;
-      // Switched off, a phone's Kapy AI tab goes, so its bar is back on Notes.
-      if (!_kapyAiOn && _phoneTab == PhoneTab.kapyAi) {
-        _phoneTab = PhoneTab.notes;
-      }
+      // Switched off, the rail's Kapy AI goes, so its chats do too.
+      if (!_kapyAiOn) _regularChats = false;
     });
   }
 
@@ -5170,6 +5175,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final ai = _kapyAi;
     if (ai == null || !ai.enabled || ai.readPeriod(period) == null) {
       return false;
+    }
+    // A phone opens the ask bar's box over the recap, with the period
+    // chosen (KAP-1000 B9).
+    if (_windowLayout == WindowLayout.phone) {
+      final label = period.isOngoing(widget.notes.now())
+          ? 'This ${period.kind.name}'
+          : period.label;
+      unawaited(_openAskBox(period: (period: period, label: label)));
+      return true;
     }
     if (ai.current?.scope != period) ai.newChat();
     _openKapyAi(period: period);
@@ -5265,11 +5279,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       ),
     );
     _kapySheet = sheet;
+    if (_kapyUnread) setState(() => _kapyUnread = false);
     unawaited(
       sheet.popped.whenComplete(() {
         if (_kapySheet != sheet) return;
         _kapySheet = null;
         _kapyPanel.close();
+        // Put away while the answer is still being written, it leaves a dot
+        // on the ask bar until it is opened again.
+        if (mounted && ai.answering && _touchLayout) {
+          setState(() => _kapyUnread = true);
+        }
       }),
     );
   }
@@ -6165,6 +6185,28 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// What narrows the list beside the rail, as one chip under its search
   /// or before the View icon on a folder's page; null while nothing does.
+  /// A phone's Notes, while a filter narrows it and the filter row is put
+  /// away: "Filtered: …" under the title, which opens the row.
+  Widget? _phoneFilterChip() {
+    final tags = widget.tags == null ? null : _tagsNarrowed;
+    if (!NotesFilterChip.shows(
+      show: _show,
+      media: _mediaFilter,
+      tags: tags,
+      when: _when,
+    )) {
+      return null;
+    }
+    return NotesFilterChip(
+      show: _show,
+      media: _mediaFilter,
+      tags: tags,
+      when: _when,
+      onClear: _clearFilter,
+      onOpen: () => setState(() => _phoneFiltersOpen = true),
+    );
+  }
+
   Widget? _notesFilterChip(LibrarySpace space) {
     final media = space == LibrarySpace.drawings ? null : _mediaFilter;
     final tags = widget.tags == null ? null : _tagsNarrowed;
@@ -6263,26 +6305,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       drawings: field && _space == LibrarySpace.drawings,
       field: _touchLayout ? _findWords : null,
       onSetTaskDone: _taskController?.setDone,
-      settingsIndex: (lend) => SettingsDialog(
-        onIndex: lend,
-        kapyAi: _kapyAi,
-        namer: _namer,
-        account: widget.account,
-        notes: widget.notes,
-        layoutPrefs: widget.prefs,
-        shortcuts: widget.shortcuts,
-        rates: widget.rates,
-        updates: widget.updates,
-        storeUpdates: widget.storeUpdates,
-        desktopIntegration: widget.desktopIntegration,
-        voicePrefs: widget.voicePrefs,
-        localModels: widget.localModels,
-        deviceSummarizer: widget.deviceSummarizer,
-        deviceTranscriber: widget.deviceTranscriber,
-        liveTranslation: widget.liveTranslation,
-        cloudAccess: widget.cloudAccess,
-        hiddenNotes: widget.hiddenNotesGate,
-      ),
+      settingsIndex: _settingsIndexHost,
     );
     if (choice is OpenNoteChoice &&
         _windowLayout == WindowLayout.phone &&
@@ -6290,6 +6313,33 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       _findOnBack = (field: field);
     }
     if (!mounted || choice == null) return;
+    _doCommandChoice(choice);
+  }
+
+  /// The invisible Settings that lend Quick find their search index.
+  Widget _settingsIndexHost(ValueChanged<SettingsIndex> lend) => SettingsDialog(
+    onIndex: lend,
+    kapyAi: _kapyAi,
+    namer: _namer,
+    account: widget.account,
+    notes: widget.notes,
+    layoutPrefs: widget.prefs,
+    shortcuts: widget.shortcuts,
+    rates: widget.rates,
+    updates: widget.updates,
+    storeUpdates: widget.storeUpdates,
+    desktopIntegration: widget.desktopIntegration,
+    voicePrefs: widget.voicePrefs,
+    localModels: widget.localModels,
+    deviceSummarizer: widget.deviceSummarizer,
+    deviceTranscriber: widget.deviceTranscriber,
+    liveTranslation: widget.liveTranslation,
+    cloudAccess: widget.cloudAccess,
+    hiddenNotes: widget.hiddenNotesGate,
+  );
+
+  /// Carries out what ⌘K, or the ask bar's box, chose.
+  void _doCommandChoice(CommandChoice choice) {
     _dismissListOverlay();
     switch (choice) {
       case OpenNoteChoice(:final note):
@@ -6569,8 +6619,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// A tap on the phone's bar. A tab tapped again starts its page over: Notes
   /// goes back to All notes, or on its Folders heading to the tree, Tasks to
-  /// its first page and the top, Calendar to today, and Kapy AI to its
-  /// chats. Notes comes back on the heading it was left on.
+  /// its first page and the top, and Calendar to today. Notes comes back on
+  /// the heading it was left on.
   void _selectPhoneTab(PhoneTab tab) {
     final again = tab == _phoneTab;
     if (!again) _leaveFolderPages();
@@ -6581,8 +6631,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         _showSpace(LibrarySpace.notes);
       case PhoneTab.tasks when again:
         _showTasksStart();
-      case PhoneTab.kapyAi when again:
-        _kapyAiPage.currentState?.showChats();
       case PhoneTab.calendar when again:
         _calendarMemory.showToday();
       case PhoneTab.tasks:
@@ -6621,6 +6669,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       final wasOwnPage = _ownPage;
       _phonePageOpen = false;
       _findOnBack = null;
+      _askOnBack = null;
       // A phone's Tasks has its own tab, and Drawings and Shared are pages
       // of Notes' Folders heading. Notes keeps the heading it was on.
       _phoneTab = space == LibrarySpace.tasks ? PhoneTab.tasks : PhoneTab.notes;
@@ -8495,7 +8544,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         builder: (context, _) {
           final palette = context.palette;
           final ai = _kapyAiOn ? _kapyAi : null;
-          final chats = ai != null && _phoneTab == PhoneTab.kapyAi;
+          final chats = ai != null && _regularChats;
           final chat = ai != null && _kapyPanel.isOpen
               ? KeyedSubtree(
                   key: _regularKapyAi,
@@ -8636,29 +8685,35 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// The rail's place open: the phone's tab, with Notes' Folders heading as
   /// a place of its own.
-  TouchSpace get _touchSpace => switch (_phoneTab) {
-    PhoneTab.kapyAi => TouchSpace.kapyAi,
-    PhoneTab.tasks => TouchSpace.tasks,
-    PhoneTab.calendar => TouchSpace.calendar,
-    PhoneTab.notes when _foldersHeading => TouchSpace.folders,
-    PhoneTab.notes => TouchSpace.notes,
-  };
+  TouchSpace get _touchSpace => _regularChats
+      ? TouchSpace.kapyAi
+      : switch (_phoneTab) {
+          PhoneTab.tasks => TouchSpace.tasks,
+          PhoneTab.calendar => TouchSpace.calendar,
+          PhoneTab.notes when _foldersHeading => TouchSpace.folders,
+          PhoneTab.notes => TouchSpace.notes,
+        };
+
+  /// Whether the regular layout shows Kapy AI's chats in the list column,
+  /// from the rail, with the chat beside them in the main pane.
+  bool _regularChats = false;
 
   /// A place picked on the rail, as the phone's bar picks its tabs. Kapy AI
   /// shows its chats beside the chat open, the one already open beside a
   /// note if there is one; leaving it puts the chat away.
   void _selectTouchSpace(TouchSpace space) {
-    if (space != TouchSpace.kapyAi && _phoneTab == PhoneTab.kapyAi) {
-      _kapyPanel.close();
-    }
     final again = space == _touchSpace;
+    if (space != TouchSpace.kapyAi && _regularChats) {
+      _kapyPanel.close();
+      setState(() => _regularChats = false);
+    }
     switch (space) {
       case TouchSpace.notes || TouchSpace.folders when again:
         _selectPhoneTab(PhoneTab.notes);
       case TouchSpace.notes || TouchSpace.folders:
         _showHeading(folders: space == TouchSpace.folders);
       case TouchSpace.kapyAi:
-        _selectPhoneTab(PhoneTab.kapyAi);
+        setState(() => _regularChats = true);
         if (!_kapyPanel.isOpen) _openKapyAi(aboutNote: false);
       case TouchSpace.tasks:
         _showHome(tasks: true);
@@ -8726,6 +8781,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _scheduleDiscardAbandonedBlanks();
     final find = _findOnBack;
     _findOnBack = null;
+    final ask = _askOnBack;
+    _askOnBack = null;
+    if (ask != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_openAskBox(words: ask));
+      });
+    }
     if (find == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
@@ -8782,12 +8844,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Back on the phone's tab's own page, where the picks, another tab, the
   /// Folders heading and a filter are in the page rather than pages of their
   /// own: Tasks returns to Notes, and the picks let
-  /// go, though not on Kapy AI, which doesn't show them; then another tab
-  /// returns to Notes, Folders to the Notes heading, and Notes clears its
-  /// filter.
+  /// go, though not beside the rail's Kapy AI chats, which don't show them;
+  /// then another tab returns to Notes, Folders to the Notes heading, and
+  /// Notes clears its filter.
   bool get _phoneRootHolds =>
       _tasksMode ||
-      (_picks.on && _phoneTab != PhoneTab.kapyAi) ||
+      (_picks.on && !_regularChats) ||
       _phoneTab != PhoneTab.notes ||
       _foldersHeading ||
       _homeNarrowed;
@@ -8795,7 +8857,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void _phoneRootBack() {
     if (_tasksMode) {
       _showHome(tasks: false);
-    } else if (_picks.on && _phoneTab != PhoneTab.kapyAi) {
+    } else if (_picks.on && !_regularChats) {
       _picks.clear();
     } else if (_phoneTab != PhoneTab.notes) {
       setState(() => _phoneTab = PhoneTab.notes);
@@ -8907,7 +8969,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         tab,
         () => switch (tab) {
           PhoneTab.tasks when tasks != null => _phoneTasksPage(tasks),
-          PhoneTab.kapyAi when ai != null => _phoneKapyAiPage(ai),
           PhoneTab.calendar => _phoneCalendarPage(),
           _ => _phoneNotesTab(root: true),
         },
@@ -8918,21 +8979,24 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       // sight, so it comes back as it was left.
       final open = switch (_phoneTab) {
         PhoneTab.tasks when tasks != null => PhoneTab.tasks,
-        PhoneTab.kapyAi when ai != null => PhoneTab.kapyAi,
         PhoneTab.calendar => PhoneTab.calendar,
         _ => PhoneTab.notes,
       };
+      final chats = _regularChats && ai != null;
       return SafeArea(
         bottom: false,
         child: Stack(
           fit: StackFit.expand,
           children: [
             Visibility(
-              visible: open == PhoneTab.notes,
+              visible: open == PhoneTab.notes && !chats,
               maintainState: true,
               child: pageOf(PhoneTab.notes),
             ),
-            if (open != PhoneTab.notes) pageOf(open),
+            if (chats)
+              _regularChatsPage(ai)
+            else if (open != PhoneTab.notes)
+              pageOf(open),
           ],
         ),
       );
@@ -8941,6 +9005,304 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       page: (_, tab) => SafeArea(bottom: false, child: pageOf(tab)),
       canSwipe: (_) => _phoneSwipes,
     );
+  }
+
+  /// Whether the ask bar's box is up, so a second tap doesn't open another.
+  bool _askOpen = false;
+
+  /// Whether an answer was put away before it was read: the ask bar carries
+  /// a dot, and a tap on it brings the answer back.
+  bool _kapyUnread = false;
+
+  /// A tap on the ask bar: the answer waiting under its dot, or the box.
+  void _tapAskBar() {
+    final ai = _kapyAiOn ? _kapyAi : null;
+    if (_kapyUnread && ai != null) {
+      _kapyPanel.open(period: ai.current?.scope);
+      _showKapySheet(ai, rest: false);
+      return;
+    }
+    if (_kapyUnread) setState(() => _kapyUnread = false);
+    unawaited(_openAskBox());
+  }
+
+  /// The ask bar's box over the tab on screen (KAP-1000): what the tab
+  /// suggests, what typing finds, and asking. What it was closed with is
+  /// carried out once it and the keyboard have gone, so the answer, Chats or
+  /// the filters never open under it. [listen] opens it with the mic on.
+  Future<void> _openAskBox({
+    bool listen = false,
+    Note? note,
+    KapyAskPeriod? period,
+    String words = '',
+  }) async {
+    if (_askOpen) return;
+    _askOpen = true;
+    _askOnBack = null;
+    FocusManager.instance.primaryFocus?.unfocus();
+    final ai = _kapyAiOn ? _kapyAi : null;
+    final person = note == null
+        ? null
+        : widget.days
+              ?.meetingOf(note.id)
+              ?.people
+              .map((person) => person.name.trim().split(' ').first)
+              .where((name) => name.isNotEmpty)
+              .firstOrNull;
+    final page = switch (_phoneTab) {
+      PhoneTab.tasks => KapyPage.tasks,
+      PhoneTab.calendar => KapyPage.calendar,
+      PhoneTab.notes => KapyPage.notes,
+    };
+    final KapyAskOutcome? outcome;
+    try {
+      outcome = await showKapyAskBox(
+        context,
+        kapyAi: ai,
+        suggestions: ai == null || period != null || !kapyAnyoneAnswers(ai)
+            ? const []
+            : note != null
+            ? kapyNoteSuggestions(person: person)
+            : kapyPageSuggestions(page, _pageFacts(ai)),
+        viewLabel: note == null && period == null ? _askViewLabel : null,
+        dictation: _dictation,
+        listen: listen,
+        note: note == null ? null : (id: note.id, title: note.name),
+        period: period,
+        words: words,
+        onManageAccounts: ai == null ? null : () => _manageKapyAccounts(ai),
+        onUpgrade: _kapyUpgrade,
+        onFilesToNote: _kapyFilesToNote,
+        onOpenNote: _openKapySource,
+        matches: _askMatches,
+      );
+    } finally {
+      _askOpen = false;
+    }
+    if (!mounted || outcome == null) return;
+    switch (outcome) {
+      case KapyAskQuestion():
+        _askFromBar(outcome);
+      case KapyAskChats():
+        _openKapyChats();
+      case KapyAskView():
+        _openPageFilters();
+      case KapyAskPicked(:final CommandChoice choice, :final typed):
+        // A note it found: Back from that note opens the box again with
+        // what was typed, as Quick find did (KAP-488).
+        if (choice is OpenNoteChoice &&
+            _windowLayout == WindowLayout.phone &&
+            !_phonePageShown) {
+          _askOnBack = typed;
+        }
+        _doCommandChoice(choice);
+      case KapyAskPicked():
+        break;
+    }
+  }
+
+  /// What typing in the box finds: Quick find's matches, listed nearest the
+  /// box last, with Ask Kapy at the end.
+  Widget _askMatches(
+    BuildContext context,
+    TextEditingController field,
+    KapyAskMatches matches,
+    ValueChanged<Object> pick,
+  ) {
+    final menu = CommandMenu(
+      notes: widget.notes,
+      shortcuts: widget.shortcuts,
+      space: _space,
+      destinations: [
+        LibrarySpace.notes,
+        if (_taskController != null) LibrarySpace.tasks,
+        if (_calendars != null) LibrarySpace.calendar,
+        LibrarySpace.drawings,
+        if (widget.account?.sharing != null) LibrarySpace.shared,
+      ],
+      recentIds: widget.prefs.recentlyOpenedNoteIds,
+      displayTime: widget.prefs.displayTime,
+      taskLabel: _taskNoteLabel,
+      tasks: _taskController?.read(),
+      meetings: _foundMeetings(),
+      folders: widget.folders?.tree,
+      showHidden: _hiddenReachable,
+      hiddenUnlocked: _hiddenMode,
+      askKapyAi: _kapyAiOn,
+      settingsIndex: _settingsIndexHost,
+      phone: true,
+      field: field,
+      onSetTaskDone: _taskController?.setDone,
+      box: matches,
+      onChosen: pick,
+    );
+    final tags = widget.tags;
+    if (tags == null) return menu;
+    return TagMarks(
+      marksOf: (noteId) => [
+        for (final tag in tags.tagsOf(noteId)) tagMarkOf(tag),
+      ],
+      child: menu,
+    );
+  }
+
+  /// What the box's View or Filter names: Notes' filters and Tasks', and
+  /// none on Calendar or Folders, which have none.
+  String? get _askViewLabel => switch (_phoneTab) {
+    PhoneTab.notes when !_foldersHeading => 'View',
+    PhoneTab.tasks when _taskController != null => 'Filter',
+    _ => null,
+  };
+
+  /// View or Filter from the box: the page's own filters, as their button
+  /// opened them, and on Notes put them away again.
+  void _openPageFilters() {
+    switch (_phoneTab) {
+      case PhoneTab.notes:
+        setState(() => _phoneFiltersOpen = !_phoneFiltersOpen);
+      case PhoneTab.tasks:
+        _tasksPage.currentState?.openFilters();
+      case PhoneTab.calendar:
+        break;
+    }
+  }
+
+  /// A question from the bar: a new chat, its answer rising over the page
+  /// in Kapy AI's sheet. Asked while another is being answered, it waits in
+  /// the sheet's field instead. About the note on screen, the sheet rests
+  /// over the note, as the note's own button had it.
+  void _askFromBar(KapyAskQuestion question) {
+    final ai = _kapyAi;
+    if (ai == null || !ai.enabled) return;
+    final noteId = question.period == null ? question.noteId : null;
+    if (ai.answering) {
+      _kapyPanel.open(noteId: noteId, draft: question.text);
+    } else {
+      ai.newChat();
+      unawaited(
+        ai.ask(
+          question.text,
+          noteId: question.noteId,
+          period: question.period,
+          attached: question.attached,
+        ),
+      );
+      _kapyPanel.open(noteId: noteId, period: question.period);
+    }
+    _showKapySheet(ai, rest: noteId != null && noteId == _kapyNoteOnScreen);
+  }
+
+  /// Chats from the bar: Kapy AI's sheet on its chats.
+  void _openKapyChats() {
+    final ai = _kapyAi;
+    if (ai == null || !ai.enabled) return;
+    _kapyPanel.open(chats: true);
+    _showKapySheet(ai, rest: false);
+  }
+
+  /// What the tab on screen holds, for what the bar suggests, read from what
+  /// this phone already has: nothing is sent until a suggestion is tapped.
+  KapyPageFacts _pageFacts(KapyAi ai) {
+    final now = widget.notes.now();
+    final today = dayShown(now, widget.prefs.displayTime);
+    final weekday = firstWeekday(context);
+    RecapPeriod period(DateTime day, RecapKind kind) =>
+        RecapPeriod.containing(day, kind, firstWeekday: weekday);
+    final yesterday = period(
+      DateTime(today.year, today.month, today.day - 1),
+      RecapKind.day,
+    );
+    final week = period(today, RecapKind.week);
+    switch (_phoneTab) {
+      case PhoneTab.notes:
+        final written = [
+          for (final note in _phoneHomeNotes)
+            if (!note.isDrawing && _dayOfNote(note) == today) note,
+        ]..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+        final last = written.firstOrNull;
+        return KapyPageFacts(
+          now: now,
+          yesterday: (ai.readPeriod(yesterday)?.notes ?? 0) > 0
+              ? yesterday
+              : null,
+          lastNoteToday: last == null ? null : (id: last.id, title: last.name),
+          week: (ai.readPeriod(week)?.notes ?? 0) > 0 ? week : null,
+        );
+      case PhoneTab.tasks:
+        final tasks = _taskController;
+        final open = tasks == null ? const <TaskItem>[] : _todayTasks(tasks);
+        final byNote = <String, int>{};
+        for (final task in open) {
+          byNote[task.note.id] = (byNote[task.note.id] ?? 0) + 1;
+        }
+        final busiest = byNote.entries.fold<MapEntry<String, int>?>(
+          null,
+          (most, entry) =>
+              most == null || entry.value > most.value ? entry : most,
+        );
+        final busiestNote = busiest == null
+            ? null
+            : widget.notes.byId(busiest.key);
+        return KapyPageFacts(
+          now: now,
+          openTasksToday: open.length,
+          busiestNote: busiestNote == null
+              ? null
+              : (id: busiestNote.id, title: busiestNote.name),
+          doneThisWeek: (ai.readPeriod(week)?.digest.counts.tasksDone ?? 0) > 0
+              ? week
+              : null,
+        );
+      case PhoneTab.calendar:
+        final source = _calendars;
+        final events = source == null
+            ? const <CalendarEvent>[]
+            : source.eventsBetween(
+                today,
+                DateTime(today.year, today.month, today.day + 2),
+              );
+        final next = events
+            .where((event) => !event.allDay && event.end.isAfter(now))
+            .firstOrNull;
+        final person = next == null
+            ? null
+            : [?next.organizer, ...next.attendees]
+                  .where((person) => !person.self)
+                  .map((person) => person.name?.trim().split(' ').first)
+                  .whereType<String>()
+                  .where((name) => name.isNotEmpty)
+                  .firstOrNull;
+        final days = widget.days;
+        final earlierId = next == null || days == null
+            ? null
+            : earlierNoteWithSamePeople(next, days, widget.notes.byId);
+        final earlier = earlierId == null ? null : widget.notes.byId(earlierId);
+        final tomorrow = DateTime(today.year, today.month, today.day + 1);
+        final laterToday =
+            events.any(
+              (event) =>
+                  !event.allDay &&
+                  event.end.isAfter(now) &&
+                  event.start.isBefore(tomorrow),
+            ) ||
+            _calendarAgenda()
+                .timedTasksOn(today)
+                .any(
+                  (task) => switch (task.time) {
+                    final time? => calendarTimeStart(time).isAfter(now),
+                    null => false,
+                  },
+                );
+        return KapyPageFacts(
+          now: now,
+          nextMeeting: next?.title,
+          nextPerson: person,
+          lastWithPerson: earlier == null
+              ? null
+              : (id: earlier.id, title: earlier.name),
+          laterToday: laterToday,
+        );
+    }
   }
 
   /// + on Calendar (P03): something new at the next hour of the day shown,
@@ -8970,9 +9332,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     // heading and Shared's tile mark it on Notes' tab, the bar elsewhere.
     notesDot: _invitationsWaiting > 0 && _phoneTab != PhoneTab.notes,
     showTasks: _taskController != null,
-    // Kapy AI's tab only while it can be asked, as its other ways in
-    // are: its page has no switched-off state of its own.
-    showKapyAi: _kapyAiOn,
+    ask: KapyAskBar(
+      asks: _kapyAiOn,
+      unread: _kapyUnread && _kapyAiOn,
+      onOpen: _tapAskBar,
+      end: _dictation == null
+          ? null
+          : KapyAskMic(onPressed: () => unawaited(_openAskBox(listen: true))),
+    ),
     // On Tasks a tap on the + adds a task, on Calendar it adds something
     // at a time on the day shown, and a hold opens New as anywhere else.
     onTapPlus: switch (_phoneTab) {
@@ -9079,24 +9446,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
-  /// Kapy AI's tab on a phone.
-  Widget _phoneKapyAiPage(KapyAi ai) => KapyAiPage(
-    key: _kapyAiPage,
+  /// Kapy AI's chats in the regular layout's list column, from the rail,
+  /// beside the chat open in the main pane.
+  Widget _regularChatsPage(KapyAi ai) => KapyAiChatsColumn(
     kapyAi: ai,
-    // The page is about no note, so neither is what it opens.
+    // The chats are about no note, so neither is what they open.
     onOpenChat: () => _openKapyAi(aboutNote: false),
-    onManageAccounts: () => _manageKapyAccounts(ai),
-    account: _phoneAccount(),
-    dictation: _dictation,
-    onUpgrade: _kapyUpgrade,
-    onFilesToNote: _kapyFilesToNote,
-    onOpenNote: _openKapySource,
-    onNewChat: _windowLayout == WindowLayout.regular
-        ? () {
-            ai.newChat();
-            if (!_kapyPanel.isOpen) _openKapyAi(aboutNote: false);
-          }
-        : null,
+    onNewChat: () {
+      ai.newChat();
+      if (!_kapyPanel.isOpen) _openKapyAi(aboutNote: false);
+    },
     now: widget.notes.now,
   );
 
@@ -9319,6 +9678,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final notes = tree ? _folderNotes : inFolder ?? _phoneHomeNotes;
     final page = (folder != null && !tree) || _drawingsOnly || _sharedPage;
     final pinnedPage = !folders && _showingPinnedOnly;
+    // A phone's Notes has no search well: the ask bar finds and asks, and
+    // its View opens the filters (KAP-1000).
+    final bare =
+        _windowLayout == WindowLayout.phone &&
+        _phoneHome &&
+        !page &&
+        !tree &&
+        !pinnedPage;
     return Sidebar(
       key: _sharedPage
           ? const ValueKey('shared-page')
@@ -9373,7 +9740,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           : null,
       query: _archiveQuery,
       displayTime: widget.prefs.displayTime,
-      onSearch: () => unawaited(_openCommandMenu(field: true)),
+      onSearch: bare
+          ? () => unawaited(_openAskBox())
+          : () => unawaited(_openCommandMenu(field: true)),
       onClearQuery: () => setState(() => _archiveQuery = ''),
       onSelect: _select,
       onArchive: _archiveNote,
@@ -9418,6 +9787,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       engine: widget.engines.engine,
       now: widget.notes.now,
       controls: tree ? null : _notesControls(_space, phone: true),
+      searchField: !bare,
+      filterChip: bare ? _phoneFilterChip() : null,
       filtersOpen: _phoneFiltersOpen,
       filtersActive: filtersNarrowed(
         show: _show,
@@ -9576,66 +9947,145 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     return Builder(
       builder: (outer) => Scaffold(
         backgroundColor: context.palette.sidebarColor,
-        body: ListenableBuilder(
-          listenable: _toolbarSources,
-          builder: (context, _) {
-            // A phone on its side with the keyboard up has no room to spare:
-            // the bar steps aside and the lines take its room and the
-            // padding's; Back is still the phone's gesture.
-            final cramped = isCrampedPage(
-              MediaQuery.sizeOf(context),
-              MediaQuery.viewInsetsOf(context).bottom,
-            );
-            final head = cramped
-                ? null
-                : _phoneNoteHeader(
+        body: _withNotePill(
+          note,
+          outer,
+          ListenableBuilder(
+            listenable: _toolbarSources,
+            builder: (context, _) {
+              // A phone on its side with the keyboard up has no room to spare:
+              // the bar steps aside and the lines take its room and the
+              // padding's; Back is still the phone's gesture.
+              final cramped = isCrampedPage(
+                MediaQuery.sizeOf(context),
+                MediaQuery.viewInsetsOf(context).bottom,
+              );
+              final head = cramped
+                  ? null
+                  : _phoneNoteHeader(
+                      note,
+                      // The Scaffold takes the keyboard out of its own body's
+                      // insets, so the page's are read from above it, where
+                      // only this page rebuilds as the keyboard slides. A blank
+                      // page (M11) keeps its header as it is until the first
+                      // words.
+                      typing:
+                          note.body.isNotEmpty &&
+                          MediaQuery.viewInsetsOf(outer).bottom > 0,
+                    );
+              // The header turns with the note to the tab beside it, and shows
+              // that note's once the turn is let go.
+              return PageTurn(
+                before: before == null
+                    ? null
+                    : (_) => _phoneTabAhead(before, cramped: cramped),
+                after: after == null
+                    ? null
+                    : (_) => _phoneTabAhead(after, cramped: cramped),
+                onTurn: (later) =>
+                    _select((later ? after : before)!.id, focusEditor: false),
+                onlyFromTop: true,
+                top: head == null
+                    ? null
+                    : (_, turning) => SafeArea(
+                        bottom: false,
+                        child: switch (turning) {
+                          null => head.header,
+                          true => _phoneNoteHeader(
+                            after!,
+                            typing: false,
+                          ).header,
+                          false => _phoneNoteHeader(
+                            before!,
+                            typing: false,
+                          ).header,
+                        },
+                      ),
+                child: KeyedSubtree(
+                  key: ObjectKey(editor),
+                  child: _phoneNoteArea(
                     note,
-                    // The Scaffold takes the keyboard out of its own body's
-                    // insets, so the page's are read from above it, where
-                    // only this page rebuilds as the keyboard slides. A blank
-                    // page (M11) keeps its header as it is until the first
-                    // words.
-                    typing:
-                        note.body.isNotEmpty &&
-                        MediaQuery.viewInsetsOf(outer).bottom > 0,
-                  );
-            // The header turns with the note to the tab beside it, and shows
-            // that note's once the turn is let go.
-            return PageTurn(
-              before: before == null
-                  ? null
-                  : (_) => _phoneTabAhead(before, cramped: cramped),
-              after: after == null
-                  ? null
-                  : (_) => _phoneTabAhead(after, cramped: cramped),
-              onTurn: (later) =>
-                  _select((later ? after : before)!.id, focusEditor: false),
-              onlyFromTop: true,
-              top: head == null
-                  ? null
-                  : (_, turning) => SafeArea(
-                      bottom: false,
-                      child: switch (turning) {
-                        null => head.header,
-                        true => _phoneNoteHeader(after!, typing: false).header,
-                        false => _phoneNoteHeader(
-                          before!,
-                          typing: false,
-                        ).header,
-                      },
-                    ),
-              child: KeyedSubtree(
-                key: ObjectKey(editor),
-                child: _phoneNoteArea(
-                  note,
-                  editor,
-                  cramped: cramped,
-                  end: head?.end,
+                    editor,
+                    cramped: cramped,
+                    end: head?.end,
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// The room under a note's last line for the pill over its foot.
+  static const double _notePillRoom = 72;
+
+  /// Whether a phone's note asks Kapy from its own pill and format bar
+  /// (KAP-1000, B4): while Kapy AI is on and may read the note.
+  bool _asksAboutNote(Note note) =>
+      _windowLayout == WindowLayout.phone &&
+      _kapyAiOn &&
+      _kapyNoteOf(note.id) != null;
+
+  /// Whether the pill over a note's foot is out: it slides away as the note
+  /// scrolls down and back as it scrolls up.
+  final _notePillOut = ValueNotifier(true);
+
+  /// [page] with Ask about this note over its foot, while the keyboard is
+  /// down, [outer] being where the page's keyboard is read.
+  Widget _withNotePill(Note note, BuildContext outer, Widget page) {
+    if (!_asksAboutNote(note)) return page;
+    final typing = MediaQuery.viewInsetsOf(outer).bottom > 0;
+    return NotificationListener<UserScrollNotification>(
+      onNotification: (notification) {
+        if (notification.metrics.axis == Axis.vertical) {
+          switch (notification.direction) {
+            case ScrollDirection.reverse:
+              _notePillOut.value = false;
+            case ScrollDirection.forward:
+              _notePillOut.value = true;
+            case ScrollDirection.idle:
+              break;
+          }
+        }
+        return false;
+      },
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          page,
+          if (!typing)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: MediaQuery.paddingOf(outer).bottom + 12,
+              child: ValueListenableBuilder(
+                valueListenable: _notePillOut,
+                builder: (context, out, pill) => AnimatedSlide(
+                  offset: Offset(0, out ? 0 : 2),
+                  duration: MediaQuery.disableAnimationsOf(context)
+                      ? Duration.zero
+                      : const Duration(milliseconds: 250),
+                  curve: Curves.easeOutCubic,
+                  child: AnimatedOpacity(
+                    opacity: out ? 1 : 0,
+                    duration: const Duration(milliseconds: 150),
+                    child: IgnorePointer(ignoring: !out, child: pill),
+                  ),
+                ),
+                child: Center(
+                  child: KapyNotePill(
+                    onAsk: () => unawaited(_openAskBox(note: note)),
+                    onListen: _dictation == null
+                        ? null
+                        : () =>
+                              unawaited(_openAskBox(note: note, listen: true)),
+                  ),
                 ),
               ),
-            );
-          },
-        ),
+            ),
+        ],
       ),
     );
   }
@@ -9786,11 +10236,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         radius: 10,
         iconSize: AppControlMetrics.iconAction,
       ),
-      assistant: _kapyAiButton(
-        extent: AppControlMetrics.iconButtonExtent,
-        gap: 2,
-        showsOpen: false,
-      ),
+      // A phone asks about the note from the pill at its foot and the
+      // format bar instead (KAP-1000).
+      assistant: _windowLayout == WindowLayout.phone
+          ? null
+          : _kapyAiButton(
+              extent: AppControlMetrics.iconButtonExtent,
+              gap: 2,
+              showsOpen: false,
+            ),
       menu: note == null ? (heading: null, groups: const []) : _phoneMenu(note),
       onMenu: (action, at) {
         if (note != null) _runPageAction(action, note, at);
@@ -10116,6 +10570,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           engine: widget.engines.engine,
           highlighter: widget.engines.highlighter,
           keepResultRoom: true,
+          onAskKapy: _asksAboutNote(note)
+              ? () => unawaited(_openAskBox(note: note))
+              : null,
+          askRoom: _asksAboutNote(note) ? _notePillRoom : 0,
           resultsVisible: true,
           calculationsHidden: widget.notes.calculationsHidden(note.id),
           onCalculations: (calculates) => _sayCalculates(note.id, calculates),

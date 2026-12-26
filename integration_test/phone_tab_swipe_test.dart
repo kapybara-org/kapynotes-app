@@ -201,7 +201,9 @@ void main() {
     }
 
     Offset row(Finder rows) => tester.getCenter(rows.hitTestable().at(1));
-    final search = tester.getCenter(find.textContaining('Search').first);
+    final title = tester.getRect(
+      find.byKey(const ValueKey('home-title-notes')),
+    );
     final pin = find.byWidgetPredicate(
       (widget) =>
           widget.key is ValueKey<String> &&
@@ -213,9 +215,9 @@ void main() {
       anyOf(isNull, startsWith('no host')),
     );
     addTearDown(() => deviceAction('record-stop'));
-    // Slanted 20° from the search well, a slow drag: on to Tasks.
+    // Slanted 20° from beside the title, a slow drag: on to Tasks.
     await swipe(
-      Offset(size.width * 0.75, search.dy),
+      Offset(size.width * 0.75, title.center.dy + 44),
       -size.width * 0.5,
       20,
       300,
@@ -253,7 +255,7 @@ void main() {
     await swipe(Offset(size.width * 0.8, row(rows).dy), -120, 0, 250);
     expect(tab(), PhoneTab.notes);
     expect(pin.hitTestable(), findsOneWidget);
-    await tester.tapAt(Offset(size.width / 2, search.dy + 60));
+    await tester.tapAt(Offset(size.width / 2, title.bottom + 24));
     await tester.pumpAndSettle();
     expect(pin.hitTestable(), findsNothing);
     // Right along the bar, from Notes' tab, the selection under the finger:
@@ -265,21 +267,30 @@ void main() {
       250,
     );
     expect(tab(), PhoneTab.tasks);
-    // From Tasks' search field, which hasn't the keyboard: on to Calendar.
-    final field = find.byType(EditableText).hitTestable();
-    await swipe(tester.getCenter(field.first), -size.width * 0.4, 0, 250);
+    // From the top of Tasks' list: on to Calendar.
+    await swipe(
+      Offset(size.width * 0.7, size.height * 0.35),
+      -size.width * 0.4,
+      0,
+      250,
+    );
     expect(tab(), PhoneTab.calendar);
-    // From the middle of Calendar's day: on to Kapy AI.
+    // Calendar is the last tab: on from the middle of its day, it stays.
     await swipe(
       Offset(size.width * 0.7, size.height * 0.6),
       -size.width * 0.4,
       0,
       250,
     );
-    expect(tab(), PhoneTab.kapyAi);
-    // From Kapy AI's own field: back to Calendar.
-    await swipe(tester.getCenter(field.last), size.width * 0.4, 0, 250);
     expect(tab(), PhoneTab.calendar);
+    // And back: Tasks.
+    await swipe(
+      Offset(size.width * 0.3, size.height * 0.6),
+      size.width * 0.4,
+      0,
+      250,
+    );
+    expect(tab(), PhoneTab.tasks);
     await deviceAction('record-stop');
     binding.shouldPropagateDevicePointerEvents = false;
   });

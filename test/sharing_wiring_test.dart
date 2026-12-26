@@ -47,6 +47,7 @@ import 'support/sharing_devices.dart' show Device;
 import 'sync/fake_server.dart';
 import 'sync/sharing_section_test.dart' show namePeople;
 import 'test_fonts.dart';
+import 'support/ask_bar.dart';
 
 class _Store extends LocalStore {
   _Store() : super(fileName: 'sharing-wiring-test.json');
@@ -949,8 +950,8 @@ void main() {
   });
 
   testWidgets('on a phone, a shared note opened from outside the list, by '
-      "Quick find, opens on Notes' Folders heading, and Back from its page "
-      'is Shared', (tester) async {
+      "the ask bar's search, opens on Notes' Folders heading, and Back from "
+      'its page is Shared', (tester) async {
     await signIn(tester);
     await shareWithPriya(tester);
     await priyaShares(tester);
@@ -959,13 +960,7 @@ void main() {
     expect(lit(tester, 'bar-notes'), isTrue);
     expect(listed(tester, 'Packing list'), isFalse);
 
-    await tester.tap(find.byKey(const ValueKey('sidebar-search-field')));
-    await tester.pumpAndSettle();
-    await tester.enterText(
-      find.byKey(const ValueKey('command-menu-field')),
-      'Packing',
-    );
-    await tester.pumpAndSettle();
+    await searchFromAskBar(tester, 'Packing');
     await tester.tap(
       find
           .descendant(
@@ -1090,9 +1085,9 @@ void main() {
     expect(tester.getSize(foldersDot), const Size.square(7));
     expect(find.bySemanticsLabel('Folders, new in Shared'), findsOneWidget);
 
-    final kapyAi = find.byKey(const ValueKey('bar-kapyAi'));
-    if (kapyAi.evaluate().isNotEmpty) {
-      await tester.tap(kapyAi);
+    final calendar = find.byKey(const ValueKey('bar-calendar'));
+    if (calendar.evaluate().isNotEmpty) {
+      await tester.tap(calendar);
       await tester.pumpAndSettle();
       expect(barNotesDot, findsOneWidget);
       expect(foldersDot, findsNothing, reason: 'one dot at a time');
@@ -1396,7 +1391,7 @@ void main() {
       expect(notes.byId(id)!.isTrashed, isTrue);
 
       await openTab(tester, SidebarTab.mine, phone: true);
-      await tester.tap(find.byKey(const ValueKey('phone-filters')));
+      await openPageFilters(tester);
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('sidebar-notes-filter')));
       await tester.pumpAndSettle();
@@ -1434,7 +1429,7 @@ void main() {
       });
       await tester.pumpAndSettle();
       await openTab(tester, SidebarTab.mine, phone: true);
-      await tester.tap(find.byKey(const ValueKey('phone-filters')));
+      await openPageFilters(tester);
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('sidebar-notes-filter')));
       await tester.pumpAndSettle();

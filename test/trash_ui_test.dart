@@ -22,6 +22,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app_test.dart' show MemoryStore;
 import 'test_fonts.dart';
+import 'support/ask_bar.dart';
 
 /// Recently deleted: where a deleted note waits for 30 days, on a desktop
 /// and on a phone.
@@ -375,7 +376,7 @@ void main() {
       notes.trashAll([first.id, second.id]);
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('phone-filters')));
+      await openPageFilters(tester);
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('sidebar-notes-filter')));
       await tester.pumpAndSettle();

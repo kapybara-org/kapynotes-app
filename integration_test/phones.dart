@@ -32,7 +32,7 @@ import 'package:integration_test/integration_test.dart';
 
 import 'ai_media_native_test.dart' as ai_media_native;
 import 'kapy_ai_notice_test.dart' as kapy_ai_notice;
-import 'kapy_ai_page_test.dart' as kapy_ai_page;
+import 'kapy_ask_box_test.dart' as kapy_ask_box;
 import 'kapy_ai_sheet_test.dart' as kapy_ai_sheet;
 import 'link_pill_emoji_test.dart' as link_pill_emoji;
 import 'phone_about_test.dart' as phone_about;
@@ -74,7 +74,7 @@ import 'phone_when_test.dart' as phone_when;
 const _tests = <String, void Function()>{
   'ai_media_native': ai_media_native.main,
   'kapy_ai_notice': kapy_ai_notice.main,
-  'kapy_ai_page': kapy_ai_page.main,
+  'kapy_ask_box': kapy_ask_box.main,
   'kapy_ai_sheet': kapy_ai_sheet.main,
   'link_pill_emoji': link_pill_emoji.main,
   'phone_about': phone_about.main,

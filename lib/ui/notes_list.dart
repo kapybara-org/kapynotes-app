@@ -2198,6 +2198,7 @@ class NotesFilterChip extends StatefulWidget {
     required this.tags,
     required this.when,
     required this.onClear,
+    this.onOpen,
   });
 
   final NotesShow show;
@@ -2207,6 +2208,11 @@ class NotesFilterChip extends StatefulWidget {
   final TagFilter? tags;
   final NotesWhen when;
   final VoidCallback onClear;
+
+  /// On a phone, which has no filter button at rest (KAP-1000): the chip
+  /// reads "Filtered: …", a tap opens the filters and its × clears them.
+  /// Null beside the rail, where a tap anywhere clears them.
+  final VoidCallback? onOpen;
 
   /// The least it is however narrow its room: the border, the padding, the
   /// gap and the ×.
@@ -2251,6 +2257,14 @@ class _NotesFilterChipState extends State<NotesFilterChip> {
       if (widget.when != NotesWhen.anyTime) widget.when.label,
     ].join(' · ');
     final everything = media == null ? 'All drawings' : NotesShow.all.label;
+    if (widget.onOpen case final onOpen?) {
+      return PhoneFilteredChip(
+        list: 'notes',
+        label: label,
+        onOpen: onOpen,
+        onClear: widget.onClear,
+      );
+    }
     return Tooltip(
       message: label,
       child: Semantics(
@@ -2310,6 +2324,93 @@ class _NotesFilterChipState extends State<NotesFilterChip> {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// A phone's chip under the title while a filter narrows its list, Notes'
+/// or Tasks': "Filtered: …", which opens the filters, and its own × that
+/// clears them (KAP-1000).
+class PhoneFilteredChip extends StatelessWidget {
+  const PhoneFilteredChip({
+    super.key,
+    required this.list,
+    required this.label,
+    required this.onOpen,
+    required this.onClear,
+  });
+
+  /// Whose filters, notes or tasks, for the chip's keys.
+  final String list;
+  final String label;
+  final VoidCallback onOpen;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Container(
+      key: ValueKey('$list-filter-chip'),
+      height: 32,
+      decoration: BoxDecoration(
+        color: palette.tonalBackground,
+        border: Border.all(color: palette.tonalKeyBackground),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(
+            child: Semantics(
+              button: true,
+              label: 'Filtered: $label',
+              excludeSemantics: true,
+              onTap: onOpen,
+              child: GestureDetector(
+                key: ValueKey('$list-filter-chip-open'),
+                behavior: HitTestBehavior.opaque,
+                onTap: onOpen,
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 12, right: 4),
+                  child: Text(
+                    'Filtered: $label',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: uiStyle(
+                      AppTypeScale.small,
+                      16,
+                      FontWeight.w400,
+                      palette.tonalForeground,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Semantics(
+            button: true,
+            label: 'Clear filter',
+            excludeSemantics: true,
+            onTap: onClear,
+            child: GestureDetector(
+              key: ValueKey('$list-filter-chip-clear'),
+              behavior: HitTestBehavior.opaque,
+              onTap: onClear,
+              child: SizedBox(
+                width: 32,
+                height: 32,
+                child: Center(
+                  child: KapyIcon(
+                    KapyIcons.closeRounded,
+                    size: 12,
+                    color: palette.tonalKeyText,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

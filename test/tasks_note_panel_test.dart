@@ -27,6 +27,7 @@ import 'app_test.dart'
         store;
 import 'support/note_driver.dart';
 import 'test_fonts.dart';
+import 'support/ask_bar.dart';
 
 const _windowMaterial = MethodChannel('kapynotes/window_material');
 
@@ -512,7 +513,7 @@ void main() {
     }
 
     Future<void> narrowTo(WidgetTester tester, Note note) async {
-      await tester.tap(find.byKey(const ValueKey('tasks-filters')));
+      await openPageFilters(tester);
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(ValueKey('tasks-filter-menu-${note.id}')));
       await tester.pumpAndSettle();

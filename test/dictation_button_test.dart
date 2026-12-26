@@ -13,8 +13,8 @@ import 'package:kapy_notes/speech/local_model_store.dart';
 import 'package:kapy_notes/speech/local_models.dart';
 import 'package:kapy_notes/speech/transcriber.dart';
 import 'package:kapy_notes/ui/dictation_button.dart';
-import 'package:kapy_notes/ui/kapy_ai/kapy_ai_page.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_panel.dart';
+import 'package:kapy_notes/ui/kapy_ai/kapy_ask_bar.dart';
 import 'package:kapy_notes/ui/voice_note_ask.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -341,7 +341,7 @@ void main() {
       debugDefaultTargetPlatformOverride = null;
     });
 
-    testWidgets('the phone Kapy AI tab has the mic beside Ask', (tester) async {
+    testWidgets("the phone's ask box has the mic beside Ask", (tester) async {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
       tester.view
         ..physicalSize = const Size(390, 844)
@@ -353,16 +353,17 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: KapyTheme.light(),
-          home: KapyAiPage(
-            kapyAi: ai,
-            onOpenChat: () {},
-            onManageAccounts: () {},
-            account: null,
-            dictation: dictation,
+          home: Scaffold(
+            body: KapyAskBox(
+              kapyAi: ai,
+              matches: (_, _, _, _) => const SizedBox.shrink(),
+              onDone: (_) {},
+              dictation: dictation,
+            ),
           ),
         ),
       );
-      final field = find.byKey(const ValueKey('kapy-ai-page-field'));
+      final field = find.byKey(const ValueKey('kapy-ask-field'));
       await _settle(
         tester,
         () => dictation.phase == DictationPhase.listening,
@@ -520,12 +521,13 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: KapyTheme.light(),
-          home: KapyAiPage(
-            kapyAi: FakeKapyAi(pro: true),
-            onOpenChat: () {},
-            onManageAccounts: () {},
-            account: null,
-            dictation: dictation,
+          home: Scaffold(
+            body: KapyAskBox(
+              kapyAi: FakeKapyAi(pro: true),
+              matches: (_, _, _, _) => const SizedBox.shrink(),
+              onDone: (_) {},
+              dictation: dictation,
+            ),
           ),
         ),
       );
@@ -545,7 +547,7 @@ void main() {
       expect(dictation.phase, DictationPhase.idle);
       expect(
         tester
-            .widget<TextField>(find.byKey(const ValueKey('kapy-ai-page-field')))
+            .widget<TextField>(find.byKey(const ValueKey('kapy-ask-field')))
             .controller!
             .text,
         'what is on my list today',

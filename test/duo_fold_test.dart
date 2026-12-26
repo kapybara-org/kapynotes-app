@@ -283,8 +283,15 @@ void main() {
     await _pump(tester, _folded);
     await tester.tap(find.widgetWithText(NoteRow, 'Call with Arjun'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('page-kapy-ai')));
+    FocusManager.instance.primaryFocus?.unfocus();
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('kapy-note-pill-ask')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sum it up'));
+    await tester.pumpAndSettle();
+    ai.set(answering: false);
+    await tester.pumpAndSettle();
+    ai.calls.clear();
     expect(_sheet, findsOneWidget);
     final composer = find.descendant(
       of: _panel,

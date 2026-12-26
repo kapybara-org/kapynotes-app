@@ -242,6 +242,8 @@ class NoteEditor extends StatefulWidget {
     required this.engine,
     required this.highlighter,
     this.keepResultRoom = false,
+    this.onAskKapy,
+    this.askRoom = 0,
     this.cramped = false,
     this.phone = false,
     required this.resultsVisible,
@@ -432,6 +434,14 @@ class NoteEditor extends StatefulWidget {
   /// row of its own under writing that doesn't. Otherwise the result follows
   /// the writing at the end of its line, on a leader.
   final bool keepResultRoom;
+
+  /// Ask Kapy about this note, the first button on a phone's format bar
+  /// (KAP-1000); null leaves it off.
+  final VoidCallback? onAskKapy;
+
+  /// Room under the note's last line, so it scrolls above what floats over
+  /// the page's foot: a phone's Ask about this note pill.
+  final double askRoom;
 
   /// Whether the page around this editor is too short for its top and bottom
   /// padding, as on a phone on its side with the keyboard up. The lines take
@@ -7550,6 +7560,14 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       onPressed: plain && inCode ? null : press,
     );
     return [
+      if (widget.onAskKapy case final ask?)
+        FormatBarAction(
+          key: 'format-kapy',
+          label: 'Ask Kapy about this note',
+          icon: KapyIcons.sparklesOutlined,
+          lead: true,
+          onPressed: ask,
+        ),
       action(
         'format-attach',
         'Attach',
@@ -10396,6 +10414,11 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     // A phone on its side, with the keyboard up, has no room to spare: the
     // lines take the padding rather than being pushed out of sight.
     if (widget.cramped) basePadding = basePadding.copyWith(top: 0, bottom: 0);
+    if (widget.askRoom > 0 && !widget.cramped) {
+      basePadding = basePadding.copyWith(
+        bottom: basePadding.bottom + widget.askRoom,
+      );
+    }
     // Under the window's toolbar row the words start 12 below it and slide
     // under it as the note scrolls; with the find bar open, the bar and the
     // note stand below the row.

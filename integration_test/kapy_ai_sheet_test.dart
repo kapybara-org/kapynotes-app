@@ -6,9 +6,9 @@
 //     --target integration_test/kapy_ai_sheet_test.dart -d <device> \
 //     --dart-define=KAPYNOTES_SYNC=false
 //
-// Call with Arjun is opened from Notes, and its sparkle pulls Kapy AI up as
-// a sheet resting over the note, with the note's header and title still in
-// view. A question is typed and sent, the answer lands once the sheet says it
+// Call with Arjun is opened from Notes, and its Ask pill's Sum it up pulls
+// Kapy AI up as a sheet resting over the note (KAP-1000), with the note's
+// header and title still in view. A question is typed and sent, the answer lands once the sheet says it
 // is reading, and with the keyboard down the shot is taken dark, at 1× and 2×
 // text, with the sheet back at its rest and the answer on screen. At 1×, a
 // change follows: the note behind the sheet washed where Kapy AI wrote, and
@@ -135,18 +135,24 @@ void main() {
       }
       await tester.tap(find.widgetWithText(NoteRow, 'Call with Arjun'));
       await tester.pumpAndSettle();
-      final sparkle = find.byKey(const ValueKey('page-kapy-ai'));
-      await until(() => sparkle.evaluate().isNotEmpty, 'the note’s Kapy AI');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await settleKeyboard(tester, up: false);
+      final pill = find.byKey(const ValueKey('kapy-note-pill-ask'));
+      await until(() => pill.evaluate().isNotEmpty, 'the note’s Ask pill');
 
       // The sheet's route cancels the press it opens under, and the live
       // binding hands that cancel to its finder printer unless device pointer
       // events reach the app.
       binding.shouldPropagateDevicePointerEvents = true;
       addTearDown(() => binding.shouldPropagateDevicePointerEvents = false);
-      await tester.tap(sparkle);
+      await tester.tap(pill);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sum it up'));
       final panel = find.byKey(const ValueKey('kapy-ai-panel'));
       await until(() => panel.evaluate().isNotEmpty, 'the Kapy AI sheet');
       binding.shouldPropagateDevicePointerEvents = false;
+      ai.set(answering: false);
+      await tester.pumpAndSettle();
       expect(
         find.text('About Call with Arjun'),
         findsOneWidget,

@@ -27,7 +27,6 @@ import 'page_turn.dart' show TabPages, TabSwipe, TabSwipeArea;
 import 'phone_home_header.dart' show PhoneTitleBar;
 import 'pro_crown.dart';
 import 'profile_avatar.dart';
-import 'sidebar.dart' show SidebarSearchField;
 import 'window_drag_area.dart';
 
 /// What the notes list beside the spaces rail can show.
@@ -1337,16 +1336,17 @@ class TouchRail extends StatelessWidget {
 /// The tabs along a phone's bar (M01, P01): Notes, under its Notes and
 /// Folders headings, with Drawings and Shared as pages of Folders; Tasks;
 /// Calendar; and Kapy AI.
-enum PhoneTab { notes, tasks, calendar, kapyAi }
+enum PhoneTab { notes, tasks, calendar }
 
-/// A phone's way around: Notes, Tasks, Calendar and Kapy AI along the
-/// bottom, and the
-/// + on its own beside them. A tap or a hold on the + opens [createActions],
+/// A phone's way around: Notes, Tasks and Calendar along the bottom, the +
+/// on its own beside them, and over them [ask], the bar that finds and asks
+/// (KAP-1000). A tap or a hold on the + opens [createActions],
 /// the desktop's New, unless [onTapPlus] gives a tap its own. Both phones
 /// float the same capsule over the tab's [page] (Liquid Glass P1), glass on
 /// iOS 26 and later and solid elsewhere, Android's just clear of its own
-/// navigation. Scrolling down shrinks it to the open tab and a smaller +;
-/// scrolling up, or a tap on it, brings it back.
+/// navigation. Scrolling down shrinks it to the open tab and a smaller +, and
+/// [ask] slides down between them into one row; scrolling up, or a tap on
+/// it, brings it back.
 ///
 /// A sideways swipe on a tab's own page, where [canSwipe] lets it start,
 /// turns to the tab beside it in the bar's order: the pages follow the
@@ -1372,7 +1372,7 @@ class PhoneSpaces extends StatefulWidget {
     required this.page,
     this.canSwipe,
     this.showTasks = true,
-    this.showKapyAi = true,
+    this.ask,
     this.notesDot = false,
     this.onTapPlus,
     this.plusLabel = 'New',
@@ -1393,9 +1393,12 @@ class PhoneSpaces extends StatefulWidget {
   /// to the tab beside, as on a tab's own page; null where none does.
   final bool Function(Offset position)? canSwipe;
 
-  /// Whether the build carries Tasks and Kapy AI, for their tabs.
+  /// Whether the build carries Tasks, for its tab.
   final bool showTasks;
-  final bool showKapyAi;
+
+  /// The bar that finds and asks, over the tabs at rest and between the open
+  /// tab and the + once they shrink; null for none.
+  final Widget? ask;
 
   /// Whether something waits in Shared, under Notes' Folders heading: a clay
   /// dot on Notes' icon, for a tab other than Notes to show it.
@@ -1410,6 +1413,12 @@ class PhoneSpaces extends StatefulWidget {
   static const double _barLift = 22;
   static const double _plusExtent = 62;
   static const double _plusGap = 19;
+
+  /// The ask bar: 48 tall, 10 over the tabs at rest, and 8 from the open tab
+  /// and the + once it has slid down between them.
+  static const double askHeight = 48;
+  static const double _askGap = 10;
+  static const double _askBeside = 8;
 
   /// Shrunk on scroll: a 64 by 48 capsule round the open tab and a 48 +,
   /// both 4 higher than the full bar's foot.
@@ -1548,8 +1557,6 @@ class _PhoneSpacesState extends State<PhoneSpaces>
       icon: KapyIcons.calendarDateOutlined,
       label: 'Calendar',
     ),
-    if (widget.showKapyAi)
-      (to: PhoneTab.kapyAi, icon: KapyIcons.sparklesOutlined, label: 'Kapy AI'),
   ];
 
   int _placeOf(PhoneTab tab) =>
@@ -1790,11 +1797,7 @@ class _PhoneSpacesState extends State<PhoneSpaces>
               IgnorePointer(
                 child: ClipRect(
                   clipper: _Below(
-                    MediaQuery.paddingOf(context).top +
-                        PhoneTitleBar.height +
-                        SidebarSearchField.phoneExtent(
-                          MediaQuery.textScalerOf(context),
-                        ),
+                    MediaQuery.paddingOf(context).top + PhoneTitleBar.height,
                   ),
                   child: FadeTransition(
                     opacity: ReverseAnimation(_fade),
@@ -1816,7 +1819,11 @@ class _PhoneSpacesState extends State<PhoneSpaces>
             PhoneSpaces._lift(context),
           ),
           child: SizedBox(
-            height: PhoneSpaces._barHeight,
+            height:
+                PhoneSpaces._barHeight +
+                (widget.ask == null
+                    ? 0
+                    : PhoneSpaces.askHeight + PhoneSpaces._askGap),
             child: LayoutBuilder(
               builder: (context, constraints) => AnimatedBuilder(
                 animation: Listenable.merge([
@@ -1984,9 +1991,25 @@ class _PhoneSpacesState extends State<PhoneSpaces>
         ],
       ),
     );
+    final ask = widget.ask;
     return Stack(
       clipBehavior: Clip.none,
       children: [
+        if (ask != null)
+          Positioned(
+            key: const ValueKey('phone-ask-place'),
+            left: between(0, width + PhoneSpaces._askBeside, t),
+            right: between(0, plusExtent + PhoneSpaces._askBeside, t),
+            bottom: between(
+              PhoneSpaces._barHeight + PhoneSpaces._askGap,
+              PhoneSpaces._shrunkRise,
+              t,
+            ),
+            height: PhoneSpaces.askHeight,
+            // Over the tabs at rest, the ask bar is the highest thing here,
+            // so toasts keep above it.
+            child: ToastClearance(child: ask),
+          ),
         if (neck > 0.01)
           Positioned(
             key: const ValueKey('phone-bar-neck'),

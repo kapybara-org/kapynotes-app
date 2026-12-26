@@ -62,6 +62,7 @@ import 'support/note_driver.dart';
 import 'support/store_updates.dart';
 import 'sync/fake_server.dart';
 import 'test_fonts.dart';
+import 'support/ask_bar.dart';
 
 const _body = '''
 Lisbon trip budget
@@ -1023,10 +1024,7 @@ void main() {
       platform: TargetPlatform.windows,
       updateReady: true,
     );
-    expect(
-      find.byKey(const ValueKey('page-more-update-dot')),
-      findsOneWidget,
-    );
+    expect(find.byKey(const ValueKey('page-more-update-dot')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('page-more')));
     await tester.pumpAndSettle();
     await expectLater(
@@ -3190,7 +3188,7 @@ void main() {
           ]);
         }
         await tapAndSettle(tester, 'note-back');
-        await tapAndSettle(tester, 'phone-filters');
+        await openPageFilters(tester);
         await tapAndSettle(tester, 'sidebar-notes-filter');
         await matches('notes_filter');
       });
@@ -3203,11 +3201,20 @@ void main() {
         await matches('new_menu');
       });
 
-      testWidgets('phone quick find, $name', (tester) async {
+      // The ask bar's box over Notes (KAP-1000 B1): what Notes suggests,
+      // then what typing finds, with Ask last.
+      testWidgets('phone ask box, $name', (tester) async {
         await pumpPhone(tester);
         await tapAndSettle(tester, 'note-back');
-        await tapAndSettle(tester, 'sidebar-search-field');
-        await matches('quick_find');
+        await openAskBox(tester);
+        await matches('ask_box');
+      });
+
+      testWidgets('phone ask box, typing, $name', (tester) async {
+        await pumpPhone(tester);
+        await tapAndSettle(tester, 'note-back');
+        await searchFromAskBar(tester, 'trip');
+        await matches('ask_box_typing');
       });
 
       testWidgets('phone tasks, $name', (tester) async {
@@ -3227,7 +3234,7 @@ void main() {
         await matches('tasks');
       });
 
-      // M13 with a search typed, and M13a: Do now over Up next, the line
+      // M13 under the ask bar's box, and M13a: Do now over Up next, the line
       // after it and Later. The boards are drawn on an iPhone.
       if (phone == 'iphone') {
         Future<void> openBoardTasks(
@@ -3241,14 +3248,10 @@ void main() {
           await tapAndSettle(tester, 'bar-tasks');
         }
 
-        testWidgets('phone tasks, searching, $name', (tester) async {
+        testWidgets('phone tasks, the ask box, $name', (tester) async {
           await openBoardTasks(tester);
-          await tester.enterText(
-            find.byKey(const ValueKey('tasks-search-field')),
-            'sintra',
-          );
-          await tester.pumpAndSettle();
-          await matches('tasks_search');
+          await openAskBox(tester);
+          await matches('tasks_ask_box');
         });
 
         testWidgets('phone tasks, Do now and Up next, $name', (tester) async {
@@ -3265,7 +3268,7 @@ void main() {
           final trip = goldenNotes.notes.firstWhere(
             (note) => note.title == 'Lisbon trip',
           );
-          await tapAndSettle(tester, 'tasks-filters');
+          await openPageFilters(tester);
           await tapAndSettle(tester, 'tasks-filter-menu-${trip.id}');
         }
 

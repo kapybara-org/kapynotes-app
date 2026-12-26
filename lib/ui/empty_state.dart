@@ -146,8 +146,10 @@ class EmptyState extends StatelessWidget {
     final between = this.between;
     final below = this.below;
     if (inList) {
+      // Over a short list, under the phone's ask bar at large text, it
+      // scrolls rather than run past its room.
       return Center(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
           child: Column(
             mainAxisSize: MainAxisSize.min,

@@ -37,6 +37,7 @@ import 'keyboard_support.dart';
 import 'offline_binding.dart';
 import 'rates_support.dart';
 import 'screenshot.dart';
+import '../test/support/ask_bar.dart';
 
 class _MemoryStore extends LocalStore {
   _MemoryStore() : super(fileName: 'phone-tasks-integration.json');
@@ -348,29 +349,31 @@ void main() {
       await tap('note-back');
     }
     await tap('bar-tasks');
-    expect(find.text('Search tasks'), findsOneWidget);
+    expect(find.text('Search or ask Kapy'), findsOneWidget);
     expect(find.text('6'), findsWidgets, reason: 'Tasks 6, Later left out');
     await shot('m13');
 
-    final field = find.byKey(const ValueKey('tasks-search-field'));
-    await tester.tap(field);
-    await tester.enterText(field, 'sintra');
-    await tester.pumpAndSettle();
-    expect(find.text('Book the Sintra train tickets'), findsOneWidget);
-    expect(find.text('Book the room'), findsNothing);
+    await searchFromAskBar(tester, 'sintra');
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('kapy-ask-box')),
+        matching: find.text('Book the Sintra train tickets'),
+      ),
+      findsOneWidget,
+    );
     await shot('m13-search');
-    await tester.tap(find.byTooltip('Clear search'));
-    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
     await settleKeyboard(tester, up: false);
 
-    await tap('tasks-filters');
+    await openPageFilters(tester);
     expect(find.byKey(const ValueKey('tasks-filter-menu-all')), findsOneWidget);
     expect(find.byKey(ValueKey('tasks-filter-menu-$lisbon')), findsOneWidget);
     await shot('m13-filter');
     await tap('tasks-filter-menu-$quote');
     expect(find.text('Ask Ana which Sintra palace to skip'), findsNothing);
     await shot('m13-filter-one-note');
-    await tap('tasks-filters');
+    await tap('tasks-filter-chip-open');
     await tap('tasks-filter-menu-all');
 
     await tap('tasks-pair-right');

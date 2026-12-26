@@ -21,6 +21,7 @@ import 'compact_icon_button.dart';
 import 'editor/editor_context_menu.dart';
 import 'floating_glass.dart';
 import 'keycap.dart';
+import 'kapy_ai/kapy_ask_bar.dart' show KapyAskMatches;
 import 'notes_list.dart' show NoteGlance, NotesShow;
 import 'settings_dialog.dart' show SettingsIndex, SettingsSection;
 import 'settings_search.dart';
@@ -281,7 +282,16 @@ class CommandMenu extends StatefulWidget {
     this.drawings = false,
     this.field,
     this.onSetTaskDone,
+    this.box,
   });
+
+  /// Inside the ask bar's box (KAP-1000): the results alone, under the box's
+  /// own [field], in one card that lists from the bottom, with Ask Kapy last,
+  /// nearest the thumb, and a note whose title is exactly what was typed just
+  /// above it. Before typing it lists only the recent notes, and those only
+  /// without Kapy AI, whose suggestions take their place. The box's return
+  /// opens the first row through it while Kapy AI is off.
+  final KapyAskMatches? box;
 
   /// A phone's Quick find: full height, with Cancel (or Android's back
   /// arrow), scope pills, and tasks that check off in place.
@@ -435,6 +445,28 @@ class _CommandMenuState extends State<CommandMenu> {
   /// What the results are narrowed to: a phone's pills change it.
   late _Scope _scope = widget.drawings ? _Scope.drawings : _Scope.all;
 
+  /// In the box, what its field held when the results were last built.
+  String _searched = '';
+
+  @override
+  void initState() {
+    super.initState();
+    final box = widget.box;
+    if (box == null) return;
+    _searched = _field.text;
+    _field.addListener(_followBox);
+    box.pickFirst = () {
+      if (_rows.firstOrNull case final first?) _choose(first);
+    };
+  }
+
+  /// The box's field changed: its words, not only its caret.
+  void _followBox() {
+    if (_field.text == _searched) return;
+    _searched = _field.text;
+    _search(_field.text);
+  }
+
   /// Tasks checked off here, which keep their rows until Quick find closes.
   final Set<String> _done = {};
 
@@ -449,6 +481,10 @@ class _CommandMenuState extends State<CommandMenu> {
 
   @override
   void dispose() {
+    if (widget.box case final box?) {
+      _field.removeListener(_followBox);
+      box.pickFirst = null;
+    }
     _picker?.dispose();
     if (widget.field == null) _field.dispose();
     _scroll.dispose();
@@ -584,7 +620,69 @@ class _CommandMenuState extends State<CommandMenu> {
 
   List<_Line> _build(String query) {
     final text = query.trim();
+    if (widget.box != null) {
+      return _apart(
+        text.isEmpty
+            ? (widget.askKapyAi ? const [] : _recentLines())
+            : _inBox(_whileTyping(text), text),
+      );
+    }
     return _apart(text.isEmpty ? _beforeTyping() : _whileTyping(text));
+  }
+
+  /// What typing finds, as the box lists it: meetings under Calendar, and
+  /// at the end, nearest the box, a note titled exactly what was typed, then
+  /// Ask Kapy, which return also does.
+  List<_Line> _inBox(List<_Line> lines, String text) {
+    final typed = text.toLowerCase();
+    bool exact(_Line line) =>
+        line.choice is OpenNoteChoice &&
+        line.title.trim().toLowerCase() == typed;
+    final kept = [
+      for (final line in lines)
+        if (line.heading == 'Meetings')
+          const _Line.heading('Calendar')
+        else if (line.choice is! AskKapyAiChoice && !exact(line))
+          line,
+    ];
+    return [
+      for (final (index, line) in kept.indexed)
+        // A heading left with no rows under it goes with them; Nothing
+        // matches stays.
+        if (line.heading == null ||
+            line.heading!.startsWith('No') ||
+            (index + 1 < kept.length && kept[index + 1].heading == null))
+          line,
+      ...lines.where(exact),
+      if (widget.askKapyAi)
+        _Line.row(
+          leading: const _AskMark(),
+          title: 'Ask Kapy about “$text”',
+          detail: 'Or press return',
+          choice: AskKapyAiChoice(text),
+        ),
+    ];
+  }
+
+  /// The notes opened last, as the box lists them before typing.
+  List<_Line> _recentLines() {
+    final notes = widget.notes;
+    final listed = _listsAsNote;
+    final recent = [
+      for (final id in widget.recentIds)
+        if (notes.byId(id) case final note?
+            when listed(note) &&
+                !note.isArchived &&
+                !note.isTrashed &&
+                (!note.isHidden || widget.hiddenUnlocked))
+          note,
+    ].take(CommandMenu.perKind);
+    return [
+      if (recent.isNotEmpty) ...[
+        const _Line.heading('Recent'),
+        for (final note in recent) _noteRow(note),
+      ],
+    ];
   }
 
   /// [lines] with no two notes' rows alike (KAP-893). Notes that share a
@@ -994,6 +1092,9 @@ class _CommandMenuState extends State<CommandMenu> {
   void _choose(int index) {
     final line = _lines.elementAtOrNull(index);
     if (line?.action case final action?) return action();
+    if ((line?.choice, widget.box?.ask) case (AskKapyAiChoice(), final ask?)) {
+      return ask();
+    }
     if (line?.choice case final choice?) widget.onChosen(choice);
   }
 
@@ -1022,6 +1123,7 @@ class _CommandMenuState extends State<CommandMenu> {
     final palette = context.palette;
     final top = commandMenuTop(MediaQuery.sizeOf(context));
     final terms = noteSearchTerms(_field.text);
+    if (widget.box != null) return _boxCard(terms, palette);
     if (widget.phone) {
       final picker = _picker;
       final page = Material(
@@ -1097,6 +1199,63 @@ class _CommandMenuState extends State<CommandMenu> {
     final host = widget.settingsIndex;
     if (host == null) return menu;
     return Stack(children: [menu, host((index) => _settings = index)]);
+  }
+
+  /// The box's results: one card, its headings inside it, scrolled from the
+  /// bottom so the last row sits on the box.
+  Widget _boxCard(List<String> terms, CalcPalette palette) {
+    if (_lines.isEmpty) return const SizedBox.shrink();
+    final rule = BorderSide(
+      color: palette.pageBorder,
+      width: AppHairline.of(context),
+    );
+    final page = Container(
+      key: const ValueKey('command-menu'),
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: palette.cardBackground,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        child: SingleChildScrollView(
+          controller: _scroll,
+          reverse: true,
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          padding: const EdgeInsets.fromLTRB(4, 0, 4, 6),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var index = 0; index < _lines.length; index++)
+                if (_lines[index].heading != null)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 12),
+                    child: _line(index, terms, palette),
+                  )
+                else if (_lines[index].choice is AskKapyAiChoice)
+                  Container(
+                    margin: const EdgeInsets.only(top: 6),
+                    decoration: BoxDecoration(
+                      color: palette.controlBackground,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: _line(index, terms, palette),
+                  )
+                else if (index > 0 && _lines[index - 1].heading == null)
+                  DecoratedBox(
+                    decoration: BoxDecoration(border: Border(top: rule)),
+                    child: _line(index, terms, palette),
+                  )
+                else
+                  _line(index, terms, palette),
+            ],
+          ),
+        ),
+      ),
+    );
+    final host = widget.settingsIndex;
+    if (host == null) return page;
+    return Stack(children: [page, host((index) => _settings = index)]);
   }
 
   /// A phone's field: a quiet well in the fill, then Cancel, or Android's
@@ -1862,6 +2021,31 @@ class _CommandMenuState extends State<CommandMenu> {
           const Spacer(),
           hint('esc', 'Close'),
         ],
+      ),
+    );
+  }
+}
+
+/// Ask Kapy's mark in the box: the sparkle on a warm square.
+class _AskMark extends StatelessWidget {
+  const _AskMark();
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Container(
+      width: 30,
+      height: 30,
+      decoration: BoxDecoration(
+        color: palette.tonalBackground,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Center(
+        child: KapyIcon(
+          KapyIcons.sparklesOutlined,
+          size: 16,
+          color: palette.tonalForeground,
+        ),
       ),
     );
   }

@@ -464,17 +464,42 @@ Future<void> pickPageAction(WidgetTester tester, String value) async {
   await tester.pumpAndSettle();
 }
 
-/// Opens a phone's filter row, which starts put away behind its button. A
-/// wide layout has no button: its row is always there.
+/// Opens a phone's filter row, which starts put away until View in the ask
+/// bar's box asks for it (KAP-1000). A wide layout has no bar: its row is
+/// always there.
 Future<void> openPhoneFilters(WidgetTester tester) async {
-  final button = find.byKey(const ValueKey('phone-filters'));
-  if (button.evaluate().isEmpty) return;
   if (find.byKey(const ValueKey('phone-filter-row')).evaluate().isNotEmpty) {
     return;
   }
-  await tester.tap(button);
+  // A folder's page keeps its search well, with the filter button beside it.
+  final button = find.byKey(const ValueKey('phone-filters'));
+  if (button.evaluate().isNotEmpty) {
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    return;
+  }
+  final bar = find.byKey(const ValueKey('kapy-ask-bar'));
+  if (bar.evaluate().isEmpty) return;
+  await tester.tap(bar);
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const ValueKey('kapy-ask-view')));
   await tester.pumpAndSettle();
 }
+
+/// Puts a phone's filter row away again, through the ask box's View.
+Future<void> putPhoneFiltersAway(WidgetTester tester) async {
+  if (find.byKey(const ValueKey('phone-filter-row')).evaluate().isEmpty) {
+    return;
+  }
+  await tester.tap(find.byKey(const ValueKey('kapy-ask-bar')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const ValueKey('kapy-ask-view')));
+  await tester.pumpAndSettle();
+}
+
+/// The Filtered chip a phone's Notes shows under its title while a filter
+/// narrows the list and the row is put away (KAP-1000).
+Finder get phoneFilteredChip => find.byKey(const ValueKey('notes-filter-chip'));
 
 /// Chooses [show] in the View menu beside the rail, or a phone's filter.
 Future<void> showInFilter(WidgetTester tester, NotesShow show) async {
@@ -10788,8 +10813,10 @@ void main() {
         });
         await pumpWithWaiting(tester, size: const Size(393, 852));
         await showNotesList(tester);
+        // The ask bar sits over the tabs at rest (KAP-1000): the bar's top
+        // is its top.
         final barTop = tester
-            .getTopLeft(find.byKey(const ValueKey('phone-bar')))
+            .getTopLeft(find.byKey(const ValueKey('kapy-ask-bar')))
             .dy;
         Finder listIn(Type page) => find
             .descendant(
@@ -11155,12 +11182,15 @@ void main() {
       }
 
       Future<void> search(WidgetTester tester, String words) async {
+        // A phone searches from the ask bar's box (KAP-1000).
+        final bar = find.byKey(const ValueKey('kapy-ask-bar'));
+        final phone = bar.evaluate().isNotEmpty;
         await tapAndSettle(
           tester,
-          find.byKey(const ValueKey('sidebar-search-field')),
+          phone ? bar : find.byKey(const ValueKey('sidebar-search-field')),
         );
         await tester.enterText(
-          find.byKey(const ValueKey('command-menu-field')),
+          find.byKey(ValueKey(phone ? 'kapy-ask-field' : 'command-menu-field')),
           words,
         );
         await tester.pumpAndSettle();
@@ -12770,8 +12800,17 @@ void main() {
     expect(find.byKey(const ValueKey('home-title-notes')), findsNothing);
   });
 
-  testWidgets('a phone keeps its filter row out of the way until its button '
-      'asks for it, and the list takes the room', (tester) async {
+  /// View in the ask bar's box, which shows a phone's filter row or puts it
+  /// away (KAP-1000).
+  Future<void> tapView(WidgetTester tester) async {
+    await tester.tap(find.byKey(const ValueKey('kapy-ask-bar')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('kapy-ask-view')));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets("a phone keeps its filter row out of the way until the ask "
+      "box's View asks for it, and the list takes the room", (tester) async {
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
     await notes.load();
@@ -12781,15 +12820,13 @@ void main() {
 
     final row = find.byKey(const ValueKey('phone-filter-row'));
     expect(row, findsNothing);
-
-    final button = find.byKey(const ValueKey('phone-filters'));
-    expect(tester.getSize(button), const Size(44, 44));
+    expect(find.byKey(const ValueKey('phone-filters')), findsNothing);
     final listTop = tester
         .getRect(find.widgetWithText(NoteRow, 'A quiet list'))
         .top;
 
-    await tester.tap(button);
-    await tester.pumpAndSettle();
+    await tapView(tester);
+    expect(find.byKey(const ValueKey('kapy-ask-box')), findsNothing);
     expect(row, findsOneWidget);
     expect(find.byKey(const ValueKey('sidebar-notes-filter')), findsOneWidget);
     expect(
@@ -12798,15 +12835,13 @@ void main() {
       reason: 'the row moved the list down',
     );
 
-    await tester.tap(button);
-    await tester.pumpAndSettle();
+    await tapView(tester);
     expect(row, findsNothing);
   });
 
   testWidgets('a phone keeps its filter row open while a filter narrows the '
-      'list, and its button says so whether the row is open or shut', (
-    tester,
-  ) async {
+      'list, and with the row put away a Filtered chip says so, opens the '
+      'row again and clears the filter', (tester) async {
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
     final tags = TagStore(store);
@@ -12818,26 +12853,30 @@ void main() {
     await showNotesList(tester);
     await openPhoneFilters(tester);
 
-    final button = find.byKey(const ValueKey('phone-filters'));
-    final dot = find.byKey(const ValueKey('phone-filters-dot'));
-    expect(dot, findsNothing);
+    final rowShown = find.byKey(const ValueKey('phone-filter-row'));
+    final chip = find.byKey(const ValueKey('notes-filter-chip'));
+    expect(chip, findsNothing);
 
     await tester.tap(find.byKey(ValueKey('phone-tag-${travel.id}')));
     await tester.pumpAndSettle();
-    expect(dot, findsOneWidget, reason: 'a filter is on, shown or not');
+    expect(rowShown, findsOneWidget, reason: 'the row stays while it narrows');
+    expect(chip, findsNothing, reason: 'the open row says it itself');
 
-    await tester.tap(button);
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('phone-filter-row')), findsNothing);
-    expect(dot, findsOneWidget);
+    await tapView(tester);
+    expect(rowShown, findsNothing);
+    expect(chip, findsOneWidget);
+    expect(find.widgetWithText(NoteRow, 'Groceries'), findsNothing);
 
-    await tester.tap(button);
+    await tester.tap(find.byKey(const ValueKey('notes-filter-chip-open')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(ValueKey('phone-tag-${travel.id}')));
-    await tester.pumpAndSettle();
+    expect(rowShown, findsOneWidget);
+    expect(chip, findsNothing);
 
-    expect(find.byKey(const ValueKey('phone-filter-row')), findsOneWidget);
-    expect(dot, findsNothing);
+    await tapView(tester);
+    await tester.tap(find.byKey(const ValueKey('notes-filter-chip-clear')));
+    await tester.pumpAndSettle();
+    expect(chip, findsNothing);
+    expect(find.widgetWithText(NoteRow, 'Groceries'), findsOneWidget);
   });
 
   testWidgets('a phone says where to find a note after hiding it', (
@@ -14300,7 +14339,10 @@ void main() {
           await tester.pumpAndSettle();
         }
 
+        // The ask bar's box, which View is in, takes the keyboard itself.
         await openPhoneFilters(tester);
+        expect(tester.testTextInput.isVisible, isFalse);
+        tester.testTextInput.log.clear();
         await choose('archive');
         expect(find.widgetWithText(NoteRow, 'Archived note'), findsOneWidget);
         expect(find.byType(NoteEditor), findsNothing);
@@ -14840,12 +14882,13 @@ void main() {
         expect(find.byKey(const ValueKey('pinned-page')), findsNothing);
       });
 
-      testWidgets("the first heading keeps Pinned's gap under the search, "
-          'whether it is Pinned, Today, or Drawings\' first', (tester) async {
-        final search = find.byKey(const ValueKey('sidebar-search-field'));
+      testWidgets("the first heading keeps Pinned's gap under the header, "
+          'whether it is Pinned or Today', (tester) async {
+        // Notes has no search well under its header now (KAP-1000).
+        final header = find.byType(PhoneHomeHeader);
         final first = find.byKey(const ValueKey('phone-day-heading')).first;
         double under(Finder heading) =>
-            tester.getTopLeft(heading).dy - tester.getBottomLeft(search).dy;
+            tester.getTopLeft(heading).dy - tester.getBottomLeft(header).dy;
 
         await pumpPinned(tester, 1);
         expect(
@@ -14863,11 +14906,6 @@ void main() {
           findsOneWidget,
         );
         expect(under(today), pinnedGap, reason: 'Today sits where Pinned did');
-
-        final drawing = notes.create(drawing: true);
-        notes.updateDrawing(drawing.id, NoteDrawing.empty, title: 'Deck flow');
-        await openPhoneDrawings(tester);
-        expect(under(find.text('Recent')), pinnedGap, reason: 'Drawings');
       });
 
       testWidgets('nothing pinned draws no section', (tester) async {
@@ -15273,7 +15311,7 @@ void main() {
           await pumpPinned(tester, 3, size: const Size(412, 915));
           expect(tester.takeException(), isNull);
           expect(find.byKey(const ValueKey('phone-filter-row')), findsNothing);
-          expect(find.byKey(const ValueKey('phone-filters')), findsOneWidget);
+          expect(find.byKey(const ValueKey('kapy-ask-bar')), findsOneWidget);
           void fits(Finder within, String where) {
             expect(tester.takeException(), isNull, reason: where);
             for (final text in tester.widgetList<Text>(
@@ -15338,8 +15376,7 @@ void main() {
             lessThanOrEqualTo(pillBox.bottom),
             reason: 'All notes is whole inside its pill',
           );
-          await tester.tap(find.byKey(const ValueKey('phone-filters')));
-          await tester.pumpAndSettle();
+          await putPhoneFiltersAway(tester);
           await tester.tap(viewAll);
           await tester.pumpAndSettle();
           fits(find.byKey(const ValueKey('pinned-page')), 'Pinned');
@@ -15494,8 +15531,8 @@ void main() {
         ),
       );
 
-      testWidgets('the search field reads "Search notes and tasks" because '
-          'Quick find, which it opens, finds tasks too', (tester) async {
+      testWidgets('the ask bar names tasks and events, which its box finds '
+          'too, beside notes', (tester) async {
         notes.create(body: 'Lisbon trip\n☐ Renew passport before the trip');
         final tasks = TaskLibrary(
           notes: notes,
@@ -15507,18 +15544,18 @@ void main() {
         await pumpApp(tester, size: const Size(393, 852), tasks: tasks);
         await showNotesList(tester);
 
-        final field = find.byKey(const ValueKey('sidebar-search-field'));
+        final bar = find.byKey(const ValueKey('kapy-ask-bar'));
         expect(
           find.descendant(
-            of: field,
-            matching: find.text('Search notes and tasks'),
+            of: bar,
+            matching: find.text('Search notes, tasks and events'),
           ),
           findsOneWidget,
         );
-        await tester.tap(field);
+        await tester.tap(bar);
         await tester.pumpAndSettle();
         await tester.enterText(
-          find.byKey(const ValueKey('command-menu-field')),
+          find.byKey(const ValueKey('kapy-ask-field')),
           'passport',
         );
         await tester.pumpAndSettle();
@@ -15856,10 +15893,11 @@ void main() {
         await openPhoneFilters(tester);
         await tester.tap(find.byKey(ValueKey('phone-tag-${travel.id}')));
         await tester.pumpAndSettle();
+        await putPhoneFiltersAway(tester);
         return trip.id;
       }
 
-      final dot = find.byKey(const ValueKey('phone-filters-dot'));
+      final dot = phoneFilteredChip;
       final trip = find.widgetWithText(NoteRow, 'Lisbon trip');
 
       void expectFiltered() {
@@ -16292,7 +16330,14 @@ void main() {
                 ),
               );
             }
-            await tester.tap(find.byKey(ValueKey(opener)));
+            if (opener == 'tasks-filters') {
+              // Filter in the ask bar's box opens it (KAP-1000).
+              await tester.tap(find.byKey(const ValueKey('kapy-ask-bar')));
+              await tester.pumpAndSettle();
+              await tester.tap(find.byKey(const ValueKey('kapy-ask-view')));
+            } else {
+              await tester.tap(find.byKey(ValueKey(opener)));
+            }
             await tester.pumpAndSettle();
             final items = find.byWidgetPredicate(
               (widget) => widget is PopupMenuItem,
@@ -16469,15 +16514,20 @@ void main() {
       }
 
       Future<void> openFolder(WidgetTester tester, Folder folder) async {
+        // At large text a row can sit below the list's foot, over the ask
+        // bar: scrolled up first, as a person would.
+        Future<void> reach(Finder finder) async {
+          await tester.ensureVisible(finder);
+          await tester.pumpAndSettle();
+          await tap(tester, finder);
+        }
+
         await showFolders(tester);
         if (find.byKey(ValueKey('folder-${folder.id}')).evaluate().isEmpty) {
-          await tap(tester, find.byKey(ValueKey('folder-chevron-${work.id}')));
-          await tap(
-            tester,
-            find.byKey(ValueKey('folder-chevron-${clients.id}')),
-          );
+          await reach(find.byKey(ValueKey('folder-chevron-${work.id}')));
+          await reach(find.byKey(ValueKey('folder-chevron-${clients.id}')));
         }
-        await tap(tester, find.byKey(ValueKey('folder-${folder.id}')));
+        await reach(find.byKey(ValueKey('folder-${folder.id}')));
       }
 
       testWidgets("after a visit to Tasks a folder's note still opens, and "
@@ -18200,11 +18250,11 @@ void main() {
         );
       });
 
-      testWidgets('Quick find finds a note for a later day', (tester) async {
+      testWidgets('the ask bar finds a note for a later day', (tester) async {
         await pumpLater(tester);
-        await tap(tester, find.byKey(const ValueKey('sidebar-search-field')));
+        await tap(tester, find.byKey(const ValueKey('kapy-ask-bar')));
         await tester.enterText(
-          find.byKey(const ValueKey('command-menu-field')),
+          find.byKey(const ValueKey('kapy-ask-field')),
           'Board',
         );
         await tester.pumpAndSettle();
@@ -18218,7 +18268,7 @@ void main() {
       });
 
       testWidgets("one note for a later day, end to end on a phone: off Home's "
-          "days and out of the day groups even pinned, found by Quick find, "
+          "days and out of the day groups even pinned, found by the ask bar, "
           "on its day in the week, and filled on its day in the month sheet", (
         tester,
       ) async {
@@ -18246,9 +18296,9 @@ void main() {
         await tester.pumpAndSettle();
         expect(listed('Renewal notes'), findsNothing);
 
-        await tap(tester, find.byKey(const ValueKey('sidebar-search-field')));
+        await tap(tester, find.byKey(const ValueKey('kapy-ask-bar')));
         await tester.enterText(
-          find.byKey(const ValueKey('command-menu-field')),
+          find.byKey(const ValueKey('kapy-ask-field')),
           'Renewal',
         );
         await tester.pumpAndSettle();
@@ -18311,14 +18361,15 @@ void main() {
 
       await tester.tap(find.byKey(ValueKey('phone-tag-${travel.id}')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('phone-filters-dot')), findsOneWidget);
+      await putPhoneFiltersAway(tester);
+      expect(phoneFilteredChip, findsOneWidget);
       expect(
         find.descendant(of: heading, matching: find.text('1')),
         findsOneWidget,
       );
 
       await viewAllPinned(tester);
-      expect(find.byKey(const ValueKey('phone-filters-dot')), findsNothing);
+      expect(phoneFilteredChip, findsNothing);
       for (final title in ['Lisbon trip', 'Reading list']) {
         expect(find.widgetWithText(NoteRow, title), findsOneWidget);
       }
@@ -18344,6 +18395,7 @@ void main() {
         await openPhoneFilters(tester);
         await tester.tap(find.byKey(ValueKey('phone-tag-${travel.id}')));
         await tester.pumpAndSettle();
+        await putPhoneFiltersAway(tester);
 
         if (chevron) {
           await tester.tap(find.byKey(const ValueKey('page-back')));
@@ -18353,11 +18405,12 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byKey(const ValueKey('pinned-page')), findsNothing);
         ends.add([
-          find.byKey(const ValueKey('phone-filters-dot')).evaluate().length,
+          phoneFilteredChip.evaluate().length,
           for (final title in ['Lisbon trip', 'Reading list', 'Groceries'])
             find.widgetWithText(NoteRow, title).evaluate().length,
         ]);
 
+        await openPhoneFilters(tester);
         await tester.tap(find.byKey(ValueKey('phone-tag-${travel.id}')));
         await tester.pumpAndSettle();
       }
@@ -18785,27 +18838,20 @@ void main() {
       expect(find.byType(NoteEditor), findsOneWidget);
     });
 
-    testWidgets('the search field and a pull down both open Quick find', (
+    testWidgets('the ask bar and a pull down both open the ask box', (
       tester,
     ) async {
       notes.create(body: 'Groceries');
       await pumpApp(tester, size: const Size(393, 852));
       await showNotesList(tester);
 
-      expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('sidebar-search-field')),
-          matching: find.text('Search notes'),
-        ),
-        findsOneWidget,
-        reason: 'without Tasks there are only notes to find',
-      );
-      await tester.tap(find.byKey(const ValueKey('sidebar-search-field')));
+      final box = find.byKey(const ValueKey('kapy-ask-box'));
+      await tester.tap(find.byKey(const ValueKey('kapy-ask-bar')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('command-menu')), findsOneWidget);
+      expect(box, findsOneWidget);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('command-menu')), findsNothing);
+      expect(box, findsNothing);
 
       await tester.fling(
         find.widgetWithText(NoteRow, 'Groceries'),
@@ -18813,7 +18859,7 @@ void main() {
         1000,
       );
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('command-menu')), findsOneWidget);
+      expect(box, findsOneWidget);
     });
 
     testWidgets('Drawings is rows under Recent, each led by its thumbnail', (
@@ -21749,7 +21795,8 @@ void main() {
       await openPhoneFilters(tester);
       await tester.tap(find.byKey(ValueKey('phone-tag-${travel.id}')));
       await tester.pumpAndSettle();
-      final dot = find.byKey(const ValueKey('phone-filters-dot'));
+      await putPhoneFiltersAway(tester);
+      final dot = phoneFilteredChip;
       expect(dot, findsOneWidget);
       expect(find.widgetWithText(NoteRow, 'Groceries'), findsNothing);
 
@@ -21776,13 +21823,14 @@ void main() {
       await openPhoneFilters(tester);
       await tester.tap(find.byKey(ValueKey('phone-tag-${travel.id}')));
       await tester.pumpAndSettle();
+      await putPhoneFiltersAway(tester);
       final row = find.widgetWithText(NoteRow, 'Lisbon trip');
       await tester.dragFrom(
         Offset(5, tester.getCenter(row).dy),
         const Offset(200, 0),
       );
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('phone-filters-dot')), findsOneWidget);
+      expect(phoneFilteredChip, findsOneWidget);
       expect(find.byKey(const ValueKey('home-title-notes')), findsOneWidget);
     });
 
@@ -21803,16 +21851,18 @@ void main() {
       expect(find.byKey(ValueKey('swipe-pin-${trip.id}')), findsOneWidget);
       expect(find.byKey(const ValueKey('pinned-page')), findsOneWidget);
     });
-    testWidgets("after a note Quick find opened, the page's Back goes back "
-        'to Quick find as the phone\'s back does, and the next one starts '
+    testWidgets("after a note the ask box found, the page's Back goes back "
+        'to the box as the phone\'s back does, and the next one starts '
         'empty (KAP-488)', (tester) async {
       await notes.load();
       notes.create(body: 'Groceries\nOat milk');
       notes.create(body: 'Lisbon trip\nFour days in May');
       await pumpApp(tester, size: const Size(393, 852));
       await showNotesList(tester);
-      final menuField = find.byKey(const ValueKey('command-menu-field'));
-      await tester.tap(find.byKey(const ValueKey('sidebar-search-field')));
+      // The ask bar's box finds on a phone now (KAP-1000).
+      final menuField = find.byKey(const ValueKey('kapy-ask-field'));
+      final bar = find.byKey(const ValueKey('kapy-ask-bar'));
+      await tester.tap(bar);
       await tester.pumpAndSettle();
       await tester.enterText(menuField, 'Groc');
       await tester.pumpAndSettle();
@@ -21827,11 +21877,11 @@ void main() {
       expect(find.byType(NoteEditor), findsNothing);
       expect(menuField, findsOneWidget);
       expect(tester.widget<TextField>(menuField).controller!.text, 'Groc');
-      await tester.tap(find.byKey(const ValueKey('command-menu-cancel')));
+      await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(menuField, findsNothing);
 
-      await tester.tap(find.byKey(const ValueKey('sidebar-search-field')));
+      await tester.tap(bar);
       await tester.pumpAndSettle();
       expect(tester.widget<TextField>(menuField).controller!.text, isEmpty);
     });
@@ -22112,7 +22162,7 @@ void main() {
 
   final phones = ValueVariant({TargetPlatform.iOS, TargetPlatform.android});
   testWidgets('phones name no desktop keys or clicks on any surface: the '
-      "page, its slash menu and a task line's hint, Home, Quick find, the +, "
+      "page, its slash menu and a task line's hint, Home, the ask box, the +, "
       'Folders, Tasks and a task, and Settings (KAP-115)', (tester) async {
     AppPlatform.debugTargetPlatformOverride = phones.currentValue;
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
@@ -22194,9 +22244,9 @@ void main() {
     await tap(find.byKey(const ValueKey('note-back')));
     expectNoKeys('Home');
 
-    await tap(find.byKey(const ValueKey('sidebar-search-field')));
-    expect(find.byKey(const ValueKey('command-menu-field')), findsOneWidget);
-    expectNoKeys('Quick find');
+    await tap(find.byKey(const ValueKey('kapy-ask-bar')));
+    expect(find.byKey(const ValueKey('kapy-ask-field')), findsOneWidget);
+    expectNoKeys('the ask box');
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
 
@@ -22328,8 +22378,12 @@ void main() {
       );
       await showNotesList(tester);
 
-      void expectWhole(String page) {
-        final box = find.byKey(const ValueKey('sidebar-search-box'));
+      // Notes and Tasks have the ask bar's words in place of a well
+      // (KAP-1000).
+      void expectWhole(String page, {bool bar = false}) {
+        final box = find.byKey(
+          ValueKey(bar ? 'kapy-ask-bar' : 'sidebar-search-box'),
+        );
         expect(box, findsOneWidget, reason: page);
         final words = find.descendant(of: box, matching: find.byType(Text));
         final paragraph = tester.renderObject<RenderParagraph>(words.first);
@@ -22349,7 +22403,7 @@ void main() {
         );
       }
 
-      expectWhole('Notes');
+      expectWhole('Notes', bar: true);
       await tester.tap(find.byKey(const ValueKey('home-title-folders')));
       await tester.pumpAndSettle();
       expectWhole('Folders');
@@ -22360,7 +22414,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('bar-tasks')));
       await tester.pumpAndSettle();
-      expectWhole('Tasks');
+      expectWhole('Tasks', bar: true);
       expect(tester.takeException(), isNull);
     });
   }

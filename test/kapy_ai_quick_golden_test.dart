@@ -8,7 +8,7 @@ import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_attach.dart';
-import 'package:kapy_notes/ui/kapy_ai/kapy_ai_page.dart';
+import 'package:kapy_notes/ui/kapy_ai/kapy_ask_bar.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_panel.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_quick.dart';
 import 'package:material_ui/material_ui.dart';
@@ -173,7 +173,7 @@ void main() {
       });
     }
 
-    testWidgets('the page on a phone, $shade', (tester) async {
+    testWidgets('the ask box on a phone, $shade', (tester) async {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
       const size = Size(393, 852);
       tester.view.physicalSize = size;
@@ -191,14 +191,12 @@ void main() {
             ),
             child: Scaffold(
               extendBody: true,
-              body: KapyAiPage(
+              body: KapyAskBox(
                 kapyAi: ai,
-                onOpenChat: () {},
-                onManageAccounts: () {},
-                account: null,
+                matches: (_, _, _, _) => const SizedBox.shrink(),
+                onDone: (_) {},
                 onFilesToNote: (context, files, {required newNote}) async =>
                     null,
-                now: () => _now,
               ),
               bottomNavigationBar: const SizedBox(height: 86),
             ),
