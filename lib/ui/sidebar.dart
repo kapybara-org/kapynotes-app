@@ -4512,6 +4512,15 @@ class _NoteRowState extends State<NoteRow> {
     );
   }
 
+  /// The system took the finger (a back gesture, a call): a lifted note
+  /// goes back where it was, with no menu.
+  void _lost() {
+    _heldAt = null;
+    if (!_lifted) return;
+    _lifted = false;
+    NoteLift.cancel();
+  }
+
   void _letGo(BuildContext context, LongPressEndDetails details) {
     final held = _heldAt;
     _heldAt = null;
@@ -5006,6 +5015,7 @@ class _NoteRowState extends State<NoteRow> {
                 widget.onOpenInNewTab!();
               }
             },
+            onPointerCancel: (_) => _lost(),
             child: face,
           ),
         ),

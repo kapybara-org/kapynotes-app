@@ -3403,7 +3403,9 @@ void main() {
         testWidgets('phone notebooks sidebar, $view, $name', (tester) async {
           if (view == 'largest_text') {
             tester.platformDispatcher.textScaleFactorTestValue = 2;
-            addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+            addTearDown(
+              tester.platformDispatcher.clearTextScaleFactorTestValue,
+            );
           }
           await pumpPhone(tester);
           goldenPrefs.notebooksGrid = view == 'grid';

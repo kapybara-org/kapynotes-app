@@ -11,8 +11,10 @@ import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/tags.dart';
 import 'package:kapy_notes/data/task_library.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
+import 'package:kapy_notes/ui/note_lift.dart';
 import 'package:kapy_notes/ui/notebook_actions.dart';
 import 'package:kapy_notes/ui/notebooks_sidebar.dart' show SidebarMenuButton;
+import 'package:kapy_notes/ui/sidebar.dart' show PhonePinnedCards;
 import 'package:material_ui/material_ui.dart';
 
 import 'app_test.dart' show MemoryStore;
@@ -652,6 +654,16 @@ void main() {
         ),
         findsOneWidget,
       );
+      expect(
+        tester.widget<PhonePinnedCards>(cards).children.first.key,
+        ValueKey('pinned-notebook-${trips.id}'),
+        reason: 'notebooks first',
+      );
+      expect(
+        tester.widget<PhonePinnedCards>(cards).children,
+        hasLength(phonePinsShown),
+        reason: 'five cards, a note making room for the notebook',
+      );
     });
   });
 
@@ -915,6 +927,23 @@ void main() {
       await tester.pumpAndSettle();
       expect(folders.tree.folderOf('groceries'), isNull);
       expect(find.byKey(const ValueKey('note-lift-card')), findsNothing);
+    });
+
+    testWidgets('a lifted note the system takes the finger from goes back '
+        'where it was, with no menu', (tester) async {
+      await _pump(tester);
+      final gesture = await _lift(
+        tester,
+        find.text('Groceries').first,
+        by: const Offset(14, 0),
+      );
+      expect(find.byKey(const ValueKey('note-lift-card')), findsOneWidget);
+      await gesture.cancel();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('note-lift-card')), findsNothing);
+      expect(NoteLift.carrying.value, isNull);
+      expect(folders.tree.folderOf('groceries'), isNull);
+      expect(find.text('Open'), findsNothing);
     });
 
     testWidgets('one let go on the notebook it is in says so', (tester) async {

@@ -166,6 +166,29 @@ void main() {
     });
   });
 
+  test('each field goes out stamp first, so an older build keeps the later '
+      'edit by its JSON text', () {
+    final base = FolderRecord.fromPayload(idA, wire(oldPayload(idA, 'Work')))!;
+    final earlier = base.copyWith(
+      look: const Stamped({'colour': 'slate'}, 1766740000000),
+      pinned: const Stamped(true, 1766740000000),
+      order: const Stamped(2, 1766740000000),
+    );
+    final later = base.copyWith(
+      look: const Stamped({'colour': 'moss'}, 1766740000001),
+      pinned: const Stamped(false, 1766740000001),
+      order: const Stamped(1, 1766740000001),
+    );
+    final old = wire(earlier.toPayload())! as Map<String, Object?>;
+    final now = wire(later.toPayload())! as Map<String, Object?>;
+    for (final field in ['look', 'pinned', 'order']) {
+      final kept = mergeExtra({field: old[field]}, {field: now[field]});
+      expect(jsonEncode(kept[field]), jsonEncode(now[field]), reason: field);
+      final back = mergeExtra({field: now[field]}, {field: old[field]});
+      expect(jsonEncode(back[field]), jsonEncode(now[field]), reason: field);
+    }
+  });
+
   group('the store', () {
     test('a cover set is stamped and read back on the tree', () {
       final work = folders.create('Work')!;

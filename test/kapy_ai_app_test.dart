@@ -3258,9 +3258,7 @@ void main() {
       expect(words(tester), 'Search or ask Kapy');
     });
 
-    testWidgets("Drawings' field still names what it searches", (
-      tester,
-    ) async {
+    testWidgets("Drawings' field still names what it searches", (tester) async {
       Finder well(String words) => find.descendant(
         of: find.byKey(const ValueKey('sidebar-search-field')),
         matching: find.text(words),

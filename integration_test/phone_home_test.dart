@@ -367,7 +367,10 @@ void main() {
     final title = find.byKey(const ValueKey('phone-list-title'));
     await tap('sidebar-menu');
     expect(find.byKey(const ValueKey('sidebar-panel')), findsOneWidget);
-    expect(find.byKey(const ValueKey('sidebar-place-drawings')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('sidebar-place-drawings')),
+      findsOneWidget,
+    );
     for (final name in ['Work', 'Product', 'Personal']) {
       expect(find.text(name), findsOneWidget, reason: name);
     }
