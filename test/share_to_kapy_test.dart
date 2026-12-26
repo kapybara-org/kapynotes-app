@@ -146,11 +146,15 @@ Finder get _panel => find.byKey(const ValueKey('kapy-ai-panel'));
 class _SlowAi extends FakeKapyAi {
   final done = Completer<void>();
 
+  /// Whether files are being attached, held until [done].
+  bool attaching = false;
+
   @override
   Future<KapyAttachBatch> attachFiles(
     List<XFile> files, {
     int room = KapyAttachment.perQuestion,
   }) async {
+    attaching = true;
     await done.future;
     return super.attachFiles(files, room: room);
   }
@@ -345,6 +349,37 @@ void main() {
       await _settle(tester);
       expect(cover, findsNothing);
       expect(_panel, findsNothing);
+      expect(find.text('New note').hitTestable(), findsOneWidget);
+    });
+
+    testWidgets('chosen with Add to Notes, keeps the page covered while the '
+        'files are read, until the note picker is up over it', (tester) async {
+      ai.dispose();
+      final slow = ai = _SlowAi();
+      slow.attachBatches.add(_photo);
+      notes.create(body: 'Groceries');
+      _share('a', [('IMG_1.jpg', 'image/jpeg')], into: 'note');
+      QuickCapture.startedWith(['share']);
+      await _pump(tester, settle: false);
+      for (var i = 0; i < 100 && !slow.attaching; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 5)),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(list, findsNothing, reason: 'frame $i');
+      }
+      expect(slow.attaching, isTrue);
+      // The files being read, with the page still under the cover.
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(list, findsNothing, reason: 'reading, frame $i');
+      }
+      expect(cover, findsOneWidget);
+      slow.done.complete();
+      await _settle(tester);
+      expect(cover, findsNothing);
+      expect(_panel, findsNothing);
+      expect(ai.calls, isNot(contains('newChat')));
       expect(find.text('New note').hitTestable(), findsOneWidget);
     });
 

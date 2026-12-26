@@ -2349,8 +2349,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     WindowLayout.phone => false,
     WindowLayout.regular => true,
     WindowLayout.desktop =>
-      zoomedSizeOf(WidgetsBinding.instance.platformDispatcher.views.first)
-              .width >=
+      zoomedSizeOf(
+            WidgetsBinding.instance.platformDispatcher.views.first,
+          ).width >=
           kTwoPaneBreakpoint,
   };
 
@@ -6751,8 +6752,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final pinned = widget.notes.pinnedNoteIds;
     if (pinned.isEmpty) return false;
     final listed = _listsAsNote;
-    return _narrowed(widget.notes.search(''))
-        .any((note) => pinned.contains(note.id) && listed(note));
+    return _narrowed(
+      widget.notes.search(''),
+    ).any((note) => pinned.contains(note.id) && listed(note));
   }
 
   List<Note> get _visibleNotes {

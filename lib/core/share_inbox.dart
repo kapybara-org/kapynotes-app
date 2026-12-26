@@ -261,8 +261,9 @@ class ShareInbox {
   Future<bool> _goesToNote(Directory dir) async {
     try {
       final raw = jsonDecode(
-        await File('${dir.path}${Platform.pathSeparator}$_manifest')
-            .readAsString(),
+        await File(
+          '${dir.path}${Platform.pathSeparator}$_manifest',
+        ).readAsString(),
       );
       return raw is Map && raw['into'] == _intoNote;
     } on Object {
@@ -311,8 +312,9 @@ class ShareInbox {
         final open =
             !name.startsWith('.') || (name.startsWith(_takingPrefix) && !mine);
         if (!open) continue;
-        if (!await File('${entry.path}${Platform.pathSeparator}$_manifest')
-            .exists()) {
+        if (!await File(
+          '${entry.path}${Platform.pathSeparator}$_manifest',
+        ).exists()) {
           continue;
         }
         waiting.add(entry);
@@ -333,8 +335,9 @@ class ShareInbox {
     final Object? raw;
     try {
       raw = jsonDecode(
-        await File('${dir.path}${Platform.pathSeparator}$_manifest')
-            .readAsString(),
+        await File(
+          '${dir.path}${Platform.pathSeparator}$_manifest',
+        ).readAsString(),
       );
     } on Object catch (error) {
       debugPrint('KapyNotes: a share could not be read: ${error.runtimeType}');
@@ -375,7 +378,6 @@ class ShareInbox {
       unread: unread,
       tooBig: tooBig,
       words: words is String && words.trim().isNotEmpty ? words.trim() : null,
-      toNote: raw['into'] == _intoNote,
     );
   }
 

@@ -133,11 +133,12 @@ class KapyFilesPut {
 /// Puts [files] into a note: one the person picks, or with [newNote] a new
 /// one for today. Null when nothing went in, cancelled or refused, having
 /// said why.
-typedef KapyFilesToNote = Future<KapyFilesPut?> Function(
-  BuildContext context,
-  List<KapyAttachment> files, {
-  required bool newNote,
-});
+typedef KapyFilesToNote =
+    Future<KapyFilesPut?> Function(
+      BuildContext context,
+      List<KapyAttachment> files, {
+      required bool newNote,
+    });
 
 /// What went in, with Undo and Open. [onUndone] runs once Undo has taken
 /// the files out again, and [onSettled] once they stay in the note.
