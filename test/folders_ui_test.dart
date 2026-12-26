@@ -2282,7 +2282,10 @@ void main() {
       await tapKey(tester, 'rail-notebooks');
       expect(find.text('No notebooks yet'), findsOneWidget);
       expect(
-        find.text('Make a notebook, then pick the notes that go in it.'),
+        find.text(
+          'A notebook keeps notes together: one for work, a trip, or '
+          'anything you like.',
+        ),
         findsOneWidget,
       );
 

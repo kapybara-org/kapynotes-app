@@ -484,7 +484,8 @@ class NotebookTreeState extends State<NotebookTree> {
               ),
               const SizedBox(height: AppSpace.s2),
               Text(
-                'Make a notebook, then pick the notes that go in it.',
+                'A notebook keeps notes together: one for work, a trip, or '
+                'anything you like.',
                 style: NoteListRowFace.timeStyle(palette.textTertiary),
               ),
             ],
