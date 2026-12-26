@@ -105,7 +105,7 @@ class _PeriodFoldRowState extends State<PeriodFoldRow> {
                       horizontal: AppSpace.s4,
                     ),
                     decoration: ShapeDecoration(
-                      color: palette.desk.selected,
+                      color: palette.desk.control,
                       shape: const StadiumBorder(),
                     ),
                     child: Text(
