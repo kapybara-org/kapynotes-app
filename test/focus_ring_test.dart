@@ -23,6 +23,7 @@ import 'package:kapy_notes/ui/sidebar.dart';
 import 'package:kapy_notes/ui/spaces_rail.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'kapy_icon_finder.dart';
 import 'test_fonts.dart';
 
 class _Store extends LocalStore {
@@ -605,21 +606,14 @@ void main() {
     expect(_painted(tester), isNotNull);
   }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
-  testWidgets('on the rail the ring goes round the tile of a space, with its '
-      'name inside', (tester) async {
+  testWidgets('on the rail the ring goes round the square of a space, its '
+      'icon inside', (tester) async {
     await _pump(tester);
-    final name = find.descendant(
-      of: find.byType(SpacesRail),
-      matching: find.text('Notes'),
-    );
+    final notes = find.byKey(const ValueKey('rail-notes'));
     final tile = tester.getRect(
-      find
-          .descendant(
-            of: find.ancestor(of: name, matching: find.byType(InkWell)).first,
-            matching: find.byType(AnimatedContainer),
-          )
-          .first,
+      find.descendant(of: notes, matching: find.byType(AnimatedContainer)),
     );
+    expect(tile.size, const Size.square(SpacesRail.itemExtent));
     for (var i = 0; i < 20; i++) {
       await _press(tester);
       if (FocusManager.instance.primaryFocus!.rect.contains(tile.center)) break;
@@ -630,9 +624,14 @@ void main() {
       rectMoreOrLessEquals(tile.inflate(FocusRing.gap + paint.strokeWidth / 2)),
     );
     expect(ring.tlRadius, Radius.circular(AppRadii.control + FocusRing.gap));
-    final label = tester.getRect(name);
-    expect(ring.outerRect.contains(label.topLeft), isTrue);
-    expect(ring.outerRect.contains(label.bottomRight), isTrue);
+    final icon = tester.getRect(
+      find.descendant(
+        of: notes,
+        matching: findKapyIcon(KapyIcons.noteOutlined),
+      ),
+    );
+    expect(ring.outerRect.contains(icon.topLeft), isTrue);
+    expect(ring.outerRect.contains(icon.bottomRight), isTrue);
   });
 
   testWidgets('in a drawing, Tab takes the canvas with no ring around it, and '

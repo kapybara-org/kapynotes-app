@@ -7468,6 +7468,22 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                           onTopShortcut: widget.shortcuts.hintFor(
                             ShortcutAction.toggleAlwaysOnTop,
                           ),
+                          spaceShortcuts: {
+                            for (final (space, action) in const [
+                              (LibrarySpace.notes, ShortcutAction.showNotes),
+                              (LibrarySpace.tasks, ShortcutAction.showTasks),
+                              (
+                                LibrarySpace.calendar,
+                                ShortcutAction.showCalendar,
+                              ),
+                              (
+                                LibrarySpace.drawings,
+                                ShortcutAction.showDrawings,
+                              ),
+                              (LibrarySpace.shared, ShortcutAction.showShared),
+                            ])
+                              space: ?widget.shortcuts.hintFor(action),
+                          },
                         ),
                         railWidth:
                             SpacesRail.width +

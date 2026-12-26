@@ -10955,9 +10955,17 @@ void main() {
             reason: 'beside "$shown" in a window $width wide',
           );
         }
+        // On a Mac at 1.0x the 56 rail leaves "0 of 6" its room even in the
+        // smallest window; Windows' caption buttons and larger text don't.
+        final roomy = scale == 1.0 && platform == TargetPlatform.macOS;
         expect(
           forms,
-          containsAll(['0 of 6 done today', '0 of 6 done', '0 of 6', 'gone']),
+          containsAll([
+            '0 of 6 done today',
+            '0 of 6 done',
+            '0 of 6',
+            if (!roomy) 'gone',
+          ]),
         );
       });
     }
@@ -20190,8 +20198,9 @@ void main() {
       // The list ends 150 past the rail, which stands 8 in.
       prefs.sidebarWidth = 150;
       await tester.pumpAndSettle();
-      expect(tester.getRect(find.byType(Sidebar)).right, 234);
-      expect(tester.getCenter(notice).dx, (234 + 700) / 2);
+      const listEnd = WindowPane.inset + SpacesRail.width + 150;
+      expect(tester.getRect(find.byType(Sidebar)).right, listEnd);
+      expect(tester.getCenter(notice).dx, (listEnd + 700) / 2);
     });
 
     // KAPY-35 on #358: a notice centred on the window over the list sat on
