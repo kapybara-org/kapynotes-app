@@ -19,6 +19,11 @@
          launch: a user who never records is never asked. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
 
+    <!-- A talk with Kapy puts the phone in call mode, so the echo of Kapy's
+         voice is taken out of what the microphone hears. Granted at install,
+         never asked. -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
+
     <!-- Keeping a recording going with the screen off or another app in
          front: RecordingService, a foreground service of type microphone,
          and its ongoing notification. Notifications are asked for the first
