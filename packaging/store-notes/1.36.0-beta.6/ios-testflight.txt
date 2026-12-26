@@ -1,0 +1,37 @@
+Calendars in Kapy Notes (beta 6)
+
+Please try these first, and tell us what breaks or feels wrong:
+
+1. Continue with Apple on an iPhone: signed out, tap Continue with Apple in Settings › Account & sync. Signed in, go to Settings › Account & sync › Sign-in and security and tap Add next to Apple. It should finish and sign you in, which beta 5 couldn't.
+2. Quick options in Kapy AI: attach a photo, video, recording or file with the paperclip and type nothing. Kapy AI should ask "What should I do with this?" and offer Add to a note, New note and a few things to ask, like Make tasks from this or Sum it up.
+3. Meeting reminders: in Settings › Calendars › Meeting notes, turn on Remind me to take notes and allow notifications. Then pick When: at the start, or 5 minutes to 1 hour before. The reminder should come then and say how long is left, like "Starts in 10 minutes". It needs Kapy Notes opened at least once a day.
+4. Outlook with a personal Microsoft account: in Settings › Calendars, if Outlook is still there from an older beta, tap Remove on it, then tap Outlook under Add an account and sign in again. Its calendars should show, and hiding one should hide its events.
+5. Sharing to Kapy Notes: in Photos or another app, share a photo, video or recording and pick Kapy Notes. Add what Kapy AI should do if you like, and tap Save. The next time you open Kapy Notes, Kapy AI should open with them. Nothing is sent until you ask.
+
+New since beta 5:
+- Share photos, videos and recordings from other apps to Kapy Notes, and Kapy AI opens with them.
+- Continue with Apple should now finish on iPhone and iPad.
+- With something attached and nothing typed, Kapy AI offers quick options for it. Add to a note puts the files at the end of a note you pick, with Undo. New note makes today's note with them. The other options ask Kapy AI as if you'd typed them, and Remind me about this… starts the sentence for you to finish. A picture's chip shows a small thumbnail.
+- Discarding a voice note you started with no note open no longer leaves an empty note behind.
+- On an iPad, Kapy Notes calls it an iPad, like On this iPad on the Calendar page.
+- The count on the Tasks page shortens instead of being cut off in a narrow window or on an iPad.
+- In January, the notes list puts the month's earlier days under "January 2027", not "Earlier this year".
+
+Also new since beta 4:
+- On an iPad held upright and in narrow windows, open notes' tabs get a row of their own, so they keep their names.
+- On the Mac, opening a task no longer moves the list. Where there's no room beside it, the task's details lie over the page's right side.
+- An item written twice in a list counts both times in the total, and a total shows its lines' currency.
+- Choosing Kapy AI Cloud in the model picker, or Online in Settings › Voice, without Pro opens the Pro page.
+
+Also new since beta 3:
+- Everything in Kapy Notes 1.35.50 to 1.35.54: Kapy AI reads what you add with the paperclip and hears questions asked out loud; sign in with Apple or Google; better units, pasted tables and contrast; and a simpler Up next.
+- Up next shows a task's time and repeat, and Show in Calendar › in a task opens its day.
+- One meeting in two of your calendars shows once and reminds once.
+- A quiet notice tells you before your Pro trial ends.
+- Add to calendar: a task or note with a time can go into your own calendar, for you to save there.
+- With Kapy AI Cloud, attach something and ask Kapy AI to remind you, like "call this client on 7 Jan", and the task gets that time with a reminder.
+- Kapy AI gets you ready for a meeting with the right weekday.
+
+Good to know:
+- Google Calendar: this test build still lets you connect it, but 1.36.0 won't offer it until Google approves the app. Meetings from a Google account that's already in your iPhone's or iPad's Calendar show either way.
+- Your calendars are only read, never changed. Add to calendar opens your calendar app for you to save the event yourself.
