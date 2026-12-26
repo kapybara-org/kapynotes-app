@@ -325,4 +325,17 @@ void main() {
       expect(talkAudioOf(Uint8List(3)), isNull);
     },
   );
+
+  test('what was heard of a cut answer trails off once', () {
+    expect(
+      trailedOff('You told Arjun the pricing'),
+      'You told Arjun the pricing…',
+    );
+    expect(
+      trailedOff('and to ask Ana which palace to skip. '),
+      'and to ask Ana which palace to skip…',
+    );
+    expect(trailedOff('four nights in Alfama,'), 'four nights in Alfama…');
+    expect(trailedOff('Is that right? '), 'Is that right?');
+  });
 }

@@ -47,6 +47,15 @@ class TalkLine {
   String? answerId;
 }
 
+/// What was heard of an answer the person cut in on, trailing off: "…to
+/// skip…", the sentence's own stop or comma given up for the ellipsis. One
+/// heard up to a question or an exclamation keeps it as it is.
+String trailedOff(String heard) {
+  final text = heard.trimRight();
+  if (text.endsWith('?') || text.endsWith('!')) return text;
+  return '${text.replaceFirst(RegExp(r'[.,;:]+$'), '')}…';
+}
+
 /// Why a talk couldn't start, or ended, in the person's terms.
 enum TalkStop {
   ended,

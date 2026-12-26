@@ -125,7 +125,14 @@ void main() {
     );
     await wait(2500);
 
-    final bar = find.byKey(const ValueKey('kapy-ask-bar-open'));
+    // A phone opens on a note: back to the list, where the bar is.
+    FocusManager.instance.primaryFocus?.unfocus();
+    final back = find.byKey(const ValueKey('note-back'));
+    if (back.evaluate().isNotEmpty) {
+      await tester.tap(back);
+      await wait(1200);
+    }
+    final bar = find.byKey(const ValueKey('kapy-ask-bar'));
     if (bar.evaluate().isNotEmpty) {
       await tester.tap(bar);
     } else {

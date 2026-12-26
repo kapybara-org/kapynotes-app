@@ -2812,7 +2812,7 @@ class KapyAiController extends KapyAi {
       at: now,
     );
     final id = NotesStore.newId();
-    var said = done.cut ? '${done.reply.trimRight()}…' : done.reply;
+    var said = done.cut ? trailedOff(done.reply) : done.reply;
     KapyAct? changed;
     final reply = parseActReply(
       jsonEncode({
