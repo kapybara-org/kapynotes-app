@@ -219,6 +219,18 @@ void main() {
       expect(await QuickCapture.launchIntent(), LaunchIntent.capture);
     });
 
+    test('a share that started Dart is known before it is collected, '
+        'and carries on no note', () async {
+      stubLaunchIntent('capture');
+      QuickCapture.startedWith(['share']);
+
+      expect(QuickCapture.startedForShare, isTrue);
+      expect(await QuickCapture.launchIntent(), LaunchIntent.share);
+      expect(LaunchIntent.share.continuesLastNote, isFalse);
+      expect(QuickCapture.startedForShare, isFalse);
+      expect(await QuickCapture.launchIntent(), LaunchIntent.capture);
+    });
+
     test(
       'an argument this version has never heard of opens normally',
       () async {

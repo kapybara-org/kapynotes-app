@@ -128,6 +128,25 @@
                 <data android:scheme="https" android:host="kapynotes.com" android:pathPrefix="/space/" />
             </intent-filter>
         </activity>
+        <!-- Kapy Notes in another app's Share list, for photos, videos and
+             audio only. It passes the share on to MainActivity and closes
+             at once (ShareActivity.kt), so it is never seen, kept in
+             Recents or come back to with Back. -->
+        <activity
+            android:name=".ShareActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
+                <data android:mimeType="audio/*" />
+            </intent-filter>
+        </activity>
         <!-- A recording in progress while the app is out of sight. Stops
              with the task: a swipe from Recents ends the recording, and the
              next launch puts it in its note. -->

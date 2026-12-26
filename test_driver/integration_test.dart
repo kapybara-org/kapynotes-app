@@ -312,8 +312,20 @@ Future<String?> _act(String device, String action) async {
   if (action.startsWith('notification:')) {
     return _notified(device, action.substring(13));
   }
+  if (action.startsWith('share:')) {
+    return _share(device, action.substring(6).split(','));
+  }
   return switch (action) {
     'keyboard-shown' => _keyboardShown(device),
+    'forged-share' => adb([
+      'am',
+      'start',
+      '-n',
+      '$_app/.ShareTestSender',
+      '--ez',
+      'forge',
+      'true',
+    ]),
     'grant' => adbBoth(
       ['pm', 'grant', _app, 'android.permission.RECORD_AUDIO'],
       ['pm', 'grant', _app, 'android.permission.POST_NOTIFICATIONS'],
@@ -365,6 +377,106 @@ Future<String?> _notified(String device, String text) async {
   return ours.any((record) => record.contains(text))
       ? null
       : 'no notification says "$text"';
+}
+
+/// Another app sharing [names], files of integration_test/share_fixtures,
+/// with Kapy Notes on [device], as Android's share sheet hands them over:
+/// each is put in the emulator's Downloads, where the media store gives it
+/// an address, and sent with a read grant for that address alone. One file
+/// goes as `android.intent.action.SEND` straight from `am start`; several go
+/// as `SEND_MULTIPLE` through the debug build's ShareTestSender, since
+/// `am start` can't put a list of files on an intent.
+Future<String?> _share(String device, List<String> names) async {
+  const types = {'jpg': 'image/jpeg', 'mp4': 'video/mp4', 'm4a': 'audio/mp4'};
+  final uris = <String>[];
+  for (final name in names) {
+    final local = 'integration_test/share_fixtures/$name';
+    final remote = '/sdcard/Download/$name';
+    final push = await Process.run('adb', [
+      '-s',
+      device,
+      'push',
+      local,
+      remote,
+    ]);
+    if (push.exitCode != 0) return 'adb push $name: ${push.stderr}'.trim();
+    await _adbShell(device, [
+      'am',
+      'broadcast',
+      '-a',
+      'android.intent.action.MEDIA_SCANNER_SCAN_FILE',
+      '-d',
+      'file://$remote',
+    ]);
+    String? id;
+    for (var i = 0; i < 20 && id == null; i++) {
+      final found = await _adbShell(device, [
+        'content',
+        'query',
+        '--uri',
+        'content://media/external/file',
+        '--projection',
+        '_id',
+        '--where',
+        '"_data LIKE \'%/Download/$name\'"',
+      ]);
+      id = RegExp(r'_id=(\d+)').firstMatch('${found.stdout}')?.group(1);
+      if (id == null) {
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      }
+    }
+    if (id == null) return 'the media store never listed $name';
+    uris.add('content://media/external/file/$id');
+  }
+  final kinds = {for (final name in names) types[name.split('.').last]};
+  final type = kinds.length == 1 ? kinds.single ?? '*/*' : '*/*';
+  if (uris.length == 1) {
+    final sent = await _adbShell(device, [
+      'am',
+      'start',
+      '-a',
+      'android.intent.action.SEND',
+      '-t',
+      type,
+      '-d',
+      uris.single,
+      '--eu',
+      'android.intent.extra.STREAM',
+      uris.single,
+      '--grant-read-uri-permission',
+      '-n',
+      '$_app/.ShareActivity',
+    ]);
+    return sent.exitCode == 0 && !'${sent.stderr}'.contains('Error')
+        ? null
+        : 'am start SEND: ${sent.stderr}'.trim();
+  }
+  for (final uri in uris) {
+    final handed = await _adbShell(device, [
+      'am',
+      'start',
+      '-W',
+      '-n',
+      '$_app/.ShareTestSender',
+      '-d',
+      uri,
+      '--grant-read-uri-permission',
+    ]);
+    if (handed.exitCode != 0) return 'ShareTestSender: ${handed.stderr}'.trim();
+  }
+  final sent = await _adbShell(device, [
+    'am',
+    'start',
+    '-n',
+    '$_app/.ShareTestSender',
+    '--ez',
+    'send',
+    'true',
+    '--es',
+    'type',
+    '"$type"',
+  ]);
+  return sent.exitCode == 0 ? null : 'ShareTestSender: ${sent.stderr}'.trim();
 }
 
 /// Null when Android's input method says its keyboard is on [device]'s

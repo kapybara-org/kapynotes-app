@@ -7,17 +7,26 @@ import 'package:material_ui/material_ui.dart';
 import '../core/platform.dart';
 import '../core/theme.dart';
 
-/// The smallest useful mobile first frame: a focused, editable note surface.
+/// The smallest useful mobile first frame: a focused, editable note surface,
+/// or, with [typing] off, as for a share that opens Kapy AI, only its page.
 ///
 /// It intentionally has no storage, calculator, assets, custom fonts, routes,
 /// or Material theme on its critical path. The root app replaces it after
 /// saved notes finish hydrating and carries its text into a normal note.
 class InstantCaptureApp extends StatefulWidget {
-  const InstantCaptureApp({super.key, required this.controller});
+  const InstantCaptureApp({
+    super.key,
+    required this.controller,
+    this.typing = true,
+  });
 
   static const editorKey = ValueKey('instant-capture-editor');
 
   final TextEditingController controller;
+
+  /// Whether the surface takes typing: with it off there is no field, no
+  /// caret and no keyboard.
+  final bool typing;
 
   @override
   State<InstantCaptureApp> createState() => _InstantCaptureAppState();
@@ -34,6 +43,7 @@ class _InstantCaptureAppState extends State<InstantCaptureApp>
   @override
   void initState() {
     super.initState();
+    if (!widget.typing) return;
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -85,8 +95,12 @@ class _InstantCaptureAppState extends State<InstantCaptureApp>
     return WidgetsApp(
       color: KapyTheme.lightPalette.editorBackground,
       debugShowCheckedModeBanner: false,
-      builder: (context, _) =>
-          _CaptureSurface(controller: widget.controller, focusNode: _focusNode),
+      builder: (context, _) => widget.typing
+          ? _CaptureSurface(
+              controller: widget.controller,
+              focusNode: _focusNode,
+            )
+          : const _SharePage(),
     );
   }
 }
@@ -144,5 +158,19 @@ class _CaptureSurface extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// Kapy AI's page, plain, while a share starts the app: what follows is
+/// Kapy AI over the same colour.
+class _SharePage extends StatelessWidget {
+  const _SharePage();
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = MediaQuery.platformBrightnessOf(context) == Brightness.dark
+        ? KapyTheme.darkPalette
+        : KapyTheme.lightPalette;
+    return ColoredBox(color: palette.sidebarBackground);
   }
 }

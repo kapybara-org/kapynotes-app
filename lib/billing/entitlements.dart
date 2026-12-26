@@ -168,6 +168,9 @@ const int proStorageBytes = 1024 * 1024 * 1024;
 /// the contract's `AI_MONTHLY_ANSWERS`; a trial gets fewer.
 const int proAiCreditsPerMonth = 500;
 
+/// What a trial gets instead, from the contract's `AI_TRIAL_MONTHLY_ANSWERS`.
+const int trialAiCreditsPerMonth = 50;
+
 /// One storage pack. From the contract's `PRODUCTS`.
 const int storagePackBytes = 5 * 1024 * 1024 * 1024;
 

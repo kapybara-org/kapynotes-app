@@ -40,6 +40,7 @@ import '../core/app_zoom.dart';
 import '../core/desktop_integration.dart';
 import '../core/platform.dart';
 import '../core/quick_capture.dart';
+import '../core/share_inbox.dart';
 import '../core/status_bar.dart';
 import '../core/system_questions.dart';
 import '../core/theme.dart';
@@ -79,6 +80,7 @@ import 'voice_consent_sheet.dart';
 import '../ai/answer_markdown.dart' show answerPlainText;
 import '../ai/kapy_actions.dart';
 import '../ai/kapy_ai.dart';
+import '../ai/kapy_attachment.dart' show kapyAttachmentMaxBytes;
 import '../ai/period_scope.dart';
 import '../ai/recording_translation.dart' show RecentLanguages;
 import '../recaps/recap_maker.dart';
@@ -142,6 +144,7 @@ import 'day_strip.dart';
 import 'phone_tab_row.dart';
 import 'hidden_notes_gate.dart';
 import 'kapy_ai/kapy_ai_mentions.dart' show KapyMentionPlace;
+import 'kapy_ai/kapy_ai_attach.dart' show kapyAttachFiles;
 import 'kapy_ai/kapy_ai_page.dart';
 import 'kapy_ai/kapy_ai_panel.dart';
 import 'kapy_ai/kapy_ai_quick.dart';
@@ -766,6 +769,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _kapyAiWasOn = _kapyAiOn;
     _kapyAi?.addListener(_onKapyAi);
     _kapyPanel.addListener(_onKapyPanel);
+    _shares.arrivals.addListener(_onShareArrived);
     _calendarMemory.addListener(_onCalendarPanel);
     _kapyAi?.periods = _readPeriod;
     _kapyAi?.meetings = _meetingBrief;
@@ -868,6 +872,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       // camera over the picture the user just chose.
       unawaited(_runInitialImageAndWidgetActions());
       _openReminderTap();
+      unawaited(_takeShares(sweep: true));
     });
   }
 
@@ -904,6 +909,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (_kapyAi?.meetings == _meetingBrief) _kapyAi?.meetings = null;
     if (_kapyAi?.host == _kapyHost) _kapyAi?.host = null;
     _kapyPanel.removeListener(_onKapyPanel);
+    _shares.arrivals.removeListener(_onShareArrived);
+    _shareWait?.cancel();
+    _shareCopying?.cancel();
     _calendarMemory.removeListener(_onCalendarPanel);
     _kapyPanel.dispose();
     _calendarMemory.dispose();
@@ -941,6 +949,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       // it up once, to whoever asks first — so asking on every resume costs
       // an ordinary resume one unanswered question and nothing else.
       unawaited(_runWidgetActions(QuickCapture.launchIntent()));
+      unawaited(_takeShares());
     } else {
       _namer?.left(_selectedId);
     }
@@ -1192,7 +1201,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// a tap that arrives while the app is already open that note is simply the
   /// one being read — the same note the widget would have opened.
   Future<void> _runWidgetAction(LaunchIntent intent) async {
-    if (!mounted || intent == LaunchIntent.open) return;
+    if (!mounted ||
+        intent == LaunchIntent.open ||
+        intent == LaunchIntent.share) {
+      return;
+    }
     if (intent == LaunchIntent.recording) {
       return _showNoteFromOutside(widget.recording?.session?.noteId);
     }
@@ -1238,6 +1251,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       case LaunchIntent.open:
       case LaunchIntent.recording:
       case LaunchIntent.noiseRemoved:
+      case LaunchIntent.share:
         return;
       case LaunchIntent.capture:
         await _takePhotoOrVideo();
@@ -1270,7 +1284,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Whether [route] was built not to be closed from outside, or holds the
   /// text field being typed in, with something typed.
   bool _staysOverPage(Route<dynamic> route) {
-    if (route.popDisposition == RoutePopDisposition.doNotPop) return true;
+    if (route.popDisposition == RoutePopDisposition.doNotPop &&
+        route.settings.name != settingsRouteName) {
+      return true;
+    }
     if (route is PopupRoute && !route.barrierDismissible) return true;
     final focused = FocusManager.instance.primaryFocus?.context;
     if (focused == null || !focused.mounted) return false;
@@ -1355,6 +1372,166 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (!mounted || interruptedSelection) return;
     await _runWidgetActions(Future.value(widget.launchIntent));
   }
+
+  ShareInbox get _shares => ShareInbox.instance;
+
+  /// Whether shares are being taken now, so that a launch, a resume and the
+  /// platform's word that one arrived take each share once between them.
+  bool _takingShares = false;
+
+  /// Whether a share that started the app still hides the page on a phone,
+  /// under Kapy AI's colour, until Kapy AI comes up over it at once: the
+  /// person goes from the app they shared from to Kapy AI, with no note or
+  /// list between.
+  late bool _shareCover = widget.launchIntent == LaunchIntent.share;
+
+  /// How long the cover waits for a share that started the app, which
+  /// Android may still be copying as Dart starts, before the page shows.
+  static const _shareCopyWait = Duration(seconds: 3);
+  Timer? _shareCopying;
+
+  /// Takes the cover away, as Kapy AI comes up or once nothing will.
+  void _uncoverShare() {
+    _shareCopying?.cancel();
+    if (!_shareCover) return;
+    _shareCover = false;
+    if (mounted) setState(() {});
+  }
+
+  /// Looks again for a page to put a share on, while something the person
+  /// must finish first is over it.
+  Timer? _shareWait;
+
+  /// A share that came in while the app is in front. One that comes in
+  /// while Kapy Notes runs behind another app, as Android passes a share on
+  /// before the app comes back, waits for it to come back: opened before
+  /// then, Kapy AI's field would get the caret but never the keyboard.
+  void _onShareArrived() {
+    final state = WidgetsBinding.instance.lifecycleState;
+    if (state != null && state != AppLifecycleState.resumed) return;
+    unawaited(_takeShares());
+  }
+
+  /// Takes the photos, videos and audio other apps shared and opens Kapy AI
+  /// on a new question with them, once nothing the person must finish
+  /// first, as the first-run steps or a dialog with something typed, is
+  /// over the page. Until then they wait, and are looked for each second.
+  /// [sweep], on a launch, clears away shares kept too long.
+  Future<void> _takeShares({bool sweep = false}) async {
+    if (_takingShares || !mounted) return;
+    _takingShares = true;
+    var settled = false;
+    try {
+      if (sweep) await _shares.sweep();
+      while (mounted && await _shares.hasWaiting) {
+        if (!mounted) return;
+        if (!await _readyForShare()) {
+          settled = true;
+          _waitToTakeShares();
+          return;
+        }
+        final batch = await _shares.take();
+        if (batch == null) return;
+        if (!mounted) return;
+        settled = true;
+        try {
+          await _receiveShared(batch.items);
+        } finally {
+          await batch.done();
+        }
+      }
+    } finally {
+      _takingShares = false;
+      // Nothing yet from a share that started the app: Android may still be
+      // copying it, and its arrival takes the cover away with Kapy AI.
+      if (settled || !_shareCover || !mounted) {
+        _uncoverShare();
+      } else {
+        _shareCopying ??= Timer(_shareCopyWait, _uncoverShare);
+      }
+    }
+  }
+
+  void _waitToTakeShares() {
+    _shareWait?.cancel();
+    final state = WidgetsBinding.instance.lifecycleState;
+    if (state != null && state != AppLifecycleState.resumed) return;
+    _shareWait = Timer(const Duration(seconds: 1), () {
+      if (mounted) unawaited(_takeShares());
+    });
+  }
+
+  /// Whether a share can be put on screen: Kapy AI's sheet is already up,
+  /// or the page is uncovered as a widget tap uncovers it.
+  Future<bool> _readyForShare() async {
+    if (_kapySheet?.isCurrent ?? false) return true;
+    return _uncoverPage();
+  }
+
+  /// What other apps shared, on a new question in Kapy AI, or with Kapy AI
+  /// switched off, into the note the person picks. Builds made without Kapy
+  /// AI take nothing.
+  Future<void> _receiveShared(SharedItems items) async {
+    final ai = _kapyAi;
+    if (ai == null) return;
+    if (!ai.enabled || items.files.isEmpty) {
+      _uncoverShare();
+      _sayWhatShareLeft(ai, items, over: items.over, question: ai.enabled);
+      if (items.files.isNotEmpty) await _addSharedToNote(items.files);
+      return;
+    }
+    final room = _kapyPanel.attachments.room;
+    await _openKapyAiWithFiles(items.files, words: items.words);
+    if (!mounted) return;
+    final past = items.files.length - room;
+    _sayWhatShareLeft(ai, items, over: items.over + (past > 0 ? past : 0));
+  }
+
+  /// Says which of what was shared didn't come in, [over] of it past what
+  /// one [question] (or one share) takes.
+  void _sayWhatShareLeft(
+    KapyAi ai,
+    SharedItems items, {
+    required int over,
+    bool question = true,
+  }) {
+    final left = over == 1 ? '1 was' : '$over were';
+    final refusals = [
+      if (over > 0)
+        question
+            ? 'A question takes up to ${KapyAttachment.perQuestion} files, so '
+                  '$left left out.'
+            : 'Up to ${KapyAttachment.perQuestion} files can be shared at '
+                  'once, so $left left out.',
+      if (items.tooBig.isNotEmpty)
+        '“${_clipShared(items.tooBig.first)}” is too big. Files can be up to '
+            '${kapyAttachmentMaxBytes(pro: ai.isPro) ~/ (1024 * 1024)} MB.',
+      if (items.unread > 0)
+        items.unread == 1
+            ? '1 file couldn’t be read.'
+            : '${items.unread} files couldn’t be read.',
+    ];
+    if (refusals.isEmpty) return;
+    Toast.show(
+      context,
+      refusals.take(2).join(' '),
+      icon: KapyIcons.attachFileRounded,
+    );
+  }
+
+  /// With Kapy AI switched off, what was shared goes into a note, as the
+  /// quick option Add to a note puts it.
+  Future<void> _addSharedToNote(List<XFile> files) => kapyShareToNote(
+    context,
+    kapyAi: _kapyAi!,
+    files: files,
+    source: _kapyNoteSource,
+    put: _putKapyFiles,
+    onOpen: _openKapySource,
+  );
+
+  static String _clipShared(String name) =>
+      name.length <= 40 ? name : '${name.substring(0, 39)}…';
 
   Future<List<XFile>> _acquireImages(
     BuildContext context,
@@ -4388,6 +4565,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       limit: limit,
       creating: creating,
       canBuy: billing?.canPurchase ?? false,
+      trialDays: billing?.newAccountTrialDays,
     );
     if (!mounted || !wantsPro || billing == null) return;
     unawaited(_seePro());
@@ -5010,6 +5188,29 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void _keepTypingForComposer() =>
       TypeAhead.hold(ready: () => _kapyPanel.composerFocus.hasPrimaryFocus);
 
+  /// Kapy AI on a new question about no note, not even the one on screen,
+  /// with [files] in its composer and [words], when given, typed there after
+  /// anything already typed.
+  Future<void> _openKapyAiWithFiles(List<XFile> files, {String? words}) async {
+    final ai = _kapyAi;
+    if (ai == null || !ai.enabled) return;
+    ai.newChat();
+    // With the caret in Kapy AI's field and the keyboard up, which stays
+    // while the files are added, for words to go with them at once. A sheet
+    // already up gives way, at once, to one at full height: resting over a
+    // note it would leave the files below the keyboard.
+    _liftKapySheet();
+    _openKapyAi(aboutNote: false, typing: true);
+    _uncoverShare();
+    // Opened on the note on screen with its chip already taken off, so the
+    // panel, following that note, doesn't put it back: what was shared is
+    // what the question is about.
+    _kapyPanel
+      ..open(noteId: _kapyNoteOnScreen, draft: words)
+      ..detachNote();
+    await kapyAttachFiles(context, ai, _kapyPanel.attachments, files);
+  }
+
   /// Kapy AI's sheet over a phone, while it is up. It is the only place
   /// Kapy AI is drawn then: a fold that opens the window takes it away, with
   /// its chat still open, for the panel to show (see [_layoutChanged]).
@@ -5020,6 +5221,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       context,
       rest: rest,
       typing: typing,
+      slide: !_shareCover,
       panel: (close, expand, compact) => _kapyAiPanel(
         ai,
         onClose: close,
@@ -6551,6 +6753,21 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         );
         if (widget.account?.billing != null) {
           page = SyncPausedAction(onPressed: _seePro, child: page);
+        }
+        // In a Stack for the whole of a launch a share started, so that the
+        // page under the cover is the same page once it goes.
+        if (widget.launchIntent == LaunchIntent.share) {
+          page = Stack(
+            fit: StackFit.expand,
+            children: [
+              page,
+              if (_shareCover && _windowLayout == WindowLayout.phone)
+                ColoredBox(
+                  key: const ValueKey('share-cover'),
+                  color: context.palette.sidebarBackground,
+                ),
+            ],
+          );
         }
         // Over the open note, and wherever no closer place takes them, a
         // swipe and the mouse's Back and Forward walk the notes shown.

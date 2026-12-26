@@ -62,6 +62,7 @@ class MainActivity : FlutterFragmentActivity() {
         recordingControls = RecordingControls.register(this, flutterEngine.dartExecutor.binaryMessenger)
         liveTranslation = LiveTranslation.register(this, flutterEngine.dartExecutor.binaryMessenger)
         NoiseRemovalService.register(this, flutterEngine.dartExecutor.binaryMessenger)
+        ShareInbox.register(flutterEngine.dartExecutor.binaryMessenger, this)
         pendingLaunch = takeLaunchName(intent)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
             .setMethodCallHandler { call, result ->
@@ -81,9 +82,15 @@ class MainActivity : FlutterFragmentActivity() {
      * window and the keyboard, and an answer that waits for it can miss Dart's
      * deadline, which drops the action. Taken off the same intent as
      * [pendingLaunch], and called before [configureFlutterEngine], so the
-     * channel never answers it a second time.
+     * channel never answers it a second time. A share passed on by
+     * [ShareActivity] is named too, for Dart to start without the caret,
+     * but stays on the intent for [ShareInbox] to copy.
      */
-    override fun getDartEntrypointArgs(): List<String> = listOfNotNull(takeLaunchName(intent))
+    override fun getDartEntrypointArgs(): List<String> =
+        listOfNotNull(
+            takeLaunchName(intent)
+                ?: SHARE_LAUNCH.takeIf { intent?.action == ShareInbox.ACTION_SHARED },
+        )
 
     /**
      * A recreated activity (after process death, or with "Don't keep
@@ -114,6 +121,7 @@ class MainActivity : FlutterFragmentActivity() {
             )
         }
         super.onCreate(savedInstanceState)
+        ShareInbox.receive(this, intent)
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
@@ -128,6 +136,7 @@ class MainActivity : FlutterFragmentActivity() {
         phoneCalendar?.close()
         phoneCalendar = null
         NoiseRemovalService.abandon(this)
+        ShareInbox.unregister()
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
@@ -160,7 +169,8 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     /**
-     * A tap on a widget while the app is already running.
+     * A tap on a widget while the app is already running, or a share passed
+     * on by [ShareActivity], which [ShareInbox] copies.
      *
      * Android delivers this before the activity resumes, and the Dart side
      * asks again on every resume — so a Dictate or a Capture that arrives at
@@ -171,6 +181,7 @@ class MainActivity : FlutterFragmentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         pendingLaunch = takeLaunchName(intent) ?: pendingLaunch
+        ShareInbox.receive(this, intent)
     }
 
     /**
@@ -194,6 +205,9 @@ class MainActivity : FlutterFragmentActivity() {
 
     companion object {
         private const val CHANNEL = "kapynotes/quick_capture"
+
+        /** Dart's name for a launch that carries a share. */
+        private const val SHARE_LAUNCH = "share"
 
         /** FlutterFragmentActivity's tag for its fragment, private there. */
         private const val FLUTTER_FRAGMENT_TAG = "flutter_fragment"
