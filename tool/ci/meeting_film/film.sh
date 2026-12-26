@@ -197,11 +197,18 @@ store, lines_file, which, name = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys
 def words(t): return re.findall(r"[a-z0-9]+", t.lower().replace("’", "'").replace("'", ""))
 data = json.load(open(store))
 notes = data.get("notes.v2", {}).get("notes", [])
-meetings = sorted([a for n in notes for a in n.get("attachments", []) if str(a.get("hash", "")).startswith("meeting-")], key=lambda a: a["startedAt"])
+meetings = sorted([(a, n) for n in notes for a in n.get("attachments", []) if str(a.get("hash", "")).startswith("meeting-")], key=lambda p: p[0]["startedAt"])
 if len(meetings) <= which:
     print(f"FAIL {name}: no meeting in the notes"); sys.exit()
-m = meetings[which]
+m, note = meetings[which]
 segs = (m.get("transcript") or {}).get("segments", [])
+def strings(x):
+    if isinstance(x, str): yield x
+    elif isinstance(x, dict):
+        for v in x.values(): yield from strings(v)
+    elif isinstance(x, list):
+        for v in x: yield from strings(v)
+everything = [s["t"] for s in segs] + list(strings(m.get("outline") or {})) + str(note.get("body", "")).splitlines()
 print(f"{name}: stage {m.get('stage')}, gaps {m.get('gaps')}, {len(segs)} lines, outline {'yes' if m.get('outline') else 'no'}")
 for s in segs:
     print(f"  [{s['s']/1000:6.1f}] {'You' if s.get('sp') == 0 else 'The others'}: {s['t']}")
@@ -212,7 +219,7 @@ for raw in open(lines_file).read().splitlines():
     best = max([(sum(w in words(s["t"]) for w in want) / len(want), s) for s in segs] or [(0, None)], key=lambda x: x[0])
     times = sum(1 for s in segs if sum(w in words(s["t"]) for w in want) / len(want) >= 0.8)
     if record == "off":
-        good = best[0] < 0.5
+        good = all(sum(w in words(t) for w in want) / len(want) < 0.5 for t in everything)
         print(f"  {'PASS' if good else 'FAIL'} off the record, nowhere: {line}")
     else:
         sp = 0 if who == "you" else 1
