@@ -1,0 +1,556 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:kapy_notes/billing/billing.dart';
+import 'package:kapy_notes/billing/billing_api.dart';
+import 'package:kapy_notes/billing/entitlements.dart';
+import 'package:kapy_notes/billing/plan_terms.dart';
+import 'package:kapy_notes/billing/purchase_store.dart';
+import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/data/local_store.dart';
+import 'package:kapy_notes/sync/sync_api.dart';
+
+import 'billing_fakes.dart';
+
+/// Lets the fire-and-forget work a session change starts run to the end.
+Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 5));
+
+void main() {
+  group('skus', () {
+    test('there is one for each half hour from 30 min to 10 h', () {
+      expect(Sku.talkLengths, hasLength(20));
+      expect(Sku.talkLengths.first.talkMinutes, 30);
+      expect(Sku.talkLengths.last.talkMinutes, 600);
+      expect(Sku.talk(150), Sku.talk150);
+      expect(Sku.talk150.id, 'talk_150');
+      expect(Sku.talk150.storeProductId, 'com.kapybara.kapynotes.talk_150');
+      expect(
+        Sku.forStoreProduct('com.kapybara.kapynotes.talk_600'),
+        Sku.talk600,
+      );
+    });
+
+    test('a length not sold and every other sku have no talk minutes', () {
+      expect(Sku.talk(45), isNull);
+      expect(Sku.talk(0), isNull);
+      expect(Sku.talk(630), isNull);
+      expect(Sku.proLifetime.talkMinutes, isNull);
+      expect(Sku.storage5gb.talkMinutes, isNull);
+      expect(Sku.voice1000.talkMinutes, isNull);
+    });
+  });
+
+  group('entitlements', () {
+    test('an answer or a cache from before talk time reads as none', () {
+      final old = Entitlements.fromJson({'plan': 'pro', 'sync': true});
+      expect(old.talkCreditSeconds, 0);
+      expect(old.talkTime, isNull);
+    });
+
+    test('a new server’s talk time is read, and survives the cache', () {
+      final read = Entitlements.fromJson({
+        'plan': 'pro',
+        'talkCreditSeconds': 3600,
+        'talkTime': {
+          'usedSeconds': 1080,
+          'quotaSeconds': 1800,
+          'creditSeconds': 3600,
+          'resetsAt': '2027-01-01T00:00:00.000Z',
+          'period': 'month',
+          'canBuy': true,
+        },
+      });
+      expect(read.talkCreditSeconds, 3600);
+      final talk = read.talkTime!;
+      expect(talk.allowanceLeft, const Duration(minutes: 12));
+      expect(talk.credit, const Duration(hours: 1));
+      expect(talk.left, const Duration(hours: 1, minutes: 12));
+      expect(talk.period, TalkPeriod.month);
+      expect(talk.canBuy, isTrue);
+      expect(talk.resetsAt, DateTime.utc(2027));
+
+      final again = Entitlements.fromJson(read.toJson());
+      expect(again.talkCreditSeconds, 3600);
+      expect(again.talkTime, talk);
+    });
+
+    test('a trial’s talk time, which a trial can’t add to', () {
+      final read = Entitlements.fromJson({
+        'plan': 'free',
+        'talkCreditSeconds': 0,
+        'talkTime': {
+          'usedSeconds': 240,
+          'quotaSeconds': 600,
+          'creditSeconds': 0,
+          'resetsAt': '2027-01-01T00:00:00.000Z',
+          'period': 'trial',
+          'canBuy': false,
+        },
+      });
+      expect(read.talkTime!.period, TalkPeriod.trial);
+      expect(read.talkTime!.canBuy, isFalse);
+      expect(read.talkTime!.left, const Duration(minutes: 6));
+    });
+
+    test('half an answer offers nothing for sale', () {
+      final read = Entitlements.fromJson({
+        'plan': 'pro',
+        'talkTime': {'usedSeconds': 10, 'canBuy': true},
+      });
+      expect(read.talkTime, isNull);
+      expect(read.talkCreditSeconds, 0);
+    });
+
+    test('without talkCreditSeconds the talk time’s credit stands in', () {
+      final read = Entitlements.fromJson({
+        'plan': 'pro',
+        'talkTime': {
+          'usedSeconds': 0,
+          'quotaSeconds': 1800,
+          'creditSeconds': 900,
+          'canBuy': true,
+        },
+      });
+      expect(read.talkCreditSeconds, 900);
+      expect(read.talkTime!.resetsAt, isNull);
+    });
+  });
+
+  group('plan terms', () {
+    test(
+      '/plans’ talk prices are read by length, and anything odd left out',
+      () async {
+        final api = HttpPlanTermsApi(
+          baseUrl: Uri.parse('https://api.example.test/'),
+          client: MockClient(
+            (_) async => http.Response(
+              jsonEncode({
+                'enforced': true,
+                'trialDays': 14,
+                'freeNoteLimit': 20,
+                'talkWebPrices': [
+                  {
+                    'minutes': 30,
+                    'price': {'amount': 149, 'currency': 'USD'},
+                  },
+                  {
+                    'minutes': 150,
+                    'price': {'amount': 749, 'currency': 'USD'},
+                  },
+                  {
+                    'minutes': 60,
+                    'price': {'amount': -1, 'currency': 'USD'},
+                  },
+                  {'minutes': 'x'},
+                ],
+              }),
+              200,
+            ),
+          ),
+        );
+        final answer = await api.fetch();
+        expect(answer.talkWebPrices.keys, [30, 150]);
+        expect(answer.talkWebPrices[150]!.label, r'US$7.49');
+      },
+    );
+
+    test('a server from before talk time sends no talk prices', () async {
+      final api = HttpPlanTermsApi(
+        baseUrl: Uri.parse('https://api.example.test/'),
+        client: MockClient(
+          (_) async => http.Response('{"enforced":true}', 200),
+        ),
+      );
+      expect((await api.fetch()).talkWebPrices, isEmpty);
+    });
+
+    test('they are kept, and shown only within priceKeptFor', () async {
+      var clock = DateTime(2026, 12, 26, 9);
+      final store = memoryStore();
+      final api = FakePlanTermsApi(talkPrices: talkWebPrices());
+      final terms = PlanTerms(store: store, api: api, now: () => clock);
+      await terms.refreshIfStale();
+      expect(terms.talkWebPrices[150]!.label, r'US$7.49');
+
+      // A later launch reads them from the cache without asking.
+      final later = PlanTerms(store: store, api: api, now: () => clock);
+      later.loadCache();
+      expect(later.talkWebPrices, hasLength(20));
+
+      clock = clock.add(PlanTerms.priceKeptFor);
+      expect(later.talkWebPrices, isEmpty);
+    });
+
+    test(
+      'the talk sheet asks within checkEvery only when it has no prices',
+      () async {
+        final clock = DateTime(2026, 12, 26, 9);
+        final api = FakePlanTermsApi();
+        final terms = termsFor(api, now: () => clock);
+        await terms.refreshIfStale();
+        expect(api.calls, 1);
+
+        // Talk time went on sale since: the sheet asks again at once.
+        api.talkPrices = talkWebPrices();
+        await terms.refreshForTalkPrices();
+        expect(api.calls, 2);
+        expect(terms.talkWebPrices, hasLength(20));
+
+        // With prices in hand it keeps to once a day.
+        await terms.refreshForTalkPrices();
+        expect(api.calls, 2);
+      },
+    );
+
+    test('no connection is offline; a server that said no is not', () async {
+      final api = FakePlanTermsApi()
+        ..failure = http.ClientException('Connection refused');
+      final terms = termsFor(api);
+      await terms.refreshForTalkPrices();
+      expect(terms.lastAskOffline, isTrue);
+
+      api.failure = const PlanTermsRefused(503);
+      await terms.refreshForTalkPrices();
+      expect(terms.lastAskOffline, isFalse);
+    });
+
+    test('a non-200 from /plans is refused, not offline', () async {
+      final api = HttpPlanTermsApi(
+        baseUrl: Uri.parse('https://api.example.test/'),
+        client: MockClient((_) async => http.Response('', 503)),
+      );
+      await expectLater(api.fetch(), throwsA(isA<PlanTermsRefused>()));
+    });
+  });
+
+  group('web checkout request', () {
+    late List<http.Request> sent;
+    late HttpBillingApi api;
+
+    setUp(() {
+      sent = [];
+      api = HttpBillingApi(
+        baseUrl: Uri.parse('https://api.example.test/'),
+        token: () async => 'account-token',
+        client: MockClient((request) async {
+          sent.add(request);
+          return http.Response('{"url":"https://pay.rev.cat/talk/u1"}', 200);
+        }),
+      );
+    });
+
+    test('a length of talk time names its sku', () async {
+      await api.webCheckout(sku: Sku.talk150);
+      expect(sent.single.url.path, '/billing/web-checkout');
+      expect(jsonDecode(sent.single.body), {'sku': 'talk_150'});
+      expect(
+        sent.single.headers['content-type'],
+        startsWith('application/json'),
+      );
+    });
+
+    test('Pro keeps the empty body every server reads as Pro', () async {
+      await api.webCheckout();
+      expect(sent.single.body, isEmpty);
+    });
+
+    test('a refusal arrives with its code', () async {
+      final refusing = HttpBillingApi(
+        baseUrl: Uri.parse('https://api.example.test/'),
+        token: () async => 'account-token',
+        client: MockClient(
+          (_) async => http.Response('{"error":"talk-needs-pro"}', 409),
+        ),
+      );
+      await expectLater(
+        refusing.webCheckout(sku: Sku.talk30),
+        throwsA(
+          isA<SyncRefusedException>()
+              .having((e) => e.status, 'status', 409)
+              .having((e) => e.code, 'code', 'talk-needs-pro'),
+        ),
+      );
+    });
+  });
+
+  group('buying', () {
+    late FakeSession session;
+    late FakeBillingApi api;
+    late FakePurchaseStore store;
+    late LocalStore cache;
+    late FakePlanTermsApi termsApi;
+    late PlanTerms terms;
+    late List<Uri> opened;
+    late Billing billing;
+
+    Billing build() => Billing(
+      session: session,
+      userId: () => session.userId,
+      token: () => session.userId == null ? null : 'token',
+      api: (_) => api,
+      store: store,
+      cache: cache,
+      terms: terms,
+      launchWebCheckout: (url) async {
+        opened.add(url);
+        return true;
+      },
+      confirmEvery: const Duration(milliseconds: 5),
+      confirmFor: const Duration(milliseconds: 60),
+    );
+
+    setUp(() {
+      session = FakeSession();
+      api = FakeBillingApi()..answer = proWithTalk;
+      store = FakePurchaseStore()..offerList = talkOffers();
+      cache = memoryStore();
+      termsApi = FakePlanTermsApi(talkPrices: talkWebPrices());
+      terms = termsFor(termsApi);
+      opened = [];
+      billing = build();
+    });
+
+    tearDown(() {
+      billing.dispose();
+      AppPlatform.debugTargetPlatformOverride = null;
+    });
+
+    Future<void> signIn() async {
+      session.signIn('user-1');
+      await settle();
+    }
+
+    group('in a phone’s store', () {
+      setUp(() => AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS);
+
+      test(
+        'the time arrives: done, nothing to say, length remembered',
+        () async {
+          await signIn();
+          expect(billing.lastTalkMinutes, isNull);
+          store.onBuy = () =>
+              api.answer = () =>
+                  proWithTalk(bought: const Duration(hours: 2, minutes: 30));
+
+          final outcome = await billing.buy(Sku.talk150);
+
+          expect(outcome, isA<PurchaseCompleted>());
+          expect(store.log, contains('buy talk_150 as user-1'));
+          expect(billing.notice, isNull);
+          expect(billing.entitlements!.talkCreditSeconds, 9000);
+          expect(billing.lastTalkMinutes, 150);
+          expect(billing.activity, BillingActivity.idle);
+        },
+      );
+
+      test('paid but not arrived yet: says it is on its way', () async {
+        await signIn();
+        final outcome = await billing.buy(Sku.talk60);
+        expect(outcome, isA<PurchaseCompleted>());
+        expect(billing.notice, contains('payment has gone through'));
+        expect(billing.lastTalkMinutes, 60);
+      });
+
+      test('waiting for approval says so', () async {
+        await signIn();
+        store.next = const PurchasePending();
+        final outcome = await billing.buy(Sku.talk90);
+        expect(outcome, isA<PurchasePending>());
+        expect(billing.notice, contains('waiting for approval'));
+        expect(billing.lastTalkMinutes, isNull);
+      });
+
+      test('a failure is passed on, and remembers no length', () async {
+        await signIn();
+        store.next = const PurchaseFailed('Something went wrong.');
+        final outcome = await billing.buy(Sku.talk90);
+        expect(outcome, isA<PurchaseFailed>());
+        expect(billing.lastTalkMinutes, isNull);
+        expect(billing.notice, isNull);
+      });
+
+      test('a cancel is nothing at all', () async {
+        await signIn();
+        store.next = const PurchaseCancelled();
+        final outcome = await billing.buy(Sku.talk90);
+        expect(outcome, isA<PurchaseCancelled>());
+        expect(billing.notice, isNull);
+        expect(billing.lastTalkMinutes, isNull);
+      });
+
+      test('signed out, nothing is sold', () async {
+        final outcome = await billing.buy(Sku.talk150);
+        expect(outcome, isA<PurchaseFailed>());
+        expect(store.log.where((line) => line.startsWith('buy')), isEmpty);
+      });
+
+      test('the store’s prices are the talk prices', () async {
+        await signIn();
+        await billing.loadTalkPrices();
+        expect(billing.talkPrice(Sku.talk150), r'$7.49');
+        expect(billing.talkPricesOffline, isFalse);
+        expect(billing.canBuyTalkTime, isTrue);
+      });
+
+      test(
+        'a store out of reach is offline; one that failed otherwise is not',
+        () async {
+          await signIn();
+          store.offersFailure = const StoreOfflineException();
+          await billing.loadTalkPrices();
+          expect(billing.talkPrice(Sku.talk150), isNull);
+          expect(billing.talkPricesOffline, isTrue);
+
+          store.offersFailure = Exception('the store said no');
+          await billing.loadTalkPrices();
+          expect(billing.talkPricesOffline, isFalse);
+          expect(billing.offersFailed, isTrue);
+        },
+      );
+
+      test('the last length is kept on the device across launches', () async {
+        await signIn();
+        store.onBuy = () =>
+            api.answer = () => proWithTalk(bought: const Duration(hours: 4));
+        await billing.buy(Sku.talk240);
+        billing.dispose();
+        billing = build();
+        expect(billing.lastTalkMinutes, 240);
+      });
+
+      test('a trial can’t buy; the account says so', () async {
+        api.answer = () => entitlementsFor(
+          talkTime: talkTimeFor(period: TalkPeriod.trial, canBuy: false),
+        );
+        await signIn();
+        expect(billing.canBuyTalkTime, isFalse);
+      });
+
+      test('restoring stays Pro only', () async {
+        await signIn();
+        store.owned = {Sku.proLifetime};
+        await billing.restore();
+        expect(store.log, contains('restore as user-1'));
+      });
+    });
+
+    group('on a computer', () {
+      setUp(() {
+        AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+        store.supported = false;
+      });
+
+      test('the server’s prices are the talk prices', () async {
+        await signIn();
+        await billing.loadTalkPrices();
+        expect(billing.talkPrice(Sku.talk150), r'US$7.49');
+        expect(billing.talkPrice(Sku.talk600), r'US$29.99');
+        expect(billing.canBuyTalkTime, isTrue);
+      });
+
+      test('no connection to the server is offline', () async {
+        termsApi.failure = http.ClientException('Connection refused');
+        await signIn();
+        await billing.loadTalkPrices();
+        expect(billing.talkPrice(Sku.talk150), isNull);
+        expect(billing.talkPricesOffline, isTrue);
+      });
+
+      test('a length opens its own checkout and says nothing itself', () async {
+        await signIn();
+        final outcome = await billing.buy(Sku.talk300);
+        expect(outcome, isA<PurchaseOpened>());
+        expect(api.checkoutSkus, [Sku.talk300]);
+        expect(opened, [api.checkoutUrl]);
+        expect(billing.notice, isNull);
+      });
+
+      test('coming back waits for the time, then stops waiting', () async {
+        await signIn();
+        await billing.buy(Sku.talk300);
+        api.answer = () => proWithTalk(bought: const Duration(hours: 5));
+
+        await billing.refreshIfStale();
+
+        expect(billing.entitlements!.talkCreditSeconds, 5 * 3600);
+        expect(billing.lastTalkMinutes, 300);
+        final asked = api.calls;
+        await billing.refreshIfStale();
+        expect(api.calls, asked, reason: 'no checkout is waiting any more');
+      });
+
+      test('coming back before the time keeps waiting for it', () async {
+        await signIn();
+        await billing.buy(Sku.talk300);
+        await billing.refreshIfStale();
+        expect(billing.lastTalkMinutes, isNull);
+
+        api.answer = () => proWithTalk(bought: const Duration(hours: 5));
+        await billing.refreshIfStale();
+        expect(billing.lastTalkMinutes, 300);
+      });
+
+      test('Pro waits on its own return the way it did', () async {
+        api.answer = entitlementsFor;
+        await signIn();
+        final outcome = await billing.buy(Sku.proLifetime);
+        expect(outcome, isA<PurchaseOpened>());
+        expect(api.checkoutSkus, [Sku.proLifetime]);
+        expect(billing.notice, contains('Finish the purchase in your browser'));
+        api.answer = () => entitlementsFor(pro: true);
+        await billing.refreshIfStale();
+        expect(billing.notice, isNull);
+      });
+
+      test('an account without Pro is told talk time comes with Pro', () async {
+        await signIn();
+        api.checkoutFailure = const SyncRefusedException(
+          409,
+          'talk-needs-pro',
+          {'error': 'talk-needs-pro'},
+        );
+        final outcome = await billing.buy(Sku.talk150);
+        expect(outcome, isA<PurchaseFailed>());
+        expect((outcome as PurchaseFailed).message, Billing.talkNeedsPro);
+        expect(opened, isEmpty);
+      });
+
+      test('a server not selling talk time says so', () async {
+        await signIn();
+        api.checkoutFailure = const SyncRefusedException(404, 'talk-time-off', {
+          'error': 'talk-time-off',
+        });
+        final outcome = await billing.buy(Sku.talk150);
+        expect((outcome as PurchaseFailed).message, Billing.talkTimeOff);
+      });
+
+      test('any other refusal is the plain checkout failure', () async {
+        await signIn();
+        api.checkoutFailure = const SyncRefusedException(400, 'bad-sku', {});
+        final outcome = await billing.buy(Sku.talk150);
+        expect(
+          (outcome as PurchaseFailed).message,
+          contains('Secure checkout is not available'),
+        );
+      });
+
+      test('the packs still aren’t sold on a computer', () async {
+        await signIn();
+        final outcome = await billing.buy(Sku.storage5gb);
+        expect(outcome, isA<PurchaseFailed>());
+        expect(api.checkoutCalls, 0);
+      });
+
+      test('signed out, a computer asks for an account first', () async {
+        final outcome = await billing.buy(Sku.talk150);
+        expect(
+          (outcome as PurchaseFailed).message,
+          contains('Talk time is added to your Kapy Notes account'),
+        );
+      });
+    });
+  });
+}

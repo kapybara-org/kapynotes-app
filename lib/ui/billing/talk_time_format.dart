@@ -13,3 +13,22 @@ String talkTimeLength(Duration length) {
   if (rest == 0) return '$hours h';
   return '$hours h $rest min';
 }
+
+/// A length of talk time as a screen reader says it: "30 minutes",
+/// "1 hour", "2 hours 30 minutes". Rounded down to whole minutes, as
+/// [talkTimeLength] is.
+String talkTimeSpoken(Duration length) {
+  final minutes = length.isNegative ? 0 : length.inMinutes;
+  final hours = minutes ~/ 60;
+  final rest = minutes % 60;
+  String unit(int count, String name) => '$count $name${count == 1 ? '' : 's'}';
+  if (hours == 0) return unit(rest, 'minute');
+  if (rest == 0) return unit(hours, 'hour');
+  return '${unit(hours, 'hour')} ${unit(rest, 'minute')}';
+}
+
+/// What talk time is, where it is sold beside the packs: on the Pro page and
+/// in Settings › Add-ons.
+const String talkTimeAddOnDetail =
+    'Any length, 30 min to 10 h. Used after your monthly 30 min, and kept '
+    'until you use it.';

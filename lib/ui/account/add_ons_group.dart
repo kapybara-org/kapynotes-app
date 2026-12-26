@@ -8,6 +8,8 @@ import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../sync/account.dart';
 import '../billing/pro_sheet.dart';
+import '../billing/talk_time_format.dart';
+import '../billing/talk_time_sheet.dart';
 import '../pro_crown.dart';
 import '../settings_rows.dart';
 
@@ -15,6 +17,9 @@ import '../settings_rows.dart';
 /// 1,000 more minutes of speech to text. Each row has its price from the
 /// store and the way to buy it; a free account sees what each is, waiting on
 /// Pro, and a computer, which has no store to buy them from, says where to.
+///
+/// While talk time is on sale it has a row too, whose Choose opens the talk
+/// time sheet, on a computer as well: it is sold in the browser there.
 class AddOnsGroup extends StatefulWidget {
   const AddOnsGroup({super.key, required this.account});
 
@@ -79,6 +84,8 @@ class _AddOnsGroupState extends State<AddOnsGroup> {
           children: [
             for (final sku in const [Sku.storage5gb, Sku.voice1000])
               _AddOnRow(sku: sku, billing: billing, plan: plan),
+            if (plan.talkTime != null)
+              _TalkTimeRow(billing: billing, plan: plan),
           ],
         ),
         if (note != null)
@@ -241,27 +248,92 @@ class _AddOnRow extends StatelessWidget {
   );
 }
 
+/// Talk time: any length, chosen in its own sheet. Waits on Pro like the
+/// packs.
+class _TalkTimeRow extends StatelessWidget {
+  const _TalkTimeRow({required this.billing, required this.plan});
+
+  final Billing billing;
+  final Entitlements plan;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final touch = !AppPlatform.hasPointer;
+    final Widget? trailing;
+    if (!plan.isPro) {
+      trailing = Row(
+        key: const ValueKey('add-on-locked-talk'),
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const ProCrown(size: 12),
+          const SizedBox(width: 6),
+          Text(
+            'With Pro',
+            style: chromeStyle(
+              size: touch ? 14 : 12,
+              line: 16,
+              weight: AppWeight.regular,
+              color: palette.textTertiary,
+            ),
+          ),
+        ],
+      );
+    } else if (!billing.canPurchase) {
+      trailing = null;
+    } else {
+      trailing = SettingsRowButton(
+        key: const ValueKey('add-on-choose-talk'),
+        label: 'Choose',
+        padded: touch,
+        onPressed: billing.activity == BillingActivity.idle
+            ? () => unawaited(
+                showTalkTimeSheet(
+                  context,
+                  billing: billing,
+                  from: TalkTimeFrom.settings,
+                ),
+              )
+            : null,
+      );
+    }
+    return SettingsRow(
+      key: const ValueKey('add-on-talk'),
+      leading: _AddOnTile(null, size: touch ? 30 : 28),
+      title: 'Talk time',
+      subtitle: talkTimeAddOnDetail,
+      trailing: trailing,
+    );
+  }
+}
+
 /// An add-on's tile, in the family of Settings' own: blue for storage, rose
-/// for speech to text.
+/// for speech to text, and orange for talk time (a null [sku]).
 class _AddOnTile extends StatelessWidget {
   const _AddOnTile(this.sku, {required this.size});
 
-  final Sku sku;
+  final Sku? sku;
   final double size;
 
   @override
   Widget build(BuildContext context) {
-    final (top, bottom, icon) = sku == Sku.storage5gb
-        ? (
-            const Color(0xFF3D9BFF),
-            const Color(0xFF0A74F0),
-            KapyIcons.hardDriveOutlined,
-          )
-        : (
-            const Color(0xFFFF5C7A),
-            const Color(0xFFF0325A),
-            KapyIcons.audioWaveOutlined,
-          );
+    final (top, bottom, icon) = switch (sku) {
+      Sku.storage5gb => (
+        const Color(0xFF3D9BFF),
+        const Color(0xFF0A74F0),
+        KapyIcons.hardDriveOutlined,
+      ),
+      Sku.voice1000 => (
+        const Color(0xFFFF5C7A),
+        const Color(0xFFF0325A),
+        KapyIcons.audioWaveOutlined,
+      ),
+      _ => (
+        const Color(0xFFFF9F43),
+        const Color(0xFFF07A1A),
+        KapyIcons.micRounded,
+      ),
+    };
     final round = AppPlatform.isAndroid;
     return Container(
       width: size,

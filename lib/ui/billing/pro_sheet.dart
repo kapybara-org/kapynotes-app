@@ -11,6 +11,8 @@ import '../../core/toast.dart';
 import '../safety_dialogs.dart' show unawaitedLaunch;
 import '../store_rating_scope.dart';
 import '../touch_sheet.dart';
+import 'talk_time_format.dart';
+import 'talk_time_sheet.dart';
 import 'trial_offer.dart';
 
 /// Opens what Pro is and the way to buy it: a dialog on desktop, a sheet on a
@@ -106,6 +108,9 @@ Future<void> buyAndSay(
         Sku.proLifetime => 'Pro Lifetime is yours. Thank you.',
         Sku.storage5gb => '5 GB added to your storage.',
         Sku.voice1000 => '1,000 minutes added.',
+        _ =>
+          '${talkTimeLength(Duration(minutes: sku.talkMinutes ?? 0))} of talk '
+              'time added.',
       });
     case PurchaseFailed(:final message):
       Toast.show(context, message, isError: true);
@@ -301,7 +306,7 @@ class _ProSheetState extends State<ProSheet> {
                 ),
                 const SizedBox(height: 12),
                 const _GrowthNote(),
-                if (isPro && billing.canBuyPacks) ...[
+                if (isPro && (billing.canBuyPacks || _sellsTalkTime)) ...[
                   const SizedBox(height: 28),
                   _packs(context),
                 ],
@@ -538,9 +543,15 @@ class _ProSheetState extends State<ProSheet> {
     );
   }
 
+  /// Talk time is on sale and this build can take money for it: through the
+  /// store on a phone, in the browser on a computer.
+  bool get _sellsTalkTime =>
+      _billing.entitlements?.talkTime != null && _billing.canPurchase;
+
   Widget _packs(BuildContext context) {
     final palette = context.palette;
     final billing = _billing;
+    final packs = billing.canBuyPacks;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -551,33 +562,48 @@ class _ProSheetState extends State<ProSheet> {
           decoration: _panelDecoration(context, palette),
           child: Column(
             children: [
-              _Pack(
-                sku: Sku.storage5gb,
-                title: '5 GB more storage',
-                detail: billing.canAddStorage
-                    ? 'Added permanently to your storage.'
-                    : 'Your account has reached its storage limit.',
-                offer: billing.offerFor(Sku.storage5gb),
-                enabled:
-                    billing.canAddStorage &&
-                    billing.activity == BillingActivity.idle,
-                busy: billing.activeSku == Sku.storage5gb,
-                onBuy: () => _buy(Sku.storage5gb),
-              ),
-              Divider(height: 1, color: palette.separator),
-              _Pack(
-                sku: Sku.voice1000,
-                title: '1,000 transcription minutes',
-                detail: 'Used after your monthly allowance. Never expire.',
-                offer: billing.offerFor(Sku.voice1000),
-                enabled: billing.activity == BillingActivity.idle,
-                busy: billing.activeSku == Sku.voice1000,
-                onBuy: () => _buy(Sku.voice1000),
-              ),
+              if (packs) ...[
+                _Pack(
+                  sku: Sku.storage5gb,
+                  title: '5 GB more storage',
+                  detail: billing.canAddStorage
+                      ? 'Added permanently to your storage.'
+                      : 'Your account has reached its storage limit.',
+                  offer: billing.offerFor(Sku.storage5gb),
+                  enabled:
+                      billing.canAddStorage &&
+                      billing.activity == BillingActivity.idle,
+                  busy: billing.activeSku == Sku.storage5gb,
+                  onBuy: () => _buy(Sku.storage5gb),
+                ),
+                Divider(height: 1, color: palette.separator),
+                _Pack(
+                  sku: Sku.voice1000,
+                  title: '1,000 transcription minutes',
+                  detail: 'Used after your monthly allowance. Never expire.',
+                  offer: billing.offerFor(Sku.voice1000),
+                  enabled: billing.activity == BillingActivity.idle,
+                  busy: billing.activeSku == Sku.voice1000,
+                  onBuy: () => _buy(Sku.voice1000),
+                ),
+              ],
+              if (_sellsTalkTime) ...[
+                if (packs) Divider(height: 1, color: palette.separator),
+                _TalkTimePack(
+                  enabled: billing.activity == BillingActivity.idle,
+                  onChoose: () => unawaited(
+                    showTalkTimeSheet(
+                      context,
+                      billing: billing,
+                      from: TalkTimeFrom.proPage,
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
         ),
-        if (billing.offersFailed)
+        if (packs && billing.offersFailed)
           Align(
             alignment: Alignment.centerLeft,
             child: TextButton(
@@ -1397,6 +1423,66 @@ class _Pack extends StatelessWidget {
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
                 : Text(price ?? 'Unavailable'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Talk time, in "Add to Pro": any length, chosen in its own sheet.
+class _TalkTimePack extends StatelessWidget {
+  const _TalkTimePack({required this.enabled, required this.onChoose});
+
+  final bool enabled;
+  final VoidCallback onChoose;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Talk time',
+                  style: TextStyle(
+                    fontSize: AppTypeScale.body,
+                    fontWeight: AppWeight.font(AppWeight.regular),
+                    fontVariations: AppWeight.wght(AppWeight.regular),
+                    color: palette.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  talkTimeAddOnDetail,
+                  style: TextStyle(
+                    fontSize: AppTypeScale.caption,
+                    height: 1.4,
+                    color: palette.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          OutlinedButton(
+            key: const ValueKey('pro-pack-talk'),
+            style: OutlinedButton.styleFrom(
+              minimumSize: Size(0, AppPlatform.hasPointer ? 36 : 44),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
+                fontSize: AppTypeScale.control,
+                fontWeight: AppWeight.font(AppWeight.regular),
+                fontVariations: AppWeight.wght(AppWeight.regular),
+              ),
+            ),
+            onPressed: enabled ? onChoose : null,
+            child: const Text('Choose'),
           ),
         ],
       ),

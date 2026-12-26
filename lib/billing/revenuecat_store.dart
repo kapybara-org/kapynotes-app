@@ -82,10 +82,19 @@ class RevenueCatStore implements PurchaseStore {
 
   @override
   Future<List<StoreOffer>> offers({String? userId}) => _serial(() async {
-    await _identify(userId);
-    final products = await rc.Purchases.getProducts([
-      for (final sku in Sku.values) sku.storeProductId,
-    ], productCategory: rc.ProductCategory.nonSubscription);
+    final List<rc.StoreProduct> products;
+    try {
+      await _identify(userId);
+      products = await rc.Purchases.getProducts([
+        for (final sku in Sku.values) sku.storeProductId,
+      ], productCategory: rc.ProductCategory.nonSubscription);
+    } on PlatformException catch (error) {
+      if (rc.PurchasesErrorHelper.getErrorCode(error) ==
+          rc.PurchasesErrorCode.networkError) {
+        throw StoreOfflineException(error.message);
+      }
+      rethrow;
+    }
     return [
       for (final product in products)
         if (Sku.forStoreProduct(product.identifier) case final sku?)

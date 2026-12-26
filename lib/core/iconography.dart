@@ -778,4 +778,11 @@ class KapyIcons {
     0xE109,
     HugeIcons.strokeRoundedLaptopPhoneSync,
   );
+
+  /// Something on its way: a price being asked for, a payment being waited
+  /// on.
+  static const loadingRounded = KapyIconData(
+    0xE10C,
+    HugeIcons.strokeRoundedLoading03,
+  );
 }

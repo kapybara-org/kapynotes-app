@@ -55,6 +55,18 @@ class PurchaseFailed extends PurchaseOutcome {
   final String message;
 }
 
+/// The store could not be reached at all: no connection. Thrown by
+/// [PurchaseStore.offers] so a sheet can say it is offline rather than that
+/// the store had nothing to sell.
+class StoreOfflineException implements Exception {
+  const StoreOfflineException([this.detail]);
+
+  final Object? detail;
+
+  @override
+  String toString() => 'store offline: $detail';
+}
+
 /// The app side of whichever store this platform buys through.
 ///
 /// A seam rather than calls into the SDK, for two reasons: tests have no
@@ -72,6 +84,7 @@ abstract class PurchaseStore {
   Future<void> logOut();
 
   /// What is for sale, with prices. Empty when the store will not say.
+  /// Throws [StoreOfflineException] when it can't be reached.
   ///
   /// [userId] is null when nobody is signed in, which is allowed: the store
   /// keeps the purchase under an id of its own until an account claims it.

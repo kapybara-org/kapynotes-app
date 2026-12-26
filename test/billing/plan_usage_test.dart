@@ -67,7 +67,8 @@ class _Api implements BillingApi {
   );
 
   @override
-  Future<Uri> webCheckout() async => Uri.parse('https://kapynotes.com/buy');
+  Future<Uri> webCheckout({Sku sku = Sku.proLifetime}) async =>
+      Uri.parse('https://kapynotes.com/buy');
 }
 
 Future<void> _settle() => Future<void>.delayed(const Duration(milliseconds: 5));

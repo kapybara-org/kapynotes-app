@@ -1,3 +1,7 @@
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
+
 import '../data/attachment_limits.dart';
 
 /// What the server says this account may do.
@@ -23,6 +27,8 @@ class Entitlements {
     required this.sharing,
     this.noteLimit,
     this.trialEndsAt,
+    this.talkCreditSeconds = 0,
+    this.talkTime,
   });
 
   /// `free` or `pro`. Anything else a newer server invents reads as free,
@@ -69,6 +75,15 @@ class Entitlements {
   /// has to be asked for again rather than read.
   final DateTime? trialEndsAt;
 
+  /// Bought talk time not yet spent, spent only once the month's talk time
+  /// is gone. Zero from a server older than talk time for sale.
+  final int talkCreditSeconds;
+
+  /// The account's talk time, and whether it may buy more. Null while talk
+  /// time is not on sale, and from a server that predates it: nothing offers
+  /// it then.
+  final TalkTime? talkTime;
+
   bool get isPro => plan == 'pro';
 
   static const int proSummaryGenerationsPerMonth = 1000;
@@ -86,6 +101,7 @@ class Entitlements {
     final limit = raw['noteLimit'];
     final trial = raw['trialEndsAt'];
     final plan = raw['plan'] == 'pro' ? 'pro' : 'free';
+    final talkTime = TalkTime.tryParse(raw['talkTime']);
     final summaryLimit = raw.containsKey('summaryGenerationsPerMonth')
         ? count('summaryGenerationsPerMonth')
         : plan == 'pro'
@@ -112,6 +128,10 @@ class Entitlements {
       sharing: raw['sharing'] == true,
       noteLimit: limit is int && limit > 0 ? limit : null,
       trialEndsAt: trial is String ? DateTime.tryParse(trial) : null,
+      talkCreditSeconds: raw.containsKey('talkCreditSeconds')
+          ? count('talkCreditSeconds')
+          : talkTime?.creditSeconds ?? 0,
+      talkTime: talkTime,
     );
   }
 
@@ -130,10 +150,111 @@ class Entitlements {
     'sharing': sharing,
     'noteLimit': noteLimit,
     'trialEndsAt': trialEndsAt?.toUtc().toIso8601String(),
+    'talkCreditSeconds': talkCreditSeconds,
+    'talkTime': ?talkTime?.toJson(),
   };
 }
 
-/// The three things that can be bought, by the server's name for them.
+/// What a talk's allowance is counted over: each month, or the whole trial,
+/// which does not come back.
+enum TalkPeriod { month, trial }
+
+/// The account's talk time with Kapy AI, for the sheet that shows and sells
+/// it. Mirrors `TalkTime` in the contract: `VoiceUsage` and [canBuy].
+@immutable
+class TalkTime {
+  const TalkTime({
+    required this.usedSeconds,
+    required this.quotaSeconds,
+    required this.creditSeconds,
+    this.resetsAt,
+    this.period = TalkPeriod.month,
+    required this.canBuy,
+  });
+
+  /// Talk time used this month, or during the trial.
+  final int usedSeconds;
+
+  /// The month's allowance, or the trial's.
+  final int quotaSeconds;
+
+  /// Bought talk time not yet spent. Spent only after [quotaSeconds] is.
+  final int creditSeconds;
+
+  /// The first instant of the next UTC month.
+  final DateTime? resetsAt;
+  final TalkPeriod period;
+
+  /// Whether this account may buy more: it owns Pro. A trial does not.
+  final bool canBuy;
+
+  /// What is left of the month's allowance, or the trial's.
+  Duration get allowanceLeft =>
+      Duration(seconds: math.max(0, quotaSeconds - usedSeconds));
+
+  Duration get credit => Duration(seconds: creditSeconds);
+
+  /// Everything there is to talk with: the allowance left and what was bought.
+  Duration get left => allowanceLeft + credit;
+
+  /// Null for anything that is not an object with the counts in it: a
+  /// half-understood answer offers nothing for sale.
+  static TalkTime? tryParse(Object? raw) {
+    if (raw is! Map) return null;
+    int? count(String key) => switch (raw[key]) {
+      final int value when value >= 0 => value,
+      final double value when value >= 0 => value.round(),
+      _ => null,
+    };
+    final used = count('usedSeconds');
+    final quota = count('quotaSeconds');
+    final credit = count('creditSeconds');
+    if (used == null || quota == null || credit == null) return null;
+    return TalkTime(
+      usedSeconds: used,
+      quotaSeconds: quota,
+      creditSeconds: credit,
+      resetsAt: switch (raw['resetsAt']) {
+        final String value => DateTime.tryParse(value),
+        _ => null,
+      },
+      period: raw['period'] == 'trial' ? TalkPeriod.trial : TalkPeriod.month,
+      canBuy: raw['canBuy'] == true,
+    );
+  }
+
+  Map<String, Object?> toJson() => {
+    'usedSeconds': usedSeconds,
+    'quotaSeconds': quotaSeconds,
+    'creditSeconds': creditSeconds,
+    'resetsAt': resetsAt?.toUtc().toIso8601String(),
+    'period': period.name,
+    'canBuy': canBuy,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is TalkTime &&
+      other.usedSeconds == usedSeconds &&
+      other.quotaSeconds == quotaSeconds &&
+      other.creditSeconds == creditSeconds &&
+      other.resetsAt == resetsAt &&
+      other.period == period &&
+      other.canBuy == canBuy;
+
+  @override
+  int get hashCode => Object.hash(
+    usedSeconds,
+    quotaSeconds,
+    creditSeconds,
+    resetsAt,
+    period,
+    canBuy,
+  );
+}
+
+/// The things that can be bought, by the server's name for them: Pro, the
+/// two packs, and talk time in each length it is sold in.
 ///
 /// Mirrors `PRODUCTS` in the contract. The server maps store ids onto these
 /// same names, so a purchase and the entitlement it turns into are spoken of
@@ -141,7 +262,30 @@ class Entitlements {
 enum Sku {
   proLifetime('pro_lifetime', 'com.kapybara.kapynotes.pro_lifetime'),
   storage5gb('storage_5gb', 'com.kapybara.kapynotes.storage_5gb'),
-  voice1000('voice_1000', 'com.kapybara.kapynotes.voice_1000');
+  voice1000('voice_1000', 'com.kapybara.kapynotes.voice_1000'),
+
+  /// Talk time with Kapy AI, one per length: half an hour to ten hours in
+  /// half-hour steps, the contract's `TALK_MINUTES`.
+  talk30('talk_30', 'com.kapybara.kapynotes.talk_30'),
+  talk60('talk_60', 'com.kapybara.kapynotes.talk_60'),
+  talk90('talk_90', 'com.kapybara.kapynotes.talk_90'),
+  talk120('talk_120', 'com.kapybara.kapynotes.talk_120'),
+  talk150('talk_150', 'com.kapybara.kapynotes.talk_150'),
+  talk180('talk_180', 'com.kapybara.kapynotes.talk_180'),
+  talk210('talk_210', 'com.kapybara.kapynotes.talk_210'),
+  talk240('talk_240', 'com.kapybara.kapynotes.talk_240'),
+  talk270('talk_270', 'com.kapybara.kapynotes.talk_270'),
+  talk300('talk_300', 'com.kapybara.kapynotes.talk_300'),
+  talk330('talk_330', 'com.kapybara.kapynotes.talk_330'),
+  talk360('talk_360', 'com.kapybara.kapynotes.talk_360'),
+  talk390('talk_390', 'com.kapybara.kapynotes.talk_390'),
+  talk420('talk_420', 'com.kapybara.kapynotes.talk_420'),
+  talk450('talk_450', 'com.kapybara.kapynotes.talk_450'),
+  talk480('talk_480', 'com.kapybara.kapynotes.talk_480'),
+  talk510('talk_510', 'com.kapybara.kapynotes.talk_510'),
+  talk540('talk_540', 'com.kapybara.kapynotes.talk_540'),
+  talk570('talk_570', 'com.kapybara.kapynotes.talk_570'),
+  talk600('talk_600', 'com.kapybara.kapynotes.talk_600');
 
   const Sku(this.id, this.storeProductId);
 
@@ -151,6 +295,27 @@ enum Sku {
   /// `STORE_PRODUCT_SKUS` maps exactly these back to [id]; a store id the
   /// server does not know is recorded and never granted.
   final String storeProductId;
+
+  /// How many minutes of talk time this sells, or null when it sells none.
+  int? get talkMinutes => id.startsWith(_talkPrefix)
+      ? int.parse(id.substring(_talkPrefix.length))
+      : null;
+
+  static const _talkPrefix = 'talk_';
+
+  /// Every length of talk time, shortest first.
+  static List<Sku> get talkLengths => [
+    for (final sku in values)
+      if (sku.talkMinutes != null) sku,
+  ];
+
+  /// The sku that sells [minutes] of talk time, or null for a length not sold.
+  static Sku? talk(int minutes) {
+    for (final sku in values) {
+      if (sku.talkMinutes == minutes) return sku;
+    }
+    return null;
+  }
 
   static Sku? forStoreProduct(String productId) {
     for (final sku in values) {
@@ -170,6 +335,10 @@ const int proAiCreditsPerMonth = 500;
 
 /// What a trial gets instead, from the contract's `AI_TRIAL_MONTHLY_ANSWERS`.
 const int trialAiCreditsPerMonth = 50;
+
+/// Talk time Pro gives each month, from the contract's voice allowance, for
+/// saying what Pro gives to somebody whose own answer can't say it.
+const Duration proTalkTimePerMonth = Duration(minutes: 30);
 
 /// One storage pack. From the contract's `PRODUCTS`.
 const int storagePackBytes = 5 * 1024 * 1024 * 1024;
