@@ -96,6 +96,55 @@ Future<T?> showSheetOrDialog<T>(
   );
 }
 
+/// A phone sheet's room for the keyboard: [child] rides up over it, and
+/// [color], the sheet's own, carries on behind it to the bottom of the
+/// screen. An iPhone's keyboard has round corners that show what is behind
+/// them, which is then the sheet rather than the dimmed page. Nothing is
+/// drawn with the keyboard down, or once [child] has been pulled down to
+/// nothing. A card has no keyboard insets of its own, so there it is [child].
+class SheetOverKeyboard extends StatelessWidget {
+  const SheetOverKeyboard({
+    super.key,
+    required this.color,
+    required this.child,
+  });
+
+  final Color color;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    return Padding(
+      padding: EdgeInsets.only(bottom: keyboard),
+      child: CustomPaint(
+        painter: _BehindKeyboard(color, keyboard),
+        child: child,
+      ),
+    );
+  }
+}
+
+class _BehindKeyboard extends CustomPainter {
+  const _BehindKeyboard(this.color, this.keyboard);
+
+  final Color color;
+  final double keyboard;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (keyboard <= 0 || size.isEmpty) return;
+    canvas.drawRect(
+      Rect.fromLTWH(0, size.height, size.width, keyboard),
+      Paint()..color = color,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_BehindKeyboard oldDelegate) =>
+      oldDelegate.color != color || oldDelegate.keyboard != keyboard;
+}
+
 class _TouchSheetRoute<T> extends ModalBottomSheetRoute<T> {
   _TouchSheetRoute({
     required WidgetBuilder body,
