@@ -875,6 +875,8 @@ class _SpeedChoice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    // Raised off the sheet it opens over, which has the card's colour.
+    final dark = Theme.of(context).brightness == Brightness.dark;
     final screen = MediaQuery.sizeOf(context);
     final left = (above.center.dx - _width / 2)
         .clamp(8.0, math.max(8.0, screen.width - _width - 8))
@@ -885,14 +887,29 @@ class _SpeedChoice extends StatelessWidget {
           left: left,
           bottom: screen.height - above.top + 8,
           width: _width,
-          child: KapyContextMenuSurface(
+          child: Material(
             key: const ValueKey('kapy-talk-speeds'),
-            minWidth: _width,
-            padding: const EdgeInsets.symmetric(vertical: 6),
+            color: dark
+                ? Color.alphaBlend(
+                    Colors.white.withValues(alpha: 0.07),
+                    palette.cardBackground,
+                  )
+                : palette.cardBackground,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: BorderSide(
+                color: dark
+                    ? Colors.white.withValues(alpha: 0.12)
+                    : palette.separator,
+                strokeAlign: BorderSide.strokeAlignInside,
+              ),
+            ),
+            clipBehavior: Clip.antiAlias,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                const SizedBox(height: 6),
                 for (final each in talkSpeeds)
                   Semantics(
                     selected: each == speed,
@@ -931,6 +948,7 @@ class _SpeedChoice extends StatelessWidget {
                       ),
                     ),
                   ),
+                const SizedBox(height: 6),
               ],
             ),
           ),
