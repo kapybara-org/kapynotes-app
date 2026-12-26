@@ -3,7 +3,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/calendar/calendar_agenda.dart';
 import 'package:flutter/rendering.dart';
 import 'package:kapy_notes/calendar/calendar_model.dart';
-import 'package:kapy_notes/calendar/calendar_oauth.dart';
 import 'package:kapy_notes/calendar/calendar_region.dart';
 import 'package:kapy_notes/calendar/calendar_source.dart';
 import 'package:kapy_notes/core/theme.dart';
@@ -264,18 +263,16 @@ void main() {
         tester.element(key('calendar-intro-apple')).palette.accentFill,
       );
       expect(find.text('Use Apple Calendar'), findsOneWidget);
-      expect(
-        find.text('Google Calendar'),
-        findsNothing,
-        reason: 'not until Google approves the app',
-      );
+      expect(find.text('Google Calendar'), findsOneWidget);
       expect(find.text('Outlook'), findsOneWidget);
       double top(String kind) =>
           tester.getTopLeft(key('calendar-intro-$kind')).dy;
       double left(String kind) =>
           tester.getTopLeft(key('calendar-intro-$kind')).dx;
-      expect(top('outlook'), greaterThan(top('apple')));
-      expect(left('outlook'), left('apple'));
+      expect(top('google'), greaterThan(top('apple')));
+      expect(top('outlook'), top('google'));
+      expect(left('google'), left('apple'));
+      expect(left('outlook'), greaterThan(left('google')));
       expect(
         find.text('Kapy Notes only reads your calendars.'),
         findsOneWidget,
@@ -300,62 +297,9 @@ void main() {
       expect(key('calendar-panel-intro'), findsNothing);
     }, variant: onMac);
 
-    testWidgets('on a Mac test build, Google Calendar and Outlook sit quiet '
-        'side by side under Use Apple Calendar', (tester) async {
-      CalendarProvider.debugOffersGoogle = true;
-      addTearDown(() => CalendarProvider.debugOffersGoogle = null);
-      final source = fakeSource(
-        keychain: MemorySecureStore(),
-        device: FakeDeviceCalendar(),
-        providers: [
-          testProvider(CalendarKind.google),
-          testProvider(CalendarKind.outlook),
-        ],
-        now: () => calendarNow,
-      );
-      addTearDown(source.dispose);
-      await panel(tester, source: source);
-      double top(String kind) =>
-          tester.getTopLeft(key('calendar-intro-$kind')).dy;
-      double left(String kind) =>
-          tester.getTopLeft(key('calendar-intro-$kind')).dx;
-      expect(top('google'), greaterThan(top('apple')));
-      expect(top('outlook'), top('google'));
-      expect(left('google'), left('apple'));
-      expect(left('outlook'), greaterThan(left('google')));
-    }, variant: onMac);
-
-    testWidgets('on Linux, Outlook alone leads until Google approves the app', (
+    testWidgets('on Linux, Google Calendar leads and Outlook is quiet', (
       tester,
     ) async {
-      final source = fakeSource(
-        keychain: MemorySecureStore(),
-        providers: [
-          testProvider(CalendarKind.google),
-          testProvider(CalendarKind.outlook),
-        ],
-        now: () => calendarNow,
-      );
-      addTearDown(source.dispose);
-      await panel(tester, source: source);
-      expect(key('calendar-intro-google'), findsNothing);
-      expect(find.text('Google Calendar'), findsNothing);
-      final outlook = tester.widget<TextButton>(
-        find.descendant(
-          of: key('calendar-intro-outlook'),
-          matching: find.byType(TextButton),
-        ),
-      );
-      expect(
-        outlook.style!.backgroundColor!.resolve({}),
-        tester.element(key('calendar-panel-intro')).palette.accentFill,
-      );
-    }, variant: onLinux);
-
-    testWidgets('on a Linux test build, Google Calendar leads and Outlook is '
-        'quiet', (tester) async {
-      CalendarProvider.debugOffersGoogle = true;
-      addTearDown(() => CalendarProvider.debugOffersGoogle = null);
       final source = fakeSource(
         keychain: MemorySecureStore(),
         providers: [

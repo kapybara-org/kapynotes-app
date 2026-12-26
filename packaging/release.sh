@@ -99,14 +99,12 @@ dart_size_flags() {
 # lib/calendar/calendar_oauth.dart). Each platform gets only the ones it signs
 # in with: Android signs in to Google through the web client, and reads Google
 # calendars through the phone's own calendar. One left unset, as in a local
-# build, leaves that provider off. KAPYNOTES_GOOGLE_CALENDAR=true, which only
-# the Mac beta and TestFlight-only runs set, offers Google Calendar until
-# Google approves it (KAP-946, CalendarProvider.offersNew).
+# build, leaves that provider off.
 calendar_names() {
   case "$1" in
-    ios) echo KAPYNOTES_GOOGLE_IOS_CLIENT_ID KAPYNOTES_MICROSOFT_CLIENT_ID KAPYNOTES_GOOGLE_CALENDAR ;;
+    ios) echo KAPYNOTES_GOOGLE_IOS_CLIENT_ID KAPYNOTES_MICROSOFT_CLIENT_ID ;;
     android) echo KAPYNOTES_GOOGLE_WEB_CLIENT_ID KAPYNOTES_MICROSOFT_CLIENT_ID ;;
-    *) echo KAPYNOTES_GOOGLE_CLIENT_ID KAPYNOTES_GOOGLE_CLIENT_SECRET KAPYNOTES_MICROSOFT_CLIENT_ID KAPYNOTES_GOOGLE_CALENDAR ;;
+    *) echo KAPYNOTES_GOOGLE_CLIENT_ID KAPYNOTES_GOOGLE_CLIENT_SECRET KAPYNOTES_MICROSOFT_CLIENT_ID ;;
   esac
 }
 
@@ -122,7 +120,7 @@ calendar_defines() {
 # here, outside the subshell the defines are read in, so it stops the script.
 for name in KAPYNOTES_GOOGLE_CLIENT_ID KAPYNOTES_GOOGLE_CLIENT_SECRET \
   KAPYNOTES_GOOGLE_IOS_CLIENT_ID KAPYNOTES_GOOGLE_WEB_CLIENT_ID \
-  KAPYNOTES_MICROSOFT_CLIENT_ID KAPYNOTES_GOOGLE_CALENDAR; do
+  KAPYNOTES_MICROSOFT_CLIENT_ID; do
   if [[ -n "${!name:-}" && ! "${!name}" =~ ^[A-Za-z0-9._-]+$ ]]; then
     echo "error: $name holds characters a client ID never has" >&2
     exit 1

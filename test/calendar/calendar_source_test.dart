@@ -490,8 +490,6 @@ void main() {
   test(
     'connecting stores the tokens in the keychain and reads the account',
     () async {
-      CalendarProvider.debugOffersGoogle = true;
-      addTearDown(() => CalendarProvider.debugOffersGoogle = null);
       keychain = MemorySecureStore();
       final signIn = FakeSignIn(
         answer: (
@@ -521,7 +519,7 @@ void main() {
     },
   );
 
-  group('Google Calendar, until Google approves the app', () {
+  group('Google Calendar and Outlook', () {
     ({CalendarAccount account, CalendarTokens tokens}) signedIn(
       CalendarAccount account,
     ) => (
@@ -538,10 +536,8 @@ void main() {
       testProvider(CalendarKind.outlook),
     ];
 
-    tearDown(() => CalendarProvider.debugOffersGoogle = null);
-
-    test('a public build offers Outlook alone and connects no new Google '
-        'account', () async {
+    test('a build with both client ids offers Google and Outlook, and '
+        'connects a new Google account', () async {
       keychain = MemorySecureStore();
       final source = make(
         signIn: FakeSignIn(answer: signedIn(googleAccount())),
@@ -550,26 +546,21 @@ void main() {
       addTearDown(source.dispose);
       expect(
         [for (final p in source.providers) p.kind],
-        [CalendarKind.outlook],
-      );
-      await source.connect(CalendarKind.google);
-      expect(source.accounts, isEmpty);
-      expect(source.connectProblem, isNull);
-      expect(keychain.entries, isEmpty);
-    });
-
-    test('a test build offers Google and Outlook', () {
-      CalendarProvider.debugOffersGoogle = true;
-      final source = make(providers: both());
-      addTearDown(source.dispose);
-      expect(
-        [for (final p in source.providers) p.kind],
         [CalendarKind.google, CalendarKind.outlook],
       );
+      source.open(events: false);
+      await source.connect(CalendarKind.google);
+      expect(source.connectProblem, isNull);
+      expect(source.accounts, [googleAccount()]);
+      expect(
+        (await CalendarTokenStore(keychain).read()).single.refreshToken,
+        'fresh',
+      );
+      source.close(events: false);
     });
 
-    test('a Google account from a test build keeps reading in a public '
-        'build, and signs in again', () async {
+    test('a Google account connected in an earlier build keeps reading after '
+        'an update, and signs in again', () async {
       final source = make(
         signIn: FakeSignIn(answer: signedIn(googleAccount())),
         providers: both(),
@@ -577,7 +568,6 @@ void main() {
       addTearDown(source.dispose);
       source.open(events: false);
       await source.refresh();
-      expect(source.canReconnect(googleAccount()), isTrue);
       expect(source.calendarsOf(googleAccount()), [workCal, holidays]);
       await source.connect(CalendarKind.google);
       expect(source.connectProblem, isNull);
@@ -593,11 +583,22 @@ void main() {
       source.close(events: false);
     });
 
-    test('a build without the client id can\'t sign an account in again', () {
-      final source = make(providers: [testProvider(CalendarKind.outlook)]);
+    test('a build without a provider\'s client id leaves it out, and '
+        'connects nothing of its kind', () async {
+      keychain = MemorySecureStore();
+      final source = make(
+        signIn: FakeSignIn(answer: signedIn(googleAccount())),
+        providers: [testProvider(CalendarKind.outlook)],
+      );
       addTearDown(source.dispose);
-      expect(source.canReconnect(googleAccount()), isFalse);
-      expect(source.canReconnect(outlookAccount), isTrue);
+      expect(
+        [for (final p in source.providers) p.kind],
+        [CalendarKind.outlook],
+      );
+      await source.connect(CalendarKind.google);
+      expect(source.accounts, isEmpty);
+      expect(source.connectProblem, isNull);
+      expect(keychain.entries, isEmpty);
     });
   });
 

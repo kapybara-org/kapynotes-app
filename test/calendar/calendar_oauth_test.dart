@@ -121,28 +121,6 @@ void main() {
       }
       AppPlatform.debugTargetPlatformOverride = null;
     });
-
-    test('until Google approves the app, only a test build offers a new '
-        'Google account', () {
-      addTearDown(() => CalendarProvider.debugOffersGoogle = null);
-      expect(
-        CalendarProvider.offersNew(CalendarKind.google),
-        isFalse,
-        reason: 'this build has no KAPYNOTES_GOOGLE_CALENDAR, as a public one',
-      );
-      CalendarProvider.debugOffersGoogle = true;
-      expect(CalendarProvider.offersNew(CalendarKind.google), isTrue);
-      for (final debug in [true, false]) {
-        CalendarProvider.debugOffersGoogle = debug;
-        for (final kind in [
-          CalendarKind.outlook,
-          CalendarKind.apple,
-          CalendarKind.android,
-        ]) {
-          expect(CalendarProvider.offersNew(kind), isTrue, reason: kind.name);
-        }
-      }
-    });
   });
 
   group('a computer\'s redirect', () {
