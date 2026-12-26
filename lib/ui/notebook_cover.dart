@@ -124,7 +124,7 @@ class NotebookCover extends StatelessWidget {
                   step: step,
                 ),
               ),
-            if (kapy != null) _kapy(kapy, width, h),
+            if (kapy != null) kapyOn(kapy, width, h),
             const DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
@@ -252,7 +252,8 @@ class NotebookCover extends StatelessWidget {
             : null,
       );
 
-  static Widget _kapy(String kapy, double w, double h) {
+  /// [kapy]'s drawing on a cover [w] by [h], where it sits on that cover.
+  static Widget kapyOn(String kapy, double w, double h) {
     final image = Image.asset(
       kapyAssets[kapy]!,
       fit: BoxFit.contain,
@@ -350,22 +351,41 @@ class NotebookPatternPainter extends CustomPainter {
 /// the darker band of its spine down the left, its pattern, and a hairline
 /// edge so a pale cover holds on the sidebar and a dark one on a dark
 /// window. [width] 11 at a row's start, 14 on a pin, 24 on a card and 36
-/// on a page's title, each 1.29 times as tall.
+/// on a page's title, each 1.29 times as tall; 120 square on the Notebooks
+/// page, with its Kapy drawing.
 class NotebookMark extends StatelessWidget {
-  const NotebookMark({super.key, required this.look, this.width = 11});
+  const NotebookMark({
+    super.key,
+    required this.look,
+    this.width = 11,
+    this.height,
+  });
 
   final NotebookLook look;
   final double width;
 
+  /// Null for [width] times 1.29.
+  final double? height;
+
   @override
   Widget build(BuildContext context) {
-    final height = (width * 1.29).roundToDouble();
+    final height = this.height ?? (width * 1.29).roundToDouble();
     final small = width < 20;
+    final big = width >= 100;
     final radius = BorderRadius.circular(
-      small ? AppRadii.mini : AppRadii.small,
+      big
+          ? 10
+          : small
+          ? AppRadii.mini
+          : AppRadii.small,
     );
-    final spine = small ? 2.0 : 4.0;
+    final spine = big
+        ? 8.0
+        : small
+        ? 2.0
+        : 4.0;
     final pattern = look.pattern;
+    final kapy = big ? look.kapy : null;
     return ExcludeSemantics(
       child: Container(
         width: width,
@@ -390,9 +410,14 @@ class NotebookMark extends StatelessWidget {
                     colour: look.dark
                         ? const Color(0x40FFFFFF)
                         : NotebookCover.spineOf(look),
-                    step: small ? 3 : 6,
+                    step: big
+                        ? 12
+                        : small
+                        ? 3
+                        : 6,
                   ),
                 ),
+              if (kapy != null) NotebookCover.kapyOn(kapy, width, height),
               Align(
                 alignment: Alignment.centerLeft,
                 child: SizedBox(

@@ -16,12 +16,10 @@ import 'editor/editor_context_menu.dart';
 import 'editor_panes.dart' show NoteDragData, NoteDraggable;
 import 'note_tabs.dart' show clickOpensTabBehind;
 import 'notebook_tree.dart' show NoteDragHold, NoteFileDrop;
-import 'notes_grouping.dart' show NoteGroup;
-import 'notes_list.dart' show NotesFilterChip, NotesGroupHeading, PickBox;
+import 'notes_list.dart' show PickBox;
 import 'notes_list.dart' show NoteListRowFace, PhoneCardFace;
 import 'sidebar.dart' show PhoneDayHeading;
 import 'tag_ui.dart' show TagPopover, notesCount;
-import 'tonal_button.dart';
 import 'touch_sheet.dart';
 import 'empty_state.dart';
 
@@ -2120,33 +2118,23 @@ List<String> _contents(int notes, int folders) => [
   if (folders > 0) folders == 1 ? '1 notebook' : '$folders notebooks',
 ];
 
-/// What a folder's page holds and where the folder sits: "6 notes and 1
-/// folder, in Work". An [empty] folder's says only where it sits, and at the
-/// top nothing, as the page itself says it is empty.
-String? _holds(int notes, int folders, String? place, {required bool empty}) {
-  if (empty) return place == null ? null : 'In $place';
-  final what = _contents(notes, folders);
-  return '${what.isEmpty ? 'No notes' : what.join(' and ')}, '
-      'in ${place ?? 'My notes'}';
-}
-
 /// Whether Add notes is open over a folder's page too narrow to keep it
 /// beside the notes: only once the page's own Add notes asks for it, until
 /// its × puts it away, so a folder, a new one too, opens to its heading and
 /// its notes there rather than under a card that covers them (KAP-646,
 /// KAP-726). Add notes open beside a page that then narrows stays open over
 /// it, as [seenBeside] records.
-class _AskedAddNotes extends StatefulWidget {
-  const _AskedAddNotes({super.key, required this.builder});
+class AskedAddNotes extends StatefulWidget {
+  const AskedAddNotes({super.key, required this.builder});
 
-  final Widget Function(_AskedAddNotesState asked, ValueChanged<bool> onAdding)
+  final Widget Function(AskedAddNotesState asked, ValueChanged<bool> onAdding)
   builder;
 
   @override
-  State<_AskedAddNotes> createState() => _AskedAddNotesState();
+  State<AskedAddNotes> createState() => AskedAddNotesState();
 }
 
-class _AskedAddNotesState extends State<_AskedAddNotes> {
+class AskedAddNotesState extends State<AskedAddNotes> {
   bool _adding = false;
 
   /// Whether Add notes is open over the page.
@@ -2160,444 +2148,6 @@ class _AskedAddNotesState extends State<_AskedAddNotes> {
   @override
   Widget build(BuildContext context) =>
       widget.builder(this, (adding) => setState(() => _adding = adding));
-}
-
-/// A folder open in a tab: its name, what it holds and where it sits, the
-/// notes list's filter and view switch, the folders in it as cards, then its
-/// notes by day, those in its folders included. Notes dropped on the page
-/// are filed in the folder, and on a card in that card's folder. Add notes
-/// stands at its right until its × puts it away for the page's own Add notes
-/// to bring back. Where the page is too narrow for both, it opens only when
-/// the page's Add notes asks for it, and then goes over the page's right
-/// edge.
-class FolderPage extends StatelessWidget {
-  const FolderPage({
-    super.key,
-    required this.tree,
-    required this.folderId,
-    required this.filed,
-    required this.notes,
-    required this.filterChip,
-    required this.view,
-    required this.group,
-    required this.noteTile,
-    required this.onTab,
-    required this.onMenu,
-    required this.onFile,
-    required this.addNotes,
-    required this.onAddNotes,
-    required this.dateOf,
-  });
-
-  final FolderTree tree;
-  final String folderId;
-
-  /// The notes folders hold, before any filter: whether this one holds any,
-  /// and the ones in no folder, which Add notes offers.
-  final List<Note> filed;
-
-  /// The notes a folder may hold, as the notes list's filter narrows them.
-  final List<Note> notes;
-
-  /// What narrows the notes, as the notes list's chip says it; null while
-  /// nothing does.
-  final Widget? filterChip;
-
-  /// The notes list's View menu.
-  final Widget view;
-
-  /// [notes] in the notes list's groups: by day, unless it is set otherwise,
-  /// with [context] the page's own, where the notes' tags are known. The page
-  /// counts only what they list, so by day it leaves out a note given a later
-  /// day until its day.
-  final List<NoteGroup> Function(BuildContext context, List<Note> notes) group;
-
-  /// A note's card, or its row in the list view, giving only its time under
-  /// a heading that names its day ([clockOnly]).
-  final Widget Function(Note note, {bool clockOnly}) noteTile;
-
-  /// Shows a folder in this tab, or with [behind] in a new tab behind it.
-  final void Function(String folderId, {required bool behind}) onTab;
-
-  /// A folder card's menu, asked for at [position].
-  final void Function(Folder folder, Offset position) onMenu;
-
-  /// Files notes in a folder: this one, or a card's, [adding] when Add notes
-  /// does it.
-  final void Function(List<String> noteIds, String folderId, {bool adding})
-  onFile;
-
-  /// Whether Add notes is open beside the page: what its × and the page's
-  /// Add notes set.
-  final bool addNotes;
-  final ValueChanged<bool> onAddNotes;
-
-  /// When a note in Add notes was last changed, as the notes list says it.
-  final String Function(Note note) dateOf;
-
-  static const double _cardWidth = 224;
-  static const double _gap = 12;
-  static const double _edge = 40;
-
-  /// The folder's icon and its gap to the name, and the View icon, which
-  /// keeps its width however narrow the page is.
-  static const double _iconWidth = 24 + 12;
-  static const double _viewWidth = 28;
-
-  /// The most of the title's line the filter's chip and the View icon take.
-  static const double _controlsWidth = 320;
-
-  /// Add notes' width, and the least the page keeps beside it before Add
-  /// notes goes over the page's edge instead.
-  static const double _panelWidth = 320;
-  static const double _pageLeast = 360;
-
-  @override
-  Widget build(BuildContext context) {
-    final folder = tree.byId(folderId);
-    if (folder == null) return const SizedBox.shrink();
-    final palette = context.palette;
-    final loose = tree.notesIn(filed, null);
-    Widget page(bool adding, ValueChanged<bool> onAdding) => NoteFileDrop(
-      tree: tree,
-      folderId: folderId,
-      deep: true,
-      onDrop: (noteIds) => onFile(noteIds, folderId),
-      builder: (context, over) => Stack(
-        fit: StackFit.expand,
-        children: [
-          _page(context, folder, loose, adding, onAdding),
-          if (over)
-            IgnorePointer(
-              child: Padding(
-                padding: const EdgeInsets.all(8),
-                child: DecoratedBox(
-                  key: const ValueKey('folder-page-drop'),
-                  decoration: BoxDecoration(
-                    color: palette.tonalBackground.withValues(alpha: 0.2),
-                    border: Border.all(color: palette.selectedBorder, width: 2),
-                    borderRadius: BorderRadius.circular(AppRadii.surface),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-    Widget panel(ValueChanged<bool> onAdding) => _AddNotesPanel(
-      key: const ValueKey('add-notes'),
-      folder: folder,
-      notes: loose,
-      dateOf: dateOf,
-      onAdd: (noteIds) => onFile(noteIds, folderId, adding: true),
-      onClose: () => onAdding(false),
-    );
-    return _AskedAddNotes(
-      key: ValueKey(folderId),
-      builder: (asked, onAsked) => LayoutBuilder(
-        builder: (context, constraints) {
-          if (constraints.maxWidth >= _panelWidth + _pageLeast) {
-            asked.seenBeside(addNotes);
-            if (!addNotes) return page(false, onAddNotes);
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(child: page(true, onAddNotes)),
-                ToastClearance.beside(
-                  child: Container(
-                    width: _panelWidth,
-                    decoration: BoxDecoration(
-                      color: palette.surfaceBackground,
-                      border: Border(
-                        left: BorderSide(color: palette.separator),
-                      ),
-                    ),
-                    child: InkLayer(child: panel(onAddNotes)),
-                  ),
-                ),
-              ],
-            );
-          }
-          final radius = BorderRadius.circular(AppRadii.surface);
-          Widget over(bool adding, ValueChanged<bool> onAdding) => Stack(
-            fit: StackFit.expand,
-            children: [
-              page(adding, onAdding),
-              if (adding)
-                Positioned(
-                  top: 12,
-                  right: 12,
-                  bottom: 12,
-                  width: math.min(_panelWidth, constraints.maxWidth - 24),
-                  child: ToastClearance.beside(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: palette.wellBackground,
-                        border: Border.all(color: palette.separator),
-                        borderRadius: radius,
-                        boxShadow: [
-                          BoxShadow(
-                            color: palette.shadowAt(0x99),
-                            offset: const Offset(0, 24),
-                            blurRadius: 48,
-                            spreadRadius: -16,
-                          ),
-                          BoxShadow(
-                            color: palette.shadowAt(0x59),
-                            offset: const Offset(0, 2),
-                            blurRadius: 8,
-                          ),
-                        ],
-                      ),
-                      child: InkLayer(
-                        child: ClipRRect(
-                          borderRadius: radius,
-                          child: panel(onAdding),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          );
-          return over(asked.adding, (shown) {
-            onAsked(shown);
-            onAddNotes(shown);
-          });
-        },
-      ),
-    );
-  }
-
-  /// The folder's title line. The title keeps the room its name needs: Add
-  /// notes is an icon with its label in a tooltip where the name and the
-  /// labelled button would not both fit, and the name ends in an ellipsis
-  /// only where it still does not fit beside the icon. What is left of the
-  /// line goes to the filter's chip, which gives way first.
-  Widget _header(
-    BuildContext context,
-    Folder folder,
-    double width,
-    bool adding,
-    ValueChanged<bool> onAdding,
-  ) {
-    final palette = context.palette;
-    final style = TextStyle(
-      fontFamily: AppFonts.ui,
-      fontSize: 30,
-      height: 38 / 30,
-      leadingDistribution: TextLeadingDistribution.even,
-      color: palette.textPrimary,
-    );
-    final name = TextPainter(
-      text: TextSpan(text: folder.name, style: style),
-      textScaler: MediaQuery.textScalerOf(context),
-      textDirection: Directionality.of(context),
-      maxLines: 1,
-    )..layout();
-    final nameWidth = name.width.ceilToDouble();
-    name.dispose();
-    final full = TonalButton.widthOf(context, 'Add notes');
-    final controlsLeast =
-        _viewWidth + (filterChip == null ? 0 : 8 + NotesFilterChip.least);
-    final labelled =
-        _iconWidth + nameWidth + 12 + controlsLeast + 12 + full <= width;
-    final addWidth = labelled ? full : AppControlMetrics.tonalButtonHeight;
-    final controlsWidth =
-        (width - _iconWidth - nameWidth - 12 - (adding ? 0 : 12 + addWidth))
-            .clamp(controlsLeast, _controlsWidth);
-    return Row(
-      children: [
-        KapyIcon(
-          KapyIcons.folderOutlined,
-          size: 24,
-          color: palette.textSecondary,
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Semantics(
-            header: true,
-            child: Text(
-              folder.name,
-              key: const ValueKey('folder-page-title'),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: style,
-            ),
-          ),
-        ),
-        const SizedBox(width: 12),
-        ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: controlsWidth),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 8,
-            children: [
-              if (filterChip case final chip?) Flexible(child: chip),
-              view,
-            ],
-          ),
-        ),
-        if (!adding) ...[
-          const SizedBox(width: 12),
-          TonalButton(
-            key: const ValueKey('folder-page-add-notes'),
-            icon: KapyIcons.noteAddRounded,
-            label: labelled ? 'Add notes' : null,
-            tooltip: labelled ? null : 'Add notes',
-            onPressed: () => onAdding(true),
-          ),
-        ],
-      ],
-    );
-  }
-
-  Widget _page(
-    BuildContext context,
-    Folder folder,
-    List<Note> loose,
-    bool adding,
-    ValueChanged<bool> onAdding,
-  ) {
-    final palette = context.palette;
-    final folders = tree.childrenOf(folderId);
-    final groups = group(context, tree.notesIn(notes, folderId, deep: true));
-    final listed = [for (final each in groups) ...each.notes];
-    final empty =
-        folders.isEmpty && tree.notesIn(filed, folderId, deep: true).isEmpty;
-    final inside = <String, int>{};
-    for (final note in listed) {
-      for (
-        String? at = tree.folderOf(note.id);
-        at != null && at != folderId;
-        at = tree.byId(at)?.parentId
-      ) {
-        inside.update(at, (count) => count + 1, ifAbsent: () => 1);
-      }
-    }
-    final place = switch (folder.parentId) {
-      final parentId? => tree.byId(parentId)?.name,
-      null => null,
-    };
-    final holds = _holds(listed.length, folders.length, place, empty: empty);
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final width = constraints.maxWidth - 2 * _edge;
-        final across = math.max(
-          1,
-          ((width + _gap) / (_cardWidth + _gap)).floor(),
-        );
-        final rows = <WidgetBuilder>[];
-        void gap(double height) => rows.add((_) => SizedBox(height: height));
-
-        void grid(int count, double height, Widget Function(int index) tile) {
-          for (var start = 0; start < count; start += across) {
-            if (start > 0) gap(_gap);
-            final end = math.min(start + across, count);
-            rows.add(
-              (context) => SizedBox(
-                height: AppControlMetrics.scaleBar(context, height),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (var index = start; index < end; index++) ...[
-                      if (index > start) const SizedBox(width: _gap),
-                      SizedBox(width: _cardWidth, child: tile(index)),
-                    ],
-                  ],
-                ),
-              ),
-            );
-          }
-        }
-
-        rows.add(
-          (context) => _header(context, folder, width, adding, onAdding),
-        );
-        if (holds != null) {
-          gap(6);
-          rows.add(
-            (_) => Text(
-              holds,
-              key: const ValueKey('folder-page-holds'),
-              style: _chrome(13, 18, FontWeight.w400, palette.textTertiary),
-            ),
-          );
-        }
-        if (empty) {
-          gap(36);
-          rows.add(
-            (_) => Text(
-              'Nothing in this notebook yet.',
-              key: const ValueKey('folder-page-empty'),
-              style: _chrome(14, 20, FontWeight.w400, palette.textSecondary),
-            ),
-          );
-          gap(4);
-          rows.add(
-            (_) => Text(
-              loose.isEmpty
-                  ? 'Drag notes here from another notebook.'
-                  : adding
-                  ? 'Tick notes on the right and add them, or drag notes here.'
-                  : 'Use Add notes, or drag notes here.',
-              style: _chrome(13, 18, FontWeight.w400, palette.textTertiary),
-            ),
-          );
-        }
-        if (folders.isNotEmpty) {
-          gap(22);
-          grid(folders.length, 52, (index) {
-            final inner = folders[index];
-            return NoteFileDrop(
-              tree: tree,
-              folderId: inner.id,
-              onDrop: (noteIds) => onFile(noteIds, inner.id),
-              builder: (_, over) => _FolderCard(
-                key: ValueKey('folder-card-${inner.id}'),
-                folder: inner,
-                count: inside[inner.id] ?? 0,
-                dropping: over,
-                onTab: ({required behind}) => onTab(inner.id, behind: behind),
-                onMenu: (position) => onMenu(inner, position),
-              ),
-            );
-          });
-        }
-        for (final each in groups) {
-          gap(24);
-          rows.add(
-            (_) => NotesGroupHeading(
-              key: ValueKey('folder-group-${each.label}'),
-              label: each.label,
-              detail: each.detail,
-            ),
-          );
-          gap(8);
-          for (final (at, note) in each.notes.indexed) {
-            if (at > 0) gap(2);
-            rows.add(
-              (_) => Align(
-                alignment: Alignment.centerLeft,
-                child: ConstrainedBox(
-                  // As wide as three cards.
-                  constraints: const BoxConstraints(
-                    maxWidth: 3 * _cardWidth + 2 * _gap,
-                  ),
-                  child: noteTile(note, clockOnly: each.day != null),
-                ),
-              ),
-            );
-          }
-        }
-        return ListView.builder(
-          padding: const EdgeInsets.fromLTRB(_edge, 26, _edge, 40),
-          itemCount: rows.length,
-          itemBuilder: (context, index) => rows[index](context),
-        );
-      },
-    );
-  }
 }
 
 /// Add notes over a phone's folder page, a sheet from the foot of the
@@ -2616,7 +2166,7 @@ Future<void> showAddNotesSheet(
   builder: (sheet) => _AddNotesSheet(
     child: ListenableBuilder(
       listenable: changes,
-      builder: (sheet, _) => _AddNotesPanel(
+      builder: (sheet, _) => AddNotesPanel(
         key: const ValueKey('add-notes'),
         folder: folder,
         notes: notes(),
@@ -2728,8 +2278,8 @@ class _AddTick extends StatelessWidget {
 /// phone it is a sheet over the folder's page ([showAddNotesSheet]): its
 /// count and Select all sit under its title, and its rows are a finger's
 /// height, a note's title in its hand face with its day after it.
-class _AddNotesPanel extends StatefulWidget {
-  const _AddNotesPanel({
+class AddNotesPanel extends StatefulWidget {
+  const AddNotesPanel({
     super.key,
     required this.folder,
     required this.notes,
@@ -2751,10 +2301,10 @@ class _AddNotesPanel extends StatefulWidget {
   final bool phone;
 
   @override
-  State<_AddNotesPanel> createState() => _AddNotesPanelState();
+  State<AddNotesPanel> createState() => _AddNotesPanelState();
 }
 
-class _AddNotesPanelState extends State<_AddNotesPanel> {
+class _AddNotesPanelState extends State<AddNotesPanel> {
   final _query = TextEditingController();
   final _ticked = <String>{};
 
@@ -3247,87 +2797,3 @@ class _AddNotesPanelState extends State<_AddNotesPanel> {
 /// this tab, ⌘-click (Ctrl-click off a Mac) or a middle click in a tab behind,
 /// and a right click opens its menu. Notes dragged over it ring it, to be
 /// filed in it if let go.
-class _FolderCard extends StatefulWidget {
-  const _FolderCard({
-    super.key,
-    required this.folder,
-    required this.count,
-    required this.dropping,
-    required this.onTab,
-    required this.onMenu,
-  });
-
-  final Folder folder;
-  final int count;
-  final bool dropping;
-  final void Function({required bool behind}) onTab;
-  final ValueChanged<Offset> onMenu;
-
-  @override
-  State<_FolderCard> createState() => _FolderCardState();
-}
-
-class _FolderCardState extends State<_FolderCard> {
-  bool _hovering = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    final count = widget.count;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovering = true),
-      onExit: (_) => setState(() => _hovering = false),
-      child: Semantics(
-        button: true,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () => widget.onTab(behind: clickOpensTabBehind()),
-          onTertiaryTapUp: (_) => widget.onTab(behind: true),
-          onSecondaryTapUp: (details) => widget.onMenu(details.globalPosition),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            decoration: BoxDecoration(
-              color: widget.dropping
-                  ? palette.selectedBackground
-                  : _hovering
-                  ? palette.hover
-                  : palette.cardBackground,
-              borderRadius: BorderRadius.circular(AppRadii.card),
-            ),
-            child: Row(
-              children: [
-                KapyIcon(
-                  KapyIcons.folderOutlined,
-                  size: 18,
-                  color: palette.textSecondary,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    widget.folder.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: _chrome(
-                      AppTypeScale.row,
-                      19,
-                      FontWeight.w400,
-                      palette.textPrimary,
-                    ),
-                  ),
-                ),
-                if (count > 0) ...[
-                  const SizedBox(width: 10),
-                  Text(
-                    notesCount(count),
-                    style: _chrome(12, 16, FontWeight.w400, palette.textQuiet),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}

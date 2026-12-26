@@ -38,6 +38,7 @@ import 'note_hover_preview.dart';
 import 'note_menu.dart';
 import 'note_picks.dart';
 import 'note_row_swipe.dart';
+import 'note_tabs.dart' show clickOpensTabBehind;
 import '../recaps/recap_digest.dart';
 import '../recaps/recap_period.dart';
 import '../recaps/recap_timeline.dart';
@@ -3136,6 +3137,7 @@ class SidebarWindowBar extends StatelessWidget {
     this.onBack,
     this.onNewNotebook,
     this.createTooltip,
+    this.onTitle,
   });
 
   final String title;
@@ -3147,6 +3149,9 @@ class SidebarWindowBar extends StatelessWidget {
   /// What New's tooltip says in place of "New note  ⌘N", as "New note in
   /// Trips  ⌘N" while a notebook is open.
   final String? createTooltip;
+
+  /// The title as a link, as "Notebooks" opens the page of all of them.
+  final void Function({required bool behind})? onTitle;
 
   /// Set on the Pinned list from View all, in Drawings and on a phone on its
   /// side: an arrow before the title goes back, as Esc does, and the count
@@ -3255,16 +3260,45 @@ class SidebarWindowBar extends StatelessWidget {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Flexible(
-                                child: Semantics(
-                                  header: true,
-                                  child: Text(
-                                    title,
-                                    key: const ValueKey('sidebar-space-title'),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: titleStyle,
+                                child: switch (onTitle) {
+                                  final onTitle? => Semantics(
+                                    header: true,
+                                    link: true,
+                                    onTap: () => onTitle(behind: false),
+                                    child: MouseRegion(
+                                      cursor: SystemMouseCursors.click,
+                                      child: GestureDetector(
+                                        behavior: HitTestBehavior.opaque,
+                                        onTap: () => onTitle(
+                                          behind: clickOpensTabBehind(),
+                                        ),
+                                        onTertiaryTapUp: (_) =>
+                                            onTitle(behind: true),
+                                        child: Text(
+                                          title,
+                                          key: const ValueKey(
+                                            'sidebar-space-title',
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: titleStyle,
+                                        ),
+                                      ),
+                                    ),
                                   ),
-                                ),
+                                  null => Semantics(
+                                    header: true,
+                                    child: Text(
+                                      title,
+                                      key: const ValueKey(
+                                        'sidebar-space-title',
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: titleStyle,
+                                    ),
+                                  ),
+                                },
                               ),
                               if (onBack != null) ...[
                                 const SizedBox(width: 6),

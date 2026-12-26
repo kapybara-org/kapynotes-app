@@ -135,14 +135,11 @@ import 'compact_icon_button.dart';
 import 'empty_state.dart';
 import 'folders_ui.dart'
     show
-        FolderPage,
         fileNotes,
-        folderActions,
         folderRefusalText,
         moveNotesToFolder,
         runFolderAction,
-        showAddNotesSheet,
-        showFolderMenu;
+        showAddNotesSheet;
 import 'context_menu.dart';
 import 'note_menu.dart';
 import 'day_strip.dart';
@@ -3421,6 +3418,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       onSubmenu: (action, beside) => _runFolderAction(action, folder, beside),
     );
     if (action == null || !mounted) return;
+    _runDesktopNotebookAction(action, folder);
+  }
+
+  /// Does what a notebook's one menu names, from its row, card, cover or
+  /// page, or from More while it is in front. Move to… runs beside the menu
+  /// it came from instead.
+  void _runDesktopNotebookAction(String action, Folder folder) {
     final store = widget.folders!;
     switch (action) {
       case 'open':
@@ -3442,7 +3446,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               widget.notes.pinnedNoteIds.length + store.tree.pinned.length,
         );
       case 'add':
-        unawaited(_openAddNotes(folder));
+        widget.prefs.addNotesShown = true;
+        if (_notebookInFront != folder.id) {
+          _openFolder(folder.id, behind: false);
+        }
       case 'delete':
         unawaited(confirmDeleteNotebook(context, store, _folderNotes, folder));
     }
@@ -7703,12 +7710,20 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     final listFits = _listFits;
                     final listShown = _listShown;
                     final pageDate = _pageDate();
-                    final moreActions = _notebookInFront == null
+                    final notebook = switch (_notebookInFront) {
+                      final id? => widget.folders?.tree.byId(id),
+                      null => null,
+                    };
+                    final moreActions = notebook == null
                         ? _pageActions(selected)
                         : [
                             ?_justTheNoteAction,
                             ?_onTopAction,
-                            for (final group in folderActions()) ...group,
+                            for (final group in desktopNotebookActions(
+                              pinned: notebook.pinned,
+                              inside: notebook.depth < folderDepthMax,
+                            ))
+                              ...group,
                           ];
                     final unloaded = [
                       for (final ref in selected?.attachments ?? const [])
@@ -8049,6 +8064,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                     ? _notebookTree(
                                         windowBar: SidebarWindowBar(
                                           title: 'Notebooks',
+                                          onTitle: ({required behind}) =>
+                                              _openFolder(
+                                                notebooksPageId,
+                                                behind: behind,
+                                              ),
                                           count: widget
                                               .folders!
                                               .tree
@@ -8812,7 +8832,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
     if (_notebookInFront case final folderId?) {
       if (widget.folders!.tree.byId(folderId) case final folder?) {
-        unawaited(_runFolderAction(action, folder, at));
+        _runDesktopNotebookAction(action, folder);
       }
       return;
     }
@@ -9203,14 +9223,31 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       );
     }
     if (_folderInFront case final folderId?) {
+      final folders = widget.folders!;
       if (folderId == looseNotesPageId) {
         return below(
-          NotebookPage.loose(
+          LooseNotesPage(
             key: const ValueKey('notebook-page-loose'),
-            tree: widget.folders!.tree,
+            tree: folders.tree,
             notes: _filtered(_folderNotes),
             group: _groupForPage,
             noteTile: sidebar.noteTile,
+          ),
+        );
+      }
+      if (folderId == notebooksPageId) {
+        return below(
+          NotebooksRootPage(
+            key: const ValueKey('notebook-page-root'),
+            tree: folders.tree,
+            notes: _folderNotes,
+            onOpen: _openFolder,
+            onMenu: (from, folder, at) =>
+                unawaited(_desktopNotebookMenu(from, folder, at)),
+            onNewTop: () =>
+                _nameInTree(const SidebarNaming.create(parentId: null)),
+            onFile: (noteIds, into) =>
+                fileNotes(context, folders, noteIds, into),
           ),
         );
       }
@@ -9252,13 +9289,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
-  /// The folder the tab in front shows: what is in it, filtered and grouped
-  /// as the notes list is, with the list's own cards and rows.
+  /// The notebook the tab in front shows: what is in it, filtered and
+  /// grouped as the notes list is, with the list's own rows.
   Widget _buildFolderPage(String folderId, Sidebar sidebar) {
     final folders = widget.folders!;
     final filed = _folderNotes;
-    return FolderPage(
-      key: ValueKey('folder-page-$folderId'),
+    return NotebookPage(
+      key: ValueKey('notebook-page-$folderId'),
       tree: folders.tree,
       folderId: folderId,
       filed: filed,
@@ -9267,8 +9304,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       view: _notesControls(LibrarySpace.notes, onFolder: true),
       group: _groupForPage,
       noteTile: sidebar.noteTile,
-      onTab: _openFolder,
-      onMenu: (folder, at) => unawaited(_showFolderMenu(folder, at)),
+      onOpen: _openFolder,
+      onOpenRoot: ({required behind}) =>
+          _openFolder(notebooksPageId, behind: behind),
+      onMenu: (from, folder, at) =>
+          unawaited(_desktopNotebookMenu(from, folder, at)),
+      onNewInside: (parentId) =>
+          _nameInTree(SidebarNaming.create(parentId: parentId)),
       onFile: (noteIds, into, {adding = false}) =>
           fileNotes(context, folders, noteIds, into, adding: adding),
       addNotes: widget.prefs.addNotesShown,
@@ -9295,21 +9337,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         : days > 0 && days < 7
         ? SidebarTimestamp.weekdayAndDay(day)
         : SidebarTimestamp.briefDay(day, today: today);
-  }
-
-  /// A folder card's menu on its folder's page.
-  Future<void> _showFolderMenu(Folder folder, Offset at) async {
-    var spot = spotAt(at);
-    final action = await showFolderMenu(
-      context,
-      at,
-      folder,
-      newInside: false,
-      onClosed: (placed) => spot = placed,
-      onSubmenu: (action, beside) => _runFolderAction(action, folder, beside),
-    );
-    if (action == null || !mounted) return;
-    await _runFolderAction(action, folder, spot);
   }
 
   /// Does a folder's action from its card or, while it is in front, from the
@@ -12295,18 +12322,15 @@ class _HomeKapyHost implements KapyHost {
       case KapyStepKind.shareNote when id != null:
         _page._shareNote(id);
       case KapyStepKind.deleteFolder when id != null:
-        final folder = _widget.folders?.tree.byId(id);
-        if (folder == null) return;
-        final size = MediaQuery.sizeOf(_page.context);
-        await _page._runFolderAction('delete', folder, (
-          bounds: Rect.fromCenter(
-            center: size.center(Offset.zero),
-            width: 1,
-            height: 1,
-          ),
-          corner: Alignment.center,
-          within: null,
-        ));
+        final folders = _widget.folders;
+        final folder = folders?.tree.byId(id);
+        if (folders == null || folder == null) return;
+        await confirmDeleteNotebook(
+          _page.context,
+          folders,
+          _page._folderNotes,
+          folder,
+        );
       case KapyStepKind.deleteTag when id != null:
         final store = _widget.tags;
         final entry = _page
