@@ -1273,13 +1273,13 @@ void main() {
     });
   }
 
-  // All notes, every note in its day and each pinned one with its pin, and
-  // the pin beside the filter with how many are pinned; then the pin on,
-  // the list only the pinned notes under Pinned, its count and All notes.
+  // Home as one surface (KAP-1008): the six pinned notes as tiles two
+  // across over grey day headings and one-line rows; with Show previews on,
+  // each row's first words under its name; and a seventh pin, past the
+  // tiles, opening the Pinned page from View all.
   for (final brightness in Brightness.values) {
-    for (final pinned in [false, true]) {
-      final name = pinned ? 'pinned only' : 'all notes';
-      testWidgets('desktop ${brightness.name} notes list, $name', (
+    for (final state in ['all notes', 'previews', 'pinned page']) {
+      testWidgets('desktop ${brightness.name} notes list, $state', (
         tester,
       ) async {
         await pumpForGolden(
@@ -1291,55 +1291,33 @@ void main() {
         );
         await tester.tap(find.text('Standup notes').first);
         await tester.pumpAndSettle();
-        if (pinned) {
-          await tester.tap(find.byKey(const ValueKey('notes-pinned-toggle')));
+        if (state == 'previews') {
+          await tester.tap(find.byKey(const ValueKey('notes-view')));
           await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const ValueKey('notes-show-previews')));
+          await tester.pumpAndSettle();
+        }
+        if (state == 'pinned page') {
+          goldenNotes.togglePinned('standup');
+          await tester.pumpAndSettle();
+          await tester.tap(
+            find.byKey(const ValueKey('sidebar-view-all-pinned')),
+          );
+          await tester.pumpAndSettle();
+          expect(
+            find.byKey(const ValueKey('sidebar-pinned-back')),
+            findsOneWidget,
+          );
         }
         await expectLater(
           find.byType(KapyNotesApp),
           matchesGoldenFile(
             'goldens/desktop_${brightness.name}_notes_'
-            '${pinned ? 'pinned_only' : 'all_notes'}.png',
+            '${state.replaceAll(' ', '_')}.png',
           ),
         );
       });
     }
-  }
-
-  // Pinned with a tag that none of the pinned notes has: the list says
-  // nothing matches, under Pinned and All notes.
-  for (final brightness in Brightness.values) {
-    testWidgets('desktop ${brightness.name} pinned none here', (tester) async {
-      await pumpForGolden(
-        tester,
-        size: const Size(760, 520),
-        brightness: brightness,
-        withPinnedNote: true,
-        withYesterday: true,
-      );
-      await tester.tap(find.byKey(const ValueKey('notes-pinned-toggle')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('notes-view')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('notes-filter-tags')));
-      await tester.pumpAndSettle();
-      await tester.tap(
-        find.descendant(
-          of: find.byKey(const ValueKey('tags-filter-menu')),
-          matching: find.text('Trip'),
-        ),
-      );
-      await tester.pumpAndSettle();
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('notes-pinned-bar')), findsOneWidget);
-      expect(find.text('No matching pinned notes'), findsOneWidget);
-      await expectLater(
-        find.byType(KapyNotesApp),
-        matchesGoldenFile('goldens/desktop_${brightness.name}_pinned_none.png'),
-      );
-    });
   }
 
   testWidgets('desktop dark narrow, results at line ends', (tester) async {
