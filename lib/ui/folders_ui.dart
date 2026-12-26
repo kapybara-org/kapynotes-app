@@ -2721,8 +2721,8 @@ class _AddNotesSheet extends StatelessWidget {
     final palette = context.palette;
     final media = MediaQuery.of(context);
     final card = inTouchCard(context);
-    return Padding(
-      padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
+    return SheetOverKeyboard(
+      color: palette.cardBackground,
       child: SizedBox(
         height: media.size.height * 572 / 780,
         child: DecoratedBox(

@@ -14,6 +14,7 @@ import '../floating_surface.dart';
 import '../notes_grouping.dart';
 import '../settings_rows.dart';
 import '../sheet_grabber.dart';
+import '../touch_sheet.dart';
 import 'reminder_notices.dart';
 import 'reminder_time.dart';
 import 'repeat_picker.dart';
@@ -868,7 +869,7 @@ class _WhenPickerState extends State<WhenPicker> {
         body,
       ],
     );
-    return Container(
+    final sheet = Container(
       key: const ValueKey('when-sheet'),
       decoration: BoxDecoration(
         color: palette.cardBackground,
@@ -970,6 +971,7 @@ class _WhenPickerState extends State<WhenPicker> {
         ),
       ),
     );
+    return SheetOverKeyboard(color: palette.cardBackground, child: sheet);
   }
 
   /// Whether what's on screen differs from the saved [current]: its day,
