@@ -16,9 +16,6 @@ const Map<String, String> notMenus = {
       'the fill is named again only for the fade at its foot.',
   'lib/ui/draw/drawing_canvas.dart':
       'The drawing dock, a toolbar with its own edge and shadow (step 1).',
-  'lib/ui/spaces_rail.dart':
-      "The rail's popovers move to the tokens with the rail in KAP-1008 "
-      'step 3.',
 };
 
 /// The box decorations at and under [surface], outermost first. A
