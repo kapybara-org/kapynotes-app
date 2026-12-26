@@ -166,6 +166,37 @@ void main() {
       });
     });
 
+    test('the pointer over it as it goes away does not hold the next one '
+        'open', () {
+      fakeAsync((time) {
+        make();
+        for (final away in <void Function()>[
+          // Stop, clicked on the control itself: the panel goes, and no
+          // pointer leaving is ever reported.
+          () => recorder.value = const Ended(EndReason.stopped, null),
+          // Not now on the question, the same.
+          () {
+            recorder.value = const Asked(_zoom);
+            control.hover(true);
+            control.notNow();
+          },
+        ]) {
+          recorder.value = _recording();
+          time.elapse(MeetingControl.startedFor);
+          control.hover(true);
+          away();
+          expect(control.face, isA<ControlHidden>());
+
+          recorder.value = _recording();
+          expect(control.face, isA<ControlStarted>());
+          time.elapse(MeetingControl.startedFor);
+          final live = control.face as ControlLive;
+          expect(live.open, isFalse);
+          recorder.value = const Ended(EndReason.stopped, null);
+        }
+      });
+    });
+
     test('a click opens it and More closes with the pointer', () {
       fakeAsync((time) {
         make();
@@ -490,6 +521,37 @@ void main() {
         expect(root.listSync().whereType<Directory>(), hasLength(1));
       },
     );
+
+    test('Split here keeps the meeting it was of', () async {
+      control.dispose();
+      control = MeetingControl(
+        recorder: recorder,
+        prefs: prefs,
+        copy: copy,
+        meetingNow: () async => _standup,
+      );
+      await recorder.record(call: _zoom);
+      await settle();
+      audio.play(const Duration(seconds: 3));
+      await control.split();
+      final meeting = switch (control.face) {
+        ControlStarted(:final meeting) => meeting,
+        ControlLive(:final meeting) => meeting,
+        final face => fail('$face'),
+      };
+      expect(meeting, _standup);
+      await control.stop();
+    });
+
+    test('Split here off the record goes on, on the record', () async {
+      await recorder.record(call: _zoom);
+      audio.play(const Duration(seconds: 3));
+      await recorder.pause();
+      await control.split();
+      expect((recorder.value as Recording).call, _zoom);
+      expect(root.listSync().whereType<Directory>(), hasLength(2));
+      await control.stop();
+    });
 
     test('unseen, a question is let be', () async {
       await asked();

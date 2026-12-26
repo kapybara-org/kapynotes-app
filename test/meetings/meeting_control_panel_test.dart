@@ -118,6 +118,22 @@ void main() {
     expect(panel.isShown, isFalse);
   });
 
+  testWidgets('a question answered while it is still being shown is hidden '
+      'at once', (tester) async {
+    native(tester);
+    answers['isSupported'] = (_) => true;
+    answers['show'] = (_) => 99;
+    make();
+    recorder.value = const Asked(_zoom);
+    await tester.pump();
+    control.notNow();
+    await tester.pump();
+    expect(methods().last, 'hide');
+    expect(panel.isShown, isFalse);
+    await tester.pump(MeetingControlPanel.showTimeout);
+    expect(methods(), isNot(contains('reveal')));
+  });
+
   testWidgets('the corner is asked for when chosen', (tester) async {
     native(tester);
     answers['isSupported'] = (_) => true;
