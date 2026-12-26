@@ -194,7 +194,7 @@ void main() {
       final chat = ai.chats.firstWhere((chat) => chat.talk != null);
       expect(chat.messages.map((message) => (message.role, message.text)), [
         (KapyRole.user, 'Walk me through my Kyoto note.'),
-        (KapyRole.assistant, 'You fly out on —'),
+        (KapyRole.assistant, 'You fly out on…'),
       ]);
       expect(chat.messages.last.act, isNull);
     },

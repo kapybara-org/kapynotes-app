@@ -128,8 +128,8 @@ void main() {
     return controller;
   }
 
-  testWidgets('the words both ways as they are said, a cut-in ending in a '
-      'dash, and where the talk is', (tester) async {
+  testWidgets('the words both ways as they are said, a cut-in trailing off, '
+      'and where the talk is', (tester) async {
     asDesktop();
     final talk = await started();
     final ai = FakeKapyAi(pro: true)..talkShown = talk;
@@ -164,17 +164,17 @@ void main() {
       ..say({'t': 'stop', 'turn': 1})
       ..say({'t': 'state', 'state': 'listening'});
     await tester.pump();
-    expect(find.text('You told Arjun the pricing —'), findsOneWidget);
+    expect(find.text('You told Arjun the pricing…'), findsOneWidget);
     expect(find.text('Listening'), findsOneWidget);
 
-    // Kept in the chat as far as it was heard, its dash and all: one dash.
+    // Kept in the chat as far as it was heard, its mark and all: one mark.
     ai.chatList = [
       _talkChat(
         messages: [
           KapyMessage(
             id: 'answer-1',
             role: KapyRole.assistant,
-            text: 'You told Arjun the pricing —',
+            text: 'You told Arjun the pricing…',
             at: _now,
           ),
         ],
@@ -191,8 +191,8 @@ void main() {
     });
     await tester.pump();
     expect(talk.lines.last.answerId, 'answer-1');
-    expect(find.text('You told Arjun the pricing —'), findsOneWidget);
-    expect(find.textContaining('— —'), findsNothing);
+    expect(find.text('You told Arjun the pricing…'), findsOneWidget);
+    expect(find.textContaining('……'), findsNothing);
     await talk.end();
   });
 

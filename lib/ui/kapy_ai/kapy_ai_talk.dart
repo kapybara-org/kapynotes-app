@@ -477,7 +477,7 @@ class _KapyLine extends StatelessWidget {
           )
         else
           Text(
-            line.cut && answer == null ? '${text.trimRight()} —' : text,
+            line.cut && answer == null ? '${text.trimRight()}…' : text,
             style: kapyText(16, 24, palette.textPrimary),
           ),
         if (answer != null && answer.act != null) ...[

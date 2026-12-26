@@ -381,8 +381,9 @@ void main() {
     expect(tester.getRect(_panel).right, 951 - 84);
     tester.view.viewInsets = const FakeViewPadding(bottom: 228);
     await tester.pumpAndSettle();
+    // With nothing typed, Talk holds Ask's place at the field's end.
     expect(
-      tester.getRect(find.byKey(const ValueKey('kapy-ai-send'))).bottom,
+      tester.getRect(find.byKey(const ValueKey('kapy-talk'))).bottom,
       lessThanOrEqualTo(669 - 228),
     );
     tester.view.resetViewInsets();
