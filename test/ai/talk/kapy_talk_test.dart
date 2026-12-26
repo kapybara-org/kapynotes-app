@@ -194,7 +194,8 @@ void main() {
       // A second ring changes nothing.
       audio.pressed.add(TalkPress.call);
       expect(connection.kinds.where((kind) => kind == 'pause'), hasLength(1));
-      it.resume();
+      await it.resume();
+      expect(audio.carriedOn, 1);
       expect(connection.sent.last, {'t': 'resume'});
       expect(it.pausedForCall, isFalse);
       connection.say({'t': 'state', 'state': 'listening'});
@@ -204,6 +205,45 @@ void main() {
       await it.end();
     },
   );
+
+  test(
+    'a call that takes the sound before the talk is ready keeps it paused '
+    'through ready and the server\'s own paused, and shows it so outside',
+    () async {
+      final it = talk();
+      await it.start();
+      audio.pressed.add(TalkPress.call);
+      expect(connection.sent.last, {'t': 'pause'});
+      connection.say({'t': 'ready', 'usage': usage});
+      connection.say({'t': 'state', 'state': 'paused'});
+      expect(it.pausedForCall, isTrue);
+      expect(it.phase, TalkPhase.paused);
+      expect(audio.outside, isNot(contains(TalkOutside.listening)));
+      expect(audio.outside.last, TalkOutside.paused);
+      await it.end();
+    },
+  );
+
+  test('carrying on while the phone still holds the sound for the call keeps '
+      'the talk paused for it, and a later tap carries on', () async {
+    final it = talk();
+    await it.start();
+    connection.say({'t': 'ready', 'usage': usage});
+    audio.pressed.add(TalkPress.call);
+    audio.soundBack = false;
+    await it.resume();
+    expect(connection.kinds, isNot(contains('resume')));
+    expect(it.pausedForCall, isTrue);
+    expect(it.phase, TalkPhase.paused);
+    final sent = connection.sound.length;
+    audio.mic.add(Uint8List(640));
+    expect(connection.sound, hasLength(sent));
+    audio.soundBack = true;
+    await it.resume();
+    expect(connection.sent.last, {'t': 'resume'});
+    expect(it.pausedForCall, isFalse);
+    await it.end();
+  });
 
   group('a voice over Kapy', () {
     Uint8List mic(int ms, {bool voice = false}) {

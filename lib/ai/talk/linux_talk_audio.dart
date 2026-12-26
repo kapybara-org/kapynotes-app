@@ -177,6 +177,10 @@ class LinuxTalkAudio implements TalkAudio {
   @override
   void hideOutside() {}
 
+  /// Nothing on Linux takes the sound for a call.
+  @override
+  Future<bool> carryOn() async => true;
+
   @override
   Stream<TalkPress> get presses => const Stream.empty();
 

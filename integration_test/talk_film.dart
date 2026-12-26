@@ -172,6 +172,9 @@ class _TimedAudio implements TalkAudio {
   void hideOutside() => _audio.hideOutside();
 
   @override
+  Future<bool> carryOn() => _audio.carryOn();
+
+  @override
   Stream<TalkPress> get presses => _audio.presses;
 }
 

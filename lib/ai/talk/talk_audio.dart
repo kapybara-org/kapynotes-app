@@ -37,6 +37,11 @@ abstract class TalkAudio {
   /// Takes away what [showOutside] showed.
   void hideOutside();
 
+  /// After a call paused the talk: takes the sound back as a call holds it,
+  /// with the microphone and Kapy's voice going again. False while the phone
+  /// still holds it.
+  Future<bool> carryOn();
+
   /// Mute, Unmute and End pressed where the talk is shown outside the app.
   Stream<TalkPress> get presses;
 }

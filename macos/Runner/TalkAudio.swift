@@ -80,6 +80,8 @@ final class TalkAudio: NSObject, FlutterStreamHandler {
     case "close":
       close()
       result(nil)
+    case "carryOn":
+      result(carryOn())
     #if os(iOS)
       case "showOutside":
         let began = (arguments?["began"] as? NSNumber)?.doubleValue ?? Date().timeIntervalSince1970 * 1000
@@ -150,6 +152,32 @@ final class TalkAudio: NSObject, FlutterStreamHandler {
     player.play()
     self.engine = engine
     self.player = player
+    return true
+  }
+
+  /// After a call paused the talk: the session and the engine, which the
+  /// interruption stopped, going again. False while the phone still holds
+  /// the sound.
+  private func carryOn() -> Bool {
+    guard let engine = engine, let player = player else { return false }
+    #if os(iOS)
+      do {
+        try AVAudioSession.sharedInstance().setActive(true)
+      } catch {
+        return false
+      }
+    #endif
+    if !engine.isRunning {
+      do {
+        try engine.start()
+      } catch {
+        return false
+      }
+    }
+    player.stop()
+    player.play()
+    scheduled = 0
+    turnStarts = [:]
     return true
   }
 

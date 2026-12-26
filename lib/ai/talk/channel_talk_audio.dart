@@ -105,6 +105,10 @@ class ChannelTalkAudio implements TalkAudio {
   }
 
   @override
+  Future<bool> carryOn() async =>
+      await _channel.invokeMethod<bool>('carryOn') ?? false;
+
+  @override
   Stream<TalkPress> get presses => _presses.stream;
 
   bool get _outside =>

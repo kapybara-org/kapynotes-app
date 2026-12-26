@@ -87,6 +87,16 @@ class FakeAudio implements TalkAudio {
   @override
   void hideOutside() => outside.add(null);
 
+  /// Whether the sound comes back after a call, and how often it was asked.
+  bool soundBack = true;
+  int carriedOn = 0;
+
+  @override
+  Future<bool> carryOn() async {
+    carriedOn++;
+    return soundBack;
+  }
+
   @override
   Stream<TalkPress> get presses => pressed.stream;
 }

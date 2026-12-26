@@ -102,6 +102,7 @@ class TalkAudio private constructor(
                 TalkService.hide(context)
                 result.success(null)
             }
+            "carryOn" -> result.success(carryOn())
             else -> result.notImplemented()
         }
     }
@@ -236,20 +237,44 @@ class TalkAudio private constructor(
 
     private fun enterCall() {
         modeBefore = audio.mode
+        // Opened while the phone is on a call: the talk opens paused for it.
+        if (!holdFocus()) main.post { channel.invokeMethod("pressed", "call") }
         audio.mode = AudioManager.MODE_IN_COMMUNICATION
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                .setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                        .build(),
-                )
-                .setOnAudioFocusChangeListener(focusChanged, main)
-                .build()
-            focus = request
-            audio.requestAudioFocus(request)
-        }
+        route()
+    }
+
+    /**
+     * After a call paused the talk: the sound held as a call holds it again,
+     * so the next call pauses it too and Kapy's voice is still taken out of
+     * what the microphone hears. False while the phone still holds it.
+     */
+    private fun carryOn(): Boolean {
+        if (record == null) return false
+        if (!holdFocus()) return false
+        audio.mode = AudioManager.MODE_IN_COMMUNICATION
+        route()
+        return true
+    }
+
+    /** Asks for the sound as a call has it; false when a call holds it. */
+    private fun holdFocus(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true
+        focus?.let { audio.abandonAudioFocusRequest(it) }
+        val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build(),
+            )
+            .setOnAudioFocusChangeListener(focusChanged, main)
+            .build()
+        focus = request
+        return audio.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+    }
+
+    /** Kapy's voice to headphones when there are some, else the speaker. */
+    private fun route() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val devices = audio.availableCommunicationDevices
             val headphones = devices.firstOrNull { it.type in HEADPHONES }

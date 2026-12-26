@@ -318,16 +318,24 @@ class KapyTalk extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Carries on a talk that paused after a quiet spell or for a call.
-  void resume() {
-    if (_phase != TalkPhase.paused) return;
+  /// Carries on a talk that paused after a quiet spell or for a call. After
+  /// a call the sound is taken back first; while the phone still holds it,
+  /// the talk stays paused for the call.
+  Future<void> resume() async {
+    if (_phase != TalkPhase.paused || _carryingOn) return;
     if (_pausedForCall) {
+      _carryingOn = true;
+      final back = await _audio.carryOn();
+      _carryingOn = false;
+      if (!back || !_pausedForCall || _stopped != null) return;
       _pausedForCall = false;
       _voice.hushed = false;
       notifyListeners();
     }
     _send({'t': 'resume'});
   }
+
+  bool _carryingOn = false;
 
   /// What Kapy may read changed: the next turn reads it.
   void contextChanged() => _sendContext(_hearing);
@@ -353,7 +361,7 @@ class KapyTalk extends ChangeNotifier {
       case TalkReady(:final usage):
         _usage = usage;
         _began ??= _now();
-        _phase = TalkPhase.listening;
+        _phase = _pausedForCall ? TalkPhase.paused : TalkPhase.listening;
       case TalkStateChanged(:final state):
         // Paused for a call until the person carries on, whatever the
         // server says in between.

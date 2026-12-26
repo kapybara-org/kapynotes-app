@@ -608,7 +608,7 @@ class _Where extends StatelessWidget {
       child: InkWell(
         key: const ValueKey('kapy-talk-resume'),
         borderRadius: BorderRadius.circular(AppRadii.card),
-        onTap: talk.resume,
+        onTap: () => unawaited(talk.resume()),
         child: Padding(padding: const EdgeInsets.all(8), child: where),
       ),
     );
