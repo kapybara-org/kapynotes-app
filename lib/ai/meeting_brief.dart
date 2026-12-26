@@ -33,9 +33,14 @@ class KapyMeetingBrief {
     required this.text,
     this.noteIds = const [],
     this.links = const [],
+    this.about = kapyMeetingLine,
   });
 
   final String text;
+
+  /// What the question is said to be about: one meeting, or a part of a
+  /// day's calendar.
+  final String about;
   final List<String> noteIds;
   final List<KapyLink> links;
 }
@@ -52,6 +57,9 @@ const String kapyMeetingTitle = 'Your calendar';
 /// meeting from the calendar rather than from times written in notes.
 const String kapyMeetingLine =
     'About a meeting on my calendar, in "$kapyMeetingTitle":';
+
+/// What a question about a part of a day's calendar is about.
+const String kapyDayLine = 'About my calendar, in "$kapyMeetingTitle":';
 
 /// Words a question names its meeting with that say nothing of which.
 const _plain = {
@@ -85,8 +93,8 @@ Set<String> _words(String text) => {
   for (final match in _word.allMatches(text.toLowerCase())) match[0]!,
 };
 
-/// A question about getting ready for a meeting: only these read the
-/// calendar.
+/// A question about getting ready for a meeting: only these, and questions
+/// about a part of a day ([askedDayPart]), read the calendar.
 final RegExp _aboutMeeting = RegExp(
   r'\b(get (me )?ready|ready for|prepare|prep|brief me|meeting|agenda)\b',
   caseSensitive: false,
@@ -137,4 +145,50 @@ CalendarEvent? askedMeeting(
     for (final event in timed) event.title,
   ], next: next < 0 ? null : next);
   return picked == null ? null : timed[picked];
+}
+
+/// The span of a day a question asks the calendar about: [from] to [to] on
+/// this device's clock, and [label], the words it was asked in.
+typedef KapyDayPart = ({DateTime from, DateTime to, String label});
+
+/// A question about what the calendar holds: "What’s on this afternoon?",
+/// "What do I have tomorrow?", "any meetings this morning", "my schedule
+/// today".
+final RegExp _aboutDay = RegExp(
+  r"\b(what[’']?s on|what is on|what do i have|what have i got|anything on|"
+  r'am i free|meetings|events|my (day|schedule|calendar))\b',
+  caseSensitive: false,
+);
+
+final RegExp _dayWord = RegExp(
+  r'\b(today|tonight|tomorrow|morning|afternoon|evening|my day)\b',
+  caseSensitive: false,
+);
+
+/// The part of today or tomorrow [question] asks the calendar about, or null
+/// for a question about no day. "my schedule" alone means today.
+KapyDayPart? askedDayPart(String question, {required DateTime now}) {
+  if (!_aboutDay.hasMatch(question)) return null;
+  final text = question.toLowerCase();
+  final mine = RegExp(r'\bmy (day|schedule|calendar)\b').hasMatch(text);
+  if (!_dayWord.hasMatch(text) && !mine) return null;
+  bool says(String word) => RegExp('\\b$word\\b').hasMatch(text);
+  final tomorrow = says('tomorrow');
+  final day = DateTime(now.year, now.month, now.day + (tomorrow ? 1 : 0));
+  DateTime at(int hour) => DateTime(day.year, day.month, day.day, hour);
+  String named(String part) => tomorrow ? 'tomorrow $part' : 'this $part';
+  if (says('morning')) {
+    return (from: at(0), to: at(12), label: named('morning'));
+  }
+  if (says('afternoon')) {
+    return (from: at(12), to: at(17), label: named('afternoon'));
+  }
+  if (says('evening') || says('tonight')) {
+    return (
+      from: at(17),
+      to: at(24),
+      label: tomorrow ? 'tomorrow evening' : 'this evening',
+    );
+  }
+  return (from: at(0), to: at(24), label: tomorrow ? 'tomorrow' : 'today');
 }

@@ -14,10 +14,10 @@ import '../../core/toast.dart';
 import '../../data/layout_prefs.dart';
 import '../../data/folders.dart';
 import '../../data/local_store.dart';
-import '../../data/note_days.dart';
 import '../../data/notes_store.dart';
 import '../../data/onboarding.dart';
 import '../../data/tags.dart';
+import '../../data/task_library.dart';
 import '../../sync/account.dart' show Account, AccountState;
 import '../account/sync_pane.dart' show SignInPanel, SignInPanelState, SyncPane;
 import '../../sync/device_name.dart' show thisDeviceWord;
@@ -83,7 +83,7 @@ class FirstRunSteps extends StatefulWidget {
     required this.notes,
     this.folders,
     this.tags,
-    this.days,
+    this.tasks,
     required this.child,
     this.account,
     this.kapyAi,
@@ -95,7 +95,9 @@ class FirstRunSteps extends StatefulWidget {
   final NotesStore notes;
   final FolderStore? folders;
   final TagStore? tags;
-  final NoteDayStore? days;
+
+  /// Where an import's tasks get their dates.
+  final TaskLibrary? tasks;
   final Account? account;
   final KapyAi? kapyAi;
   final Widget child;
@@ -126,7 +128,7 @@ class _FirstRunStepsState extends State<FirstRunSteps> {
           notes: widget.notes,
           folders: widget.folders,
           tags: widget.tags,
-          days: widget.days,
+          tasks: widget.tasks,
           account: widget.account,
           signIn: OnboardingFlow.signInFrom(context),
         ),

@@ -1,13 +1,9 @@
-import 'dart:async';
-
 import 'package:flutter/semantics.dart' show SemanticsNode;
-import 'package:file_selector/file_selector.dart' show XFile;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
-import 'package:kapy_notes/ui/kapy_ai/kapy_ai_attach.dart';
-import 'package:kapy_notes/ui/kapy_ai/kapy_ai_page.dart';
+import 'package:kapy_notes/ui/kapy_ai/kapy_ai_chats_column.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_parts.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_picker.dart';
 import 'package:material_ui/material_ui.dart';
@@ -15,7 +11,8 @@ import 'package:material_ui/material_ui.dart';
 import 'fake_kapy_ai.dart';
 import 'test_fonts.dart';
 
-/// The phone's Kapy AI page (M04) on its own, the way the bar mounts it.
+/// Kapy AI's chats in the regular layout's list column, on their own, the
+/// way the rail mounts them.
 
 final _now = DateTime(2026, 11, 19, 9);
 
@@ -68,33 +65,13 @@ FakeKapyAi _ai({bool pro = true, List<KapyChat>? chats}) =>
     FakeKapyAi(pro: pro, chatList: chats ?? _chats)
       ..set(model: KapyModel.cloud);
 
-final _account = SizedBox.square(
-  key: ValueKey('account'),
-  dimension: 32,
-  child: DecoratedBox(
-    decoration: BoxDecoration(color: Color(0xFF2A2824), shape: BoxShape.circle),
-    child: Center(
-      child: Text(
-        'S',
-        style: TextStyle(
-          fontFamily: AppFonts.ui,
-          fontSize: 13,
-          fontWeight: FontWeight.w500,
-          color: Color(0xFFE2DCCF),
-        ),
-      ),
-    ),
-  ),
-);
-
 Future<void> _pump(
   WidgetTester tester,
   FakeKapyAi ai, {
-  Key? key,
   VoidCallback? onOpenChat,
-  Future<void> Function()? onUpgrade,
+  VoidCallback? onNewChat,
   double textScale = 1,
-  Size size = const Size(393, 852),
+  Size size = const Size(320, 760),
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -106,21 +83,16 @@ Future<void> _pump(
       home: MediaQuery(
         data: MediaQueryData(
           size: size,
-          padding: const EdgeInsets.only(top: 62, bottom: 34),
+          padding: const EdgeInsets.only(top: 24),
           textScaler: TextScaler.linear(textScale),
         ),
         child: Scaffold(
-          extendBody: true,
-          body: KapyAiPage(
-            key: key,
+          body: KapyAiChatsColumn(
             kapyAi: ai,
             onOpenChat: onOpenChat ?? () {},
-            onManageAccounts: () {},
-            onUpgrade: onUpgrade,
-            account: _account,
+            onNewChat: onNewChat ?? () {},
             now: () => _now,
           ),
-          bottomNavigationBar: const SizedBox(height: 86),
         ),
       ),
     ),
@@ -159,34 +131,28 @@ void main() {
     );
   });
 
-  testWidgets('heads it as 2MVR-0 does: the sparkle and its name, New chat '
-      'and the account, then search', (tester) async {
-    await _pump(tester, _ai());
-
+  testWidgets('heads it with its name and New chat, then search', (
+    tester,
+  ) async {
+    var started = 0;
+    await _pump(tester, _ai(), onNewChat: () => started++);
     final title = find.byKey(const ValueKey('phone-list-title'));
     expect(tester.widget<Text>(title).data, 'Kapy AI');
-    final sparkle = find.byWidgetPredicate(
-      (widget) =>
-          widget is KapyIcon && widget.icon == KapyIcons.sparklesOutlined,
-    );
-    expect(sparkle, findsOneWidget);
-    expect(tester.getCenter(sparkle).dx, lessThan(tester.getTopLeft(title).dx));
     final newChat = find.byKey(const ValueKey('kapy-ai-page-new-chat'));
-    expect(tester.getSize(newChat).height, 36);
-    expect(
-      tester
-          .getSize(find.byKey(const ValueKey('kapy-ai-page-new-chat-target')))
-          .height,
-      44,
-      reason: 'a 44 target to a finger',
-    );
-    expect(
-      tester.getTopRight(newChat).dx,
-      lessThan(tester.getTopLeft(find.byKey(const ValueKey('account'))).dx),
-    );
+    expect(tester.getSize(newChat).height, 44);
     expect(find.byKey(const ValueKey('sidebar-search-box')), findsOneWidget);
     expect(find.text('Search chats'), findsOneWidget);
-    expect(find.text('Ask Kapy AI'), findsOneWidget);
+    await tester.tap(newChat);
+    expect(started, 1);
+  });
+
+  testWidgets('with no chats yet it has one line and no search', (
+    tester,
+  ) async {
+    await _pump(tester, _ai(chats: const []));
+    expect(find.byKey(const ValueKey('kapy-ai-page-new')), findsOneWidget);
+    expect(find.text('Ask about anything in your notes'), findsOneWidget);
+    expect(find.byKey(const ValueKey('sidebar-search-box')), findsNothing);
   });
 
   testWidgets('groups past chats in a card each, newest first, one line a '
@@ -342,204 +308,6 @@ void main() {
     expect(kapyChatMatchLine(long, 'adapter'), '…then the travel adapter.');
   });
 
-  group('a new chat is the page itself (29QX-0)', () {
-    void expectNewChat(WidgetTester tester) {
-      expect(find.byKey(const ValueKey('kapy-ai-page-new')), findsOneWidget);
-      expect(find.text('Ask about anything in your notes'), findsOneWidget);
-      expect(find.byKey(const ValueKey('sidebar-search-box')), findsNothing);
-      expect(find.byKey(const ValueKey('kapy-ai-page-chats')), findsNothing);
-      expect(find.byType(Image), findsNothing, reason: 'no Kapy, no sheet');
-      expect(find.text('Summarise what I wrote yesterday'), findsNothing);
-    }
-
-    testWidgets('New chat clears the page to its line, and the field takes '
-        'the keyboard', (tester) async {
-      final ai = _ai();
-      await _pump(tester, ai);
-      await tester.tap(find.byKey(const ValueKey('kapy-ai-page-new-chat')));
-      await tester.pump();
-
-      expectNewChat(tester);
-      final field = find.byKey(const ValueKey('kapy-ai-page-field'));
-      expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
-      expect(ai.calls, isEmpty, reason: 'nothing is made until it is asked');
-    });
-
-    testWidgets("the bar's + does the same through the page's state", (
-      tester,
-    ) async {
-      final page = GlobalKey<KapyAiPageState>();
-      await _pump(tester, _ai(), key: page);
-      page.currentState!.newChat();
-      await tester.pump();
-      expectNewChat(tester);
-    });
-
-    testWidgets('the open tab tapped again goes back to the chats from an '
-        'empty new chat, but never loses words in the field', (tester) async {
-      final page = GlobalKey<KapyAiPageState>();
-      await _pump(tester, _ai(), key: page);
-      final chats = find.byKey(const ValueKey('kapy-ai-page-chats'));
-      final field = find.byKey(const ValueKey('kapy-ai-page-field'));
-
-      page.currentState!.newChat();
-      await tester.pump();
-      await tester.tap(find.byType(KapyAiModelButton));
-      await tester.pump();
-      expect(find.byType(KapyAiPicker), findsOneWidget);
-      page.currentState!.showChats();
-      await tester.pump();
-      expect(chats, findsOneWidget);
-      expect(find.byType(KapyAiPicker), findsNothing);
-      expect(tester.widget<TextField>(field).focusNode!.hasFocus, isFalse);
-
-      page.currentState!.newChat();
-      await tester.pump();
-      await tester.enterText(field, 'Lisbon');
-      page.currentState!.showChats();
-      await tester.pump();
-      expectNewChat(tester);
-      expect(tester.widget<TextField>(field).controller!.text, 'Lisbon');
-    });
-
-    testWidgets('with no chats yet the page is a new chat', (tester) async {
-      await _pump(tester, _ai(chats: const []));
-      expectNewChat(tester);
-    });
-  });
-
-  group('the field above the bar', () {
-    Finder field() => find.byKey(const ValueKey('kapy-ai-page-field'));
-
-    testWidgets('asks in a new chat, never the last one, and shows it', (
-      tester,
-    ) async {
-      final ai = _ai();
-      var opened = 0;
-      await _pump(tester, ai, onOpenChat: () => opened++);
-
-      await tester.enterText(field(), '  What is due Friday?  ');
-      await tester.pump();
-      await tester.tap(find.byKey(const ValueKey('kapy-ai-page-send')));
-      await tester.pump();
-      expect(ai.calls, ['newChat', 'ask:What is due Friday?:']);
-      expect(opened, 1);
-      expect(tester.widget<TextField>(field()).controller!.text, isEmpty);
-    });
-
-    testWidgets('files attached with the paperclip go with the question, '
-        'with or without words', (tester) async {
-      AppPlatform.debugTargetPlatformOverride = TargetPlatform.android;
-      addTearDown(() {
-        AppPlatform.debugTargetPlatformOverride = null;
-        debugKapyAttachPicker = null;
-      });
-      final ai = _ai();
-      await _pump(tester, ai);
-      const card = KapyAttachment(
-        kind: KapyAttachmentKind.picture,
-        hash:
-            'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',
-        name: 'Card.jpg',
-        mime: 'image/jpeg',
-        bytes: 10,
-      );
-      debugKapyAttachPicker = (context, source) async => [XFile('/tmp/a')];
-      ai.attachBatches.add(const KapyAttachBatch(attached: [card]));
-      await tester.tap(find.byKey(const ValueKey('kapy-ai-attach')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Photos'));
-      await tester.pumpAndSettle();
-      expect(find.text('Card.jpg'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('kapy-ai-page-send')));
-      await tester.pump();
-      expect(ai.calls.last, 'ask::');
-      expect(ai.askedAttached.single, [card]);
-      expect(find.text('Card.jpg'), findsNothing);
-    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
-
-    testWidgets('sends nothing blank, nor while Kapy AI is still answering', (
-      tester,
-    ) async {
-      final ai = _ai();
-      var opened = 0;
-      await _pump(tester, ai, onOpenChat: () => opened++);
-      await tester.enterText(field(), '   ');
-      await tester.testTextInput.receiveAction(TextInputAction.send);
-      await tester.pump();
-
-      ai.set(answering: true);
-      await tester.enterText(field(), 'What is due Friday?');
-      await tester.testTextInput.receiveAction(TextInputAction.send);
-      await tester.pump();
-      expect(ai.calls, isEmpty);
-      expect(opened, 0);
-    });
-
-    testWidgets('its model opens the picker, and a pick is the next model', (
-      tester,
-    ) async {
-      final ai = FakeKapyAi(
-        pro: true,
-        chatList: _chats,
-        deviceState: const DeviceModelState(
-          status: DeviceModelStatus.ready,
-          model: FakeKapyAi.gemma,
-          totalBytes: 2600000000,
-          receivedBytes: 2600000000,
-        ),
-      );
-      await _pump(tester, ai);
-      await tester.tap(find.byKey(const ValueKey('kapy-ai-model-button')));
-      await tester.pumpAndSettle();
-      final picker = find.byKey(const ValueKey('kapy-ai-picker'));
-      expect(picker, findsOneWidget);
-
-      await tester.tap(
-        find.descendant(of: picker, matching: find.text('Kapy AI Cloud')),
-      );
-      await tester.pumpAndSettle();
-      expect(ai.calls, ['pickModel:${KapyModel.cloud.id}']);
-      expect(find.byKey(const ValueKey('kapy-ai-picker')), findsNothing);
-    });
-
-    testWidgets('on Free, Kapy AI Cloud opens the page that sells Pro, and '
-        'is the next model once Pro is bought there (KAP-976)', (tester) async {
-      final ai = FakeKapyAi(chatList: _chats);
-      final page = Completer<void>();
-      var opened = 0;
-      await _pump(
-        tester,
-        ai,
-        onUpgrade: () {
-          opened++;
-          return page.future;
-        },
-      );
-      await tester.tap(find.byKey(const ValueKey('kapy-ai-model-button')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('kapy-ai-model-cloud-cloud')));
-      await tester.pump();
-      expect(opened, 1);
-      expect(find.byKey(const ValueKey('kapy-ai-picker')), findsNothing);
-
-      ai.pro = true;
-      page.complete();
-      await tester.pumpAndSettle();
-      expect(ai.calls, ['pickModel:${KapyModel.cloud.id}']);
-    });
-
-    testWidgets('sits above the bar, as 2MVR-0 does', (tester) async {
-      await _pump(tester, _ai());
-      final box = tester.getRect(
-        find.ancestor(of: field(), matching: find.byType(DecoratedBox)).first,
-      );
-      expect(box.left, 16);
-      expect(box.right, 393 - 16);
-      expect(box.bottom, 852 - 98);
-    });
-  });
-
   testWidgets('every target is at least 44 × 44 to a finger', (tester) async {
     await _pump(tester, _ai());
     final targets = [
@@ -572,30 +340,24 @@ void main() {
 
         final ai = _ai();
         var opened = 0;
-        await _pump(tester, ai, onOpenChat: () => opened++);
+        var started = 0;
+        await _pump(
+          tester,
+          ai,
+          onOpenChat: () => opened++,
+          onNewChat: () => started++,
+        );
         expect(node('kapy-ai-page-chat-c'), isSemantics(hasTapAction: true));
         await press('kapy-ai-page-chat-c');
         expect(ai.calls, ['openChat:c']);
         expect(opened, 1);
 
         await press('kapy-ai-page-new-chat');
-        expect(find.byKey(const ValueKey('kapy-ai-page-new')), findsOneWidget);
+        expect(started, 1);
         semantics.dispose();
       },
     );
   }
-
-  testWidgets('a tap anywhere on the ask card puts the cursor in its field', (
-    tester,
-  ) async {
-    await _pump(tester, _ai());
-    final card = tester.getRect(find.byKey(const ValueKey('kapy-ai-page-ask')));
-    expect(card.height, greaterThanOrEqualTo(44));
-    await tester.tapAt(card.bottomCenter - const Offset(0, 6));
-    await tester.pump();
-    final field = find.byKey(const ValueKey('kapy-ai-page-field'));
-    expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
-  });
 
   testWidgets('a tap anywhere on the search well puts the cursor in it', (
     tester,
@@ -623,8 +385,8 @@ void main() {
   });
 
   for (final (name, size) in [
-    ('iPhone', Size(393, 852)),
-    ('small phone', Size(360, 640)),
+    ('tablet column', Size(320, 760)),
+    ('narrow column', Size(280, 600)),
   ]) {
     testWidgets('fits a $name at twice the text size', (tester) async {
       await _pump(tester, _ai(), textScale: 2, size: size);
@@ -741,7 +503,7 @@ void main() {
       ('2x', 2.0, _chats),
       ('empty', 1.0, const <KapyChat>[]),
     ]) {
-      testWidgets('the page, dark, $name', (tester) async {
+      testWidgets('the chats, dark, $name', (tester) async {
         await _pump(tester, _ai(chats: chats), textScale: scale);
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 100)),
@@ -749,7 +511,7 @@ void main() {
         await tester.pump();
         await expectLater(
           find.byType(MaterialApp),
-          matchesGoldenFile('goldens/kapy_ai_page_dark_$name.png'),
+          matchesGoldenFile('goldens/kapy_ai_chats_column_dark_$name.png'),
         );
       });
     }

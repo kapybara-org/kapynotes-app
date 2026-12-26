@@ -5,7 +5,9 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/data/note_format.dart';
+import 'package:kapy_notes/data/task_index.dart';
 import 'package:kapy_notes/import/import_model.dart';
+import 'package:kapy_notes/import/task_lists.dart';
 import 'package:kapy_notes/import/sources/evernote.dart';
 
 const _fixtures = 'test/fixtures/import/evernote';
@@ -84,7 +86,6 @@ void main() {
       expect(read.cutOff, isEmpty);
       expect(read.notes.map((n) => n.key), [
         'evernote:Travel:1710231300000:Lisbon trip',
-        'evernote:Travel:1710231300000:Lisbon trip:tasks:day:2026-12-15',
       ]);
       expect(read.skipped.map((s) => (s.reason, s.name)), [
         (ImportSkipReason.locked, 'Safe codes'),
@@ -100,7 +101,6 @@ void main() {
       expect(note.updatedAt, DateTime.utc(2024, 4, 20, 19, 30));
       expect(note.pinned, isFalse);
       expect(note.archived, isFalse);
-      expect(note.day, isNull);
       expect(
         note.content.text,
         'Lisbon trip\n\n'
@@ -114,7 +114,9 @@ void main() {
         'Map:\n\uFFFC\n\n'
         '\uFFFC\n\n'
         '| Day 1 | Alfama |\n| --- | --- |\n| Day 2 | Belém |\n\n'
-        'Tickets (https://example.com/tickets)',
+        'Tickets (https://example.com/tickets)\n\n'
+        'Tasks\n'
+        '☐ Renew passport',
       );
       final text = note.content.text;
       String formatted(NoteFormat format) => [
@@ -126,8 +128,8 @@ void main() {
       expect(formatted(NoteFormat.italic), 'pending');
     });
 
-    test('counts old and new checklists as tasks', () {
-      expect(read.notes.first.tasks, 4);
+    test('counts old and new checklists and tasks as tasks', () {
+      expect(read.notes.first.tasks, 5);
       expect(read.taskCount, 5);
     });
 
@@ -155,13 +157,13 @@ void main() {
       },
     );
 
-    test('puts a dated task in a note for its day', () {
-      final day = read.notes.last;
-      expect(day.day, DateTime(2026, 12, 15));
-      expect(day.folder, ['Travel']);
-      expect(day.content.text, 'Lisbon trip · Tue 15 Dec\n☐ Renew passport');
-      expect(day.tasks, 1);
-      expect(day.createdAt, DateTime.utc(2024, 3, 12, 8, 15));
+    test('gives a dated task its day as its time', () {
+      final time = read.notes.first.times.single;
+      expect(time.words, 'Renew passport');
+      expect(
+        time.time,
+        TaskTime(DateTime(2026, 12, 15), importedTaskMinute, alert: false),
+      );
     });
   });
 
@@ -236,8 +238,8 @@ void main() {
       'Travel',
       'Recipes',
     });
-    expect(read.notes, hasLength(3));
-    expect(read.notes.map((n) => n.key).toSet(), hasLength(3));
+    expect(read.notes, hasLength(2));
+    expect(read.notes.map((n) => n.key).toSet(), hasLength(2));
   });
 
   group('is this app', () {
@@ -353,44 +355,42 @@ void main() {
       expect(read.notes.single.content.text, 'Todo\n\nTasks\n☐ One');
     });
 
-    test(
-      'gives dated ones a note per day and keeps undated ones in the note',
-      () async {
-        final read = await readOne([
-          _note(
-            title: 'Move',
-            body: '<div>Boxes</div>',
-            extra:
-                _task('Undated') +
-                _task('Book van', due: '20261215T090000Z') +
-                _task(
-                  'Return keys',
-                  status: 'completed',
-                  due: '20261215T090000Z',
-                ) +
-                _task('Cancel internet', due: '20270105T090000Z'),
-          ),
-        ]);
-        expect(read.notes.map((n) => n.key), [
-          'evernote:Book:1704103200000:Move',
-          'evernote:Book:1704103200000:Move:tasks:day:2026-12-15',
-          'evernote:Book:1704103200000:Move:tasks:day:2027-01-05',
-        ]);
-        expect(read.notes[0].content.text, 'Move\nBoxes\n\nTasks\n☐ Undated');
-        expect(
-          read.notes[1].content.text,
-          'Move · Tue 15 Dec\n☐ Book van\n☑ Return keys',
-        );
-        expect(read.notes[1].tasks, 2);
-        expect(read.notes[1].day, DateTime(2026, 12, 15));
-        expect(
-          read.notes[2].content.text,
-          'Move · Tue 5 Jan 2027\n☐ Cancel internet',
-        );
-        expect(read.notes[2].folder, ['Book']);
-        expect(read.taskCount, 4);
-      },
-    );
+    test('keeps every task in the note, an open dated one with its day as its '
+        'time and a finished one with its day in its words', () async {
+      final read = await readOne([
+        _note(
+          title: 'Move',
+          body: '<div>Boxes</div>',
+          extra:
+              _task('Undated') +
+              _task('Book van', due: '20261215T090000Z') +
+              _task(
+                'Return keys',
+                status: 'completed',
+                due: '20261215T090000Z',
+              ) +
+              _task('Cancel internet', due: '20270105T090000Z'),
+        ),
+      ]);
+      final note = read.notes.single;
+      expect(note.key, 'evernote:Book:1704103200000:Move');
+      expect(
+        note.content.text,
+        'Move\nBoxes\n\nTasks\n☐ Undated\n☐ Book van\n'
+        '☑ Return keys · Tue 15 Dec\n☐ Cancel internet',
+      );
+      expect(note.times.map((t) => (t.words, t.time)), [
+        (
+          'Book van',
+          TaskTime(DateTime(2026, 12, 15), importedTaskMinute, alert: false),
+        ),
+        (
+          'Cancel internet',
+          TaskTime(DateTime(2027, 1, 5), importedTaskMinute, alert: false),
+        ),
+      ]);
+      expect(read.taskCount, 4);
+    });
 
     test('keeps the time of a task that has one, in the local zone', () async {
       final read = await readOne([
@@ -405,12 +405,15 @@ void main() {
         ),
       ]);
       final local = DateTime.utc(2026, 12, 15, 9, 30).toLocal();
-      String two(int n) => n.toString().padLeft(2, '0');
-      final day = read.notes.last;
-      expect(day.day, DateTime(local.year, local.month, local.day));
+      final note = read.notes.single;
+      expect(note.content.text.split('\n').last, '☐ Dentist');
       expect(
-        day.content.text.split('\n').last,
-        '☐ Dentist · ${two(local.hour)}:${two(local.minute)}',
+        note.times.single.time,
+        TaskTime(
+          DateTime(local.year, local.month, local.day),
+          local.hour * 60 + local.minute,
+          alert: true,
+        ),
       );
     });
   });

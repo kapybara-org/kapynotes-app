@@ -66,14 +66,30 @@ class KapyAiPanelController extends ChangeNotifier {
 
   /// Opens from [noteId]'s page, about [period], or from nowhere in
   /// particular. A [draft] waits in the composer, for a question asked while
-  /// Kapy AI was still answering.
-  void open({String? noteId, RecapPeriod? period, String? draft}) {
+  /// Kapy AI was still answering. With [chats] it opens on the chats, as
+  /// Chats above a phone's ask bar does.
+  void open({
+    String? noteId,
+    RecapPeriod? period,
+    String? draft,
+    bool chats = false,
+  }) {
     _open = true;
     _onScreen = noteId;
     _letGo = null;
     _period = period;
     _draft = draft ?? _draft;
+    _chats = chats;
     notifyListeners();
+  }
+
+  bool _chats = false;
+
+  /// Whether the panel should show the chats, once.
+  bool takeChats() {
+    final chats = _chats;
+    _chats = false;
+    return chats;
   }
 
   /// Follows the note on screen, null when none is: a tab, a day or a note
@@ -476,6 +492,9 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
   }
 
   void _takeDraft() {
+    if (widget.controller.takeChats() && !_chats) {
+      setState(() => _chats = true);
+    }
     final draft = widget.controller.takeDraft();
     if (draft == null) return;
     final typed = _field.text.trimRight();

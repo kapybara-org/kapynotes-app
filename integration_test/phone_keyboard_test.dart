@@ -1,16 +1,15 @@
-// Kapy AI's tab in the whole app on a real phone or simulator, over notes
-// kept in memory, with a Kapy AI that never reaches a model or the network:
+// The ask bar's box (KAP-1000) in the whole app on a real phone or
+// simulator, over notes kept in memory, with a Kapy AI that never reaches a
+// model or the network:
 //
 //   flutter drive --driver test_driver/integration_test.dart \
 //     --target integration_test/phone_keyboard_test.dart -d <device> \
 //     --dart-define=KAPYNOTES_SYNC=false
 //
-// With no chats the page is a new chat (29QX-0): its field is tapped, so the
-// keyboard comes up over the bar, and a tap on the page around it puts it
-// away so the bar takes a tap again (KAP-337). On this tab the + clears the
-// page to a new chat, ready to type in, with no sheet until something is
-// asked, and held it still offers the rest of New (KAP-397). Each state is a shot, the
-// keyboard included where tool/ci/phone_screenshots.sh names the device.
+// The bar opens its box with the field ready and the keyboard up over the
+// tabs; a tap on the page behind puts the box and the keyboard away, so the
+// bar takes a tap again (KAP-337). Each state is a shot, the keyboard
+// included where tool/ci/phone_screenshots.sh names the device.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/app.dart';
@@ -42,10 +41,10 @@ class _MemoryStore extends LocalStore {
 }
 
 void main() {
-  final binding = offlineBinding();
+  offlineBinding();
 
-  /// The app in [mode] on Kapy AI's tab, with no chats yet.
-  Future<FakeKapyAi> openKapyAi(
+  /// The app in [mode] on Notes, with the ask bar's box open.
+  Future<FakeKapyAi> openAskBox(
     WidgetTester tester,
     AppearanceMode mode,
   ) async {
@@ -76,9 +75,9 @@ void main() {
       await tester.tap(back);
       await tester.pumpAndSettle();
     }
-    await tester.tap(find.byKey(const ValueKey('bar-kapyAi')));
+    await tester.tap(find.byKey(const ValueKey('kapy-ask-bar')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('kapy-ai-page-new')), findsOneWidget);
+    expect(find.byKey(const ValueKey('kapy-ask-box')), findsOneWidget);
     return ai;
   }
 
@@ -102,87 +101,42 @@ void main() {
       .focusNode
       .hasFocus;
 
-  testWidgets('a tap on Kapy AI’s empty page puts the keyboard away', (
-    tester,
-  ) async {
-    await openKapyAi(tester, AppearanceMode.dark);
-    final field = find.byKey(const ValueKey('kapy-ai-page-field'));
-    final page = find.byKey(const ValueKey('kapy-ai-page-new'));
-
-    await tester.tap(field);
-    await until(
-      tester,
-      () => tester.view.viewInsets.bottom > 0,
-      'the keyboard',
-    );
-    expect(focused(tester, field), isTrue);
-    await screenshot('kapy-ai-page-keyboard-up', device: true);
-
-    await tester.tapAt(tester.getTopLeft(page) + const Offset(20, 20));
-    await until(
-      tester,
-      () => tester.view.viewInsets.bottom == 0,
-      'the keyboard to go down',
-    );
-    expect(focused(tester, field), isFalse);
-    expect(tester.takeException(), isNull);
-    await screenshot('kapy-ai-page-keyboard-closed', device: true);
-
-    await tester.tap(find.byKey(const ValueKey('bar-notes')));
-    await tester.pumpAndSettle();
-    expect(
-      find.byKey(const ValueKey('kapy-ai-page')),
-      findsNothing,
-      reason: 'the bar takes a tap again',
-    );
-  });
-
   for (final mode in [AppearanceMode.dark, AppearanceMode.light]) {
-    testWidgets('on Kapy AI, the + opens the create menu tapped or held, and '
-        'New chat starts a chat ready to type in, ${mode.name}', (
-      tester,
-    ) async {
-      final ai = await openKapyAi(tester, mode);
-      final plus = find.byKey(const ValueKey('phone-new'));
-
-      await tester.tap(plus);
-      await tester.pumpAndSettle();
-      for (final made in ['note', 'drawing']) {
-        expect(find.byKey(ValueKey('phone-new-$made')), findsOneWidget);
-      }
-      await screenshot('kapy-ai-plus-menu-${mode.name}');
-      await tester.tap(find.byKey(const ValueKey('phone-new-close')));
-      await tester.pumpAndSettle();
-
-      // The menu's route cancels the press it opens under, and the live
-      // binding hands that cancel to its finder printer unless device
-      // pointer events reach the app.
-      binding.shouldPropagateDevicePointerEvents = true;
-      addTearDown(() => binding.shouldPropagateDevicePointerEvents = false);
-      await tester.longPress(plus);
-      await tester.pumpAndSettle();
-      for (final made in ['note', 'drawing']) {
-        expect(find.byKey(ValueKey('phone-new-$made')), findsOneWidget);
-      }
-      await tester.tap(find.byKey(const ValueKey('phone-new-close')));
-      await tester.pumpAndSettle();
-      binding.shouldPropagateDevicePointerEvents = false;
-
-      ai.calls.clear();
-      await tester.tap(find.byKey(const ValueKey('kapy-ai-page-new-chat')));
-      await tester.pumpAndSettle(const Duration(seconds: 1));
-      expect(ai.calls, isEmpty, reason: 'nothing is made until it is asked');
-      expect(find.byKey(const ValueKey('kapy-ai-sheet')), findsNothing);
-      expect(find.byKey(const ValueKey('kapy-ai-page-new')), findsOneWidget);
+    testWidgets('the box opens ready to type, and a tap on the page behind '
+        'puts it and the keyboard away, ${mode.name}', (tester) async {
+      final ai = await openAskBox(tester, mode);
+      final field = find.byKey(const ValueKey('kapy-ask-field'));
       // A device with a hardware keyboard attached raises no software one,
       // so this reads the field's focus rather than viewInsets.
-      expect(
-        focused(tester, find.byKey(const ValueKey('kapy-ai-page-field'))),
-        isTrue,
-        reason: 'a new chat opens ready to type in',
+      expect(focused(tester, field), isTrue, reason: 'ready to type');
+      await tester.pumpAndSettle(const Duration(milliseconds: 500));
+      await screenshot('kapy-ask-box-keyboard-up-${mode.name}', device: true);
+
+      await tester.tapAt(const Offset(200, 140));
+      await until(
+        tester,
+        () => find.byKey(const ValueKey('kapy-ask-box')).evaluate().isEmpty,
+        'the box to go',
       );
+      await until(
+        tester,
+        () => tester.view.viewInsets.bottom == 0,
+        'the keyboard to go down',
+      );
+      expect(ai.calls, isNot(contains(startsWith('ask:'))));
       expect(tester.takeException(), isNull);
-      await screenshot('kapy-ai-plus-new-chat-${mode.name}', device: true);
+      await screenshot(
+        'kapy-ask-box-keyboard-closed-${mode.name}',
+        device: true,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('kapy-ask-bar')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('kapy-ask-box')),
+        findsOneWidget,
+        reason: 'the bar takes a tap again',
+      );
     });
   }
 }
