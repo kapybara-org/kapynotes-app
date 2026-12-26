@@ -120,10 +120,10 @@ final class ShareViewController: UIViewController {
     title.textAlignment = .center
     title.tag = 1
 
+    let bar = UIView()
     // Centred, unless that would run it into Cancel.
     let centered = title.centerXAnchor.constraint(equalTo: bar.centerXAnchor)
     centered.priority = .defaultHigh
-    let bar = UIView()
     for view in [cancel, title] {
       view.translatesAutoresizingMaskIntoConstraints = false
       bar.addSubview(view)

@@ -1417,8 +1417,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// as long as a share that started the app is waited for.
   ///
   /// The page isn't in the Stack a share that started the app builds it in,
-  /// so the cover goes over it in the navigator's overlay instead, under
-  /// whatever is pushed after it.
+  /// so the cover goes over it in the navigator's overlay instead, which
+  /// keeps it on top of every route: Kapy AI and the picker take it away
+  /// in the same frame they come up.
   void _onShareOpening() {
     if (!mounted || _shareCover || _windowLayout != WindowLayout.phone) return;
     final overlay = Navigator.of(context).overlay;
