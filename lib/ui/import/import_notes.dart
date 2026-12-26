@@ -418,7 +418,7 @@ class _ImportNotesState extends State<ImportNotes> {
       ),
       ImportProblem.signedOut => (
         'Microsoft signed you out before your lists were read',
-        'Sign in again to carry on. Nothing was imported yet.',
+        'Sign in again to carry on. Nothing was imported.',
       ),
       ImportProblem.signInFailed => (
         'That sign-in didn’t work',
@@ -842,6 +842,8 @@ class _ImportNotesState extends State<ImportNotes> {
     final them = locked == 1 ? 'it' : 'them';
     final again = _session.readsHere(app) ? 'import' : 'export';
     return [
+      if (app == ImportApp.microsoftTodo)
+        'List groups, My Day, sharing and links to emails',
       if (locked > 0)
         '$locked locked ${locked == 1 ? 'note' : 'notes'}. Unlock $them in '
             '$short and $again again to bring $them.',

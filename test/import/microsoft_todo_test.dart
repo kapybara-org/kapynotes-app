@@ -440,7 +440,11 @@ void main() {
       ];
       final read = await _read(graph);
       final group = read.groups.single;
-      expect((group.open, group.finished), (2, 1));
+      expect(
+        (group.open, group.finished),
+        (4, 1),
+        reason: 'counted as the note counts them, steps too',
+      );
 
       final open = _only(read);
       expect(
@@ -988,6 +992,25 @@ void main() {
       expect(again.picked, {'L3'});
       await again.write();
       expect(notes.notes, hasLength(made + 1));
+    });
+
+    test('the lists’ counts add up to the tasks the import says it brings, '
+        'steps included', () async {
+      graph.lists.addAll([_list('L1', 'Trip'), _list('L2', 'Home')]);
+      graph.tasks['L1'] = [
+        _task('t1', 'Pack', steps: [('Socks', true), ('Charger', false)]),
+        _task('t2', 'Visa', done: true, steps: [('Photo', true)]),
+      ];
+      graph.tasks['L2'] = [_task('t3', 'Bins')];
+      final here = await read();
+      int total() => here.groups
+          .where((g) => here.picked.contains(g.key))
+          .fold(0, (sum, g) => sum + g.open + (here.finished ? g.finished : 0));
+      expect(total(), 4);
+      expect(here.plan!.taskTotal, total());
+      here.bringFinished(true);
+      expect(total(), 6);
+      expect(here.plan!.taskTotal, total());
     });
 
     test(

@@ -654,10 +654,14 @@ void main() {
       expect(find.text('Groceries'), findsOneWidget);
       expect(find.text('Flagged email'), findsNothing);
       expect(find.text('1 task'), findsOneWidget);
-      expect(find.text('2 tasks'), findsOneWidget);
+      expect(find.text('3 tasks'), findsOneWidget);
       expect(find.text('2 notes and 4 tasks'), findsOneWidget);
       expect(
         find.text('1 flagged email, which stays in Outlook'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('List groups, My Day, sharing and links to emails'),
         findsOneWidget,
       );
       expect(find.text('Import 2 notes'), findsOneWidget);
@@ -665,7 +669,7 @@ void main() {
       await tapKey(tester, 'import-list-L1');
       expect(find.text('1 note and 1 task'), findsOneWidget);
       await tapKey(tester, 'import-finished');
-      expect(find.text('2 tasks'), findsNWidgets(2));
+      expect(find.text('2 tasks'), findsOneWidget);
 
       await tapKey(tester, 'import-confirm');
       expect(find.text('Imported 1 note and 2 tasks'), findsOneWidget);
@@ -746,7 +750,7 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.text('Sign in again to carry on. Nothing was imported yet.'),
+        find.text('Sign in again to carry on. Nothing was imported.'),
         findsOneWidget,
       );
 

@@ -156,13 +156,19 @@ class MicrosoftTodoSource extends ImportDirectSource {
         if (keys.contains(list.id))
           ?todoListNote(list, finished: finished, now: moment),
     ];
+    // Counted as the note counts them: each task and its steps.
+    int lines(Iterable<TodoTask> tasks) => tasks.fold(
+      0,
+      (sum, t) =>
+          sum + 1 + t.steps.where((s) => s.name.trim().isNotEmpty).length,
+    );
     final groups = [
       for (final list in kept)
         ImportGroup(
           key: list.id,
           name: list.name,
-          open: list.tasks.where((t) => !t.done).length,
-          finished: list.tasks.where((t) => t.done).length,
+          open: lines(list.tasks.where((t) => !t.done)),
+          finished: lines(list.tasks.where((t) => t.done)),
         ),
     ];
     return ImportRead(

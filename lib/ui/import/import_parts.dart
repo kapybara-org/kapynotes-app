@@ -1278,11 +1278,11 @@ class ImportAppWords {
         'Pick the lists to bring.',
       ],
       note:
-          'Each list becomes a note in From Microsoft To Do, its tasks word '
-          'for word with their steps, notes, files, dates, reminders and '
-          'repeats. My Day, sharing and links to emails don’t come across, '
-          'and flagged emails stay in Outlook. Anything else that can’t come '
-          'is listed before you import.',
+          'Each list becomes a note in From Microsoft To Do. Its tasks come '
+          'word for word, with their steps, notes, files, dates, reminders '
+          'and repeats. List groups, My Day, sharing and links to emails '
+          'don’t come across, and flagged emails stay in Outlook. Anything '
+          'else that can’t come is listed before you import.',
       which: '',
       notAllowed: 'Your work or school account needs permission first',
       allowIt:
