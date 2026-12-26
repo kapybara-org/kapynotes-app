@@ -254,6 +254,11 @@ void main() {
       expect(got.single.mime, startsWith('image/'));
       expect(got.single.bytes, greaterThan(1000));
       expect(find.text('Where was this taken'), findsOneWidget);
+      // With the keyboard up, as the app comes back to the front.
+      for (var i = 0; i < 50 && tester.view.viewInsets.bottom == 0; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(tester.view.viewInsets.bottom, greaterThan(0));
       await screenshot('share-sheet-question-iphone', device: true);
       expect(await deviceAction('record-stop'), isNull);
 

@@ -9,6 +9,7 @@ import 'package:flutter/services.dart'
         KeyDownEvent,
         KeyEvent,
         LogicalKeyboardKey,
+        SystemChannels,
         SystemUiOverlayStyle;
 import 'package:material_ui/material_ui.dart';
 
@@ -915,6 +916,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _shares.arrivals.removeListener(_onShareArrived);
     _shareWait?.cancel();
     _shareCopying?.cancel();
+    _shareKeyboard?.cancel();
     _calendarMemory.removeListener(_onCalendarPanel);
     _kapyPanel.dispose();
     _calendarMemory.dispose();
@@ -1392,6 +1394,30 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Android may still be copying as Dart starts, before the page shows.
   static const _shareCopyWait = Duration(seconds: 3);
   Timer? _shareCopying;
+
+  /// Asks again for the keyboard Kapy AI's field wants after a share, on an
+  /// iPhone, where one asked for as the app comes back to the front can be
+  /// lost, leaving the caret with no keyboard. Stops once it is up, or the
+  /// field has let go of the caret.
+  Timer? _shareKeyboard;
+  static const _shareKeyboardDelays = [
+    Duration(milliseconds: 400),
+    Duration(milliseconds: 400),
+    Duration(milliseconds: 600),
+    Duration(milliseconds: 900),
+    Duration(milliseconds: 1200),
+  ];
+
+  void _askForShareKeyboard([int attempt = 0]) {
+    _shareKeyboard?.cancel();
+    if (!AppPlatform.isIOS || attempt >= _shareKeyboardDelays.length) return;
+    _shareKeyboard = Timer(_shareKeyboardDelays[attempt], () {
+      if (!mounted || !_kapyPanel.composerFocus.hasPrimaryFocus) return;
+      if (View.of(context).viewInsets.bottom > 0) return;
+      unawaited(SystemChannels.textInput.invokeMethod<void>('TextInput.show'));
+      _askForShareKeyboard(attempt + 1);
+    });
+  }
 
   /// Takes the cover away, as Kapy AI comes up or once nothing will.
   void _uncoverShare() {
@@ -5230,6 +5256,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     // note it would leave the files below the keyboard.
     _liftKapySheet();
     _openKapyAi(aboutNote: false, typing: true);
+    _askForShareKeyboard();
     _uncoverShare();
     // Opened on the note on screen with its chip already taken off, so the
     // panel, following that note, doesn't put it back: what was shared is

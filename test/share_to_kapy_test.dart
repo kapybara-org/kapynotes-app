@@ -816,6 +816,29 @@ void main() {
     expect(root.listSync(), isEmpty);
   });
 
+  testWidgets('on an iPhone, the keyboard is asked for again until it is up', (
+    tester,
+  ) async {
+    notes.create(body: 'Groceries');
+    await _pump(tester, platform: TargetPlatform.iOS);
+    await _settle(tester);
+    int shows() => tester.testTextInput.log
+        .where((call) => call.method == 'TextInput.show')
+        .length;
+    final before = shows();
+    _share('a', [('IMG_1.jpg', 'image/jpeg')]);
+    inbox.debugArrived();
+    await _settle(tester);
+    expect(_panel, findsOneWidget);
+    expect(shows() - before, greaterThan(2));
+
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    await tester.pump(const Duration(seconds: 2));
+    final up = shows();
+    await tester.pump(const Duration(seconds: 2));
+    expect(shows(), up);
+  });
+
   testWidgets('on an iPhone, the Share extension is told whether Kapy AI is '
       'on', (tester) async {
     final mark = File('${root.path}/${ShareInbox.kapyAiOffMark}');
