@@ -24,6 +24,10 @@ final _name = RegExp(r'^[a-z0-9-]+$');
 
 Future<void> main() async {
   final driver = await FlutterDriver.connect();
+  if (int.tryParse(Platform.environment['KAPYNOTES_FILM'] ?? '')
+      case final seconds? when Platform.isMacOS) {
+    await _filmMac(seconds);
+  }
   final device = Platform.environment['KAPYNOTES_DEVICE_SHOTS'] ?? '';
   if (device.isNotEmpty) {
     final service = driver.serviceClient;
@@ -64,6 +68,25 @@ Future<void> main() async {
       return true;
     },
   );
+}
+
+/// Films the Mac's whole screen for [seconds] from now, for a person to
+/// watch, as `build/screenshots/mac-film-START.mov`, where START is the
+/// time it began in milliseconds since the epoch, so a test's own times
+/// place what it did in the film. The recorder ends by itself: it outlasts
+/// integrationDriver, which exits the moment the test is done, and the
+/// workflow waits for it before uploading.
+Future<void> _filmMac(int seconds) async {
+  await Directory('build/screenshots').create(recursive: true);
+  final start = DateTime.now().millisecondsSinceEpoch;
+  await Process.start('screencapture', [
+    '-v',
+    '-x',
+    '-V',
+    '$seconds',
+    'build/screenshots/mac-film-$start.mov',
+  ], mode: ProcessStartMode.detached);
+  stdout.writeln('MAC_FILM started=$start seconds=$seconds');
 }
 
 /// The app, by its Android package and its iOS bundle identifier alike.
