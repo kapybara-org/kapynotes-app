@@ -164,7 +164,7 @@ class _PeriodFoldRowState extends State<PeriodFoldRow> {
                 horizontal: NoteListRowFace.padding,
               ),
               decoration: BoxDecoration(
-                color: _hovering ? palette.desk.hover : null,
+                color: _hovering && !widget.open ? palette.desk.hover : null,
                 borderRadius: BorderRadius.circular(AppRadii.control),
               ),
               child: row,
