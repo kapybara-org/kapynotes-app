@@ -39,7 +39,16 @@ void main() {
 
   tearDown(() async {
     recorder.dispose();
-    if (await root.exists()) await root.delete(recursive: true);
+    // A recording still under way can be writing its manifest a moment
+    // longer.
+    for (var tries = 0; await root.exists(); tries++) {
+      try {
+        await root.delete(recursive: true);
+      } on FileSystemException {
+        if (tries >= 20) rethrow;
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+    }
   });
 
   Future<void> settle([Duration extra = Duration.zero]) =>
@@ -282,6 +291,99 @@ void main() {
     });
   });
 
+  group('what the recorder says while it pauses or resumes', () {
+    test('the call\'s sound lost while pausing stays lost', () async {
+      await recorder.record();
+      audio.pauseGate = Completer<void>();
+      final pausing = recorder.pause();
+      while (!audio.calledLog.contains('pause')) {
+        await settle();
+      }
+      audio.loseCallSound();
+      await settle();
+      audio.pauseGate!.complete();
+      await pausing;
+      await settle();
+      final state = recorder.value as OffTheRecord;
+      expect(state.hearing, MeetingHearing.roomOnly);
+      expect(state.roomOnly, RoomOnlyReason.callSoundFailed);
+    });
+
+    test('the call\'s sound lost while resuming stays lost', () async {
+      await recorder.record();
+      await recorder.pause();
+      audio.resumeGate = Completer<void>();
+      final resuming = recorder.resume();
+      while (!audio.calledLog.contains('resume')) {
+        await settle();
+      }
+      audio.loseCallSound();
+      await settle();
+      audio.resumeGate!.complete();
+      await resuming;
+      await settle();
+      final state = recorder.value as Recording;
+      expect(state.hearing, MeetingHearing.roomOnly);
+      expect(state.roomOnly, RoomOnlyReason.callSoundFailed);
+    });
+  });
+
+  group('a folder that can\'t be finished', () {
+    Future<void> spoil(Directory folder) async {
+      final file = File('${folder.path}/${MeetingFolder.manifestName}');
+      Map manifest() => jsonDecode(file.readAsStringSync()) as Map;
+      while (!(manifest()['pieces'] as Map).containsKey('1')) {
+        await settle();
+      }
+      await settle();
+      final spoilt = manifest();
+      spoilt['startedAt'] = 'not a time';
+      await file.writeAsString(jsonEncode(spoilt));
+    }
+
+    test('ends the recording anyway, its pieces kept', () async {
+      await recorder.record();
+      audio.play(const Duration(seconds: 2));
+      await settle();
+      final folder = root.listSync().single as Directory;
+      await spoil(folder);
+      await recorder.stop();
+      final ended = recorder.value as Ended;
+      expect(ended.reason, EndReason.stopped);
+      expect(ended.tracks, isNull);
+      final names = folder.listSync().map((e) => e.uri.pathSegments.last);
+      expect(names, containsAll(['room-001.aac', 'call-001.aac']));
+    });
+
+    test('is left for later while recover finishes the rest', () async {
+      await recorder.record();
+      audio.play(const Duration(seconds: 2));
+      audio.killMidFrame();
+      await settle();
+      final spoilt = root.listSync().single as Directory;
+      await spoil(spoilt);
+      recorder.dispose();
+      await Future<void>.delayed(const Duration(milliseconds: 1100));
+      audio = FakeMeetingAudio();
+      recorder = make();
+      await recorder.init();
+      await recorder.record();
+      audio.play(const Duration(seconds: 2));
+      audio.killMidFrame();
+      recorder.dispose();
+      audio = FakeMeetingAudio();
+      recorder = make();
+      await recorder.init();
+
+      final recovered = await recorder.recover();
+      expect(recovered, hasLength(1));
+      expect(recovered.single.folder.path, isNot(spoilt.path));
+      expect((await MeetingFolder.unfinishedIn(root)).map((f) => f.path), [
+        spoilt.path,
+      ]);
+    });
+  });
+
   group('hearing only the room', () {
     test('an older Mac records the room alone and says so', () async {
       recorder.dispose();
@@ -412,6 +514,20 @@ void main() {
         ..startCall(helper);
       await settle(_grace * 2);
       expect((recorder.value as Asked).call, helper);
+    });
+
+    test('two apps with no bundle id are two calls, not one', () async {
+      const first = CallApp(pid: 901, bundleId: '', name: 'Call');
+      const second = CallApp(pid: 902, bundleId: '', name: 'Other');
+      audio.startCall(first);
+      await settle();
+      await recorder.record();
+      audio.startCall(second);
+      await settle();
+      expect((recorder.value as Recording).call, first);
+
+      audio.endCall(first);
+      expect((await whenEnded()).reason, EndReason.callEnded);
     });
 
     test('the same call, once declined, is not asked about again', () async {

@@ -17,10 +17,6 @@ enum RoomOnlyReason {
   /// The system is too old to hear other apps.
   olderSystem,
 
-  /// The person said no to the system's question, where the system says
-  /// so. A Mac never does: see [CallSilence].
-  callSoundRefused,
-
   /// The call's sound could not be got.
   callSoundFailed,
 }

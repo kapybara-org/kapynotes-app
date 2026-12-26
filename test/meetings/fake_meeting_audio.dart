@@ -93,16 +93,23 @@ class FakeMeetingAudio implements MeetingAudio {
     _open();
   }
 
+  /// Held open by the next [pause] or [resume] until completed, the way a
+  /// platform's answer can take a while.
+  Completer<void>? pauseGate;
+  Completer<void>? resumeGate;
+
   @override
   Future<void> pause() async {
     calledLog.add('pause');
     capturing = false;
+    await pauseGate?.future;
   }
 
   @override
   Future<void> resume() async {
     calledLog.add('resume');
     _open();
+    await resumeGate?.future;
   }
 
   @override
