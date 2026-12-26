@@ -90,10 +90,13 @@ class FakeAudio implements TalkAudio {
   /// Whether the sound comes back after a call, and how often it was asked.
   bool soundBack = true;
   int carriedOn = 0;
+  Object? carryOnError;
 
   @override
   Future<bool> carryOn() async {
     carriedOn++;
+    final error = carryOnError;
+    if (error != null) throw error;
     return soundBack;
   }
 

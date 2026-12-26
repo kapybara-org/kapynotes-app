@@ -238,7 +238,14 @@ void main() {
     final sent = connection.sound.length;
     audio.mic.add(Uint8List(640));
     expect(connection.sound, hasLength(sent));
-    audio.soundBack = true;
+    // The sound failing to come back leaves it paused, not stuck.
+    audio.carryOnError = StateError('the sound would not come back');
+    await it.resume();
+    expect(connection.kinds, isNot(contains('resume')));
+    expect(it.pausedForCall, isTrue);
+    audio
+      ..carryOnError = null
+      ..soundBack = true;
     await it.resume();
     expect(connection.sent.last, {'t': 'resume'});
     expect(it.pausedForCall, isFalse);

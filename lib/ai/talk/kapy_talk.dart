@@ -325,8 +325,14 @@ class KapyTalk extends ChangeNotifier {
     if (_phase != TalkPhase.paused || _carryingOn) return;
     if (_pausedForCall) {
       _carryingOn = true;
-      final back = await _audio.carryOn();
-      _carryingOn = false;
+      final bool back;
+      try {
+        back = await _audio.carryOn();
+      } on Object {
+        return;
+      } finally {
+        _carryingOn = false;
+      }
       if (!back || !_pausedForCall || _stopped != null) return;
       _pausedForCall = false;
       _voice.hushed = false;
