@@ -1,0 +1,193 @@
+import 'package:clock/clock.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/core/theme.dart';
+import 'package:kapy_notes/data/note_days.dart';
+import 'package:kapy_notes/meetings/meeting_audio.dart';
+import 'package:kapy_notes/meetings/meeting_control.dart';
+import 'package:kapy_notes/meetings/meeting_prefs.dart';
+import 'package:kapy_notes/meetings/meeting_recorder.dart';
+import 'package:kapy_notes/ui/meeting_note_record.dart';
+
+import '../calendar/calendar_fakes.dart';
+import '../test_fonts.dart';
+import 'fake_meeting_audio.dart';
+
+/// A recorder that only says what it was asked and moves to the state it
+/// would reach.
+class _Recorder extends MeetingRecorder {
+  _Recorder()
+    : super(
+        audio: FakeMeetingAudio(),
+        folders: () => throw StateError('never records here'),
+      );
+
+  final asked = <String>[];
+
+  Recording get _recording => Recording(
+    call: null,
+    startedAt: clock.now(),
+    hearing: MeetingHearing.callAndRoom,
+  );
+
+  @override
+  Future<void> record({CallApp? call, bool byItself = false}) async {
+    asked.add('record');
+    value = _recording;
+  }
+
+  @override
+  Future<void> pause() async {
+    asked.add('pause');
+    if (value case final Recording state) value = state.offTheRecord;
+  }
+
+  @override
+  Future<void> resume() async {
+    asked.add('resume');
+    if (value case final OffTheRecord state) value = state.onTheRecord;
+  }
+
+  @override
+  Future<void> stop() async {
+    asked.add('stop');
+    value = const Ended(EndReason.stopped, null);
+  }
+}
+
+NoteMeeting _meeting({Duration endsIn = const Duration(minutes: 20)}) {
+  final now = clock.now();
+  return NoteMeeting(
+    source: MeetingSource.google,
+    calendar: 'work',
+    event: 'sync',
+    title: 'Weekly design sync',
+    start: now.subtract(const Duration(minutes: 10)).millisecondsSinceEpoch,
+    end: now.add(endsIn).millisecondsSinceEpoch,
+  );
+}
+
+void main() {
+  setUpAll(loadTestFonts);
+
+  late MeetingPrefs prefs;
+  late _Recorder recorder;
+  late MeetingControl control;
+
+  setUp(() {
+    prefs = MeetingPrefs(MemoryLocalStore())..chatLineAsked = true;
+    recorder = _Recorder();
+    control = MeetingControl(
+      recorder: recorder,
+      prefs: prefs,
+      copy: (_) async {},
+    );
+  });
+
+  tearDown(() {
+    control.dispose();
+    recorder.dispose();
+  });
+
+  Future<void> pump(WidgetTester tester, NoteMeeting meeting) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KapyTheme.light(),
+        home: Scaffold(
+          body: Center(
+            child: MeetingNoteRecord(
+              control: control,
+              meeting: meeting,
+              phone: false,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Finder key(String name) => find.byKey(ValueKey(name));
+
+  Future<void> end(WidgetTester tester) async {
+    recorder.value = const Ended(EndReason.stopped, null);
+    await tester.pump(MeetingControl.startedFor);
+  }
+
+  testWidgets('a meeting not over yet offers Record, and it records', (
+    tester,
+  ) async {
+    await pump(tester, _meeting());
+    expect(find.text('Record'), findsOneWidget);
+    expect(find.bySemanticsLabel('Record this meeting'), findsOneWidget);
+    await tester.tap(key('note-meeting-record'));
+    await tester.pump();
+    expect(recorder.asked, ['record']);
+    expect(key('note-meeting-record'), findsNothing);
+    expect(find.text('0:00'), findsOneWidget);
+    expect(find.text('Stop'), findsOneWidget);
+    await end(tester);
+  });
+
+  testWidgets('the first recording asks about the line first, up top', (
+    tester,
+  ) async {
+    prefs.chatLineAsked = false;
+    await pump(tester, _meeting());
+    await tester.tap(key('note-meeting-record'));
+    await tester.pump();
+    expect(recorder.asked, isEmpty);
+    expect(control.face, isA<ControlFirstTime>());
+    expect(key('note-meeting-record'), findsNothing);
+  });
+
+  testWidgets('off the record and back, then Stop', (tester) async {
+    recorder.value = Recording(
+      call: null,
+      startedAt: clock.now(),
+      hearing: MeetingHearing.callAndRoom,
+    );
+    await pump(tester, _meeting());
+    await tester.pump(const Duration(seconds: 65));
+    expect(find.text('1:05'), findsOneWidget);
+    expect(
+      find.bySemanticsLabel('Recording, 1:05. Off the record'),
+      findsOneWidget,
+    );
+
+    await tester.tap(key('note-meeting-off-the-record'));
+    await tester.pump();
+    expect(recorder.asked, ['pause']);
+    expect(find.text('Off the record · 0:00'), findsOneWidget);
+
+    await tester.tap(key('note-meeting-off-the-record'));
+    await tester.pump();
+    expect(recorder.asked, ['pause', 'resume']);
+
+    await tester.tap(key('note-meeting-stop'));
+    await tester.pump();
+    expect(recorder.asked, ['pause', 'resume', 'stop']);
+    expect(find.text('Record'), findsOneWidget);
+    await tester.pump(MeetingControl.startedFor);
+  });
+
+  testWidgets('a meeting that is over, or all day, offers nothing', (
+    tester,
+  ) async {
+    await pump(tester, _meeting(endsIn: const Duration(minutes: -1)));
+    expect(find.byType(Text), findsNothing);
+    final now = clock.now();
+    await pump(
+      tester,
+      NoteMeeting(
+        source: MeetingSource.google,
+        calendar: 'work',
+        event: 'offsite',
+        title: 'Offsite',
+        start: now.millisecondsSinceEpoch,
+        end: now.add(const Duration(days: 1)).millisecondsSinceEpoch,
+        allDay: true,
+      ),
+    );
+    expect(find.byType(Text), findsNothing);
+  });
+}

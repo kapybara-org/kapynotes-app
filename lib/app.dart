@@ -1476,6 +1476,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
                     meetingPrefs: _meetingPrefs,
                     meetingAppIcon: _meetingAudio?.appIcon,
                     meetingLineEdits: _meetingLineEdits.stream,
+                    meetingControl: _meetingControl,
                     cloudAccess: _cloudAccess,
                     localModels: _localModels,
                     deviceSummarizer: _deviceSummarizer,

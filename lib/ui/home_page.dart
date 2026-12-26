@@ -34,6 +34,7 @@ import '../calc/engine.dart' show LineResult;
 import '../crdt/text_diff.dart';
 import '../data/voice_prefs.dart';
 import '../meetings/meeting_prefs.dart';
+import '../meetings/meeting_control.dart';
 import '../export/note_export.dart';
 import '../speech/cloud_access.dart';
 import '../speech/local_model_store.dart';
@@ -273,6 +274,7 @@ class HomePage extends StatefulWidget {
     this.meetingPrefs,
     this.meetingAppIcon,
     this.meetingLineEdits,
+    this.meetingControl,
     this.cloudAccess,
     this.localModels,
     this.deviceSummarizer,
@@ -358,6 +360,10 @@ class HomePage extends StatefulWidget {
   /// Each event asks for Settings › Meetings at the chat line: Edit the line
   /// on the live control.
   final Stream<void>? meetingLineEdits;
+
+  /// The meeting recording the live control shows, on a computer that
+  /// records meetings: a meeting note offers Record beside its meeting.
+  final MeetingControl? meetingControl;
   final CloudAccess? cloudAccess;
 
   /// The speech models this device has downloaded, for the voice pane of
@@ -5784,6 +5790,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       : MeetingLineScope(
           open: _openNoteMeeting,
           colorOf: _meetingColor,
+          recording: widget.meetingControl,
           child: _withKapyLinks(child),
         );
 
