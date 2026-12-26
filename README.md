@@ -6,7 +6,7 @@ A page for every day, with its notes, to-dos and voice notes together.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/kapybara-org/kapynotes-app/main/.github/readme/mac-dark.png">
-  <img alt="Kapy Notes on a Mac: today's notes beside a trip note with its to-dos and a budget that adds up" src="https://raw.githubusercontent.com/kapybara-org/kapynotes-app/main/.github/readme/mac-light.png" width="660">
+  <img alt="Kapy Notes on a Mac: the Calendar page on Friday, with the day's meetings beside its tasks and notes" src="https://raw.githubusercontent.com/kapybara-org/kapynotes-app/main/.github/readme/mac-light.png" width="660">
 </picture>
 
 ## Get it
