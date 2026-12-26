@@ -22,6 +22,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hotkey_manager/hotkey_manager.dart';
+import 'package:kapy_notes/calendar/next_meetings.dart';
 import 'package:kapy_notes/core/app_tray.dart';
 import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/core/menu_bar_panel.dart';
@@ -121,6 +122,7 @@ Future<_Panel> _pumpPanel(WidgetTester tester, {required bool takesKey}) async {
             openTasks: () => opened.add('tasks'),
             openTask: (id) => opened.add('task $id'),
             openMeeting: (id) => opened.add('meeting $id'),
+            showMeeting: (event) => opened.add('show meeting ${event.title}'),
             find: () => opened.add('find'),
             newTask: () => opened.add('new task'),
             openSettings: () => opened.add('settings'),
@@ -265,6 +267,64 @@ void main() {
     } finally {
       await hotKeyManager.unregisterAll();
     }
+  }, skip: _driven);
+
+  testWidgets('the countdown stands beside the icon, cut to fit, read by '
+      'VoiceOver, and clicks on its text still reach the icon', (tester) async {
+    final (:notes, :tasks, :prefs, :controller, :opened) = await _pumpPanel(
+      tester,
+      takesKey: false,
+    );
+    final tray = AppTray(
+      onOpen: () => opened.add('open'),
+      onNewNote: () => opened.add('new note'),
+      onNewTask: () => opened.add('new task'),
+      onSettings: () => opened.add('settings'),
+      onQuit: () => opened.add('quit'),
+      onClick: controller.click,
+    );
+    addTearDown(tray.dispose);
+    await tray.setVisible(true);
+    const icon = MethodChannel('kapynotes/menubar_icon');
+    Future<Map<String, Object?>> shown(MeetingCountdown? countdown) async {
+      await tray.setMeetings((
+        countdown: countdown,
+        rows: const [],
+        join: null,
+      ));
+      await Future<void>.delayed(const Duration(seconds: 1));
+      final shown = await icon.invokeMapMethod<String, Object?>('shown');
+      stdout.writeln('MENUBAR_COUNTDOWN $shown');
+      return shown!;
+    }
+
+    var now = await shown((
+      name: 'Standup',
+      count: 1,
+      when: 'in 12 min',
+      now: false,
+    ));
+    expect(now['title'], 'Standup · in 12 min');
+    expect(now['label'], 'Kapy Notes, Standup, in 12 minutes');
+    expect(now['covered'], isTrue);
+
+    now = await shown((
+      name: 'Quarterly planning with the whole design team and friends',
+      count: 1,
+      when: 'in 12 min',
+      now: false,
+    ));
+    expect(now['title'], allOf(contains('…'), endsWith(' · in 12 min')));
+    expect(now['width'] as double, lessThanOrEqualTo(164.5));
+    expect(now['covered'], isTrue);
+
+    now = await shown((name: null, count: 2, when: '9:30', now: false));
+    expect(now['title'], '2 meetings · 9:30');
+
+    now = await shown(null);
+    expect(now['title'], '');
+    expect(now['label'], 'Kapy Notes');
+    expect(now['covered'], isTrue);
   }, skip: _driven);
 
   testWidgets('the menu bar icon answers an outside driver', (tester) async {

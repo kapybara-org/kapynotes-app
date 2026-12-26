@@ -73,6 +73,13 @@ const String _accounts = 'Accounts';
 const String _show = 'Show';
 const String _meetingNotes = 'Meeting notes';
 
+/// Where Kapy's icon lives on this computer, as Settings names it.
+String get _trayPlace => AppPlatform.isMacOS
+    ? 'Menu bar'
+    : AppPlatform.isWindows
+    ? 'Notification area'
+    : 'System tray';
+
 /// When a meeting reminds, as Settings offers it: "At the start",
 /// "10 minutes before", "1 hour before".
 String meetingLeadLabel(Duration lead) {
@@ -150,6 +157,21 @@ List<SettingsSearchEntry<SettingsSection>> calendarSearchEntries(
       group: _show,
       value: onOff(prefs.declinedMeetings),
     ),
+    if (AppPlatform.isDesktop)
+      entry(
+        'Upcoming meetings',
+        target: 'calendars-menu-bar',
+        group: _trayPlace,
+        value: prefs.menuBarMeetings.label,
+        keywords: const [
+          'menu bar',
+          'tray',
+          'notification area',
+          'countdown',
+          'next meeting',
+          'screen sharing',
+        ],
+      ),
     entry(
       'Put the time and people in the note',
       target: 'calendars-meeting-details',
@@ -186,10 +208,15 @@ List<SettingsSearchEntry<SettingsSection>> calendarSearchEntries(
 /// Outlook accounts with their calendars, what's shown, and how meeting
 /// notes start.
 class CalendarsPane extends StatefulWidget {
-  const CalendarsPane({super.key, this.keepRunning});
+  const CalendarsPane({super.key, this.keepRunning, this.keepsRunning = true});
 
-  /// Shows General's Keep running, for Linux's can't-remind line.
+  /// Shows General's Keep running, for Linux's can't-remind line and the
+  /// upcoming meetings' note.
   final VoidCallback? keepRunning;
+
+  /// Whether Kapy Notes keeps running in the menu bar or tray, where the
+  /// upcoming meetings show.
+  final bool keepsRunning;
 
   @override
   State<CalendarsPane> createState() => _CalendarsPaneState();
@@ -305,6 +332,35 @@ class _CalendarsPaneState extends State<CalendarsPane> {
         ),
         SettingsNote(regionCaption, key: const ValueKey('calendars-region')),
         gap,
+        if (AppPlatform.isDesktop) ...[
+          SettingsLabel(_trayPlace),
+          SettingsGroup(
+            children: [
+              SettingsRow(
+                key: const ValueKey('calendars-menu-bar'),
+                title: 'Upcoming meetings',
+                trailing: Builder(
+                  builder: (button) => SettingsMenuButton(
+                    key: const ValueKey('calendars-menu-bar-button'),
+                    label: prefs.menuBarMeetings.label,
+                    onPressed: () => unawaited(_chooseMenuBar(button, prefs)),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (!widget.keepsRunning &&
+              prefs.menuBarMeetings != MenuBarMeetings.off)
+            SettingsNote(
+              key: const ValueKey('calendars-menu-bar-keep-running'),
+              'Shows while Kapy Notes keeps running in the '
+              '${_trayPlace.toLowerCase()}.',
+              link: widget.keepRunning == null ? null : 'Keep running',
+              linkKey: const ValueKey('calendars-menu-bar-keep-running-link'),
+              onLink: widget.keepRunning,
+            ),
+          gap,
+        ],
         const SettingsLabel(_meetingNotes),
         SettingsGroup(
           children: [
@@ -363,6 +419,54 @@ class _CalendarsPaneState extends State<CalendarsPane> {
   }
 
   static const double _leadMenuWidth = 200;
+
+  /// The menu of what the menu bar or tray shows of the upcoming meetings,
+  /// under its button, lined up with its end.
+  Future<void> _chooseMenuBar(BuildContext button, CalendarPrefs prefs) async {
+    final box = button.findRenderObject() as RenderBox?;
+    if (box == null) return;
+    final palette = context.palette;
+    final chosen = await showKapyContextMenu<MenuBarMeetings>(
+      context: button,
+      globalPosition: box.localToGlobal(
+        Offset(box.size.width - _leadMenuWidth, box.size.height + 4),
+      ),
+      minWidth: _leadMenuWidth,
+      items: [
+        for (final shown in MenuBarMeetings.values)
+          PopupMenuItem(
+            key: ValueKey('calendars-menu-bar-${shown.name}'),
+            value: shown,
+            height: 34,
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 14,
+                  child: shown == prefs.menuBarMeetings
+                      ? KapyIcon(
+                          KapyIcons.checkRounded,
+                          size: 14,
+                          color: palette.textPrimary,
+                        )
+                      : null,
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  shown.label,
+                  style: chromeStyle(
+                    size: 13,
+                    line: 16,
+                    weight: AppWeight.regular,
+                    color: palette.textPrimary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+    if (chosen != null) prefs.menuBarMeetings = chosen;
+  }
 
   /// The menu of when a meeting reminds, under its button, lined up with
   /// its end.

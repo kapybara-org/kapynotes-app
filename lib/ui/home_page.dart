@@ -850,6 +850,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       openTasks: () => _showSpace(LibrarySpace.tasks),
       openTask: _openTask,
       openMeeting: _openMeeting,
+      showMeeting: _showMeeting,
       find: () => unawaited(_openCommandMenu()),
       newTask: _newTask,
       openSettings: _showSettings,

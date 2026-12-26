@@ -5,6 +5,8 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../calendar/calendar_model.dart';
+
 /// What the menu bar panel and the icon's menu ask of the window. The home
 /// page answers while it is mounted; each is called with the window already
 /// brought forward.
@@ -14,6 +16,7 @@ typedef MenuBarWindowActions = ({
   VoidCallback openTasks,
   ValueChanged<String> openTask,
   ValueChanged<String> openMeeting,
+  ValueChanged<CalendarEvent> showMeeting,
   VoidCallback find,
   VoidCallback newTask,
   VoidCallback openSettings,

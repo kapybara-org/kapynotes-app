@@ -30,6 +30,19 @@ const List<Duration> meetingLeads = [
   Duration(hours: 1),
 ];
 
+/// What stands beside Kapy's icon in the menu bar or tray while a meeting
+/// starts in the next 24 hours, in the order Settings offers them. The
+/// panel and the icon's menu list the meetings unless it is [off].
+enum MenuBarMeetings {
+  nameAndTime('Name and time'),
+  timeOnly('Only the time'),
+  off('Off');
+
+  const MenuBarMeetings(this.label);
+
+  final String label;
+}
+
 /// What this device shows of its calendars: which calendars, in which
 /// colours, and the Show and Meeting notes switches.
 ///
@@ -145,6 +158,21 @@ class CalendarPrefs extends ChangeNotifier {
         'reminded': [...read.reminded],
       },
     });
+  }
+
+  /// What the menu bar or tray shows of the meetings in the next 24 hours:
+  /// the name and the time until it starts, until the person picks another.
+  /// Only while it isn't [MenuBarMeetings.off] are the calendars read for
+  /// it, with the calendar closed (see NextMeetings).
+  MenuBarMeetings get menuBarMeetings => switch (_data['menuBar']) {
+    final String name =>
+      MenuBarMeetings.values.asNameMap()[name] ?? MenuBarMeetings.nameAndTime,
+    _ => MenuBarMeetings.nameAndTime,
+  };
+
+  set menuBarMeetings(MenuBarMeetings value) {
+    if (menuBarMeetings == value) return;
+    _put({..._data, 'menuBar': value.name});
   }
 
   /// Whether the calendar panel has shown its first run, the one time it
