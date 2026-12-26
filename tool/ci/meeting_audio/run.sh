@@ -131,6 +131,7 @@ grant kTCCServiceAudioCapture sandboxed
 grant kTCCServiceAudioCapture plain
 run sandboxed idle
 run sandboxed record
+run sandboxed stall
 run sandboxed only
 run sandboxed kill; pkill -f "Check-sandboxed.app/Contents/MacOS/tone"; run sandboxed verify-kill
 run sandboxed quit; run sandboxed verify-quit

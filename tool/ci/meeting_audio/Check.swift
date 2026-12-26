@@ -17,6 +17,9 @@
 //   kill     records, then dies by SIGKILL; verify-kill reads what is left
 //   quit     records, then quits normally; verify-quit reads it
 //   disk     records onto a small disk and fills it
+//   stall    the recorder's queue held up three times for 0.5 s while both
+//            tracks hear a tone: no hole in either, nothing added, and each
+//            tone ends in the file when it ended in the room
 //   only     a question, not the recorder: a tap of the call app's process
 //            alone, beside another app's sound, and what it misses when the
 //            call moves to a new process
@@ -141,6 +144,18 @@ func loudness(_ url: URL, _ hertz: Double, from: Double, to: Double) -> Double {
   let start = min(Int(from * rate), Int(buffer.frameLength))
   let end = min(Int(to * rate), Int(buffer.frameLength))
   return goertzel(Array(UnsafeBufferPointer(start: data[0] + start, count: max(0, end - start))), rate, hertz)
+}
+
+/// How loud [hertz] is in each 20 ms of a file.
+func windows(_ url: URL, _ hertz: Double) -> [Double] {
+  guard let file = try? AVAudioFile(forReading: url),
+    let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)),
+    (try? file.read(into: buffer)) != nil, let data = buffer.floatChannelData
+  else { return [] }
+  let size = Int(file.processingFormat.sampleRate / 50)
+  return stride(from: 0, to: Int(buffer.frameLength) - size, by: size).map {
+    goertzel(Array(UnsafeBufferPointer(start: data[0] + $0, count: size)), file.processingFormat.sampleRate, hertz)
+  }
 }
 
 /// Whole ADTS frames in a piece, and whether anything follows the last.
@@ -488,6 +503,59 @@ func checkOnly() {
   other.terminate()
 }
 
+/// A busy Mac: the recorder's queue held up while both tracks hear a tone.
+/// Each track must be as long as the time it covered, with no hole where
+/// the queue was held, and each tone must stop in the file where it stopped
+/// in the room. Timing a buffer by when it reached the queue would instead
+/// put half a second of silence in at each hold.
+func checkStall() {
+  let events = Events()
+  let room = spawn("tone", ["3000", loopback])
+  let recorder = MeetingRecorder(alsoExcluded: [room.processIdentifier], onEvent: events.add)
+  let others = spawn("tone", ["1000"])
+  let began = Date()
+  expect(start(recorder) == nil, "starts")
+  wait(2)
+  for _ in 0..<3 {
+    recorder.hold(for: 0.5)
+    wait(1.5)
+  }
+  let silenced = Date().timeIntervalSince(began)
+  others.terminate()
+  room.terminate()
+  wait(2)
+  call(recorder.stop)
+  let stopped = Date().timeIntervalSince(began)
+  var opened = 0.0
+  for event in events.list { if case .segment(1, let at) = event { opened = at } }
+  expect(segments(events.list) == 1, "one piece: holding the queue is not a change of device")
+  for (track, hertz) in [("call", 1000.0), ("room", 3000.0)] {
+    guard let url = pieces(track).first else {
+      expect(false, "a \(track) piece")
+      continue
+    }
+    let levels = windows(url, hertz)
+    let seconds = Double(levels.count) / 50
+    let loud = levels.max() ?? 0
+    // Where the tone should play: from 0.5 s in until just before it stopped.
+    let playing = levels.indices.filter { i in
+      let t = Double(i) / 50
+      return t > 0.5 && t < silenced - opened - 0.3
+    }
+    var hole = 0, run = 0
+    for i in playing {
+      run = levels[i] < loud / 100 ? run + 1 : 0
+      hole = max(hole, run)
+    }
+    let end = (levels.lastIndex { $0 >= loud / 100 }).map { Double($0 + 1) / 50 } ?? 0
+    say(String(format: "%@: %.2f s for %.2f s recorded, longest hole %d ms, tone ends at %.2f s, stopped at %.2f s",
+      track, seconds, stopped - opened, hole * 20, end, silenced - opened))
+    expect(abs(seconds - (stopped - opened)) < 0.35, "\(track): as long as the time it covered, nothing added for the holds")
+    expect(hole * 20 < 100, "\(track): no hole where the queue was held")
+    expect(abs(end - (silenced - opened)) < 0.3, "\(track): the tone ends in the file when it ended in the room")
+  }
+}
+
 final class Check: NSObject, NSApplicationDelegate {
   func applicationDidFinishLaunching(_ notification: Notification) {
     say("macOS \(ProcessInfo.processInfo.operatingSystemVersionString), mode \(mode), folder \(folder.path)")
@@ -502,6 +570,7 @@ final class Check: NSObject, NSApplicationDelegate {
       case "writer": checkWriter()
       case "refused", "denied": checkRefused()
       case "idle": checkIdle()
+      case "stall": checkStall()
       case "kill": checkKill()
       case "verify-kill": verifyKill()
       case "quit": checkQuit(); return

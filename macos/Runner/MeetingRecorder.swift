@@ -63,7 +63,9 @@ enum MeetingRecorderError: Error {
 /// stopped, both sources are stopped outright: nothing is captured, not
 /// captured and thrown away. Within a piece both tracks follow the clock: a
 /// stretch a source gave nothing for (the call while nothing plays, or while
-/// macOS asks) is written as silence, so the two stay lined up.
+/// macOS asks) is written as silence, so the two stay lined up. The clock is
+/// each buffer's own capture time, not when it reaches [queue], so a busy
+/// Mac that holds buffers up only delays them.
 ///
 /// Everything happens on [queue]; the sources' buffers are copied and sent
 /// there, tagged with the piece they belong to, and any from a piece already
@@ -89,6 +91,12 @@ final class MeetingRecorder {
   /// A track this far behind the clock is caught up with silence.
   static let lagLimit: Int64 = 1600
 
+  /// Holds the recorder's queue for [seconds], as a busy Mac can. Only the
+  /// Swift check on CI uses it.
+  func hold(for seconds: TimeInterval) {
+    queue.async { Thread.sleep(forTimeInterval: seconds) }
+  }
+
   private let queue = DispatchQueue(label: "com.kapybara.kapynotes.meeting", qos: .userInitiated)
   private let callControl = DispatchQueue(label: "com.kapybara.kapynotes.meeting.tap", qos: .userInitiated)
   private let onEvent: (MeetingRecorderEvent) -> Void
@@ -110,7 +118,9 @@ final class MeetingRecorder {
 
   private var folder: URL?
   private var startedAt = Date()
-  private var pieceStartedAt = Date()
+  /// Host time when the current piece opened: the clock its buffers' capture
+  /// times are measured on.
+  private var pieceStartedAt: UInt64 = 0
   private var index = 0
   /// Changes whenever a piece opens or closes.
   private var generation = 0
@@ -199,11 +209,11 @@ final class MeetingRecorder {
     index += 1
     generation += 1
     let piece = generation
-    pieceStartedAt = Date()
+    pieceStartedAt = mach_absolute_time()
     roomWriter = try TrackWriter(url: folder.appendingPathComponent(Self.name(.room, index)))
     let room = RoomSound()
-    room.onBuffer = { [weak self] buffer in
-      self?.queue.async { self?.write(buffer, to: .room, piece: piece) }
+    room.onBuffer = { [weak self] buffer, time in
+      self?.queue.async { self?.write(buffer, at: time, to: .room, piece: piece) }
     }
     room.onChange = { [weak self] in
       self?.queue.async { self?.soundDevicesChanged(piece: piece) }
@@ -258,7 +268,8 @@ final class MeetingRecorder {
     (track == .call ? "call-" : "room-") + String(format: "%03ld.aac", index)
   }
 
-  private func write(_ buffer: AVAudioPCMBuffer, to track: Track, piece: Int) {
+  /// [time] is the host time the buffer's first sample was captured.
+  private func write(_ buffer: AVAudioPCMBuffer, at time: UInt64, to track: Track, piece: Int) {
     guard piece == generation, folder != nil, !paused, !asleep,
       let writer = track == .call ? callWriter : roomWriter
     else { return }
@@ -271,8 +282,9 @@ final class MeetingRecorder {
       }
     }
     do {
-      let incoming = Int64((Double(buffer.frameLength) * TrackWriter.sampleRate / buffer.format.sampleRate).rounded())
-      let due = Int64(Date().timeIntervalSince(pieceStartedAt) * TrackWriter.sampleRate) - incoming
+      let since = time > pieceStartedAt
+        ? AVAudioTime.seconds(forHostTime: time - pieceStartedAt) : 0
+      let due = Int64(since * TrackWriter.sampleRate)
       if due - writer.framesWritten > Self.lagLimit {
         try writer.writeSilence(frames: due - writer.framesWritten)
       }
@@ -300,8 +312,8 @@ final class MeetingRecorder {
       do {
         // Waits while macOS asks the person, the first time.
         let source = try CallSound(excluding: excluded)
-        source.onBuffer = { buffer in
-          self?.queue.async { self?.write(buffer, to: .call, piece: piece) }
+        source.onBuffer = { buffer, time in
+          self?.queue.async { self?.write(buffer, at: time, to: .call, piece: piece) }
         }
         handle.source = source
         guard source.start() else { throw MeetingRecorderError.failed("tapStart") }
@@ -595,7 +607,8 @@ final class TrackWriter {
 
 /// The room: the default microphone, through AVAudioEngine.
 final class RoomSound {
-  var onBuffer: ((AVAudioPCMBuffer) -> Void)?
+  /// A copied buffer, and the host time its first sample was captured.
+  var onBuffer: ((AVAudioPCMBuffer, UInt64) -> Void)?
   /// The engine stopped, or the microphone's rate changed, because the sound
   /// devices changed.
   var onChange: (() -> Void)?
@@ -615,8 +628,9 @@ final class RoomSound {
     let input = engine.inputNode
     let format = input.outputFormat(forBus: 0)
     guard format.sampleRate > 0, format.channelCount > 0 else { throw MeetingRecorderError.noMicrophone }
-    input.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, _ in
-      if let copy = buffer.copied() { self?.onBuffer?(copy) }
+    input.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, when in
+      let time = when.isHostTimeValid ? when.hostTime : mach_absolute_time()
+      if let copy = buffer.copied() { self?.onBuffer?(copy, time) }
     }
     observer = NotificationCenter.default.addObserver(
       forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil
@@ -660,7 +674,8 @@ final class RoomSound {
 /// stopped on one queue only, the recorder's tap queue.
 @available(macOS 14.2, *)
 final class CallSound {
-  var onBuffer: ((AVAudioPCMBuffer) -> Void)?
+  /// A copied buffer, and the host time its first sample was captured.
+  var onBuffer: ((AVAudioPCMBuffer, UInt64) -> Void)?
 
   private var tap = AudioObjectID(kAudioObjectUnknown)
   private var aggregate = AudioObjectID(kAudioObjectUnknown)
@@ -698,8 +713,8 @@ final class CallSound {
       throw MeetingRecorderError.failed("aggregate")
     }
     let created = AudioDeviceCreateIOProcIDWithBlock(&proc, aggregate, ioQueue) {
-      [weak self] _, input, _, _, _ in
-      self?.deliver(input)
+      [weak self] _, input, inputTime, _, _ in
+      self?.deliver(input, at: inputTime)
     }
     guard created == noErr else {
       stop()
@@ -737,12 +752,13 @@ final class CallSound {
     tap = AudioObjectID(kAudioObjectUnknown)
   }
 
-  private func deliver(_ input: UnsafePointer<AudioBufferList>) {
+  private func deliver(_ input: UnsafePointer<AudioBufferList>, at stamp: UnsafePointer<AudioTimeStamp>) {
+    let time = stamp.pointee.mFlags.contains(.hostTimeValid) ? stamp.pointee.mHostTime : mach_absolute_time()
     guard let format,
       let view = AVAudioPCMBuffer(pcmFormat: format, bufferListNoCopy: input, deallocator: nil),
       let copy = view.copied()
     else { return }
-    onBuffer?(copy)
+    onBuffer?(copy, time)
   }
 
   private static var formatAddress: AudioObjectPropertyAddress {
