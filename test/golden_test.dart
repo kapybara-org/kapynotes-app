@@ -3890,7 +3890,8 @@ void main() {
         await tester.pumpAndSettle();
         firstAt.putIfAbsent(form(tester), () => width);
       }
-      expect(firstAt.keys, ['whole', 'short', 'shorter', 'gone']);
+      // The 56 rail leaves "0 of 6" room even in the smallest window.
+      expect(firstAt.keys, ['whole', 'short', 'shorter']);
       for (final MapEntry(key: step, value: width) in firstAt.entries) {
         tester.view.physicalSize = Size(width, 760);
         await tester.pumpAndSettle();
