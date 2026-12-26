@@ -372,6 +372,50 @@ the store-release environment, and every part reads back what it wrote:
 `packaging/asc_listing.py check` checks the copy's limits and the art's sizes
 with no network.
 
+### Sending a version before the website names it
+
+A version can go to App Review while kapynotes.com still names only the one
+before it, and go out only when it's released by hand. Store release
+(`.github/workflows/store-release.yml`) does it in three runs, all from the
+release branch:
+
+1. **Submit, released by hand.** Stores `ios`, `ios_manual_release` and
+   `ios_review_notes_file` set to `packaging/store-notes/<version>/review-notes.txt`
+   (with `ios_submit_only` if the build is already uploaded, and
+   `ios_hold_submit` first if the listing is edited by hand). The changelog
+   check is skipped. `prepare` sets `releaseType` to `MANUAL` however it got the
+   version (created, found, or swapped in for one waiting for review) and reads
+   it back; `submit` refuses to send a version that doesn't read `MANUAL`; and
+   `status` reads it again after sending, because it has gone back to
+   `AFTER_APPROVAL` by itself before. Approved, the version waits in Pending
+   Developer Release and nobody gets it.
+2. **Deploy the website's entry** for the version, then any download pieces.
+3. **Release.** Stores `ios` and `ios_release_approved`, nothing else. It
+   builds nothing and runs on Linux. If the version is in
+   `PENDING_DEVELOPER_RELEASE` with this build attached, it checks
+   changelog.json, asks Apple to release it and waits until App Store Connect
+   says it's out. In any other state it changes nothing and fails, naming the
+   state it found.
+
+A swap with `ios_manual_release` renames the earlier version to the new one with
+`releaseType` `MANUAL`, checks it, writes the review notes and only then sends
+it. If any step after the cancel fails, the rollback puts the earlier version
+back with the `releaseType` it had (`AFTER_APPROVAL` for every version so far)
+and its own review notes and sign-in, and the read-back checks both.
+
+**App Review notes and the demo sign-in** come from the file, never from a
+paste. `[password]` and `[passphrase]` are filled from the
+`STORE_REVIEW_PASSWORD` and `STORE_REVIEW_PASSPHRASE` secrets on the
+store-release environment; the sign-in is `review@kapynotes.com`, marked as
+required. The run refuses before changing anything when a secret is empty, a
+placeholder is left or the notes pass 4,000 characters with the secrets in.
+App Store Connect refuses the notes unless the four contact fields go with
+them, so they're sent back as they are, or carried over from the newest earlier
+version when a new version has no review details yet. Everything is read back,
+and the log says only whether the notes, the sign-in and the contact fields
+match: the logs are public, so neither secret, the notes nor a contact field is
+ever printed, not even in an error.
+
 ### Build and upload
 
 From `app/`:
