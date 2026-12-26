@@ -6,7 +6,8 @@
 // mac.yml's `film` input the run is filmed and every frame of the panel is
 // read afterwards for text drawn wrong. MENUBAR_PROBE lines give each
 // opening's time, to find it in the film. [run] with `icon: false` leaves the
-// icon and its countdown out, to tell the rows from the icon.
+// icon and its countdown out, to tell the rows from the icon; with
+// `quietWindow: true` the hidden window draws nothing while the panel is open.
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -29,16 +30,14 @@ import '../test/calendar/calendar_fakes.dart';
 import 'menu_bar_support.dart';
 import 'offline_binding.dart';
 
-const _openings = 24;
-
 void main() => run(icon: true);
 
-void run({required bool icon}) {
+void run({required bool icon, bool quietWindow = false, int openings = 24}) {
   final binding = offlineBinding();
   binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
 
   testWidgets(
-    'the panel with meetings opened $_openings times over hidden Settings'
+    'the panel with meetings opened $openings times over hidden Settings'
     '${icon ? ', the icon counting down' : ''}',
     (tester) async {
       void mark(String what) => stdout.writeln(
@@ -116,31 +115,43 @@ void run({required bool icon}) {
       );
       addTearDown(meetings.dispose);
 
+      final quiet = ValueNotifier(false);
+      addTearDown(quiet.dispose);
       final store = MemoryLocalStore();
       final layoutPrefs = LayoutPrefs(store)..load();
-      final (notes: _, tasks: _, :prefs, :controller, :opened) =
-          await pumpMenuBarPanel(
-            tester,
-            takesKey: false,
-            meetings: meetings,
-            handedOn: icon,
-            window: CalendarScope(
-              source: source,
-              child: MaterialApp(
-                debugShowCheckedModeBanner: false,
-                theme: KapyTheme.light(),
-                home: Scaffold(
-                  body: SettingsDialog(
-                    layoutPrefs: layoutPrefs..keepRunningInBackground = true,
-                    shortcuts: ShortcutPrefs(store)..load(),
-                    rates: RatesRepository(store),
-                    notes: NotesStore(store),
-                    section: SettingsSection.calendars,
-                  ),
+      final (
+        notes: _,
+        tasks: _,
+        :prefs,
+        :controller,
+        :opened,
+      ) = await pumpMenuBarPanel(
+        tester,
+        takesKey: false,
+        meetings: meetings,
+        handedOn: icon,
+        window: ValueListenableBuilder(
+          valueListenable: quiet,
+          builder: (context, hidden, child) =>
+              Offstage(offstage: hidden, child: child),
+          child: CalendarScope(
+            source: source,
+            child: MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: KapyTheme.light(),
+              home: Scaffold(
+                body: SettingsDialog(
+                  layoutPrefs: layoutPrefs..keepRunningInBackground = true,
+                  shortcuts: ShortcutPrefs(store)..load(),
+                  rates: RatesRepository(store),
+                  notes: NotesStore(store),
+                  section: SettingsSection.calendars,
                 ),
               ),
             ),
-          );
+          ),
+        ),
+      );
       mark('pumped');
       if (icon) {
         final integration = DesktopIntegration(
@@ -162,7 +173,8 @@ void run({required bool icon}) {
       expect(meetings.meetings, isNotEmpty);
       mark('meetings on');
 
-      for (var i = 1; i <= _openings; i++) {
+      for (var i = 1; i <= openings; i++) {
+        quiet.value = quietWindow;
         expect(await controller.open(), isTrue, reason: 'opening $i');
         await tester.pumpAndSettle();
         expect(find.byKey(const ValueKey('menu-bar-meetings')), findsOneWidget);
@@ -170,6 +182,7 @@ void run({required bool icon}) {
         mark('open $i');
         await Future<void>.delayed(const Duration(milliseconds: 2500));
         await controller.close();
+        quiet.value = false;
         mark('closed $i');
         await Future<void>.delayed(const Duration(milliseconds: 400));
       }
