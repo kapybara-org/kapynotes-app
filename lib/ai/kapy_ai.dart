@@ -239,7 +239,10 @@ class KapyWeb {
   static const int wordsChars = 100;
 
   /// Words from the notes a notice names, at most.
-  static const int fromNotesMax = 10;
+  static const int fromNotesMax = 20;
+
+  /// Characters of the server's mark on a notice, at most.
+  static const int agreedChars = 200;
 
   /// Pages an answer keeps, characters of each address, and of each title
   /// kept, which is cut there.
@@ -936,7 +939,7 @@ class KapyWebSearchAsk extends KapyPending {
   });
   final List<String> words;
   final List<String> fromNotes;
-  final Object? agreed;
+  final String? agreed;
   final bool change;
   final bool first;
 }

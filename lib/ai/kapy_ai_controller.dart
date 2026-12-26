@@ -250,7 +250,7 @@ class KapyAiController extends KapyAi {
 
   /// The question to search the web for, with the words agreed to at the
   /// notice.
-  ({String id, List<String> words, Object? agreed})? _searchFor;
+  ({String id, List<String> words, String? agreed})? _searchFor;
 
   /// Each search for the answer on its way.
   List<KapySearchLine> _searching = const [];

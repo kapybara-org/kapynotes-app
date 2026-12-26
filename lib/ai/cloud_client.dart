@@ -192,7 +192,13 @@ class KapyCloudClient implements StreamingAnswerEngine {
                     ? word.trim()
                     : word.substring(0, KapyWeb.wordsChars).trim(),
           ].take(KapyWeb.fromNotesMax).toList(),
-          agreed: ask['agreed'],
+          agreed: switch (ask['agreed']) {
+            final String agreed
+                when agreed.isNotEmpty &&
+                    agreed.length <= KapyWeb.agreedChars =>
+              agreed,
+            _ => null,
+          },
           change: change,
         );
       }

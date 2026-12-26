@@ -395,6 +395,35 @@ void main() {
       expect(cloud.web, isNull);
     });
 
+    test('a mark that is not a short string is left out, so Search sends '
+        'the words without it', () async {
+      for (final mark in <Object?>[
+        {'mark': 9},
+        7,
+        '',
+        'x' * (KapyWeb.agreedChars + 1),
+      ]) {
+        final cloud = client(
+          (_) => http.Response(
+            jsonEncode({
+              'ask': {
+                'words': ['Pena Palace opening hours'],
+                'fromNotes': const <String>[],
+                'agreed': mark,
+              },
+            }),
+            200,
+          ),
+        );
+        await expectLater(
+          cloud.answer(KapyModel.cloud, asking(KapyWebSearch.on)),
+          throwsA(
+            isA<AnswerSearchAsk>().having((ask) => ask.agreed, 'agreed', null),
+          ),
+        );
+      }
+    });
+
     test('an ask whose words come from the notes names them, and its mark '
         'goes back as it came with the words', () async {
       final log = <http.Request>[];
