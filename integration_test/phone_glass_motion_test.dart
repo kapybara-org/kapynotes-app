@@ -236,7 +236,7 @@ void main() {
 
       await motion('swipe-between-tabs', () async {
         // Along the header, since a note's row keeps its own swipes: a slow
-        // drag to Tasks, a quick flick on to Kapy AI, a drag let go short
+        // drag to Tasks, a quick flick on to Calendar, a drag let go short
         // that springs back, then back to Notes.
         final across = Offset(
           middle.dx,
@@ -251,14 +251,14 @@ void main() {
         expect(tab(), PhoneTab.tasks);
         await tester.flingFrom(across, const Offset(-90, 0), 1400);
         await rest();
-        expect(tab(), PhoneTab.kapyAi);
+        expect(tab(), PhoneTab.calendar);
         await tester.timedDragFrom(
           across,
           Offset(size.width * 0.18, 0),
           const Duration(milliseconds: 700),
         );
         await rest();
-        expect(tab(), PhoneTab.kapyAi);
+        expect(tab(), PhoneTab.calendar);
         for (var i = 0; i < 2; i++) {
           await tester.timedDragFrom(
             across,

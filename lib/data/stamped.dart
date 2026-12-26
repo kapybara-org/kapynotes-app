@@ -18,6 +18,15 @@ class Stamped<T> {
 
   Map<String, Object?> toJson() => {'v': v, 'at': at};
 
+  /// The stamp first, for a field newer than the builds that keep it only
+  /// through [mergeExtra]. Those keep the greater JSON text, and with the
+  /// stamp leading, every stamp since 2001 being thirteen digits, the greater
+  /// text is the later edit, so an older build never brings back a stale one.
+  Map<String, Object?> toJsonStampFirst(Object? Function(T v) encode) => {
+    'at': at,
+    'v': encode(v),
+  };
+
   static Stamped<T>? fromJson<T>(Object? raw) {
     if (raw is! Map) return null;
     final v = raw['v'];

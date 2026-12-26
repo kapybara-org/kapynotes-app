@@ -11,6 +11,7 @@ import '../../core/toast.dart';
 import '../safety_dialogs.dart' show unawaitedLaunch;
 import '../store_rating_scope.dart';
 import '../touch_sheet.dart';
+import 'trial_offer.dart';
 
 /// Opens what Pro is and the way to buy it: a dialog on desktop, a sheet on a
 /// phone, a card on a wide touch screen, the same split every other panel in
@@ -22,21 +23,68 @@ import '../touch_sheet.dart';
 /// back where they started. Without [signIn] the sheet just closes, for the
 /// one place the sign-in form is already behind it: Settings.
 ///
+/// [focus] is what somebody came for, from a locked feature: it leads
+/// "Everything included", under the offer.
+///
 /// A message about paying: the store's rating request waits a day after it.
 Future<void> showProSheet(
   BuildContext context, {
   required Billing billing,
   Future<void> Function()? signIn,
+  ProFocus focus = ProFocus.notes,
 }) async {
   StoreRatingScope.maybeOf(context)?.holdBack();
   final toSignIn = await showSheetOrDialog<bool>(
     context,
-    builder: (asSheet) => ProSheet(billing: billing, asSheet: asSheet),
+    builder: (asSheet) =>
+        ProSheet(billing: billing, asSheet: asSheet, focus: focus),
   );
   if (toSignIn != true || signIn == null) return;
   await signIn();
   if (!context.mounted || !billing.isSignedIn) return;
-  await showProSheet(context, billing: billing, signIn: signIn);
+  await showProSheet(context, billing: billing, signIn: signIn, focus: focus);
+}
+
+/// Which of "Everything included" goes first. Notes, sync and sharing are
+/// one row, and the first already, so the note limit, sharing and sync all
+/// come here as [notes]. [voice], online speech to text and summaries, has a
+/// row only when somebody came for it: the transcription allowance under the
+/// list already says what Pro gives everyone.
+enum ProFocus { notes, kapyAi, recaps, voice }
+
+/// Waits for the page that sells Pro, opened by [show], to close, then calls
+/// [then] if [hasPro] says the account has it. Closed while the account's
+/// plan was still on its way, it waits up to [planArrives] for the plan,
+/// listening on [plan], as long as [still] holds: whoever opened the page is
+/// still there, and nothing else was chosen meanwhile.
+Future<void> afterProPage(
+  Future<void> Function() show, {
+  required Listenable plan,
+  required bool Function() hasPro,
+  required bool Function() still,
+  required VoidCallback then,
+  Duration planArrives = const Duration(minutes: 1),
+}) async {
+  await show();
+  if (!still()) return;
+  if (hasPro()) {
+    then();
+    return;
+  }
+  final settled = Completer<void>();
+  void check() {
+    if (settled.isCompleted) return;
+    if (!still()) {
+      settled.complete();
+    } else if (hasPro()) {
+      settled.complete();
+      then();
+    }
+  }
+
+  plan.addListener(check);
+  await settled.future.timeout(planArrives, onTimeout: () {});
+  plan.removeListener(check);
 }
 
 /// Buys [sku] and says how it went. Completed-but-not-arrived and pending
@@ -79,10 +127,16 @@ Future<void> buyAndSay(
 /// would be selling something already given away — so that line reads from
 /// the server's answer instead of from a script.
 class ProSheet extends StatefulWidget {
-  const ProSheet({super.key, required this.billing, this.asSheet = false});
+  const ProSheet({
+    super.key,
+    required this.billing,
+    this.asSheet = false,
+    this.focus = ProFocus.notes,
+  });
 
   final Billing billing;
   final bool asSheet;
+  final ProFocus focus;
 
   @override
   State<ProSheet> createState() => _ProSheetState();
@@ -238,7 +292,13 @@ class _ProSheetState extends State<ProSheet> {
                 const SizedBox(height: 28),
                 const _SectionLabel('Everything included'),
                 const SizedBox(height: 10),
-                _Benefits(detail: _syncDetail(now)),
+                _Benefits(
+                  detail: _syncDetail(now),
+                  focus: widget.focus,
+                  trial:
+                      billing.trialRunning ||
+                      billing.newAccountTrialDays != null,
+                ),
                 const SizedBox(height: 12),
                 const _GrowthNote(),
                 if (isPro && billing.canBuyPacks) ...[
@@ -278,6 +338,12 @@ class _ProSheetState extends State<ProSheet> {
     final palette = context.palette;
     final owned = _billing.proOnThisDevice;
     final web = _billing.usesWebCheckout;
+    final trialDays = _billing.newAccountTrialDays;
+    final caption = TextStyle(
+      fontSize: AppTypeScale.caption,
+      height: 1.45,
+      color: palette.textSecondary,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -292,12 +358,17 @@ class _ProSheetState extends State<ProSheet> {
               : 'Unlimited notes unlock on this device immediately. Sign in '
                     'to use Pro and cloud features everywhere.',
           textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: AppTypeScale.caption,
-            height: 1.45,
-            color: palette.textSecondary,
-          ),
+          style: caption,
         ),
+        if (trialDays != null) ...[
+          const SizedBox(height: 6),
+          Text(
+            newAccountTrialLine(trialDays),
+            key: const ValueKey('pro-trial-offer'),
+            textAlign: TextAlign.center,
+            style: caption,
+          ),
+        ],
         // On a computer the offer's own button already signs in.
         if (!web) ...[
           const SizedBox(height: 2),
@@ -320,6 +391,9 @@ class _ProSheetState extends State<ProSheet> {
     final web = billing.usesWebCheckout;
     final offer = billing.offerFor(Sku.proLifetime);
     final busy = billing.activity != BillingActivity.idle;
+    // On a computer the server's price, or the checkout's word for it when
+    // this device isn't sure; on a phone the store's own.
+    final price = web ? billing.webPrice?.label : offer?.price;
 
     final String label;
     if (billing.activity == BillingActivity.buying) {
@@ -376,20 +450,9 @@ class _ProSheetState extends State<ProSheet> {
                 ),
               ),
               const SizedBox(width: 16),
-              if (web)
+              if (price != null)
                 Text(
-                  'Price shown\nat checkout',
-                  key: const ValueKey('pro-price'),
-                  textAlign: TextAlign.end,
-                  style: TextStyle(
-                    fontSize: AppTypeScale.caption,
-                    height: 1.3,
-                    color: palette.textSecondary,
-                  ),
-                )
-              else if (offer != null)
-                Text(
-                  offer.price,
+                  price,
                   key: const ValueKey('pro-price'),
                   textAlign: TextAlign.end,
                   style: TextStyle(
@@ -398,6 +461,17 @@ class _ProSheetState extends State<ProSheet> {
                     fontVariations: AppWeight.wght(AppWeight.regular),
                     letterSpacing: -0.6,
                     color: palette.textPrimary,
+                  ),
+                )
+              else if (web)
+                Text(
+                  'Price shown\nat checkout',
+                  key: const ValueKey('pro-price'),
+                  textAlign: TextAlign.end,
+                  style: TextStyle(
+                    fontSize: AppTypeScale.caption,
+                    height: 1.3,
+                    color: palette.textSecondary,
                   ),
                 )
               else
@@ -996,9 +1070,18 @@ class _SectionLabel extends StatelessWidget {
 }
 
 class _Benefits extends StatelessWidget {
-  const _Benefits({required this.detail});
+  const _Benefits({
+    required this.detail,
+    required this.focus,
+    required this.trial,
+  });
 
   final String detail;
+  final ProFocus focus;
+
+  /// Whether a trial is running or on offer, which has fewer credits than
+  /// Pro: said beside Pro's number, so the trial is never read as having it.
+  final bool trial;
 
   @override
   Widget build(BuildContext context) {
@@ -1011,26 +1094,46 @@ class _Benefits extends StatelessWidget {
             padding: const EdgeInsets.symmetric(vertical: 6),
             child: Column(
               children: [
-                _BenefitRow(
-                  icon: KapyIcons.noteOutlined,
-                  title: 'Unlimited notes, sync and sharing',
-                  detail: detail,
-                ),
-                const _BenefitRow(
-                  icon: KapyIcons.sparklesOutlined,
-                  title: 'Kapy AI Cloud, $proAiCreditsPerMonth credits a month',
-                  detail:
-                      'Ask about your notes on your phone, tablet or '
-                      'computer. Most questions take one credit.',
-                ),
-                const _BenefitRow(
-                  icon: KapyIcons.recapOutlined,
-                  title: 'Monthly and yearly recaps',
-                  detail:
-                      'A look back at what you wrote and got done, made with '
-                      'Kapy AI Cloud credits, or your own AI account if you '
-                      'use one.',
-                ),
+                for (final feature in [
+                  focus,
+                  for (final other in ProFocus.values)
+                    if (other != focus && other != ProFocus.voice) other,
+                ])
+                  switch (feature) {
+                    ProFocus.notes => _BenefitRow(
+                      key: const ValueKey('pro-benefit-notes'),
+                      icon: KapyIcons.noteOutlined,
+                      title: 'Unlimited notes, sync and sharing',
+                      detail: detail,
+                    ),
+                    ProFocus.kapyAi => _BenefitRow(
+                      key: const ValueKey('pro-benefit-kapy-ai'),
+                      icon: KapyIcons.sparklesOutlined,
+                      title:
+                          'Kapy AI Cloud, $proAiCreditsPerMonth credits a month',
+                      detail:
+                          'Ask about your notes on your phone, tablet or '
+                          'computer. Most questions take one credit.'
+                          '${trial ? ' The trial has $trialAiCreditsPerMonth a month.' : ''}',
+                    ),
+                    ProFocus.voice => const _BenefitRow(
+                      key: ValueKey('pro-benefit-voice'),
+                      icon: KapyIcons.micRounded,
+                      title: 'Online speech to text and summaries',
+                      detail:
+                          'Quicker than on your device, with 2 hours of '
+                          'transcription a month.',
+                    ),
+                    ProFocus.recaps => const _BenefitRow(
+                      key: ValueKey('pro-benefit-recaps'),
+                      icon: KapyIcons.recapOutlined,
+                      title: 'Monthly and yearly recaps',
+                      detail:
+                          'A look back at what you wrote and got done, made with '
+                          'Kapy AI Cloud credits, or your own AI account if you '
+                          'use one.',
+                    ),
+                  },
               ],
             ),
           ),
@@ -1073,6 +1176,7 @@ class _Benefits extends StatelessWidget {
 
 class _BenefitRow extends StatelessWidget {
   const _BenefitRow({
+    super.key,
     required this.icon,
     required this.title,
     required this.detail,

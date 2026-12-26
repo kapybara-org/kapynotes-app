@@ -78,6 +78,9 @@ bool FlutterWindow::OnCreate() {
           flutter_controller_->engine()->messenger(), kShutdownChannel,
           &flutter::StandardMethodCodec::GetInstance());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
+  caption_buttons_ = std::make_unique<CaptionButtons>(
+      flutter_controller_->engine()->messenger(), GetHandle());
+  caption_buttons_->AttachView(flutter_controller_->view()->GetNativeWindow());
   // Before the first keystroke can arrive: the engine's window is where key
   // messages land, and those that other programs send need mending first.
   RepairSyntheticKeys(flutter_controller_->view()->GetNativeWindow());
@@ -106,6 +109,7 @@ void FlutterWindow::OnDestroy() {
   shutdown_channel_ = nullptr;
   startup_log_channel_ = nullptr;
   window_placement_channel_ = nullptr;
+  caption_buttons_ = nullptr;
   screen_capture_channel_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
@@ -146,6 +150,14 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   // to the tray instead of ending. An installer that asks the window to close
   // and gets a hide is left overwriting files this process still holds open,
   // which is the update that fails.
+  // Ahead of window_manager too, which answers WM_NCHITTEST for the edges of
+  // a window with no title bar and would never say HTMAXBUTTON.
+  if (caption_buttons_) {
+    if (auto handled = caption_buttons_->Handle(message, wparam, lparam)) {
+      return *handled;
+    }
+  }
+
   switch (message) {
     case WM_QUERYENDSESSION:
       // How the installer's Restart Manager asks, and how a logoff or a

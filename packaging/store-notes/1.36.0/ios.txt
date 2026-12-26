@@ -1,0 +1,18 @@
+Kapy Notes 1.36.0
+
+- Your calendar, beside your notes and to-dos: see the day’s meetings in Calendar, and next to a note on an iPad.
+- Connect Google Calendar or Outlook, or show the calendars already on your iPhone or iPad. Kapy Notes only reads your events and never changes them.
+- Start a meeting note in one tap, with the meeting’s time and people already in it.
+- Give any note or to-do a time, and get a reminder when it comes.
+- Get a reminder to take notes when a meeting starts, or up to an hour before.
+- To-dos can repeat: every day, every week, every month, or as you choose.
+- Add a note or a to-do with a time to your calendar, already filled in.
+- Send Kapy AI a picture, a recording or a file and ask it to remind you, and it makes the note, the to-do and the reminder.
+- Ask Kapy AI to get you ready for a meeting, from your last notes with the same people.
+- Attach a photo, a recording or a file and type nothing, and Kapy AI offers what to do with it, like adding it to a note, making tasks or writing out its text. Adding it to a note needs no internet.
+- Share photos, videos or audio to Kapy Notes from other apps, then ask Kapy AI about them or add them to a note.
+- A to-do opens in one sheet: change it in place, give it a time or a repeat, or move it to another note.
+- Kapy Notes follows your region’s first day of the week and 12- or 24-hour clock.
+- On an iPad with iPadOS 26, the toolbar, When and Quick find sit on glass.
+- An iPad is called an iPad, and the count at the top of Tasks no longer gets cut off.
+- Near the end of a Pro trial, a quiet notice says what changes. You won’t be charged, and nothing is deleted.

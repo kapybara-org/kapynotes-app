@@ -43,9 +43,13 @@ else
   done
 fi
 
+# MAC_PROFILE=true builds in profile mode, for a test that times frames.
+mode=()
+[[ ${MAC_PROFILE:-} == true ]] && mode=(--profile)
+
 status=0
 for test in "${tests[@]}"; do
-  flutter drive --no-pub -d macos \
+  flutter drive --no-pub -d macos ${mode[@]+"${mode[@]}"} \
     --driver test_driver/integration_test.dart \
     --target "$test" \
     --dart-define=KAPYNOTES_SYNC=false \

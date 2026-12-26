@@ -145,6 +145,20 @@ jobs:
           flutter test --no-pub --concurrency="$(nproc)" --reporter failures-only --file-reporter json:suite.json || true
           python3 .ci/tool/ci/compare.py suite.json tool/ci/linux-baseline.tsv | tee -a "$GITHUB_STEP_SUMMARY"
 
+      # The runner's clock is UTC, where a calendar's local day and its UTC
+      # day agree. The calendar tests run again west and far east of it,
+      # where they don't (KAPY-75). They have no baseline: all must pass.
+      - name: Calendar tests in other time zones
+        if: ${{ !cancelled() && hashFiles('test/calendar/**') != '' }}
+        shell: bash
+        run: |
+          failed=0
+          for zone in America/Los_Angeles Pacific/Kiritimati; do
+            echo "TZ=$zone"
+            TZ="$zone" flutter test --no-pub --concurrency="$(nproc)" --reporter failures-only test/calendar || failed=1
+          done
+          exit "$failed"
+
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:

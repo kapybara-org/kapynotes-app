@@ -10,16 +10,28 @@
 #
 #   --dry-run   print what would change and write nothing
 #
-# What it writes, all for en-US and all from the repository:
+# What it writes, all from the repository, for each locale that has a file in
+# metadata/version/VER (en-US must be one; a locale with no file there, such
+# as one added by hand, is never touched):
 #
-#   promo     promotionalText from metadata/version/VER/en-US.json, on the one
-#             version that is live on the App Store. Apple lets the promotional
-#             text change at any time, without a review.
-#   version   name and subtitle from metadata/app-info/en-US.json (the app
+#   promo     promotionalText from metadata/version/VER/<locale>.json, on the
+#             one version that is live on the App Store. Apple lets the
+#             promotional text change at any time, without a review.
+#   version   name and subtitle from metadata/app-info/<locale>.json (the app
 #             info that goes out with VER), description and keywords from
-#             metadata/version/VER/en-US.json, and each screenshot set in
-#             SHOT_SETS, replaced in filename order. A set whose folder does
-#             not exist yet is left as it is.
+#             metadata/version/VER/<locale>.json, and, for en-US only, each
+#             screenshot set in SHOT_SETS, replaced in filename order. A set
+#             whose folder does not exist yet is left as it is. A locale the
+#             app info doesn't have yet is added, with its privacy policy
+#             link too. Every locale but en-US also gets the file's
+#             promotional text and links on the version, compared and written
+#             like its description: when the app info gains a locale, Apple
+#             can make the version's page for it itself, with none of them.
+#             So the version's pages are read again after each locale the app
+#             info gains, a page that is there is updated, and one that isn't
+#             is added; a 409 for a page Apple made a moment later is updated
+#             too. A run stopped part way finishes on the next one. Other
+#             locales show en-US's screenshots.
 #
 # version refuses any version that is not in Prepare for Submission, so a
 # version waiting for review, in review or live is never touched, and it
@@ -58,14 +70,16 @@ from asc_submit import APP, TOKEN_LIFETIME, TOKEN_REFRESH, call, env, every, sta
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LOCALE = "en-US"
 APP_INFO_JSON = os.path.join(ROOT, "metadata", "app-info", f"{LOCALE}.json")
+VERSION_CREATE_FIELDS = ("description", "keywords", "promotionalText", "marketingUrl", "supportUrl")
+APP_INFO_CREATE_FIELDS = ("name", "subtitle", "privacyPolicyUrl")
 ASSETS = os.path.join(ROOT, "packaging", "store-assets", "app-store")
 
 APP_INFO_LIMITS = {"name": 30, "subtitle": 30}
 VERSION_LIMITS = {"description": 4000, "keywords": 100}
 PROMO_LIMIT = 170
 
-# Apple's display type for each set, the folder its art lives in, and the one
-# portrait size the art is made at.
+# Apple's display type for each set, the folder its art lives in, and the size
+# the art is made at, upright; Apple takes it on its side as well.
 SHOT_SETS = [
     ("APP_IPHONE_67", "iphone-6.9", (1320, 2868)),
     ("APP_IPAD_PRO_3GEN_129", "ipad-13", (2064, 2752)),
@@ -136,8 +150,25 @@ def load(path):
         return json.load(handle)
 
 
-def version_copy():
-    return load(os.path.join(ROOT, "metadata", "version", env("VER"), f"{LOCALE}.json"))
+def version_copy(locale=LOCALE):
+    return load(os.path.join(ROOT, "metadata", "version", env("VER"), f"{locale}.json"))
+
+
+def app_info_copy(locale=LOCALE):
+    return load(os.path.join(ROOT, "metadata", "app-info", f"{locale}.json"))
+
+
+def locales():
+    """en-US, then every other locale metadata/version/VER has a file for."""
+    version_copy()
+    folder = os.path.join(ROOT, "metadata", "version", env("VER"))
+    others = sorted(name[:-len(".json")] for name in os.listdir(folder)
+                    if name.endswith(".json") and name != f"{LOCALE}.json")
+    return [LOCALE, *others]
+
+
+def label(text, locale):
+    return text if locale == LOCALE else f"{text} {locale}"
 
 
 def checked(copy, limits, source):
@@ -175,8 +206,9 @@ def local_sets():
             raise SystemExit(f"{folder} has {len(files)} screenshots; Apple takes 1 to {SHOTS_PER_SET}")
         for path in files:
             width, height, alpha = png_shape(path)
-            if (width, height) != size:
-                raise SystemExit(f"{folder}/{os.path.basename(path)} is {width}x{height}, not {size[0]}x{size[1]}")
+            if (width, height) not in (size, size[::-1]):
+                raise SystemExit(f"{folder}/{os.path.basename(path)} is {width}x{height}, "
+                                 f"not {size[0]}x{size[1]} or {size[1]}x{size[0]}")
             if alpha:
                 raise SystemExit(f"{folder}/{os.path.basename(path)} has an alpha channel, which Apple refuses")
         found.append((display, folder, files))
@@ -188,16 +220,17 @@ def md5_of(path):
         return hashlib.md5(handle.read()).hexdigest()
 
 
-def english(localizations, what):
-    for localization in localizations:
-        if localization["attributes"].get("locale") == LOCALE:
-            return localization
-    raise SystemExit(f"{what} has no {LOCALE} localization; stopping")
+def by_locale(localizations, what):
+    """Each localization by its locale; en-US must be one of them."""
+    found = {localization["attributes"].get("locale"): localization for localization in localizations}
+    if LOCALE not in found:
+        raise SystemExit(f"{what} has no {LOCALE} localization; stopping")
+    return found
 
 
-def version_localization(version_id):
-    return english(every(f"/v1/appStoreVersions/{version_id}/appStoreVersionLocalizations"),
-                   "the version")
+def version_localizations(version_id):
+    return by_locale(every(f"/v1/appStoreVersions/{version_id}/appStoreVersionLocalizations"),
+                     "the version")
 
 
 def patch(kind, item_id, attributes):
@@ -209,7 +242,7 @@ def report(label, wanted, current):
     for field, value in wanted.items():
         verdict = "already matches" if current.get(field) == value else "changes"
         print(f"  {label} {field:<16} {len(value):>5}  {verdict}")
-    return {field: value for field, value in wanted.items() if current.get(field) != value}
+    return differs(wanted, current)
 
 
 def read_back(kind, item_id, wanted):
@@ -244,21 +277,28 @@ def live_version(versions):
 
 
 def promo(dry_run):
-    text = promo_text()
+    texts = {locale: promo_text(locale) for locale in locales()}
     version, released = live_version(
         every(f"/v1/apps/{APP}/appStoreVersions?filter[platform]=IOS&limit=200"))
     print(f"live version {version['attributes'].get('versionString')} {sorted(states(version))}, "
           f"the newest of {released} released")
-    localization = version_localization(version["id"])
-    changes = report("promo", {"promotionalText": text}, localization["attributes"])
+    held = version_localizations(version["id"])
+    missing = [locale for locale in texts if locale not in held]
+    if missing:
+        raise SystemExit(f"the live version has no {', '.join(missing)} localization; a version adds "
+                         "one when app_store_version writes it. Nothing was changed.")
+    changes = {locale: report(label("promo", locale), {"promotionalText": text}, held[locale]["attributes"])
+               for locale, text in texts.items()}
     if dry_run:
         print("dry run: nothing was written")
         return
-    if not changes:
+    if not any(changes.values()):
         print("the promotional text already matches; nothing to change")
         return
-    patch("appStoreVersionLocalizations", localization["id"], changes)
-    read_back("appStoreVersionLocalizations", localization["id"], changes)
+    for locale, change in changes.items():
+        if change:
+            patch("appStoreVersionLocalizations", held[locale]["id"], change)
+            read_back("appStoreVersionLocalizations", held[locale]["id"], change)
     print("promotional text set and read back")
 
 
@@ -374,19 +414,82 @@ def replace_set(localization_id, set_id, display, folder, files):
     return set_id
 
 
+def version_wanted(locale, copy, copy_file):
+    """What the version holds for [locale]: en-US's description and keywords
+    (its promotional text is promo's), and for any other locale every one of
+    VERSION_CREATE_FIELDS its file gives."""
+    if locale == LOCALE:
+        return copy
+    return {**copy, **{field: copy_file[field] for field in VERSION_CREATE_FIELDS if copy_file.get(field)}}
+
+
+def differs(wanted, current):
+    return {field: value for field, value in wanted.items() if current.get(field) != value}
+
+
+def create(kind, parent_kind, parent_id, locale, source, fields):
+    attributes = {"locale": locale, **{field: source[field] for field in fields if source.get(field)}}
+    relation = {"appInfoLocalizations": "appInfo", "appStoreVersionLocalizations": "appStoreVersion"}[kind]
+    return call("POST", f"/v1/{kind}", {"data": {
+        "type": kind, "attributes": attributes,
+        "relationships": {relation: {"data": {"type": parent_kind, "id": parent_id}}},
+    }})["data"]["id"]
+
+
+def add_version_page(version_id, locale, wanted):
+    """Adds [locale]'s page to the version, or, when Apple answers that it has
+    one already (it makes one when the app info gains the locale, and may
+    list it only a moment later), updates that one."""
+    try:
+        return create("appStoreVersionLocalizations", "appStoreVersions", version_id, locale,
+                      wanted, VERSION_CREATE_FIELDS)
+    except SystemExit as stop:
+        if " -> 409 " not in str(stop.code) or "DUPLICATE" not in str(stop.code):
+            raise
+    held = version_localizations(version_id).get(locale)
+    if held is None:
+        raise SystemExit(f"Apple says the version has {locale} already, but doesn't list it; stopping")
+    print(f"  version  {locale} was there already; it is updated")
+    change = differs(wanted, held["attributes"])
+    if change:
+        patch("appStoreVersionLocalizations", held["id"], change)
+    return held["id"]
+
+
 def version(dry_run):
-    info_copy = checked(load(APP_INFO_JSON), APP_INFO_LIMITS, "metadata/app-info")
-    copy = checked(version_copy(), VERSION_LIMITS, f"metadata/version/{env('VER')}")
+    wanted = locales()
+    info_files = {locale: app_info_copy(locale) for locale in wanted}
+    copy_files = {locale: version_copy(locale) for locale in wanted}
+    info_copies = {locale: checked(info_files[locale], APP_INFO_LIMITS, f"metadata/app-info/{locale}.json")
+                   for locale in wanted}
+    copies = {locale: version_wanted(locale, checked(copy_files[locale], VERSION_LIMITS,
+                                                     f"metadata/version/{env('VER')}/{locale}.json"),
+                                     copy_files[locale])
+              for locale in wanted}
+    for locale in wanted:
+        promo_text(locale)
     sets = local_sets()
 
     target = editable_version()
     app_info = editable_app_info()
     print(f"version {env('VER')} {sorted(states(target))}, app info {sorted(app_info_states(app_info))}")
-    info_localization = english(every(f"/v1/appInfos/{app_info['id']}/appInfoLocalizations"), "the app info")
-    localization = version_localization(target["id"])
+    info_held = by_locale(every(f"/v1/appInfos/{app_info['id']}/appInfoLocalizations"), "the app info")
+    copy_held = version_localizations(target["id"])
 
-    info_changes = report("app info", info_copy, info_localization["attributes"])
-    copy_changes = report("version ", copy, localization["attributes"])
+    info_changes = {}
+    for locale in wanted:
+        if locale in info_held:
+            info_changes[locale] = report(label("app info", locale), info_copies[locale],
+                                          info_held[locale]["attributes"])
+        else:
+            print(f"  app info {locale} is added")
+        if locale in copy_held:
+            report(label("version ", locale), copies[locale], copy_held[locale]["attributes"])
+        elif locale in info_held:
+            print(f"  version  {locale} is added")
+        else:
+            print(f"  version  {locale} is added, or updated if Apple makes it with the app info's")
+    localization = copy_held[LOCALE]
     remote_sets = screenshot_sets(localization["id"])
     plan = []
     for display, folder, files in sets:
@@ -403,18 +506,33 @@ def version(dry_run):
     if dry_run:
         print("dry run: nothing was written")
         return
-    if info_changes:
-        patch("appInfoLocalizations", info_localization["id"], info_changes)
-    if copy_changes:
-        patch("appStoreVersionLocalizations", localization["id"], copy_changes)
+    info_ids, copy_ids = {}, {}
+    for locale in wanted:
+        if locale in info_held:
+            info_ids[locale] = info_held[locale]["id"]
+            if info_changes[locale]:
+                patch("appInfoLocalizations", info_ids[locale], info_changes[locale])
+        else:
+            info_ids[locale] = create("appInfoLocalizations", "appInfos", app_info["id"], locale,
+                                      info_files[locale], APP_INFO_CREATE_FIELDS)
+            # Apple may have made the version's page for it just now.
+            copy_held = version_localizations(target["id"])
+        if locale in copy_held:
+            copy_ids[locale] = copy_held[locale]["id"]
+            change = differs(copies[locale], copy_held[locale]["attributes"])
+            if change:
+                patch("appStoreVersionLocalizations", copy_ids[locale], change)
+        else:
+            copy_ids[locale] = add_version_page(target["id"], locale, copies[locale])
     for index, (display, folder, files, set_id, changes) in enumerate(plan):
         if changes:
             plan[index] = (display, folder, files,
                            replace_set(localization["id"], set_id, display, folder, files), changes)
             print(f"  {display:<24} {len(files)} screenshot(s) uploaded")
 
-    read_back("appInfoLocalizations", info_localization["id"], info_copy)
-    read_back("appStoreVersionLocalizations", localization["id"], copy)
+    for locale in wanted:
+        read_back("appInfoLocalizations", info_ids[locale], info_copies[locale])
+        read_back("appStoreVersionLocalizations", copy_ids[locale], copies[locale])
     for display, folder, files, set_id, _ in plan:
         held = shots_in(set_id)
         if ([shot["attributes"].get("sourceFileChecksum") for shot in held] != [md5_of(p) for p in files]
@@ -423,13 +541,15 @@ def version(dry_run):
             raise SystemExit(f"read back {display}: {len(held)} screenshot(s), not the {len(files)} "
                              f"from {folder} in order")
         print(f"  read back {display:<24} {len(held)} screenshot(s), in order")
-    print(f"version {env('VER')}: name, subtitle, description, keywords and screenshots read back as sent")
+    print(f"version {env('VER')} ({', '.join(wanted)}): name, subtitle, description, keywords, the other "
+          "locales' promotional text and links, and screenshots read back as sent")
 
 
-def promo_text():
-    text = version_copy().get("promotionalText") or ""
+def promo_text(locale=LOCALE):
+    text = version_copy(locale).get("promotionalText") or ""
     if not text.strip():
-        raise SystemExit(f"promotionalText is empty in metadata/version/{env('VER')}")
+        source = f"metadata/version/{env('VER')}" + ("" if locale == LOCALE else f"/{locale}.json")
+        raise SystemExit(f"promotionalText is empty in {source}")
     if len(text) > PROMO_LIMIT:
         raise SystemExit(f"promotionalText is {len(text)} characters, over Apple's limit of {PROMO_LIMIT}")
     return text
@@ -439,10 +559,15 @@ def check(_dry_run):
     checked(load(APP_INFO_JSON), APP_INFO_LIMITS, "metadata/app-info")
     checked(version_copy(), VERSION_LIMITS, f"metadata/version/{env('VER')}")
     promo_text()
+    for locale in locales()[1:]:
+        checked(app_info_copy(locale), APP_INFO_LIMITS, f"metadata/app-info/{locale}.json")
+        checked(version_copy(locale), VERSION_LIMITS, f"metadata/version/{env('VER')}/{locale}.json")
+        promo_text(locale)
     for display, folder, files in local_sets():
         print(f"  {display:<24} " + (f"{len(files)} screenshot(s) from {folder}" if files else
                                      f"no {folder} folder yet; left as it is"))
-    print(f"metadata/version/{env('VER')} and the App Store art are within Apple's limits")
+    print(f"metadata/version/{env('VER')} ({', '.join(locales())}) and the App Store art are within "
+          "Apple's limits")
 
 
 MODES = {"check": check, "promo": promo, "version": version}

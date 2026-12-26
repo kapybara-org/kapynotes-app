@@ -4,9 +4,10 @@ import UIKit
 /// The app's half of the widgets.
 ///
 /// A widget opens `kapynotes://write`, `kapynotes://dictate` or
-/// `kapynotes://capture`, and a recording's Live Activity
-/// `kapynotes://recording`. UIKit hands that to the scene, the scene parks it
-/// here, and Dart collects it once storage has loaded. It is a single string
+/// `kapynotes://capture`, a recording's Live Activity
+/// `kapynotes://recording`, and the Share extension `kapynotes://share`.
+/// UIKit hands that to the scene, the scene parks it here, and Dart
+/// collects it once storage has loaded. It is a single string
 /// because a single string is all a widget has to say: not what to write,
 /// only which of three ways the user arrived meaning to.
 final class QuickCapture {
@@ -24,6 +25,7 @@ final class QuickCapture {
     "dictate": "dictate",
     "capture": "capture",
     "recording": "recording",
+    "share": "share",
   ]
 
   private static let channelName = "kapynotes/quick_capture"

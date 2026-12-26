@@ -1,4 +1,5 @@
 import '../back_forward.dart';
+import '../floating_glass.dart';
 
 import 'dart:async';
 import 'dart:math' as math;
@@ -23,7 +24,9 @@ import '../editor/editor_context_menu.dart';
 import '../editor_panes.dart' show NoteDragData;
 import '../regular_width.dart';
 import '../side_panel.dart';
+import '../window_pane.dart';
 import '../touch_reach.dart';
+import '../touch_sheet.dart';
 import 'kapy_ai_attach.dart';
 import 'kapy_ai_chats.dart';
 import 'kapy_ai_conversation.dart';
@@ -31,6 +34,7 @@ import 'kapy_ai_credits.dart';
 import 'kapy_ai_mentions.dart';
 import 'kapy_ai_parts.dart';
 import 'kapy_ai_picker.dart';
+import 'kapy_ai_quick.dart';
 
 /// Whether the panel is open, and what its chip carries: the note of "This
 /// note", or a period.
@@ -182,16 +186,20 @@ class KapyAiPanelController extends ChangeNotifier {
   }
 }
 
-/// The panel's width beside the page.
-const double kapyAiPanelWidth = 360;
+/// The panel's width beside the page: a pane of 372 inside its inset from
+/// the window's edge (Final M3).
+const double kapyAiPanelWidth = 380;
 
-/// Below this window width the panel no longer fits beside a page of a
-/// readable width, and lays over the page instead.
+/// Below this window width a side panel no longer fits beside a page of a
+/// readable width, and lays over the page instead: the calendar's. Kapy AI's
+/// stays beside the page down to [kapyAiTakesPageBelow].
 const double kapyAiOverlayBelow = 1180;
 
-/// Below this page width the panel over the page would leave only a sliver
-/// of it, so it takes the page's place, with Back to the note.
-const double kapyAiFillsBelow = 2 * kapyAiPanelWidth;
+/// Below this page width what the panel would leave of the page is a strip
+/// narrower than the panel, so the panel takes the page's whole width, with
+/// Back to note as the way back. From here up it stands beside the page,
+/// which narrows for it, so the note's totals and the toolbar stay in sight.
+const double kapyAiTakesPageBelow = 2 * kapyAiPanelWidth;
 
 /// Kapy AI: the header, a chat or the chats, and the composer. The same in
 /// the panel beside the page, over it in a narrow window, and on a phone's
@@ -220,6 +228,7 @@ class KapyAiPanel extends StatefulWidget {
     this.mentionPlace,
     this.onAddToNote,
     this.addToNoteTitle,
+    this.onFilesToNote,
     this.dictation,
   });
 
@@ -250,6 +259,10 @@ class KapyAiPanel extends StatefulWidget {
 
   /// The title of the note [onAddToNote] writes into.
   final String? addToNoteTitle;
+
+  /// Puts the files waiting in the composer into a note, for the quick
+  /// options Add to a note and New note; null offers neither.
+  final KapyFilesToNote? onFilesToNote;
 
   final KapyAi kapyAi;
   final KapyAiPanelController controller;
@@ -531,6 +544,13 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
       _picking = false;
     });
     _fieldFocus.requestFocus();
+  }
+
+  /// Opens a note the answer names. Where the pane covers the page, it
+  /// goes first, so the note is in sight.
+  void _openNote(String id) {
+    if (SidePanelDock.floats(context)) widget.onClose();
+    widget.onOpenNote(id);
   }
 
   /// Esc closes what is on top first: the picker, then an answer being
@@ -843,7 +863,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                   kapyAi: _ai,
                   chat: chat,
                   noteOf: widget.noteOf,
-                  onOpenNote: widget.onOpenNote,
+                  onOpenNote: _openNote,
                   onPickAnother: () {
                     setState(() => _picking = true);
                     widget.onExpand?.call();
@@ -907,6 +927,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           ?_mentionOffers(),
+          ?_quickOptions(),
           if (widget.controller.period == null &&
               widget.controller.mentions.isNotEmpty) ...[
             Wrap(spacing: 6, runSpacing: 6, children: _pickedChips()),
@@ -1162,18 +1183,19 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
     }
     final docked = !widget.inSheet;
     final period = widget.controller.period != null;
-    // Over a narrow page it takes the page's place, and leads with the way
-    // back to the note.
+    // Over the whole page of a narrow window it leads with the way back to
+    // the note, in place of the ×.
     final back = docked && SidePanelDock.fills(context);
     const button = (extent: 28.0, radius: 6.0);
     return SizedBox(
       height: docked ? 52 : 56,
       child: DecoratedBox(
         decoration: BoxDecoration(
+          // The pane's divider: the page's hairline vanishes on the pane.
           border: docked
               ? Border(
                   bottom: BorderSide(
-                    color: palette.pageBorder,
+                    color: palette.separator,
                     width: AppHairline.of(context),
                   ),
                 )
@@ -1197,18 +1219,20 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                 ),
                 const SizedBox(width: 6),
               ],
-              KapyIcon(
-                KapyIcons.sparklesOutlined,
-                key: const ValueKey('kapy-ai-header-icon'),
-                size: docked ? 17 : 18,
-                color: palette.textPrimary,
-              ),
-              const SizedBox(width: 8),
+              // The pane says whose it is with the toolbar button's mark.
+              if (docked) ...[
+                KapyIcon(
+                  KapyIcons.sparklesOutlined,
+                  key: const ValueKey('kapy-ai-mark'),
+                  size: 18,
+                  color: palette.textPrimary,
+                ),
+                const SizedBox(width: 8),
+              ],
               Expanded(
                 child: Text(
                   _chats ? 'Chats' : 'Kapy AI',
                   maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                   style: docked
                       ? handTitle(
                           size: 17,
@@ -1295,8 +1319,14 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
     if (chat == null || chat.messages.isEmpty) {
       final noteId = _noteId;
       final locked = _ai.lockedUpFront;
+      final attached = widget.controller.attachments;
       return KapyAiEmpty(
+        line: attached.isEmpty
+            ? 'Ask about anything in your notes'
+            : kapyAttachedLine(attached),
         menu: _picking ? _menu : null,
+        // Over a whole narrow page it reads as it does in the pane.
+        width: widget.inSheet ? null : kapyAiPanelWidth - WindowPane.inset,
         notice: locked == null
             ? null
             : KapyAiNotice(
@@ -1308,7 +1338,11 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                 onSignIn: widget.onSignIn,
                 onUpgrade: widget.onUpgrade,
               ),
-        suggestions: noteId == null
+        // With files attached, the questions to start from, which are about
+        // the notes, step aside, typed or not.
+        suggestions: !attached.isEmpty
+            ? const []
+            : noteId == null
             ? kapyAiExamples
             : [
                 'Summarise this note',
@@ -1322,7 +1356,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
       kapyAi: _ai,
       chat: chat,
       noteOf: widget.noteOf,
-      onOpenNote: widget.onOpenNote,
+      onOpenNote: _openNote,
       onPickAnother: () => setState(() => _picking = true),
       onManageAccounts: widget.onManageAccounts,
       onSignIn: widget.onSignIn,
@@ -1445,6 +1479,59 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
     );
   }
 
+  /// The quick options for the files waiting in the composer, while
+  /// nothing is typed and @ offers nothing.
+  bool get _offersQuick {
+    final draft = widget.controller.attachments;
+    return _at == null &&
+        !draft.adding &&
+        draft.files.isNotEmpty &&
+        _field.text.trim().isEmpty;
+  }
+
+  Widget? _quickOptions() {
+    if (!_offersQuick) return null;
+    final draft = widget.controller.attachments;
+    return KapyQuickOptions(
+      options: kapyQuickOptions(
+        draft.files,
+        notes: widget.onFilesToNote != null,
+      ),
+      canAsk: !_ai.answering,
+      onPick: (option) => unawaited(
+        kapyUseQuickOption(
+          context,
+          option: option,
+          kapyAi: _ai,
+          draft: draft,
+          field: _field,
+          focus: _fieldFocus,
+          ask: _ask,
+          toNote: widget.onFilesToNote,
+          onOpen: (id) => mounted ? _openNote(id) : widget.onOpenNote(id),
+        ),
+      ),
+    );
+  }
+
+  /// The composer's card: in the pane, thick glass inset 8 from its edges
+  /// (Final M3); in the phone's sheet, a card.
+  Widget _composerShell({required bool docked, required Widget child}) => docked
+      ? FloatingGlass(
+          key: _composerCard,
+          role: GlassRole.thick,
+          look: GlassLook.of(context),
+          radius: AppRadii.card,
+          child: child,
+        )
+      : DecoratedBox(
+          key: _composerCard,
+          decoration: kapyCard(context.palette),
+          child: child,
+        );
+
+  static const _composerCard = ValueKey('kapy-ai-composer-card');
+
   Widget _composer() {
     final palette = context.palette;
     final period = widget.controller.period;
@@ -1465,249 +1552,261 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
     final mentions = period == null
         ? widget.controller.mentions
         : const <KapyMention>[];
+    final docked = !widget.inSheet;
     return Padding(
-      padding: EdgeInsets.fromLTRB(12, 4, 12, widget.inSheet ? 12 : 4),
+      padding: docked
+          ? const EdgeInsets.fromLTRB(8, 4, 8, 8)
+          : const EdgeInsets.fromLTRB(12, 4, 12, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           ?_mentionOffers(),
+          ?_quickOptions(),
           KeepsKeyboard(
             child: DictationArea(
-              decoration: kapyCard(palette),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 10, 0, 0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (period != null) ...[
-                            _ScopeChip(
-                              key: const ValueKey('kapy-ai-period-chip'),
-                              removeKey: const ValueKey(
-                                'kapy-ai-period-chip-remove',
+              decoration: const BoxDecoration(),
+              child: _composerShell(
+                docked: docked,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 10, 0, 0),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (period != null) ...[
+                              _ScopeChip(
+                                key: const ValueKey('kapy-ai-period-chip'),
+                                removeKey: const ValueKey(
+                                  'kapy-ai-period-chip-remove',
+                                ),
+                                icon: KapyIcons.calendarOutlined,
+                                label: period.label,
+                                onRemove: widget.controller.detachPeriod,
                               ),
-                              icon: KapyIcons.calendarOutlined,
-                              label: period.label,
-                              onRemove: widget.controller.detachPeriod,
-                            ),
-                            const SizedBox(height: 8),
-                          ] else if (noteId != null || mentions.isNotEmpty) ...[
-                            Wrap(
-                              spacing: 6,
-                              runSpacing: 6,
-                              children: [
-                                if (noteId != null)
-                                  _ScopeChip(
-                                    key: const ValueKey('kapy-ai-chip'),
-                                    removeKey: const ValueKey(
-                                      'kapy-ai-chip-remove',
+                              const SizedBox(height: 8),
+                            ] else if (noteId != null ||
+                                mentions.isNotEmpty) ...[
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                children: [
+                                  if (noteId != null)
+                                    _ScopeChip(
+                                      key: const ValueKey('kapy-ai-chip'),
+                                      removeKey: const ValueKey(
+                                        'kapy-ai-chip-remove',
+                                      ),
+                                      icon: KapyIcons.noteOutlined,
+                                      label:
+                                          'This note · ${widget.noteOf(noteId)!.title}',
+                                      onRemove: widget.controller.detachNote,
                                     ),
-                                    icon: KapyIcons.noteOutlined,
-                                    label:
-                                        'This note · ${widget.noteOf(noteId)!.title}',
-                                    onRemove: widget.controller.detachNote,
-                                  ),
-                                ..._pickedChips(),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                          ],
-                          KapyAttachChips(kapyAi: _ai, draft: draft),
-                          Focus(
-                            onKeyEvent: _onFieldKey,
-                            child: DictationKeys(
-                              dictation: widget.dictation,
-                              field: _field,
-                              child: TextField(
-                                key: const ValueKey('kapy-ai-field'),
-                                contextMenuBuilder: kapyTextFieldMenu,
-                                controller: _field,
-                                focusNode: _fieldFocus,
-                                minLines: 1,
-                                maxLines: 6,
-                                keyboardType: TextInputType.multiline,
-                                cursorColor: palette.accent,
-                                style: kapyText(13.5, 20, palette.textPrimary),
-                                decoration: InputDecoration.collapsed(
-                                  hintText: hint,
-                                  hintStyle: kapyText(
+                                  ..._pickedChips(),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                            ],
+                            KapyAttachChips(kapyAi: _ai, draft: draft),
+                            Focus(
+                              onKeyEvent: _onFieldKey,
+                              child: DictationKeys(
+                                dictation: widget.dictation,
+                                field: _field,
+                                child: TextField(
+                                  key: const ValueKey('kapy-ai-field'),
+                                  contextMenuBuilder: kapyTextFieldMenu,
+                                  controller: _field,
+                                  focusNode: _fieldFocus,
+                                  minLines: 1,
+                                  maxLines: 6,
+                                  keyboardType: TextInputType.multiline,
+                                  cursorColor: palette.accent,
+                                  style: kapyText(
                                     13.5,
                                     20,
-                                    palette.textTertiary,
+                                    palette.textPrimary,
                                   ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    SizedBox(
-                      height: 44,
-                      child: LayoutBuilder(
-                        builder: (context, row) => Row(
-                          children: [
-                            // The buttons beside it keep their room on the
-                            // narrowest panel, and the model's name gives way.
-                            _reach(
-                              const EdgeInsets.symmetric(vertical: 9),
-                              ConstrainedBox(
-                                constraints: BoxConstraints(
-                                  maxWidth: math.max(
-                                    0,
-                                    row.maxWidth -
-                                        (adds ? 72 : 32) -
-                                        _sendRoom -
-                                        (widget.dictation == null
-                                            ? 0
-                                            : _micRoom),
-                                  ),
-                                ),
-                                child: KapyAiModelButton(
-                                  kapyAi: _ai,
-                                  open: _picking,
-                                  onPressed: () =>
-                                      setState(() => _picking = !_picking),
-                                ),
-                              ),
-                            ),
-                            if (adds) ...[
-                              const SizedBox(width: 4),
-                              _reach(
-                                const EdgeInsets.fromLTRB(4, 8, 12, 8),
-                                CompactIconButton(
-                                  key: const ValueKey('kapy-ai-add'),
-                                  extent: 28,
-                                  tapTargetSize:
-                                      MaterialTapTargetSize.shrinkWrap,
-                                  icon: KapyIcon(
-                                    KapyIcons.addRounded,
-                                    size: 15,
-                                    color: palette.textSecondary,
-                                  ),
-                                  tooltip: 'Add a note, day or folder',
-                                  onPressed: () => unawaited(_add()),
-                                ),
-                              ),
-                              // The paperclip starts where Add's reach ends.
-                              const SizedBox(width: 12),
-                              _reach(
-                                const EdgeInsets.fromLTRB(0, 8, 16, 8),
-                                KapyAttachButton(kapyAi: _ai, draft: draft),
-                              ),
-                            ] else ...[
-                              const SizedBox(width: 4),
-                              _reach(
-                                const EdgeInsets.fromLTRB(4, 8, 12, 8),
-                                KapyAttachButton(kapyAi: _ai, draft: draft),
-                              ),
-                            ],
-                            Expanded(
-                              child: usage == null
-                                  ? const SizedBox.shrink()
-                                  : SizedBox(
-                                      height: 44,
-                                      child: Row(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.end,
-                                        children: [
-                                          if (usage.remaining > 0)
-                                            Flexible(
-                                              child: _WholeOrNone(
-                                                text: 'From 1 credit',
-                                                textKey: const ValueKey(
-                                                  'kapy-ai-credits',
-                                                ),
-                                                lead: 12,
-                                                style: kapyText(
-                                                  11.5,
-                                                  16,
-                                                  palette.textTertiary,
-                                                ),
-                                              ),
-                                            ),
-                                          _reach(
-                                            const EdgeInsets.fromLTRB(
-                                              16,
-                                              8,
-                                              -8,
-                                              8,
-                                            ),
-                                            KapyAiCredits(
-                                              remaining: usage.remaining,
-                                              limit: usage.limit,
-                                              resetsAt: usage.resetsAt,
-                                              onPlan: widget.onUpgrade,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
+                                  decoration: InputDecoration.collapsed(
+                                    hintText: hint,
+                                    hintStyle: kapyText(
+                                      13.5,
+                                      20,
+                                      palette.textTertiary,
                                     ),
-                            ),
-                            if (widget.dictation case final dictation?)
-                              _reach(
-                                const EdgeInsets.fromLTRB(8, 8, 2, 8),
-                                DictationButton(
-                                  dictation: dictation,
-                                  field: _field,
-                                  focus: _fieldFocus,
+                                  ),
                                 ),
                               ),
-                            if (widget.dictation != null)
-                              const SizedBox(width: 8),
-                            _reach(
-                              const EdgeInsets.all(8),
-                              _ai.streamed != null
-                                  ? _stopButton(
-                                      fill: palette.totalPillBackground,
-                                      ink: palette.totalPillText,
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(
-                                          AppRadii.control,
-                                        ),
-                                      ),
-                                    )
-                                  : Tooltip(
-                                      message: 'Ask',
-                                      child: Material(
-                                        color: canSend
-                                            ? palette.totalPillBackground
-                                            : palette.controlBackground,
-                                        borderRadius: BorderRadius.circular(
-                                          AppRadii.control,
-                                        ),
-                                        clipBehavior: Clip.antiAlias,
-                                        child: InkWell(
-                                          key: const ValueKey('kapy-ai-send'),
-                                          onTap: canSend
-                                              ? () => _ask(_field.text)
-                                              : null,
-                                          child: SizedBox.square(
-                                            dimension: 28,
-                                            child: Center(
-                                              child: KapyIcon(
-                                                KapyIcons.sendRounded,
-                                                size: 16,
-                                                color: canSend
-                                                    ? palette.totalPillText
-                                                    : palette.textTertiary,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
                             ),
-                            const SizedBox(width: 8),
                           ],
                         ),
                       ),
-                    ),
-                  ],
+                      SizedBox(
+                        height: 44,
+                        child: LayoutBuilder(
+                          builder: (context, row) => Row(
+                            children: [
+                              // The buttons beside it keep their room on the
+                              // narrowest panel, and the model's name gives way.
+                              _reach(
+                                const EdgeInsets.symmetric(vertical: 9),
+                                ConstrainedBox(
+                                  constraints: BoxConstraints(
+                                    maxWidth: math.max(
+                                      0,
+                                      row.maxWidth -
+                                          (adds ? 72 : 32) -
+                                          _sendRoom -
+                                          (widget.dictation == null
+                                              ? 0
+                                              : _micRoom),
+                                    ),
+                                  ),
+                                  child: KapyAiModelButton(
+                                    kapyAi: _ai,
+                                    open: _picking,
+                                    onPressed: () =>
+                                        setState(() => _picking = !_picking),
+                                  ),
+                                ),
+                              ),
+                              if (adds) ...[
+                                const SizedBox(width: 4),
+                                _reach(
+                                  const EdgeInsets.fromLTRB(4, 8, 12, 8),
+                                  CompactIconButton(
+                                    key: const ValueKey('kapy-ai-add'),
+                                    extent: 28,
+                                    tapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                    icon: KapyIcon(
+                                      KapyIcons.addRounded,
+                                      size: 15,
+                                      color: palette.textSecondary,
+                                    ),
+                                    tooltip: 'Add a note, day or folder',
+                                    onPressed: () => unawaited(_add()),
+                                  ),
+                                ),
+                                // The paperclip starts where Add's reach ends.
+                                const SizedBox(width: 12),
+                                _reach(
+                                  const EdgeInsets.fromLTRB(0, 8, 16, 8),
+                                  KapyAttachButton(kapyAi: _ai, draft: draft),
+                                ),
+                              ] else ...[
+                                const SizedBox(width: 4),
+                                _reach(
+                                  const EdgeInsets.fromLTRB(4, 8, 12, 8),
+                                  KapyAttachButton(kapyAi: _ai, draft: draft),
+                                ),
+                              ],
+                              Expanded(
+                                child: usage == null
+                                    ? const SizedBox.shrink()
+                                    : SizedBox(
+                                        height: 44,
+                                        child: Row(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.end,
+                                          children: [
+                                            if (usage.remaining > 0)
+                                              Flexible(
+                                                child: _WholeOrNone(
+                                                  text: 'From 1 credit',
+                                                  textKey: const ValueKey(
+                                                    'kapy-ai-credits',
+                                                  ),
+                                                  lead: 12,
+                                                  style: kapyText(
+                                                    11.5,
+                                                    16,
+                                                    palette.textTertiary,
+                                                  ),
+                                                ),
+                                              ),
+                                            _reach(
+                                              const EdgeInsets.fromLTRB(
+                                                16,
+                                                8,
+                                                -8,
+                                                8,
+                                              ),
+                                              KapyAiCredits(
+                                                remaining: usage.remaining,
+                                                limit: usage.limit,
+                                                resetsAt: usage.resetsAt,
+                                                onPlan: widget.onUpgrade,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                              ),
+                              if (widget.dictation case final dictation?)
+                                _reach(
+                                  const EdgeInsets.fromLTRB(8, 8, 2, 8),
+                                  DictationButton(
+                                    dictation: dictation,
+                                    field: _field,
+                                    focus: _fieldFocus,
+                                  ),
+                                ),
+                              if (widget.dictation != null)
+                                const SizedBox(width: 8),
+                              _reach(
+                                const EdgeInsets.all(8),
+                                _ai.streamed != null
+                                    ? _stopButton(
+                                        fill: palette.totalPillBackground,
+                                        ink: palette.totalPillText,
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(
+                                            AppRadii.control,
+                                          ),
+                                        ),
+                                      )
+                                    : Tooltip(
+                                        message: 'Ask',
+                                        child: Material(
+                                          color: canSend
+                                              ? palette.totalPillBackground
+                                              : palette.controlBackground,
+                                          borderRadius: BorderRadius.circular(
+                                            AppRadii.control,
+                                          ),
+                                          clipBehavior: Clip.antiAlias,
+                                          child: InkWell(
+                                            key: const ValueKey('kapy-ai-send'),
+                                            onTap: canSend
+                                                ? () => _ask(_field.text)
+                                                : null,
+                                            child: SizedBox.square(
+                                              dimension: 28,
+                                              child: Center(
+                                                child: KapyIcon(
+                                                  KapyIcons.sendRounded,
+                                                  size: 16,
+                                                  color: canSend
+                                                      ? palette.totalPillText
+                                                      : palette.textTertiary,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                              ),
+                              const SizedBox(width: 8),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -1805,7 +1904,8 @@ class _ScopeChip extends StatelessWidget {
 }
 
 /// Places [panel] beside [child], the page, while it is open: in a column of
-/// its own on a wide window, over the page's right edge on a narrow one.
+/// its own on a wide window, over the page's right edge on a narrow one, and
+/// over the whole page on a narrower one still.
 class KapyAiDock extends StatelessWidget {
   const KapyAiDock({
     super.key,
@@ -1830,14 +1930,19 @@ class KapyAiDock extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([controller, kapyAi]),
     builder: (context, _) {
-      if (!controller.isOpen || !kapyAi.enabled) return child;
-      return SidePanelDock(
-        beside: MediaQuery.sizeOf(context).width >= kapyAiOverlayBelow,
-        width: kapyAiPanelWidth,
-        fillsBelow: kapyAiFillsBelow,
-        overlayKey: const ValueKey('kapy-ai-overlay'),
-        panel: panel,
-        child: _PanelOpen(child: child),
+      final open = controller.isOpen && kapyAi.enabled;
+      // Beside the page, which narrows for it, wherever it leaves the page
+      // as wide as itself; over the whole page where it would not.
+      return LayoutBuilder(
+        builder: (context, box) => SidePanelDock(
+          beside: box.maxWidth >= kapyAiTakesPageBelow,
+          width: box.maxWidth >= kapyAiTakesPageBelow
+              ? kapyAiPanelWidth
+              : double.infinity,
+          overlayKey: const ValueKey('kapy-ai-overlay'),
+          panel: open ? panel : null,
+          child: open ? _PanelOpen(child: child) : child,
+        ),
       );
     },
   );
@@ -1922,7 +2027,9 @@ const double _kapyAiSheetFull = 0.8;
 /// height. Pulled up it is the full panel, and pulled down past its rest, a
 /// tap on the scrim, or Close puts it away. [panel] is built for the sheet's
 /// layout of the moment, with what puts the sheet away and what pulls it up.
-/// [typing] lets its field keep the keyboard it asks for as it opens. The
+/// [typing] lets its field keep the keyboard it asks for as it opens, and
+/// with [slide] off it is up at once, as over a share that started the app.
+/// The
 /// route comes back, so the sheet can be taken away at once, with no slide,
 /// when the window grows into the regular layout and the panel takes its
 /// place.
@@ -1930,6 +2037,7 @@ ModalBottomSheetRoute<void> showKapyAiSheet(
   BuildContext context, {
   required bool rest,
   bool typing = false,
+  bool slide = true,
   required Widget Function(
     VoidCallback close,
     VoidCallback expand,
@@ -1951,6 +2059,9 @@ ModalBottomSheetRoute<void> showKapyAiSheet(
     isScrollControlled: true,
     enableDrag: false,
     settings: typing ? const TypingPopupSettings() : null,
+    sheetAnimationStyle: slide
+        ? null
+        : const AnimationStyle(duration: Duration.zero),
     backgroundColor: Colors.transparent,
     elevation: 0,
     modalBarrierColor: palette.scrim,
@@ -2033,8 +2144,8 @@ class _KapyAiSheetState extends State<_KapyAiSheet> {
     // The sheet lives in the space above the keyboard, so its rest and full
     // height are shares of that space and the field always sits just above
     // the keyboard; with the keyboard down, that is the whole screen.
-    return Padding(
-      padding: EdgeInsets.only(bottom: keyboard),
+    return SheetOverKeyboard(
+      color: context.palette.sidebarBackground,
       child: DraggableScrollableSheet(
         controller: _sheet,
         expand: false,

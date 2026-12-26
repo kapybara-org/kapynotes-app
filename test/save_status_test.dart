@@ -490,4 +490,82 @@ void main() {
       );
     });
   });
+
+  group('Sync paused leads to Pro', () {
+    Future<void> pumpPaused(
+      WidgetTester tester,
+      VoidCallback? onPressed,
+    ) async {
+      final store = LocalStore(fileName: 'unused.json');
+      final status = SaveStatus(store.writes);
+      addTearDown(() {
+        status.dispose();
+        store.dispose();
+      });
+      final label = SaveStatusLabel((
+        status: status,
+        problem: syncProblem(SyncStatus.idle, paused: true),
+        onlyHere: false,
+      ), style: const TextStyle(fontSize: 12));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.dark(),
+          home: Scaffold(
+            body: Center(
+              child: onPressed == null
+                  ? label
+                  : SyncPausedAction(onPressed: onPressed, child: label),
+            ),
+          ),
+        ),
+      );
+      addTearDown(() => tester.pumpWidget(const SizedBox()));
+    }
+
+    testWidgets('a tap on it opens the page that sells Pro', (tester) async {
+      var opened = 0;
+      await pumpPaused(tester, () => opened++);
+      await tester.tap(find.text('Sync paused'));
+      expect(opened, 1);
+      expect(
+        tester.getSemantics(find.byKey(const ValueKey('save-sync-paused'))),
+        isSemantics(isButton: true),
+      );
+    });
+
+    testWidgets('where nothing leads to Pro, it stays words', (tester) async {
+      await pumpPaused(tester, null);
+      expect(find.text('Sync paused'), findsOneWidget);
+      expect(find.byKey(const ValueKey('save-sync-paused')), findsNothing);
+    });
+
+    testWidgets('no other problem is made a button', (tester) async {
+      var opened = 0;
+      final store = LocalStore(fileName: 'unused.json');
+      final status = SaveStatus(store.writes);
+      addTearDown(() {
+        status.dispose();
+        store.dispose();
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.dark(),
+          home: Scaffold(
+            body: SyncPausedAction(
+              onPressed: () => opened++,
+              child: SaveStatusLabel((
+                status: status,
+                problem: syncProblem(SyncStatus.offline),
+                onlyHere: false,
+              ), style: const TextStyle(fontSize: 12)),
+            ),
+          ),
+        ),
+      );
+      addTearDown(() => tester.pumpWidget(const SizedBox()));
+      expect(find.byKey(const ValueKey('save-sync-paused')), findsNothing);
+      await tester.tap(find.text('Offline'));
+      expect(opened, 0);
+    });
+  });
 }

@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/data/stamped.dart';
+import 'package:kapy_notes/data/task_index.dart';
 import 'package:kapy_notes/sync/sync_api.dart';
 import 'package:kapy_notes/sync/sync_service.dart';
 
@@ -37,6 +38,46 @@ void main() {
     expect(phone.tasks.entries.toSet(), laptop.tasks.entries.toSet());
     expect(phone.tasks.entries, hasLength(2));
     expect(phone.tasks.owed, isEmpty);
+    laptop.dispose();
+    phone.dispose();
+  });
+
+  test("a task's time reaches the other device, and a tick there keeps it", () async {
+    final laptop = Device(server, name: 'laptop');
+    final phone = Device(server, name: 'phone');
+    await laptop.boot();
+    await phone.boot();
+    final note = laptop.notes.create(body: '☐ Call the bank');
+    await laptop.pass();
+    await phone.pass();
+
+    final at = TaskTime(DateTime(2026, 12, 1), 15 * 60, alert: false);
+    final mine = laptop.tasks.entries.single;
+    laptop.tasks.update(
+      mine.copyWith(time: Stamped(at, laptop.tick().millisecondsSinceEpoch)),
+    );
+    await laptop.pass();
+    await phone.pass();
+    expect(phone.tasks.entries.single.time.v, at);
+
+    phone.notes.updateBody(note.id, '☑ Call the bank');
+    await phone.pass();
+    await laptop.pass();
+    for (final device in [laptop, phone]) {
+      final task = device.tasks.entries.single;
+      expect(task.time.v, at, reason: device.name);
+      expect(task.doneAt.v, isNotNull, reason: device.name);
+    }
+
+    final cleared = laptop.tasks.entries.single;
+    laptop.tasks.update(
+      cleared.copyWith(
+        time: Stamped<TaskTime?>(null, laptop.tick().millisecondsSinceEpoch),
+      ),
+    );
+    await laptop.pass();
+    await phone.pass();
+    expect(phone.tasks.entries.single.time.v, isNull);
     laptop.dispose();
     phone.dispose();
   });

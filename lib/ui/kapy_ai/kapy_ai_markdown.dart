@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../ai/meeting_brief.dart';
+
 import '../../ai/answer_markdown.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
@@ -37,9 +39,16 @@ class KapyAiMarkdown extends StatefulWidget {
     this.style,
     this.streaming = false,
     this.launch = _openOutside,
+    this.links = const [],
+    this.onLink,
   });
 
   final String text;
+
+  /// For an answer about a meeting: the meetings, notes and tasks whose
+  /// names it underlines, each opening through [onLink] (V10).
+  final List<KapyLink> links;
+  final ValueChanged<KapyLink>? onLink;
 
   /// While the answer is still being written: what has not closed yet is
   /// held back rather than shown as its marks.
@@ -470,9 +479,7 @@ class _KapyAiMarkdownState extends State<KapyAiMarkdown> {
     var at = 0;
     for (final match in inlineMarks.allMatches(text)) {
       if (match.start > at) {
-        spans.add(
-          TextSpan(text: text.substring(at, match.start), style: style),
-        );
+        spans.addAll(_named(text.substring(at, match.start), style));
       }
       at = match.end;
       if (match[1] case final code?) {
@@ -556,6 +563,59 @@ class _KapyAiMarkdownState extends State<KapyAiMarkdown> {
           );
         }
       }
+    }
+    if (at < text.length) spans.addAll(_named(text.substring(at), style));
+    return spans;
+  }
+
+  /// [text] with each name in [KapyAiMarkdown.links] it holds underlined,
+  /// opening what it names: the longest name first where two overlap.
+  List<InlineSpan> _named(String text, TextStyle style) {
+    final onLink = widget.onLink;
+    final links = [
+      for (final link in widget.links)
+        if (link.title.trim().length >= 3) link,
+    ]..sort((a, b) => b.title.length.compareTo(a.title.length));
+    if (onLink == null || links.isEmpty || widget.streaming) {
+      return [TextSpan(text: text, style: style)];
+    }
+    final lower = text.toLowerCase();
+    final found = <({int start, int end, KapyLink link})>[];
+    for (final link in links) {
+      final name = link.title.trim().toLowerCase();
+      for (var from = lower.indexOf(name); from >= 0;) {
+        final end = from + name.length;
+        if (!found.any((f) => from < f.end && end > f.start)) {
+          found.add((start: from, end: end, link: link));
+        }
+        from = lower.indexOf(name, end);
+      }
+    }
+    if (found.isEmpty) return [TextSpan(text: text, style: style)];
+    found.sort((a, b) => a.start.compareTo(b.start));
+    final palette = context.palette;
+    final spans = <InlineSpan>[];
+    var at = 0;
+    for (final name in found) {
+      if (name.start > at) {
+        spans.add(TextSpan(text: text.substring(at, name.start), style: style));
+      }
+      final recognizer = TapGestureRecognizer()
+        ..onTap = () => onLink(name.link);
+      _recognizers.add(recognizer);
+      spans.add(
+        TextSpan(
+          text: text.substring(name.start, name.end),
+          recognizer: recognizer,
+          mouseCursor: SystemMouseCursors.click,
+          semanticsLabel: text.substring(name.start, name.end),
+          style: style.copyWith(
+            decoration: TextDecoration.underline,
+            decorationColor: palette.textTertiary,
+          ),
+        ),
+      );
+      at = name.end;
     }
     if (at < text.length) {
       spans.add(TextSpan(text: text.substring(at), style: style));

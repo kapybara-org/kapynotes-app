@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
@@ -15,6 +16,8 @@ import '../../core/phone_keyboard.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../core/toast.dart';
+import '../../sync/device_name.dart';
+import '../billing/trial_offer.dart';
 import '../context_menu.dart';
 import '../editor/editor_context_menu.dart' show kapySelectionMenu;
 import '../kapy_cursor_peek.dart';
@@ -24,6 +27,7 @@ import '../settings_rows.dart' show SettingsPie;
 import '../store_rating_scope.dart';
 import 'kapy_ai_attach.dart' show KapyAttachedChip;
 import 'kapy_ai_change.dart';
+import 'kapy_ai_links.dart';
 import 'kapy_ai_markdown.dart';
 import 'kapy_ai_memory.dart';
 import 'kapy_ai_mentions.dart';
@@ -42,10 +46,15 @@ class KapyAiEmpty extends StatelessWidget {
     required this.onAsk,
     this.menu,
     this.notice,
+    this.width,
+    this.line = 'Ask about anything in your notes',
   });
 
   final List<String> suggestions;
   final ValueChanged<String> onAsk;
+
+  /// The one line under Kapy.
+  final String line;
 
   /// Why the chosen way can't answer yet, with the ways on, said before
   /// anything is asked in place of the questions to start from.
@@ -54,60 +63,83 @@ class KapyAiEmpty extends StatelessWidget {
   /// The picker's menu while it is open over this chat.
   final GlobalKey? menu;
 
+  /// The width it keeps, centred, where it has more.
+  final double? width;
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     return LayoutBuilder(
       builder: (context, constraints) => SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            minHeight: (constraints.maxHeight - 20).clamp(0, double.infinity),
+        padding: EdgeInsets.fromLTRB(16, 8, 16, 12).add(
+          EdgeInsets.symmetric(
+            horizontal: switch (width) {
+              final width? => math.max(0.0, constraints.maxWidth - width) / 2,
+              null => 0.0,
+            },
           ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                child: Column(
-                  children: [
-                    // The peeking Kapy, its head and paw only: the top of
-                    // the 136 × 256 pose at 72 px wide.
-                    _ClearOfMenu(
-                      menu: menu,
-                      child: SizedBox(
-                        width: 72,
-                        height: 76,
-                        child: Image.asset(
-                          KapyCursorPeek.assetPath,
-                          fit: BoxFit.fitWidth,
-                          alignment: Alignment.topCenter,
-                          excludeFromSemantics: true,
-                        ),
-                      ),
+        ),
+        // Kept to the height it is given where it can be, as the keyboard
+        // over a phone leaves little: Kapy goes first, then the notice,
+        // and only then does it scroll.
+        child: _FitColumn(
+          room: (constraints.maxHeight - 20).clamp(0, double.infinity),
+          children: [
+            _Drop(
+              order: 0,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(8, 0, 8, 14),
+                // The peeking Kapy, its head and paw only: the top of the
+                // 136 × 256 pose at 72 px wide.
+                child: _ClearOfMenu(
+                  menu: menu,
+                  child: SizedBox(
+                    width: 72,
+                    height: 76,
+                    child: Image.asset(
+                      KapyCursorPeek.assetPath,
+                      fit: BoxFit.fitWidth,
+                      alignment: Alignment.topCenter,
+                      excludeFromSemantics: true,
                     ),
-                    const SizedBox(height: 14),
-                    Text(
-                      'Ask about anything in your notes',
-                      textAlign: TextAlign.center,
-                      style: handAccent(palette),
-                    ),
-                    const SizedBox(height: 18),
-                    ?notice,
-                    if (notice == null)
-                      for (final suggestion in suggestions) ...[
-                        if (suggestion != suggestions.first)
-                          const SizedBox(height: 6),
-                        KapySuggestion(
-                          suggestion,
-                          onTap: () => onAsk(suggestion),
-                        ),
-                      ],
-                  ],
+                  ),
                 ),
               ),
-              const SizedBox(height: 24),
-              Row(
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 18),
+              child: Text(
+                line,
+                key: const ValueKey('kapy-ai-empty-line'),
+                textAlign: TextAlign.center,
+                style: handAccent(palette),
+              ),
+            ),
+            if (notice case final notice?)
+              _Drop(
+                order: 1,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: notice,
+                ),
+              )
+            else
+              for (final suggestion in suggestions)
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    8,
+                    suggestion == suggestions.first ? 0 : 6,
+                    8,
+                    0,
+                  ),
+                  child: KapySuggestion(
+                    suggestion,
+                    onTap: () => onAsk(suggestion),
+                  ),
+                ),
+            Padding(
+              padding: const EdgeInsets.only(top: 24),
+              child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Padding(
@@ -127,11 +159,134 @@ class KapyAiEmpty extends StatelessWidget {
                   ),
                 ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
+  }
+}
+
+/// A column centred in [room], or as tall as its children where that is
+/// more. Where they don't fit in [room], the ones a [_Drop] marks are left
+/// out, lowest order first, until they do.
+class _FitColumn extends MultiChildRenderObjectWidget {
+  const _FitColumn({required this.room, super.children});
+
+  final double room;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderFitColumn(room);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderFitColumn renderObject) {
+    renderObject.room = room;
+  }
+}
+
+/// Marks a child of [_FitColumn] that may be left out where room is short.
+class _Drop extends ParentDataWidget<_FitParentData> {
+  const _Drop({required this.order, required super.child});
+
+  final int order;
+
+  @override
+  void applyParentData(RenderObject renderObject) {
+    final data = renderObject.parentData! as _FitParentData;
+    if (data.drop == order) return;
+    data.drop = order;
+    renderObject.parent?.markNeedsLayout();
+  }
+
+  @override
+  Type get debugTypicalAncestorWidgetClass => _FitColumn;
+}
+
+class _FitParentData extends ContainerBoxParentData<RenderBox> {
+  int? drop;
+  bool shown = true;
+}
+
+class _RenderFitColumn extends RenderBox
+    with
+        ContainerRenderObjectMixin<RenderBox, _FitParentData>,
+        RenderBoxContainerDefaultsMixin<RenderBox, _FitParentData> {
+  _RenderFitColumn(this._room);
+
+  double _room;
+  set room(double value) {
+    if (value == _room) return;
+    _room = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _FitParentData) {
+      child.parentData = _FitParentData();
+    }
+  }
+
+  @override
+  void performLayout() {
+    final width = constraints.maxWidth;
+    final loose = BoxConstraints(maxWidth: width);
+    var total = 0.0;
+    final droppable = <RenderBox>[];
+    for (var child = firstChild; child != null; child = childAfter(child)) {
+      final data = child.parentData! as _FitParentData;
+      child.layout(loose, parentUsesSize: true);
+      data.shown = true;
+      total += child.size.height;
+      if (data.drop != null) droppable.add(child);
+    }
+    int order(RenderBox child) => (child.parentData! as _FitParentData).drop!;
+    droppable.sort((a, b) => order(a).compareTo(order(b)));
+    for (final child in droppable) {
+      if (total <= _room) break;
+      (child.parentData! as _FitParentData).shown = false;
+      total -= child.size.height;
+    }
+    size = constraints.constrain(Size(width, math.max(total, _room)));
+    var y = math.max(0.0, (size.height - total) / 2);
+    for (var child = firstChild; child != null; child = childAfter(child)) {
+      final data = child.parentData! as _FitParentData;
+      if (!data.shown) continue;
+      data.offset = Offset((width - child.size.width) / 2, y);
+      y += child.size.height;
+    }
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    for (var child = firstChild; child != null; child = childAfter(child)) {
+      final data = child.parentData! as _FitParentData;
+      if (data.shown) context.paintChild(child, offset + data.offset);
+    }
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
+    for (var child = lastChild; child != null; child = childBefore(child)) {
+      final data = child.parentData! as _FitParentData;
+      if (!data.shown) continue;
+      final hit = result.addWithPaintOffset(
+        offset: data.offset,
+        position: position,
+        hitTest: (result, transformed) =>
+            child!.hitTest(result, position: transformed),
+      );
+      if (hit) return true;
+    }
+    return false;
+  }
+
+  @override
+  void visitChildrenForSemantics(RenderObjectVisitor visitor) {
+    for (var child = firstChild; child != null; child = childAfter(child)) {
+      if ((child.parentData! as _FitParentData).shown) visitor(child);
+    }
   }
 }
 
@@ -622,7 +777,7 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
       KapyEnd.cut => 'Cut off',
       null => null,
     };
-    final named = model.sourceLine(kapyDeviceWord);
+    final named = model.sourceLine(thisDeviceWord);
     if (model.kind != KapyModelKind.cloud) {
       return [?ended, named].join(' · ');
     }
@@ -842,6 +997,9 @@ class _QuestionState extends State<_Question> {
                   bottomLeft: Radius.circular(AppRadii.card),
                   bottomRight: Radius.circular(4),
                 ),
+                boxShadow: [
+                  BoxShadow(color: palette.kapyCardEdge, spreadRadius: 0.5),
+                ],
               ),
               child: Padding(
                 padding: const EdgeInsets.symmetric(
@@ -936,6 +1094,9 @@ class _Answer extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final source = this.source;
+    // An answer about a meeting names its meeting, notes and tasks as links
+    // in place of the notes box (V10).
+    final links = kapyAi.linksOf(message);
     // Stopped before any words came: only its "Stopped" line.
     final said = message.shown.trim().isNotEmpty;
     final copy = KapyAiIconButton(
@@ -1053,6 +1214,8 @@ class _Answer extends StatelessWidget {
             message.shown,
             sources: sources,
             style: compact ? kapyText(15, 22, palette.textPrimary) : null,
+            links: links ?? const [],
+            onLink: KapyLinkScope.maybeOf(context)?.open,
           ),
         if (message.act != null) ...[
           const SizedBox(height: 10),
@@ -1062,6 +1225,14 @@ class _Answer extends StatelessWidget {
               message: message,
               noteOf: noteOf,
               onOpenNote: onOpenNote,
+            ),
+          ),
+        ] else if (links != null) ...[
+          const SizedBox(height: 10),
+          SelectionContainer.disabled(
+            child: KapyMeetingFooter(
+              links: links,
+              notesRead: message.read.length,
             ),
           ),
         ] else if (message.read.isNotEmpty) ...[
@@ -1735,7 +1906,7 @@ class KapyAiNotice extends StatelessWidget {
     final palette = context.palette;
     final ai = kapyAi;
     final device = ai.device.model;
-    final word = kapyDeviceWord;
+    final word = thisDeviceWord;
     final usable = switch (ai.device.status) {
       DeviceModelStatus.unavailable ||
       DeviceModelStatus.needsSystemFeature => null,
@@ -2135,6 +2306,9 @@ class KapyAiNotice extends StatelessWidget {
   ) {
     final signIn = locked.signIn ? onSignIn : null;
     final upgrade = locked.upgrade ? onUpgrade : null;
+    final trialDays = signIn != null && upgrade != null
+        ? kapyAi.newAccountTrialDays
+        : null;
     final (title, line) = switch ((signIn != null, upgrade != null)) {
       (true, true) => (
         'Kapy AI Cloud is part of Pro',
@@ -2148,7 +2322,7 @@ class KapyAiNotice extends StatelessWidget {
       ),
       (true, false) => (
         'Sign in to use Kapy AI Cloud',
-        'You’re signed out on this $kapyDeviceWord. Sign in again, or use '
+        'You’re signed out on this $thisDeviceWord. Sign in again, or use '
             'your own AI account.',
       ),
       (false, false) => (
@@ -2159,7 +2333,7 @@ class KapyAiNotice extends StatelessWidget {
     return (
       KapyIcons.cloudRounded,
       title,
-      [line],
+      [line, if (trialDays != null) newAccountTrialLine(trialDays)],
       [
         if (signIn != null)
           KapyAiButton('Sign in', filled: true, onPressed: signIn),

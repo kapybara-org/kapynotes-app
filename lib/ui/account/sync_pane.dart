@@ -18,6 +18,7 @@ import '../../sync/key_bundle.dart';
 import '../../sync/link_api.dart' show cleanLinkName;
 import '../../sync/recovery_key.dart';
 import '../../sync/sync_service.dart';
+import '../billing/trial_offer.dart';
 import '../editor/editor_context_menu.dart';
 import '../link/link_join.dart' show showJoinLink;
 import '../link/link_parts.dart' show linkNoteStyle, linkTitleStyle;
@@ -114,7 +115,7 @@ class SyncPane extends StatelessWidget {
 
 /// "this Mac", "this PC", "this iPhone": the device a sentence is shown on.
 String get _thisDevice =>
-    'this ${AppPlatform.isWindows ? 'PC' : thisDeviceKind}';
+    'this ${AppPlatform.isWindows ? 'PC' : thisDeviceWord}';
 
 class _Busy extends StatelessWidget {
   const _Busy();
@@ -670,12 +671,30 @@ class SignInPanelState extends State<SignInPanel> {
     };
   }
 
+  /// A new account's trial, said beside the ways in, since they make an
+  /// account as well as sign in to one; not over a code or a new password.
+  String? get _trialOffer {
+    final days = switch (_step) {
+      _SignInStep.choices ||
+      _SignInStep.password ||
+      _SignInStep.email => widget.account.billing?.newAccountTrialDays,
+      _ => null,
+    };
+    return days == null ? null : newAccountTrialLine(days);
+  }
+
   @override
   Widget build(BuildContext context) {
     // Saved only on a sign-in that worked: leaving the form offers nothing.
-    return AutofillGroup(
+    Widget panel(BuildContext context) => AutofillGroup(
       onDisposeAction: AutofillContextAction.cancel,
       child: _phone ? _phoneLayout(context) : _computerLayout(),
+    );
+    final billing = widget.account.billing;
+    if (billing == null) return panel(context);
+    return ListenableBuilder(
+      listenable: billing,
+      builder: (context, _) => panel(context),
     );
   }
 
@@ -734,6 +753,8 @@ class SignInPanelState extends State<SignInPanel> {
   List<Widget> _messages() => [
     if (_step == _SignInStep.email)
       const _Message('We email you a 6-digit code. No password needed.'),
+    if (_trialOffer case final offer?)
+      _Message(offer, key: const ValueKey('sign-in-trial-offer')),
     if (!KeyringStatus.instance.available) const _Message(KeyringNotice.signIn),
     if (_note != null) _Message(_note!),
     if (widget.account.lastError != null)
@@ -827,6 +848,15 @@ class SignInPanelState extends State<SignInPanel> {
         textAlign: TextAlign.center,
         style: small.copyWith(color: p.textTertiary),
       ),
+      if (_trialOffer case final offer?) ...[
+        const SizedBox(height: 4),
+        Text(
+          offer,
+          key: const ValueKey('sign-in-trial-offer'),
+          textAlign: TextAlign.center,
+          style: small.copyWith(color: p.textTertiary),
+        ),
+      ],
     ];
   }
 
@@ -1387,7 +1417,7 @@ class _UnlockFormState extends State<_UnlockForm> {
     });
     final afterReset = widget.account.state == AccountState.keysChanged;
     final unlocked = afterReset
-        ? 'Unlocked. Adding this $thisDeviceKind’s notes back…'
+        ? 'Unlocked. Adding this $thisDeviceWord’s notes back…'
         : 'Notes unlocked';
     final progress = Toast.showProgress(context, 'Unlocking notes…');
     final opened = _usingRecoveryKey
@@ -1466,16 +1496,16 @@ class _UnlockFormState extends State<_UnlockForm> {
       title: reset != null ? 'Enter your new passphrase' : 'Unlock your notes',
       blurb: reset != null
           ? 'Encryption was reset on ${changeDate(reset.at)} from '
-                '${changeDevice(reset)}. The notes on this $thisDeviceKind are '
+                '${changeDevice(reset)}. The notes on this $thisDeviceWord are '
                 'safe and stay here. Enter the new passphrase or recovery key, '
-                'and this $thisDeviceKind adds its notes back.'
+                'and this $thisDeviceWord adds its notes back.'
           : _usingRecoveryKey
           ? 'Paste the recovery key saved for this account.'
           : switch (widget.account.passphraseChangedSinceUnlock) {
               final change? =>
                 'Your passphrase was changed on ${changeDate(change.at)} from '
                     '${changeDevice(change)}. The notes on this '
-                    '$thisDeviceKind are safe. Enter the new passphrase to '
+                    '$thisDeviceWord are safe. Enter the new passphrase to '
                     'keep syncing.',
               null => 'Enter your passphrase to unlock notes on this device.',
             },
@@ -2132,7 +2162,7 @@ class DevicesGroup extends StatelessWidget {
   Widget _row(BuildContext context, int index, SyncDevice device) {
     final seen = SettingsValue(
       device.current
-          ? 'This ${AppPlatform.isWindows ? 'PC' : thisDeviceKind}'
+          ? 'This ${AppPlatform.isWindows ? 'PC' : thisDeviceWord}'
           : seenAgo(device.lastSeenAt, now: now),
       chevron: false,
     );

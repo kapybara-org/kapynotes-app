@@ -59,6 +59,7 @@ Widget harness(
   ValueChanged<String>? onBodyChanged,
   ValueChanged<List<NoteFormatRange>>? onFormatsChanged,
   ValueChanged<bool>? onMarkdownEnabledChanged,
+  bool phone = false,
 }) {
   Widget bound(Widget editor) => width == null
       ? editor
@@ -76,6 +77,7 @@ Widget harness(
         NoteEditor(
           key: editorKey ?? ValueKey(body),
           noteId: 'markdown',
+          phone: phone,
           initialBody: body,
           initialFormats: initialFormats,
           editorTextScale: editorTextScale,
@@ -4168,6 +4170,7 @@ void main() {
               light: light,
               readOnly: readOnly,
               writingFont: WritingFont.clean,
+              phone: phone,
             ),
           );
           await settleWithPageKapy(tester);

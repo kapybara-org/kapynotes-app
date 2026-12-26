@@ -43,10 +43,12 @@ void main() {
     String body = _body,
     Size window = const Size(640, 480),
     bool dark = true,
+    bool phone = false,
   }) async {
     final desk = Desk(tester);
     await desk.open(
       body,
+      phone: phone,
       window: window,
       brightness: dark ? Brightness.dark : Brightness.light,
       now: () => DateTime(2026, 11, 18, 9, 41),
@@ -63,11 +65,16 @@ void main() {
   );
 
   /// A phone with the cell in the second body row open.
-  Future<Desk> editCell(WidgetTester tester, {bool dark = true}) async {
+  Future<Desk> editCell(
+    WidgetTester tester, {
+    bool dark = true,
+    bool phone = false,
+  }) async {
     final (desk, frame) = await open(
       tester,
       window: const Size(390, 640),
       dark: dark,
+      phone: phone,
     );
     await tester.tapAt(cell(frame, 2, 0));
     await desk.settle();
@@ -1640,13 +1647,14 @@ void main() {
           body: _with(lines),
           window: const Size(390, 640),
           dark: dark,
+          phone: true,
         );
         await openLines(desk, cell(frame, 1, 1));
         await golden('phone_*_lines_editing');
       }, variant: _phone);
 
       testWidgets('phone $mode', (tester) async {
-        final desk = await editCell(tester, dark: dark);
+        final desk = await editCell(tester, dark: dark, phone: true);
         await golden('phone_*_editing');
         await tester.tap(find.byKey(const ValueKey('table-row-grip-2')));
         await desk.settle();

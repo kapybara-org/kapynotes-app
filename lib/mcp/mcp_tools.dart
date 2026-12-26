@@ -6,6 +6,7 @@ import '../data/note.dart';
 import '../data/task_details.dart';
 import '../data/note_attachment.dart';
 import '../data/tags.dart';
+import '../data/task_repeat.dart';
 import 'mcp_drawing.dart';
 import 'mcp_library.dart';
 import 'mcp_settings.dart';
@@ -389,7 +390,8 @@ class McpTools {
       'description':
           'Lists checklist items across notes, or in one note. Open ones by '
           'default. query, tags, a folder and a range of days narrow it to '
-          'the notes that match, as in list_notes.',
+          'the notes that match, as in list_notes. A repeating task says '
+          'how it repeats and the day it is next due.',
       'inputSchema': _object({
         'status': {
           'type': 'string',
@@ -1335,16 +1337,21 @@ class McpTools {
   McpToolResult _setTaskDone(Map<String, Object?> args) {
     final done = _bool(args, 'done');
     if (done == null) throw const McpRefusal('done is true or false.');
-    final (:task, :undo) = library.setTaskDone(
+    final (:task, :undo, :repeats, :next) = library.setTaskDone(
       _required(args, 'task_id'),
       done: done,
     );
+    final ticked =
+        '${done ? 'Ticked off' : 'Reopened'} a task in “${_clip(task.note.title, 40)}”';
     return (
       output: {'task': _taskOf(task)},
       error: null,
       undo: undo,
-      activity:
-          '${done ? 'Ticked off' : 'Reopened'} a task in “${_clip(task.note.title, 40)}”',
+      activity: !repeats
+          ? ticked
+          : next == null
+          ? '$ticked. That was the last one.'
+          : '$ticked. Next: ${firstOnLabel(next)}',
     );
   }
 
@@ -2199,14 +2206,19 @@ class McpTools {
     };
   }
 
-  static Map<String, Object?> _taskOf(McpTask task) => {
-    'id': task.id,
-    'note_id': task.note.id,
-    'note_title': task.note.title,
-    'text': task.text,
-    'done': task.done,
-    'details': taskDetailsText(task.note.body, task.line),
-  };
+  Map<String, Object?> _taskOf(McpTask task) {
+    final repeat = library.repeatOf(task);
+    return {
+      'id': task.id,
+      'note_id': task.note.id,
+      'note_title': task.note.title,
+      'text': task.text,
+      'done': task.done,
+      'details': taskDetailsText(task.note.body, task.line),
+      if (repeat != null) 'repeats': repeat.rule.summary,
+      if (repeat != null) 'next': _ymd(repeat.next),
+    };
+  }
 
   String _snippet(Note note, String query) {
     final body = library.bodyOf(note);

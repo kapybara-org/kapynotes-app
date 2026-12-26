@@ -1,0 +1,1042 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../calendar/add_to_calendar.dart';
+import '../../core/platform.dart';
+import '../../core/theme.dart';
+import '../../data/blob_store.dart';
+import '../../data/note_attachment.dart';
+import '../../data/task_board.dart';
+import '../../data/task_details.dart';
+import '../../data/task_index.dart';
+import '../../data/task_repeat.dart';
+import '../../images/note_image_provider.dart';
+import '../calendar/add_to_calendar.dart';
+import '../editor/editor_context_menu.dart';
+import '../page_toolbar.dart';
+import '../reminders/reminder_notices.dart';
+import '../reminders/reminder_scope.dart';
+import '../reminders/reminder_time.dart';
+import '../reminders/task_time_row.dart';
+import '../reminders/when_picker.dart' show WhenFor;
+import '../reminders/when_route.dart';
+import '../sheet_grabber.dart';
+import '../side_panel.dart';
+import '../window_drag_area.dart';
+import 'task_marks.dart';
+import 'tasks_controller.dart';
+import 'repeat_actions.dart';
+
+/// What a task's sheet or panel does beyond writing its own fields, which
+/// the page answers: it knows the list, the note picker and the toasts.
+class TaskActions {
+  const TaskActions({
+    required this.onDone,
+    required this.onOpenNote,
+    required this.onRemove,
+    this.onMove,
+    this.onDoNow,
+    this.onMoveToEnd,
+    this.onShowInCalendar,
+  });
+
+  /// Done: the sheet closes, or the panel.
+  final VoidCallback onDone;
+
+  /// The Note row: the note, at the task.
+  final VoidCallback onOpenNote;
+
+  /// Remove, or Remove from my list on a note shared to view only.
+  final VoidCallback onRemove;
+
+  /// Move, from beside the note's name, with where it was tapped; null for
+  /// a task that stays in its note.
+  final ValueChanged<BuildContext>? onMove;
+
+  final VoidCallback? onDoNow;
+  final VoidCallback? onMoveToEnd;
+
+  /// Show in Calendar, under a task's time (V08).
+  final ValueChanged<DateTime>? onShowInCalendar;
+}
+
+/// One task, to read and change in one place (Phone 1, Desktop 3): its box
+/// and Done, its words and description as fields written straight into its
+/// note, When and its Note, then what can be done to it. A phone shows it as
+/// a sheet over the list; a window as the panel at the list's right edge.
+/// In a note shared to view only it reads, and offers Remove from my list.
+class TaskEditor extends StatefulWidget {
+  const TaskEditor({
+    super.key,
+    required this.item,
+    required this.tasks,
+    required this.actions,
+    this.images,
+    this.phone = false,
+    this.onRenamed,
+  });
+
+  final TaskItem item;
+  final TasksController tasks;
+  final TaskActions actions;
+  final BlobStore? images;
+  final bool phone;
+
+  /// The task's id once new words have been written, which a new first
+  /// character can change.
+  final ValueChanged<String>? onRenamed;
+
+  @override
+  State<TaskEditor> createState() => _TaskEditorState();
+}
+
+class _TaskEditorState extends State<TaskEditor> {
+  /// A run of picture marks, with the line breaks around it.
+  static final _markRun = RegExp('\n?\uFFFC(?:\n?\uFFFC)*\n?');
+
+  late final TextEditingController _title = TextEditingController(
+    text: widget.item.words,
+  );
+  final FocusNode _titleFocus = FocusNode(debugLabel: 'Task title');
+
+  /// The words around each run of picture marks, a field each, and the runs
+  /// between them exactly as the note holds them, so a write puts every mark
+  /// back where it was. One field and no runs on a desktop.
+  List<TextEditingController> _parts = const [];
+  List<FocusNode> _focuses = const [];
+  List<String> _marks = const [];
+
+  /// Which fields were empty when the description was last read.
+  List<bool> _wereEmpty = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _titleFocus.addListener(_titleFocusChanged);
+    _show(_plain(widget.item));
+  }
+
+  @override
+  void didUpdateWidget(TaskEditor oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final item = widget.item;
+    if (!_titleFocus.hasFocus && _title.text != item.words) {
+      _title.text = item.words;
+    }
+    final plain = _plain(item);
+    if (oldWidget.item.id != item.id &&
+        oldWidget.item.note.id != item.note.id) {
+      _show(plain);
+      return;
+    }
+    if (plain != _text && !_focuses.any((focus) => focus.hasFocus)) {
+      _show(plain);
+    }
+  }
+
+  @override
+  void dispose() {
+    _saveTitle(follow: false);
+    _titleFocus.removeListener(_titleFocusChanged);
+    _titleFocus.dispose();
+    _title.dispose();
+    for (final part in _parts) {
+      part.dispose();
+    }
+    for (final focus in _focuses) {
+      focus.dispose();
+    }
+    super.dispose();
+  }
+
+  bool get _editable => widget.tasks.canEdit(widget.item.note);
+
+  void _titleFocusChanged() {
+    if (!_titleFocus.hasFocus) _saveTitle();
+  }
+
+  /// Writes the title into the task's line, as typed, once it is finished
+  /// with. Emptied, it goes back to the words the task has. [follow] keeps
+  /// the sheet on the task under its new words; a sheet closing or moving
+  /// on lets it go.
+  void _saveTitle({bool follow = true}) {
+    final words = _title.text.trim();
+    final item = widget.item;
+    if (words.isEmpty) {
+      if (mounted) _title.text = item.words;
+      return;
+    }
+    if (words == item.words || !_editable) return;
+    final renamed = follow ? widget.onRenamed : null;
+    unawaited(
+      widget.tasks.setWords(item, words).then((id) {
+        if (id != null) renamed?.call(id);
+      }),
+    );
+  }
+
+  void _done() {
+    _saveTitle(follow: false);
+    widget.actions.onDone();
+  }
+
+  String _plain(TaskItem item) => taskDetailsWords(item.note.body, item.line);
+
+  void _show(String plain) {
+    final runs = widget.phone
+        ? _markRun.allMatches(plain).toList()
+        : const <RegExpMatch>[];
+    final parts = <String>[];
+    var from = 0;
+    for (final run in runs) {
+      parts.add(plain.substring(from, run.start));
+      from = run.end;
+    }
+    parts.add(plain.substring(from));
+    final marks = [for (final run in runs) run[0]!];
+    _wereEmpty = [for (final part in parts) part.isEmpty];
+    if (listEquals(marks, _marks) && parts.length == _parts.length) {
+      for (var i = 0; i < parts.length; i++) {
+        if (_parts[i].text != parts[i]) _parts[i].text = parts[i];
+      }
+      return;
+    }
+    final old = <ChangeNotifier>[..._parts, ..._focuses];
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      for (final notifier in old) {
+        notifier.dispose();
+      }
+    });
+    _marks = marks;
+    _parts = [for (final part in parts) TextEditingController(text: part)];
+    _focuses = [for (final _ in parts) FocusNode()];
+  }
+
+  /// The description as the fields hold it, each run of marks back in its
+  /// place. Words emptied take a line break with them, so no blank line is
+  /// left in the note, and words written before the first run or after the
+  /// last where there were none bring one, so they never share the picture's
+  /// line. A field left as it was read puts back exactly what was there.
+  String get _text {
+    final parts = [for (final part in _parts) part.text];
+    final marks = [..._marks];
+    for (var i = 0; i < parts.length && marks.isNotEmpty; i++) {
+      final emptied = parts[i].isEmpty && !_wereEmpty[i];
+      final written = parts[i].isNotEmpty && _wereEmpty[i];
+      if (i == 0) {
+        final run = marks.first;
+        if (emptied && run.startsWith('\n')) marks.first = run.substring(1);
+        if (written && !run.startsWith('\n')) marks.first = '\n$run';
+      } else if (i == parts.length - 1) {
+        final run = marks.last;
+        if (emptied && run.endsWith('\n')) {
+          marks.last = run.substring(0, run.length - 1);
+        }
+        if (written && !run.endsWith('\n')) marks.last = '$run\n';
+      } else if (emptied &&
+          marks[i - 1].endsWith('\n') &&
+          marks[i].startsWith('\n')) {
+        marks[i] = marks[i].substring(1);
+      }
+    }
+    return [
+      for (var i = 0; i < parts.length; i++) ...[
+        if (i > 0) marks[i - 1],
+        parts[i],
+      ],
+    ].join();
+  }
+
+  TextStyle _style(double size, double line, Color color, [FontWeight? w]) =>
+      uiStyle(size, line, w ?? FontWeight.w400, color);
+
+  InputDecoration _bare(String? hint, TextStyle style) => InputDecoration(
+    border: InputBorder.none,
+    filled: false,
+    isCollapsed: true,
+    contentPadding: EdgeInsets.zero,
+    hintText: hint,
+    hintStyle: style.copyWith(color: context.palette.textTertiary),
+  );
+
+  Widget _titleField() {
+    final palette = context.palette;
+    final phone = widget.phone;
+    final style = _style(
+      phone ? 22 : 17,
+      phone ? 28 : 22,
+      widget.item.line.done ? palette.textTertiary : palette.textPrimary,
+      FontWeight.w600,
+    );
+    return TextField(
+      key: const ValueKey('task-title'),
+      contextMenuBuilder: kapyTextFieldMenu,
+      controller: _title,
+      focusNode: _titleFocus,
+      readOnly: !_editable,
+      minLines: 1,
+      maxLines: null,
+      style: style,
+      textInputAction: TextInputAction.done,
+      inputFormatters: [FilteringTextInputFormatter.deny('\n')],
+      onSubmitted: (_) => _titleFocus.unfocus(),
+      decoration: _bare(null, style),
+    );
+  }
+
+  Widget _descriptionField(int i) {
+    final palette = context.palette;
+    final phone = widget.phone;
+    final style = _style(
+      phone ? 15 : 13,
+      phone ? 21 : 20,
+      palette.textSecondary,
+    );
+    return TextField(
+      key: i == 0 ? const ValueKey('task-description') : null,
+      contextMenuBuilder: kapyTextFieldMenu,
+      controller: _parts[i],
+      focusNode: _focuses[i],
+      readOnly: !_editable,
+      minLines: 1,
+      maxLines: null,
+      style: style,
+      decoration: _bare(
+        _editable && _marks.isEmpty && i == 0 ? 'Add a description' : null,
+        style,
+      ),
+      onChanged: (_) => widget.tasks.setDetails(widget.item, _text),
+    );
+  }
+
+  /// The description's fields, with each picture where its mark sits on a
+  /// phone, and the first picture over the words on a desktop.
+  List<Widget> _description() {
+    final item = widget.item;
+    final details = item.details;
+    final editable = _editable;
+    if (!widget.phone) {
+      return [
+        if (details != null)
+          TaskDetailPicture(
+            item: item,
+            details: details,
+            images: widget.images,
+          ),
+        if (editable || _parts.first.text.isNotEmpty) _descriptionField(0),
+      ];
+    }
+    final body = item.note.body;
+    final at = [
+      if (details != null)
+        for (var i = details.start; i < details.end; i++)
+          if (body.codeUnitAt(i) == 0xFFFC) i,
+    ];
+    final column = <Widget>[
+      if (editable || _parts.first.text.isNotEmpty) _descriptionField(0),
+    ];
+    var mark = 0;
+    for (var i = 1; i < _parts.length; i++) {
+      for (final _ in '\uFFFC'.allMatches(_marks[i - 1])) {
+        if (details != null && mark < at.length) {
+          column.add(
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: TaskDetailPicture(
+                item: item,
+                details: details,
+                images: widget.images,
+                at: at[mark],
+                size: 96,
+                width: 200,
+              ),
+            ),
+          );
+        }
+        mark++;
+      }
+      if (editable || _parts[i].text.isNotEmpty) {
+        column.add(_descriptionField(i));
+      }
+    }
+    return column;
+  }
+
+  /// When: the task's time, opening When, with Add to calendar and Show in
+  /// Calendar for a time.
+  Widget _when() {
+    final item = widget.item;
+    final tasks = widget.tasks;
+    final time = item.entry.time.v;
+    final rule = item.entry.repeating;
+    final editable = _editable;
+    void restore() => tasks.setWhen(item, time, repeat: rule);
+    return Builder(
+      builder: (row) => TaskTimeRow(
+        time: time,
+        today: dateOnly(tasks.now()),
+        phone: widget.phone,
+        onShowInCalendar: switch ((time, widget.actions.onShowInCalendar)) {
+          (final time?, final show?) => () => show(time.day),
+          _ => null,
+        },
+        repeats: rule != null,
+        onAddToCalendar: switch (_draft()) {
+          final draft? => (link) => unawaited(addToCalendar(link, draft)),
+          null => null,
+        },
+        off: ReminderScope.maybeOf(row)?.cantRemind ?? false,
+        onTap: !editable ? null : () => _openWhen(row),
+        onClear: !editable || time == null
+            ? null
+            : () => removeTime(
+                Overlay.of(row, rootOverlay: true),
+                alert: time.alert,
+                repeats: rule != null,
+                clear: () => tasks.setTime(item, null),
+                restore: restore,
+              ),
+      ),
+    );
+  }
+
+  /// Opens When for the task, at Repeat when [atRepeat].
+  void _openWhen(BuildContext row, {bool atRepeat = false}) {
+    final item = widget.item;
+    final tasks = widget.tasks;
+    final time = item.entry.time.v;
+    final rule = item.entry.repeating;
+    unawaited(
+      editTime(
+        row,
+        kind: WhenFor.task,
+        now: tasks.now,
+        current: time == null
+            ? null
+            : (day: time.day, minute: time.minute, alert: time.alert),
+        repeat: rule,
+        atRepeat: atRepeat,
+        set: (choice) {
+          tasks.setWhen(
+            item,
+            TaskTime(choice.day, choice.minute, alert: choice.alert),
+            repeat: choice.repeat,
+          );
+          return true;
+        },
+        clear: () => tasks.setTime(item, null),
+        restore: () => tasks.setWhen(item, time, repeat: rule),
+      ),
+    );
+  }
+
+  /// Repeat, under When, only for a task that repeats: the rule, "Last
+  /// done" under it once ticked, and Skip as a pill. The row opens When at
+  /// Repeat. A note shared to view only shows the rule alone.
+  Widget? _repeat() {
+    final item = widget.item;
+    final rule = item.entry.repeating;
+    if (rule == null) return null;
+    final palette = context.palette;
+    final phone = widget.phone;
+    final editable = _editable;
+    final taken = takenDays(item.entry.ticks);
+    final last = taken.isEmpty ? null : taken.last;
+    final canSkip = editable && item.entry.skipTo(widget.tasks.now()) != null;
+    final words = _style(
+      phone ? 15 : 13,
+      phone ? 20 : 18,
+      palette.textSecondary,
+    );
+    return Builder(
+      builder: (row) => Semantics(
+        button: editable,
+        label:
+            'Repeat, ${rule.short}${last == null ? '' : ', last done ${firstOnLabel(last)}'}',
+        hint: editable ? 'Changes how it repeats' : null,
+        child: InkWell(
+          key: const ValueKey('task-repeat-row'),
+          onTap: editable ? () => _openWhen(row, atRepeat: true) : null,
+          child: Container(
+            constraints: BoxConstraints(minHeight: phone ? 52 : 40),
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            decoration: BoxDecoration(
+              border: Border(
+                bottom: BorderSide(
+                  color: palette.pageBorder,
+                  width: AppHairline.of(context),
+                ),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    KapyIcon(
+                      ReminderIcons.repeat,
+                      size: phone ? 20 : 16,
+                      color: palette.textSecondary,
+                    ),
+                    SizedBox(width: phone ? 12 : 10),
+                    ExcludeSemantics(child: Text('Repeat', style: words)),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: ExcludeSemantics(
+                        child: Text(
+                          rule.short,
+                          textAlign: TextAlign.right,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: _style(
+                            phone ? 15 : 13,
+                            phone ? 20 : 18,
+                            palette.textPrimary,
+                            FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (canSkip) ...[
+                      SizedBox(width: phone ? 10 : 8),
+                      _Pill(
+                        key: const ValueKey('task-skip'),
+                        label: 'Skip',
+                        phone: phone,
+                        onPressed: () => skipTask(row, widget.tasks, item),
+                      ),
+                    ],
+                    if (editable) ...[
+                      SizedBox(width: phone ? 6 : 4),
+                      KapyIcon(
+                        KapyIcons.chevronRightRounded,
+                        size: phone ? 16 : 13,
+                        color: palette.textTertiary,
+                      ),
+                    ],
+                  ],
+                ),
+                if (last != null)
+                  Padding(
+                    padding: EdgeInsets.only(left: phone ? 32 : 26),
+                    child: ExcludeSemantics(
+                      child: Text(
+                        'Last done ${firstOnLabel(last)}',
+                        key: const ValueKey('task-last-done'),
+                        style: _style(
+                          phone ? 13 : 12,
+                          phone ? 18 : 16,
+                          palette.textTertiary,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Note: its name opens it, and Move, before the ›, takes the task to
+  /// another.
+  Widget _note() {
+    final palette = context.palette;
+    final phone = widget.phone;
+    final onMove = widget.actions.onMove;
+    final words = _style(
+      phone ? 15 : 13,
+      phone ? 20 : 18,
+      palette.textSecondary,
+    );
+    return Semantics(
+      button: true,
+      label:
+          'Note, ${widget.tasks.read().isHome(widget.item) ? 'No note' : widget.item.note.name}',
+      hint: 'Opens the note',
+      child: InkWell(
+        key: const ValueKey('task-note-row'),
+        onTap: widget.actions.onOpenNote,
+        child: Container(
+          height: phone ? 52 : 40,
+          decoration: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(
+                color: palette.pageBorder,
+                width: AppHairline.of(context),
+              ),
+            ),
+          ),
+          child: Row(
+            children: [
+              KapyIcon(
+                KapyIcons.noteOutlined,
+                size: phone ? 20 : 16,
+                color: palette.textSecondary,
+              ),
+              SizedBox(width: phone ? 12 : 10),
+              ExcludeSemantics(child: Text('Note', style: words)),
+              const SizedBox(width: 12),
+              Expanded(
+                child: ExcludeSemantics(
+                  child: Text(
+                    widget.tasks.read().isHome(widget.item)
+                        ? 'No note'
+                        : widget.item.note.name,
+                    textAlign: TextAlign.right,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: _style(
+                      phone ? 15 : 13,
+                      phone ? 20 : 18,
+                      palette.textPrimary,
+                      FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ),
+              if (onMove != null) ...[
+                SizedBox(width: phone ? 10 : 8),
+                Builder(
+                  builder: (pill) => _Pill(
+                    key: const ValueKey('task-move'),
+                    label: 'Move',
+                    phone: phone,
+                    onPressed: () => onMove(pill),
+                  ),
+                ),
+              ],
+              SizedBox(width: phone ? 6 : 4),
+              KapyIcon(
+                KapyIcons.chevronRightRounded,
+                size: phone ? 16 : 13,
+                color: palette.textTertiary,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// What Add to calendar hands over for an open task with a time.
+  CalendarDraft? _draft() {
+    final item = widget.item;
+    final time = item.entry.time.v;
+    if (time == null || item.line.done) return null;
+    return CalendarDraft(
+      title: item.words,
+      day: time.day,
+      minute: time.minute,
+      noteName: item.note.name,
+      sourceId: item.id,
+    );
+  }
+
+  Widget _foot() {
+    final phone = widget.phone;
+    final actions = widget.actions;
+    final error = context.palette.dangerText;
+    final remove = TextButton.icon(
+      key: const ValueKey('task-remove'),
+      onPressed: actions.onRemove,
+      style: TextButton.styleFrom(
+        foregroundColor: error,
+        padding: EdgeInsets.symmetric(horizontal: phone ? 4 : 2),
+        minimumSize: Size(0, phone ? 44 : 28),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      icon: KapyIcon(
+        KapyIcons.deleteOutlined,
+        size: phone ? 17 : 14,
+        color: error,
+      ),
+      label: Text(
+        _editable ? 'Remove' : 'Remove from my list',
+        style: _style(phone ? 15 : 13, phone ? 20 : 18, error),
+      ),
+    );
+    final pills = [
+      if (actions.onDoNow case final doNow?)
+        _Pill(
+          key: const ValueKey('task-do-now'),
+          label: 'Do now',
+          icon: KapyIcons.playRounded,
+          phone: phone,
+          onPressed: doNow,
+        ),
+      if (actions.onMoveToEnd case final toEnd?)
+        _Pill(
+          key: const ValueKey('task-move-to-end'),
+          label: 'Move to the end',
+          icon: KapyIcons.forwardRounded,
+          phone: phone,
+          onPressed: toEnd,
+        ),
+    ];
+    if (phone) {
+      return Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        alignment: WrapAlignment.spaceBetween,
+        children: [
+          Wrap(spacing: 8, runSpacing: 8, children: pills),
+          remove,
+        ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (pills.isNotEmpty) Wrap(spacing: 6, runSpacing: 6, children: pills),
+        SizedBox(height: pills.isEmpty ? 0 : 12),
+        remove,
+      ],
+    );
+  }
+
+  Widget _box() {
+    final item = widget.item;
+    final done = item.line.done;
+    final editable = _editable;
+    final tick = editable
+        ? () => unawaited(tickTask(context, widget.tasks, item, done: !done))
+        : null;
+    final size = widget.phone || !AppPlatform.hasPointer ? 44.0 : 28.0;
+    return Semantics(
+      checked: done,
+      label: item.words,
+      enabled: editable,
+      excludeSemantics: true,
+      onTap: tick,
+      child: GestureDetector(
+        key: const ValueKey('task-box'),
+        behavior: HitTestBehavior.opaque,
+        onTap: tick,
+        child: SizedBox.square(
+          dimension: size,
+          child: Center(
+            child: Opacity(
+              opacity: editable ? 1 : lockedBoxOpacity,
+              child: TaskTick(done: done),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _doneButton() {
+    final palette = context.palette;
+    final phone = widget.phone;
+    return TextButton(
+      key: const ValueKey('task-done'),
+      onPressed: _done,
+      style: TextButton.styleFrom(
+        padding: EdgeInsets.symmetric(horizontal: phone ? 12 : 8),
+        minimumSize: Size(44, phone ? 44 : 28),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      child: Text(
+        'Done',
+        style: _style(
+          phone ? 17 : 13,
+          phone ? 22 : 18,
+          palette.accentText,
+          FontWeight.w600,
+        ),
+      ),
+    );
+  }
+
+  Widget? _viewOnly() => _editable
+      ? null
+      : Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(
+            'You can view this note, not change it.',
+            style: _style(13, 18, context.palette.textTertiary),
+          ),
+        );
+
+  @override
+  Widget build(BuildContext context) =>
+      widget.phone ? _phoneSheet(context) : _panel(context);
+
+  Widget _phoneSheet(BuildContext context) {
+    final palette = context.palette;
+    final bottom = MediaQuery.viewInsetsOf(context).bottom;
+    final safe = MediaQuery.paddingOf(context).bottom;
+    return CallbackShortcuts(
+      bindings: {const SingleActivator(LogicalKeyboardKey.escape): _done},
+      child: Container(
+        key: const ValueKey('task-sheet'),
+        decoration: BoxDecoration(
+          color: palette.cardBackground,
+          borderRadius: const BorderRadius.vertical(
+            top: Radius.circular(AppRadii.phoneList),
+          ),
+        ),
+        padding: EdgeInsets.only(bottom: bottom > 0 ? bottom + 12 : safe + 16),
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SheetPill(),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
+                child: Row(children: [_box(), const Spacer(), _doneButton()]),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(52, 0, 20, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 4,
+                  children: [_titleField(), ..._description(), ?_viewOnly()],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [_when(), ?_repeat(), _note()],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 16, 0),
+                child: _foot(),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _panel(BuildContext context) {
+    final palette = context.palette;
+    final edge = BorderSide(color: palette.railBorder);
+    // Over the page, in a pane of its own, its edge is the pane's.
+    final floats = SidePanelDock.floats(context);
+    return DecoratedBox(
+      key: const ValueKey('task-panel'),
+      decoration: BoxDecoration(border: floats ? null : Border(left: edge)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            key: const ValueKey('task-panel-header'),
+            height: AppControlMetrics.scaleBar(context, PageToolbar.height),
+            padding: const EdgeInsets.only(left: 20, right: 12),
+            foregroundDecoration: BoxDecoration(border: Border(bottom: edge)),
+            child: Row(
+              children: [
+                Text('Task', style: _style(13, 18, palette.textPrimary)),
+                const Expanded(child: WindowDragArea(child: SizedBox.expand())),
+                _doneButton(),
+              ],
+            ),
+          ),
+          Expanded(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(14, 16, 20, 20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(top: 0),
+                        child: _box(),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: 3),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            spacing: 6,
+                            children: [
+                              _titleField(),
+                              ..._description(),
+                              ?_viewOnly(),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 6),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _when(),
+                        ?_repeat(),
+                        _note(),
+                        const SizedBox(height: 14),
+                        _foot(),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A quiet outlined pill: Do now, Move to the end, and Move.
+class _Pill extends StatelessWidget {
+  const _Pill({
+    super.key,
+    required this.label,
+    required this.phone,
+    required this.onPressed,
+    this.icon,
+  });
+
+  final String label;
+  final KapyIconData? icon;
+  final bool phone;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final icon = this.icon;
+    return Semantics(
+      button: true,
+      label: label,
+      excludeSemantics: true,
+      onTap: onPressed,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onPressed,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: phone ? 44 : 28),
+          child: Center(
+            widthFactor: 1,
+            heightFactor: 1,
+            child: Container(
+              height: phone ? 36 : 26,
+              padding: EdgeInsets.symmetric(horizontal: phone ? 12 : 9),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(AppRadii.pill),
+                border: Border.all(
+                  color: palette.pageBorder,
+                  width: AppHairline.of(context),
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (icon != null) ...[
+                    KapyIcon(
+                      icon,
+                      size: phone ? 16 : 13,
+                      color: palette.textSecondary,
+                    ),
+                    SizedBox(width: phone ? 6 : 5),
+                  ],
+                  Text(
+                    label,
+                    style: uiStyle(
+                      phone ? 14 : 12,
+                      phone ? 18 : 16,
+                      FontWeight.w400,
+                      palette.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A picture under a task, small, or a play mark when it is a video.
+class TaskDetailPicture extends StatelessWidget {
+  const TaskDetailPicture({
+    super.key,
+    required this.item,
+    required this.details,
+    required this.images,
+    this.at,
+    this.size = 72,
+    this.width,
+  });
+
+  final TaskItem item;
+  final TaskDetails details;
+  final BlobStore? images;
+
+  /// The mark it draws, by where that sits in the note. Without it, the
+  /// first picture under the task.
+  final int? at;
+
+  /// How tall it is, and how wide too unless [width] says otherwise.
+  final double size;
+  final double? width;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!details.hasMedia) return const SizedBox.shrink();
+    NoteImageRef? picture;
+    var video = false;
+    for (final ref in item.note.attachments) {
+      final here = at == null
+          ? ref.offset >= details.start && ref.offset <= details.end
+          : ref.offset == at;
+      if (!here) continue;
+      if (ref is NoteImageRef && picture == null) picture = ref;
+      if (ref is NoteVideoRef) video = true;
+    }
+    final store = images;
+    final child = picture != null && store != null
+        ? Image(
+            image: NoteImageProvider(hash: picture.hash, store: store),
+            width: width ?? size,
+            height: size,
+            fit: BoxFit.cover,
+            errorBuilder: (context, error, stack) => _mark(context, video),
+          )
+        : _mark(context, video);
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(AppRadii.control),
+          child: SizedBox(width: width ?? size, height: size, child: child),
+        ),
+      ),
+    );
+  }
+
+  Widget _mark(BuildContext context, bool video) => ColoredBox(
+    color: context.palette.controlBackground,
+    child: Center(
+      child: KapyIcon(
+        video ? KapyIcons.playRounded : KapyIcons.imageOutlined,
+        size: 18,
+        color: context.palette.textTertiary,
+      ),
+    ),
+  );
+}

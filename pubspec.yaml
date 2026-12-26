@@ -1,7 +1,7 @@
 name: kapy_notes
 description: "Notes where every line is a live calculator."
 publish_to: 'none'
-version: 1.33.0+39
+version: 1.36.0+107
 
 environment:
   sdk: ^3.10.0
@@ -219,6 +219,12 @@ dependencies:
   # Registered on macOS and Android too, and never called there.
   purchases_flutter: ^10.12.0
   device_info_plus: ^13.3.0
+  # Reminders on notes and tasks (lib/notify/): the system's own schedule on
+  # iOS, macOS and Android, toasts on Windows, and the desktop's notification
+  # service on Linux. Pinned, because its Windows and Linux halves move with
+  # it. It and both halves need Dart 3.12, above the 3.10 floor stated here;
+  # Flutter 3.47 ships 3.13.
+  flutter_local_notifications: 23.0.4
   # Link a device: drawing the square code a new device shows. Pure Dart, on
   # every platform, BSD-3-Clause. Already in the build through another
   # package; named here because this is a direct use.

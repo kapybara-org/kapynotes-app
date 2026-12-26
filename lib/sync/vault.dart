@@ -196,6 +196,16 @@ class Vault {
 
   List<int>? _noteDayIdKey;
 
+  /// The id of the record linking [noteId] to the meeting it was made from,
+  /// in the same way under a key of its own. Mirrors
+  /// `packages/contract/src/days.ts`.
+  String noteMeetingRecordId(String noteId) => _recordId(
+    _noteMeetingIdKey ??= _idKey('kapynotes note meeting ids v1'),
+    noteId,
+  );
+
+  List<int>? _noteMeetingIdKey;
+
   /// The id of the record holding a Kapy AI chat, in the same way under a key
   /// of its own. Mirrors `packages/contract/src/chats.ts`.
   String chatRecordId(String chatId) => _recordId(

@@ -654,7 +654,7 @@ class _PhoneAccountCard extends StatelessWidget {
         final signedOut = account.state == AccountState.signedOut;
         final line = signedIn && !AppPlatform.isAndroid
             ? '${SettingsSection.account.label} · $words'
-            : words.replaceFirst('this device', 'this phone');
+            : words.replaceFirst('this device', 'this $thisPhoneWord');
         final stacked = MediaQuery.textScalerOf(context).scale(10) > 15;
         final signIn = signedOut ? _SignInPill(onTap: onTap) : null;
         final text = Column(

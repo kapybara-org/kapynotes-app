@@ -59,6 +59,42 @@ std::wstring FormatCountry() {
   return std::wstring(buffer, written - 1);
 }
 
+// "First day of week" in Region settings, as Dart's DateTime.weekday: Windows
+// counts Monday as 0 and Dart as 1. Null where Windows did not answer.
+EncodableValue FirstWeekday() {
+  wchar_t buffer[4] = {};
+  if (::GetLocaleInfoEx(LOCALE_NAME_USER_DEFAULT, LOCALE_IFIRSTDAYOFWEEK,
+                        buffer, static_cast<int>(std::size(buffer))) <= 1) {
+    return EncodableValue();
+  }
+  int day = buffer[0] - L'0';
+  if (day < 0 || day > 6) {
+    return EncodableValue();
+  }
+  return EncodableValue(day + 1);
+}
+
+// Whether the "Short time" format the taskbar clock uses is 24-hour: "HH:mm"
+// has an H, "h:mm tt" an h. Text in single quotes is literal and skipped.
+EncodableValue Use24Hour() {
+  wchar_t buffer[80] = {};
+  if (::GetLocaleInfoEx(LOCALE_NAME_USER_DEFAULT, LOCALE_SSHORTTIME, buffer,
+                        static_cast<int>(std::size(buffer))) <= 1) {
+    return EncodableValue();
+  }
+  bool quoted = false;
+  for (const wchar_t* c = buffer; *c != L'\0'; ++c) {
+    if (*c == L'\'') {
+      quoted = !quoted;
+    } else if (!quoted && *c == L'H') {
+      return EncodableValue(true);
+    } else if (!quoted && *c == L'h') {
+      return EncodableValue(false);
+    }
+  }
+  return EncodableValue();
+}
+
 }  // namespace
 
 std::unique_ptr<flutter::MethodChannel<EncodableValue>>
@@ -69,6 +105,13 @@ RegisterSystemRegionChannel(flutter::BinaryMessenger* messenger) {
   channel->SetMethodCallHandler(
       [](const flutter::MethodCall<EncodableValue>& call,
          std::unique_ptr<flutter::MethodResult<EncodableValue>> result) {
+        if (call.method_name() == "time") {
+          result->Success(EncodableValue(flutter::EncodableMap{
+              {EncodableValue("firstWeekday"), FirstWeekday()},
+              {EncodableValue("use24Hour"), Use24Hour()},
+          }));
+          return;
+        }
         if (call.method_name() != "region") {
           result->NotImplemented();
           return;

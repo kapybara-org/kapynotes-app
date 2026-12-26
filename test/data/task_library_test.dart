@@ -62,6 +62,20 @@ void main() {
     expect(wordsOf(task), 'Buy milk');
   });
 
+  test('entryAt finds the record of a note’s task line, and none for a line '
+      'with no task', () async {
+    final created = notes.create(body: 'Errands\n☐ Buy milk\n☐ Post it');
+    await Future<void>.delayed(Duration.zero);
+    final note = notes.byId(created.id)!;
+    final lines = taskLines(note.body);
+    final post = library.entryAt(note, lines[1])!;
+    expect(wordsOf(post), 'Post it');
+    expect(wordsOf(library.entryAt(note, lines[0])!), 'Buy milk');
+    final other = notes.create(body: 'Other\n☐ Buy milk');
+    await Future<void>.delayed(Duration.zero);
+    expect(library.entryAt(notes.byId(other.id)!, lines[1]), isNull);
+  });
+
   test(
     'reconcileNow makes the index current before anything else runs',
     () async {

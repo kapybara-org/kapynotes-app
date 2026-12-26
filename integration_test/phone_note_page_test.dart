@@ -17,6 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/core/region_time.dart';
 import 'package:kapy_notes/data/folders.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
@@ -240,7 +241,7 @@ void main() {
       selection: TextSelection.collapsed(offset: paragraphEnd + typed.length),
     );
     await tester.pumpAndSettle();
-    expect(timeLine(), '9:41');
+    expect(timeLine(), clockTime(_now));
     final header = tester.getRect(
       find.byKey(const ValueKey('phone-note-header')),
     );

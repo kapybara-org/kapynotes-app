@@ -34,6 +34,7 @@ import 'window_drag_area.dart';
 enum LibrarySpace {
   notes,
   tasks,
+  calendar,
   drawings,
   shared;
 
@@ -42,6 +43,7 @@ enum LibrarySpace {
   String get title => switch (this) {
     LibrarySpace.notes => 'My notes',
     LibrarySpace.tasks => 'Tasks',
+    LibrarySpace.calendar => 'Calendar',
     LibrarySpace.drawings => 'Drawings',
     LibrarySpace.shared => 'Shared',
   };
@@ -67,6 +69,7 @@ class SpacesRail extends StatelessWidget {
     required this.onSettingsPressed,
     this.invitations,
     this.tasks = false,
+    this.calendar = false,
     this.streak,
     this.settingsShortcut,
     this.updates,
@@ -94,6 +97,10 @@ class SpacesRail extends StatelessWidget {
   /// Whether Tasks is on the rail: a build with no task index has none. It
   /// carries no count, as D01 draws it; only Shared has a badge.
   final bool tasks;
+
+  /// Whether Calendar is on the rail, after Tasks: on a computer, which
+  /// reads calendars.
+  final bool calendar;
 
   /// The run of days something has been written. Left out while there is no
   /// run to show: a zero would be a reproach rather than a record.
@@ -138,7 +145,6 @@ class SpacesRail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.palette;
     final invitations = this.invitations;
     final streak = this.streak;
     final onAccountPressed = this.onAccountPressed;
@@ -163,17 +169,8 @@ class SpacesRail extends StatelessWidget {
     return FocusTraversalGroup(
       child: Material(
         type: MaterialType.transparency,
-        child: Container(
+        child: SizedBox(
           width: width + MediaQuery.paddingOf(context).left,
-          decoration: BoxDecoration(
-            color: palette.railBackground,
-            border: Border(
-              right: BorderSide(
-                color: palette.paneEdge,
-                width: AppHairline.of(context),
-              ),
-            ),
-          ),
           child: SafeArea(
             right: false,
             child: Column(
@@ -209,6 +206,14 @@ class SpacesRail extends StatelessWidget {
                                   LibrarySpace.tasks,
                                   icon: KapyIcons.checklistRounded,
                                   label: 'Tasks',
+                                ),
+                              ],
+                              if (calendar) ...[
+                                const SizedBox(height: 8),
+                                destination(
+                                  LibrarySpace.calendar,
+                                  icon: KapyIcons.calendarDateOutlined,
+                                  label: 'Calendar',
                                 ),
                               ],
                               const SizedBox(height: 8),
@@ -274,7 +279,8 @@ class SpacesRail extends StatelessWidget {
                     syncStatus: syncStatus,
                   ),
                 ],
-                const SizedBox(height: 20),
+                // 20 from the window's foot, with the pane's inset under it.
+                const SizedBox(height: 12),
               ],
             ),
           ),
@@ -1163,12 +1169,12 @@ class _Dot extends StatelessWidget {
 
 /// Where the regular layout's rail goes: the phone bar's tabs, and Tasks,
 /// which a phone reaches from Home's header.
-enum TouchSpace { notes, folders, kapyAi, tasks }
+enum TouchSpace { notes, folders, kapyAi, tasks, calendar }
 
 /// The rail of the regular layout, where a touch screen has room for the
 /// list beside the note (Duo, p-E-0): the + at its top, then Notes, Folders,
-/// Kapy AI and Tasks, the places the phone's bar goes, and at its foot the
-/// writing streak and S, which opens Settings. Folded, the same places are
+/// Kapy AI, Tasks and Calendar, the places the phone's bar goes, and at its
+/// foot the writing streak and S, which opens Settings. Folded, the same places are
 /// on the phone's bar.
 class TouchRail extends StatelessWidget {
   const TouchRail({
@@ -1293,6 +1299,11 @@ class TouchRail extends StatelessWidget {
                               KapyIcons.checklistRounded,
                               'Tasks',
                             ),
+                          destination(
+                            TouchSpace.calendar,
+                            KapyIcons.calendarDateOutlined,
+                            'Calendar',
+                          ),
                         ],
                       ),
                     ),
@@ -1323,11 +1334,13 @@ class TouchRail extends StatelessWidget {
   }
 }
 
-/// The tabs along a phone's bar (M01): Notes, under its Notes and Folders
-/// headings, with Drawings and Shared as pages of Folders; Tasks; and Kapy AI.
-enum PhoneTab { notes, tasks, kapyAi }
+/// The tabs along a phone's bar (M01, P01): Notes, under its Notes and
+/// Folders headings, with Drawings and Shared as pages of Folders; Tasks;
+/// Calendar; and Kapy AI.
+enum PhoneTab { notes, tasks, calendar, kapyAi }
 
-/// A phone's way around: Notes, Tasks and Kapy AI along the bottom, and the
+/// A phone's way around: Notes, Tasks, Calendar and Kapy AI along the
+/// bottom, and the
 /// + on its own beside them. A tap or a hold on the + opens [createActions],
 /// the desktop's New, unless [onTapPlus] gives a tap its own. Both phones
 /// float the same capsule over the tab's [page] (Liquid Glass P1), glass on
@@ -1528,6 +1541,13 @@ class _PhoneSpacesState extends State<PhoneSpaces>
     (to: PhoneTab.notes, icon: KapyIcons.noteOutlined, label: 'Notes'),
     if (widget.showTasks)
       (to: PhoneTab.tasks, icon: KapyIcons.checklistRounded, label: 'Tasks'),
+    // Always there: a person's own tasks and notes fill it before any
+    // calendar is connected.
+    (
+      to: PhoneTab.calendar,
+      icon: KapyIcons.calendarDateOutlined,
+      label: 'Calendar',
+    ),
     if (widget.showKapyAi)
       (to: PhoneTab.kapyAi, icon: KapyIcons.sparklesOutlined, label: 'Kapy AI'),
   ];
@@ -2468,11 +2488,12 @@ class _CreateMenuRoute extends PopupRoute<String> {
                                 child: Row(
                                   spacing: 10,
                                   children: [
-                                    KapyIcon(
-                                      action.icon,
-                                      size: 18,
-                                      color: palette.textSecondary,
-                                    ),
+                                    if (action.icon case final icon?)
+                                      KapyIcon(
+                                        icon,
+                                        size: 18,
+                                        color: palette.textSecondary,
+                                      ),
                                     Expanded(
                                       child: Text(
                                         action.label,

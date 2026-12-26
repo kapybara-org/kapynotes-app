@@ -72,6 +72,13 @@
 # PHONE_EMULATOR_RESTARTS (2) times, and each restart goes in the job summary.
 # Before the first file, and each time it judges the emulator bad, the script
 # logs what holds the emulator's focus, its last ANRs and the runner's load.
+# When, during a file, the app's own "Kapy Notes isn't responding" dialog holds
+# the focus, the script saves the screen, /data/anr (read through the image's
+# su, so adbd and flutter drive's connection stay up) and the device's log in
+# build/screenshots/anr-<file>-<n>, says what the ANR was and where the app's
+# main thread was in one warning and in the job summary, and presses Wait. A
+# file whose app hasn't come back PHONE_ANR_SECONDS (60) after Wait is stopped
+# and counts as failed; one that passes anyway gets a warning saying so.
 # A file whose app the run lost touch with while the emulator stayed online
 # (its VM Service refused, never answered or disappeared) gets adb restarted
 # instead. A VM Service that isn't answering is given up on within about a
@@ -110,13 +117,15 @@ progress=build/screenshots/phone-progress.txt
 limit=$(( ${PHONE_FIRST_FILE_MINUTES:-35} * 60 ))
 launch=${PHONE_LAUNCH_SECONDS:-150}
 stall=${PHONE_STALL_SECONDS:-240}
+anr_seconds=${PHONE_ANR_SECONDS:-60}
+anrs=0
 stopped_files=
 
 wanted() {
   [[ -z ${PHONE_TESTS:-} || " $PHONE_TESTS " == *" $1 "* ]]
 }
 
-tests=(phone_v2 phone_back phone_format_bar phone_sharing phone_home kapy_ai_page kapy_ai_sheet kapy_ai_notice phone_keyboard phone_cursor phone_tasks phone_note_page phone_about phone_note_swipe phone_trash phone_voice_chip phone_card_move phone_voice_window phone_time_line phone_video phone_video_shrink ai_media_native phone_camera phone_page_turn phone_glass_motion phone_recap_story phone_note_open phone_recap_rail phone_update_notice phone_link phone_tab_swipe link_pill_emoji)
+tests=(phone_v2 phone_back phone_format_bar phone_sharing phone_home kapy_ai_page kapy_ai_sheet kapy_ai_notice phone_keyboard phone_cursor phone_tasks phone_note_page phone_when phone_about phone_note_swipe phone_trash phone_voice_chip phone_card_move phone_voice_window phone_time_line phone_video phone_video_shrink ai_media_native phone_camera phone_page_turn phone_glass_motion phone_recap_story phone_note_open phone_recap_rail phone_update_notice phone_calendar phone_link phone_tab_swipe link_pill_emoji phone_share)
 phone_tests=" ${tests[*]} phone_reminders_refused phone_reminders phone_remove_noise phone_recording_away phone_bar_android "
 picked=
 set -f
@@ -264,6 +273,84 @@ system_dialog() {
     grep -v 'com\.kapybara\.kapynotes'
 }
 
+# Whether the app's own "isn't responding" dialog holds the emulator's focus.
+app_dialog() {
+  timeout 15 adb -s "$device" shell dumpsys window 2>/dev/null | tr -d '\r' |
+    grep -m1 'mCurrentFocus=' | grep -q 'Application Not Responding: com\.kapybara\.kapynotes'
+}
+
+# Whether the app takes input again: Android's live input connections, the
+# first Connections list (a later one is the dispatcher as it was at the last
+# ANR), mark none of the app's windows unresponsive.
+app_responsive() {
+  ! timeout 15 adb -s "$device" shell dumpsys input 2>/dev/null | tr -d '\r' | awk '
+    /^  Connections:/ { n++; next }
+    n == 1 && /^  [^ ]/ { exit }
+    n == 1 && /com\.kapybara\.kapynotes\// && /responsive=false/ { hung = 1 }
+    END { exit !hung }'
+}
+
+# Saves what the app's "isn't responding" dialog at file $1 left behind in
+# build/screenshots/anr-$1-$2, and says what the ANR was and where the app's
+# main thread was.
+anr_evidence() {
+  local dir=build/screenshots/anr-$1-$2 trace when subject main
+  mkdir -p "$dir"
+  timeout 30 adb -s "$device" exec-out screencap -p > "$dir/screen.png" 2>/dev/null
+  timeout 60 adb -s "$device" exec-out su 0 tar -cf - -C /data anr 2>/dev/null | tar -xf - -C "$dir" 2>/dev/null
+  timeout 30 adb -s "$device" shell dumpsys dropbox --print data_app_anr > "$dir/dropbox-anr.txt" 2>/dev/null
+  timeout 30 adb -s "$device" logcat -d -t 5000 -b main,system,events,crash > "$dir/logcat.txt" 2>/dev/null
+  trace=$(ls -t "$dir"/anr/anr_* 2>/dev/null | head -1)
+  [[ -n $trace ]] || trace=$dir/dropbox-anr.txt
+  when=$(grep -oE 'anr_[0-9]{4}(-[0-9]{2}){5}' <<< "$trace" | cut -d- -f4-6 | tr - :)
+  [[ -n $when ]] || when=$(grep -m1 -oE '^Timestamp: [0-9-]+ [0-9:]{8}' "$trace" 2>/dev/null | cut -d' ' -f3)
+  when=${when:-$(date -u +%H:%M:%S)}
+  subject=$(grep -m1 '^Subject: ' "$trace" 2>/dev/null | cut -c10- | sed 's/ (.*//' | tr -d '\r')
+  main=$(tr -d '\r' < "$trace" 2>/dev/null | awk '
+    /^"main" / { state = $NF; on = 1; next }
+    on && /^  (at |native: )/ { sub(/^ +(at )?/, ""); frames = frames (n++ ? " < " : "") $0; if (n == 2) exit }
+    on && /^$/ { exit }
+    /^sysTid=/ && !wchan { wchan = $2 }
+    END {
+      if (state) print state (frames ? ", in " frames : "")
+      else if (wchan) print "stuck in the kernel at " wchan
+    }')
+  echo "::warning::Kapy Notes isn't responding at $1_test.dart, $when UTC: ${subject:-no reason recorded}. Its main thread: ${main:-not in the trace}. Saved in anr-$1-$2; pressing Wait"
+  echo "- Kapy Notes wasn't responding at $1_test.dart ($when UTC): ${subject:-no reason recorded}. Main thread: ${main:-not in the trace}. See anr-$1-$2 in the screenshots" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+}
+
+# Presses Wait on the app's "isn't responding" dialog.
+press_wait() {
+  local bounds
+  timeout 30 adb -s "$device" shell uiautomator dump /sdcard/anr-dialog.xml >/dev/null 2>&1
+  bounds=$(timeout 15 adb -s "$device" shell cat /sdcard/anr-dialog.xml 2>/dev/null | tr -d '\r' |
+    grep -oE 'resource-id="android:id/aerr_wait"[^>]*bounds="[^"]*"' | grep -oE 'bounds="[^"]*"')
+  [[ $bounds =~ \[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\] ]] || return 1
+  timeout 15 adb -s "$device" shell input tap \
+    $(( (BASH_REMATCH[1] + BASH_REMATCH[3]) / 2 )) $(( (BASH_REMATCH[2] + BASH_REMATCH[4]) / 2 ))
+}
+
+# Watches file $1's run for the app's own "isn't responding" dialog: saves
+# what it left behind, presses Wait, and notes when the app comes back.
+# Fails once the app hasn't come back PHONE_ANR_SECONDS after Wait.
+anr_watch() {
+  if app_dialog; then
+    if [[ -z $anr_at ]]; then
+      anrs=$(( anrs + 1 )) anr_seen=$(( anr_seen + 1 ))
+      anr_evidence "$1" "$anrs"
+      press_wait || echo "::warning::found no Wait button on Kapy Notes' \"isn't responding\" dialog"
+      anr_at=$SECONDS
+      note "$1_test.dart: Kapy Notes wasn't responding (anr-$1-$anrs), Wait pressed"
+      return 0
+    fi
+  elif [[ -n $anr_at ]] && app_responsive; then
+    echo "Kapy Notes came back $(( SECONDS - anr_at )) seconds after Wait"
+    note "$1_test.dart: Kapy Notes came back after Wait"
+    anr_at=
+  fi
+  [[ -z $anr_at ]] || (( SECONDS - anr_at < anr_seconds ))
+}
+
 # What the emulator and the runner looked like, for the log.
 emulator_state() {
   local focus anrs
@@ -390,7 +477,7 @@ drive() {
         echo "$1" > "$PHONE_TEST_FILE"
       fi
     fi
-    local stopped=false hang= connected=false size=0 now launched= why= served
+    local stopped=false hang= connected=false size=0 now launched= why= served anr_at= anr_seen=0
     note "$1_test.dart run $(( tries + 1 )) started"
     set -m
     flutter "${args[@]}" >&3 2>&1 &
@@ -428,6 +515,9 @@ drive() {
       elif $android && served=$(grep -c 'is not served' "$log") && (( served >= served_limit )); then
         echo "::warning::$1_test.dart was stopped: the emulator's keyboard ignored the app $served times, which a healthy emulator never does"
         why="the emulator's keyboard stopped serving the app"
+      elif $android && ! anr_watch "$1"; then
+        why="Kapy Notes was still not responding $anr_seconds seconds after Wait"
+        echo "::error::$1_test.dart was stopped: $why"
       else
         sleep 5
         continue
@@ -453,6 +543,10 @@ drive() {
     fi
     if (( code == 0 )); then
       note "$1_test.dart passed after $(( SECONDS - started )) s"
+      if (( anr_seen )); then
+        echo "::warning::$1_test.dart passed, but Kapy Notes wasn't responding $anr_seen time(s) during it"
+        echo "- $1_test.dart passed, but Kapy Notes wasn't responding $anr_seen time(s) during it" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+      fi
       if [[ -n $bad ]]; then emulator_bad "$bad" "$1" "$what"; fi
       return 0
     fi

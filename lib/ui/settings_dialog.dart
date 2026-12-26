@@ -45,6 +45,7 @@ import '../speech/summary_instructions.dart';
 import '../speech/transcriber.dart';
 import '../sync/account.dart';
 import '../sync/config.dart';
+import '../sync/device_name.dart';
 import 'account/encryption_pane.dart';
 import 'account/password_row.dart';
 import 'account/add_ons_group.dart';
@@ -54,6 +55,8 @@ import 'account/sign_out_others_row.dart';
 import 'account/sync_pane.dart';
 import 'app_logo.dart';
 import 'back_forward.dart';
+import 'billing/pro_sheet.dart';
+import 'calendars_pane.dart';
 import 'control_surface.dart';
 import 'editor/editor_context_menu.dart';
 import 'export_import.dart';
@@ -88,6 +91,7 @@ export 'settings/settings_sections.dart'
 part 'settings/about_section.dart';
 part 'settings/account_section.dart';
 part 'settings/appearance_section.dart';
+part 'settings/calendars_section.dart';
 part 'settings/connected_apps_section.dart';
 part 'settings/general_section.dart';
 part 'settings/kapy_ai_section.dart';
@@ -106,6 +110,11 @@ const double _windowsSettingsWindowWidth = 1004;
 
 /// Everything settings search can reach, read as it stands.
 typedef SettingsIndex = List<SettingsSearchEntry<SettingsSection>> Function();
+
+/// The name of the route Settings opens in. Its pages are a stack of their
+/// own, so while one is open the route won't pop on a back gesture, though
+/// nothing in it needs finishing.
+const settingsRouteName = 'settings';
 
 /// Opens settings in the shape the platform wants.
 ///
@@ -184,6 +193,7 @@ Future<void> showSettings(
     if (!context.mounted) return Future<void>.value();
     return showSheetOrDialog<void>(
       context,
+      routeSettings: const RouteSettings(name: settingsRouteName),
       builder: (asSheet) => switch (account) {
         final account? when closesOnceSignedIn => _ClosesOnceSignedIn(
           account: account,
@@ -801,13 +811,15 @@ class _SettingsDialogState extends State<SettingsDialog>
 
   /// A section appears only where its subject does: keys are a desktop
   /// idea, as are the apps that connect to a computer, though a phone lists
-  /// the assistants on the web; updates need the checker or a store; the
-  /// account needs a server; Kapy AI needs a build that carries it.
+  /// the assistants on the web; calendars need the app's calendars; updates
+  /// need the checker or a store; the account needs a server; Kapy AI needs a
+  /// build that carries it.
   bool _isAvailable(SettingsSection section) => switch (section) {
     SettingsSection.shortcuts => AppPlatform.isDesktop,
     SettingsSection.connectedApps =>
       AppPlatform.isDesktop ||
           context.getInheritedWidgetOfExactType<McpScope>() != null,
+    SettingsSection.calendars => CalendarScope.peek(context) != null,
     SettingsSection.about =>
       widget.updates != null || widget.storeUpdates != null,
     SettingsSection.account ||
@@ -964,6 +976,7 @@ class _SettingsDialogState extends State<SettingsDialog>
     SettingsSection.privacy => _privacyGroups(),
     SettingsSection.about => _aboutGroups(),
     SettingsSection.connectedApps ||
+    SettingsSection.calendars ||
     SettingsSection.account ||
     SettingsSection.sharing ||
     SettingsSection.linkDevice => const [],
@@ -995,6 +1008,7 @@ class _SettingsDialogState extends State<SettingsDialog>
   List<Widget> _paneFor(SettingsSection section) => switch (section) {
     SettingsSection.shortcuts => _shortcutsPane(),
     SettingsSection.connectedApps => _connectedAppsPane(),
+    SettingsSection.calendars => _calendarsPane(),
     SettingsSection.account => _accountPane(),
     SettingsSection.sharing => _sharingPane(),
     SettingsSection.linkDevice => [
@@ -1688,6 +1702,9 @@ class _SettingsDialogState extends State<SettingsDialog>
         ..._sharingSearchEntries(widget.account!),
       if (sections.contains(SettingsSection.connectedApps))
         ...mcpSearchEntries(McpScope.maybeOf(context)),
+      if (CalendarScope.peek(context) case final calendars?
+          when sections.contains(SettingsSection.calendars))
+        ...calendarSearchEntries(calendars),
       // Settings that live where they are used. Found here, and said where.
       SettingsSearchEntry(
         section: SettingsSection.notes,
@@ -2018,8 +2035,8 @@ class _SettingsDialogState extends State<SettingsDialog>
     final bottomInset = keyboard > 0 ? 0.0 : media.padding.bottom;
 
     return LayoutBuilder(
-      builder: (context, constraints) => Padding(
-        padding: EdgeInsets.only(bottom: keyboard),
+      builder: (context, constraints) => SheetOverKeyboard(
+        color: palette.sidebarBackground,
         child: SizedBox(
           key: const ValueKey('settings-sheet'),
           height: card

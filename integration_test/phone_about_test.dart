@@ -133,6 +133,10 @@ void main() {
       }
 
       await tap(tester, 'phone-account');
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('settings-section-about')),
+      );
+      await tester.pumpAndSettle();
       final marked = find.descendant(
         of: find.byKey(const ValueKey('settings-section-about')),
         matching: find.byKey(const ValueKey('settings-attention-dot')),

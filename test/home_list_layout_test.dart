@@ -408,19 +408,25 @@ void main() {
         for (final element in rows.evaluate())
           tester.getRect(find.byWidget(element.widget)),
       ];
+      var spaced = 0;
       for (final element in dates.evaluate()) {
         final date = find.byWidget(element.widget);
         final words = tester.getRect(inside(date, find.byType(Text)).first);
         expect(words.left, edge);
         final block = tester.getRect(date);
         expect(block.height, 20);
-        final below = cards
-            .where((card) => card.top > block.bottom)
+        // The last day's label can sit at the list's bottom edge with its
+        // card scrolled out of view under the Notes and Folders tabs.
+        final under = cards.where((card) => card.top > block.bottom);
+        if (under.isEmpty) continue;
+        final below = under
             .map((card) => card.top)
             .reduce((a, b) => a < b ? a : b);
         // The card's top is 4 over its first row's.
         expect(below - 4 - block.bottom, 6);
+        spaced++;
       }
+      expect(spaced, greaterThanOrEqualTo(3));
       final labels = find.byType(SidebarSectionLabel);
       expect(labels, findsWidgets);
       for (final element in labels.evaluate()) {

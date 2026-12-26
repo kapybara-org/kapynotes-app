@@ -2037,7 +2037,10 @@ void main() {
       );
       await ai.ask('What did we decide?', recording: _link);
       final failed = ai.pending! as KapyFailed;
-      expect(failed.message, "Kapy AI doesn't read hidden notes.");
+      expect(
+        failed.message,
+        "Kapy AI doesn't read voice notes in Hidden Notes.",
+      );
       expect(failed.retry, isFalse);
       expect(answers(), isEmpty);
       expect(device.asked, isEmpty);

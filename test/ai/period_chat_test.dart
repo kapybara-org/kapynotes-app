@@ -7,6 +7,7 @@ import 'package:kapy_notes/ai/answer_engine.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/kapy_ai_controller.dart';
 import 'package:kapy_notes/ai/kapy_chat_book.dart';
+import 'package:kapy_notes/ai/meeting_brief.dart';
 import 'package:kapy_notes/ai/period_scope.dart';
 import 'package:kapy_notes/ai/retrieval.dart';
 import 'package:kapy_notes/recaps/recap_engine.dart';
@@ -151,6 +152,25 @@ void main() {
       expect(body['question'], 'What about pricing?');
       expect(notesOf(body), contains('October'));
       expect(notesOf(body), isNot(contains('4321')));
+    },
+  );
+
+  test(
+    'a chat about a period never reads the calendar for Get me ready',
+    () async {
+      final ai = await build();
+      var meetingReads = 0;
+      ai.meetings = (_) {
+        meetingReads++;
+        return const KapyMeetingBrief(
+          text: 'Meeting: Pricing review',
+          links: [KapyLink(KapyLinkKind.meeting, 'key', 'Pricing review')],
+        );
+      };
+      await ai.ask('Get me ready for the pricing review', period: week);
+      expect(meetingReads, 0);
+      expect(notesOf(asked().single), isNot(contains(kapyMeetingTitle)));
+      expect(ai.linksOf(ai.current!.messages.last), isNull);
     },
   );
 

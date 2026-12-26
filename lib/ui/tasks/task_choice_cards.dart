@@ -12,7 +12,7 @@ import '../checklist_pie.dart';
 import '../sidebar_timestamp.dart';
 import 'task_choice.dart';
 import 'task_marks.dart';
-import 'task_details_sheet.dart';
+import 'task_sheet.dart';
 
 /// The Tasks boards' colours (KAPY-62, row D; Refine D v2), each the nearest
 /// of the palette's own. In dark, the few the palette has no role for are
@@ -216,7 +216,11 @@ class TaskCardMeta extends StatelessWidget {
     final words = [?label, ?added].join(' · ');
     return Row(
       children: [
-        if (label != null && !phone) ...[
+        // A note without a colour has no swatch, so its name starts flush
+        // with the task's words.
+        if (label != null &&
+            !phone &&
+            NoteSwatch.coloured(context, item.note)) ...[
           NoteSwatch(note: item.note, size: 8),
           const SizedBox(width: 6),
         ],
@@ -925,6 +929,7 @@ class TaskButton extends StatefulWidget {
     double? innerHeight,
     this.radius = 6,
     this.padding = 10,
+    this.start,
   }) : innerHeight = innerHeight ?? height;
 
   final String semantics;
@@ -940,6 +945,9 @@ class TaskButton extends StatefulWidget {
   final double innerHeight;
   final double radius;
   final double padding;
+
+  /// The padding before the words, where it differs from [padding].
+  final double? start;
 
   @override
   State<TaskButton> createState() => _TaskButtonState();
@@ -970,9 +978,11 @@ class _TaskButtonState extends State<TaskButton> {
               heightFactor: 1,
               child: Container(
                 constraints: BoxConstraints(minHeight: widget.innerHeight),
-                padding: EdgeInsets.symmetric(
-                  horizontal: widget.padding,
-                  vertical: 2,
+                padding: EdgeInsetsDirectional.fromSTEB(
+                  widget.start ?? widget.padding,
+                  2,
+                  widget.padding,
+                  2,
                 ),
                 decoration: BoxDecoration(
                   color: _hovered ? context.palette.highlightOn(fill) : fill,

@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../../data/note.dart';
 import '../../data/note_attachment.dart';
+import '../../data/note_days.dart';
 import '../../data/notes_store.dart';
 import '../../data/stamped.dart';
 import '../../crdt/note_doc.dart';
@@ -10,6 +13,7 @@ import '../../data/task_details.dart';
 import '../../data/task_index.dart';
 import '../../data/task_library.dart';
 import '../../data/task_lines.dart';
+import '../../data/task_repeat.dart';
 import '../editor/editor_formatting.dart';
 import 'task_choice.dart';
 
@@ -60,7 +64,44 @@ class TasksController extends ChangeNotifier {
 
   void _changed() {
     _board = null;
+    if (library.isLoaded) {
+      final resets = index.takeRepeatResets(_canEmpty);
+      if (resets.isNotEmpty) scheduleMicrotask(() => _emptyBoxes(resets));
+    }
     notifyListeners();
+  }
+
+  bool _canEmpty(String id) {
+    final entry = index.byId(id);
+    final note = entry == null ? null : notes.byId(entry.noteId);
+    return note != null && canEdit(note);
+  }
+
+  /// Empties the boxes of repeating tasks ticked in their note that have
+  /// moved on: the tick is in their record, and the line waits for the next
+  /// date. A box someone emptied already, or a line the note no longer
+  /// holds, is left as it is.
+  void _emptyBoxes(Set<String> ids) {
+    for (final id in ids) {
+      final entry = index.byId(id);
+      final note = entry == null ? null : notes.byId(entry.noteId);
+      final doc = entry == null ? null : docOf(entry.noteId);
+      if (entry == null || note == null || doc == null) continue;
+      if (doc.text != note.body || !canEdit(note)) continue;
+      final lines = taskLines(note.body);
+      final at = taskLineIndex(doc, lines, entry.anchor);
+      if (at < 0 || !lines[at].done) continue;
+      _mark(note, lines[at], done: false);
+    }
+  }
+
+  /// Writes [line]'s box in [note] as ticked or empty.
+  void _mark(Note note, TaskLine line, {required bool done}) {
+    final head = note.body.substring(line.start, line.textStart);
+    final glyph = head.indexOf(RegExp('[☐☑]'));
+    final box = glyph >= 0 ? glyph : head.indexOf('[') + 1;
+    final mark = glyph >= 0 ? (done ? '☑' : '☐') : (done ? 'x' : ' ');
+    _rewrite(note, line.start + box, line.start + box + 1, mark);
   }
 
   @override
@@ -132,15 +173,16 @@ class TasksController extends ChangeNotifier {
   /// Ticks or unticks [item]'s box in its note. Unticked from Done, it goes
   /// back in at the end of the list. False when the box can't be written: a
   /// note shared to view only, or one whose text and document disagree.
+  ///
+  /// A repeating task's tick goes through [tickRepeat].
   Future<bool> setDone(TaskItem item, {required bool done}) async {
+    if (done && index.byId(item.id)?.repeating != null) {
+      return await tickRepeat(item) != null;
+    }
     final current = await _current(item);
     if (current == null) return false;
     final (note, line) = current;
-    final head = note.body.substring(line.start, line.textStart);
-    final glyph = head.indexOf(RegExp('[☐☑]'));
-    final box = glyph >= 0 ? glyph : head.indexOf('[') + 1;
-    final mark = glyph >= 0 ? (done ? '☑' : '☐') : (done ? 'x' : ' ');
-    _rewrite(note, line.start + box, line.start + box + 1, mark);
+    _mark(note, line, done: done);
     final at = _stamp();
     _change(
       item,
@@ -156,32 +198,109 @@ class TasksController extends ChangeNotifier {
     return true;
   }
 
-  /// Opens an empty details line under [item], so Add details has somewhere
-  /// to write. A task that already has details is left as it is.
-  Future<void> openDetails(TaskItem item) async {
+  /// The one tick for a repeating task, whichever box was ticked: the tick
+  /// is recorded for the date it's on, or today when that's passed, and the
+  /// task moves to the date after it, its line's box staying empty. On the
+  /// last date it's done, as any task: its line is ticked. Null when the
+  /// box can't be written, as [setDone].
+  Future<RepeatTick?> tickRepeat(TaskItem item) async {
     final current = await _current(item);
-    if (current == null) return;
-    final (note, line) = current;
-    if (taskBlockOf(note.body, line)?.details != null) return;
-    final indent = ' ' * (line.textStart - line.start);
-    if (line.end >= note.body.length) {
-      _rewrite(note, line.end, line.end, '\n$indent');
-    } else if (note.body[line.end] == '\n') {
-      _rewrite(note, line.end + 1, line.end + 1, '$indent\n');
-    } else {
-      _rewrite(note, line.end, line.end, '\n$indent');
+    final before = index.byId(item.id);
+    if (current == null || before?.repeating == null) return null;
+    final at = _stamp();
+    final ticked = before!.tickRepeat(at: at, today: now(), stamp: at);
+    var entry = ticked.entry.copyWith(
+      dot: Stamped(false, at),
+      doNow: Stamped(false, at),
+      touchedAt: at,
+    );
+    if (ticked.last) {
+      final (note, line) = current;
+      _mark(note, line, done: true);
+      entry = entry.copyWith(doneAt: Stamped(at, at));
     }
+    index.update(entry);
+    await reconcileNow();
+    return RepeatTick(
+      before: before,
+      day: ticked.day,
+      next: ticked.last ? null : entry.time.v!.day,
+    );
+  }
+
+  /// Takes [tick] back: the task is on its date again, the tick is undone,
+  /// and a last one is open again.
+  Future<void> undoTick(TaskItem item, RepeatTick tick) async {
+    final last = tick.next == null;
+    final current = last ? await _current(item) : null;
+    final entry = index.byId(item.id);
+    if (entry == null) return;
+    if (current != null && current.$2.done) {
+      _mark(current.$1, current.$2, done: false);
+    }
+    final at = _stamp();
+    final before = tick.before;
+    index.update(
+      entry.copyWith(
+        time: Stamped(before.time.v, at),
+        ticks: capTicks({...entry.ticks, dayKey(tick.day): -at}),
+        dot: Stamped(before.dot.v, at),
+        doNow: Stamped(before.doNow.v, at),
+        doneAt: last ? Stamped(null, at) : null,
+        touchedAt: at,
+      ),
+    );
     await reconcileNow();
   }
 
-  /// Writes [plain] as the words under [item], in its note. Pictures already
-  /// there stay. An empty [plain] takes an empty block away and leaves a note
-  /// that had no details exactly as it was.
-  Future<void> setDetails(TaskItem item, String plain) async {
-    final current = await _current(item);
-    if (current == null) return;
-    final (note, line) = current;
-    final body = replaceTaskDetails(note.body, line, plain);
+  /// Takes back a repeating task's latest tick, as unticking its struck
+  /// row on the Calendar does: the tick is undone, and the task goes back
+  /// to that day while it has moved on past it. False for any other day.
+  bool untickLatest(TaskItem item, DateTime day) {
+    final entry = index.byId(item.id);
+    final time = entry?.time.v;
+    final days = entry == null ? const <DateTime>[] : takenDays(entry.ticks);
+    final note = notes.byId(item.note.id);
+    if (entry == null || time == null || days.isEmpty) return false;
+    if (days.last != day || note == null || !canEdit(note)) return false;
+    final at = _stamp();
+    index.update(
+      entry.copyWith(
+        ticks: {...entry.ticks, dayKey(day): -at},
+        time: time.day.isAfter(day)
+            ? Stamped(TaskTime(day, time.minute, alert: time.alert), at)
+            : null,
+        touchedAt: at,
+      ),
+    );
+    return true;
+  }
+
+  /// Moves a repeating task to its next date without a tick, or an overdue
+  /// one to the first date that's today or later. Returns the date it moved
+  /// from and to, or null when there's none left to move to or its note
+  /// can't be changed.
+  ({TaskTime from, DateTime to})? skip(TaskItem item) {
+    final entry = index.byId(item.id);
+    final note = notes.byId(item.note.id);
+    if (note == null || !canEdit(note)) return null;
+    final from = entry?.time.v;
+    final to = entry?.skipTo(now());
+    if (from == null || to == null) return null;
+    final at = _stamp();
+    index.update(
+      entry!.copyWith(
+        time: Stamped(TaskTime(to, from.minute, alert: from.alert), at),
+        touchedAt: at,
+      ),
+    );
+    return (from: from, to: to);
+  }
+
+  /// Writes [body] over [note]'s text as the one stretch that differs, so
+  /// the characters either side keep their place, and the tasks anchored in
+  /// them their identity.
+  void _rewriteTo(Note note, String body) {
     if (body == note.body) return;
     var start = 0;
     final oldLen = note.body.length;
@@ -199,27 +318,189 @@ class TasksController extends ChangeNotifier {
       tail++;
     }
     _rewrite(note, start, oldLen - tail, body.substring(start, newLen - tail));
+  }
+
+  /// Writes [plain] as the words under [item], in its note: its description.
+  /// Pictures already there stay. An empty [plain] takes an empty block away
+  /// and leaves a note that had no details exactly as it was.
+  Future<void> setDetails(TaskItem item, String plain) async {
+    final current = await _current(item);
+    if (current == null) return;
+    final (note, line) = current;
+    _rewriteTo(note, replaceTaskDetails(note.body, line, plain));
     await reconcileNow();
   }
 
+  /// Changes [item]'s words in its note, on one line. Its place in the list,
+  /// its picks and its time stay with it, even when the edit takes the first
+  /// character its record is anchored to. False when nothing was written:
+  /// empty words, a note shared to view only, or the task gone. Returns the
+  /// task's id afterwards, which a new first character can change.
+  Future<String?> setWords(TaskItem item, String words) async {
+    final text = words.replaceAll(RegExp(r'\s*\n\s*'), ' ').trim();
+    if (text.isEmpty) return null;
+    final current = await _current(item);
+    if (current == null) return null;
+    final (note, line) = current;
+    if (note.body.substring(line.textStart, line.end) == text) return item.id;
+    final before = index.byId(item.id)!;
+    final from = _stamp();
+    _rewriteTo(note, note.body.replaceRange(line.textStart, line.end, text));
+    await reconcileNow();
+    if (index.byId(item.id) != null) return item.id;
+    return _carry(before, noteId: note.id, from: from, words: text);
+  }
+
+  /// Gives [before]'s place, picks and time to the task that came back in
+  /// [noteId] since [from] with [words], once its own record has gone, and
+  /// returns that task's id.
+  String? _carry(
+    TaskEntry before, {
+    required String noteId,
+    required int from,
+    required String words,
+  }) {
+    for (final back in [...read().open, ...read().done]) {
+      if (back.note.id != noteId || back.entry.addedAt < from) continue;
+      if (back.words != words) continue;
+      index.update(
+        before.movedTo(
+          id: back.id,
+          anchor: back.entry.anchor,
+          words: back.entry.words,
+          noteId: noteId,
+        ),
+      );
+      return back.id;
+    }
+    return null;
+  }
+
+  /// Whether [item] can go to another note: its note is this person's to
+  /// change and nothing under it is a picture, a video or a file, which stay
+  /// with the note they were added to.
+  bool canMove(TaskItem item) =>
+      canEdit(item.note) &&
+      !(item.details?.hasMedia ?? false) &&
+      !_holdsPicture(item.note.body, item.line);
+
+  /// Whether a picture's mark sits on the task's own line, as a paste or an
+  /// older note can leave it: a move would part it from its picture.
+  bool _holdsPicture(String body, TaskLine line) =>
+      body.substring(line.start, line.end).contains('\uFFFC');
+
+  /// Moves [item], with its description, to the end of [noteId], or of the
+  /// note for tasks with no note when null. It keeps its place in the list,
+  /// its picks and its time. Returns its id there and what moves it back, or
+  /// null when it couldn't move: see [canMove], and a target this person
+  /// can't change.
+  Future<({String? id, Future<void> Function() undo})?> moveTo(
+    TaskItem item,
+    String? noteId,
+  ) async {
+    if (!canMove(item)) return null;
+    final target = noteId == null ? read().home : notes.byId(noteId);
+    if (noteId != null && target == null) return null;
+    if (target?.id == item.note.id) return null;
+    if (target != null && !canEdit(target)) return null;
+    final current = await _current(item);
+    if (current == null) return null;
+    final (source, line) = current;
+    final block = taskBlockOf(source.body, line);
+    if ((block?.details?.hasMedia ?? false) ||
+        _holdsPicture(source.body, line)) {
+      return null;
+    }
+    final end = block?.details?.end ?? line.end;
+    final indent = RegExp(
+      r'^[ \t]*',
+    ).stringMatch(source.body.substring(line.start, line.textStart))!;
+    final lines = source.body.substring(line.start, end).split('\n');
+    final moved = [
+      for (final each in lines)
+        each.startsWith(indent)
+            ? each.substring(indent.length)
+            : each.trimLeft(),
+    ].join('\n');
+    final last = end >= source.body.length;
+    final cutFrom = last && line.start > 0 ? line.start - 1 : line.start;
+    final cutTo = last ? end : end + 1;
+    final cut = source.body.substring(cutFrom, cutTo);
+    final before = index.byId(item.id)!;
+    final words = item.words;
+    final from = _stamp();
+    _rewrite(source, cutFrom, cutTo, '');
+    final String into;
+    if (target == null) {
+      into = notes.create(body: '${TaskBoard.homeTitle}\n$moved').id;
+    } else {
+      final now = notes.byId(target.id)!;
+      final glue = now.body.isEmpty || now.body.endsWith('\n') ? '' : '\n';
+      _rewrite(now, now.body.length, now.body.length, '$glue$moved');
+      into = target.id;
+    }
+    await reconcileNow();
+    final id = _carry(before, noteId: into, from: from, words: words);
+    Future<void> undo() async {
+      final there = read().open
+          .followedBy(read().done)
+          .where((each) => each.note.id == into && each.words == words);
+      final back = notes.byId(source.id);
+      if (there.isEmpty || back == null) return;
+      final current = await _current(there.last);
+      if (current == null) return;
+      final (holder, at) = current;
+      final heldEnd = taskBlockOf(holder.body, at)?.details?.end ?? at.end;
+      final heldLast = heldEnd >= holder.body.length;
+      final takeFrom = heldLast && at.start > 0 ? at.start - 1 : at.start;
+      final takeTo = heldLast ? heldEnd : heldEnd + 1;
+      final carried = index.byId(there.last.id)!;
+      final again = _stamp();
+      _rewrite(holder, takeFrom, takeTo, '');
+      // The note for tasks with no note goes again if this move made it and
+      // nothing else came to it.
+      if (target == null &&
+          notes.byId(holder.id)?.body.trim() == TaskBoard.homeTitle) {
+        notes.delete(holder.id);
+      }
+      final home = notes.byId(source.id)!;
+      final put = cutFrom.clamp(0, home.body.length);
+      _rewrite(home, put, put, cut);
+      await reconcileNow();
+      _carry(carried, noteId: source.id, from: again, words: words);
+    }
+
+    return (id: id, undo: undo);
+  }
+
   /// Adds a task at the end of [noteId]'s text, or of the note for tasks
-  /// with no note, made on first use. Returns the new task's id once the
-  /// index holds it, and adds nothing to a note this person cannot change.
-  Future<String?> add(String words, {String? noteId}) async {
+  /// with no note, made on first use, with [time] and [description] when
+  /// given, the description as the lines indented under it. Returns the
+  /// new task's id once the index holds it. Adds nothing to a note this
+  /// person cannot change, and takes its line back out, or the note it made,
+  /// when the index never takes the task in.
+  Future<String?> add(
+    String words, {
+    String? noteId,
+    TaskTime? time,
+    TaskRepeat? repeat,
+    String description = '',
+  }) async {
     final text = words.trim();
     if (text.isEmpty) return null;
     final from = _stamp();
     final target = noteId == null ? read().home : notes.byId(noteId);
     if (target != null && !canEdit(target)) return null;
     final String id;
+    final String line;
     if (target == null) {
-      id = notes
-          .create(body: '${TaskBoard.homeTitle}\n$uncheckedPrefix$text')
-          .id;
+      line = '$uncheckedPrefix$text';
+      id = notes.create(body: '${TaskBoard.homeTitle}\n$line').id;
     } else {
       final body = target.body;
       final glue = body.isEmpty || body.endsWith('\n') ? '' : '\n';
-      _rewrite(target, body.length, body.length, '$glue$uncheckedPrefix$text');
+      line = '$glue$uncheckedPrefix$text';
+      _rewrite(target, body.length, body.length, line);
       id = target.id;
     }
     await reconcileNow();
@@ -227,7 +508,20 @@ class TasksController extends ChangeNotifier {
       for (final item in read().open)
         if (item.note.id == id && item.entry.addedAt >= from) item,
     ];
-    return added.isEmpty ? null : added.last.id;
+    if (added.isEmpty) {
+      final now = notes.byId(id);
+      if (target == null) {
+        notes.delete(id);
+      } else if (now != null && now.body.endsWith(line)) {
+        _rewrite(now, now.body.length - line.length, now.body.length, '');
+      }
+      return null;
+    }
+    if (time != null) setWhen(added.last, time, repeat: repeat);
+    if (description.trim().isNotEmpty) {
+      await setDetails(added.last, description.trim());
+    }
+    return added.last.id;
   }
 
   /// Takes [item]'s line out of its note, and returns what puts it back
@@ -285,6 +579,44 @@ class TasksController extends ChangeNotifier {
       ),
     );
     return at;
+  }
+
+  /// Gives [item] a time, or takes its time away with null. A repeat stays
+  /// with a time that moves, as a drag on the Calendar moves one date, and
+  /// goes with a time taken away, since a repeat needs a date.
+  void setTime(TaskItem item, TaskTime? time) {
+    final entry = index.byId(item.id);
+    if (entry == null) return;
+    setWhen(item, time, repeat: entry.repeat.v);
+  }
+
+  /// Gives [item] a time and how it repeats, as When saves them: [repeat]
+  /// a rule, or null for one date. The rule is written only when it
+  /// changes, so a task that never repeated carries none.
+  void setWhen(TaskItem item, TaskTime? time, {required TaskRepeat? repeat}) {
+    final at = _stamp();
+    final rule = time == null ? null : repeat;
+    _change(
+      item,
+      (entry) => entry.copyWith(
+        time: Stamped(time, at),
+        repeat: entry.repeat.v == rule ? null : Stamped(rule, at),
+        touchedAt: at,
+      ),
+    );
+  }
+
+  /// Gives the open task [words] in the note [noteId] [time], repeating
+  /// never: what Kapy AI does for a task it has just written. False when
+  /// the note holds no such task.
+  Future<bool> timeTaskIn(String noteId, String words, TaskTime time) async {
+    await reconcileNow();
+    final item = read().open
+        .where((item) => item.note.id == noteId && item.words == words)
+        .lastOrNull;
+    if (item == null) return false;
+    setWhen(item, time, repeat: null);
+    return true;
   }
 
   /// Chosen: a dot, so it waits in Up next or is your choice so far.
@@ -486,4 +818,19 @@ class TasksController extends ChangeNotifier {
     }
     notifyListeners();
   }
+}
+
+/// What a repeating task's tick did, for its toast and its Undo.
+@immutable
+class RepeatTick {
+  const RepeatTick({required this.before, required this.day, this.next});
+
+  /// The task as it was.
+  final TaskEntry before;
+
+  /// The day the tick counts for.
+  final DateTime day;
+
+  /// The date it moved to; null when that was the last one.
+  final DateTime? next;
 }

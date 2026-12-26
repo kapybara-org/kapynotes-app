@@ -288,8 +288,9 @@ void main() {
       status: KapyActStatus.applied,
       taskNoteId: 'rahul',
       task: KapyTaskMade(
-        text: 'Call Rahul Sharma · 7 Dec 2027',
-        when: AskWhen(DateTime(2027, 12, 7), nextYear: true),
+        text: 'Call Rahul Sharma',
+        when: AskWhen(DateTime(2027, 12, 7), minute: 540, nextYear: true),
+        reminds: true,
       ),
     );
     ai.undoable.add('a1');
@@ -299,17 +300,19 @@ void main() {
       findsOneWidget,
     );
     expect(
-      find.text('Task: Call Rahul Sharma · 7 Dec 2027', findRichText: true),
+      find.text(
+        'Task: Call Rahul Sharma · 7 Dec 2027, 9:00 · with a reminder',
+        findRichText: true,
+      ),
       findsOneWidget,
     );
     expect(
-      find.text('7 Dec has passed this year, so the task is for 7 Dec 2027.'),
+      find.text(
+        '7 Dec has passed this year, so the task is for 7 Dec 2027, 9:00.',
+      ),
       findsOneWidget,
     );
-    expect(
-      find.text('Kapy Notes can’t remind you yet, so the date is in the task.'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('can’t remind you'), findsNothing);
     expect(find.text('Undo'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('kapy-ai-new-task-rahul')));
@@ -341,6 +344,38 @@ void main() {
         ),
       ),
       ['Kapy Notes can’t remind you yet, so the date is in the task.'],
+    );
+    expect(
+      KapyAiChange.taskLines(
+        KapyTaskMade(
+          text: 'Call Rahul',
+          when: AskWhen(DateTime(2026, 12, 24), minute: 540),
+        ),
+      ),
+      [
+        'Kapy AI couldn’t set the task’s time, 24 Dec 2026, 9:00. Open the '
+            'task to set it.',
+      ],
+    );
+    expect(
+      KapyAiChange.taskLines(
+        KapyTaskMade(
+          text: 'Call Rahul',
+          when: AskWhen(DateTime(2026, 12, 24), minute: 540),
+          reminds: true,
+        ),
+      ),
+      isEmpty,
+    );
+    expect(
+      KapyAiChange.taskLines(
+        KapyTaskMade(
+          text: 'Call Rahul · 23 Dec 2026, 9:00',
+          when: AskWhen(DateTime(2026, 12, 23), minute: 540),
+          timePassed: true,
+        ),
+      ),
+      ['23 Dec 2026, 9:00 has passed, so the task has no reminder.'],
     );
   });
 

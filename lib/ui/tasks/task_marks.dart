@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/theme.dart';
 import '../../data/note.dart';
 import '../../data/task_board.dart';
+import '../../data/task_repeat.dart';
+import '../reminders/reminder_notices.dart';
 import '../../sync/spaces.dart';
 import '../tag_colours.dart';
 
@@ -87,12 +89,41 @@ class TaskDetailsIcon extends StatelessWidget {
             ? 'Has a picture or video'
             : details.hasPicture
             ? 'Has a picture'
-            : 'Has details',
+            : 'Has a description',
         child: KapyIcon(
           details.hasMedia ? KapyIcons.imageOutlined : KapyIcons.alignLeft,
           size: 14,
           color: context.palette.textTertiary,
         ),
+      ),
+    );
+  }
+}
+
+/// The repeat mark: 14 px, right after a task's time, in the time's own
+/// [color]. A screen reader reads the rule, "Repeats every Friday", after
+/// the time; a pointer's tooltip says the same.
+class RepeatMark extends StatelessWidget {
+  const RepeatMark({
+    super.key,
+    required this.rule,
+    required this.color,
+    this.size = 14,
+  });
+
+  final TaskRepeat rule;
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = 'Repeats ${rule.midSentence}';
+    return Tooltip(
+      message: label,
+      excludeFromSemantics: true,
+      child: Semantics(
+        label: label,
+        child: KapyIcon(ReminderIcons.repeat, size: size, color: color),
       ),
     );
   }
@@ -136,6 +167,10 @@ class NoteSwatch extends StatelessWidget {
   final Note? note;
   final double size;
   final bool round;
+
+  /// Whether [note] has a colour of its own to show, from its first tag.
+  static bool coloured(BuildContext context, Note? note) =>
+      note != null && TagMarks.of(context, note.id).firstOrNull?.colour != null;
 
   @override
   Widget build(BuildContext context) {

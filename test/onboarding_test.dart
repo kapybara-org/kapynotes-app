@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
@@ -10,6 +12,7 @@ import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/notes_store.dart';
+import 'package:kapy_notes/billing/plan_terms.dart';
 import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/rates.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
@@ -537,6 +540,32 @@ void main() {
       expect(find.text('You’re all set'), findsOneWidget);
     });
 
+    testWidgets('a desktop says Pro’s web price when the server has said it', (
+      tester,
+    ) async {
+      final store = MemoryStore();
+      store.data['plans.v1'] = {
+        'enforced': true,
+        'checkedAt': DateTime.now().millisecondsSinceEpoch,
+        'trialDays': 14,
+        'freeNoteLimit': 20,
+        'proWebPrice': {'amount': 2400, 'currency': 'USD'},
+      };
+      final terms = PlanTerms(store: store, api: _NoTerms())..loadCache();
+      addTearDown(terms.dispose);
+      await _launch(
+        tester,
+        store,
+        account: (notes) => signedOutAccount(store, notes, terms: terms),
+      );
+      await _tap(tester, _primary);
+      await _tap(tester, _primary);
+      await _tap(tester, find.byKey(const ValueKey('onboarding-not-now')));
+      expect(find.text('Write without limits'), findsOneWidget);
+      expect(find.text(r'US$24 once'), findsOneWidget);
+      expect(find.text('Price shown at checkout'), findsNothing);
+    });
+
     testWidgets('a phone shows the store’s own price, and Restore', (
       tester,
     ) async {
@@ -688,6 +717,159 @@ void main() {
       expect(find.byKey(const ValueKey('link-back')), findsOneWidget);
       expect(find.byKey(const ValueKey('sign-in-later')), findsNothing);
     }, timeout: const Timeout(Duration(minutes: 2)));
+
+    // KAP-988: signed out, Pro says what a new account starts with, with
+    // Sign in one tap away; signed in by it, Pro says the trial is on.
+    PlanTerms enforcedTerms(MemoryStore store) {
+      store.data['plans.v1'] = {
+        'enforced': true,
+        'checkedAt': DateTime.now().millisecondsSinceEpoch,
+        'trialDays': 14,
+        'freeNoteLimit': 20,
+      };
+      final terms = PlanTerms(store: store, api: _NoTerms())..loadCache();
+      addTearDown(terms.dispose);
+      return terms;
+    }
+
+    Future<void> toPro(WidgetTester tester) async {
+      for (
+        var i = 0;
+        i < 6 && find.text('Write without limits').evaluate().isEmpty;
+        i++
+      ) {
+        await _onward(tester);
+      }
+      expect(find.text('Write without limits'), findsOneWidget);
+    }
+
+    const offer = 'New accounts get 14 days of Pro free, no card needed.';
+    final offerLine = find.byKey(const ValueKey('onboarding-trial-offer'));
+    final proSignIn = find.byKey(const ValueKey('onboarding-pro-sign-in'));
+
+    testWidgets('signed out, Pro says a new account gets days of Pro free, '
+        'and Sign in from it comes back to Pro, which says Pro is on', (
+      tester,
+    ) async {
+      final store = MemoryStore();
+      final terms = enforcedTerms(store);
+      final ends = DateTime.now().add(const Duration(days: 14));
+      final api = FakeBillingApi()
+        ..answer = () => trialFor(const Duration(days: 14));
+      late Account account;
+      await _launch(
+        tester,
+        store,
+        account: (notes) => account = signedOutAccount(
+          store,
+          notes,
+          terms: terms,
+          billingApi: api,
+        ),
+      );
+      await toPro(tester);
+      expect(tester.widget<Text>(offerLine).data, offer);
+      expect(proSignIn, findsOneWidget);
+
+      await _tap(tester, proSignIn);
+      expect(find.text('Your notes, everywhere'), findsOneWidget);
+      expect(find.byKey(const ValueKey('sign-in-trial-offer')), findsOneWidget);
+      await tester.runAsync(() async {
+        await account.signIn(email: 'someone@example.com', password: 'x');
+        await account.billing!.refresh();
+      });
+      await tester.pumpAndSettle();
+      await _tap(tester, find.byKey(const ValueKey('sign-in-later')));
+
+      expect(find.text('Pro is on'), findsOneWidget);
+      expect(
+        find.textContaining('Your account has Pro until ${ends.day} '),
+        findsOneWidget,
+      );
+      expect(find.text('Write without limits'), findsNothing);
+      expect(offerLine, findsNothing);
+      expect(proSignIn, findsNothing);
+    }, timeout: const Timeout(Duration(minutes: 2)));
+
+    testWidgets('on an iPhone, Pro offers no days and no Sign in', (
+      tester,
+    ) async {
+      final store = MemoryStore();
+      final terms = enforcedTerms(store);
+      await _launch(
+        tester,
+        store,
+        size: _iPhone,
+        platform: TargetPlatform.iOS,
+        account: (notes) => signedOutAccount(
+          store,
+          notes,
+          terms: terms,
+          purchases: FakePurchaseStore(),
+        ),
+      );
+      await toPro(tester);
+      expect(offerLine, findsNothing);
+      expect(proSignIn, findsNothing);
+      expect(find.byKey(const ValueKey('onboarding-restore')), findsOneWidget);
+    });
+
+    testWidgets('Back from the sign-in Pro led to on Android is Pro again, '
+        'still offering the days', (tester) async {
+      final store = MemoryStore();
+      final terms = enforcedTerms(store);
+      await _launch(
+        tester,
+        store,
+        size: _iPhone,
+        platform: TargetPlatform.android,
+        account: (notes) => signedOutAccount(
+          store,
+          notes,
+          terms: terms,
+          purchases: FakePurchaseStore(),
+        ),
+      );
+      await toPro(tester);
+      expect(tester.widget<Text>(offerLine).data, offer);
+      expect(
+        tester.getTopLeft(proSignIn).dy,
+        greaterThanOrEqualTo(tester.getBottomLeft(offerLine).dy),
+      );
+      await _tap(tester, proSignIn);
+      expect(find.text('Your notes, everywhere'), findsOneWidget);
+      await _tap(tester, find.byKey(const ValueKey('link-back')));
+      expect(find.text('Write without limits'), findsOneWidget);
+      expect(offerLine, findsOneWidget);
+    });
+
+    testWidgets('no days on offer before plans are enforced, or signed in on '
+        'Free', (tester) async {
+      final store = MemoryStore();
+      await _launch(tester, store, account: _signedOut(store));
+      await toPro(tester);
+      expect(offerLine, findsNothing);
+      expect(proSignIn, findsNothing);
+    });
+
+    testWidgets('signed in on Free, Pro describes Free and offers no days', (
+      tester,
+    ) async {
+      final store = MemoryStore();
+      final terms = enforcedTerms(store);
+      final api = FakeBillingApi()..answer = afterTrial;
+      await _launch(
+        tester,
+        store,
+        signedIn: true,
+        account: (notes) =>
+            signedOutAccount(store, notes, terms: terms, billingApi: api),
+      );
+      await toPro(tester);
+      expect(offerLine, findsNothing);
+      expect(proSignIn, findsNothing);
+      expect(find.text('Pro is on'), findsNothing);
+    });
 
     testWidgets('Pro pressed while signed out comes back to Pro once signed '
         'in, and Back from signing in forgets it', (tester) async {
@@ -941,6 +1123,124 @@ void main() {
       expectStillOnImport(tester);
     });
 
+    testWidgets(
+      'Import’s Pro page signs in through the steps’ own Sign in, and back',
+      (tester) async {
+        tester.view.physicalSize = const Size(1200, 800);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final store = MemoryStore();
+        final notes = NotesStore(store);
+        await notes.load();
+        Future<void> Function()? signIn;
+        var opened = 0;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: KapyTheme.dark(),
+            home: OnboardingFlow(
+              prefs: LayoutPrefs(store),
+              account: signedOutAccount(store, notes),
+              onFinish: () {},
+              onImport: (context) async {
+                opened++;
+                signIn = OnboardingFlow.signInFrom(context);
+                await showDialog<void>(
+                  context: context,
+                  builder: (_) => const Text('Importing'),
+                );
+                return false;
+              },
+            ),
+          ),
+        );
+        await _tap(tester, _primary);
+        await _tap(tester, _primary);
+        await _tap(tester, find.text('Choose an app…'));
+        expect(find.text('Importing'), findsOneWidget);
+        expect(signIn, isNotNull);
+
+        var done = false;
+        unawaited(signIn!().then((_) => done = true));
+        await tester.pumpAndSettle();
+        expect(find.text('Importing'), findsNothing, reason: 'Import closes');
+        expect(find.text('Your notes, everywhere'), findsOneWidget);
+        expect(done, isFalse);
+
+        // Leaving Sign in instead lands back on Import, as it was.
+        await _tap(tester, find.byKey(const ValueKey('link-back')));
+        expect(done, isTrue);
+        expect(find.text('Bring your notes'), findsOneWidget);
+        expect(opened, 1, reason: 'still signed out, so nothing reopens');
+      },
+    );
+
+    testWidgets(
+      'signed in from Import’s Pro page, Import opens again over the steps',
+      (tester) async {
+        tester.view.physicalSize = const Size(1200, 800);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final store = MemoryStore();
+        final notes = NotesStore(store);
+        await notes.load();
+        final account = signedOutAccount(store, notes);
+        await tester.runAsync(account.restore);
+        Future<void> Function()? signIn;
+        var opened = 0;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: KapyTheme.dark(),
+            home: OnboardingFlow(
+              prefs: LayoutPrefs(store),
+              account: account,
+              onFinish: () {},
+              onImport: (context) async {
+                opened++;
+                signIn = OnboardingFlow.signInFrom(context);
+                await showDialog<void>(
+                  context: context,
+                  builder: (_) => const Text('Importing'),
+                );
+                return false;
+              },
+            ),
+          ),
+        );
+        await _tap(tester, _primary);
+        await _tap(tester, _primary);
+        await _tap(tester, find.text('Choose an app…'));
+        var done = false;
+        unawaited(signIn!().then((_) => done = true));
+        await tester.pumpAndSettle();
+        expect(find.text('Your notes, everywhere'), findsOneWidget);
+
+        await tester.runAsync(
+          () => account.signIn(email: 'someone@example.com', password: 'x'),
+        );
+        await tester.pumpAndSettle();
+        await _tap(tester, find.byKey(const ValueKey('sign-in-later')));
+        expect(done, isTrue);
+        expect(opened, 2, reason: 'signed in now, so Import opens again');
+        expect(find.text('Importing'), findsOneWidget);
+      },
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
+
+    testWidgets('outside the steps there is no steps’ Sign in', (tester) async {
+      late BuildContext context;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (value) {
+              context = value;
+              return const SizedBox();
+            },
+          ),
+        ),
+      );
+      expect(OnboardingFlow.signInFrom(context), isNull);
+    });
+
     testWidgets('only Done on Import moves on to the next step', (
       tester,
     ) async {
@@ -1176,4 +1476,9 @@ void main() {
       }
     }
   });
+}
+
+class _NoTerms implements PlanTermsApi {
+  @override
+  Future<PlanTermsAnswer> fetch() => Completer<PlanTermsAnswer>().future;
 }

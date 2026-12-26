@@ -63,6 +63,11 @@ class FakeAsc:
         self.ignore_patch = False
         self.delivery = "COMPLETE"
         self.next_id = 0
+        # What Apple does to the version when the app info gains a locale:
+        # nothing (None), make the version's page for it ("listed"), or make
+        # it and list it only once a create for it was refused ("late").
+        self.apple_makes_pages = None
+        self.unlisted = set()
 
     @staticmethod
     def shot(shot_id, checksum, state="COMPLETE"):
@@ -122,7 +127,7 @@ class FakeAsc:
                                   for l, data in self.info_localizations.items() if data["info"] == parts[1]]}
         if parts[0] == "appStoreVersions" and parts[2:] == ["appStoreVersionLocalizations"]:
             return 200, {"data": [self.localization(l) for l, data in self.localizations.items()
-                                  if data["version"] == parts[1]]}
+                                  if data["version"] == parts[1] and l not in self.unlisted]}
         if parts[0] == "appStoreVersionLocalizations" and parts[2:] == ["appScreenshotSets"]:
             return 200, {"data": [{"id": s, "attributes": {"screenshotDisplayType": display}}
                                   for s, (l, display) in self.sets.items() if l == parts[1]]}
@@ -139,6 +144,29 @@ class FakeAsc:
                     store[parts[1]].update(body["data"]["attributes"])
                 return 200, {}
             return 200, {"data": {"id": parts[1], "attributes": dict(store[parts[1]])}}
+        if path in ("/v1/appStoreVersionLocalizations", "/v1/appInfoLocalizations") and method == "POST":
+            versions = path == "/v1/appStoreVersionLocalizations"
+            attributes = dict(body["data"]["attributes"])
+            relation = body["data"]["relationships"]["appStoreVersion" if versions else "appInfo"]["data"]["id"]
+            same = [found for found, data in (self.localizations if versions else self.info_localizations).items()
+                    if data.get("version" if versions else "info") == relation
+                    and data["locale"] == attributes["locale"]]
+            if same:
+                self.unlisted.difference_update(same)
+                return 409, {"errors": [{"code": "ENTITY_ERROR.ATTRIBUTE.INVALID.DUPLICATE",
+                                         "detail": f"Entity with locale: {attributes['locale']} already exists. "
+                                                   "Try updating."}]}
+            new_id = self.new_id("l" if versions else "il")
+            if versions:
+                self.localizations[new_id] = {"version": relation, **attributes}
+            else:
+                self.info_localizations[new_id] = {"info": relation, **attributes}
+                if self.apple_makes_pages:
+                    made = f"l-apple-{attributes['locale']}"
+                    self.localizations[made] = {"version": "v-new", "locale": attributes["locale"]}
+                    if self.apple_makes_pages == "late":
+                        self.unlisted.add(made)
+            return 201, {"data": {"id": new_id}}
         if path == "/v1/appScreenshotSets" and method == "POST":
             set_id = self.new_id("s")
             relation = body["data"]["relationships"]["appStoreVersionLocalization"]["data"]["id"]
@@ -341,6 +369,14 @@ class AscListingTest(unittest.TestCase):
         [(set_id, _)] = [(s, d) for s, d in self.api.sets.items() if d == ("l-new", "APP_IPAD_PRO_3GEN_129")]
         self.assertEqual(self.checksums(set_id), [asc_listing.md5_of(p) for p in pad])
 
+    def test_version_uploads_an_ipad_set_made_on_its_side(self):
+        pad = self.art("ipad-13", 5, (2752, 2064))
+        del self.api.sets["s-pad"]
+        _, failed = self.run_mode("version")
+        self.assertIsNone(failed, failed)
+        [(set_id, _)] = [(s, d) for s, d in self.api.sets.items() if d == ("l-new", "APP_IPAD_PRO_3GEN_129")]
+        self.assertEqual(self.checksums(set_id), [asc_listing.md5_of(p) for p in pad])
+
     def test_version_leaves_a_set_that_already_matches(self):
         self.api.shots["s-phone"] = [self.api.shot(f"k{i}", asc_listing.md5_of(p)) for i, p in enumerate(self.phone)]
         _, failed = self.run_mode("version")
@@ -404,10 +440,270 @@ class AscListingTest(unittest.TestCase):
         self.assertIn("uploading a screenshot part failed with 403", failed)
         self.assertNotIn(UPLOAD_HOST, failed + out)
 
+    # other locales
+
+    def locale_files(self, overrides=None, version="1.35.24"):
+        """A copy of the repository's metadata with en-GB beside en-US, as ROOT."""
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root)
+        files = {
+            ("app-info", "en-US"): self.info,
+            ("app-info", "en-GB"): {"name": "Kapy Notes: GB", "subtitle": "Diary, to-do list & AI notes",
+                                    "privacyPolicyUrl": "https://kapynotes.com/privacy"},
+            (f"version/{version}", "en-US"): self.copy,
+            (f"version/{version}", "en-GB"): {"description": "GB text", "keywords": "organiser,diary",
+                                              "promotionalText": "GB promo", "marketingUrl": "https://kapynotes.com/app",
+                                              "supportUrl": "https://kapynotes.com/support", "whatsNew": ""},
+        }
+        files.update(overrides or {})
+        for (folder, locale), content in files.items():
+            if content is None:
+                continue
+            os.makedirs(os.path.join(root, "metadata", folder), exist_ok=True)
+            with open(os.path.join(root, "metadata", folder, f"{locale}.json"), "w") as handle:
+                json.dump(content, handle)
+        self.patch(asc_listing, "ROOT", root)
+        self.patch(asc_listing, "APP_INFO_JSON", os.path.join(root, "metadata", "app-info", "en-US.json"))
+        return root
+
+    def held(self, store, parent_key, parent, locale):
+        [(found_id, data)] = [(i, d) for i, d in store.items() if d[parent_key] == parent and d["locale"] == locale]
+        return found_id, data
+
+    def test_version_adds_a_locale_the_version_and_app_info_lack(self):
+        self.locale_files()
+        self.api.localizations["l-fr"] = {"version": "v-new", "locale": "fr-CA", "description": "Texte",
+                                          "keywords": "notes", "promotionalText": "Promo"}
+        before_fr = dict(self.api.localizations["l-fr"])
+        out, failed = self.run_mode("version")
+        self.assertIsNone(failed, failed)
+        _, gb = self.held(self.api.localizations, "version", "v-new", "en-GB")
+        self.assertEqual({k: gb[k] for k in ("description", "keywords", "promotionalText", "marketingUrl",
+                                             "supportUrl")},
+                         {"description": "GB text", "keywords": "organiser,diary", "promotionalText": "GB promo",
+                          "marketingUrl": "https://kapynotes.com/app", "supportUrl": "https://kapynotes.com/support"})
+        self.assertNotIn("whatsNew", gb)
+        _, info = self.held(self.api.info_localizations, "info", "i-new", "en-GB")
+        self.assertEqual((info["name"], info["subtitle"], info["privacyPolicyUrl"]),
+                         ("Kapy Notes: GB", "Diary, to-do list & AI notes", "https://kapynotes.com/privacy"))
+        self.assertEqual(self.api.localizations["l-fr"], before_fr)
+        self.assertFalse(self.held(self.api.info_localizations, "info", "i-live", "en-US")[1].get("privacyPolicyUrl"))
+        self.assertEqual(self.api.localizations["l-new"]["description"], self.copy["description"])
+        self.assertEqual([display for set_id, (loc, display) in self.api.sets.items()
+                          if loc not in ("l-live", "l-new")], [])
+        self.assertIn("version  en-GB is added", out)
+        self.assertIn("(en-US, en-GB)", out)
+
+    def test_version_updates_every_field_of_a_locale_already_there(self):
+        self.locale_files()
+        self.api.localizations["l-gb"] = {"version": "v-new", "locale": "en-GB", "description": "Old GB",
+                                          "keywords": "old", "promotionalText": "Old GB promo"}
+        self.api.info_localizations["il-gb"] = {"info": "i-new", "locale": "en-GB", "name": "Kapy Notes",
+                                                "subtitle": "Old"}
+        out, failed = self.run_mode("version")
+        self.assertIsNone(failed, failed)
+        gb = self.api.localizations["l-gb"]
+        self.assertEqual((gb["description"], gb["keywords"], gb["promotionalText"], gb["marketingUrl"],
+                          gb["supportUrl"]),
+                         ("GB text", "organiser,diary", "GB promo", "https://kapynotes.com/app",
+                          "https://kapynotes.com/support"))
+        self.assertEqual(self.api.localizations["l-new"]["promotionalText"], "Old promo")
+        self.assertEqual(self.api.info_localizations["il-gb"]["subtitle"], "Diary, to-do list & AI notes")
+        self.assertIn("version  en-GB description", out)
+        self.assertNotIn("POST", [method for method, path in self.api.writes() if "Localizations" in path])
+
+    def test_version_dry_run_names_the_locales_it_would_add_and_writes_nothing(self):
+        self.locale_files()
+        out, failed = self.run_mode("version", dry_run=True)
+        self.assertIsNone(failed, failed)
+        self.assertEqual(self.api.writes(), [])
+        self.assertIn("app info en-GB is added", out)
+        self.assertIn("version  en-GB is added", out)
+
+    def test_version_refuses_a_locale_with_no_app_info_before_any_request(self):
+        self.locale_files({("app-info", "en-GB"): None})
+        _, failed = self.run_mode("version")
+        self.assertIn("no metadata/app-info/en-GB.json", failed)
+        self.assertEqual(self.api.requests, [])
+
+    def test_version_refuses_a_locale_over_apples_limits_before_any_request(self):
+        self.locale_files({("version/1.35.24", "en-GB"): {"description": "GB", "keywords": "k" * 101,
+                                                            "promotionalText": "GB promo"}})
+        _, failed = self.run_mode("version")
+        self.assertIn("keywords is 101 bytes in metadata/version/1.35.24/en-GB.json", failed)
+        self.assertEqual(self.api.requests, [])
+
+    def test_promo_sets_each_locale_on_the_live_version(self):
+        self.locale_files()
+        self.api.localizations["l-live-gb"] = {"version": "v-live", "locale": "en-GB", "promotionalText": "Old"}
+        out, failed = self.run_mode("promo")
+        self.assertIsNone(failed, failed)
+        self.assertEqual(self.api.localizations["l-live-gb"]["promotionalText"], "GB promo")
+        self.assertEqual(self.api.localizations["l-live"]["promotionalText"], self.copy["promotionalText"])
+        self.assertIn("promo en-GB promotionalText", out)
+
+    def test_promo_refuses_when_the_live_version_lacks_a_locale(self):
+        self.locale_files()
+        _, failed = self.run_mode("promo")
+        self.assertIn("the live version has no en-GB localization", failed)
+        self.assertEqual(self.api.writes(), [])
+
+    def test_check_reads_every_locale(self):
+        self.locale_files({("version/1.35.24", "en-GB"): {"description": "GB", "keywords": "gb",
+                                                            "promotionalText": ""}})
+        _, failed = self.run_mode("check")
+        self.assertIn("promotionalText is empty in metadata/version/1.35.24/en-GB.json", failed)
+
+    def held_gb(self, matching=False):
+        """en-GB on the version and its app info already, matching the file or not."""
+        self.api.localizations["l-gb"] = (
+            {"version": "v-new", "locale": "en-GB", "description": "GB text", "keywords": "organiser,diary",
+             "promotionalText": "GB promo", "marketingUrl": "https://kapynotes.com/app",
+             "supportUrl": "https://kapynotes.com/support"} if matching else
+            {"version": "v-new", "locale": "en-GB", "description": "Old GB", "keywords": "old",
+             "promotionalText": "Old GB promo"})
+        self.api.info_localizations["il-gb"] = {
+            "info": "i-new", "locale": "en-GB", "name": "Kapy Notes: GB" if matching else "Kapy Notes",
+            "subtitle": "Diary, to-do list & AI notes" if matching else "Old"}
+
+    def test_version_reads_back_every_locale_it_writes(self):
+        self.locale_files()
+        self.held_gb()
+        self.api.localizations["l-new"].update(description=self.copy["description"],
+                                               keywords=self.copy["keywords"])
+        self.api.info_localizations["il-new"].update(name=self.info["name"], subtitle=self.info["subtitle"])
+        self.api.ignore_patch = True
+        _, failed = self.run_mode("version")
+        self.assertIsNotNone(failed)
+        self.assertIn("read back app", failed)
+        self.assertIn("PATCH", [method for method, path in self.api.writes() if path.endswith("-gb")])
+
+    def test_version_writes_only_the_locales_that_differ(self):
+        self.locale_files()
+        self.held_gb(matching=True)
+        _, failed = self.run_mode("version")
+        self.assertIsNone(failed, failed)
+        self.assertEqual([path for _, path in self.api.writes() if path.endswith("-gb")], [])
+        self.assertIn(("PATCH", "/v1/appStoreVersionLocalizations/l-new"), self.api.writes())
+
+    GB_PAGE = {"description": "GB text", "keywords": "organiser,diary", "promotionalText": "GB promo",
+               "marketingUrl": "https://kapynotes.com/app", "supportUrl": "https://kapynotes.com/support"}
+
+    def page(self, locale):
+        _, held = self.held(self.api.localizations, "version", "v-new", locale)
+        return {field: held.get(field) for field in asc_listing.VERSION_CREATE_FIELDS}
+
+    def test_version_fills_the_page_apple_makes_when_the_app_info_gains_a_locale(self):
+        self.locale_files()
+        self.api.apple_makes_pages = "listed"
+        out, failed = self.run_mode("version")
+        self.assertIsNone(failed, failed)
+        self.assertEqual(self.page("en-GB"), self.GB_PAGE)
+        self.assertIn(("PATCH", "/v1/appStoreVersionLocalizations/l-apple-en-GB"), self.api.writes())
+        self.assertNotIn(("POST", "/v1/appStoreVersionLocalizations"), self.api.writes())
+        self.assertIn("read back as sent", out)
+
+    def test_version_fills_a_page_apple_lists_only_after_a_409(self):
+        self.locale_files()
+        self.api.apple_makes_pages = "late"
+        out, failed = self.run_mode("version")
+        self.assertIsNone(failed, failed)
+        self.assertEqual(self.page("en-GB"), self.GB_PAGE)
+        writes = self.api.writes()
+        self.assertEqual(writes.count(("POST", "/v1/appStoreVersionLocalizations")), 1)
+        self.assertLess(writes.index(("POST", "/v1/appStoreVersionLocalizations")),
+                        writes.index(("PATCH", "/v1/appStoreVersionLocalizations/l-apple-en-GB")))
+        self.assertIn("version  en-GB was there already; it is updated", out)
+
+    def test_a_409_other_than_a_duplicate_still_stops(self):
+        self.locale_files()
+        refused = self.api.route
+
+        def route(method, path, query, body):
+            if method == "POST" and path == "/v1/appStoreVersionLocalizations":
+                return 409, {"errors": [{"code": "STATE_ERROR"}]}
+            return refused(method, path, query, body)
+
+        self.api.route = route
+        _, failed = self.run_mode("version")
+        self.assertIn("POST /v1/appStoreVersionLocalizations -> 409", failed)
+
+    def test_a_rerun_finishes_from_where_a_stopped_run_left_off(self):
+        es = {"description": "Texto", "keywords": "notas,agenda", "promotionalText": "Promo MX",
+              "marketingUrl": "https://kapynotes.com/app", "supportUrl": "https://kapynotes.com/support"}
+        self.locale_files({("app-info", "es-MX"): {"name": "Kapy Notes: MX", "subtitle": "Notas y agenda",
+                                                   "privacyPolicyUrl": "https://kapynotes.com/privacy"},
+                           ("version/1.35.24", "es-MX"): {**es, "whatsNew": ""}})
+        self.api.localizations["l-new"].update(description=self.copy["description"],
+                                               keywords=self.copy["keywords"])
+        self.api.info_localizations["il-new"].update(name=self.info["name"], subtitle=self.info["subtitle"])
+        # What the stop on 25 Dec left: the app info has en-GB, and Apple made
+        # the version's en-GB page with nothing in it; es-MX isn't started.
+        self.api.info_localizations["il-gb"] = {"info": "i-new", "locale": "en-GB", "name": "Kapy Notes: GB",
+                                                "subtitle": "Diary, to-do list & AI notes",
+                                                "privacyPolicyUrl": "https://kapynotes.com/privacy"}
+        self.api.localizations["l-apple-en-GB"] = {"version": "v-new", "locale": "en-GB"}
+        self.api.apple_makes_pages = "late"
+
+        out, failed = self.run_mode("version", dry_run=True)
+        self.assertIsNone(failed, failed)
+        self.assertEqual(self.api.writes(), [])
+        for field in asc_listing.VERSION_CREATE_FIELDS:
+            self.assertRegex(out, rf"version  en-GB {field} +\d+  changes")
+        self.assertIn("app info es-MX is added", out)
+        self.assertIn("version  es-MX is added, or updated if Apple makes it with the app info's", out)
+
+        out, failed = self.run_mode("version")
+        self.assertIsNone(failed, failed)
+        self.assertEqual(self.page("en-GB"), self.GB_PAGE)
+        self.assertEqual(self.page("es-MX"), es)
+        self.assertNotIn(("PATCH", "/v1/appStoreVersionLocalizations/l-new"), self.api.writes())
+        self.assertEqual(self.api.writes().count(("POST", "/v1/appInfoLocalizations")), 1)
+
+    def test_promo_writes_only_the_locales_that_differ(self):
+        self.locale_files()
+        self.api.localizations["l-live-gb"] = {"version": "v-live", "locale": "en-GB",
+                                               "promotionalText": "GB promo"}
+        _, failed = self.run_mode("promo")
+        self.assertIsNone(failed, failed)
+        self.assertEqual(self.api.writes(), [("PATCH", "/v1/appStoreVersionLocalizations/l-live")])
+        self.api.requests.clear()
+        out, failed = self.run_mode("promo")
+        self.assertIsNone(failed, failed)
+        self.assertEqual(self.api.writes(), [])
+        self.assertIn("the promotional text already matches; nothing to change", out)
+        self.assertNotIn("set and read back", out)
+
+    def test_version_adds_a_locale_without_the_links_its_file_leaves_empty(self):
+        gb = {"description": "GB text", "keywords": "organiser,diary", "promotionalText": "GB promo",
+              "marketingUrl": "", "supportUrl": "", "whatsNew": ""}
+        self.locale_files({("version/1.35.24", "en-GB"): gb})
+        _, failed = self.run_mode("version")
+        self.assertIsNone(failed, failed)
+        _, held = self.held(self.api.localizations, "version", "v-new", "en-GB")
+        self.assertNotIn("marketingUrl", held)
+        self.assertNotIn("supportUrl", held)
+        self.assertEqual(held["promotionalText"], "GB promo")
+
+    def test_version_refuses_a_locale_whose_promo_is_too_long_before_any_request(self):
+        gb = {"description": "GB text", "keywords": "organiser,diary",
+              "promotionalText": "p" * (asc_listing.PROMO_LIMIT + 1)}
+        self.locale_files({("version/1.35.24", "en-GB"): gb})
+        _, failed = self.run_mode("version")
+        self.assertIn("over Apple's limit", failed)
+        self.assertEqual(self.api.requests, [])
+
+    def test_a_file_that_is_not_json_beside_the_locales_is_no_locale(self):
+        root = self.locale_files()
+        with open(os.path.join(root, "metadata", "version", "1.35.24", ".DS_Store"), "w") as handle:
+            handle.write("")
+        _, failed = self.run_mode("check")
+        self.assertIsNone(failed, failed)
+
     # the repository's art
 
     def test_art_of_the_wrong_size_or_with_alpha_is_refused(self):
-        for size, colour_type, message in (((1290, 2796), 2, "is 1290x2796, not 1320x2868"),
+        for size, colour_type, message in (((1290, 2796), 2, "is 1290x2796, not 1320x2868 or 2868x1320"),
                                            ((1320, 2868), 6, "has an alpha channel")):
             with self.subTest(message=message):
                 shutil.rmtree(os.path.join(self.root, "iphone-6.9"))
@@ -425,7 +721,8 @@ class AscListingTest(unittest.TestCase):
         self.patch(asc_listing, "ASSETS", os.path.join(asc_listing.ROOT, "packaging", "store-assets", "app-store"))
         out, failed = self.run_mode("check")
         self.assertIsNone(failed, failed)
-        self.assertIn("8 screenshot(s) from iphone-6.9", out)
+        self.assertIn("10 screenshot(s) from iphone-6.9", out)
+        self.assertIn("5 screenshot(s) from ipad-13", out)
 
     def test_copy_over_apples_limits_is_refused(self):
         self.assertIn("keywords is 101 bytes", str(self.refused({"keywords": "k" * 101})))

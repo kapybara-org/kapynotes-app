@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Resource shrinking cannot see the reminder icon, which Dart names by its
+     string (lib/notify/plugin_reminder_host.dart), so it is kept by name. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/ic_reminder" />

@@ -3,8 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../ai/kapy_ai.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
+import '../../sync/device_name.dart';
 import '../compact_icon_button.dart';
-import '../side_panel.dart';
 
 /// The pieces every part of Kapy AI is drawn with: the few colours the
 /// palette does not already name in both themes, its type, its buttons and
@@ -29,12 +29,10 @@ extension KapyAiColors on CalcPalette {
       _dark ? const Color(0xFFEB534E) : const Color(0xFFC0332E);
 }
 
-/// What a question's bubble and a picked chip are filled with: the raised
-/// grey beside the page, and the card's colour on the floating panel, whose
-/// well is that same grey.
-Color kapyRaisedFill(BuildContext context) => SidePanelDock.floats(context)
-    ? context.palette.cardBackground
-    : context.palette.controlBackground;
+/// What a question's bubble and a picked chip are filled with: the card's
+/// colour, a step off the pane Kapy AI sits in, beside the page or over it
+/// (Liquid Glass M3).
+Color kapyRaisedFill(BuildContext context) => context.palette.cardBackground;
 
 /// Refine D's card: the card colour, a half-point ring and, in light, a
 /// soft shadow under it. The notes an answer read, the composer, and a
@@ -71,18 +69,9 @@ TextStyle kapyText(
   color: color,
 );
 
-/// What this device is called in a sentence: "Answers stay on this Mac".
-String get kapyDeviceWord => AppPlatform.isMacOS
-    ? 'Mac'
-    : AppPlatform.isIOS
-    ? 'iPhone'
-    : AppPlatform.isAndroid
-    ? 'phone'
-    : 'computer';
-
 /// "this Mac", "this PC": how a sentence names the computer or phone.
 String get kapyThisDevice =>
-    AppPlatform.isWindows ? 'this PC' : 'this $kapyDeviceWord';
+    AppPlatform.isWindows ? 'this PC' : 'this $thisDeviceWord';
 
 /// Gigabytes to one decimal, the way the download is spoken of: "2.6".
 String kapyGigabytes(int bytes) => (bytes / 1000000000).toStringAsFixed(1);

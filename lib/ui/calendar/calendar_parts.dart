@@ -1,0 +1,780 @@
+import 'dart:async';
+
+import 'package:hugeicons/hugeicons.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../calendar/calendar_agenda.dart';
+import '../../calendar/calendar_model.dart';
+import '../../calendar/calendar_prefs.dart';
+import '../../calendar/calendar_region.dart';
+import '../../calendar/calendar_source.dart';
+import '../../calendar/calendar_times.dart';
+import '../../core/theme.dart';
+import '../notes_list.dart' show listCardEdge;
+import '../reminders/reminder_notices.dart';
+import '../tasks/task_marks.dart';
+import 'calendar_when.dart';
+
+/// Where the calendar's items lead, wired by the window.
+class CalendarActions {
+  const CalendarActions({
+    required this.openNote,
+    required this.openTask,
+    required this.openInCalendar,
+    required this.setDone,
+    required this.connect,
+    required this.when,
+    this.meetingNote,
+    this.meetingNoteOf,
+    this.earlierNoteOf,
+  });
+
+  /// Opens a note in Notes.
+  final ValueChanged<String> openNote;
+
+  /// Opens a task in Tasks, with its Details.
+  final ValueChanged<String> openTask;
+
+  /// Opens the Calendar page at a day.
+  final ValueChanged<DateTime> openInCalendar;
+
+  /// Ticks or unticks a task in its note.
+  final void Function(AgendaTask task, bool done) setDone;
+
+  /// Where a calendar is connected: Settings › Calendars.
+  final VoidCallback connect;
+
+  /// Makes a meeting's note, or opens the one made already.
+  final ValueChanged<CalendarEvent>? meetingNote;
+
+  /// The note made from a meeting, this occurrence of it, when there is
+  /// one: Meeting note then reads Open note.
+  final String? Function(CalendarEvent event)? meetingNoteOf;
+
+  /// The note of the last meeting with any of the same people, while "Link
+  /// earlier notes with the same people" is on.
+  final String? Function(CalendarEvent event)? earlierNoteOf;
+
+  /// Opens When for a task's or a note's time, or an empty hour's new
+  /// task or note.
+  final CalendarWhen when;
+}
+
+/// Icons only the calendar draws.
+class CalendarIcons {
+  const CalendarIcons._();
+
+  static const bell = KapyIconData(
+    0xE1C0,
+    HugeIcons.strokeRoundedNotification01,
+  );
+  static const clock = KapyIconData(0xE1C1, HugeIcons.strokeRoundedClock01);
+  static const video = KapyIconData(0xE1C2, HugeIcons.strokeRoundedVideo01);
+  static const people = KapyIconData(
+    0xE1C3,
+    HugeIcons.strokeRoundedUserMultiple,
+  );
+  static const place = KapyIconData(0xE1C4, HugeIcons.strokeRoundedLocation01);
+  static const meetingNote = KapyIconData(
+    0xE1C5,
+    HugeIcons.strokeRoundedNoteEdit,
+  );
+}
+
+const _shortWeekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const _weekdays = [
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+  'Sunday',
+];
+const _shortMonths = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+const _months = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
+String shortWeekday(DateTime day) => _shortWeekdays[day.weekday - 1];
+String weekdayName(DateTime day) => _weekdays[day.weekday - 1];
+String monthName(DateTime day) => _months[day.month - 1];
+
+/// "Thu 10 Dec".
+String shortDate(DateTime day) =>
+    '${shortWeekday(day)} ${day.day} ${_shortMonths[day.month - 1]}';
+
+/// "10 Dec".
+String dayAndMonth(DateTime day) => '${day.day} ${_shortMonths[day.month - 1]}';
+
+/// "Thursday 10 December".
+String longDate(DateTime day) =>
+    '${weekdayName(day)} ${day.day} ${monthName(day)}';
+
+DateTime dateOf(DateTime at) => DateTime(at.year, at.month, at.day);
+
+bool sameDay(DateTime a, DateTime b) =>
+    a.year == b.year && a.month == b.month && a.day == b.day;
+
+/// "Today", "Tomorrow", "Yesterday", or "Thu 10 Dec".
+String relativeDay(DateTime day, DateTime today) {
+  final days = dateOf(day).difference(dateOf(today)).inHours ~/ 24;
+  return switch (days) {
+    0 => 'Today',
+    1 => 'Tomorrow',
+    -1 => 'Yesterday',
+    _ => shortDate(day),
+  };
+}
+
+/// "in 20 min" or "in 1 h 5 min" for a start [ahead] of now, within the hour
+/// it's said for.
+String inMinutes(Duration ahead) {
+  final minutes = (ahead.inSeconds / 60).ceil();
+  if (minutes < 60) return 'in $minutes min';
+  final hours = minutes ~/ 60;
+  final rest = minutes % 60;
+  return rest == 0 ? 'in $hours h' : 'in $hours h $rest min';
+}
+
+/// The colour [event]'s calendar is shown in: the one picked in Settings,
+/// or the calendar's own, or the first calendar colour.
+Color eventColor(CalendarSource? source, CalendarEvent event) {
+  if (source != null) {
+    final calendars = [
+      ...source.deviceCalendars,
+      for (final account in source.accounts) ...source.calendarsOf(account),
+    ];
+    for (final calendar in calendars) {
+      if (calendar.key == event.calendarKey) {
+        return source.prefs.colorOf(calendar) ?? calendarColors.first;
+      }
+    }
+  }
+  return calendarColors.first;
+}
+
+/// Where a meeting happens, as a person reads it: its call's app, or else
+/// its place.
+String? eventPlace(CalendarEvent event) {
+  final host = event.videoLink?.host.toLowerCase();
+  if (host != null) {
+    if (host == 'meet.google.com') return 'Google Meet';
+    if (host.contains('teams.')) return 'Microsoft Teams';
+    if (host.contains('zoom.us')) return 'Zoom';
+  }
+  final location = event.location?.trim();
+  return location == null || location.isEmpty ? null : location;
+}
+
+/// An all-day meeting's chip on the day: the theme's fill, #EDEDED, in
+/// light, where the track's #F1F1F1 would vanish on the #F4F4F4 page; the
+/// track's #1E1E1E in dark.
+Color calendarChipFill(CalcPalette palette) =>
+    palette.brightness == Brightness.dark
+    ? palette.trackBackground
+    : palette.controlBackground;
+
+/// A meeting's fill: the calendar's colour, fainter once it's over.
+Color eventFill(Color color, Brightness brightness, {bool past = false}) =>
+    color.withAlpha(
+      brightness == Brightness.dark
+          ? (past ? 0x14 : 0x33)
+          : (past ? 0x10 : 0x26),
+    );
+
+/// The events of [from] to [to], read while this is on screen.
+///
+/// Showing it opens the calendars, and taking it away closes them, so they
+/// are read, and read again every few minutes, only while something shows
+/// them. With [foregroundOnly], as on a phone, they're closed too while the
+/// app is out of sight, and opened again, and so read, when it's back.
+class CalendarEvents extends StatefulWidget {
+  const CalendarEvents({
+    super.key,
+    required this.source,
+    required this.from,
+    required this.to,
+    required this.builder,
+    this.foregroundOnly = false,
+  });
+
+  final CalendarSource? source;
+  final DateTime from;
+  final DateTime to;
+  final Widget Function(BuildContext context, List<CalendarEvent> events)
+  builder;
+  final bool foregroundOnly;
+
+  @override
+  State<CalendarEvents> createState() => _CalendarEventsState();
+}
+
+class _CalendarEventsState extends State<CalendarEvents> {
+  CalendarRangeView? _view;
+  AppLifecycleListener? _lifecycle;
+
+  /// Whether this holds the source open: not while the app is out of sight
+  /// with [CalendarEvents.foregroundOnly].
+  bool _open = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _setOpen(true);
+    _watch(refresh: false);
+    if (widget.foregroundOnly) {
+      _lifecycle = AppLifecycleListener(
+        onHide: () => _setOpen(false),
+        onShow: () => _setOpen(true),
+      );
+    }
+  }
+
+  void _setOpen(bool open) {
+    if (open == _open) return;
+    _open = open;
+    final calendars = widget.source;
+    if (open) {
+      calendars?.open();
+    } else {
+      calendars?.close();
+    }
+  }
+
+  void _watch({required bool refresh}) {
+    _view?.dispose();
+    final source = widget.source;
+    if (source == null) {
+      _view = null;
+      return;
+    }
+    final read = source.window;
+    _view = source.watchRange(widget.from, widget.to);
+    if (refresh && !read.covers(CalendarWindow(widget.from, widget.to))) {
+      source.refresh();
+    }
+  }
+
+  @override
+  void didUpdateWidget(CalendarEvents old) {
+    super.didUpdateWidget(old);
+    if (old.source != widget.source) {
+      _view?.dispose();
+      _view = null;
+      if (_open) {
+        old.source?.close();
+        widget.source?.open();
+      }
+      _watch(refresh: false);
+    } else if (old.from != widget.from || old.to != widget.to) {
+      _watch(refresh: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _lifecycle?.dispose();
+    _view?.dispose();
+    _setOpen(false);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final view = _view;
+    if (view == null) return widget.builder(context, const []);
+    return ValueListenableBuilder<List<CalendarEvent>>(
+      valueListenable: view,
+      builder: (context, events, _) => widget.builder(context, events),
+    );
+  }
+}
+
+/// [builder] at the time [now] gives, drawn again as each minute turns while
+/// what it draws [showsToday], so the Now line, its time and words like "in
+/// 20 min" keep time, and a new time zone shows within a minute.
+///
+/// It keeps time only while it is on screen with the app in sight: no timer
+/// runs otherwise, and coming back draws it straight away. Only [builder]'s
+/// part is drawn again, so a scroll, an open Details or a drag stays put.
+class CalendarNow extends StatefulWidget {
+  const CalendarNow({
+    super.key,
+    required this.now,
+    required this.builder,
+    this.showsToday,
+  });
+
+  final DateTime Function() now;
+
+  /// Whether what is drawn at a time holds that time's day; always, when
+  /// null.
+  final bool Function(DateTime now)? showsToday;
+
+  final Widget Function(BuildContext context, DateTime now) builder;
+
+  /// How many are waiting for the next minute.
+  @visibleForTesting
+  static int get debugTicking => _CalendarNowState._ticking;
+
+  @override
+  State<CalendarNow> createState() => _CalendarNowState();
+}
+
+class _CalendarNowState extends State<CalendarNow> {
+  static int _ticking = 0;
+
+  late final AppLifecycleListener _lifecycle;
+  Timer? _timer;
+  bool _inSight = true;
+  bool _onScreen = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _inSight = switch (WidgetsBinding.instance.lifecycleState) {
+      AppLifecycleState.hidden ||
+      AppLifecycleState.paused ||
+      AppLifecycleState.detached => false,
+      _ => true,
+    };
+    _lifecycle = AppLifecycleListener(
+      onHide: () {
+        _inSight = false;
+        _wait();
+      },
+      onShow: () {
+        _inSight = true;
+        _turn();
+      },
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _onScreen = TickerMode.valuesOf(context).enabled;
+    _wait();
+  }
+
+  @override
+  void didUpdateWidget(CalendarNow old) {
+    super.didUpdateWidget(old);
+    _wait();
+  }
+
+  @override
+  void dispose() {
+    _stop();
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  void _turn() {
+    if (!mounted) return;
+    setState(() {});
+    _wait();
+  }
+
+  /// Sets the timer for the next minute, when this keeps time.
+  void _wait() {
+    _stop();
+    if (!_inSight || !_onScreen) return;
+    final now = widget.now();
+    if (!(widget.showsToday?.call(now) ?? true)) return;
+    const minute = Duration.microsecondsPerMinute;
+    final into = now.microsecondsSinceEpoch % minute;
+    _timer = Timer(Duration(microseconds: minute - into), () {
+      _timer = null;
+      _ticking--;
+      _turn();
+    });
+    _ticking++;
+  }
+
+  void _stop() {
+    final timer = _timer;
+    if (timer == null) return;
+    timer.cancel();
+    _timer = null;
+    _ticking--;
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, widget.now());
+}
+
+/// A row that answers a click and Return, with the tile the lists use under
+/// the pointer and a ring under the keyboard.
+class CalendarTap extends StatefulWidget {
+  const CalendarTap({
+    super.key,
+    required this.onTap,
+    required this.child,
+    this.label,
+    this.radius = AppRadii.group,
+    this.hover = true,
+  });
+
+  final VoidCallback? onTap;
+  final Widget child;
+  final String? label;
+  final double radius;
+  final bool hover;
+
+  @override
+  State<CalendarTap> createState() => _CalendarTapState();
+}
+
+class _CalendarTapState extends State<CalendarTap> {
+  bool _hovered = false;
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final onTap = widget.onTap;
+    return Semantics(
+      button: onTap != null,
+      label: widget.label,
+      child: FocusableActionDetector(
+        enabled: onTap != null,
+        mouseCursor: onTap == null
+            ? MouseCursor.defer
+            : SystemMouseCursors.click,
+        onShowHoverHighlight: (on) => setState(() => _hovered = on),
+        onShowFocusHighlight: (on) => setState(() => _focused = on),
+        actions: {
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              onTap?.call();
+              return null;
+            },
+          ),
+        },
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: DecoratedBox(
+            position: DecorationPosition.foreground,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(widget.radius),
+              border: _focused
+                  ? Border.all(color: palette.focusRing, width: 1.5)
+                  : null,
+            ),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: widget.hover && _hovered && onTap != null
+                    ? palette.cardRowHover
+                    : null,
+                borderRadius: BorderRadius.circular(widget.radius),
+              ),
+              child: widget.child,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A task's box, ticking it in its note. A repeating task's date ahead
+/// has the repeat mark in its place, since only the next date is real; a
+/// tick from before the latest has no box at all.
+class CalendarTick extends StatelessWidget {
+  const CalendarTick({super.key, required this.task, required this.onChanged});
+
+  final AgendaTask task;
+  final void Function(AgendaTask task, bool done)? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    if (task.ahead) {
+      return SizedBox(
+        key: ValueKey('calendar-ahead-${task.id}'),
+        width: 20,
+        height: 20,
+        child: Center(
+          child: KapyIcon(
+            ReminderIcons.repeat,
+            size: 14,
+            color: context.palette.textTertiary,
+          ),
+        ),
+      );
+    }
+    if (task.tick && !task.undoable) {
+      return const SizedBox.square(dimension: 20);
+    }
+    final onChanged = this.onChanged;
+    return Semantics(
+      checked: task.done,
+      label: task.words,
+      button: true,
+      excludeSemantics: true,
+      onTap: onChanged == null ? null : () => onChanged(task, !task.done),
+      child: GestureDetector(
+        key: ValueKey('calendar-tick-${task.id}'),
+        behavior: HitTestBehavior.opaque,
+        onTap: onChanged == null ? null : () => onChanged(task, !task.done),
+        child: MouseRegion(
+          cursor: onChanged == null
+              ? MouseCursor.defer
+              : SystemMouseCursors.click,
+          child: SizedBox(
+            width: 20,
+            height: 20,
+            child: Center(child: TaskTick(done: task.done)),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A task's words, struck through once it's ticked, at [size] and its line
+/// height.
+TextStyle taskWordsStyle(
+  CalcPalette palette, {
+  required bool done,
+  (double, double) size = (13, 17),
+  bool ahead = false,
+}) =>
+    chromeStyle(
+      size: size.$1,
+      line: size.$2,
+      weight: AppWeight.regular,
+      color: done
+          ? palette.textTertiary
+          : ahead
+          ? palette.textSecondary
+          : palette.textPrimary,
+    ).copyWith(
+      decoration: done ? TextDecoration.lineThrough : null,
+      decorationColor: palette.textTertiary,
+    );
+
+/// The bell a reminder carries, small and grey in a list.
+class ReminderBell extends StatelessWidget {
+  const ReminderBell({super.key, this.size = 13, this.color});
+
+  final double size;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) => KapyIcon(
+    CalendarIcons.bell,
+    size: size,
+    color: color ?? context.palette.textTertiary,
+    semanticLabel: 'Reminds you',
+  );
+}
+
+/// The orange bell on a grid's edge, where a note or task that reminds sits.
+class ReminderPin extends StatelessWidget {
+  const ReminderPin({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Container(
+      width: 14,
+      height: 14,
+      decoration: BoxDecoration(
+        color: palette.accentFill,
+        shape: BoxShape.circle,
+      ),
+      alignment: Alignment.center,
+      child: KapyIcon(
+        CalendarIcons.bell,
+        size: 9,
+        color: palette.onAccent,
+        semanticLabel: 'Reminds you',
+      ),
+    );
+  }
+}
+
+/// One button of Details or the first run: the main action in the accent,
+/// the rest on the raised fill.
+class CalendarButton extends StatelessWidget {
+  const CalendarButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    this.icon,
+    this.main = false,
+    this.large = false,
+  });
+
+  final String label;
+  final VoidCallback? onPressed;
+  final KapyIconData? icon;
+  final bool main;
+
+  /// A phone sheet's or first run's: a full 48 high, words a step larger.
+  final bool large;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final ink = main ? palette.onAccent : palette.textPrimary;
+    final icon = this.icon;
+    return TextButton(
+      onPressed: onPressed,
+      style: TextButton.styleFrom(
+        minimumSize: Size(0, large ? 48 : 30),
+        padding: large
+            ? const EdgeInsets.symmetric(horizontal: 16)
+            : EdgeInsets.only(left: icon == null ? 12 : 10, right: 12),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        backgroundColor: main ? palette.accentFill : palette.controlBackground,
+        foregroundColor: ink,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadii.control),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: large ? 8 : 6,
+        children: [
+          if (icon != null) KapyIcon(icon, size: large ? 18 : 14, color: ink),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: chromeStyle(
+              size: large ? 16 : 13,
+              line: large ? 21 : 17,
+              weight: AppWeight.medium,
+              color: ink,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// What a day's note says under its title: how many tasks it holds and how
+/// many are done, then its first words. A meeting's note leads with its
+/// meeting in place of its first words: "● Standup · 2 tasks · 1 done".
+String noteHighlight({
+  required int tasks,
+  required int done,
+  required String? firstWords,
+  String? meeting,
+}) => [
+  if (meeting != null) '● $meeting',
+  if (tasks > 0) tasks == 1 ? '1 task' : '$tasks tasks',
+  if (tasks > 0 && done > 0) '$done done',
+  if (meeting == null) ?firstWords,
+].join(' · ');
+
+/// A time chip's words: "Today · 12:00".
+String timeWords(CalendarTime time, CalendarRegion region, DateTime today) =>
+    '${relativeDay(time.day, today)} · ${region.minute(time.minute)}';
+
+/// A section's heading over its card: its name, and how many it holds.
+class CalendarHeading extends StatelessWidget {
+  const CalendarHeading({
+    super.key,
+    required this.title,
+    this.count,
+    this.phone = false,
+  });
+
+  final String title;
+  final int? count;
+
+  /// A phone's, a step larger (P01).
+  final bool phone;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final count = this.count;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
+      child: Row(
+        children: [
+          Expanded(
+            child: Semantics(
+              header: true,
+              child: Text(
+                title,
+                style: chromeStyle(
+                  size: phone ? 15 : 13,
+                  line: phone ? 20 : 17,
+                  weight: AppWeight.semibold,
+                  color: palette.textPrimary,
+                ),
+              ),
+            ),
+          ),
+          if (count != null)
+            Text(
+              '$count',
+              style: chromeStyle(
+                size: phone ? 13 : 12,
+                line: phone ? 17 : 16,
+                weight: AppWeight.regular,
+                color: palette.textTertiary,
+                tabular: true,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One card of hairline rows, as the lists draw them.
+class CalendarCard extends StatelessWidget {
+  const CalendarCard({super.key, required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Container(
+      decoration: BoxDecoration(
+        color: palette.cardBackground,
+        borderRadius: BorderRadius.circular(AppRadii.card),
+        boxShadow: listCardEdge(palette),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      ),
+    );
+  }
+}

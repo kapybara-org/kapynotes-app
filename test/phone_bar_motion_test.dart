@@ -79,10 +79,10 @@ void main() {
     double? slop,
   }) async {
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
-    AppPlatform.debugIOSVersionOverride = iOS;
+    AppPlatform.debugAppleVersionOverride = iOS;
     addTearDown(() {
       AppPlatform.debugTargetPlatformOverride = null;
-      AppPlatform.debugIOSVersionOverride = null;
+      AppPlatform.debugAppleVersionOverride = null;
     });
     if (reduceMotion) {
       tester.platformDispatcher.accessibilityFeaturesTestValue =
@@ -436,13 +436,14 @@ void main() {
         lifted = [
           lifted,
           magnified(tester, PhoneTab.tasks),
+          magnified(tester, PhoneTab.calendar),
         ].reduce((a, b) => a > b ? a : b);
         final rect = tester.getRect(selection);
         final middle = tester.getCenter(tabOf(PhoneTab.tasks)).dx;
         if (rect.center.dx < middle && rect.right > middle) leadsRight = true;
       }
       expect(widest, greaterThan(1.15), reason: 'it stretches');
-      expect(lifted, greaterThan(1.03), reason: 'Tasks magnifies as it passes');
+      expect(lifted, greaterThan(1.03), reason: 'the tabs it passes magnify');
       expect(leadsRight, isTrue);
       await tester.pumpAndSettle();
       expect(tester.getSize(selection).width, closeTo(rest.width, 0.01));
@@ -452,6 +453,7 @@ void main() {
         closeTo(tester.getCenter(tabOf(PhoneTab.kapyAi)).dx, 0.01),
       );
       expect(magnified(tester, PhoneTab.tasks), 1);
+      expect(magnified(tester, PhoneTab.calendar), 1);
     });
 
     testWidgets('under reduce motion, it fades from the tab it left to the '

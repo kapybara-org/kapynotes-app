@@ -230,10 +230,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.longPress(row);
     await tester.pumpAndSettle();
-    for (final entry in ['Do now', 'Move to the end', 'Remove…']) {
+    for (final entry in ['Do now', 'Move to the end', 'Remove']) {
       expect(find.byKey(ValueKey('task-menu-$entry')), findsOneWidget);
     }
-    expect(find.byKey(const ValueKey('task-menu-Details')), findsNothing);
+    expect(find.byKey(const ValueKey('task-menu-Open task')), findsNothing);
     await shot('d7-row-menu');
     await tester.tapAt(const Offset(8, 8));
     await tester.pumpAndSettle();
@@ -386,12 +386,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(deck);
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('phone-task-open-note')), findsOneWidget);
-    expect(find.byKey(const ValueKey('page-back')), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('phone-bar')).hitTestable(),
-      findsOneWidget,
-    );
+    expect(find.byKey(const ValueKey('task-sheet')), findsOneWidget);
+    expect(find.byKey(const ValueKey('task-done')), findsOneWidget);
+    expect(find.byKey(const ValueKey('task-note-row')), findsOneWidget);
     await shot('m14-task-opened');
   });
 }

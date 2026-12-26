@@ -216,6 +216,29 @@ void main() {
 
   Finder row(String title) => find.widgetWithText(NoteRow, title);
 
+  /// The row's day navigator, open on its week: a click on the date opens
+  /// it.
+  Future<void> openWeek(WidgetTester tester) async {
+    if (find.byKey(const ValueKey('day-navigator')).evaluate().isNotEmpty) {
+      return;
+    }
+    await click(tester, find.byKey(const ValueKey('day-strip-date')));
+  }
+
+  /// Picks [day] in the navigator's month, the way to a day past the ones
+  /// either side of the day shown.
+  Future<void> pickInMonth(WidgetTester tester, DateTime day) async {
+    await openWeek(tester);
+    await click(tester, find.byKey(const ValueKey('day-strip-month')));
+    final cell = find.byKey(
+      ValueKey('day-month-${day.year}-${day.month}-${day.day}'),
+    );
+    if (cell.evaluate().isEmpty) {
+      await click(tester, find.byKey(const ValueKey('day-month-forward')));
+    }
+    await click(tester, cell);
+  }
+
   testWidgets('Ask Kapy sits left of New note while no note is open, names '
       'itself, and opens Kapy AI', (tester) async {
     await launch(tester, bodies: []);
@@ -263,7 +286,7 @@ void main() {
       expect(tester.getSize(pageNew), tester.getSize(showList));
       expect(
         tester.getTopLeft(pageNew).dx - tester.getTopRight(showList).dx,
-        4,
+        2,
       );
       expect(tester.getCenter(pageNew).dy, tester.getCenter(showList).dy);
       expect(tester.getSemantics(pageNew).label, label);
@@ -757,7 +780,8 @@ void main() {
         matching: find.byWidgetPredicate(
           (widget) =>
               widget.key is ValueKey<String> &&
-              (widget.key! as ValueKey<String>).value.startsWith('note-tab-'),
+              (widget.key! as ValueKey<String>).value.startsWith('note-tab-') &&
+              widget.key != const ValueKey('note-tab-lens'),
         ),
       ),
       findsNWidgets(3),
@@ -777,7 +801,7 @@ void main() {
   });
 
   // The Friday note (PFP-0): the list leaves it out until its day, and the
-  // board picks Fri 21 in the week, which shows it over the list under its
+  // board picks Fri 21 in the navigator's month, which shows it over the list under its
   // day, ringed, and shows Friday's own tabs, which open on its note
   // (KAP-650). A click on its row keeps it.
   testWidgets("The Friday note's board: the day after tomorrow picked in the "
@@ -794,27 +818,8 @@ void main() {
     );
     expect(find.byKey(const ValueKey('sidebar-group-Upcoming')), findsNothing);
     expect(row('Renewal notes'), findsNothing);
-    expect(
-      find.descendant(
-        of: find.byKey(
-          ValueKey('day-strip-${friday.year}-${friday.month}-${friday.day}'),
-        ),
-        matching: find.byWidgetPredicate(
-          (widget) =>
-              widget is Container &&
-              widget.decoration is BoxDecoration &&
-              (widget.decoration! as BoxDecoration).shape == BoxShape.circle,
-        ),
-      ),
-      findsOneWidget,
-    );
 
-    await click(
-      tester,
-      find.byKey(
-        ValueKey('day-strip-${friday.year}-${friday.month}-${friday.day}'),
-      ),
-    );
+    await pickInMonth(tester, friday);
     expect(row('Renewal notes'), findsOneWidget);
     expect(
       find.byKey(const ValueKey('sidebar-group-picked-later')),
@@ -837,6 +842,22 @@ void main() {
       ],
       ['Renewal notes'],
       reason: "Friday's own row, on its first visit",
+    );
+    // Friday, now the day shown, carries a dot for its note.
+    await openWeek(tester);
+    expect(
+      find.descendant(
+        of: find.byKey(
+          ValueKey('day-strip-${friday.year}-${friday.month}-${friday.day}'),
+        ),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is Container &&
+              widget.decoration is BoxDecoration &&
+              (widget.decoration! as BoxDecoration).shape == BoxShape.circle,
+        ),
+      ),
+      findsOneWidget,
     );
     await boardShot(tester, 'pfp-friday-picked');
 
@@ -878,12 +899,14 @@ void main() {
     ];
     expect(titles(), ['Morning pages', 'Call with Arjun']);
 
+    await openWeek(tester);
     await click(tester, today);
     expect(titles(), ['Morning pages', 'Call with Arjun']);
     expect(
       tester.widget<NoteField>(openNote).controller.text,
       startsWith('Call with Arjun\n'),
     );
+    await openWeek(tester);
     expect(tester.getSemantics(today), isSemantics(isSelected: true));
     await boardShot(tester, 'day-picked');
   });
@@ -897,7 +920,7 @@ void main() {
     final day = find.byKey(
       ValueKey('day-strip-${later.year}-${later.month}-${later.day}'),
     );
-    await click(tester, day);
+    await pickInMonth(tester, later);
     final tabs = find.byType(NoteTabRow);
     List<NoteTab> shown() => tester.widget<NoteTabRow>(tabs).tabs;
     expect([for (final tab in shown()) tab.title], ['Renewal notes']);
@@ -921,6 +944,7 @@ void main() {
       find.descendant(of: tabs, matching: find.text(' · Today')),
       findsOneWidget,
     );
+    await openWeek(tester);
     expect(
       tester.getSemantics(day).label,
       endsWith('1 note'),

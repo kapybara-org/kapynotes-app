@@ -1,3 +1,5 @@
+import '../core/region_time.dart';
+
 /// Compact, fixed-width-friendly timestamps for the note list.
 class SidebarTimestamp {
   const SidebarTimestamp._();
@@ -28,9 +30,7 @@ class SidebarTimestamp {
     required DateTime Function(DateTime) displayTime,
   }) {
     final displayed = displayTime(timestamp);
-    final hour = displayed.hour.toString().padLeft(2, '0');
-    final minute = displayed.minute.toString().padLeft(2, '0');
-    return '${displayed.day} ${_months[displayed.month - 1]} ${displayed.year} · $hour:$minute';
+    return '${displayed.day} ${_months[displayed.month - 1]} ${displayed.year} · ${clockTime(displayed, padHour: true)}';
   }
 
   static const _weekdays = <String>[
@@ -220,6 +220,5 @@ class SidebarTimestamp {
     current.day,
   ).difference(DateTime.utc(shown.year, shown.month, shown.day)).inDays;
 
-  static String _clock(DateTime shown) =>
-      '${shown.hour}:${shown.minute.toString().padLeft(2, '0')}';
+  static String _clock(DateTime shown) => clockTime(shown);
 }

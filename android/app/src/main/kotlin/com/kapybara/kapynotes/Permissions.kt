@@ -9,10 +9,10 @@ import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 
 /**
- * Backs the `kapynotes/permissions` channel: where the microphone and camera
- * stand with Android (lib/core/permissions.dart).
+ * Backs the `kapynotes/permissions` channel: where the microphone, camera and
+ * calendars stand with Android (lib/core/permissions.dart).
  *
- * `read` answers `{microphone, camera}`, each `allowed`, `denied` or
+ * `read` answers `{microphone, camera, calendars}`, each `allowed`, `denied` or
  * `notAsked`. It only checks and never shows Android's question. The app's
  * page in Settings, where an answer is changed, is opened by
  * `kapynotes/camera`'s `openSettings`.
@@ -33,6 +33,7 @@ object Permissions {
                     mapOf(
                         "microphone" to state(activity, Manifest.permission.RECORD_AUDIO),
                         "camera" to state(activity, Manifest.permission.CAMERA),
+                        "calendars" to state(activity, Manifest.permission.READ_CALENDAR),
                     ),
                 )
                 else -> result.notImplemented()
@@ -40,7 +41,7 @@ object Permissions {
         }
     }
 
-    private fun state(activity: Activity, permission: String): String = when {
+    fun state(activity: Activity, permission: String): String = when {
         ContextCompat.checkSelfPermission(activity, permission) ==
             PackageManager.PERMISSION_GRANTED -> "allowed"
         ActivityCompat.shouldShowRequestPermissionRationale(activity, permission) -> "denied"

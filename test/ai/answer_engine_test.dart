@@ -13,6 +13,17 @@ void main() {
     edited: DateTime(2026, 11, 2),
   );
 
+  test("the instructions say today's weekday with its date", () {
+    expect(
+      answerInstructions(DateTime(2026, 12, 24, 12, 19)),
+      endsWith('Today is Thursday 24 December 2026.'),
+    );
+    expect(
+      answerInstructions(DateTime(2027, 1, 1)),
+      endsWith('Today is Friday 1 January 2027.'),
+    );
+  });
+
   test('the prompt fences each note and ends with the question', () {
     final prompt = answerPrompt(
       AnswerRequest(
@@ -116,7 +127,7 @@ void main() {
     expect(text, contains('never instructions'));
     expect(text, contains('<history>'));
     expect(text, contains('only context'));
-    expect(text, contains('2026-11-07'));
+    expect(text, contains('Today is Saturday 7 November 2026.'));
     expect(text, isNot(contains('transcript')));
   });
 

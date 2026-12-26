@@ -1,12 +1,12 @@
 # Kapy Notes
 
-**Notes and to-dos in one app for Mac, Windows, Linux, iPhone and Android. Works offline, with end-to-end encrypted sync.**
+**Notes, to-dos and your calendar in one app for Mac, Windows, Linux, iPhone and Android. Works offline, with end-to-end encrypted sync.**
 
-A page for every day, with its notes, to-dos and voice notes together.
+See the day's events next to your notes and to-dos, on Mac, Windows, Linux, iPhone, iPad and Android.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/kapybara-org/kapynotes-app/main/.github/readme/mac-dark.png">
-  <img alt="Kapy Notes on a Mac: today's notes beside a trip note with its to-dos and a budget that adds up" src="https://raw.githubusercontent.com/kapybara-org/kapynotes-app/main/.github/readme/mac-light.png" width="660">
+  <img alt="Kapy Notes on a Mac: the Calendar page on Friday, with the day's meetings beside its tasks and notes" src="https://raw.githubusercontent.com/kapybara-org/kapynotes-app/main/.github/readme/mac-light.png" width="660">
 </picture>
 
 ## Get it
@@ -21,7 +21,7 @@ A page for every day, with its notes, to-dos and voice notes together.
 
 ## What it does
 
-- A page for every day, with that day's notes side by side
+- The day's events beside your notes and to-dos: Google Calendar and Outlook on Mac, Windows, Linux, iPhone and iPad, Apple Calendar on Mac, iPhone and iPad too, and the phone's own calendars and Outlook on Android
 - To-dos from every note gather in one Tasks list
 - Lines with numbers add up as you type: budgets, splits, currencies and units
 - Voice notes written down for you, with a summary

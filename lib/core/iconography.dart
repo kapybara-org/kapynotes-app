@@ -113,6 +113,20 @@ class KapyIcons {
     0xE00C,
     HugeIcons.strokeRoundedCalendar03,
   );
+
+  /// The Calendar space: a page with its rings and a date, which reads as a
+  /// calendar even at 16 px beside the calculator.
+  static const calendarDateOutlined = KapyIconData(
+    0xE109,
+    HugeIcons.strokeRoundedCalendar01,
+  );
+
+  /// Add to calendar: a page with a plus, handing a time to the person's
+  /// own calendar.
+  static const calendarAddOutlined = KapyIconData(
+    0xE10B,
+    HugeIcons.strokeRoundedCalendarAdd02,
+  );
   static const calendarRemoveOutlined = KapyIconData(
     0xE0EA,
     HugeIcons.strokeRoundedCalendarMinus02,
@@ -583,6 +597,10 @@ class KapyIcons {
   static const rectangleRounded = KapyIconData(
     0xE07F,
     HugeIcons.strokeRoundedSquare,
+  );
+  static const arrowUpRounded = KapyIconData(
+    0xE10A,
+    HugeIcons.strokeRoundedArrowUp02,
   );
   static const arrowRounded = KapyIconData(
     0xE080,

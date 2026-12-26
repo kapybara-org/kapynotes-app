@@ -6,6 +6,52 @@ import 'package:http/http.dart' as http;
 
 import '../data/local_store.dart';
 
+/// A price as the contract's `WebPrice` puts it: [amount] in the currency's
+/// smallest unit, 2400 for $24.00, and an upper-case ISO 4217 [currency].
+@immutable
+class WebPrice {
+  const WebPrice({required this.amount, required this.currency});
+
+  final int amount;
+  final String currency;
+
+  /// Null for anything that is not a whole, positive amount in a currency
+  /// named by three capital letters: a price that can only be guessed at is
+  /// not shown at all.
+  static WebPrice? tryParse(Object? raw) {
+    if (raw is! Map) return null;
+    final amount = raw['amount'];
+    final currency = raw['currency'];
+    if (amount is! int || amount <= 0) return null;
+    if (currency is! String || !RegExp(r'^[A-Z]{3}$').hasMatch(currency)) {
+      return null;
+    }
+    return WebPrice(amount: amount, currency: currency);
+  }
+
+  Map<String, Object?> toJson() => {'amount': amount, 'currency': currency};
+
+  /// "US$24", or "US$23.50". Always named as US dollars, because the
+  /// checkout may show the buyer's own currency and a bare "$" would read
+  /// as theirs. Another currency, which the server does not send today,
+  /// reads "24 EUR".
+  String get label {
+    final whole = amount ~/ 100;
+    final cents = amount % 100;
+    final number = cents == 0
+        ? '$whole'
+        : '$whole.${cents.toString().padLeft(2, '0')}';
+    return currency == 'USD' ? 'US\$$number' : '$number $currency';
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is WebPrice && other.amount == amount && other.currency == currency;
+
+  @override
+  int get hashCode => Object.hash(amount, currency);
+}
+
 /// What the server tells anybody who asks about plans. Mirrors `PlanTerms` in
 /// the contract.
 class PlanTermsAnswer {
@@ -13,11 +59,15 @@ class PlanTermsAnswer {
     required this.enforced,
     required this.trialDays,
     required this.freeNoteLimit,
+    this.proWebPrice,
   });
 
   final bool enforced;
   final int trialDays;
   final int freeNoteLimit;
+
+  /// Pro Lifetime on the web, or null from a server older than it.
+  final WebPrice? proWebPrice;
 }
 
 /// `GET /plans`: unauthenticated, and the same answer for everybody.
@@ -53,6 +103,7 @@ class HttpPlanTermsApi implements PlanTermsApi {
       freeNoteLimit: limit is int && limit > 0
           ? limit
           : PlanTerms.defaultFreeNoteLimit,
+      proWebPrice: WebPrice.tryParse(body['proWebPrice']),
     );
   }
 }
@@ -87,9 +138,15 @@ class PlanTerms extends ChangeNotifier {
   final PlanTermsApi _api;
   final DateTime Function() _now;
 
-  /// How often to ask while signed out. The privacy policy says "about once
-  /// a day", so it must not become more often than that.
+  /// How often to ask: while signed out, and on a computer signed in too,
+  /// for [proWebPrice]. The privacy policy says "about once a day", so it
+  /// must not become more often than that.
   final Duration checkEvery;
+
+  /// How long a price heard from the server is shown for without hearing it
+  /// again. Past this the Pro page says the price is shown at checkout, as
+  /// it does with no answer at all.
+  static const Duration priceKeptFor = Duration(days: 3);
 
   bool _loaded = false;
   bool _enforced = false;
@@ -97,6 +154,7 @@ class PlanTerms extends ChangeNotifier {
   int _trialDays = defaultTrialDays;
   int _freeNoteLimit = defaultFreeNoteLimit;
   DateTime? _checkedAt;
+  WebPrice? _proWebPrice;
   Future<void>? _asking;
 
   /// Whether plans were enforced when this device last heard.
@@ -104,6 +162,16 @@ class PlanTerms extends ChangeNotifier {
 
   int get freeNoteLimit => _freeNoteLimit;
   int get trialDays => _trialDays;
+
+  /// What Pro Lifetime costs on the web, as the server last said within
+  /// [priceKeptFor], or null.
+  WebPrice? get proWebPrice {
+    final checked = _checkedAt;
+    if (checked == null || _now().difference(checked) >= priceKeptFor) {
+      return null;
+    }
+    return _proWebPrice;
+  }
 
   /// When this device's own fourteen days end, or null before they start.
   DateTime? get deviceTrialEndsAt =>
@@ -129,6 +197,7 @@ class PlanTerms extends ChangeNotifier {
     final limit = raw['freeNoteLimit'];
     if (days is int && days > 0) _trialDays = days;
     if (limit is int && limit > 0) _freeNoteLimit = limit;
+    _proWebPrice = WebPrice.tryParse(raw['proWebPrice']);
     notifyListeners();
   }
 
@@ -149,6 +218,7 @@ class PlanTerms extends ChangeNotifier {
       _checkedAt = _now();
       _trialDays = answer.trialDays;
       _freeNoteLimit = answer.freeNoteLimit;
+      _proWebPrice = answer.proWebPrice;
       _record(answer.enforced);
     } catch (error) {
       debugPrint('KapyNotes: could not read the plan terms: $error');
@@ -177,6 +247,7 @@ class PlanTerms extends ChangeNotifier {
     'checkedAt': _checkedAt?.millisecondsSinceEpoch,
     'trialDays': _trialDays,
     'freeNoteLimit': _freeNoteLimit,
+    'proWebPrice': ?_proWebPrice?.toJson(),
   });
 
   static DateTime? _date(Object? value) =>

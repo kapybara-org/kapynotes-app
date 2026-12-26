@@ -1093,7 +1093,7 @@ void main() {
       await app.pump(tester, phone: false);
       await _tall(tester, 6000);
       DateTime? picked() =>
-          tester.widget<DayStrip>(find.byType(DayStrip)).picked;
+          tester.widget<DayNavigator>(find.byType(DayNavigator)).picked;
       Finder date(String day) => _key('day-date-day-$day');
       final shown = picked();
 

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show File;
 
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_selector/file_selector.dart' show XFile;
@@ -87,6 +88,30 @@ class KapyAttachDraft extends ChangeNotifier {
     _files.clear();
     notifyListeners();
     return taken;
+  }
+
+  /// Takes [files] out of the composer with their bytes still held, as
+  /// they go into a note: [putBack] brings them back if that's undone, and
+  /// otherwise each is let go once it can't be.
+  void takeOut(Iterable<KapyAttachment> files) {
+    final out = files.toSet();
+    final before = _files.length;
+    _files.removeWhere(out.contains);
+    if (_files.length != before) notifyListeners();
+  }
+
+  /// [files] [takeOut] took, back in the composer after what waits there,
+  /// as many as it has room for; the rest are let go.
+  void putBack(KapyAi kapyAi, List<KapyAttachment> files) {
+    for (final file in files) {
+      if (_files.any((kept) => kept.hash == file.hash)) continue;
+      if (_files.length >= KapyAttachment.perQuestion) {
+        kapyAi.letGo(file);
+        continue;
+      }
+      _files.add(file);
+    }
+    notifyListeners();
   }
 
   /// Puts back what a question carried, to edit and ask it again, in place
@@ -338,6 +363,13 @@ class KapyAttachChips extends StatelessWidget {
               _Chip(
                 key: ValueKey('kapy-ai-attached-${file.hash}'),
                 icon: kapyAttachmentIcon(file.kind),
+                lead: file.kind == KapyAttachmentKind.picture
+                    ? _Picture(
+                        key: ValueKey('kapy-ai-attached-${file.hash}-picture'),
+                        kapyAi: kapyAi,
+                        file: file,
+                      )
+                    : null,
                 label: file.name,
                 trailing: Tooltip(
                   message: 'Remove',
@@ -369,16 +401,70 @@ class KapyAttachChips extends StatelessWidget {
   );
 }
 
+/// A picture waiting in the composer, small, in place of its icon, so the
+/// person sees which one came through whatever its name. The icon while it
+/// loads, and where it can't be read.
+class _Picture extends StatefulWidget {
+  const _Picture({super.key, required this.kapyAi, required this.file});
+
+  final KapyAi kapyAi;
+  final KapyAttachment file;
+
+  static const double size = 18;
+
+  @override
+  State<_Picture> createState() => _PictureState();
+}
+
+class _PictureState extends State<_Picture> {
+  late final Future<File?> _file = widget.kapyAi.attachmentFile(widget.file);
+
+  @override
+  Widget build(BuildContext context) {
+    final icon = KapyIcon(
+      kapyAttachmentIcon(widget.file.kind),
+      size: 13,
+      color: context.palette.textSecondary,
+    );
+    return FutureBuilder<File?>(
+      future: _file,
+      builder: (context, snapshot) {
+        final file = snapshot.data;
+        if (file == null) return icon;
+        final pixels = (_Picture.size * MediaQuery.devicePixelRatioOf(context))
+            .ceil();
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(AppRadii.small),
+          child: Image.file(
+            file,
+            width: _Picture.size,
+            height: _Picture.size,
+            fit: BoxFit.cover,
+            cacheWidth: pixels,
+            excludeFromSemantics: true,
+            gaplessPlayback: true,
+            errorBuilder: (_, _, _) => icon,
+          ),
+        );
+      },
+    );
+  }
+}
+
 class _Chip extends StatelessWidget {
   const _Chip({
     super.key,
     required this.icon,
     required this.label,
+    this.lead,
     this.trailing,
   });
 
   final KapyIconData icon;
   final String label;
+
+  /// What leads in place of [icon]: a picture's own small picture.
+  final Widget? lead;
   final Widget? trailing;
 
   @override
@@ -395,7 +481,7 @@ class _Chip extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            KapyIcon(icon, size: 13, color: palette.textSecondary),
+            lead ?? KapyIcon(icon, size: 13, color: palette.textSecondary),
             const SizedBox(width: 5),
             Flexible(
               child: ConstrainedBox(

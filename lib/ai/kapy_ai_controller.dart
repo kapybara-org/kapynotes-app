@@ -35,6 +35,7 @@ import 'answer_engine.dart';
 import 'cloud_client.dart';
 import 'device_model.dart';
 import 'kapy_ai.dart';
+import 'meeting_brief.dart';
 import 'kapy_ai_store.dart';
 import 'kapy_attachment.dart';
 import 'kapy_chat_book.dart';
@@ -158,6 +159,7 @@ class KapyAiController extends KapyAi {
     );
     _wasPro = isPro;
     _wasSignedIn = _signedIn;
+    _wasOffer = newAccountTrialDays;
     _device.addListener(_onDevice);
     _notes.addListener(_onNotes);
     _billing?.addListener(_onBilling);
@@ -250,6 +252,7 @@ class KapyAiController extends KapyAi {
   final Map<KapyAccountKind, LocalToolCheck> _checks = {};
   late bool _wasPro;
   late bool _wasSignedIn;
+  int? _wasOffer;
   bool _disposed = false;
 
   void _notify() {
@@ -301,7 +304,13 @@ class KapyAiController extends KapyAi {
   bool get _signedIn => _token() != null;
 
   void _onBilling() {
-    if (isPro == _wasPro && _signedIn == _wasSignedIn) return;
+    final offer = newAccountTrialDays;
+    if (isPro == _wasPro && _signedIn == _wasSignedIn) {
+      if (offer == _wasOffer) return;
+      _wasOffer = offer;
+      return _notify();
+    }
+    _wasOffer = offer;
     if (isPro != _wasPro && _started != null) unawaited(_refreshUsage());
     _wasPro = isPro;
     _wasSignedIn = _signedIn;
@@ -478,6 +487,9 @@ class KapyAiController extends KapyAi {
 
   @override
   bool get onTrial => _billing?.trialRunning ?? false;
+
+  @override
+  int? get newAccountTrialDays => _billing?.newAccountTrialDays;
 
   @override
   KapyPending? recapHold(KapyModel model) {
@@ -871,6 +883,15 @@ class KapyAiController extends KapyAi {
     return outcome == FileHandoffOutcome.done;
   }
 
+  @override
+  Future<List<NoteAttachmentRef>> noteMedia(List<KapyAttachment> attached) =>
+      noteMediaOf(
+        attached,
+        from: _attachments.blobs,
+        to: _notes.blobs,
+        decoder: const AudioDecoder(),
+      );
+
   /// Deletes the attached files no chat or composer holds any more, and the
   /// words made from them, once the chats have been read.
   Future<void> _sweepAttachments() async {
@@ -1081,6 +1102,12 @@ class KapyAiController extends KapyAi {
   }
 
   KapyPeriodReader? _periods;
+
+  /// Each meeting answer's links, by answer, for this run of the app only.
+  final _meetingLinks = <String, List<KapyLink>>{};
+
+  @override
+  List<KapyLink>? linksOf(KapyMessage answer) => _meetingLinks[answer.id];
 
   /// What each period held when last read, until a note, a tag or a folder
   /// changes.
@@ -1327,15 +1354,20 @@ class KapyAiController extends KapyAi {
       chat: chat,
       lately: lately,
     );
+    final meeting = voice == null && chat.scope == null
+        ? meetings?.call(question.text)
+        : null;
     RetrievalBudget budgetBeside(String? facts) {
-      final budget = memories.isEmpty
+      var budget = memories.isEmpty
           ? _budgetFor(using)
           : _budgetFor(
               using,
             ).less(notes: 1, chars: memoriesNote(memories).length);
-      return facts == null
-          ? budget
-          : budget.less(notes: 1, chars: facts.length);
+      if (facts != null) budget = budget.less(notes: 1, chars: facts.length);
+      if (meeting != null) {
+        budget = budget.less(notes: 1, chars: meeting.text.length);
+      }
+      return budget;
     }
 
     // The question's own files are read first, so the notes leave them a
@@ -1381,6 +1413,7 @@ class KapyAiController extends KapyAi {
                         KapyMentionKind.note => [mention.id],
                         _ => mention.noteIds,
                       },
+                    ...?meeting?.noteIds,
                   ]
                 : const [],
             budget: besideFiles(budget),
@@ -1532,11 +1565,20 @@ class KapyAiController extends KapyAi {
           ? kapyPeriodQuestion(period, asked)
           : chip != null
           ? kapyAboutQuestion(kapyNoteLine(chip.title), asked)
+          : meeting != null
+          ? kapyAboutQuestion(kapyMeetingLine, asked)
           : asked,
       notes: [
         ...media.notes,
         if (facts != null)
           ReadNote(id: '', title: kapyFactsTitle, text: facts, edited: _now()),
+        if (meeting != null)
+          ReadNote(
+            id: '',
+            title: kapyMeetingTitle,
+            text: meeting.text,
+            edited: _now(),
+          ),
       ],
       images: media.images,
       leftOut: unread,
@@ -1636,6 +1678,7 @@ class KapyAiController extends KapyAi {
         ...leftOut,
       ].take(NoteMediaCaps.leftOut).toList();
     }
+    if (meeting != null) _meetingLinks[id] = meeting.links;
     final now = _chat(chat.id);
     if (now != null) {
       _replace(
@@ -1804,6 +1847,7 @@ class KapyAiController extends KapyAi {
         markdownNote: suggestion.markdownNote,
         files: suggestion.files,
         media: suggestion.media,
+        timeTask: _host?.timeTask,
       ),
     ).then((taken) => _made(id, reply, outcome, taken));
   }
@@ -2289,7 +2333,9 @@ class KapyAiController extends KapyAi {
   /// Why [_recording] found nothing to read for [link].
   String _refusal(KapyRecordingRef link) {
     final note = _notes.byId(link.noteId);
-    if (note?.isHidden ?? false) return "Kapy AI doesn't read hidden notes.";
+    if (note?.isHidden ?? false) {
+      return "Kapy AI doesn't read voice notes in Hidden Notes.";
+    }
     if (note?.isTrashed ?? false) {
       return "Kapy AI doesn't read notes in Recently deleted.";
     }

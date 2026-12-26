@@ -28,6 +28,7 @@ class MainActivity : FlutterFragmentActivity() {
     private var contrastSetting: ContrastSetting? = null
     private var recordingControls: RecordingControls? = null
     private var liveTranslation: LiveTranslation? = null
+    private var phoneCalendar: PhoneCalendar? = null
 
     /**
      * Lets code Play delivered after install — the speech runtime module —
@@ -44,10 +45,12 @@ class MainActivity : FlutterFragmentActivity() {
         RichClipboard.register(flutterEngine, this)
         AudioDecode.register(flutterEngine.dartExecutor.binaryMessenger)
         SpeechRuntime.register(flutterEngine.dartExecutor.binaryMessenger, this) { this }
-        SystemRegion.register(flutterEngine.dartExecutor.binaryMessenger)
+        SystemRegion.register(flutterEngine.dartExecutor.binaryMessenger, applicationContext)
         CameraSupport.register(flutterEngine.dartExecutor.binaryMessenger, this)
         ScreenCapture.register(flutterEngine.dartExecutor.binaryMessenger, this)
         Permissions.register(flutterEngine.dartExecutor.binaryMessenger, this)
+        phoneCalendar = PhoneCalendar.register(this, flutterEngine.dartExecutor.binaryMessenger)
+        CalendarSignIn.register(flutterEngine.dartExecutor.binaryMessenger, this)
         VideoShrink.register(flutterEngine.dartExecutor.binaryMessenger, this)
         AiMedia.register(flutterEngine.dartExecutor.binaryMessenger)
         StoreUpdate.register(flutterEngine.dartExecutor.binaryMessenger, this)
@@ -59,6 +62,7 @@ class MainActivity : FlutterFragmentActivity() {
         recordingControls = RecordingControls.register(this, flutterEngine.dartExecutor.binaryMessenger)
         liveTranslation = LiveTranslation.register(this, flutterEngine.dartExecutor.binaryMessenger)
         NoiseRemovalService.register(this, flutterEngine.dartExecutor.binaryMessenger)
+        ShareInbox.register(flutterEngine.dartExecutor.binaryMessenger, this)
         pendingLaunch = takeLaunchName(intent)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
             .setMethodCallHandler { call, result ->
@@ -78,9 +82,15 @@ class MainActivity : FlutterFragmentActivity() {
      * window and the keyboard, and an answer that waits for it can miss Dart's
      * deadline, which drops the action. Taken off the same intent as
      * [pendingLaunch], and called before [configureFlutterEngine], so the
-     * channel never answers it a second time.
+     * channel never answers it a second time. A share passed on by
+     * [ShareActivity] is named too, for Dart to start without the caret,
+     * but stays on the intent for [ShareInbox] to copy.
      */
-    override fun getDartEntrypointArgs(): List<String> = listOfNotNull(takeLaunchName(intent))
+    override fun getDartEntrypointArgs(): List<String> =
+        listOfNotNull(
+            takeLaunchName(intent)
+                ?: SHARE_LAUNCH.takeIf { intent?.action == ShareInbox.ACTION_SHARED },
+        )
 
     /**
      * A recreated activity (after process death, or with "Don't keep
@@ -111,6 +121,7 @@ class MainActivity : FlutterFragmentActivity() {
             )
         }
         super.onCreate(savedInstanceState)
+        ShareInbox.receive(this, intent)
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
@@ -122,14 +133,18 @@ class MainActivity : FlutterFragmentActivity() {
         recordingControls = null
         liveTranslation?.close()
         liveTranslation = null
+        phoneCalendar?.close()
+        phoneCalendar = null
         NoiseRemovalService.abandon(this)
+        ShareInbox.unregister()
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
     /**
      * Notifications, asked for by [RecordingControls] as somebody records,
-     * and the microphone, asked for by [LiveTranslation] as somebody turns
-     * it on.
+     * the microphone, asked for by [LiveTranslation] as somebody turns it
+     * on, and the calendars, asked for by [PhoneCalendar] as somebody uses
+     * the phone's calendars.
      */
     @Deprecated("Deprecated in FragmentActivity")
     override fun onRequestPermissionsResult(
@@ -140,6 +155,7 @@ class MainActivity : FlutterFragmentActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         recordingControls?.onPermissionResult(requestCode)
         liveTranslation?.onPermissionResult(requestCode, grantResults)
+        phoneCalendar?.onPermissionResult(requestCode, grantResults)
     }
 
     /**
@@ -153,7 +169,8 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     /**
-     * A tap on a widget while the app is already running.
+     * A tap on a widget while the app is already running, or a share passed
+     * on by [ShareActivity], which [ShareInbox] copies.
      *
      * Android delivers this before the activity resumes, and the Dart side
      * asks again on every resume — so a Dictate or a Capture that arrives at
@@ -164,6 +181,7 @@ class MainActivity : FlutterFragmentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         pendingLaunch = takeLaunchName(intent) ?: pendingLaunch
+        ShareInbox.receive(this, intent)
     }
 
     /**
@@ -187,6 +205,9 @@ class MainActivity : FlutterFragmentActivity() {
 
     companion object {
         private const val CHANNEL = "kapynotes/quick_capture"
+
+        /** Dart's name for a launch that carries a share. */
+        private const val SHARE_LAUNCH = "share"
 
         /** FlutterFragmentActivity's tag for its fragment, private there. */
         private const val FLUTTER_FRAGMENT_TAG = "flutter_fragment"

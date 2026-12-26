@@ -46,14 +46,14 @@ import '../../data/attachment_limits.dart';
 import '../../data/note.dart';
 import '../../data/task_details.dart';
 import '../../data/task_folds.dart';
-import '../../data/task_index.dart' show wordsDigest;
+import '../../data/task_index.dart' show TaskTime, wordsDigest;
 import '../../data/task_lines.dart';
 import '../../data/note_format.dart';
 import '../../data/shortcut_prefs.dart';
 import '../compact_icon_button.dart';
 import '../focus_ring.dart';
 import '../notebook_paper.dart';
-import '../page_toolbar.dart' show NotePathLine, PagePlace;
+import '../page_toolbar.dart' show NotePathLine, PagePlace, RowInset;
 import '../page_turn.dart' show HiddenWhileTurning, PageTurn;
 import '../celebrate.dart';
 import '../kapy_cursor_peek.dart';
@@ -74,7 +74,12 @@ import 'note_find.dart';
 import 'note_footer.dart';
 import 'phone_format_bar.dart';
 import '../note_day_scope.dart';
+import '../calendar/meeting_line.dart';
+import '../reminders/note_time_mark.dart';
+import '../reminders/reminder_notices.dart' show ReminderIcons;
+import '../reminders/reminder_time.dart' show dateOnly, listWhen;
 import 'note_header.dart';
+import '../store_rating_scope.dart';
 import '../tag_ui.dart';
 import '../../data/note_attachment.dart';
 import 'package:file_selector/file_selector.dart';
@@ -166,6 +171,23 @@ typedef ImagePrepared =
 typedef AttachmentUploadProgressFor =
     ValueListenable<double?> Function(String hash);
 
+/// Where an editor reads the times of its note's open tasks: [of] gives them
+/// by [wordsDigest] of each task's words, and [changes] says when they may
+/// have changed.
+typedef NoteTaskTimes = ({
+  Listenable changes,
+  Map<String, TaskTime> Function(String noteId) of,
+});
+
+/// Which of a note's open tasks repeat, by [wordsDigest] of their words, as
+/// [NoteTaskTimes.changes] tells; and [tick], which ticks one the person
+/// ticked in the note through the one tick and says so, true when it did,
+/// so its box is left empty.
+typedef NoteTaskRepeats = ({
+  Set<String> Function(String noteId) of,
+  bool Function(BuildContext context, String noteId, String digest) tick,
+});
+
 /// The note surface: one syntax-coloured text field with each line's live
 /// result at the end of that line, or on a phone in a column beside it.
 ///
@@ -187,6 +209,7 @@ class NoteEditor extends StatefulWidget {
     this.onOpenVoiceNote,
     this.recording,
     this.onRecordVoice,
+    this.onDiscardRecording,
     this.lastSlashCommand,
     this.onSlashCommandChosen,
     this.voiceActionBusy = false,
@@ -203,6 +226,7 @@ class NoteEditor extends StatefulWidget {
     this.videoIngestor,
     this.videoAttachmentMaxBytes,
     this.videoShrinks,
+    this.onSeePro,
     this.fileAcquirer,
     this.fileIngestor,
     this.uploadProgressFor,
@@ -250,6 +274,8 @@ class NoteEditor extends StatefulWidget {
     this.pageWidth = PageWidth.standard,
     this.now,
     this.displayTime,
+    this.taskTimes,
+    this.taskRepeats,
   });
 
   final String noteId;
@@ -282,6 +308,9 @@ class NoteEditor extends StatefulWidget {
 
   /// Starts a recording, or stops the one running.
   final VoidCallback? onRecordVoice;
+
+  /// Throws the running recording away, from Discard on its bar.
+  final VoidCallback? onDiscardRecording;
 
   /// The command chosen last, highlighted when Commands opens.
   final SlashCommandType? lastSlashCommand;
@@ -341,6 +370,10 @@ class NoteEditor extends StatefulWidget {
   /// phone only; it offers the copy on Pro, and on Free tells the person
   /// when Pro could have added the video.
   final VideoShrinkQueue? videoShrinks;
+
+  /// Opens the page that sells Pro, from the message that says Pro would
+  /// have added a video too large for Free.
+  final VoidCallback? onSeePro;
 
   /// Opens the system's file chooser. Replaced by tests.
   final AttachmentFileAcquirer? fileAcquirer;
@@ -500,6 +533,15 @@ class NoteEditor extends StatefulWidget {
   final DateTime Function()? now;
   final DateTime Function(DateTime)? displayTime;
 
+  /// The times this note's tasks have, each drawn after its task's words in
+  /// the region's clock, as D2 has it. Drawn beside the writing, never in
+  /// it: the note's text and what syncs stay as they are.
+  final NoteTaskTimes? taskTimes;
+
+  /// Which tasks repeat, each drawn with the repeat mark after its time,
+  /// and the tick a repeating task's box takes.
+  final NoteTaskRepeats? taskRepeats;
+
   /// Kapy peeks once after both typing and caret activity have been quiet for
   /// this long. A new activity starts a fresh one-shot wait.
   static const kapyPeekIdleDelay = Duration(seconds: 5);
@@ -509,6 +551,9 @@ class NoteEditor extends StatefulWidget {
 }
 
 class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
+  /// Between the window's toolbar row and the first line under it.
+  static const double _rowGap = 12;
+
   static const _pasteAsPlainTextLabel = 'Paste plain text';
 
   /// The first retry waits well past the 100 ms or so an IME that took the
@@ -663,6 +708,22 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   final ValueNotifier<Offset?> _remoteHover = ValueNotifier<Offset?>(null);
 
   Map<int, LineResult> _results = const {};
+
+  /// The times [NoteEditor.taskTimes] gives this note, by the digest of each
+  /// task's words.
+  Map<String, TaskTime> _taskTimes = const {};
+
+  /// The digests of this note's tasks that repeat.
+  Set<String> _taskRepeats = const {};
+
+  /// The digest of each timed line's words, by line, beside [_lineTimes].
+  Map<int, String> _lineDigests = const {};
+
+  /// The time each task line shows, by line, for [_lineTimesText] and
+  /// [_lineTimesFrom].
+  Map<int, TaskTime> _lineTimes = const {};
+  String? _lineTimesText;
+  Map<String, TaskTime>? _lineTimesFrom;
 
   /// The last [NoteEditor.onCalculations] answer, for the note it was about.
   (String, bool)? _calculationsSaid;
@@ -871,6 +932,9 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     widget.player?.addListener(_onPlaybackChanged);
     _isEmpty = initialText.isEmpty;
     _evaluate();
+    _taskTimes = widget.taskTimes?.of(widget.noteId) ?? const {};
+    _taskRepeats = widget.taskRepeats?.of(widget.noteId) ?? const {};
+    widget.taskTimes?.changes.addListener(_onTaskTimes);
     WidgetsBinding.instance.addObserver(this);
     // Opening a shared note is being in it, before anything is typed.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -899,6 +963,12 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     if (!identical(oldWidget.player, widget.player)) {
       oldWidget.player?.removeListener(_onPlaybackChanged);
       widget.player?.addListener(_onPlaybackChanged);
+    }
+    if (!identical(oldWidget.taskTimes?.changes, widget.taskTimes?.changes)) {
+      oldWidget.taskTimes?.changes.removeListener(_onTaskTimes);
+      widget.taskTimes?.changes.addListener(_onTaskTimes);
+      _taskTimes = widget.taskTimes?.of(widget.noteId) ?? const {};
+      _taskRepeats = widget.taskRepeats?.of(widget.noteId) ?? const {};
     }
     if (oldWidget.writingFont != widget.writingFont) {
       _controller.writingFont = widget.writingFont;
@@ -989,6 +1059,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     ChangeWash.sheetCover.removeListener(_onSheetCover);
     _washTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
+    widget.taskTimes?.changes.removeListener(_onTaskTimes);
     _lineMarkSources.removeListener(_scheduleLineMarks);
     _lineMarks.dispose();
     _hoverLine.dispose();
@@ -3626,22 +3697,14 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   }
 
   /// Points at [range] of the note, as a list that names a line of it asks:
-  /// brings it into view and washes it for a moment. With [select] it is
-  /// selected too, and the note takes the keyboard to change it.
-  void point(TextRange range, {bool select = false}) {
+  /// brings it into view and washes it for a moment.
+  void point(TextRange range) {
     if (!mounted) return;
     final length = _controller.text.length;
     final shown = TextRange(
       start: range.start.clamp(0, length),
       end: range.end.clamp(0, length),
     );
-    if (select && !widget.readOnly) {
-      _controller.selection = TextSelection(
-        baseOffset: shown.start,
-        extentOffset: shown.end,
-      );
-      _focusNode.requestFocus();
-    }
     _startWash([shown]);
   }
 
@@ -4129,16 +4192,24 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       final rest = sameReason || first == null
           ? ''
           : ' ${rejected - 1} more could not be added.';
+      final seePro = switch (widget.onSeePro) {
+        final open? when withPro => ('See Pro', open),
+        _ => null,
+      };
+      // A message about paying: the store's rating request waits a day.
+      if (withPro) StoreRatingScope.maybeOf(context)?.holdBack();
       if (added == 0) {
         progress.error(
           why == null ? 'Could not add that video' : '$why$rest',
           long: true,
+          action: seePro,
         );
       } else if (rejected > 0) {
         progress.success(
           'Added $added ${added == 1 ? 'video' : 'videos'}. $why$rest',
           icon: KapyIcons.warningRounded,
           long: true,
+          action: seePro,
         );
       } else {
         progress.success(added == 1 ? 'Video added' : '$added videos added');
@@ -5730,6 +5801,14 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                   ),
           );
     final task = _markdownTaskAt(field, event.position, offset);
+    if (!widget.readOnly &&
+        task != null &&
+        !task.checked &&
+        _tickedRepeat(task.box)) {
+      _focusNode.requestFocus();
+      _celebrateCheck(field, event.position);
+      return;
+    }
     if (!widget.readOnly && task != null) {
       _nextInsertedFormats = const {};
       _controller.value = toggleMarkdownTask(unmoved, task.box);
@@ -5744,6 +5823,11 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         uncheckedPrefix,
         checkboxStart,
       );
+      if (wasUnchecked && _tickedRepeat(checkboxStart)) {
+        _focusNode.requestFocus();
+        _celebrateCheck(field, event.position);
+        return;
+      }
       _controller.value = toggleCheckboxAt(unmoved, checkboxStart);
       _focusNode.requestFocus();
       // Only on the way in. Unticking something is a correction, and a
@@ -7723,6 +7807,168 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     _totalLeavesOut = evaluation.totalLeavesOut;
   }
 
+  /// Whether the task whose box is at [offset] repeats, and was ticked
+  /// through the one tick: its box stays empty and its time moves on.
+  bool _tickedRepeat(int offset) {
+    final repeats = widget.taskRepeats;
+    if (repeats == null || _taskRepeats.isEmpty) return false;
+    final text = _controller.text;
+    for (final line in taskLines(text)) {
+      if (offset < line.start || offset > line.textStart) continue;
+      final digest = wordsDigest(
+        text.substring(line.textStart, line.end).trim(),
+      );
+      if (!_taskRepeats.contains(digest)) return false;
+      return repeats.tick(context, widget.noteId, digest);
+    }
+    return false;
+  }
+
+  /// Draws the times again when the tasks' times change, and only then: the
+  /// tasks also tell of every edit to the notes.
+  void _onTaskTimes() {
+    if (_taskTimesDue) return;
+    _taskTimesDue = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _taskTimesDue = false;
+      if (mounted) _readTaskTimes();
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  bool _taskTimesDue = false;
+
+  void _readTaskTimes() {
+    final times = widget.taskTimes?.of(widget.noteId) ?? const {};
+    final repeats = widget.taskRepeats?.of(widget.noteId) ?? const {};
+    if (mapEquals(times, _taskTimes) && setEquals(repeats, _taskRepeats)) {
+      return;
+    }
+    setState(() {
+      _taskTimes = times;
+      _taskRepeats = repeats;
+    });
+  }
+
+  /// The time each task line shows, by line. A task whose words were just
+  /// edited keeps the time its line showed until the tasks read the new
+  /// words, so typing never makes the time blink. With the text as it was,
+  /// only the tasks' own times count, so a time taken away goes at once.
+  Map<int, TaskTime> _timedLines() {
+    final text = _controller.text;
+    final times = _taskTimes;
+    if (identical(text, _lineTimesText) && identical(times, _lineTimesFrom)) {
+      return _lineTimes;
+    }
+    final before = _lineTimesText;
+    final kept = _lineTimes;
+    final sameLines =
+        before != null &&
+        before != text &&
+        '\n'.allMatches(before).length == '\n'.allMatches(text).length;
+    final timed = <int, TaskTime>{};
+    final digests = <int, String>{};
+    if (times.isNotEmpty) {
+      var line = 0;
+      var at = 0;
+      for (final task in taskLines(text)) {
+        if (task.done) continue;
+        line += '\n'.allMatches(text.substring(at, task.start)).length;
+        at = task.start;
+        final words = text.substring(task.textStart, task.end).trim();
+        final digest = wordsDigest(words);
+        final time = times[digest] ?? (sameLines ? kept[line] : null);
+        if (time != null) {
+          timed[line] = time;
+          digests[line] = times.containsKey(digest)
+              ? digest
+              : _lineDigests[line] ?? digest;
+        }
+      }
+    }
+    _lineTimesText = text;
+    _lineTimesFrom = times;
+    _lineDigests = digests;
+    return _lineTimes = timed;
+  }
+
+  /// The room between an inline time's bell and its time.
+  static const double _bellGap = 4;
+
+  /// A task's time after its words, in the quiet ink of the line's own
+  /// size, with the bell before it when it reminds, or null on a line
+  /// without one.
+  LineTrailing? _timeAfter(
+    int line,
+    TextStyle style,
+    TextScaler scaler,
+    Color ink,
+  ) {
+    final time = _timedLines()[line];
+    if (time == null) return null;
+    final now = widget.now?.call() ?? DateTime.now();
+    final text = listWhen(time.day, time.minute, today: dateOnly(now));
+    final drawn = style.copyWith(color: ink);
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: drawn),
+      textDirection: TextDirection.ltr,
+      textScaler: scaler,
+      maxLines: 1,
+    )..layout();
+    final glyph = scaler.scale(drawn.fontSize ?? 16);
+    final bell = time.alert ? glyph : 0.0;
+    final repeats = _taskRepeats.contains(_lineDigests[line]);
+    final width =
+        painter.width +
+        (time.alert ? bell + _bellGap : 0) +
+        (repeats ? glyph + _bellGap : 0);
+    painter.dispose();
+    final words = Text(
+      text,
+      key: ValueKey('task-time-$line'),
+      style: drawn,
+      textScaler: scaler,
+      maxLines: 1,
+      softWrap: false,
+    );
+    return (
+      child: IgnorePointer(
+        child: time.alert || repeats
+            ? Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (time.alert) ...[
+                    KapyIcon(
+                      ReminderIcons.bell,
+                      key: ValueKey('task-time-bell-$line'),
+                      size: bell,
+                      color: ink,
+                    ),
+                    const SizedBox(width: _bellGap),
+                  ],
+                  words,
+                  if (repeats) ...[
+                    const SizedBox(width: _bellGap),
+                    KapyIcon(
+                      ReminderIcons.repeat,
+                      key: ValueKey('task-time-repeat-$line'),
+                      size: glyph,
+                      color: ink,
+                    ),
+                  ],
+                ],
+              )
+            : words,
+      ),
+      leader: null,
+      right: 0.0,
+      room: width.ceilToDouble() + lineTrailingGap,
+      height: 0.0,
+      below: 0.0,
+      fit: 0.0,
+    );
+  }
+
   /// Draws the lines whose results show in the calculator's colours, and
   /// none while the results are hidden.
   void _colourCalculations() => _controller.calculating =
@@ -9603,42 +9849,109 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         },
         child: _ReportsHeight(
           onHeight: _onMetaHeight,
-          child: NoteMetaRow(
-            day: NoteDayScope.maybeOf(context)?.shownDayOf(widget.noteId),
-            edited: displayTime(widget.lastUpdatedAt ?? now),
-            today: displayTime(now),
-            done: checklist.done,
-            tasks: checklist.total,
-            total: widget.calculationsHidden ? null : _totalText,
-            describeTotal: _describeTotal,
-            totalLeavesOut: _totalLeavesOut,
-            typing: widget.typing,
-            readOnlyLabel: widget.readOnly ? widget.readOnlyLabel : null,
-            readOnlyIcon: widget.readOnlyIcon,
-            onReadOnlyPressed: widget.onReadOnlyPressed,
-            tags: shelved ? NoteTagChips(noteId: widget.noteId) : null,
-            addTag: shelved && !widget.phone
-                ? NoteAddTag(noteId: widget.noteId)
-                : null,
-            phone: widget.phone,
-            width: column,
+          child: _withMeetingLine(
+            NoteMetaRow(
+              day: NoteDayScope.maybeOf(context)?.shownDayOf(widget.noteId),
+              when: noteTimeMark(
+                context,
+                noteId: widget.noteId,
+                noteName: () {
+                  final at = widget.lastUpdatedAt ?? now;
+                  return Note(
+                    id: widget.noteId,
+                    body: _controller.text,
+                    createdAt: at,
+                    updatedAt: at,
+                  ).name;
+                },
+                noteDay:
+                    NoteDayScope.maybeOf(context)?.shownDayOf(widget.noteId) ??
+                    dateOnly(displayTime(widget.lastUpdatedAt ?? now)),
+                phone: widget.phone,
+                now: widget.now ?? DateTime.now,
+              ),
+              edited: displayTime(widget.lastUpdatedAt ?? now),
+              today: displayTime(now),
+              done: checklist.done,
+              tasks: checklist.total,
+              total: widget.calculationsHidden ? null : _totalText,
+              describeTotal: _describeTotal,
+              totalLeavesOut: _totalLeavesOut,
+              typing: widget.typing,
+              readOnlyLabel: widget.readOnly ? widget.readOnlyLabel : null,
+              readOnlyIcon: widget.readOnlyIcon,
+              onReadOnlyPressed: widget.onReadOnlyPressed,
+              tags: shelved ? NoteTagChips(noteId: widget.noteId) : null,
+              addTag: shelved && !widget.phone
+                  ? NoteAddTag(noteId: widget.noteId)
+                  : null,
+              phone: widget.phone,
+              width: column,
+            ),
+            column,
           ),
         ),
       ),
     );
   }
 
-  /// The room between the title and the body, for the meta row. On a phone
-  /// that is its one line, or as many lines as it wraps onto; on a desktop
-  /// its row, and the line under it its Total moves to when the row has no
-  /// room left for it (KAP-897).
+  /// [meta] with the note's meeting line under it, for a note made from a
+  /// meeting: no wider than the note's [column], its words ending in "…"
+  /// where they run longer (KAP-900).
+  Widget _withMeetingLine(Widget meta, double column) {
+    final text = _controller.text;
+    final end = text.indexOf('\n');
+    final line = noteMeetingLine(
+      context,
+      noteId: widget.noteId,
+      noteTitle: end < 0 ? text : text.substring(0, end),
+      phone: widget.phone,
+    );
+    if (line == null) return meta;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        meta,
+        SizedBox(height: EditorMetrics.meetingGap),
+        ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: column),
+          child: line,
+        ),
+      ],
+    );
+  }
+
+  /// Whether the note shows a meeting line under its meta row, which takes
+  /// room of its own between the title and the body.
+  bool get _hasMeetingLine =>
+      context.getInheritedWidgetOfExactType<MeetingLineScope>() != null &&
+      context
+              .getInheritedWidgetOfExactType<NoteDayScope>()
+              ?.notifier
+              ?.meetingOf(widget.noteId) !=
+          null;
+
+  /// The room between the title and the body, for the meta row and a
+  /// meeting note's line under it. On a phone that is its one line, or as
+  /// many lines as it wraps onto; on a desktop its row, and the line under it
+  /// its Total moves to when the row has no room left for it (KAP-897); on a
+  /// tablet its column of details and tags, as tall as it grows (KAP-900).
   double _titleRoom(TextScaler textScaler) {
     final scale = widget.editorTextScale;
     if (!widget.phone) {
-      return textScaler.scale(EditorMetrics.titleReserve * scale) +
-          (AppPlatform.isMobile
-              ? 0.0
-              : math.max(0.0, _metaHeight - EditorMetrics.metaRow));
+      final meeting = _hasMeetingLine ? EditorMetrics.meetingRoom : 0.0;
+      if (AppPlatform.isMobile) {
+        return textScaler.scale(
+              (EditorMetrics.metaGap + EditorMetrics.metaBottom) * scale,
+            ) +
+            math.max(
+              textScaler.scale((EditorMetrics.metaRow + meeting) * scale),
+              _metaHeight,
+            );
+      }
+      return textScaler.scale((EditorMetrics.titleReserve + meeting) * scale) +
+          math.max(0.0, _metaHeight - EditorMetrics.metaRow - meeting);
     }
     return textScaler.scale(
           (EditorMetrics.metaGap + EditorMetrics.metaBottom) * scale,
@@ -10083,6 +10396,13 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     // A phone on its side, with the keyboard up, has no room to spare: the
     // lines take the padding rather than being pushed out of sight.
     if (widget.cramped) basePadding = basePadding.copyWith(top: 0, bottom: 0);
+    // Under the window's toolbar row the words start 12 below it and slide
+    // under it as the note scrolls; with the find bar open, the bar and the
+    // note stand below the row.
+    final underRow = widget.phone ? 0.0 : RowInset.of(context);
+    if (underRow > 0 && !_findOpen) {
+      basePadding = basePadding.copyWith(top: underRow + _rowGap);
+    }
     final noteFolders = EditorMetrics.page || widget.phone
         ? NoteFolders.maybeOf(context)
         : null;
@@ -10478,7 +10798,10 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                           textStyle,
                           strut,
                           columnWidth: contentWidth,
-                          trailingOf: titleRoom == null && !resultsVisible
+                          trailingOf:
+                              titleRoom == null &&
+                                  !resultsVisible &&
+                                  _taskTimes.isEmpty
                               ? null
                               : (line) => switch (_results[line]) {
                                   _ when line == 0 && titleRoom != null => (
@@ -10490,8 +10813,18 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                                     below: titleRoom,
                                     fit: 0.0,
                                   ),
-                                  _ when !resultsVisible => null,
-                                  null => null,
+                                  _ when !resultsVisible => _timeAfter(
+                                    line,
+                                    textStyle,
+                                    textScaler,
+                                    palette.textSecondary,
+                                  ),
+                                  null => _timeAfter(
+                                    line,
+                                    textStyle,
+                                    textScaler,
+                                    palette.textSecondary,
+                                  ),
                                   final result when widget.keepResultRoom => (
                                     child: ResultChip(
                                       result: result,
@@ -10713,6 +11046,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (_findOpen && underRow > 0) SizedBox(height: underRow),
                     if (_findOpen)
                       NoteFindBar(
                         find: _find!,
@@ -10740,7 +11074,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
               onPause: widget.recording?.pause,
               onResume: widget.recording?.resume,
               onStop: widget.onRecordVoice,
-              onCancel: () => unawaited(widget.recording!.cancel()),
+              onCancel: widget.onDiscardRecording,
               onKeep: widget.recording?.keepThroughSilence,
               onChooseMicrophone: () => unawaited(_chooseMicrophone()),
             ),

@@ -1,0 +1,152 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../calendar/calendar_region.dart';
+import '../../calendar/meeting_notes.dart';
+import '../../core/platform.dart';
+import '../../core/theme.dart';
+import '../../data/note_days.dart';
+import '../note_day_scope.dart';
+import 'calendar_parts.dart';
+
+/// Where a note's meeting line leads, wired by the window: the meeting's
+/// Details, in the panel on a computer and as a sheet on a phone.
+class MeetingLineScope extends InheritedWidget {
+  const MeetingLineScope({
+    super.key,
+    required this.open,
+    required this.colorOf,
+    required super.child,
+  });
+
+  /// Opens the Details of [meeting], the one [noteId] was made from.
+  final void Function(String noteId, NoteMeeting meeting) open;
+
+  /// The colour of the calendar [meeting] is on, where this device has it.
+  final Color Function(NoteMeeting meeting) colorOf;
+
+  static MeetingLineScope? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<MeetingLineScope>();
+
+  @override
+  bool updateShouldNotify(MeetingLineScope oldWidget) =>
+      open != oldWidget.open || colorOf != oldWidget.colorOf;
+}
+
+/// The words of a note's meeting line: the meeting's title where the note
+/// is named otherwise, its time and its people, "Standup · 9:30–9:45 · Asha,
+/// Ben, Nadia and 3 more", all from the note's own copy.
+String meetingLineWords(
+  NoteMeeting meeting,
+  String noteTitle,
+  CalendarRegion region,
+) {
+  final people = meetingPeople(meeting.people, named: 3);
+  return [
+    if (meeting.title.trim() != noteTitle.trim() && meeting.title.isNotEmpty)
+      meeting.title,
+    meetingTime(meeting, region),
+    if (people.isNotEmpty) people,
+  ].join(' · ');
+}
+
+/// How a list row or a Day row names a note's meeting after its dot: the
+/// meeting's title, or for a note named after it, its time and people, so
+/// the row never says the title twice.
+String meetingMention(
+  NoteMeeting meeting,
+  String noteTitle,
+  CalendarRegion region,
+) => meeting.title.trim() == noteTitle.trim() || meeting.title.isEmpty
+    ? meetingLineWords(meeting, noteTitle, region)
+    : meeting.title;
+
+/// The meeting line under a meeting note's title (V08, P04): a quiet chip
+/// with the meeting's time and people that opens its Details. Null for a
+/// note made from no meeting.
+Widget? noteMeetingLine(
+  BuildContext context, {
+  required String noteId,
+  required String noteTitle,
+  required bool phone,
+}) {
+  final meeting = NoteDayScope.maybeOf(context)?.meetingOf(noteId);
+  final scope = MeetingLineScope.maybeOf(context);
+  if (meeting == null || scope == null) return null;
+  return MeetingLine(
+    meeting: meeting,
+    noteTitle: noteTitle,
+    color: scope.colorOf(meeting),
+    phone: phone,
+    onTap: () => scope.open(noteId, meeting),
+  );
+}
+
+class MeetingLine extends StatelessWidget {
+  const MeetingLine({
+    super.key,
+    required this.meeting,
+    required this.noteTitle,
+    required this.color,
+    required this.onTap,
+    this.phone,
+  });
+
+  final NoteMeeting meeting;
+  final String noteTitle;
+  final Color color;
+  final VoidCallback onTap;
+  final bool? phone;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final phone = this.phone ?? !AppPlatform.hasPointer;
+    final words = meetingLineWords(
+      meeting,
+      noteTitle,
+      CalendarRegion.of(context),
+    );
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: CalendarTap(
+        key: const ValueKey('note-meeting-line'),
+        onTap: onTap,
+        label: words,
+        radius: AppRadii.small,
+        child: Container(
+          height: phone ? 30 : 24,
+          padding: EdgeInsets.symmetric(horizontal: phone ? 10 : 8),
+          decoration: BoxDecoration(
+            color: palette.controlBackground,
+            borderRadius: BorderRadius.circular(AppRadii.small),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: phone ? 8 : 7,
+            children: [
+              Container(
+                width: 6,
+                height: 6,
+                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+              ),
+              Flexible(
+                child: Text(
+                  words,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: chromeStyle(
+                    size: phone ? 13 : 12,
+                    line: phone ? 16 : 16,
+                    weight: AppWeight.regular,
+                    color: palette.textSecondary,
+                    tabular: true,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

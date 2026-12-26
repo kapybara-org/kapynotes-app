@@ -28,7 +28,7 @@ extension _PrivacySection on _SettingsDialogState {
     final signedIn = widget.account?.speech != null;
     final consent = _speechConsent;
     final consented = consent?.isAccepted ?? false;
-    final device = AppPlatform.isWindows ? 'this PC' : 'this $kapyDeviceWord';
+    final device = AppPlatform.isWindows ? 'this PC' : 'this $thisDeviceWord';
     return [
       if (permissions.isNotEmpty)
         _Group(
@@ -233,6 +233,7 @@ extension _PrivacySection on _SettingsDialogState {
       AppPermission.speechRecognition => 'Speech recognition',
       AppPermission.camera => 'Camera',
       AppPermission.reminders => 'Reminders',
+      AppPermission.calendars => 'Calendars',
       AppPermission.appleNotes => 'Apple Notes, for importing',
     };
     final words = switch (state) {
