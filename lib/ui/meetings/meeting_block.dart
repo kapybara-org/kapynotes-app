@@ -481,7 +481,7 @@ class _TodoRowState extends State<_TodoRow> {
                     ? Tooltip(
                         message: 'In Tasks',
                         child: KapyIcon(
-                          KapyIcons.checkCircleRounded,
+                          KapyIcons.tasksOutlined,
                           size: 16,
                           color: palette.textTertiary,
                         ),

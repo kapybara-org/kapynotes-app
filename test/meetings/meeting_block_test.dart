@@ -379,7 +379,7 @@ void main() {
       expect(find.text('10:15 AM · Not recorded · 8 sec'), findsOneWidget);
       expect(
         find.text(
-          'The sound was kept 30 days and is gone now. The words stay.',
+          'The sound was kept 30 days and is gone now. The\u00A0words\u00A0stay.',
         ),
         findsOneWidget,
       );

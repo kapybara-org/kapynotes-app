@@ -14,6 +14,9 @@ import '../compact_icon_button.dart';
 import '../side_panel.dart';
 import 'meeting_block.dart' show meetingClockTime;
 
+/// Kept together on one line, so "stay." is never left on its own.
+const String _wordsStay = 'The\u00A0words\u00A0stay.';
+
 /// The width the Transcript panel opens at beside a note.
 const double meetingTranscriptWidth = 360;
 
@@ -319,8 +322,8 @@ class _MeetingTranscriptState extends State<MeetingTranscript> {
       case _Sound.gone:
         return Text(
           days == null
-              ? 'The sound is no longer on this computer. The words stay.'
-              : 'The sound was kept $days days and is gone now. The words stay.',
+              ? 'The sound is no longer on this computer. $_wordsStay'
+              : 'The sound was kept $days days and is gone now. $_wordsStay',
           key: const ValueKey('meeting-sound-gone'),
           style: quiet,
         );
