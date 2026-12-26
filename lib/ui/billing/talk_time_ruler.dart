@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -22,16 +23,24 @@ const int talkStepMinutes = 30;
 ///
 /// Its labels grow with the text size up to twice their size, and the ticks
 /// spread with them, so each half hour stays as easy to land on.
+///
+/// Only [lengths] can be chosen: the others leave a gap where their tick
+/// would be, and the ruler goes on past them to the next longer length.
 class TalkTimeRuler extends StatefulWidget {
   const TalkTimeRuler({
     super.key,
     required this.minutes,
+    required this.lengths,
     required this.onChanged,
     required this.describe,
     this.enabled = true,
   });
 
   final int minutes;
+
+  /// The lengths that can be chosen, in minutes, shortest first. The longest
+  /// sold is always one of them.
+  final List<int> lengths;
   final ValueChanged<int> onChanged;
 
   /// What a screen reader says for a length: "2 hours 30 minutes, $7.49".
@@ -84,10 +93,37 @@ class _TalkTimeRulerState extends State<TalkTimeRuler>
 
   static int _minutesAt(int index) => talkMinMinutes + index * talkStepMinutes;
 
+  /// The steps that can be chosen, shortest first.
+  List<int> get _choices => [
+    for (final minutes in widget.lengths) _indexOf(minutes),
+  ];
+
+  /// The step that [index] lands on: itself if it can be chosen, otherwise
+  /// the next longer one that can.
+  int _landing(int index) {
+    final choices = _choices;
+    return choices.firstWhere(
+      (choice) => choice >= index,
+      orElse: () => choices.isEmpty ? index.clamp(0, _last) : choices.last,
+    );
+  }
+
+  int get _first => _choices.isEmpty ? 0 : _choices.first;
+  int get _final => _choices.isEmpty ? _last : _choices.last;
+
+  /// The next step that can be chosen from [from], [by] one either way, or
+  /// [from] at either end.
+  int _next(int from, int by) {
+    final choices = _choices;
+    return by > 0
+        ? choices.firstWhere((choice) => choice > from, orElse: () => from)
+        : choices.lastWhere((choice) => choice < from, orElse: () => from);
+  }
+
   @override
   void didUpdateWidget(TalkTimeRuler old) {
     super.didUpdateWidget(old);
-    final index = _indexOf(widget.minutes);
+    final index = _landing(_indexOf(widget.minutes));
     if (index != _index) {
       _settle.stop();
       _index = index;
@@ -111,11 +147,11 @@ class _TalkTimeRulerState extends State<TalkTimeRuler>
 
   /// Says the length under the mark, once each time it changes.
   void _report() {
-    final index = _position.round().clamp(0, _last);
+    final index = _landing(_position.round().clamp(0, _last));
     if (index == _index) return;
     _index = index;
     unawaited(
-      index == 0 || index == _last
+      index == _first || index == _final
           ? HapticFeedback.mediumImpact()
           : HapticFeedback.selectionClick(),
     );
@@ -130,7 +166,7 @@ class _TalkTimeRulerState extends State<TalkTimeRuler>
   }
 
   void _snap(int index) {
-    final target = index.clamp(0, _last).toDouble();
+    final target = _landing(index.clamp(0, _last)).toDouble();
     final distance = (target - _position).abs();
     if (distance < 0.001) {
       _settle.stop();
@@ -153,7 +189,7 @@ class _TalkTimeRulerState extends State<TalkTimeRuler>
   void _step(int by) {
     if (!widget.enabled) return;
     final from = _settle.isAnimating ? _goal ?? _index : _index;
-    _snap((from + by).clamp(0, _last));
+    _snap(_next(from, by));
   }
 
   void _onDragStart(DragStartDetails details) {
@@ -193,6 +229,8 @@ class _TalkTimeRulerState extends State<TalkTimeRuler>
     _spacing = TalkTimeRuler.baseSpacing * scale;
     final enabled = widget.enabled;
     final minutes = _minutesAt(_index);
+    final up = _next(_index, 1);
+    final down = _next(_index, -1);
     final ruler = SizedBox(
       height: TalkTimeRuler.heightAt(scale),
       width: double.infinity,
@@ -209,6 +247,7 @@ class _TalkTimeRulerState extends State<TalkTimeRuler>
               : palette.textTertiary,
           focus: _highlight ? palette.focusRing : null,
           textDirection: Directionality.of(context),
+          lengths: widget.lengths,
         ),
       ),
     );
@@ -218,14 +257,10 @@ class _TalkTimeRulerState extends State<TalkTimeRuler>
       enabled: enabled,
       label: 'Talk time',
       value: widget.describe(minutes),
-      increasedValue: _index < _last
-          ? widget.describe(_minutesAt(_index + 1))
-          : null,
-      decreasedValue: _index > 0
-          ? widget.describe(_minutesAt(_index - 1))
-          : null,
-      onIncrease: enabled && _index < _last ? () => _step(1) : null,
-      onDecrease: enabled && _index > 0 ? () => _step(-1) : null,
+      increasedValue: up != _index ? widget.describe(_minutesAt(up)) : null,
+      decreasedValue: down != _index ? widget.describe(_minutesAt(down)) : null,
+      onIncrease: enabled && up != _index ? () => _step(1) : null,
+      onDecrease: enabled && down != _index ? () => _step(-1) : null,
       child: ExcludeSemantics(
         child: FocusableActionDetector(
           enabled: enabled,
@@ -280,6 +315,7 @@ class _RulerPainter extends CustomPainter {
     required this.mark,
     required this.focus,
     required this.textDirection,
+    required this.lengths,
   });
 
   final double position;
@@ -291,6 +327,7 @@ class _RulerPainter extends CustomPainter {
   final Color mark;
   final Color? focus;
   final TextDirection textDirection;
+  final List<int> lengths;
 
   static const int _count =
       (talkMaxMinutes - talkMinMinutes) ~/ talkStepMinutes + 1;
@@ -308,6 +345,7 @@ class _RulerPainter extends CustomPainter {
       final opacity = (1 - (x - centre).abs() / fadeOver).clamp(0.0, 1.0);
       if (opacity == 0) continue;
       final minutes = talkMinMinutes + index * talkStepMinutes;
+      if (!lengths.contains(minutes)) continue;
       final hour = minutes % 60 == 0;
       final top = hour ? 16.0 : 34.0;
       final rect = RRect.fromRectAndRadius(
@@ -371,5 +409,6 @@ class _RulerPainter extends CustomPainter {
       old.label != label ||
       old.mark != mark ||
       old.focus != focus ||
-      old.textDirection != textDirection;
+      old.textDirection != textDirection ||
+      !listEquals(old.lengths, lengths);
 }

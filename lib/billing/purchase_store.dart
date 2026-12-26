@@ -16,10 +16,14 @@ String get storeAccountName =>
 /// never rebuilt from a number: the store knows the storefront's currency and
 /// how it is written, and this app has no business guessing either.
 class StoreOffer {
-  const StoreOffer({required this.sku, required this.price});
+  const StoreOffer({required this.sku, required this.price, this.amount});
 
   final Sku sku;
   final String price;
+
+  /// The price as a number in the store's currency, to compare one length of
+  /// talk time with another. Null where the store doesn't say.
+  final num? amount;
 }
 
 /// How asking the store to take money ended.

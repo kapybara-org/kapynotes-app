@@ -481,6 +481,48 @@ void main() {
         expect(billing.talkPrice(Sku.talk150), r'$7.49');
         expect(billing.talkPricesOffline, isFalse);
         expect(billing.canBuyTalkTime, isTrue);
+        expect(billing.talkLengths, [for (var m = 30; m <= 600; m += 30) m]);
+      });
+
+      test(
+        'a length that costs as much as a longer one is not offered',
+        () async {
+          store.offerList = unevenTalkOffers();
+          await signIn();
+          await billing.loadTalkPrices();
+          expect(billing.talkLengths, [
+            for (var m = 30; m <= 600; m += 30)
+              if (m != 270 && m != 540 && m != 570) m,
+          ]);
+        },
+      );
+
+      test('nor one that costs more than a longer one', () async {
+        store.offerList = [
+          for (final offer in talkOffers())
+            if (offer.sku == Sku.talk210)
+              unevenTalkOffer(Sku.talk210, 600)
+            else
+              offer,
+        ];
+        await signIn();
+        await billing.loadTalkPrices();
+        expect(billing.talkLengths, isNot(contains(210)));
+        expect(billing.talkLengths, hasLength(19));
+      });
+
+      test('a length the store gave no price for stays', () async {
+        store.offerList = [
+          for (final offer in unevenTalkOffers())
+            if (offer.sku == Sku.talk540)
+              StoreOffer(sku: offer.sku, price: offer.price)
+            else
+              offer,
+        ];
+        await signIn();
+        await billing.loadTalkPrices();
+        expect(billing.talkLengths, contains(540));
+        expect(billing.talkLengths, isNot(contains(570)));
       });
 
       test(
@@ -537,6 +579,7 @@ void main() {
         expect(billing.talkPrice(Sku.talk150), r'US$7.49');
         expect(billing.talkPrice(Sku.talk600), r'US$29.99');
         expect(billing.canBuyTalkTime, isTrue);
+        expect(billing.talkLengths, hasLength(20));
       });
 
       test('no connection to the server is offline', () async {

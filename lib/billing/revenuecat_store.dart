@@ -98,7 +98,11 @@ class RevenueCatStore implements PurchaseStore {
     return [
       for (final product in products)
         if (Sku.forStoreProduct(product.identifier) case final sku?)
-          StoreOffer(sku: sku, price: product.priceString),
+          StoreOffer(
+            sku: sku,
+            price: product.priceString,
+            amount: product.price,
+          ),
     ];
   });
 

@@ -174,6 +174,25 @@ class Billing extends ChangeNotifier {
       ? _terms?.talkWebPrices[sku.talkMinutes]?.label
       : offerFor(sku)?.price;
 
+  /// The lengths of talk time worth choosing, in minutes, shortest first:
+  /// each costs less than every longer one, by the prices this device was
+  /// given. A store's own conversion can price two lengths the same, and
+  /// nobody should pay as much for less. A length without a price stays, and
+  /// the longest always does.
+  List<int> get talkLengths {
+    final worth = <int>[];
+    num? cheapestLonger;
+    for (final sku in Sku.talkLengths.reversed) {
+      final amount = usesWebCheckout
+          ? _terms?.talkWebPrices[sku.talkMinutes]?.amount
+          : offerFor(sku)?.amount;
+      final cheaper = cheapestLonger == null || (amount ?? -1) < cheapestLonger;
+      if (amount == null || cheaper) worth.add(sku.talkMinutes!);
+      if (amount != null && cheaper) cheapestLonger = amount;
+    }
+    return worth.reversed.toList();
+  }
+
   /// Whether the prices of talk time are being asked for.
   bool get talkPricesLoading =>
       usesWebCheckout ? _terms?.asking ?? false : _offersLoading;

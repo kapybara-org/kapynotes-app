@@ -681,6 +681,77 @@ void main() {
     }, variant: _phone);
   });
 
+  group('lengths a longer one costs as little as', () {
+    testWidgets('are left off the ruler, and the one chosen moves on to the '
+        'next longer', (tester) async {
+      store.offerList = unevenTalkOffers();
+      cache.put('billing.talk.v1', {'minutes': 540});
+      await pumpPage(tester);
+
+      expect(length(tester), '10 h');
+      expect(mainLabel(tester), 'Buy for £23.99');
+      expect(ruler(tester).lengths, isNot(contains(270)));
+      expect(ruler(tester).lengths, isNot(contains(540)));
+      expect(ruler(tester).lengths, isNot(contains(570)));
+
+      await tester.tap(main());
+      await tester.pumpAndSettle();
+      expect(store.log, contains('buy talk_600 as user-1'));
+    }, variant: _phone);
+
+    testWidgets('a length that costs more than a longer one moves on too', (
+      tester,
+    ) async {
+      store.offerList = [
+        for (final offer in talkOffers())
+          if (offer.sku == Sku.talk210)
+            unevenTalkOffer(Sku.talk210, 600)
+          else
+            offer,
+      ];
+      cache.put('billing.talk.v1', {'minutes': 210});
+      await pumpPage(tester);
+      expect(length(tester), '4 h');
+      expect(mainLabel(tester), r'Buy for $11.99');
+    }, variant: _phone);
+
+    testWidgets('a step or a drag goes past them', (tester) async {
+      final semantics = tester.ensureSemantics();
+      store.offerList = unevenTalkOffers();
+      cache.put('billing.talk.v1', {'minutes': 240});
+      await pumpPage(tester);
+      expect(length(tester), '4 h');
+
+      expect(
+        tester.getSemantics(find.byType(TalkTimeRuler)),
+        matchesSemantics(
+          label: 'Talk time',
+          value: '4 hours, £9.59',
+          increasedValue: '5 hours, £11.99',
+          decreasedValue: '3 hours 30 minutes, £8.39',
+          isSlider: true,
+          isEnabled: true,
+          hasEnabledState: true,
+          hasIncreaseAction: true,
+          hasDecreaseAction: true,
+        ),
+      );
+      final node = tester.getSemantics(find.byType(TalkTimeRuler));
+      node.owner!.performAction(node.id, SemanticsAction.increase);
+      await tester.pumpAndSettle();
+      expect(length(tester), '5 h');
+
+      // One half hour back lands on 4 h 30 min, which goes on to 5 h.
+      await tester.drag(find.byType(TalkTimeRuler), const Offset(30, 0));
+      await tester.pumpAndSettle();
+      expect(length(tester), '5 h');
+      await tester.drag(find.byType(TalkTimeRuler), const Offset(60, 0));
+      await tester.pumpAndSettle();
+      expect(length(tester), '4 h');
+      semantics.dispose();
+    }, variant: _phone);
+  });
+
   group('the waiting mark', () {
     double turns(WidgetTester tester) => tester
         .widget<RotationTransition>(

@@ -139,6 +139,15 @@ void main() {
     await golden(tester, 'phone_choosing_light');
   }, variant: _phone);
 
+  testWidgets('phone, choosing, where 4 h 30 min costs what 5 h does', (
+    tester,
+  ) async {
+    store.offerList = unevenTalkOffers();
+    cache.put('billing.talk.v1', {'minutes': 270});
+    await pumpPage(tester);
+    await golden(tester, 'phone_choosing_uneven_light');
+  }, variant: _phone);
+
   testWidgets('phone, choosing, in the dark', (tester) async {
     api.answer = withTime;
     await pumpPage(tester, brightness: Brightness.dark);

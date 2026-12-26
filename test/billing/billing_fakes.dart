@@ -72,8 +72,32 @@ String talkPriceLabel(int minutes) {
 /// The store's offer for every length of talk time, at $3 an hour.
 List<StoreOffer> talkOffers() => [
   for (final sku in Sku.talkLengths)
-    StoreOffer(sku: sku, price: talkPriceLabel(sku.talkMinutes!)),
+    StoreOffer(
+      sku: sku,
+      price: talkPriceLabel(sku.talkMinutes!),
+      amount: talkCents(sku.talkMinutes!) / 100,
+    ),
 ];
+
+/// A store whose own conversion, in pounds, prices 4 h 30 min the same as
+/// 5 h, and 9 h and 9 h 30 min the same as 10 h.
+List<StoreOffer> unevenTalkOffers() => [
+  for (final sku in Sku.talkLengths)
+    unevenTalkOffer(sku, switch (sku.talkMinutes!) {
+      270 => 300,
+      540 || 570 => 600,
+      final minutes => minutes,
+    }),
+];
+
+StoreOffer unevenTalkOffer(Sku sku, int pricedLike) {
+  final pence = 240 * pricedLike ~/ 60 - 1;
+  return StoreOffer(
+    sku: sku,
+    price: '£${pence ~/ 100}.${(pence % 100).toString().padLeft(2, '0')}',
+    amount: pence / 100,
+  );
+}
 
 /// `/plans`'s web prices for every length, at $3 an hour.
 Map<int, WebPrice> talkWebPrices() => {

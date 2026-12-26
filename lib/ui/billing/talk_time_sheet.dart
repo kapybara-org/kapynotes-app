@@ -98,6 +98,14 @@ class _TalkTimeSheetState extends State<TalkTimeSheet> {
   Billing get _billing => widget.billing;
 
   late int _minutes = _billing.lastTalkMinutes ?? TalkTimeSheet.firstMinutes;
+
+  /// The length chosen, or the next longer one worth choosing when the
+  /// store's prices leave it out (see [Billing.talkLengths]).
+  int get _length => _billing.talkLengths.firstWhere(
+    (minutes) => minutes >= _minutes,
+    orElse: () => talkMaxMinutes,
+  );
+
   _Stage _stage = _Stage.choosing;
 
   /// The line above the button: why it didn't go through, or what it waits
@@ -174,7 +182,7 @@ class _TalkTimeSheetState extends State<TalkTimeSheet> {
 
   Future<void> _buy() async {
     final again = _stage == _Stage.browser;
-    final sku = again ? _buying : Sku.talk(_minutes);
+    final sku = again ? _buying : Sku.talk(_length);
     if (sku == null) return;
     setState(() {
       // Opening the checkout again keeps the browser's page up meanwhile.
@@ -282,7 +290,7 @@ class _TalkTimeSheetState extends State<TalkTimeSheet> {
     final palette = context.palette;
     final m = _m;
     final web = _billing.usesWebCheckout;
-    final sku = Sku.talk(_minutes);
+    final sku = Sku.talk(_length);
     final price = sku == null ? null : _billing.talkPrice(sku);
     final busy = _stage == _Stage.buying;
     final locked = busy || _stage == _Stage.pending;
@@ -291,7 +299,7 @@ class _TalkTimeSheetState extends State<TalkTimeSheet> {
     final offline = price == null && !loading && _billing.talkPricesOffline;
     // A computer can still buy without the price: the checkout shows it.
     final noPrice = price == null && !loading && !offline && !web;
-    final length = Duration(minutes: _minutes);
+    final length = Duration(minutes: _length);
     final there = talk.left;
 
     final String? line = switch (_stage) {
@@ -360,7 +368,8 @@ class _TalkTimeSheetState extends State<TalkTimeSheet> {
         SizedBox(height: m.rulerGap),
         TalkTimeRuler(
           key: const ValueKey('talk-ruler'),
-          minutes: _minutes,
+          minutes: _length,
+          lengths: _billing.talkLengths,
           enabled: !locked,
           describe: (minutes) {
             final spoken = talkTimeSpoken(Duration(minutes: minutes));
@@ -415,7 +424,7 @@ class _TalkTimeSheetState extends State<TalkTimeSheet> {
   Widget _bought(BuildContext context, Entitlements plan, TalkTime talk) {
     final palette = context.palette;
     final m = _m;
-    final added = Duration(minutes: _buying?.talkMinutes ?? _minutes);
+    final added = Duration(minutes: _buying?.talkMinutes ?? _length);
     TextStyle row(Color color, {bool value = false}) => chromeStyle(
       size: 15,
       line: 20,
@@ -592,7 +601,7 @@ class _TalkTimeSheetState extends State<TalkTimeSheet> {
   /// Bought, when the time arrives; closing it doesn't stop the payment.
   Widget _browser(BuildContext context) {
     final palette = context.palette;
-    final length = Duration(minutes: _buying?.talkMinutes ?? _minutes);
+    final length = Duration(minutes: _buying?.talkMinutes ?? _length);
     final tonal = TextButton.styleFrom(
       backgroundColor: palette.selectedBackground,
       foregroundColor: palette.textPrimary,
