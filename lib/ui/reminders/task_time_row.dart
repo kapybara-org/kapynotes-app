@@ -108,49 +108,57 @@ class TaskTimeRow extends StatelessWidget {
         ),
       ),
     );
-    Widget chip(Key key, String label, VoidCallback onPressed, {KapyIconData? icon}) =>
-        Semantics(
-          button: true,
-          label: label,
-          excludeSemantics: true,
-          onTap: onPressed,
-          child: GestureDetector(
-            key: key,
-            behavior: HitTestBehavior.opaque,
-            onTap: onPressed,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(minHeight: phone ? 44 : 28),
-              child: Center(
-                widthFactor: 1,
-                child: Container(
-                  height: phone ? 32 : 24,
-                  padding: EdgeInsets.symmetric(horizontal: phone ? 12 : 9),
-                  decoration: BoxDecoration(
-                    color: palette.controlBackground,
-                    borderRadius: BorderRadius.circular(AppRadii.pill),
+    Widget chip(
+      Key key,
+      String label,
+      VoidCallback onPressed, {
+      KapyIconData? icon,
+    }) => Semantics(
+      button: true,
+      label: label,
+      excludeSemantics: true,
+      onTap: onPressed,
+      child: GestureDetector(
+        key: key,
+        behavior: HitTestBehavior.opaque,
+        onTap: onPressed,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: phone ? 44 : 28),
+          child: Center(
+            widthFactor: 1,
+            child: Container(
+              height: phone ? 32 : 24,
+              padding: EdgeInsets.symmetric(horizontal: phone ? 12 : 9),
+              decoration: BoxDecoration(
+                color: palette.controlBackground,
+                borderRadius: BorderRadius.circular(AppRadii.pill),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 4,
+                children: [
+                  if (icon != null)
+                    KapyIcon(
+                      icon,
+                      size: phone ? 14 : 12,
+                      color: palette.textSecondary,
+                    ),
+                  Text(
+                    label,
+                    style: chromeStyle(
+                      size: AppTypeScale.caption,
+                      line: AppTypeScale.caption + 4,
+                      weight: AppWeight.medium,
+                      color: palette.textPrimary,
+                    ),
                   ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    spacing: 4,
-                    children: [
-                      if (icon != null)
-                        KapyIcon(icon, size: phone ? 14 : 12, color: palette.textSecondary),
-                      Text(
-                        label,
-                        style: chromeStyle(
-                          size: AppTypeScale.caption,
-                          line: AppTypeScale.caption + 4,
-                          weight: AppWeight.medium,
-                          color: palette.textPrimary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+                ],
               ),
             ),
           ),
-        );
+        ),
+      ),
+    );
     final plan = onPlan;
     final tomorrow = DateTime(today.year, today.month, today.day + 1);
     final List<Widget> value = switch ((time, day)) {
@@ -198,13 +206,21 @@ class TaskTimeRow extends StatelessWidget {
             alignment: WrapAlignment.end,
             spacing: 6,
             children: [
-              chip(const ValueKey('task-plan-today'), 'Today', () => plan(today)),
+              chip(
+                const ValueKey('task-plan-today'),
+                'Today',
+                () => plan(today),
+              ),
               chip(
                 const ValueKey('task-plan-tomorrow'),
                 'Tomorrow',
                 () => plan(tomorrow),
               ),
-              chip(const ValueKey('task-plan-pick'), 'Pick a day…', () => plan(null)),
+              chip(
+                const ValueKey('task-plan-pick'),
+                'Pick a day…',
+                () => plan(null),
+              ),
             ],
           ),
         ),

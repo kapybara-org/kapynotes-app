@@ -534,6 +534,10 @@ class _DayTask extends StatelessWidget {
     return CalendarTap(
       key: ValueKey('calendar-task-${task.id}'),
       onTap: onTap,
+      onMenu: switch (actions.taskMenu) {
+        final menu? => (at) => menu(context, task, at, open: onTap),
+        null => null,
+      },
       label: task.words,
       child: Padding(
         padding: EdgeInsets.fromLTRB(8, style.rowPad, 10, style.rowPad),

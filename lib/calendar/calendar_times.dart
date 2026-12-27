@@ -33,6 +33,10 @@ abstract class CalendarTimes implements Listenable {
   /// nothing, when the time can't be kept.
   bool setTask(TaskItem task, CalendarTime? time);
 
+  /// Puts [task] on [day] without an hour, keeping how it repeats, or takes
+  /// it off the calendar with null. False, changing nothing, when it can't.
+  bool setTaskDay(TaskItem task, DateTime? day);
+
   /// Gives [task] [time] and how it repeats, as When saves them: [repeat]
   /// a rule, or null for one date.
   bool setTaskWhen(TaskItem task, CalendarTime? time, TaskRepeat? repeat);
@@ -85,6 +89,17 @@ class KeptCalendarTimes extends ChangeNotifier implements CalendarTimes {
               time.minute,
               alert: time.alert,
             ),
+    );
+    return true;
+  }
+
+  @override
+  bool setTaskDay(TaskItem task, DateTime? day) {
+    final tasks = this.tasks;
+    if (tasks == null || tasks.index.byId(task.id) == null) return false;
+    tasks.setDay(
+      task,
+      day == null ? null : DateTime(day.year, day.month, day.day),
     );
     return true;
   }

@@ -143,6 +143,38 @@ void moveTaskToDay(
   );
 }
 
+/// What dropping [item] on a day's All day, or on To plan with a null
+/// [day], does: on its own day it keeps the day and loses the hour (Remove
+/// time); on another it goes there without an hour; on To plan it leaves
+/// the calendar. With Undo.
+void putTaskOnDay(
+  BuildContext context,
+  TasksController tasks,
+  TaskItem item,
+  DateTime? day,
+) {
+  if (day == null) return removeTaskFromCalendar(context, tasks, item);
+  final date = dateOnlyOf(day);
+  final entry = tasks.index.byId(item.id);
+  if (entry?.placedDay == date) {
+    if (entry?.time.v != null) removeTaskTime(context, tasks, item);
+    return;
+  }
+  final today = dateOnlyOf(tasks.now());
+  final words = switch (date.difference(today).inDays) {
+    0 => 'Today',
+    1 => 'Tomorrow',
+    _ => firstOnLabel(date),
+  };
+  placeTask(
+    context,
+    tasks,
+    item,
+    message: 'Moved to $words',
+    change: () => tasks.setDay(item, date),
+  );
+}
+
 /// Choose a day…: a month to pick from, then Move to that day.
 Future<void> chooseTaskDay(
   BuildContext context,

@@ -3416,10 +3416,7 @@ class _TaskRowState extends State<_TaskRow> {
       ),
     );
     return Semantics(
-      customSemanticsActions: {
-        for (final entry in widget.menu.expand((group) => group))
-          CustomSemanticsAction(label: entry.label): entry.onSelected,
-      },
+      customSemanticsActions: taskMenuSemantics(widget.menu),
       child: MouseRegion(
         onEnter: (_) => setState(() => _hovered = true),
         onExit: (_) => setState(() => _hovered = false),
@@ -3799,10 +3796,7 @@ class _PhoneTaskRow extends StatelessWidget {
     final notFinished = item.entry.enteredAt != 0 && !done;
     final time = done ? null : _listTime(item, now);
     return Semantics(
-      customSemanticsActions: {
-        for (final entry in menu.expand((group) => group))
-          CustomSemanticsAction(label: entry.label): entry.onSelected,
-      },
+      customSemanticsActions: taskMenuSemantics(menu),
       child: TweenAnimationBuilder<double>(
         tween: Tween(begin: wash ? 1 : 0, end: 0),
         duration: const Duration(seconds: 2),

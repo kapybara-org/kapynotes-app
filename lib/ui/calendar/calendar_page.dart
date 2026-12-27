@@ -33,7 +33,7 @@ class NoteDrag extends CalendarDrag {
   final AgendaNote note;
 }
 
-/// Puts what was dragged on [day] at [minute], or on [day] with no time
+/// Puts what was dragged on [day] at [minute], or on [day] with no hour
 /// when it was dropped into All day. A time keeps its alert. False when the
 /// time couldn't be kept.
 bool dropOnCalendar(
@@ -47,12 +47,12 @@ bool dropOnCalendar(
     case TaskDrag(:final task) when task.kind != AgendaTaskKind.live:
       return false;
     case TaskDrag(:final task):
-      return times.setTask(
-        task.item,
-        minute == null
-            ? null
-            : (day: date, minute: minute, alert: task.time?.alert ?? false),
-      );
+      if (minute == null) return times.setTaskDay(task.item, date);
+      return times.setTask(task.item, (
+        day: date,
+        minute: minute,
+        alert: task.time?.alert ?? false,
+      ));
     case NoteDrag(:final note):
       return times.setNote(
         note.note.id,
@@ -459,6 +459,9 @@ class _ViewArgs {
       ? memory.pickOnPage(pick)
       : memory.showDay(day, inDay: true, pick: pick);
 
+  /// Whether [pick] is open in the pane, to be drawn as the open item.
+  bool picked(CalendarPick pick) => memory.pagePick == pick;
+
   void drop(CalendarDrag drag, DateTime day, {int? minute}) =>
       dropOnCalendar(times, drag, day, minute: minute);
 }
@@ -640,6 +643,9 @@ class _DayColumn extends StatelessWidget {
             child: _GridTask(
               task: task,
               actions: args.actions,
+              region: args.region,
+              now: args.now,
+              selected: args.picked(TaskPick(task.id)),
               onTap: () => args.open(day, TaskPick(task.id)),
             ),
           ),
@@ -850,54 +856,110 @@ class _GridMeeting extends StatelessWidget {
   }
 }
 
+/// A task on the grid or in All day (KAP-1031): a raised card, its box,
+/// its words and its time at the end, tinted orange with a ring while it's
+/// open in the pane. A time gone by with the task still open reads in the
+/// danger colour; a done task fades.
 class _GridTask extends StatelessWidget {
   const _GridTask({
     required this.task,
     required this.actions,
+    required this.region,
+    required this.now,
+    required this.selected,
     required this.onTap,
   });
 
   final AgendaTask task;
   final CalendarActions actions;
+  final CalendarRegion region;
+  final DateTime now;
+  final bool selected;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final time = task.time;
+    final late =
+        time != null && !task.done && calendarTimeStart(time).isBefore(now);
+    final hairline = AppHairline.of(context);
+    final size = AppTypeScale.caption;
     return Align(
       alignment: Alignment.topLeft,
-      child: CalendarTap(
-        key: ValueKey('calendar-task-${task.id}'),
-        onTap: onTap,
-        label: task.words,
-        radius: 6,
-        child: Container(
-          height: 20,
-          padding: const EdgeInsets.only(left: 2, right: 6),
-          decoration: BoxDecoration(
-            color: palette.trackBackground,
-            borderRadius: BorderRadius.circular(6),
-          ),
-          child: Row(
-            spacing: 2,
-            children: [
-              Transform.scale(
-                scale: 0.8,
-                child: CalendarTick(task: task, onChanged: actions.setDone),
-              ),
-              Expanded(
-                child: Text(
-                  task.words,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: taskWordsStyle(
-                    palette,
-                    done: task.done,
-                    ahead: task.ahead,
-                  ).copyWith(fontSize: 11.5, height: 15 / 11.5),
+      child: Opacity(
+        opacity: task.done ? 0.7 : 1,
+        child: CalendarTap(
+          key: ValueKey('calendar-task-${task.id}'),
+          onTap: onTap,
+          onMenu: switch (actions.taskMenu) {
+            final menu? => (at) => menu(context, task, at, open: onTap),
+            null => null,
+          },
+          label: task.words,
+          radius: 6,
+          child: Container(
+            key: selected ? const ValueKey('calendar-task-selected') : null,
+            height: 22,
+            padding: const EdgeInsets.only(left: 2, right: 6),
+            decoration: BoxDecoration(
+              color: selected
+                  ? Color.alphaBlend(
+                      palette.accentFill.withAlpha(0x2E),
+                      palette.cardBackground,
+                    )
+                  : palette.cardBackground,
+              borderRadius: BorderRadius.circular(6),
+              border: selected
+                  ? Border.all(color: palette.accentFill, width: 1.5)
+                  : Border.all(color: palette.separator, width: hairline),
+              boxShadow: [
+                BoxShadow(
+                  color: palette.shadowAt(0x14),
+                  offset: const Offset(0, 1),
+                  blurRadius: 1,
                 ),
-              ),
-            ],
+              ],
+            ),
+            child: Row(
+              spacing: 2,
+              children: [
+                CalendarTick(task: task, onChanged: actions.setDone),
+                Expanded(
+                  child: Text(
+                    task.words,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: taskWordsStyle(
+                      palette,
+                      done: task.done,
+                      ahead: task.ahead,
+                      size: (size, size + 4),
+                    ).copyWith(fontWeight: AppWeight.font(AppWeight.medium)),
+                  ),
+                ),
+                if (time != null) ...[
+                  if (time.alert)
+                    ReminderBell(
+                      size: size,
+                      color: late ? palette.dangerText : null,
+                    ),
+                  if (task.repeat case final rule?)
+                    RepeatMark(rule: rule, color: palette.textTertiary),
+                  Text(
+                    region.minute(time.minute),
+                    style: chromeStyle(
+                      size: size,
+                      line: size + 4,
+                      weight: AppWeight.regular,
+                      color: late ? palette.dangerText : palette.textTertiary,
+                      tabular: true,
+                    ),
+                  ),
+                ] else if (task.repeat case final rule?)
+                  RepeatMark(rule: rule, color: palette.textTertiary),
+              ],
+            ),
           ),
         ),
       ),
@@ -1071,7 +1133,14 @@ class _AllDay extends StatelessWidget {
                 child: DragTarget<CalendarDrag>(
                   key: ValueKey('calendar-all-day-${day.toIso8601String()}'),
                   onAcceptWithDetails: (details) =>
-                      args.drop(details.data, day),
+                      switch ((details.data, args.actions.taskOnDay)) {
+                        (TaskDrag(:final task), final onDay?) => onDay(
+                          context,
+                          task,
+                          day,
+                        ),
+                        _ => args.drop(details.data, day),
+                      },
                   builder: (context, candidates, _) => Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 3,
@@ -1098,6 +1167,19 @@ class _AllDay extends StatelessWidget {
                               color: eventColor(args.source, event),
                               onTap: () => args.open(day, MeetingPick(event)),
                             ),
+                        for (final task in args.agenda.anytimeOn(day))
+                          CalendarDraggable(
+                            drag: TaskDrag(task),
+                            label: task.words,
+                            child: _GridTask(
+                              task: task,
+                              actions: args.actions,
+                              region: args.region,
+                              now: args.now,
+                              selected: args.picked(TaskPick(task.id)),
+                              onTap: () => args.open(day, TaskPick(task.id)),
+                            ),
+                          ),
                       ],
                     ),
                   ),
@@ -1364,6 +1446,15 @@ class _DayLists extends StatelessWidget {
                   child: CalendarTap(
                     key: ValueKey('calendar-day-task-${task.id}'),
                     onTap: () => args.memory.pickOnPage(TaskPick(task.id)),
+                    onMenu: switch (args.actions.taskMenu) {
+                      final menu? => (at) => menu(
+                        context,
+                        task,
+                        at,
+                        open: () => args.memory.pickOnPage(TaskPick(task.id)),
+                      ),
+                      null => null,
+                    },
                     label: task.words,
                     radius: 0,
                     child: Container(

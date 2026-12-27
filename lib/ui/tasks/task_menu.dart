@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -234,6 +235,20 @@ List<List<TaskMenuChoice>> taskMenu(
     ],
   ];
 }
+
+/// [menu]'s lines as a screen reader's actions on the task, each of a
+/// submenu's lines named with the line that opens it: "Move to Today".
+Map<CustomSemanticsAction, VoidCallback> taskMenuSemantics(
+  List<List<TaskMenuChoice>> menu,
+) => {
+  for (final choice in menu.expand((group) => group))
+    if (choice.submenu case final sub?)
+      for (final line in sub)
+        CustomSemanticsAction(label: '${choice.label} ${line.label}'):
+            line.onSelected
+    else
+      CustomSemanticsAction(label: choice.label): choice.onSelected,
+};
 
 /// What Copy to another calendar… hands over: the task on its day, at its
 /// minute where it has one.

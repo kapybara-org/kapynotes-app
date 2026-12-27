@@ -6318,7 +6318,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       final tasks = _taskController;
       if (tasks == null || task.ahead) return;
       if (task.tick) {
-        if (!done) tasks.untickLatest(task.item, task.time!.day);
+        if (!done) tasks.untickLatest(task.item, task.placedDay!);
         return;
       }
       unawaited(tickTask(context, tasks, task.item, done: done));
@@ -6330,6 +6330,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     taskPane: _calendarTaskPane,
     taskSheet: _calendarTaskSheet,
     taskMenu: _calendarTaskMenu,
+    taskOnDay: (context, task, day) {
+      final tasks = _taskController;
+      if (tasks == null || task.kind != AgendaTaskKind.live) return;
+      putTaskOnDay(context, tasks, task.item, day);
+    },
     when: calendarWhen(
       times: _calendarTimes,
       now: widget.notes.now,
@@ -6411,14 +6416,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       },
       onMove: tasks.canMove(item)
           ? (anchor) => unawaited(
-              moveTaskToNote(
-                anchor,
-                tasks,
-                item,
-                labelOf: _taskNoteLabel,
-              ).then((id) {
-                if (id != null) follow(id);
-              }),
+              moveTaskToNote(anchor, tasks, item, labelOf: _taskNoteLabel).then(
+                (id) {
+                  if (id != null) follow(id);
+                },
+              ),
             )
           : null,
       onDoNow: open && !item.doNow ? () => tasks.makeDoNow(item) : null,

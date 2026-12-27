@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -9,6 +10,7 @@ import '../../calendar/calendar_prefs.dart';
 import '../../calendar/calendar_region.dart';
 import '../../calendar/calendar_source.dart';
 import '../../calendar/calendar_times.dart';
+import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../notes_list.dart' show listCardEdge;
 import '../reminders/reminder_notices.dart';
@@ -31,6 +33,7 @@ class CalendarActions {
     this.taskPane,
     this.taskSheet,
     this.taskMenu,
+    this.taskOnDay,
   });
 
   /// Opens a note in Notes.
@@ -69,6 +72,12 @@ class CalendarActions {
 
   /// A task on a phone: the Tasks page's own sheet.
   final void Function(BuildContext context, AgendaTask task)? taskSheet;
+
+  /// A task dropped on a day's All day, or on To plan with a null day:
+  /// Remove time on its own day, on another day without an hour, or
+  /// Remove from calendar, with Undo.
+  final void Function(BuildContext context, AgendaTask task, DateTime? day)?
+  taskOnDay;
 
   /// A task's menu at [at], from a right-click, the menu key or a long
   /// press, which a phone shows as a sheet; [open] is its Open task.
@@ -461,9 +470,14 @@ class CalendarTap extends StatefulWidget {
     double? radius,
     this.hover = true,
     this.hoverColor,
+    this.onMenu,
   }) : radius = radius ?? AppRadii.group;
 
   final VoidCallback? onTap;
+
+  /// Its menu at a point: a right-click, a long press on a touch screen,
+  /// or the menu key or Shift+F10 at its corner.
+  final ValueChanged<Offset>? onMenu;
   final Widget child;
   final String? label;
   final double radius;
@@ -477,6 +491,10 @@ class CalendarTap extends StatefulWidget {
   State<CalendarTap> createState() => _CalendarTapState();
 }
 
+class _MenuIntent extends Intent {
+  const _MenuIntent();
+}
+
 class _CalendarTapState extends State<CalendarTap> {
   bool _hovered = false;
   bool _focused = false;
@@ -485,6 +503,7 @@ class _CalendarTapState extends State<CalendarTap> {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final onTap = widget.onTap;
+    final onMenu = widget.onMenu;
     return Semantics(
       button: onTap != null,
       label: widget.label,
@@ -495,6 +514,13 @@ class _CalendarTapState extends State<CalendarTap> {
             : SystemMouseCursors.click,
         onShowHoverHighlight: (on) => setState(() => _hovered = on),
         onShowFocusHighlight: (on) => setState(() => _focused = on),
+        shortcuts: onMenu == null
+            ? null
+            : const {
+                SingleActivator(LogicalKeyboardKey.contextMenu): _MenuIntent(),
+                SingleActivator(LogicalKeyboardKey.f10, shift: true):
+                    _MenuIntent(),
+              },
         actions: {
           ActivateIntent: CallbackAction<ActivateIntent>(
             onInvoke: (_) {
@@ -502,10 +528,26 @@ class _CalendarTapState extends State<CalendarTap> {
               return null;
             },
           ),
+          if (onMenu != null)
+            _MenuIntent: CallbackAction<_MenuIntent>(
+              onInvoke: (_) {
+                final box = context.findRenderObject() as RenderBox?;
+                if (box != null) {
+                  onMenu(box.localToGlobal(box.size.bottomLeft(Offset.zero)));
+                }
+                return null;
+              },
+            ),
         },
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: onTap,
+          onSecondaryTapUp: onMenu == null
+              ? null
+              : (details) => onMenu(details.globalPosition),
+          onLongPressStart: onMenu == null || !AppPlatform.isMobile
+              ? null
+              : (details) => onMenu(details.globalPosition),
           child: DecoratedBox(
             position: DecorationPosition.foreground,
             decoration: BoxDecoration(
