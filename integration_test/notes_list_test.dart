@@ -41,6 +41,7 @@ import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/core/window_chrome.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/folders.dart';
 import 'package:kapy_notes/data/editor_workspace.dart';
@@ -278,8 +279,22 @@ void main() {
     await launch(tester, bodies: ['Groceries\nOat milk, lemons']);
     final pageNew = find.byKey(const ValueKey('page-new'));
     final showList = find.byKey(const ValueKey('page-show-list'));
-    expect(pageNew, findsNothing);
-    await click(tester, find.byKey(const ValueKey('sidebar-hide')));
+    // On a Mac the row across the window holds show-list and New past the
+    // window buttons with the list open too, and the list's own bar has
+    // neither (KAP-1008): New is already there, where it stays once the
+    // list is hidden. Elsewhere the list's bar holds New until it hides.
+    final across = WindowChrome.rowAcross;
+    Rect? withList;
+    if (across) {
+      expect(pageNew, findsOneWidget);
+      expect(find.byKey(const ValueKey('sidebar-new-note')), findsNothing);
+      withList = tester.getRect(pageNew);
+      await click(tester, showList);
+      expect(prefs.sidebarVisible, isFalse);
+    } else {
+      expect(pageNew, findsNothing);
+      await click(tester, find.byKey(const ValueKey('sidebar-hide')));
+    }
 
     void besideShowList(String label) {
       expect(pageNew, findsOneWidget);
@@ -293,6 +308,7 @@ void main() {
     }
 
     besideShowList('New note');
+    if (withList != null) expect(tester.getRect(pageNew), withList);
     final pointer = await hover(tester, pageNew);
     expect(
       find.text(
@@ -339,7 +355,8 @@ void main() {
     expect(notes.notes, hasLength(before + 1));
 
     await click(tester, showList);
-    expect(pageNew, findsNothing);
+    expect(prefs.sidebarVisible, isTrue);
+    expect(pageNew, across ? findsOneWidget : findsNothing);
     semantics.dispose();
   });
 
@@ -651,13 +668,27 @@ void main() {
       findsNothing,
     );
     expect(find.byKey(const ValueKey('sidebar-space-count')), findsNothing);
-    expect(
-      tester.getCenter(view).dy,
-      moreOrLessEquals(
-        tester.getCenter(find.byKey(const ValueKey('sidebar-new-note'))).dy,
-        epsilon: 0.5,
-      ),
+    // The View menu stands on the list's title line, beside its name, and
+    // in line with New where the list's own bar holds it (on a Mac, New is
+    // in the row across the window instead).
+    final title = tester.getRect(
+      find.byKey(const ValueKey('sidebar-space-title')),
     );
+    final viewRect = tester.getRect(view);
+    expect(
+      title.center.dy,
+      inInclusiveRange(viewRect.top, viewRect.bottom),
+      reason: 'the View menu at $viewRect, the title at $title',
+    );
+    final listNew = find.byKey(const ValueKey('sidebar-new-note'));
+    if (WindowChrome.rowAcross) {
+      expect(listNew, findsNothing);
+    } else {
+      expect(
+        viewRect.center.dy,
+        moreOrLessEquals(tester.getCenter(listNew).dy, epsilon: 0.5),
+      );
+    }
 
     await click(tester, view);
     expect(find.text('Layout'), findsNothing);
