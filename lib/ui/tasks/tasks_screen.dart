@@ -51,9 +51,9 @@ import 'repeat_actions.dart';
 import 'tasks_sidebar.dart'
     show TaskFilterChoice, taskFilterChoices, taskFilterMark;
 
-/// The day a task is for: its own time's, else its note's.
+/// The day a task is for: its own, with or without an hour, else its note's.
 DateTime? taskDay(TaskItem item, NoteDayStore? days) =>
-    item.entry.time.v?.day ?? days?.dayOf(item.note.id);
+    item.entry.placedDay ?? days?.dayOf(item.note.id);
 
 /// Whether a task waits for a later day, its time's or its note's, by the
 /// clock the app shows times by ([displayTime], the device's own when null).
@@ -2341,13 +2341,17 @@ class _PhoneCard extends StatelessWidget {
   }
 }
 
-/// A task's time as its row shows it, or null when it has none.
-String? _listTime(TaskItem item, DateTime now) {
-  final time = item.entry.time.v;
-  return time == null
-      ? null
-      : listWhen(time.day, time.minute, today: dateOnly(now));
-}
+/// A task's time as its row shows it, its day alone when it has no hour
+/// ("Tomorrow"), or null when it has no date.
+String? _listTime(TaskItem item, DateTime now) => switch (item.entry.due) {
+  (:final day, time: final time?) => listWhen(
+    day,
+    time.minute,
+    today: dateOnly(now),
+  ),
+  (:final day, time: null) => reminderDay(day, today: dateOnly(now)),
+  null => null,
+};
 
 /// Later: how many tasks wait for their day, and the soonest of
 /// those days. A tap opens the note that comes first.

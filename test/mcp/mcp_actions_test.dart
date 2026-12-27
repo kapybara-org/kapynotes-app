@@ -8,6 +8,9 @@ import 'package:kapy_notes/data/blob_store.dart';
 import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/data/note_days.dart';
+import 'package:kapy_notes/data/stamped.dart';
+import 'package:kapy_notes/data/task_index.dart';
+import 'package:kapy_notes/data/task_lines.dart';
 import 'package:kapy_notes/data/task_repeat.dart';
 import 'package:kapy_notes/mcp/mcp_library.dart';
 import 'package:kapy_notes/mcp/mcp_tools.dart';
@@ -507,6 +510,52 @@ void main() {
       final bag = tasks.firstWhere((task) => task['text'] == 'Pack bag');
       expect(bag.containsKey('repeats'), isFalse);
       expect(bag.containsKey('next'), isFalse);
+    });
+
+    test('list_tasks says the day a task is due, with its time only when '
+        'it has an hour, and a repeat on a day alone says when it is next '
+        'due', () async {
+      final sunday = DateTime(2026, 12, 27);
+      TaskEntry? entry(Note note, TaskLine line) {
+        final words = note.body.substring(line.textStart, line.end).trim();
+        final base = TaskEntry(
+          id: '${note.id}:${line.textStart}',
+          noteId: note.id,
+          anchor: '1:${line.textStart}',
+          words: Stamped(words, 1),
+          addedAt: 1,
+        );
+        return switch (words) {
+          'Book taxi' => base.copyWith(
+            time: const Stamped(null, 2),
+            day: Stamped(sunday, 2),
+            repeat: Stamped(TaskRepeat.weekly(sunday), 2),
+          ),
+          'Pack bag' => base.copyWith(
+            time: Stamped(TaskTime(sunday, 9 * 60 + 5, alert: true), 2),
+          ),
+          _ => base,
+        };
+      }
+
+      final dated = McpTools(
+        McpLibrary(notes: f.notes, engine: () => f.engine, taskEntry: entry),
+      );
+      final result = await dated.call('list_tasks', {
+        'status': 'all',
+        'note_id': f.plain,
+      }, level: McpLevel.change);
+      final tasks = [
+        for (final task in result.output!['tasks']! as List)
+          task as Map<String, Object?>,
+      ];
+      final taxi = tasks.firstWhere((task) => task['text'] == 'Book taxi');
+      expect(taxi['due'], '2026-12-27');
+      expect(taxi.containsKey('time'), isFalse);
+      expect(taxi['next'], '2026-12-27');
+      final bag = tasks.firstWhere((task) => task['text'] == 'Pack bag');
+      expect(bag['due'], '2026-12-27');
+      expect(bag['time'], '09:05');
     });
 
     test('ticking off a repeating task names its next date in the change '

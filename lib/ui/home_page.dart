@@ -746,15 +746,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     null => null,
   };
 
-  /// The times a note's open tasks have, for its editor to draw after
-  /// their words.
+  /// The times, or days with no hour, a note's open tasks have, for its
+  /// editor to draw after their words.
   late final NoteTaskTimes? _noteTaskTimes = switch (_taskController) {
     final tasks? => (
       changes: tasks,
       of: (noteId) => {
         for (final item in tasks.read().open)
-          if (item.entry.time.v case final time? when item.note.id == noteId)
-            wordsDigest(item.words): time,
+          if (item.entry.due case final due? when item.note.id == noteId)
+            wordsDigest(item.words): due,
       },
     ),
     null => null,

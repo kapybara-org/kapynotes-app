@@ -12,7 +12,7 @@ final RegExp _lineMarker = RegExp(r'^(#{1,6}\s+|[-*+]\s+(\[[ xX]\]\s+)?)');
 
 /// Every reminder the synced data holds that can still go off: each note
 /// day's time and each task's time whose alert is on. A time without one
-/// reminds of nothing. A note that is gone, archived or in
+/// reminds of nothing, and neither does a task on a day with no hour. A note that is gone, archived or in
 /// Recently deleted reminds of nothing, and neither do its tasks; a task done
 /// or dismissed reminds of nothing either. A hidden note's reminder says only
 /// that it comes from a hidden note.
