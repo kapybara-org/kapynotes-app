@@ -1,0 +1,163 @@
+// Which apps on a real Mac count as calls (KAP-1009): the real call watcher
+// (macos/Runner/CallWatcher.swift) under the real recorder and its rules,
+// with stand-in apps in place of calls.
+//
+// Runs only on a macOS runner, named, after tool/ci/mac_microphone.sh and
+// tool/ci/meeting_calls/setup.sh (mac.yml does both when it's named):
+//
+//   gh workflow run mac.yml --ref <branch> \
+//     -f tests=integration_test/meeting_calls_test.dart
+//
+// The stand-ins are a listener, which holds the microphone and plays
+// nothing, and two calls, which hold it and play. The app is sandboxed and
+// can't start them, so setup.sh's driver does, as asked over loopback.
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/meetings/mac_meeting_audio.dart';
+import 'package:kapy_notes/meetings/meeting_audio.dart';
+import 'package:kapy_notes/meetings/meeting_recorder.dart';
+
+import 'offline_binding.dart';
+
+const _listener = 'Stand-in Listener';
+const _callA = 'Stand-in Call A';
+const _callB = 'Stand-in Call B';
+
+void main() {
+  offlineBinding();
+
+  Future<void> stand(String verb, String who) async {
+    final client = HttpClient();
+    try {
+      final request = await client.get('127.0.0.1', 47392, '/$verb/$who');
+      final response = await request.close();
+      await response.drain<void>();
+      expect(response.statusCode, 200, reason: '$verb $who');
+    } finally {
+      client.close();
+    }
+  }
+
+  testWidgets(
+    'a listener is never asked about, a call is, a second call is not lost, '
+    'and the recording ends with its call while the listener stays on',
+    (tester) async {
+      final started = DateTime.now();
+      String at() =>
+          '${(DateTime.now().difference(started).inMilliseconds / 1000).toStringAsFixed(1)} s';
+      final temp = await Directory.systemTemp.createTemp('kapy-meeting-calls');
+      final audio = MacMeetingAudio();
+      final heard = <String>[];
+      final reports = audio.calls.listen((change) {
+        final line = switch (change) {
+          CallStarted(:final app) => 'listens ${app.name} (${app.bundleId})',
+          CallEnded(:final app) => 'lets go ${app.name}',
+          CallPlaying(:final app, :final playing) =>
+            '${playing ? 'plays' : 'stops playing'} ${app.name}',
+        };
+        heard.add(line);
+        debugPrint('${at()} the Mac says: $line');
+      });
+      final recorder = MeetingRecorder(audio: audio, folders: () async => temp);
+      final states = <MeetingRecorderState>[];
+      recorder.addListener(() {
+        final state = recorder.value;
+        states.add(state);
+        debugPrint(
+          '${at()} recorder: ${switch (state) {
+            Asked(:final call) => 'asks about ${call.name}',
+            Recording(:final call) => 'records ${call?.name}',
+            Ended(:final reason) => 'ended, ${reason.name}',
+            _ => state.runtimeType.toString(),
+          }}',
+        );
+      });
+      addTearDown(() async {
+        for (final who in ['listener', 'a', 'b']) {
+          await stand('stop', who);
+        }
+        await reports.cancel();
+        if (recorder.value is InProgress) await recorder.stop();
+        recorder.dispose();
+        await temp.delete(recursive: true);
+      });
+
+      Future<void> until(
+        bool Function() done,
+        String what, {
+        Duration within = const Duration(seconds: 20),
+      }) async {
+        final end = DateTime.now().add(within);
+        while (!done()) {
+          if (DateTime.now().isAfter(end)) {
+            fail('no $what within ${within.inSeconds} s; heard: $heard');
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+        }
+      }
+
+      bool asked(String name) => switch (recorder.value) {
+        Asked(:final call) => call.name == name,
+        _ => false,
+      };
+      bool everAsked(String name) =>
+          states.any((s) => s is Asked && s.call.name == name);
+
+      await recorder.init();
+
+      // 1. An app that only listens is never asked about.
+      await stand('open', 'listener');
+      await until(
+        () =>
+            heard.contains('listens $_listener (com.example.kapy292.listener)'),
+        'listener on the microphone',
+      );
+      await Future<void>.delayed(const Duration(seconds: 8));
+      expect(heard, isNot(contains('plays $_listener')));
+      expect(recorder.value, isA<NotRecording>());
+      debugPrint('${at()} PASS the listener alone was never asked about');
+
+      // 2. One that listens and plays is.
+      await stand('open', 'a');
+      await until(() => asked(_callA), 'ask about $_callA');
+      expect(heard, contains('plays $_callA'));
+      debugPrint('${at()} PASS $_callA was asked about, by name');
+
+      // 3. A second call during that ask isn't lost.
+      await stand('open', 'b');
+      await until(() => heard.contains('plays $_callB'), '$_callB playing');
+      await Future<void>.delayed(const Duration(seconds: 5));
+      expect(asked(_callA), isTrue, reason: 'the first ask stays');
+      recorder.decline();
+      expect(asked(_callB), isTrue, reason: 'the second call is asked next');
+      debugPrint(
+        '${at()} PASS $_callB was asked about once $_callA was declined',
+      );
+
+      // 4. The recording ends with its call while the listener stays on.
+      await recorder.record();
+      expect(recorder.value, isA<Recording>());
+      expect((recorder.value as Recording).call?.name, _callB);
+      await Future<void>.delayed(const Duration(seconds: 3));
+      await stand('stop', 'b');
+      final stopped = DateTime.now();
+      await until(
+        () => recorder.value is Ended,
+        'end of the recording',
+        within: const Duration(seconds: 15),
+      );
+      final took = DateTime.now().difference(stopped);
+      expect((recorder.value as Ended).reason, EndReason.callEnded);
+      expect(heard, isNot(contains('lets go $_listener')));
+      debugPrint(
+        '${at()} PASS the recording ended ${took.inMilliseconds} ms after $_callB quit, the listener still on',
+      );
+      expect(took, lessThan(const Duration(seconds: 8)));
+
+      expect(everAsked(_listener), isFalse);
+    },
+    timeout: const Timeout(Duration(minutes: 4)),
+  );
+}
