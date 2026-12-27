@@ -759,13 +759,15 @@ class Sidebar extends StatelessWidget {
   /// A note's row away from the list: on a notebook's page, with the face,
   /// clicks and menu it has here, giving only its time under a heading that
   /// names its day ([clockOnly]). One line, as View › Show previews has it,
-  /// and marked with its kind rather than its notebook's cover, since the
-  /// notebook's name and cover would say the same on every row.
+  /// and marked with its kind rather than its notebook's cover, with no path
+  /// before its first words, since the notebook's name and cover would say
+  /// the same on every row.
   Widget noteTile(Note note, {bool clockOnly = false}) => _row(
     note,
     shared: sharing != null && note.isShared,
     style: NoteRowStyle.row,
     clockOnly: clockOnly,
+    placeUnder: folders?.store.tree.folderOf(note.id),
     covered: false,
   );
 }

@@ -2,9 +2,11 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'app_zoom.dart';
 import 'platform.dart';
 import '../ui/compact_icon_button.dart';
 import '../ui/floating_surface.dart';
+import '../ui/regular_width.dart';
 import '../ui/store_rating_scope.dart';
 import 'theme.dart';
 
@@ -898,7 +900,8 @@ class _InRoom extends SingleChildLayoutDelegate {
 
 /// Keeps toasts above [child], such as a phone's bar and its + or the format
 /// bar over the keyboard, the highest of them on screen, while its
-/// route is the one on top, or on a desktop has a menu or a popover over it
+/// route is the one on top, or on a desktop or a tablet has a menu or a
+/// popover over it
 /// (see [ToastMenuRoute]), and the page around its navigator too when a
 /// [ToastClearanceScope] marks one. A sheet over it takes the toast back down
 /// to the bottom edge.
@@ -1042,17 +1045,26 @@ class ToastClearanceScope extends StatelessWidget {
   );
 }
 
-/// A menu, or a popover such as the tag list, which leaves a desktop's
-/// toasts where they are: what they keep clear of or beside keeps them
+/// A menu, or a popover such as the tag list, which leaves a desktop's or a
+/// tablet's toasts where they are: what they keep clear of or beside keeps them
 /// while one is on top. They look again after the frame whenever what is
 /// over one changes, so a dialog that a shortcut opens over it still takes
 /// them to the middle of the window, and they come back once it closes.
 mixin ToastMenuRoute<T> on PopupRoute<T> {
   static final _open = <ToastMenuRoute<Object?>>{};
 
-  /// Whether, on a desktop, a menu or a popover is the route on top.
-  static bool get _showing =>
-      AppPlatform.hasPointer && _open.any((menu) => menu.isCurrent);
+  /// Whether, on a desktop or a tablet, a menu or a popover is the route on
+  /// top.
+  static bool get _showing => _keeps && _open.any((menu) => menu.isCurrent);
+
+  /// A phone's toasts go down to the bottom edge under a menu; a computer's
+  /// and a tablet's stay above the search bar (KAP-1008).
+  static bool get _keeps {
+    if (AppPlatform.hasPointer) return true;
+    final view = WidgetsBinding.instance.platformDispatcher.views.firstOrNull;
+    return view != null &&
+        !phoneWindowOf(zoomedSizeOf(view), view.displayFeatures);
+  }
 
   static void _lookAgain() => WidgetsBinding.instance.addPostFrameCallback((_) {
     for (final clearance in _ToastClearanceState._all.toList()) {

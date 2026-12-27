@@ -531,10 +531,53 @@ class _RailItem extends StatefulWidget {
     this.semanticLabel,
     this.dot = false,
     this.touch = false,
+    this.labelScaler,
   });
 
   final KapyIconData icon;
   final String label;
+
+  /// The size the name is set at, the rail's other names' too ([fitting]);
+  /// null sets it at the text size.
+  final TextScaler? labelScaler;
+
+  /// The tile's width, its name's room inside it either side.
+  static const double width = 60;
+
+  /// One text size for every name in [labels]: the text size, or the
+  /// largest at which the longest still fits in a tile, so that no name is
+  /// set smaller than the rest.
+  static TextScaler fitting(TextScaler scaler, Iterable<String> labels) {
+    final style = _railLabel(const Color(0x00000000), weight: AppWeight.medium);
+    double widest(TextScaler scaler) {
+      var widest = 0.0;
+      for (final label in labels) {
+        final painter = TextPainter(
+          text: TextSpan(text: label, style: style),
+          textDirection: TextDirection.ltr,
+          textScaler: scaler,
+          maxLines: 1,
+        )..layout();
+        widest = math.max(widest, painter.width);
+        painter.dispose();
+      }
+      return widest;
+    }
+
+    // Its letters' spacing keeps as the text shrinks, so it takes a step
+    // or two to come in under the width.
+    final size = style.fontSize!;
+    var scaled = scaler.scale(size);
+    var fitted = scaler;
+    for (var step = 0; step < 4; step++) {
+      final wide = widest(fitted);
+      if (wide <= width) break;
+      scaled *= width / wide;
+      fitted = TextScaler.linear(scaled / size);
+    }
+    return fitted;
+  }
+
   final bool selected;
   final VoidCallback onPressed;
   final String? semanticLabel;
@@ -563,7 +606,7 @@ class _RailItemState extends State<_RailItem> {
     final tile = AnimatedContainer(
       duration: const Duration(milliseconds: 120),
       curve: Curves.easeOutCubic,
-      width: 60,
+      width: _RailItem.width,
       // At the largest text the tile grows taller rather than spill its
       // name, which keeps inside its width.
       constraints: const BoxConstraints(minHeight: 60),
@@ -605,22 +648,18 @@ class _RailItemState extends State<_RailItem> {
                 ],
               ),
               const SizedBox(height: 5),
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: StreakMark.railInset,
-                ),
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    widget.label,
-                    maxLines: 1,
-                    softWrap: false,
-                    style: _railLabel(
-                      ink,
-                      weight: widget.touch && selected
-                          ? AppWeight.medium
-                          : AppWeight.regular,
-                    ),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  widget.label,
+                  maxLines: 1,
+                  softWrap: false,
+                  textScaler: widget.labelScaler,
+                  style: _railLabel(
+                    ink,
+                    weight: widget.touch && selected
+                        ? AppWeight.medium
+                        : AppWeight.regular,
                   ),
                 ),
               ),
@@ -1418,6 +1457,13 @@ class TouchRail extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final streak = this.streak;
+    final labelScaler = _RailItem.fitting(MediaQuery.textScalerOf(context), [
+      'Notes',
+      'Notebooks',
+      if (showKapyAi) 'Kapy AI',
+      if (tasks) 'Tasks',
+      'Calendar',
+    ]);
     Widget destination(
       TouchSpace to,
       KapyIconData icon,
@@ -1434,6 +1480,7 @@ class TouchRail extends StatelessWidget {
         semanticLabel: dot ? '$label, new in Shared' : null,
         dot: dot,
         touch: true,
+        labelScaler: labelScaler,
       ),
     );
     return FocusTraversalGroup(

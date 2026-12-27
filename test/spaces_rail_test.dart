@@ -457,10 +457,11 @@ void main() {
   }
 
   // A touch rail's tiles grow taller with the text rather than spill their
-  // names, which shrink to fit inside the rail's width (KAP-1008).
+  // names, which all shrink together to where the longest fits inside the
+  // rail's width (KAP-1008).
   for (final scale in const [1.0, 2.0, 3.1]) {
     testWidgets('at ${scale}x text, every place on a touch rail keeps its '
-        'name whole inside its tile', (tester) async {
+        'name whole inside its tile, every name the same size', (tester) async {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
       final bar = TouchRail(
         space: TouchSpace.folders,
@@ -494,6 +495,7 @@ void main() {
         TouchSpace.tasks: 'Tasks',
         TouchSpace.calendar: 'Calendar',
       };
+      final sizes = <double>{};
       for (final MapEntry(key: space, value: name) in places.entries) {
         final tile = find.byKey(ValueKey('touch-rail-${space.name}'));
         expect(tile, findsOneWidget, reason: name);
@@ -518,7 +520,17 @@ void main() {
           ),
           reason: '$name is shown whole, not cut off',
         );
+        expect(
+          drawn.width,
+          moreOrLessEquals(paragraph.size.width, epsilon: 0.5),
+          reason: '$name is set at its size, not shrunk again to fit',
+        );
+        sizes.add(
+          (paragraph.textScaler.scale(100) * 1000).roundToDouble() / 1000,
+        );
       }
+      expect(sizes, hasLength(1), reason: 'one size for every name');
+      if (scale == 1) expect(sizes.single, 100);
     });
   }
 

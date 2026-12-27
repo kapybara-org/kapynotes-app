@@ -12,6 +12,8 @@ import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/tags.dart';
 import 'package:kapy_notes/data/task_library.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
+import 'package:kapy_notes/ui/kapy_ai/kapy_ask_bar.dart' show KapyPageBar;
+import 'package:kapy_notes/ui/notes_list.dart' show NoteListRowFace;
 import 'package:kapy_notes/ui/sidebar.dart' show NoteRow;
 import 'package:material_ui/material_ui.dart';
 
@@ -39,6 +41,9 @@ Finder _treeRow(Folder folder) =>
     find.byKey(ValueKey('notebook-row-${folder.id}'));
 Finder _item(String action, Folder folder) =>
     find.byKey(ValueKey('notebook-$action-${folder.id}'));
+NoteListRowFace _faceOf(WidgetTester tester, String id) => tester
+    .widgetList<NoteListRowFace>(find.byType(NoteListRowFace))
+    .lastWhere((face) => face.note.id == id);
 Finder _noteRow(String id) => find.byWidgetPredicate(
   (widget) => widget is NoteRow && widget.note.id == id,
 );
@@ -139,6 +144,12 @@ void main() {
     await _openPage(tester, trips);
     expect(_noteRow('lisbon'), findsWidgets);
     expect(_noteRow('packing'), findsWidgets);
+    // Its own notebook's path would read the same on every row.
+    expect(_faceOf(tester, 'lisbon').place, isNull);
+
+    await tester.tap(find.byKey(const ValueKey('rail-notes')));
+    await tester.pumpAndSettle();
+    expect(_faceOf(tester, 'lisbon').place, 'Trips');
   });
 
   testWidgets('a finger files a note by holding it and carrying it onto a '
@@ -157,6 +168,13 @@ void main() {
     await _finger(tester, _noteRow('lisbon'), to: _treeRow(work));
     expect(folders.tree.folderOf('lisbon'), work.id);
     expect(find.text('Moved to “Work”'), findsOneWidget);
+    // Its toast keeps above the search bar, a menu open over them or not.
+    final toast = find.text('Moved to “Work”');
+    final bar = find.byType(KapyPageBar);
+    expect(tester.getRect(toast).bottom, lessThan(tester.getRect(bar).top));
+    await _finger(tester, _treeRow(trips));
+    expect(_item('open', trips), findsOneWidget);
+    expect(tester.getRect(toast).bottom, lessThan(tester.getRect(bar).top));
   });
 
   testWidgets('a note held and let go where it was opens its menu and files '
