@@ -180,6 +180,14 @@ void main() {
       () => Future<void>.delayed(const Duration(milliseconds: 100)),
     );
     await tester.pump(MeetingControlPanel.showTimeout);
+    // A read of a meeting's folder still under way holds its file open, and
+    // Windows deletes no open file: let each step of it finish.
+    for (var i = 0; i < 10; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+    }
   }
 
   HomePage home(WidgetTester tester) =>
