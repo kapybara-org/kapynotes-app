@@ -45,6 +45,7 @@ import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/data/update_checker.dart';
 import 'package:kapy_notes/data/blob_store.dart';
 import 'package:kapy_notes/images/note_image_provider.dart';
+import 'package:kapy_notes/ui/page_toolbar.dart' show RowInset;
 import 'package:kapy_notes/ui/calendar/calendar_panel.dart'
     show CalendarPanelButton;
 import 'package:kapy_notes/ui/just_the_note.dart';
@@ -1506,6 +1507,17 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
         expect(find.text('Monday, 31 August'), findsOneWidget);
+        // The page keeps clear of the bar, of its second row too.
+        expect(
+          tester
+              .widgetList<RowInset>(find.byType(RowInset))
+              .map((inset) => inset.top)
+              .reduce((a, b) => a > b ? a : b),
+          greaterThanOrEqualTo(
+            tester.getRect(find.byKey(const ValueKey('page-toolbar'))).height -
+                0.5,
+          ),
+        );
 
         final keepClear = switch (platform) {
           TargetPlatform.macOS => const Rect.fromLTWH(
@@ -1694,6 +1706,31 @@ void main() {
         expect(tester.getRect(capsule), shut);
         expect(calendar.hitTestable(), findsOneWidget);
         expect(more.hitTestable(), findsOneWidget);
+
+        // A little wider, where the day decides whether the path takes a
+        // row of its own, the page still keeps clear of every row the bar
+        // takes, and the day stays whole.
+        for (var width = 400.0; width <= 560; width += 8) {
+          tester.view.physicalSize = Size(width, window.height);
+          tester.view.display.size = Size(width, window.height);
+          await tester.pumpAndSettle();
+          expect(
+            tester
+                .widgetList<RowInset>(find.byType(RowInset))
+                .map((inset) => inset.top)
+                .reduce((a, b) => a > b ? a : b),
+            greaterThanOrEqualTo(tester.getRect(bar).height - 0.5),
+            reason: 'at $width',
+          );
+          expect(
+            find.descendant(
+              of: find.byKey(const ValueKey('day-strip-date')),
+              matching: find.text('Mon 31'),
+            ),
+            findsOneWidget,
+            reason: 'at $width',
+          );
+        }
       });
     }
   }
