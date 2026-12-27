@@ -3203,6 +3203,20 @@ void main() {
         .widget<Text>(find.byKey(const ValueKey('kapy-ask-bar-words')))
         .data!;
 
+    for (final shows in [true, false]) {
+      testWidgets('Talk is in the box only while the server lets the account '
+          'talk (${shows ? 'it does' : 'it does not'})', (tester) async {
+        ai.talkShows = shows;
+        await pumpPhone(tester);
+        await tap(tester, bar);
+        expect(box, findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('kapy-talk')),
+          shows ? findsOneWidget : findsNothing,
+        );
+      });
+    }
+
     for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
       testWidgets('on ${platform.name}, the bar, its box, the answer and its '
           'picker name no desktop keys or clicks (KAP-115)', (tester) async {

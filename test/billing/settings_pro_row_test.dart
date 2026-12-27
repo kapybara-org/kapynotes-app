@@ -18,6 +18,8 @@ import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/sync/key_store.dart';
 import 'package:kapy_notes/sync/sync_state.dart';
 import 'package:kapy_notes/ui/account/add_ons_group.dart';
+import 'package:kapy_notes/ui/billing/talk_time_format.dart';
+import 'package:kapy_notes/ui/billing/talk_time_sheet.dart';
 import 'package:kapy_notes/ui/settings_dialog.dart';
 import 'package:kapy_notes/ui/spaces_rail.dart' show AccountAvatar;
 
@@ -299,9 +301,131 @@ void main() {
 
       expect(find.text('On your phone'), findsNWidgets(2));
       expect(find.text(AddOnsGroup.where), findsOneWidget);
+      expect(find.text(AddOnsGroup.whereWithTalk), findsNothing);
       expect(find.text(r'$10.00'), findsNothing);
       expect(buy(Sku.storage5gb), findsNothing);
       expect(buy(Sku.voice1000), findsNothing);
+      release(account);
+    });
+
+    testWidgets('while talk time is on sale, it has a row whose Choose opens '
+        'its sheet', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      final account = await pumpSettings(
+        tester,
+        purchases: FakePurchaseStore()..offerList = talkOffers(),
+        answer: proWithTalk,
+      );
+      await tester.ensureVisible(find.byKey(const ValueKey('add-on-talk')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Talk time'), findsOneWidget);
+      expect(find.text(talkTimeAddOnDetail), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('add-on-choose-talk')));
+      await tester.pumpAndSettle();
+      expect(find.byType(TalkTimeSheet), findsOneWidget);
+      expect(find.text('Add talk time'), findsOneWidget);
+      release(account);
+    });
+
+    testWidgets('on a computer, talk time is chosen there too', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      final account = await pumpSettings(
+        tester,
+        purchases: FakePurchaseStore(supported: false),
+        answer: proWithTalk,
+      );
+
+      expect(find.text('On your phone'), findsNWidgets(2));
+      expect(find.byKey(const ValueKey('add-on-choose-talk')), findsOneWidget);
+      expect(find.text(AddOnsGroup.whereWithTalk), findsOneWidget);
+      expect(find.text(AddOnsGroup.where), findsNothing);
+      release(account);
+    });
+
+    testWidgets('on a computer without Pro, the note leads with Pro, then '
+        'where each is bought', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      final account = await pumpSettings(
+        tester,
+        purchases: FakePurchaseStore(supported: false),
+        answer: () => entitlementsFor(talkTime: talkTimeFor(canBuy: false)),
+      );
+      expect(
+        find.text(
+          'Add-ons need Pro Lifetime. Storage and speech-to-text minutes are '
+          'bought in Kapy Notes on an iPhone, iPad or Android phone; talk '
+          'time here, in your browser. Each is paid once and added to this '
+          'account everywhere.',
+        ),
+        findsOneWidget,
+      );
+      release(account);
+    });
+
+    testWidgets('on a computer without Pro and no talk time, the note is as '
+        'it was', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      final account = await pumpSettings(
+        tester,
+        purchases: FakePurchaseStore(supported: false),
+      );
+      expect(
+        find.text('Add-ons need Pro Lifetime. ${AddOnsGroup.where}'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('talk time here'), findsNothing);
+      release(account);
+    });
+
+    testWidgets('on a phone, talk time changes nothing in the note', (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      final account = await pumpSettings(
+        tester,
+        purchases: FakePurchaseStore()..offerList = talkOffers(),
+        answer: proWithTalk,
+      );
+      await tester.ensureVisible(find.byKey(const ValueKey('add-ons')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Each is paid once, with no subscription.'),
+        findsOneWidget,
+      );
+      release(account);
+    });
+
+    testWidgets('not on sale, there is no talk time row', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      final account = await pumpSettings(
+        tester,
+        purchases: FakePurchaseStore(),
+        answer: () => entitlementsFor(pro: true),
+      );
+      expect(find.byKey(const ValueKey('add-on-talk')), findsNothing);
+      release(account);
+    });
+
+    testWidgets('on Free, talk time waits on Pro like the packs', (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.android;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      final account = await pumpSettings(
+        tester,
+        purchases: FakePurchaseStore(),
+        answer: () => entitlementsFor(talkTime: talkTimeFor(canBuy: false)),
+      );
+      expect(find.text('With Pro'), findsNWidgets(3));
+      expect(find.byKey(const ValueKey('add-on-locked-talk')), findsOneWidget);
+      expect(find.byKey(const ValueKey('add-on-choose-talk')), findsNothing);
       release(account);
     });
 

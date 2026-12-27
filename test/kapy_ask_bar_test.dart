@@ -61,6 +61,7 @@ Future<Future<KapyAskOutcome?>> _open(
   _Matches? seen,
   Future<void> Function()? onUpgrade,
   bool still = false,
+  bool talks = false,
   double textScale = 1,
   double keyboard = 0,
   Size size = const Size(393, 852),
@@ -105,6 +106,7 @@ Future<Future<KapyAskOutcome?>> _open(
     words: words,
     isOffline: () async => offline,
     onUpgrade: onUpgrade,
+    talks: talks,
     matches: (context, field, matches, pick) {
       seen?.field = field;
       seen?.matches = matches;
@@ -691,6 +693,46 @@ void main() {
     ]) {
       expect(tester.getSize(finder).height, greaterThanOrEqualTo(44));
     }
+  });
+
+  group('talk', () {
+    testWidgets('Talk takes Ask’s slot while nothing is typed, and closes '
+        'the box with the note it is about', (tester) async {
+      final outcome = await _open(
+        tester,
+        ai: _ai(),
+        talks: true,
+        note: (id: 'lisbon', title: 'Lisbon trip'),
+      );
+      final talk = find.byKey(const ValueKey('kapy-talk'));
+      expect(talk, findsOneWidget);
+      expect(find.byKey(const ValueKey('kapy-ask-send')), findsNothing);
+
+      await tester.enterText(_field, 'flights');
+      await tester.pump();
+      expect(talk, findsNothing);
+      expect(find.byKey(const ValueKey('kapy-ask-send')), findsOneWidget);
+
+      await tester.enterText(_field, '');
+      await tester.pump();
+      await tester.tap(talk);
+      await tester.pumpAndSettle();
+      final closed = await outcome;
+      expect(closed, isA<KapyAskTalk>());
+      expect((closed! as KapyAskTalk).noteId, 'lisbon');
+    });
+
+    testWidgets('a device that can’t talk keeps Ask in the slot', (
+      tester,
+    ) async {
+      await _open(tester, ai: _ai());
+      expect(find.byKey(const ValueKey('kapy-talk')), findsNothing);
+    });
+
+    testWidgets('with Kapy AI off there is no Talk', (tester) async {
+      await _open(tester, talks: true);
+      expect(find.byKey(const ValueKey('kapy-talk')), findsNothing);
+    });
   });
 
   // KAP-1000 on an iPhone SE at 2× text, with the keyboard up: the suggestions

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:kapy_notes/billing/billing.dart';
 import 'package:kapy_notes/billing/billing_api.dart';
@@ -15,6 +17,7 @@ Entitlements entitlementsFor({
   bool sync = true,
   int? noteLimit,
   DateTime? trialEndsAt,
+  TalkTime? talkTime,
 }) => Entitlements(
   plan: pro ? 'pro' : 'free',
   storageBytes: storageBytes ?? (pro ? proStorageBytes : 100 * 1024 * 1024),
@@ -28,7 +31,80 @@ Entitlements entitlementsFor({
   sharing: sync,
   noteLimit: noteLimit,
   trialEndsAt: trialEndsAt,
+  talkCreditSeconds: talkTime?.creditSeconds ?? 0,
+  talkTime: talkTime,
 );
+
+/// Talk time as the server tells it while it's on sale: the one [balance],
+/// what came with Pro and what was bought, or a trial's [used] of its
+/// [quota]. [pro] is what Pro brings, 0 until the server sets it.
+TalkTime talkTimeFor({
+  Duration used = Duration.zero,
+  Duration quota = Duration.zero,
+  Duration balance = Duration.zero,
+  Duration pro = Duration.zero,
+  TalkPeriod period = TalkPeriod.balance,
+  bool canBuy = true,
+}) => TalkTime(
+  usedSeconds: used.inSeconds,
+  quotaSeconds: quota.inSeconds,
+  creditSeconds: balance.inSeconds,
+  proSeconds: pro.inSeconds,
+  period: period,
+  canBuy: canBuy,
+);
+
+/// A Pro account while talk time is on sale, with [balance] left.
+Entitlements proWithTalk({Duration balance = Duration.zero}) =>
+    entitlementsFor(pro: true, talkTime: talkTimeFor(balance: balance));
+
+/// Each length's price at $2 an hour less a cent, as `/plans` and the stores
+/// say it: $9.99 for 5 h.
+int talkCents(int minutes) => (200 * minutes / 60).round() - 1;
+
+String talkPriceLabel(int minutes) {
+  final cents = talkCents(minutes);
+  return '\$${cents ~/ 100}.${(cents % 100).toString().padLeft(2, '0')}';
+}
+
+/// The store's offer for every length of talk time, at $2 an hour.
+List<StoreOffer> talkOffers() => [
+  for (final sku in Sku.talkLengths)
+    StoreOffer(
+      sku: sku,
+      price: talkPriceLabel(sku.talkMinutes!),
+      amount: talkCents(sku.talkMinutes!) / 100,
+    ),
+];
+
+/// A store whose own conversion, in pounds, prices 20 h the same as 25 h,
+/// and 40 h and 45 h the same as 50 h.
+List<StoreOffer> unevenTalkOffers() => [
+  for (final sku in Sku.talkLengths)
+    unevenTalkOffer(sku, switch (sku.talkMinutes!) {
+      1200 => 1500,
+      2400 || 2700 => 3000,
+      final minutes => minutes,
+    }),
+];
+
+StoreOffer unevenTalkOffer(Sku sku, int pricedLike) {
+  final pence = 160 * pricedLike ~/ 60 - 1;
+  return StoreOffer(
+    sku: sku,
+    price: '£${pence ~/ 100}.${(pence % 100).toString().padLeft(2, '0')}',
+    amount: pence / 100,
+  );
+}
+
+/// `/plans`'s web prices for every length, at $2 an hour.
+Map<int, WebPrice> talkWebPrices() => {
+  for (final sku in Sku.talkLengths)
+    sku.talkMinutes!: WebPrice(
+      amount: talkCents(sku.talkMinutes!),
+      currency: 'USD',
+    ),
+};
 
 /// A free account trying Pro, [left] from now.
 Entitlements trialFor(Duration left, {DateTime? from}) => entitlementsFor(
@@ -57,18 +133,42 @@ class _TermsStore extends LocalStore {
 
 /// `GET /plans`, answering what it is told to.
 class FakePlanTermsApi implements PlanTermsApi {
-  FakePlanTermsApi({this.enforced = true, this.trialDays = 14});
+  FakePlanTermsApi({
+    this.enforced = true,
+    this.trialDays = 14,
+    this.talkPrices = const {},
+  });
 
   bool enforced;
   int trialDays;
+  Map<int, WebPrice> talkPrices;
+  WebPrice? proPrice;
+
+  /// Set to fail asking, as being offline would.
+  Object? failure;
+  int calls = 0;
 
   @override
-  Future<PlanTermsAnswer> fetch() async => PlanTermsAnswer(
-    enforced: enforced,
-    trialDays: trialDays,
-    freeNoteLimit: 20,
-  );
+  Future<PlanTermsAnswer> fetch() async {
+    calls++;
+    final failure = this.failure;
+    if (failure != null) throw failure;
+    return PlanTermsAnswer(
+      enforced: enforced,
+      trialDays: trialDays,
+      freeNoteLimit: 20,
+      proWebPrice: proPrice,
+      talkWebPrices: talkPrices,
+    );
+  }
 }
+
+/// This device's plan terms, kept in memory, not yet asked.
+PlanTerms termsFor(PlanTermsApi api, {DateTime Function()? now}) =>
+    PlanTerms(store: _TermsStore(), api: api, now: now);
+
+/// A store that keeps everything in memory.
+LocalStore memoryStore() => _TermsStore();
 
 /// This device's plan terms once it has heard [api]'s answer. Inside a
 /// widget test, call it within `tester.runAsync` or before pumping.
@@ -84,6 +184,11 @@ class FakeSession extends ChangeNotifier {
 
   void signIn(String id) {
     userId = id;
+    notifyListeners();
+  }
+
+  void signOut() {
+    userId = null;
     notifyListeners();
   }
 }
@@ -181,15 +286,27 @@ class FakePurchaseStore implements PurchaseStore {
   @override
   Future<void> logOut() async => log.add('logOut');
 
+  /// Set to fail asking for prices: [StoreOfflineException] for no
+  /// connection.
+  Object? offersFailure;
+
+  /// Holds the prices, or the purchase, until completed.
+  Completer<void>? offersGate;
+  Completer<void>? buyGate;
+
   @override
   Future<List<StoreOffer>> offers({String? userId}) async {
     log.add('offers as ${userId ?? 'nobody'}');
+    await offersGate?.future;
+    final failure = offersFailure;
+    if (failure != null) throw failure;
     return offerList;
   }
 
   @override
   Future<PurchaseOutcome> buy(Sku sku, {String? userId}) async {
     log.add('buy ${sku.id} as ${userId ?? 'nobody'}');
+    await buyGate?.future;
     onBuy?.call();
     if (next is PurchaseCompleted && sku == Sku.proLifetime) ownsPro = true;
     return next;

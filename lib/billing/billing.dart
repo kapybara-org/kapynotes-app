@@ -90,6 +90,16 @@ class Billing extends ChangeNotifier {
   /// what it records happened before there was one.
   static const _deviceKey = 'billing.device.v1';
 
+  /// The length of talk time last bought here, for the talk time sheet to
+  /// open on. This device's, whoever was signed in.
+  static const _talkKey = 'billing.talk.v1';
+
+  /// What a talk sku's web checkout is refused with, in words: the account
+  /// doesn't own Pro (a trial doesn't), or talk time isn't on sale.
+  static const talkNeedsPro =
+      'Talk time comes with Pro Lifetime, and this account doesn’t have it.';
+  static const talkTimeOff = 'Talk time isn’t for sale right now.';
+
   final Listenable _session;
   final String? Function() _userIdOf;
   final String? Function() _tokenOf;
@@ -124,6 +134,7 @@ class Billing extends ChangeNotifier {
   List<StoreOffer> _offers = const [];
   bool _offersLoading = false;
   bool _offersFailed = false;
+  bool _offersOffline = false;
   bool _refreshing = false;
 
   /// Device places moved while an answer was on its way, so it is asked for
@@ -159,6 +170,83 @@ class Billing extends ChangeNotifier {
   /// whenever this device is not sure, when the Pro page says the price is
   /// shown at checkout instead.
   WebPrice? get webPrice => usesWebCheckout ? _terms?.proWebPrice : null;
+
+  /// What [sku], a length of talk time, costs here: the store's own price
+  /// on a phone, and the server's in US dollars on a computer. Null until
+  /// [loadTalkPrices] has it.
+  String? talkPrice(Sku sku) => usesWebCheckout
+      ? _terms?.talkWebPrices[sku.talkMinutes]?.label
+      : offerFor(sku)?.price;
+
+  /// The lengths of talk time worth choosing, in minutes, shortest first:
+  /// each costs less than every longer one, by the prices this device was
+  /// given. A store's own conversion can price two lengths the same, and
+  /// nobody should pay as much for less. A length without a price stays, and
+  /// the longest always does.
+  List<int> get talkLengths {
+    final worth = <int>[];
+    num? cheapestLonger;
+    for (final sku in Sku.talkLengths.reversed) {
+      final amount = usesWebCheckout
+          ? _terms?.talkWebPrices[sku.talkMinutes]?.amount
+          : offerFor(sku)?.amount;
+      final cheaper = cheapestLonger == null || (amount ?? -1) < cheapestLonger;
+      if (amount == null || cheaper) worth.add(sku.talkMinutes!);
+      if (amount != null && cheaper) cheapestLonger = amount;
+    }
+    return worth.reversed.toList();
+  }
+
+  /// Whether the prices of talk time are being asked for.
+  bool get talkPricesLoading =>
+      usesWebCheckout ? _terms?.asking ?? false : _offersLoading;
+
+  /// Whether the prices of talk time didn't come because this device couldn't
+  /// reach the store, or on a computer the server: no connection, or no
+  /// answer in time. Not when either answered without them.
+  bool get talkPricesOffline {
+    if (!usesWebCheckout) return _offersOffline;
+    final terms = _terms;
+    return terms != null &&
+        !terms.asking &&
+        terms.talkWebPrices.isEmpty &&
+        terms.lastAskOffline;
+  }
+
+  /// Asks for every length's price at once, as the talk time sheet opens:
+  /// the store's on a phone, `/plans` on a computer (see
+  /// [PlanTerms.refreshForTalkPrices]).
+  Future<void> loadTalkPrices() async {
+    if (usesWebCheckout) {
+      await _terms?.refreshForTalkPrices();
+      _notifyListeners();
+      return;
+    }
+    if (Sku.talkLengths.every((sku) => offerFor(sku) != null)) return;
+    await loadOffers();
+  }
+
+  /// Whether this account may buy talk time here: it's on sale, the account
+  /// owns Pro, and this build can take money.
+  bool get canBuyTalkTime => canPurchase && _mayBuyTalk(_entitlements);
+
+  /// Talking needs Pro, and a store grants what it was paid for whoever paid,
+  /// so only an account that owns Pro, and that the server lets buy, is sold
+  /// talk time: never a free account or a trial.
+  static bool _mayBuyTalk(Entitlements? plan) =>
+      (plan?.isPro ?? false) && (plan?.talkTime?.canBuy ?? false);
+
+  /// The length of talk time last bought on this device, in minutes, or null
+  /// before the first.
+  int? get lastTalkMinutes {
+    final minutes = _cache?.read<Map<String, Object?>>(_talkKey)?['minutes'];
+    return minutes is int && Sku.talk(minutes) != null ? minutes : null;
+  }
+
+  void _rememberTalk(Sku sku) {
+    final minutes = sku.talkMinutes;
+    if (minutes != null) _cache?.put(_talkKey, {'minutes': minutes});
+  }
 
   /// Packs remain native-store purchases for now.
   bool get canBuyPacks => _store.isSupported;
@@ -318,6 +406,7 @@ class Billing extends ChangeNotifier {
     _userId = id;
     _offers = const [];
     _offersFailed = false;
+    _offersOffline = false;
     _refreshing = false;
     _askPlacesAgain = false;
     _refreshFailed = false;
@@ -455,6 +544,7 @@ class Billing extends ChangeNotifier {
         :final before,
       ) when _reflects(sku, before, fresh)) {
         _webCheckoutPending = null;
+        _rememberTalk(sku);
         if (sku == Sku.proLifetime) _notice = null;
       }
       _cache?.put(_cacheKey, {'userId': id, 'entitlements': fresh.toJson()});
@@ -507,6 +597,7 @@ class Billing extends ChangeNotifier {
     if (!_store.isSupported || _offersLoading) return;
     _offersLoading = true;
     _offersFailed = false;
+    _offersOffline = false;
     _notifyListeners();
     try {
       final offers = await _store.offers(userId: id);
@@ -518,7 +609,10 @@ class Billing extends ChangeNotifier {
       _offersFailed = offers.isEmpty;
     } catch (error) {
       debugPrint('KapyNotes: could not load store offers: $error');
-      if (_userId == id) _offersFailed = true;
+      if (_userId == id) {
+        _offersFailed = true;
+        _offersOffline = error is StoreOfflineException;
+      }
     } finally {
       _offersLoading = false;
       _notifyListeners();
@@ -545,6 +639,13 @@ class Billing extends ChangeNotifier {
         });
       }
     }
+    if (id != null && sku.talkMinutes != null) {
+      final plan = _entitlements ?? await refresh();
+      if (_userId != id) {
+        return const PurchaseFailed('Sign in again to continue.');
+      }
+      if (!_mayBuyTalk(plan)) return const PurchaseFailed(talkNeedsPro);
+    }
     if (usesWebCheckout) return _buyOnWeb(sku, id);
     // Signed out, only the one product that unlocks something without an
     // account: a pack bought with no account to add it to would be money for
@@ -568,6 +669,7 @@ class Billing extends ChangeNotifier {
       // and guessing would confirm a pack that never arrived.
       final before = _entitlements ?? (id == null ? null : await refresh());
       final outcome = await _store.buy(sku, userId: id);
+      if (outcome is PurchaseCompleted) _rememberTalk(sku);
       if (outcome is PurchaseCompleted && id == null) {
         // Nothing to confirm against: the store is the only record until an
         // account claims it.
@@ -601,7 +703,8 @@ class Billing extends ChangeNotifier {
 
   Future<PurchaseOutcome> _buyOnWeb(Sku sku, String? id) async {
     final device = sku == Sku.device1;
-    if (sku != Sku.proLifetime && !device) {
+    final talk = sku.talkMinutes != null;
+    if (sku != Sku.proLifetime && !device && !talk) {
       return const PurchaseFailed(
         'Storage and minutes packs are available in the mobile apps.',
       );
@@ -610,6 +713,8 @@ class Billing extends ChangeNotifier {
       return PurchaseFailed(
         device
             ? 'Sign in first. Devices are added to your Kapy Notes account.'
+            : talk
+            ? 'Sign in first. Talk time is added to your Kapy Notes account.'
             : 'Sign in first to buy Pro on the web.',
       );
     }
@@ -626,7 +731,12 @@ class Billing extends ChangeNotifier {
       if (token == null) {
         return const PurchaseFailed('Sign in again to continue.');
       }
-      final before = _entitlements;
+      // What a talk purchase is seen arriving against: the bought time
+      // before it. Pro needs nothing to compare with.
+      final before = talk ? _entitlements ?? await refresh() : _entitlements;
+      if (_userId != id) {
+        return const PurchaseFailed('Sign in again to continue.');
+      }
       final checkout = await _apiFor(token).webCheckout(sku: sku);
       if (_userId != id) {
         return const PurchaseFailed('Sign in again to continue.');
@@ -639,8 +749,9 @@ class Billing extends ChangeNotifier {
       // seconds old, then briefly poll if it beats the webhook back here.
       _webCheckoutPending = (sku: sku, before: before);
       _askedAt = null;
-      // Adding a device says this itself, in place.
-      if (!device) {
+      // Adding a device and the talk time sheet say this themselves, in
+      // place.
+      if (!device && !talk) {
         _notice =
             'Finish the purchase in your browser. Pro will appear here when '
             'you return.';
@@ -648,9 +759,11 @@ class Billing extends ChangeNotifier {
       return const PurchaseOpened();
     } on SyncRefusedException catch (error) {
       debugPrint('KapyNotes: web checkout refused: ${error.code}');
-      final message = switch ((device, error.status, error.code)) {
-        (true, 409, 'pro-not-owned') => deviceNeedsPro,
-        (true, 409, 'no-device-limit') => deviceNoLimit,
+      final message = switch ((device, talk, error.status, error.code)) {
+        (true, _, 409, 'pro-not-owned') => deviceNeedsPro,
+        (true, _, 409, 'no-device-limit') => deviceNoLimit,
+        (_, true, 409, 'talk-needs-pro') => talkNeedsPro,
+        (_, true, 404, 'talk-time-off') => talkTimeOff,
         _ => null,
       };
       if (message == null) {
@@ -658,8 +771,8 @@ class Billing extends ChangeNotifier {
           'Secure checkout is not available right now. Try again shortly.',
         );
       }
-      // The account's answer is out of date: it still offers one more
-      // device. Asking again puts the screen right.
+      // The account's answer is out of date: it still offers one more device
+      // or talk time, or says it owns Pro. Asking again puts the screen right.
       unawaited(refresh());
       return PurchaseFailed(message);
     } catch (error) {
@@ -754,6 +867,8 @@ class Billing extends ChangeNotifier {
     Sku.device1 =>
       (before?.devices?.waiting ?? false) && !(now.devices?.waiting ?? true) ||
           (now.devices?.extraPlaces ?? 0) > (before?.devices?.extraPlaces ?? 0),
+    // Every length of talk time: the bought time has grown.
+    _ => now.talkCreditSeconds > (before?.talkCreditSeconds ?? 0),
   };
 
   Entitlements? _readCache(String id) {

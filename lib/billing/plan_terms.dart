@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show SocketException;
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -62,6 +63,7 @@ class PlanTermsAnswer {
     this.devicePlaces,
     this.deviceWebPrice,
     this.proWebPrice,
+    this.talkWebPrices = const {},
   });
 
   final bool enforced;
@@ -78,7 +80,41 @@ class PlanTermsAnswer {
 
   /// Pro Lifetime on the web, or null from a server older than it.
   final WebPrice? proWebPrice;
+
+  /// Each length of talk time's web price, by its minutes. Empty while talk
+  /// time is not on sale, and from a server older than it.
+  final Map<int, WebPrice> talkWebPrices;
 }
+
+/// `/plans` answered, but not with an answer: the server is up and said no,
+/// which is not the same as this device being offline.
+class PlanTermsRefused implements Exception {
+  const PlanTermsRefused(this.status);
+
+  final int status;
+
+  @override
+  String toString() => 'plans answered $status';
+}
+
+/// Reads the contract's `talkWebPrices`, a list of `{minutes, price}`, into
+/// prices by minutes. Anything that can only be guessed at is left out.
+Map<int, WebPrice> talkWebPricesFrom(Object? raw) {
+  if (raw is! List) return const {};
+  return {
+    for (final entry in raw)
+      if (entry is Map &&
+          entry['minutes'] is int &&
+          (entry['minutes'] as int) > 0 &&
+          WebPrice.tryParse(entry['price']) != null)
+        entry['minutes'] as int: WebPrice.tryParse(entry['price'])!,
+  };
+}
+
+List<Map<String, Object?>> _talkWebPricesJson(Map<int, WebPrice> prices) => [
+  for (final MapEntry(:key, :value) in prices.entries)
+    {'minutes': key, 'price': value.toJson()},
+];
 
 /// `GET /plans`: unauthenticated, and the same answer for everybody.
 abstract class PlanTermsApi {
@@ -101,7 +137,7 @@ class HttpPlanTermsApi implements PlanTermsApi {
         .get(_url, headers: const {'accept': 'application/json'})
         .timeout(const Duration(seconds: 15));
     if (response.statusCode != 200) {
-      throw http.ClientException('plans answered ${response.statusCode}');
+      throw PlanTermsRefused(response.statusCode);
     }
     final body = jsonDecode(response.body);
     if (body is! Map) throw const FormatException('plans: not an object');
@@ -117,6 +153,7 @@ class HttpPlanTermsApi implements PlanTermsApi {
       devicePlaces: places is int && places > 0 ? places : null,
       deviceWebPrice: WebPrice.tryParse(body['deviceWebPrice']),
       proWebPrice: WebPrice.tryParse(body['proWebPrice']),
+      talkWebPrices: talkWebPricesFrom(body['talkWebPrices']),
     );
   }
 }
@@ -170,7 +207,9 @@ class PlanTerms extends ChangeNotifier {
   int? _devicePlaces;
   WebPrice? _deviceWebPrice;
   WebPrice? _proWebPrice;
+  Map<int, WebPrice> _talkWebPrices = const {};
   Future<void>? _asking;
+  bool _lastAskOffline = false;
 
   /// Whether plans were enforced when this device last heard.
   bool get enforced => _enforced;
@@ -203,6 +242,23 @@ class PlanTerms extends ChangeNotifier {
     return _proWebPrice;
   }
 
+  /// Each length of talk time's web price, by its minutes, as the server
+  /// last said within [priceKeptFor]. Empty otherwise.
+  Map<int, WebPrice> get talkWebPrices {
+    final checked = _checkedAt;
+    if (checked == null || _now().difference(checked) >= priceKeptFor) {
+      return const {};
+    }
+    return _talkWebPrices;
+  }
+
+  /// Whether this device is asking the server right now.
+  bool get asking => _asking != null;
+
+  /// Whether the last ask never reached the server: no connection, or no
+  /// answer in time. A server that answered with an error is not offline.
+  bool get lastAskOffline => _lastAskOffline;
+
   /// When this device's own fourteen days end, or null before they start.
   DateTime? get deviceTrialEndsAt =>
       _enforcedSince?.add(Duration(days: _trialDays));
@@ -231,6 +287,7 @@ class PlanTerms extends ChangeNotifier {
     _devicePlaces = places is int && places > 0 ? places : null;
     _deviceWebPrice = WebPrice.tryParse(raw['deviceWebPrice']);
     _proWebPrice = WebPrice.tryParse(raw['proWebPrice']);
+    _talkWebPrices = talkWebPricesFrom(raw['talkWebPrices']);
     notifyListeners();
   }
 
@@ -242,21 +299,46 @@ class PlanTerms extends ChangeNotifier {
     if (checked != null && _now().difference(checked) < checkEvery) {
       return Future.value();
     }
-    return _asking ??= _ask().whenComplete(() => _asking = null);
+    return _askNow();
+  }
+
+  /// For the talk time sheet on a computer, which shows each length's web
+  /// price to an account that owns Pro: asks as [refreshIfStale] does, and
+  /// also within [checkEvery] when there are no talk prices to show. Opening
+  /// the sheet is what asks, so this is no more often than somebody opens
+  /// it without prices: its first time, or after [priceKeptFor].
+  Future<void> refreshForTalkPrices() {
+    loadCache();
+    if (talkWebPrices.isNotEmpty) return refreshIfStale();
+    return _askNow();
+  }
+
+  Future<void> _askNow() {
+    final asking = _asking;
+    if (asking != null) return asking;
+    final ask = _ask().whenComplete(() => _asking = null);
+    _asking = ask;
+    return ask;
   }
 
   Future<void> _ask() async {
     try {
       final answer = await _api.fetch();
       _checkedAt = _now();
+      _lastAskOffline = false;
       _trialDays = answer.trialDays;
       _freeNoteLimit = answer.freeNoteLimit;
       _devicePlaces = answer.devicePlaces;
       _deviceWebPrice = answer.deviceWebPrice;
       _proWebPrice = answer.proWebPrice;
+      _talkWebPrices = answer.talkWebPrices;
       _record(answer.enforced);
     } catch (error) {
       debugPrint('KapyNotes: could not read the plan terms: $error');
+      _lastAskOffline =
+          error is http.ClientException ||
+          error is SocketException ||
+          error is TimeoutException;
     }
   }
 
@@ -285,6 +367,8 @@ class PlanTerms extends ChangeNotifier {
     'devicePlaces': ?_devicePlaces,
     'deviceWebPrice': ?_deviceWebPrice?.toJson(),
     'proWebPrice': ?_proWebPrice?.toJson(),
+    if (_talkWebPrices.isNotEmpty)
+      'talkWebPrices': _talkWebPricesJson(_talkWebPrices),
   });
 
   static DateTime? _date(Object? value) =>

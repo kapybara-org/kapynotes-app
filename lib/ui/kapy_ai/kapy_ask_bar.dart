@@ -20,6 +20,7 @@ import 'kapy_ai_attach.dart';
 import 'kapy_ai_parts.dart';
 import 'kapy_ai_picker.dart';
 import 'kapy_ai_quick.dart';
+import 'kapy_ai_talk.dart';
 
 /// What the ask bar's box was closed with, for the page under it to carry
 /// out once the box and the keyboard have gone.
@@ -45,6 +46,14 @@ class KapyAskQuestion extends KapyAskOutcome {
 /// Chats, above the open bar.
 class KapyAskChats extends KapyAskOutcome {
   const KapyAskChats();
+}
+
+/// Talk, in Ask's slot while nothing is typed: a talk with Kapy, about the
+/// box's note when it has one.
+class KapyAskTalk extends KapyAskOutcome {
+  const KapyAskTalk({this.noteId});
+
+  final String? noteId;
 }
 
 /// View on Notes, Filter on Tasks: the page's own filters.
@@ -621,6 +630,7 @@ Future<KapyAskOutcome?> showKapyAskBox(
   Future<void> Function()? onUpgrade,
   KapyFilesToNote? onFilesToNote,
   ValueChanged<String>? onOpenNote,
+  bool talks = false,
 }) {
   final navigator = Navigator.of(context, rootNavigator: true);
   return navigator.push(
@@ -644,6 +654,7 @@ Future<KapyAskOutcome?> showKapyAskBox(
         onUpgrade: onUpgrade,
         onFilesToNote: onFilesToNote,
         onOpenNote: onOpenNote,
+        talks: talks,
         onDone: (outcome) => Navigator.of(context).pop(outcome),
       ),
     ),
@@ -722,10 +733,14 @@ class KapyAskBox extends StatefulWidget {
     this.onUpgrade,
     this.onFilesToNote,
     this.onOpenNote,
+    this.talks = false,
   });
 
   final KapyAi? kapyAi;
   final KapyAskMatchesBuilder matches;
+
+  /// Talk takes Ask's slot while nothing is typed: this device can talk.
+  final bool talks;
   final List<KapyPageSuggestion> suggestions;
   final String? viewLabel;
   final DictationController? dictation;
@@ -1221,7 +1236,18 @@ class _KapyAskBoxState extends State<KapyAskBox> {
                       ),
                       if (ai != null && canSend) const SizedBox(width: 8),
                     ],
-                    if (ai != null && (canSend || dictation == null))
+                    if (ai != null &&
+                        widget.talks &&
+                        !canSend &&
+                        _period == null) ...[
+                      if (dictation != null) const SizedBox(width: 8),
+                      KapyTalkButton(
+                        round: true,
+                        extent: 36,
+                        iconSize: 18,
+                        onPressed: () => _close(KapyAskTalk(noteId: _note?.id)),
+                      ),
+                    ] else if (ai != null && (canSend || dictation == null))
                       KeepsKeyboard(
                         child: Tooltip(
                           message: 'Ask',

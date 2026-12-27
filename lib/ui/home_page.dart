@@ -88,6 +88,7 @@ import '../ai/kapy_actions.dart';
 import '../ai/kapy_ai.dart';
 import '../ai/kapy_attachment.dart' show kapyAttachmentMaxBytes;
 import '../ai/period_scope.dart';
+import '../ai/talk/platform_talk_audio.dart';
 import '../ai/recording_translation.dart' show RecentLanguages;
 import '../recaps/recap_maker.dart';
 import '../recaps/recap_period.dart';
@@ -131,6 +132,7 @@ import 'back_entry.dart';
 import 'back_forward.dart';
 import 'billing/note_limit_dialog.dart';
 import 'billing/pro_sheet.dart';
+import 'billing/talk_time_sheet.dart';
 import 'billing/trial_notice_row.dart';
 import 'command_menu.dart';
 import 'compact_icon_button.dart';
@@ -151,6 +153,7 @@ import 'kapy_ai/kapy_ai_mentions.dart' show KapyMentionPlace;
 import 'kapy_ai/kapy_ai_attach.dart' show kapyAttachFiles;
 import 'kapy_ai/kapy_ai_chats_column.dart';
 import 'kapy_ai/kapy_ai_panel.dart';
+import 'kapy_ai/kapy_ai_talk.dart';
 import 'kapy_ai/kapy_ask_bar.dart';
 import 'kapy_ai/kapy_ai_quick.dart';
 import 'kapy_ai/kapy_ai_settings.dart';
@@ -817,6 +820,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (_taskController != null) unawaited(_loadTaskFolds());
     _kapyAiWasOn = _kapyAiOn;
     _kapyAi?.addListener(_onKapyAi);
+    _kapyAi?.checkTalk();
     if (_kapyAi != null) unawaited(_shares.tellKapyAi(on: _kapyAiOn));
     _kapyPanel.addListener(_onKapyPanel);
     _shares.arrivals.addListener(_onShareArrived);
@@ -1019,6 +1023,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       _leaveHiddenNotes();
     }
     if (state == AppLifecycleState.resumed) {
+      _kapyAi?.checkTalk();
       _beginOpenSession();
       _startNewDay();
       _watchMidnight();
@@ -5841,7 +5846,58 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         now: widget.notes.now,
         mentionPlace: _kapyMentionPlace,
         dictation: _dictation,
+        onTalk: platformTalks && ai.talkOffered
+            ? (noteId) => _startTalk(ai, noteId)
+            : null,
+        onTalkEnded: inSheet || compact
+            ? ({required saved}) => _talkEnded(ai, onClose, saved: saved)
+            : null,
+        onAddTalkTime: addTalkTimeFrom(context, widget.account?.billing),
       ),
+    );
+  }
+
+  /// Starts a talk with Kapy about [noteId], or all the notes: on Free,
+  /// what Pro brings instead, and the first time, what talking does. The
+  /// talk takes Kapy AI's place, beside the page or in a phone's sheet.
+  Future<void> _startTalk(KapyAi ai, String? noteId) async {
+    if (!ai.enabled) return;
+    if (!ai.isPro) {
+      final proSeconds =
+          widget.account?.billing?.entitlements?.talkTime?.proSeconds ?? 0;
+      if (await showKapyTalkPro(context, proSeconds: proSeconds) && mounted) {
+        await _kapyUpgrade?.call();
+      }
+      return;
+    }
+    if (!widget.prefs.talkIntroShown) {
+      if (!await showKapyTalkIntro(context) || !mounted) return;
+      widget.prefs.markTalkIntroShown();
+    }
+    final audio = platformTalkAudio();
+    if (audio == null) return;
+    ai.startTalk(audio, noteId: noteId);
+    _kapyPanel.open(noteId: noteId);
+    if (_windowLayout == WindowLayout.phone && _kapySheet == null) {
+      FocusManager.instance.primaryFocus?.unfocus();
+      _showKapySheet(ai, rest: noteId != null && noteId == _kapyNoteOnScreen);
+    }
+  }
+
+  /// End on a phone's talk folds the sheet back into the bar, and a toast
+  /// points to the chat that keeps what was said (V4).
+  void _talkEnded(KapyAi ai, VoidCallback close, {required bool saved}) {
+    close();
+    if (!saved || !mounted) return;
+    Toast.show(
+      context,
+      'Talk saved in Chats',
+      action: 'Open',
+      onAction: () {
+        if (!mounted || !ai.enabled) return;
+        _kapyPanel.open();
+        _showKapySheet(ai, rest: false);
+      },
     );
   }
 
@@ -6195,9 +6251,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   CalendarSource? get _calendars => CalendarScope.peek(context);
 
   /// Kapy AI and the calendar share the right side: opening one closes the
-  /// other.
+  /// other. Putting Kapy AI away ends a talk, which is never left going
+  /// where it can't be seen.
   void _onKapyPanel() {
-    if (_kapyPanel.isOpen) _calendarMemory.setPanelOpen(false);
+    if (_kapyPanel.isOpen) {
+      _calendarMemory.setPanelOpen(false);
+    } else if (_kapyAi?.talk != null) {
+      _kapyAi!.closeTalk();
+    }
   }
 
   /// The window's buttons leave the page's row in full screen and come
@@ -10262,6 +10323,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         onFilesToNote: _kapyFilesToNote,
         onOpenNote: _openKapySource,
         matches: _askMatches,
+        talks: platformTalks && (ai?.talkOffered ?? false),
       );
     } finally {
       _askOpen = false;
@@ -10272,6 +10334,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         _askFromBar(outcome);
       case KapyAskChats():
         _openKapyChats();
+      case KapyAskTalk(:final noteId):
+        final ai = _kapyAi;
+        if (ai != null) unawaited(_startTalk(ai, noteId));
       case KapyAskView():
         _openPageFilters();
       case KapyAskPicked(:final CommandChoice choice, :final typed):
