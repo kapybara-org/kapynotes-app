@@ -150,6 +150,23 @@ built on Ubuntu 22.04 so that they run on its glibc (2.35) and anything newer:
   keyring running on this computer (GNOME Keyring or KWallet). The package
   recommends GNOME Keyring, which is also what provides the keyring on KDE in
   Debian 13. Installing the package is not enough if the keyring is not running.
+
+  The .deb also adds Kapy Notes' own apt repository, so later versions come
+  with the system's updates (Software Updater, GNOME Software, Discover, Mint's
+  Update Manager or `apt upgrade`). Its postinst (`packaging/linux/apt/`)
+  writes `/etc/apt/sources.list.d/kapynotes.sources` and the key it names,
+  `/usr/share/keyrings/kapynotes-archive-keyring.asc`, on a first install or
+  on the first upgrade from a version before 1.38.0, and never again: a source
+  someone deletes or sets to `Enabled: no` stays that way. A purge removes
+  those two files and nothing else; a plain remove leaves them. The release
+  job builds the repository with `packaging/linux/apt_repo.sh`: the root is
+  `https://dl.kapynotes.com`, each `Filename` is the .deb already under
+  `downloads/`, the indexes are fetched by hash (`Acquire-By-Hash`) so the
+  five-minute cache on `InRelease` never mismatches them, and `InRelease` is
+  signed with the Ed25519 key in the `APT_SIGNING_KEY` secret, which
+  `packaging/linux/make_apt_key.sh` made, with no expiry and no
+  `Valid-Until`. Its public half is
+  `packaging/linux/apt/kapynotes-archive-keyring.asc`.
 - **`KapyNotes-<version>-<arch>.AppImage`**: the same bundle behind the static
   type-2 runtime, so it mounts without libfuse2, which Ubuntu 24.04 no longer
   installs, and runs with `APPIMAGE_EXTRACT_AND_RUN=1` where there is no FUSE
@@ -288,9 +305,11 @@ platform half is an `UpdateInstaller`:
   APPDIR the binary runs from) that the person owns and can write, in a folder
   they can write to. A cut-off download, a full disk, a wrong signature or
   kind, or an AppImage moved or replaced since launch leaves the old file as
-  it was. Everything else on Linux only hears that a release exists: the
-  .deb belongs to the package manager and the tarball to wherever its owner
-  put it, so Settings → Updates shows a newer version with **Download**,
+  it was. A .deb whose apt source is there and on (`AppPlatform.isUpdatedByApt`)
+  does not check at all: the system's updates bring new versions, and
+  Settings says so. Everything else on Linux only hears that a release exists:
+  a .deb whose source was taken out belongs to the package manager and the
+  tarball to wherever its owner put it, so Settings → Updates shows a newer version with **Download**,
   which opens the page the feed's `downloadUrl` names (the GitHub release,
   for now) to install it the same way as the last one, with no
   automatic-download switch and no **Update and restart**. The same goes for

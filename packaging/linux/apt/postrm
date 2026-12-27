@@ -1,0 +1,12 @@
+#!/bin/sh
+# The .deb's postrm: a purge takes out the repository source and its key that
+# postinst added, and nothing else. A plain remove leaves both, so apt can
+# install Kapy Notes again from the same source.
+set -e
+
+if [ "$1" = purge ]; then
+  rm -f /etc/apt/sources.list.d/kapynotes.sources \
+    /usr/share/keyrings/kapynotes-archive-keyring.asc
+fi
+
+exit 0

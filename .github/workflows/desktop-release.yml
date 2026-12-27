@@ -740,11 +740,14 @@ jobs:
           path: dist
           merge-multiple: true
 
-      # Only the public key, to check the signatures against before anything
-      # is published.
+      # Only the public keys, to check the signatures against before anything
+      # is published, and the script that builds the apt repository.
       - uses: actions/checkout@v4
         with:
-          sparse-checkout: windows/runner/resources/dsa_pub.pem
+          sparse-checkout: |
+            windows/runner/resources/dsa_pub.pem
+            packaging/linux/apt_repo.sh
+            packaging/linux/apt/
           sparse-checkout-cone-mode: false
           path: repo
 
@@ -782,6 +785,22 @@ jobs:
             openssl enc -base64 -A < "$RUNNER_TEMP/$arch.sig" > "$RUNNER_TEMP/$arch.AppImage.sig"
           done
 
+      # The repository every .deb adds (packaging/linux/apt/postinst), so the
+      # system's updates bring this version. Its InRelease is signed with the
+      # apt key and checked against the public half the .deb ships.
+      - name: Build the apt repository
+        env:
+          APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [ -z "${APT_SIGNING_KEY:-}" ]; then
+            echo "::error::APT_SIGNING_KEY is not set — the .debs' apt repository could not be signed"
+            exit 1
+          fi
+          command -v apt-ftparchive >/dev/null || sudo apt-get install -y -qq apt-utils
+          repo/packaging/linux/apt_repo.sh dist "$VERSION" "$RUNNER_TEMP/apt"
+
       - name: Upload to R2
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -809,6 +828,63 @@ jobs:
               --file="$file" --remote \
               --content-type="$type" \
               --cache-control='public, max-age=31536000, immutable'
+          done
+
+      # After the .debs its indexes point at. The by-hash copies first, with
+      # the packages' one-year cache since a name there is its content, then
+      # the plain indexes, and InRelease last: until it changes, apt reads the
+      # previous release's indexes, which are all still there.
+      - name: Publish the apt repository
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          cp repo/packaging/linux/apt/kapynotes-archive-keyring.asc "$RUNNER_TEMP/apt/"
+          cd "$RUNNER_TEMP/apt"
+          put() {
+            npx --yes wrangler@4 r2 object put "kapynotes/$1" --file="$1" --remote \
+              --content-type="$2" --cache-control="$3"
+          }
+          for file in dists/stable/main/binary-*/by-hash/SHA256/*; do
+            put "$file" application/octet-stream 'public, max-age=31536000, immutable'
+          done
+          for file in dists/stable/main/binary-*/Packages dists/stable/main/binary-*/Packages.gz; do
+            put "$file" application/octet-stream 'public, max-age=300'
+          done
+          put kapynotes-archive-keyring.asc application/pgp-keys 'public, max-age=300'
+          put dists/stable/InRelease text/plain 'public, max-age=300'
+
+      # What a .deb's system update does, from the published repository in
+      # clean containers, before the feed moves. The edge may serve the
+      # previous InRelease for up to five minutes, so it waits for this one.
+      - name: Check the apt repository
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          set -euo pipefail
+          key="$GITHUB_WORKSPACE/repo/packaging/linux/apt/kapynotes-archive-keyring.asc"
+          for image in ubuntu:24.04 debian:13; do
+            docker run --rm -v "$key:/usr/share/keyrings/kapynotes-archive-keyring.asc:ro" \
+              -e VERSION="$VERSION" -e DEBIAN_FRONTEND=noninteractive "$image" sh -euc '
+                apt-get update -qq && apt-get install -y -qq ca-certificates >/dev/null
+                printf "%s\n" "Types: deb" "URIs: https://dl.kapynotes.com" "Suites: stable" \
+                  "Components: main" "Architectures: amd64" \
+                  "Signed-By: /usr/share/keyrings/kapynotes-archive-keyring.asc" \
+                  > /etc/apt/sources.list.d/kapynotes.sources
+                candidate=
+                for try in $(seq 1 14); do
+                  apt-get update -qq --error-on=any
+                  candidate="$(apt-cache policy kapynotes | sed -n "s/^ *Candidate: //p")"
+                  [ "$candidate" = "$VERSION" ] && break
+                  echo "the repository offers ${candidate:-nothing}, waiting for $VERSION"
+                  sleep 30
+                done
+                [ "$candidate" = "$VERSION" ] || { echo "the repository never offered $VERSION"; exit 1; }
+                apt-get install -y -qq kapynotes >/dev/null
+                [ "$(dpkg-query -W -f="\${Version}" kapynotes)" = "$VERSION" ]
+                echo "$(. /etc/os-release && echo "$PRETTY_NAME"): apt installs kapynotes $VERSION"
+              '
           done
 
       # Before the feed, because the feed sends people to this page. --clobber
