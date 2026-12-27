@@ -346,6 +346,7 @@ pumpCalendarPage(
   Brightness brightness = Brightness.dark,
   DateTime Function()? now,
   Size size = const Size(1440, 900),
+  bool sidebar = true,
 }) async {
   final clock = now ?? () => calendarNow;
   final memory = CalendarMemory(now: clock);
@@ -364,23 +365,24 @@ pumpCalendarPage(
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SizedBox(
-            width: 260,
-            child: CalendarSidebar(
-              memory: memory,
-              source: source,
-              agenda: agenda,
-              actions: log.actions,
-              now: clock,
-              windowBar: SidebarWindowBar(
-                title: 'Calendar',
-                count: agenda.toPlan(calendarToday).length,
-                noun: 'task',
-                countLabel: 'to plan',
-                onHide: () {},
+          if (sidebar)
+            SizedBox(
+              width: 260,
+              child: CalendarSidebar(
+                memory: memory,
+                source: source,
+                agenda: agenda,
+                actions: log.actions,
+                now: clock,
+                windowBar: SidebarWindowBar(
+                  title: 'Calendar',
+                  count: agenda.toPlan(calendarToday).length,
+                  noun: 'task',
+                  countLabel: 'to plan',
+                  onHide: () {},
+                ),
               ),
             ),
-          ),
           Expanded(
             child: PagePane(
               child: Column(
