@@ -1276,6 +1276,28 @@ void main() {
       other.dispose();
     });
 
+    test('the first refusal asks once whether a place came free, not at '
+        'every refusal after it', () async {
+      final device = Device(server, name: 'a');
+      await device.boot();
+      device.notes.create(body: 'Kept here');
+      var asked = 0;
+      device.sync.onPlacesMayHaveChanged = () => asked++;
+      server.holdCode = deviceWaitingCode;
+      server.needsPro.add(device.personalId);
+
+      await device.sync.syncNow();
+      expect(device.sync.waitingForPlace, isTrue);
+      expect(asked, 1);
+
+      // Asked about again and refused again: still the one question.
+      device.sync.recheckCoverage();
+      await settle(server);
+      expect(device.sync.waitingForPlace, isTrue);
+      expect(asked, 1);
+      device.dispose();
+    });
+
     test('over HTTP the refusal holds the space too', () async {
       final device = Device(server, name: 'a');
       await device.boot();

@@ -346,6 +346,27 @@ void main() {
       expect(billing.deviceWaiting, isFalse);
     });
 
+    test(
+      'a place freed elsewhere while checkout is open ends the wait',
+      () async {
+        billing = make(storeSells: false);
+        await signIn(limited(waiting: true));
+        await billing.buy(Sku.device1);
+        expect(billing.addingDeviceInBrowser, isTrue);
+
+        // Nothing has changed yet: still waiting for the browser.
+        await billing.refresh();
+        expect(billing.addingDeviceInBrowser, isTrue);
+
+        // Another device signed out before the payment: no place bought, but
+        // this device no longer waits.
+        api.answer = () => limited();
+        await billing.refresh();
+        expect(billing.deviceWaiting, isFalse);
+        expect(billing.addingDeviceInBrowser, isFalse);
+      },
+    );
+
     test('Cancel stops waiting for the browser', () async {
       billing = make(storeSells: false);
       await signIn(limited(waiting: true));

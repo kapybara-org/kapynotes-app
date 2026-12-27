@@ -471,6 +471,10 @@ class FakeServer {
   /// Set to refuse task pushes as an account at the row cap is refused.
   bool tasksFull = false;
 
+  /// Set to hold the task stream back with this code, as the server holds
+  /// it for want of Pro or for a device waiting for a place.
+  String? tasksHeldWith;
+
   /// Set to keep the task records it matches out of every push, as records
   /// still on their way: neither taken nor returned as a conflict.
   bool Function(String id)? withheld;
@@ -490,6 +494,7 @@ class FakeServer {
     List<WireTaskRecord> records,
   ) {
     if (!tasksServed) _refuse(404, 'not found');
+    if (tasksHeldWith case final code?) _refuse(402, code);
     if (tasksFull) _refuse(413, 'too many tasks', {'limit': 20000});
     taskPushes.add([for (final record in records) record.id]);
     final mine = tasks.putIfAbsent(userId, () => {});
@@ -523,6 +528,7 @@ class FakeServer {
 
   TasksPage pullTasks(String userId, int after) {
     if (!tasksServed) _refuse(404, 'not found');
+    if (tasksHeldWith case final code?) _refuse(402, code);
     final rows =
         (tasks[userId]?.values ?? const <({WireTaskRecord record, int seq})>[])
             .where((row) => row.seq > after)
