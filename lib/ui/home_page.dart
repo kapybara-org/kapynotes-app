@@ -806,6 +806,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _layoutWas = _windowLayout;
     FocusManager.instance.addListener(_syncStatusBar);
+    NoteDraggable.carrying.addListener(_onCarrying);
     if (_taskController != null) unawaited(_loadTaskFolds());
     _kapyAiWasOn = _kapyAiOn;
     _kapyAi?.addListener(_onKapyAi);
@@ -928,6 +929,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    NoteDraggable.carrying.removeListener(_onCarrying);
     widget.reminderTaps?.removeListener(_openReminderTap);
     _tasksScroll.dispose();
     _writingBack?.cancel();
@@ -7092,6 +7094,22 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Whether the sidebar beside the page is the notebooks' tree.
   bool get _notebooksTree => _notebooksOnRail && _foldersShown;
 
+  /// Whether the tree sprang open under a drag, which puts the list back
+  /// once the drag ends, dropped or called off.
+  bool _sprang = false;
+
+  void _springNotebooks() {
+    if (_notebooksTree && _listShown) return;
+    _sprang = !_notebooksTree;
+    _showNotebooks();
+  }
+
+  void _onCarrying() {
+    if (NoteDraggable.carrying.value != null || !_sprang) return;
+    _sprang = false;
+    if (mounted && _notebooksTree) widget.prefs.foldersShown = false;
+  }
+
   /// Opens [space] from the rail with nothing narrowed, the way the tabs it
   /// replaces did. Choosing the space already open is how the list goes back
   /// to All notes, as the filter's ✕ does.
@@ -7993,6 +8011,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                           space: space,
                           onSelected: _showSpaceFromRail,
                           onNotebooks: _notebooksOnRail ? _showNotebooks : null,
+                          onNotebooksHeld: _springNotebooks,
                           notebooksShown: _foldersShown,
                           notebooksShortcut: widget.shortcuts.hintFor(
                             ShortcutAction.showNotebooks,

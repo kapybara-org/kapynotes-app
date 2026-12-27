@@ -11,7 +11,7 @@ import '../core/theme.dart';
 import '../data/folders.dart';
 import '../data/note.dart';
 import 'compact_icon_button.dart';
-import 'editor_panes.dart' show NoteDragData;
+import 'editor_panes.dart' show NoteDragData, NoteDraggable;
 import 'editor/editor_context_menu.dart' show kapyTextFieldMenu;
 import 'folders_ui.dart' show folderRefusalText;
 import 'notebook_cover.dart';
@@ -107,8 +107,9 @@ class NotebookTree extends StatefulWidget {
   /// top and opened.
   final ValueChanged<String> onFindNew;
 
-  /// Notes dropped on a notebook's row, filed in it.
-  final void Function(List<String> noteIds, String folderId) onFile;
+  /// Notes dropped on a notebook's row, filed in it, or on "Not in a
+  /// notebook", null, taken out of every one.
+  final void Function(List<String> noteIds, String? folderId) onFile;
 
   /// The bar over the tree.
   final Widget? header;
@@ -137,6 +138,9 @@ class NotebookTree extends StatefulWidget {
 
   /// Past this many notebooks, Find shows.
   static const int findPast = 10;
+
+  /// How long a note held over a folded notebook waits before it unfolds.
+  static const Duration unfoldAfter = Duration(milliseconds: 600);
 
   /// How far in each level sits, and the deepest level that moves further.
   static const double indent = 16;
@@ -500,13 +504,17 @@ class NotebookTreeState extends State<NotebookTree> {
                   tree: tree,
                   folderId: folder.id,
                   onDrop: (noteIds) => widget.onFile(noteIds, folder.id),
-                  builder: (context, over) => _row(
-                    context,
+                  builder: (context, over) => _unfoldsUnder(
                     tree,
-                    row,
-                    folder,
-                    counts.deep[folder.id] ?? 0,
-                    dropping: over,
+                    folder.id,
+                    _row(
+                      context,
+                      tree,
+                      row,
+                      folder,
+                      counts.deep[folder.id] ?? 0,
+                      dropping: over,
+                    ),
                   ),
                 )
         else
@@ -542,7 +550,14 @@ class NotebookTreeState extends State<NotebookTree> {
           ),
       ] else ...[
         const SizedBox(height: AppSpace.s8),
-        _looseRowOf(context, counts.loose),
+        NoteFileDrop(
+          key: const ValueKey(('notebook-drop', null)),
+          tree: tree,
+          folderId: null,
+          onDrop: (noteIds) => widget.onFile(noteIds, null),
+          builder: (context, over) =>
+              _looseRowOf(context, counts.loose, dropping: over),
+        ),
       ],
     ];
     return FocusTraversalGroup(
@@ -956,6 +971,7 @@ class NotebookTreeState extends State<NotebookTree> {
     bool selected = false,
     int? count,
     bool focused = false,
+    bool dropping = false,
     GlobalKey? boxKey,
   }) {
     final palette = context.palette;
@@ -985,7 +1001,9 @@ class NotebookTreeState extends State<NotebookTree> {
             height: _rowHeight(context),
             padding: EdgeInsets.symmetric(horizontal: NoteListRowFace.padding),
             decoration: BoxDecoration(
-              color: selected
+              color: dropping
+                  ? Theme.of(context).colorScheme.primaryContainer
+                  : selected
                   ? desk.selected
                   : hovered
                   ? desk.hover
@@ -993,6 +1011,8 @@ class NotebookTreeState extends State<NotebookTree> {
               borderRadius: BorderRadius.circular(AppRadii.control),
               border: focused
                   ? Border.all(color: palette.focusRing, width: 2)
+                  : dropping
+                  ? Border.all(color: palette.accent)
                   : null,
             ),
             child: Row(
@@ -1038,8 +1058,26 @@ class NotebookTreeState extends State<NotebookTree> {
     );
   }
 
-  Widget _looseRowOf(BuildContext context, int count) => _plainRow(
+  /// [row], which unfolds a notebook with notebooks inside once a note has
+  /// been held over it a moment, as the tree springs open under a drag.
+  Widget _unfoldsUnder(FolderTree tree, String id, Widget row) =>
+      widget.open.contains(id) ||
+          tree.childrenOf(id).isEmpty ||
+          _find.text.trim().isNotEmpty
+      ? row
+      : NoteDragHold(
+          delay: NotebookTree.unfoldAfter,
+          onHeld: () => widget.onFold(id, true),
+          child: row,
+        );
+
+  Widget _looseRowOf(
+    BuildContext context,
+    int count, {
+    bool dropping = false,
+  }) => _plainRow(
     context,
+    dropping: dropping,
     key: const ValueKey('notebooks-loose'),
     icon: KapyIcons.noteOutlined,
     label: 'Not in a notebook',
@@ -1221,9 +1259,11 @@ class _NameFieldState extends State<_NameField> {
   }
 }
 
-/// Files the notes dropped on what [builder] builds in [folderId], and says
-/// while a drag that would file any of them there is over it: one carrying
-/// notes a folder takes, not all of them in [folderId] already.
+/// Files the notes dropped on what [builder] builds in [folderId], null
+/// taking them out of every notebook, and says while a drag that would file
+/// any of them there is over it: one carrying notes a notebook takes, not
+/// all of them there already. Under the card it says what letting go would
+/// do: "Move to Lisbon", "Take out of Work", or "Already in Lisbon".
 class NoteFileDrop extends StatelessWidget {
   const NoteFileDrop({
     super.key,
@@ -1235,39 +1275,77 @@ class NoteFileDrop extends StatelessWidget {
   });
 
   final FolderTree tree;
-  final String folderId;
+  final String? folderId;
   final ValueChanged<List<String>> onDrop;
   final Widget Function(BuildContext context, bool over) builder;
 
-  /// Whether a note anywhere inside the folder stays where it is. A folder's
-  /// page lists the notes in its folders too, so there a card let go where
-  /// it is listed moves nothing; a folder's row or card still takes a note
-  /// up out of a folder inside it.
+  /// Whether a note anywhere inside the notebook stays where it is, as its
+  /// page counts the notes in its notebooks too; a notebook's row or card
+  /// still takes a note up out of a notebook inside it.
   final bool deep;
 
   /// Whether letting go of [noteId] here files it somewhere new.
-  bool _moves(String noteId) => switch (tree.folderOf(noteId)) {
-    final at? when deep => !tree.isWithin(at, folderId),
-    final at => at != folderId,
+  bool _moves(String noteId) => switch ((tree.folderOf(noteId), folderId)) {
+    (final at?, final into?) when deep => !tree.isWithin(at, into),
+    (final at, final into) => at != into,
   };
+
+  String _said(List<String> noteIds) {
+    final moving = noteIds.where(_moves).toList();
+    final into = folderId == null ? null : tree.byId(folderId!);
+    if (into != null) {
+      return moving.isEmpty
+          ? 'Already in ${into.name}'
+          : 'Move to ${into.name}';
+    }
+    if (moving.isEmpty) return 'Already not in a notebook';
+    final from = {for (final id in moving) tree.folderOf(id)};
+    return switch (from.length == 1 ? tree.byId(from.single ?? '') : null) {
+      final folder? => 'Take out of ${folder.name}',
+      null => 'Take out of their notebooks',
+    };
+  }
 
   @override
   Widget build(BuildContext context) => DragTarget<NoteDragData>(
-    onWillAcceptWithDetails: (details) => details.data.fileable.any(_moves),
-    onAcceptWithDetails: (details) => onDrop([
-      for (final id in details.data.fileable)
-        if (_moves(id)) id,
-    ]),
-    builder: (context, over, _) => builder(context, over.isNotEmpty),
+    onWillAcceptWithDetails: (details) {
+      final fileable = details.data.fileable;
+      if (fileable.isEmpty || !NoteDraggable.landing) return false;
+      NoteDraggable.label.value = _said(fileable);
+      return fileable.any(_moves);
+    },
+    onLeave: (_) => NoteDraggable.label.value = null,
+    onAcceptWithDetails: (details) {
+      NoteDraggable.label.value = null;
+      if (!NoteDraggable.landing) return;
+      onDrop([
+        for (final id in details.data.fileable)
+          if (_moves(id)) id,
+      ]);
+    },
+    builder: (context, over, _) => ValueListenableBuilder(
+      valueListenable: NoteDraggable.carrying,
+      builder: (context, carrying, _) =>
+          builder(context, over.isNotEmpty && carrying != null),
+    ),
   );
 }
 
-/// Calls [onHeld] once a dragged note has been held over [child] a moment.
+/// Calls [onHeld] once a dragged note has been held over [child] for
+/// [delay], saying [label] under the card meanwhile.
 class NoteDragHold extends StatefulWidget {
-  const NoteDragHold({super.key, required this.onHeld, required this.child});
+  const NoteDragHold({
+    super.key,
+    required this.onHeld,
+    required this.child,
+    this.delay = const Duration(milliseconds: 500),
+    this.label,
+  });
 
   final VoidCallback onHeld;
   final Widget child;
+  final Duration delay;
+  final String? label;
 
   @override
   State<NoteDragHold> createState() => _NoteDragHoldState();
@@ -1290,13 +1368,18 @@ class _NoteDragHoldState extends State<NoteDragHold> {
   @override
   Widget build(BuildContext context) => DragTarget<NoteDragData>(
     onWillAcceptWithDetails: (_) {
-      _hold ??= Timer(const Duration(milliseconds: 500), () {
+      if (!NoteDraggable.landing) return false;
+      if (widget.label case final label?) NoteDraggable.label.value = label;
+      _hold ??= Timer(widget.delay, () {
         _hold = null;
-        widget.onHeld();
+        if (NoteDraggable.landing) widget.onHeld();
       });
       return false;
     },
-    onLeave: (_) => _letGo(),
+    onLeave: (_) {
+      _letGo();
+      if (widget.label != null) NoteDraggable.label.value = null;
+    },
     builder: (context, _, _) => widget.child,
   );
 }

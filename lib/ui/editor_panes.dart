@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart'
+    show HardwareKeyboard, KeyDownEvent, KeyEvent, LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/theme.dart';
@@ -50,8 +52,44 @@ class NoteDraggable extends StatelessWidget {
   const NoteDraggable({super.key, required this.data, required this.child});
 
   /// The drag under way, if any: every note it carries stays faded where
-  /// it is listed, the ones not under the pointer included.
+  /// it is listed, the ones not under the pointer included. Esc clears it
+  /// before the drop, which then lands nowhere.
   static final ValueNotifier<NoteDragData?> carrying = ValueNotifier(null);
+
+  /// What letting go where the pointer is would do, as "Move to Lisbon",
+  /// said under the card; null says nothing.
+  static final ValueNotifier<String?> label = ValueNotifier(null);
+
+  /// Whether a drop now lands: not once Esc has called the drag off.
+  static bool get landing => !_calledOff;
+  static bool _calledOff = false;
+
+  static bool _onKey(KeyEvent event) {
+    if (event is! KeyDownEvent ||
+        event.logicalKey != LogicalKeyboardKey.escape ||
+        carrying.value == null) {
+      return false;
+    }
+    _calledOff = true;
+    carrying.value = null;
+    label.value = null;
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    return true;
+  }
+
+  static void _start(NoteDragData data) {
+    _calledOff = false;
+    carrying.value = data;
+    label.value = null;
+    HardwareKeyboard.instance.addHandler(_onKey);
+  }
+
+  static void _end() {
+    _calledOff = false;
+    carrying.value = null;
+    label.value = null;
+    HardwareKeyboard.instance.removeHandler(_onKey);
+  }
 
   final NoteDragData data;
   final Widget child;
@@ -63,11 +101,24 @@ class NoteDraggable extends StatelessWidget {
       // The drop targets read the pointer, not the card, so the card is set
       // off from it below rather than moved by the anchor.
       dragAnchorStrategy: pointerDragAnchorStrategy,
-      feedback: NoteDragFeedback(title: data.title, count: data.notes.length),
-      onDragStarted: () => carrying.value = data,
+      feedback: ListenableBuilder(
+        listenable: Listenable.merge([carrying, label]),
+        builder: (context, _) => switch (carrying.value) {
+          null => const SizedBox.shrink(),
+          _ => Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              NoteDragFeedback(title: data.title, count: data.notes.length),
+              if (label.value case final said?) NoteDropLabel(said),
+            ],
+          ),
+        },
+      ),
+      onDragStarted: () => _start(data),
       // Both of these come even once the list that started the drag is gone.
-      onDragCompleted: () => carrying.value = null,
-      onDraggableCanceled: (_, _) => carrying.value = null,
+      onDragCompleted: _end,
+      onDraggableCanceled: (_, _) => _end(),
       child: ValueListenableBuilder(
         valueListenable: carrying,
         builder: (context, drag, child) => Opacity(
@@ -212,6 +263,30 @@ class NoteDragFeedback extends StatelessWidget {
   }
 }
 
+/// What a drop would do, under the card that follows the pointer.
+class NoteDropLabel extends StatelessWidget {
+  const NoteDropLabel(this.said, {super.key});
+
+  final String said;
+
+  @override
+  Widget build(BuildContext context) {
+    final tooltip = Theme.of(context).tooltipTheme;
+    return Transform.translate(
+      offset: const Offset(14, 16),
+      child: Material(
+        type: MaterialType.transparency,
+        child: Container(
+          key: const ValueKey('note-drop-label'),
+          padding: tooltip.padding,
+          decoration: tooltip.decoration,
+          child: Text(said, style: tooltip.textStyle),
+        ),
+      ),
+    );
+  }
+}
+
 /// One pane: a title bar while the row is split, the note or the empty pane
 /// below it, and the highlight that shows where a dragged note would land.
 class EditorPaneFrame extends StatefulWidget {
@@ -313,6 +388,7 @@ class _EditorPaneFrameState extends State<EditorPaneFrame> {
   }
 
   void _hover(DragTargetDetails<NoteDragData> details) {
+    if (!NoteDraggable.landing) return _leave();
     final zone = _zoneAt(details);
     final plan = zone == null ? null : widget.planDrop(details.data, zone);
     if (plan == _plan) return;
@@ -334,7 +410,9 @@ class _EditorPaneFrameState extends State<EditorPaneFrame> {
       _plan = null;
       _shown = null;
     });
-    if (zone != null) widget.onDrop(details.data, zone);
+    if (zone != null && NoteDraggable.landing) {
+      widget.onDrop(details.data, zone);
+    }
   }
 
   @override

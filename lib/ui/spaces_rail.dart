@@ -83,6 +83,7 @@ class SpacesRail extends StatelessWidget {
     this.onTopShortcut,
     this.spaceShortcuts = const {},
     this.onNotebooks,
+    this.onNotebooksHeld,
     this.notebooksShown = false,
     this.notebooksShortcut,
   });
@@ -148,6 +149,10 @@ class SpacesRail extends StatelessWidget {
   /// Notebooks, under Notes: it turns the sidebar into the notebooks' tree.
   /// Null leaves it off the rail, as a build without notebooks has none.
   final VoidCallback? onNotebooks;
+
+  /// A note held over Notebooks a moment: the tree springs open under the
+  /// pointer for the drop. [onNotebooks] when null.
+  final VoidCallback? onNotebooksHeld;
 
   /// Whether the sidebar shows the tree, which lights Notebooks rather than
   /// Notes.
@@ -259,7 +264,8 @@ class SpacesRail extends StatelessWidget {
                               ),
                               if (onNotebooks case final onNotebooks?)
                                 NoteDragHold(
-                                  onHeld: onNotebooks,
+                                  onHeld: onNotebooksHeld ?? onNotebooks,
+                                  label: 'Keep holding to open Notebooks',
                                   child: _SpaceItem(
                                     key: const ValueKey('rail-notebooks'),
                                     icon: KapyIcons.notebooksRail,
