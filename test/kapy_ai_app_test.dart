@@ -2363,7 +2363,7 @@ void main() {
       expect(find.text('Kapy AI online comes with Pro'), findsNothing);
       expect(
         find.text(
-          'Kapy AI online is quickest, and your chats aren’t kept there.',
+          'Kapy AI online is quickest, and Kapy keeps nothing of what it sends to answer you.',
         ),
         findsOneWidget,
       );

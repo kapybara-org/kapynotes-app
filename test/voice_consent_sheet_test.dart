@@ -48,6 +48,10 @@ void main() {
       find.textContaining('A cloud summary sends the transcript'),
       findsOneWidget,
     );
+    // Who keeps nothing is Kapy: OpenRouter may keep what its abuse check
+    // flags, as the privacy page says.
+    expect(find.textContaining('Kapy does not keep it either'), findsOneWidget);
+    expect(find.textContaining('It is not kept'), findsNothing);
     expect(find.textContaining('OpenRouter'), findsNothing);
     expect(find.textContaining('MiniMax'), findsNothing);
     expect(find.textContaining('NVIDIA'), findsNothing);

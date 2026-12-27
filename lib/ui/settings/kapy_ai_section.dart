@@ -89,7 +89,7 @@ extension _KapyAiSection on _SettingsDialogState {
             'No model on $device. Kapy AI online on Pro still answers, and so '
                 'does an app or account you add.',
           _ when ai.isPro =>
-            'Kapy AI online is quickest, and your chats aren’t kept there.',
+            'Kapy AI online is quickest, and Kapy keeps nothing of what it sends to answer you.',
           _ =>
             '${_capital(device)} answers offline. Kapy AI online is quicker '
                 'for bigger questions.',
