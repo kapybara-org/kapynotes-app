@@ -984,13 +984,11 @@ final class VoiceWatch: NSObject, SNResultsObserving {
   /// About 1.5 s, or the nearest the classifier allows.
   private static func window(for request: SNClassifySoundRequest) -> CMTime {
     let wanted = CMTime(seconds: 1.5, preferredTimescale: 1000)
-    let allowed = request.windowDurationConstraint
-    switch allowed.type {
-    case .enumeratedDurations:
-      return allowed.enumeratedDurations.map(\.timeValue)
-        .min { abs($0.seconds - 1.5) < abs($1.seconds - 1.5) } ?? request.windowDuration
-    case .durationRange:
-      return CMTimeClampToRange(wanted, range: allowed.durationRange)
+    switch request.windowDurationConstraint {
+    case .enumeratedDurations(let durations):
+      return durations.min { abs($0.seconds - 1.5) < abs($1.seconds - 1.5) } ?? request.windowDuration
+    case .durationRange(let range):
+      return CMTimeClampToRange(wanted, range: range)
     @unknown default:
       return request.windowDuration
     }
