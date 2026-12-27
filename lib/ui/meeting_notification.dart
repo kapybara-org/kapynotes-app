@@ -232,6 +232,18 @@ class DbusNotifications implements DesktopNotifications {
     }
   }
 
+  /// Whether a dconf write, of [changes] under [prefix], reaches the app's
+  /// settings: one of them, or a folder above them reset whole.
+  static bool touchesSettings(String prefix, Iterable<String> changes) {
+    const ours =
+        '/org/gnome/desktop/notifications/application/com-kapybara-kapynotes/';
+    return changes.any((change) {
+      final path = '$prefix$change';
+      return path.startsWith(ours) ||
+          (path.endsWith('/') && ours.startsWith(path));
+    });
+  }
+
   /// dconf says on the bus when a setting under the app's path is written.
   @override
   late final Stream<void> allowedChanged =
@@ -241,16 +253,12 @@ class DbusNotifications implements DesktopNotifications {
             name: 'Notify',
             signature: DBusSignature('sass'),
           )
-          .where((signal) {
-            final prefix = signal.values[0].asString();
-            final changes = signal.values[1].asStringArray();
-            return changes.any(
-              (change) => '$prefix$change'.startsWith(
-                '/org/gnome/desktop/notifications/application/'
-                'com-kapybara-kapynotes/',
-              ),
-            );
-          })
+          .where(
+            (signal) => touchesSettings(
+              signal.values[0].asString(),
+              signal.values[1].asStringArray(),
+            ),
+          )
           .map((_) {})
           .asBroadcastStream();
 
@@ -350,6 +358,11 @@ class MeetingNotification {
   /// How soon a notice shown again may be closed before it counts as one
   /// the desktop won't keep.
   static const keptFor = Duration(seconds: 2);
+
+  /// How soon a dismissal after the one before is the desktop's, not the
+  /// person's: quicker than anyone sees the notice come back and dismisses
+  /// it again.
+  static const dismissedAtOnce = Duration(milliseconds: 300);
 
   /// The token handed over for each notice's button, until it's pressed.
   final _tokenFor = <int, String>{};
@@ -605,7 +618,10 @@ class MeetingNotification {
       case ControlStarted() || ControlLive():
         final now = clock.now();
         final back = _cameBackAt;
-        if (back != null && now.difference(back) < keptFor) {
+        final within = why == NoticeClosed.dismissed
+            ? dismissedAtOnce
+            : keptFor;
+        if (back != null && now.difference(back) < within) {
           _cameBackAt = null;
           _run(() => _unseen(face));
         } else {

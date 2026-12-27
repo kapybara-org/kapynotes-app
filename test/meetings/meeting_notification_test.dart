@@ -686,6 +686,37 @@ void main() {
       });
     });
 
+    test('dismissed twice by the person within a second: back again, still '
+        'recording', () {
+      fakeAsync((time) {
+        make(time);
+        unawaited(recorder.record(call: _zoom));
+        time.flushMicrotasks();
+        notifications.dismiss();
+        time.elapse(const Duration(seconds: 1));
+        notifications.dismiss();
+        time.flushMicrotasks();
+        expect(notifications.current!.title, 'Recording');
+        expect(recorder.log, ['record']);
+        dispose(time);
+      });
+    });
+
+    test('dismissed again faster than anyone could: stopped, not shown '
+        'forever', () {
+      fakeAsync((time) {
+        make(time);
+        unawaited(recorder.record(call: _zoom));
+        time.flushMicrotasks();
+        notifications.dismiss();
+        time.elapse(const Duration(milliseconds: 100));
+        notifications.dismiss();
+        time.flushMicrotasks();
+        expect(recorder.log, ['record', 'stop']);
+        dispose(time);
+      });
+    });
+
     test(
       'closed again long after it came back: back again, still recording',
       () {

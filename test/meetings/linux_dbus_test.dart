@@ -174,6 +174,36 @@ void main() {
     );
   });
 
+  test('a dconf write reaches the switch for Kapy Notes’ notifications when '
+      'it is under the app’s folder, or a folder above it is reset', () {
+    const app =
+        '/org/gnome/desktop/notifications/application/com-kapybara-kapynotes/';
+    bool touches(String prefix, List<String> changes) =>
+        DbusNotifications.touchesSettings(prefix, changes);
+    expect(touches(app, ['enable']), isTrue);
+    expect(touches('${app}enable', ['']), isTrue);
+    expect(
+      touches('/org/gnome/desktop/notifications/', ['application/']),
+      isTrue,
+    );
+    expect(
+      touches('/org/gnome/desktop/notifications/application/', ['']),
+      isTrue,
+    );
+    expect(touches('/org/gnome/', ['']), isTrue);
+    expect(
+      touches('/org/gnome/desktop/notifications/application/', [
+        'org-gnome-nautilus/enable',
+      ]),
+      isFalse,
+    );
+    expect(
+      touches('/org/gnome/desktop/notifications/', ['show-banners']),
+      isFalse,
+    );
+    expect(touches('/org/gnome/desktop/notifications', ['']), isFalse);
+  });
+
   test('logind: sleep is held off with a delay lock, and PrepareForSleep '
       'comes through', () async {
     final service = client();
