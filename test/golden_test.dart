@@ -20,6 +20,7 @@ import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/billing/billing.dart';
 import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/core/toast.dart';
 import 'package:kapy_notes/core/window_chrome.dart';
 import 'package:kapy_notes/data/auto_titles.dart';
 import 'package:kapy_notes/data/folders.dart';
@@ -1495,6 +1496,10 @@ void main() {
           await tester.tap(find.byKey(ValueKey('close-tab-$id')));
           await tester.pumpAndSettle();
         }
+        // The closed tabs' toast times out before the pictures.
+        Toast.debugTimeUp();
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Closed '), findsNothing);
         const window = Size(400, 520);
         tester.view.physicalSize = window;
         tester.view.display.size = window;
