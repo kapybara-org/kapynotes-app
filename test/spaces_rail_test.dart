@@ -387,6 +387,68 @@ void main() {
     }
   }
 
+  // At double-size text and past it, the streak's words keep inside the
+  // rail rather than spilling past its edges (rc-log734 add.12).
+  for (final scale in const [2.0, 3.1]) {
+    for (final days in const [1, 12, 365]) {
+      // A tablet's rail is 76 wide; past double-size text its own spaces'
+      // names overflow their tiles, which is a matter apart.
+      for (final touch in [false, if (scale <= 2) true]) {
+        final which = touch ? "a tablet's rail" : 'the rail';
+        testWidgets('at ${scale}x text, $days-day streak words stay inside '
+            '$which', (tester) async {
+          if (touch) {
+            AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+          }
+          final streak = WritingStreak(days: days, wroteToday: true);
+          final Widget bar = touch
+              ? TouchRail(
+                  space: TouchSpace.notes,
+                  onSelected: (_) {},
+                  onCreate: () {},
+                  onSettings: () {},
+                  streak: streak,
+                )
+              : rail(streak: streak);
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: KapyTheme.dark(),
+              home: MediaQuery(
+                data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+                child: Material(
+                  child: Align(
+                    alignment: Alignment.topLeft,
+                    child: SizedBox(height: 900, child: bar),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+
+          final edges = tester.getRect(find.byWidget(bar));
+          final words = find.descendant(
+            of: find.byKey(
+              ValueKey(touch ? 'touch-rail-streak' : 'rail-streak'),
+            ),
+            matching: find.text(days == 1 ? '1 day' : '$days days'),
+          );
+          expect(words, findsOneWidget);
+          final drawn = tester.getRect(words);
+          const inset = StreakMark.railInset;
+          expect(drawn.left, greaterThanOrEqualTo(edges.left + inset - 1e-6));
+          expect(drawn.right, lessThanOrEqualTo(edges.right - inset + 1e-6));
+          expect(
+            drawn.height,
+            greaterThan(14),
+            reason: 'the words still grow with the text, as far as fits',
+          );
+        });
+      }
+    }
+  }
+
   testWidgets('a run of days shows as a flame, and no run shows nothing', (
     tester,
   ) async {
