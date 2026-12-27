@@ -1112,9 +1112,11 @@ void main() {
     }, skip: _skip('mac-readme-${look.name}'));
   }
 
-  /// The Microsoft Store's window: 1920 by 1080 on a 150% screen, in the
-  /// top left corner, so it fills the screen as the listing's pictures do.
-  Future<void> storeWindow() => window(const Size(1280, 720), corner: true);
+  /// The Microsoft Store's window, in the top left corner of a 150% screen,
+  /// a little past 1920 by 1080 once Windows takes its frame off, so
+  /// tool/store_board.py cuts it to the screen as the listing's pictures
+  /// show it.
+  Future<void> storeWindow() => window(const Size(1291, 730), corner: true);
 
   /// [title] opened from Notes, with the notes list beside it.
   Future<void> deskNote(WidgetTester tester, String title) async {
