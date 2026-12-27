@@ -54,7 +54,7 @@ class KapyAiMarkdown extends StatefulWidget {
   /// held back rather than shown as its marks.
   final bool streaming;
 
-  /// The body's type, where it is not the panel's [TextRole.body] on 21.
+  /// The body's type, where it is not [TextRole.reading].
   final TextStyle? style;
 
   /// What was sent with the question this answers: the question and the
@@ -142,9 +142,7 @@ class _KapyAiMarkdownState extends State<KapyAiMarkdown> {
   Widget build(BuildContext context) {
     _disposeRecognizers();
     final palette = context.palette;
-    final body =
-        widget.style ??
-        TextRole.body.inColor(palette.textPrimary, line: 21, touch: false);
+    final body = widget.style ?? TextRole.reading.inColor(palette.textPrimary);
     return _column(
       answerBlocks(widget.text, streaming: widget.streaming),
       body,
@@ -197,7 +195,7 @@ class _KapyAiMarkdownState extends State<KapyAiMarkdown> {
   /// A heading's type: a step up from the body for each level above the
   /// third, the third the body's own size, and every one in the heading ink.
   TextStyle _heading(int level, TextStyle body) {
-    final size = body.fontSize ?? TextRole.body.size;
+    final size = body.fontSize ?? TextRole.reading.size;
     final grown = switch (level) {
       1 => size + 4,
       2 => size + 2,
@@ -217,7 +215,7 @@ class _KapyAiMarkdownState extends State<KapyAiMarkdown> {
 
   Widget _item(AnswerItem item, TextStyle body) {
     final palette = context.palette;
-    final size = body.fontSize ?? TextRole.body.size;
+    final size = body.fontSize ?? TextRole.reading.size;
     final line = size * (body.height ?? 1.5);
     final done = item.done;
     final Widget mark = switch (done) {
@@ -410,7 +408,7 @@ class _KapyAiMarkdownState extends State<KapyAiMarkdown> {
   /// than the panel.
   Widget _table(AnswerTable table, TextStyle body) {
     final palette = context.palette;
-    final size = body.fontSize ?? TextRole.body.size;
+    final size = body.fontSize ?? TextRole.reading.size;
     final cellStyle = body.copyWith(
       fontSize: size - 1,
       height: (size + 6) / (size - 1),
@@ -491,7 +489,7 @@ class _KapyAiMarkdownState extends State<KapyAiMarkdown> {
             style: style.copyWith(
               fontFamily: AppFonts.mono,
               fontFamilyFallback: AppFonts.monoFallback,
-              fontSize: (style.fontSize ?? TextRole.body.size) - 1,
+              fontSize: (style.fontSize ?? TextRole.reading.size) - 1,
               backgroundColor: palette.kapyHighlight,
             ),
           ),
@@ -556,7 +554,7 @@ class _KapyAiMarkdownState extends State<KapyAiMarkdown> {
               text: ' ($where)',
               style: style.copyWith(
                 color: palette.textTertiary,
-                fontSize: (style.fontSize ?? TextRole.body.size) - 1,
+                fontSize: (style.fontSize ?? TextRole.reading.size) - 1,
                 fontWeight: AppWeight.font(AppWeight.regular),
                 fontVariations: AppWeight.wght(AppWeight.regular),
                 fontStyle: FontStyle.normal,

@@ -1247,11 +1247,7 @@ class _Answer extends StatelessWidget {
             message.shown,
             sources: sources,
             style: compact
-                ? TextRole.body.inColor(
-                    palette.textPrimary,
-                    line: 22,
-                    touch: true,
-                  )
+                ? TextRole.reading.inColor(palette.textPrimary, touch: true)
                 : null,
             links: links ?? const [],
             onLink: KapyLinkScope.maybeOf(context)?.open,

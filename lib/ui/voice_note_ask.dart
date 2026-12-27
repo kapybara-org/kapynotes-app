@@ -979,12 +979,7 @@ class _VoiceAskState extends State<VoiceAsk> {
           KapyAiMarkdown(
             answer.shown,
             sources: _ai!.linkSources(chat, answer),
-            style: TextRole.row.inColor(
-              palette.textPrimary,
-              weight: AppWeight.regular,
-              line: 21,
-              touch: false,
-            ),
+            style: TextRole.reading.inColor(palette.textPrimary),
           )
         else
           _translated(palette, translation.scope, text),
@@ -1018,12 +1013,7 @@ class _VoiceAskState extends State<VoiceAsk> {
         TranslateScope.summary => KapyAiMarkdown(
           text,
           sources: '',
-          style: TextRole.row.inColor(
-            palette.textPrimary,
-            weight: AppWeight.regular,
-            line: 21,
-            touch: false,
-          ),
+          style: TextRole.reading.inColor(palette.textPrimary),
         ),
       };
 
@@ -1123,12 +1113,7 @@ class _VoiceAskState extends State<VoiceAsk> {
           SelectableText(
             contextMenuBuilder: kapyTextFieldMenu,
             take.text,
-            style: TextRole.row.inColor(
-              palette.textPrimary,
-              weight: AppWeight.regular,
-              line: 21,
-              touch: false,
-            ),
+            style: TextRole.reading.inColor(palette.textPrimary),
           ),
           const SizedBox(height: 10),
           Row(

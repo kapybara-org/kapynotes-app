@@ -1784,8 +1784,12 @@ enum TextRole {
   row,
 
   /// Sentences people read: a dialog's or a notice's words, an empty page's
-  /// hint, an answer.
+  /// hint.
   body,
+
+  /// Words read at length: Kapy AI's answers, a voice note's summary and its
+  /// transcript. A step up from [body], on a longer line.
+  reading,
 
   /// What a control says: buttons, menu items, fields, tabs, segments.
   control,
@@ -1828,6 +1832,7 @@ enum TextRole {
     groupHeading => _pick(12, 12, 13, touch),
     row => _pick(14, 14, 16, touch),
     body => _pick(13, 14, 15, touch),
+    reading => _pick(14, 15, 15, touch),
     control => _pick(13, 14, 15, touch),
     secondary => _pick(12, 13, 14, touch),
     meta => _pick(12, 13, 13, touch),
@@ -1843,6 +1848,7 @@ enum TextRole {
     groupHeading => _pick(16, 16, 18, touch),
     row => _pick(18, 18, 21, touch),
     body => _pick(18, 20, 20, touch),
+    reading => _pick(21, 22, 22, touch),
     control => _pick(16, 18, 20, touch),
     secondary => _pick(16, 18, 19, touch),
     meta => _pick(16, 18, 18, touch),
@@ -1854,13 +1860,18 @@ enum TextRole {
     groupHeading =>
       (touch ?? !AppPlatform.hasPointer) ? AppWeight.regular : AppWeight.medium,
     row => AppWeight.medium,
-    body || control || secondary || meta || label => AppWeight.regular,
+    body ||
+    reading ||
+    control ||
+    secondary ||
+    meta ||
+    label => AppWeight.regular,
   };
 
   /// The ink it takes unless a place says otherwise.
   Color colorOf(CalcPalette palette) => switch (this) {
     pageTitle || headline || title || heading => palette.textHeading,
-    row || body || control => palette.textPrimary,
+    row || body || reading || control => palette.textPrimary,
     groupHeading || secondary => palette.textSecondary,
     meta || label => palette.textTertiary,
   };
