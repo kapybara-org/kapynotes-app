@@ -4,8 +4,8 @@
 #
 #   powershell -File tool/ci/meeting_windows/film.ps1 -Exe <kapy_notes.exe> -Bin <check tools> -Out <dir>
 #
-# The call (Call.exe) holds the microphone, fills the screen, and plays the
-# others to the speakers; a second Call.exe plays "you" into the microphone's
+# The call (Call.exe) holds the microphone and fills the screen; a second
+# Call.exe plays the others to the speakers, a third "you" into the microphone's
 # cable. The speakers are that cable too, as on a PC without headphones. A quiet
 # 250 Hz hum on both throughout (to find holes), a 2 kHz beep on both at four
 # moments (to compare the tracks' timing) and a 5 kHz tone on both while off
@@ -96,6 +96,7 @@ $callOut = Join-Path $Out 'call.log'
 $startAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() + 1500
 $watchLog = Start-Process (Join-Path $Bin 'check.exe') -ArgumentList 'watchlog', (Join-Path $env:RUNNER_TEMP 'watchlog') -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $Out 'watch.log')
 $call = Start-Process (Join-Path $Bin 'Call.exe') -ArgumentList '60', $scriptFile, 'call', $startAt -PassThru -RedirectStandardOutput $callOut
+$others = Start-Process (Join-Path $Bin 'Call.exe') -ArgumentList '60', $scriptFile, 'speakers', $startAt -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $Out 'speakers.log')
 $roomVoice = Start-Process (Join-Path $Bin 'Call.exe') -ArgumentList '60', $scriptFile, 'room', $startAt -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $Out 'room.log')
 while ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() -lt $startAt) { Start-Sleep -Milliseconds 5 }
 $began = Get-Date
@@ -244,6 +245,7 @@ Until 45
 # The call ends by itself at 60 s; the recording should stop about 5 s later.
 $call.WaitForExit()
 $roomVoice.WaitForExit()
+$others.WaitForExit()
 Note 'call ended'
 $ended = $null
 while (((Get-Date) - $began).TotalSeconds -lt 75) {

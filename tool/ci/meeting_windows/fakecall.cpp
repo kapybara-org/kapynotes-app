@@ -1,10 +1,12 @@
 // A stand-in call for the Windows meeting film (KAP-1009), CI only. As the
-// call: a window in front, the microphone held and read, and the script's
-// sounds for the speakers (the others). As the room, a separate process as a
-// person is: the script's sounds for the microphone's cable (you). Both start
-// at the same moment, so a sound sent to both lands in both at once.
+// call: a window in front and the microphone held and read (call+speakers:
+// and playing the speakers' sounds too). As the speakers: the script's sounds
+// for the speakers (the others). As the room, a separate process as a person
+// is: the script's sounds for the microphone's cable (you). All start at the
+// same moment, so a sound sent to both lands in both at once.
 //
-//   Call.exe <seconds> <script> <call|room> <start, unix ms>
+//   Call.exe <seconds> <script> <call|call+speakers|speakers|room> <start, unix
+//   ms>
 //
 // Each script line: <seconds from start> <speakers|room|both> <file.wav>
 // or <seconds> <speakers|room|both> tone <hertz> <milliseconds> [amplitude].
@@ -172,7 +174,8 @@ int wmain(int argc, wchar_t** argv) {
   CoInitializeEx(nullptr, COINIT_MULTITHREADED);
   SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
   const double seconds = argc > 1 ? _wtof(argv[1]) : 60;
-  const bool as_room = argc > 3 && std::wstring(argv[3]) == L"room";
+  const std::wstring mode = argc > 3 ? argv[3] : L"call";
+  const bool plays_speakers = mode == L"speakers" || mode == L"call+speakers";
   const uint64_t start_at = argc > 4 ? _wcstoui64(argv[4], nullptr, 10) : 0;
   std::vector<Clip> speakers, room;
   if (argc > 2) {
@@ -198,8 +201,8 @@ int wmain(int argc, wchar_t** argv) {
       } else {
         clip.samples = LoadWav(what);
       }
-      if (where != L"room" && !as_room) speakers.push_back(clip);
-      if (where != L"speakers" && as_room) room.push_back(clip);
+      if (where != L"room" && plays_speakers) speakers.push_back(clip);
+      if (where != L"speakers" && mode == L"room") room.push_back(clip);
     }
   }
   wchar_t room_device[512];
@@ -218,16 +221,18 @@ int wmain(int argc, wchar_t** argv) {
     while (unix_now() < start_at) Sleep(1);
   };
   const int64_t total = (int64_t)(seconds * 48000);
-  if (as_room) {
-    Output out_room(room_device, room);
-    const bool opened = out_room.Open();
+  if (mode == L"room" || mode == L"speakers") {
+    const bool to_room = mode == L"room";
+    Output out(to_room ? std::wstring(room_device) : L"default",
+               to_room ? room : speakers);
+    const bool opened = out.Open();
     wait_for_start();
-    std::printf("room started, pid %lu, unix ms %llu, output %s\n",
+    std::printf("%ls started, pid %lu, unix ms %llu, output %s\n", mode.c_str(),
                 GetCurrentProcessId(), unix_now(), opened ? "open" : "FAILED");
     std::fflush(stdout);
     std::atomic<bool> stop{false};
-    out_room.Run(total, &stop);
-    std::printf("room ended\n");
+    out.Run(total, &stop);
+    std::printf("%ls ended\n", mode.c_str());
     return 0;
   }
 
@@ -255,7 +260,7 @@ int wmain(int argc, wchar_t** argv) {
   LARGE_INTEGER started, frequency;
   QueryPerformanceFrequency(&frequency);
   Output out_speakers(L"default", speakers);
-  const bool opened = out_speakers.Open();
+  const bool opened = !plays_speakers || out_speakers.Open();
   wait_for_start();
 
   // The microphone, held and read as a call app does (a stream nobody reads
@@ -317,7 +322,9 @@ int wmain(int argc, wchar_t** argv) {
       opened ? "open" : "FAILED");
   std::fflush(stdout);
   std::atomic<bool> stop{false};
-  std::thread a([&] { out_speakers.Run(total, &stop); });
+  std::thread a([&] {
+    if (plays_speakers) out_speakers.Run(total, &stop);
+  });
   SetTimer(window, 1, (UINT)(seconds * 1000), nullptr);
   MSG message;
   while (GetMessageW(&message, nullptr, 0, 0)) {

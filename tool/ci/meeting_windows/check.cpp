@@ -5,7 +5,12 @@
 //
 //   hearing      the Windows build, and whether it hears other apps
 //   watch        the call watcher sees another process take the microphone,
-//                never this one, which holds it too
+//                never this one, which holds it too, and a call app closed
+//                mid-call
+//   callapp      the film's stand-in call holds the microphone for 8 s, alone
+//                and while also playing to the speakers: its call lasts
+//   watchlog     beside the film: the watcher's view and the microphone's
+//                sessions each second
 //   record       two tracks, each with its own tone; off the record; asleep;
 //                then checks each piece
 //   idle         nothing playing: the call's piece is silence, as long as the
@@ -302,6 +307,44 @@ void CheckWatch() {
   CloseHandle(call.hThread);
 }
 
+// How long Windows keeps a stand-in call's microphone session active while
+// it holds the microphone for 8 s: alone, and while it also plays to the
+// speakers (the cable the microphone hears), as a real call app does both.
+void CheckCallApp() {
+  for (const wchar_t* variant : {L"call", L"call+speakers"}) {
+    std::mutex mutex;
+    double started = -1, ended = -1;
+    const auto began = std::chrono::steady_clock::now();
+    PROCESS_INFORMATION app{};
+    {
+      CallWatcher watcher([&](CallWatcher::Change change, const MicUser& user) {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (user.bundle_id != "call.exe") return;
+        const double at = std::chrono::duration<double>(
+                              std::chrono::steady_clock::now() - began)
+                              .count();
+        (change == CallWatcher::Change::kStarted ? started : ended) = at;
+      });
+      std::wstring line = L"\"" + Here() + L"\\Call.exe\" 8 none " +
+                          std::wstring(variant) + L" 0";
+      STARTUPINFOW startup{sizeof(startup)};
+      CreateProcessW(nullptr, line.data(), nullptr, nullptr, FALSE, 0, nullptr,
+                     nullptr, &startup, &app);
+      WaitForSingleObject(app.hProcess, 15000);
+      Wait(2);
+    }
+    std::lock_guard<std::mutex> lock(mutex);
+    char text[160];
+    snprintf(text, sizeof(text), "%ls: started at %.1f s, ended at %.1f s",
+             variant, started, ended);
+    Say(text);
+    Expect(started >= 0 && ended - started > 6,
+           Narrow(variant) + ": the call lasted while the app held the mic");
+    CloseHandle(app.hProcess);
+    CloseHandle(app.hThread);
+  }
+}
+
 void CheckRecord(bool idle) {
   PROCESS_INFORMATION room = Spawn(
       L"tone 3000 120 \"" + Env(L"KAPY_ROOM_OUT", L"CABLE Input") + L"\" 0.4");
@@ -530,6 +573,8 @@ int wmain(int argc, wchar_t** argv) {
     Expect(MeetingRecorder::HearsCalls(), "this Windows hears other apps");
   } else if (mode == L"watch") {
     CheckWatch();
+  } else if (mode == L"callapp") {
+    CheckCallApp();
   } else if (mode == L"watchlog") {
     // Beside the film: what the watcher sees, for as long as the film runs.
     CallWatcher watcher([](CallWatcher::Change change, const MicUser& user) {
