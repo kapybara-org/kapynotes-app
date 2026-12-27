@@ -1170,7 +1170,9 @@ Future<String?> _readScreen(
   final file = File('build/screenshots/$name-device.png');
   await file.parent.create(recursive: true);
   if (device == 'macos') return _readMacWindow(file);
-  if (device == 'windows') return _readWindowsWindow(file);
+  if (device == 'windows') {
+    return _readWindowsWindow(file, fill: name.contains('windows-store-'));
+  }
   if (_isSimulator(device)) {
     final simctl = ['simctl', 'io', device, 'screenshot', file.path];
     ProcessResult read;
@@ -1232,11 +1234,12 @@ for window in windows where (window[kCGWindowLayer as String] as? Int) == 0
 
 /// The app's own window on Windows, as the screen shows it, title bar and
 /// all: the window's frame as Windows draws it (DWM's bounds, without the
-/// invisible resize border), copied off the screen at its own pixels.
-Future<String?> _readWindowsWindow(File file) async {
+/// invisible resize border), copied off the screen at its own pixels. A
+/// [fill] shot is the screen itself, with the window moved over all of it.
+Future<String?> _readWindowsWindow(File file, {bool fill = false}) async {
   final script = File('${Directory.systemTemp.path}\\kapynotes_window.ps1');
   await script.writeAsString(r'''
-param([string] $Out)
+param([string] $Out, [string] $Fill)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 Add-Type @"
@@ -1247,10 +1250,35 @@ public static class KapyWindow {
   [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string cls, string title);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect rect);
+  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int cx, int cy, uint flags);
+  [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr window);
+  [DllImport("user32.dll")] public static extern IntPtr MonitorFromWindow(IntPtr window, uint flags);
+  [DllImport("user32.dll")] public static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
   [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr window, int what, out Rect rect, int size);
   [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; }
+  [StructLayout(LayoutKind.Sequential)] public struct MonitorInfo { public int Size; public Rect Monitor; public Rect Work; public uint Flags; }
 }
 "@
+function Format-Rect($r) { "($($r.Left), $($r.Top))-($($r.Right), $($r.Bottom))" }
+function Get-Frame($w) {
+  $r = New-Object KapyWindow+Rect
+  if ([KapyWindow]::DwmGetWindowAttribute($w, 9, [ref] $r, 16) -ne 0) { throw 'no frame bounds' }
+  $r
+}
+# Moves the window by (dx, dy) without resizing it, so nothing relays out.
+function Move-By($w, $dx, $dy) {
+  $outer = New-Object KapyWindow+Rect
+  [KapyWindow]::GetWindowRect($w, [ref] $outer) | Out-Null
+  [KapyWindow]::SetWindowPos($w, [IntPtr]::Zero, $outer.Left + $dx, $outer.Top + $dy, 0, 0, 0x15) | Out-Null
+  Start-Sleep -Milliseconds 800
+}
+function Save-Region($r) {
+  $image = New-Object System.Drawing.Bitmap ($r.Right - $r.Left), ($r.Bottom - $r.Top)
+  $graphics = [System.Drawing.Graphics]::FromImage($image)
+  $graphics.CopyFromScreen($r.Left, $r.Top, 0, 0, $image.Size)
+  $image.Save($Out, [System.Drawing.Imaging.ImageFormat]::Png)
+}
 [KapyWindow]::SetProcessDpiAwarenessContext([IntPtr](-4)) | Out-Null
 $window = [KapyWindow]::FindWindow($null, 'Kapy Notes')
 if ($window -eq [IntPtr]::Zero) {
@@ -1264,14 +1292,39 @@ if ($window -eq [IntPtr]::Zero) {
 }
 [KapyWindow]::SetForegroundWindow($window) | Out-Null
 Start-Sleep -Milliseconds 500
-$rect = New-Object KapyWindow+Rect
-if ([KapyWindow]::DwmGetWindowAttribute($window, 9, [ref] $rect, 16) -ne 0) { throw 'no frame bounds' }
-$width = $rect.Right - $rect.Left
-$height = $rect.Bottom - $rect.Top
-$image = New-Object System.Drawing.Bitmap $width, $height
-$graphics = [System.Drawing.Graphics]::FromImage($image)
-$graphics.CopyFromScreen($rect.Left, $rect.Top, 0, 0, $image.Size)
-$image.Save($Out, [System.Drawing.Imaging.ImageFormat]::Png)
+$rect = Get-Frame $window
+$info = New-Object KapyWindow+MonitorInfo
+$info.Size = [System.Runtime.InteropServices.Marshal]::SizeOf($info)
+[KapyWindow]::GetMonitorInfo([KapyWindow]::MonitorFromWindow($window, 2), [ref] $info) | Out-Null
+$screen = $info.Monitor
+Write-Host "window frame $(Format-Rect $rect) on the screen $(Format-Rect $screen)"
+# Whatever lies past every screen reads as black, so the frame is moved onto
+# its screen, or, for the Microsoft Store, over all of it with its border
+# just past the screen's edges, and only the screen is read.
+if ($Fill -eq 'fill') {
+  $border = [int][Math]::Round([KapyWindow]::GetDpiForWindow($window) / 96.0)
+  Move-By $window ($screen.Left - $border - $rect.Left) ($screen.Top - $border - $rect.Top)
+  $rect = Get-Frame $window
+  Write-Host "moved to $(Format-Rect $rect), border $border"
+  if ($rect.Left + $border -gt $screen.Left -or $rect.Top + $border -gt $screen.Top -or
+      $rect.Right - $border -lt $screen.Right -or $rect.Bottom - $border -lt $screen.Bottom) {
+    throw "the window $(Format-Rect $rect) does not cover the screen $(Format-Rect $screen)"
+  }
+  Save-Region $screen
+} else {
+  $dx = [Math]::Max(0, $screen.Left - $rect.Left) + [Math]::Min(0, $screen.Right - $rect.Right)
+  $dy = [Math]::Max(0, $screen.Top - $rect.Top) + [Math]::Min(0, $screen.Bottom - $rect.Bottom)
+  if ($dx -ne 0 -or $dy -ne 0) {
+    Move-By $window $dx $dy
+    $rect = Get-Frame $window
+    Write-Host "moved onto the screen: $(Format-Rect $rect)"
+  }
+  if ($rect.Left -lt $screen.Left -or $rect.Top -lt $screen.Top -or
+      $rect.Right -gt $screen.Right -or $rect.Bottom -gt $screen.Bottom) {
+    throw "the window $(Format-Rect $rect) does not fit the screen $(Format-Rect $screen)"
+  }
+  Save-Region $rect
+}
 ''');
   final read = await Process.run('powershell', [
     '-NoProfile',
@@ -1280,6 +1333,9 @@ $image.Save($Out, [System.Drawing.Imaging.ImageFormat]::Png)
     '-File',
     script.path,
     file.absolute.path,
+    fill ? 'fill' : 'frame',
   ]);
-  return read.exitCode == 0 ? null : '${read.stdout}${read.stderr}'.trim();
+  if (read.exitCode != 0) return '${read.stdout}${read.stderr}'.trim();
+  stdout.writeln('${file.path}: ${'${read.stdout}'.trim()}');
+  return null;
 }

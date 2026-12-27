@@ -1112,10 +1112,10 @@ void main() {
     }, skip: _skip('mac-readme-${look.name}'));
   }
 
-  /// The Microsoft Store's window, in the top left corner of a 150% screen,
-  /// a little past 1920 by 1080 once Windows takes its frame off, so
-  /// tool/store_board.py cuts it to the screen as the listing's pictures
-  /// show it.
+  /// The Microsoft Store's window, a little past 1920 by 1080 on a 150%
+  /// screen once Windows takes its frame off. The driver moves it to cover
+  /// the whole screen, its frame just past the screen's edges, and reads the
+  /// screen: the listing's 1920 by 1080.
   Future<void> storeWindow() => window(const Size(1291, 730), corner: true);
 
   /// [title] opened from Notes, with the notes list beside it.
@@ -1250,7 +1250,9 @@ void main() {
     tester,
   ) async {
     await storeWindow();
-    final day = await open(tester, openNote: 'budget');
+    // Arjun's note too, so Work holds the four notes it holds in every
+    // other picture.
+    final day = await open(tester, meetingNote: true, openNote: 'budget');
     await deskNote(tester, 'Lisbon trip budget');
     await tap(tester, key('rail-notebooks'));
     final trips = day.notebook('Trips');
