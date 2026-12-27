@@ -738,8 +738,8 @@ class CalendarButton extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: chromeStyle(
-              size: large ? 16 : 13,
-              line: large ? 21 : 17,
+              size: AppTypeScale.control,
+              line: AppTypeScale.control + (large ? 5 : 4),
               weight: AppWeight.medium,
               color: ink,
             ),
