@@ -846,6 +846,25 @@ void main() {
       expect(asides.width, 0);
     });
   });
+  testWidgets('at 320 wide and 3× text, Chats and View wrap rather than '
+      'run over the box', (tester) async {
+    await _open(tester, ai: _ai(), textScale: 3, size: const Size(320, 852));
+    expect(tester.takeException(), isNull);
+    final chats = tester.getRect(find.byKey(const ValueKey('kapy-ask-chats')));
+    final view = tester.getRect(find.byKey(const ValueKey('kapy-ask-view')));
+    expect(view.top, greaterThanOrEqualTo(chats.bottom));
+    expect(chats.left, greaterThanOrEqualTo(12));
+    expect(view.right, lessThanOrEqualTo(320 - 12));
+  });
+
+  testWidgets('at the usual size, Chats and View share a line', (tester) async {
+    await _open(tester, ai: _ai());
+    final chats = tester.getRect(find.byKey(const ValueKey('kapy-ask-chats')));
+    final view = tester.getRect(find.byKey(const ValueKey('kapy-ask-view')));
+    expect(view.top, chats.top);
+    expect(view.left, chats.right + 8);
+  });
+
   // KAP-1010: the model's name is the one thing in the box's last row that
   // never gives way to the buttons beside it. Where it cannot fit with its
   // icon and arrow it drops them, and where even the bare name cannot fit it
@@ -891,7 +910,6 @@ void main() {
                 tester,
                 ai: make(),
                 dictation: dictation,
-                viewLabel: null,
                 textScale: scale,
                 size: Size(width, 852),
               );

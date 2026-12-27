@@ -1069,7 +1069,7 @@ class _KapyAskBoxState extends State<KapyAskBox> {
         if (chips.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(bottom: 4),
-            child: Row(spacing: 8, children: chips),
+            child: Wrap(spacing: 8, children: chips),
           ),
         // At large text with the keyboard up the card can be taller than
         // the room above the box: it scrolls there, its last row nearest.
