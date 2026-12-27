@@ -3,7 +3,8 @@
 # writing its note on GitHub's macos-15 runner. First, on another macos-15
 # runner, integration_test/meeting_calls_test.dart checks which apps count
 # as calls and the quiet question; the film runs whatever that check says,
-# and the check doesn't wait on the film.
+# and the check doesn't wait on the film. The film runs only when the head
+# commit's message has [film] in it.
 # Started only by a push to its own branch; ships nothing and uses no
 # secrets. Deleted with the branch.
 name: KAPY-292 meeting film
@@ -110,7 +111,7 @@ jobs:
 
   film:
     needs: [build, calls]
-    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    if: ${{ !cancelled() && needs.build.result == 'success' && contains(github.event.head_commit.message, '[film]') }}
     runs-on: macos-15
     timeout-minutes: 40
     steps:
