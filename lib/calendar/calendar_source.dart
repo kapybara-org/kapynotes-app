@@ -80,21 +80,10 @@ class CalendarSource extends ChangeNotifier {
       _signInGiven ?? CalendarSignIn(client: _http);
   http.Client get _http => _client ??= http.Client();
 
-  /// Every provider this build can sign in with here.
-  late final List<CalendarProvider> _signIns =
+  /// The providers a person can connect here, in the order Settings offers
+  /// them. Empty in a build with no client ids.
+  late final List<CalendarProvider> providers =
       _providersGiven ?? CalendarProvider.available;
-
-  /// The providers a person can connect a new account with here, in the
-  /// order Settings offers them. Empty in a build with no client ids.
-  List<CalendarProvider> get providers => [
-    for (final provider in _signIns)
-      if (CalendarProvider.offersNew(provider.kind)) provider,
-  ];
-
-  /// Whether [account] can sign in again here, even where a new account of
-  /// its kind isn't offered.
-  bool canReconnect(CalendarAccount account) =>
-      _signIns.any((p) => p.kind == account.kind);
 
   final Map<String, RemoteCalendarReader> _readers = {};
   final Map<String, List<CalendarInfo>> _calendars = {};
@@ -104,6 +93,7 @@ class CalendarSource extends ChangeNotifier {
 
   List<CalendarAccount> _accounts = const [];
   bool _loaded = false;
+  bool _eventsRead = false;
   Future<void>? _loading;
   PermissionState? _deviceAccess;
   CalendarKind? _connecting;
@@ -121,6 +111,11 @@ class CalendarSource extends ChangeNotifier {
 
   /// Whether the accounts have been read from the keychain yet.
   bool get loaded => _loaded;
+
+  /// Whether events have been read from every account since the accounts
+  /// were: until then [eventsBetween] may be empty for want of reading, not
+  /// because nothing is on.
+  bool get eventsRead => _eventsRead;
   bool get isOpen => _opens > 0;
   List<CalendarAccount> get accounts => _accounts;
 
@@ -360,6 +355,14 @@ class CalendarSource extends ChangeNotifier {
           if (!account.needsReconnecting)
             _refreshAccount(account, window, withEvents: withEvents),
       ]);
+      // Read only once every account gave its events: one that failed or
+      // waits to be reconnected has an unknown day, never an empty one. A
+      // failure after a good read keeps the events read then.
+      if (withEvents &&
+          _problems.isEmpty &&
+          !_accounts.any((account) => account.needsReconnecting)) {
+        _eventsRead = true;
+      }
     } catch (error) {
       debugPrint('KapyNotes: calendars not read: ${error.runtimeType}');
     }
@@ -458,16 +461,11 @@ class CalendarSource extends ChangeNotifier {
   }
 
   /// Connects a Google or Outlook account through the browser. Connecting
-  /// one already here signs it in again, even where a new one of its kind
-  /// isn't offered.
+  /// one already here signs it in again.
   Future<void> connect(CalendarKind kind) async {
     if (_connecting != null) return;
-    final provider = _signIns.where((p) => p.kind == kind).firstOrNull;
+    final provider = providers.where((p) => p.kind == kind).firstOrNull;
     if (provider == null) return;
-    if (!CalendarProvider.offersNew(kind) &&
-        !_accounts.any((a) => a.kind == kind)) {
-      return;
-    }
     _connecting = kind;
     _connectProblem = null;
     notifyListeners();
@@ -540,6 +538,7 @@ class CalendarSource extends ChangeNotifier {
     _problems.clear();
     _calendars.clear();
     _events.clear();
+    _eventsRead = false;
     prefs.forgotten();
   }
 

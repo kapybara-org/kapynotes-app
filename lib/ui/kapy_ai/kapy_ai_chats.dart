@@ -9,6 +9,7 @@ import '../../core/theme.dart';
 import '../../sync/device_name.dart';
 import '../context_menu.dart';
 import '../editor/editor_context_menu.dart';
+import '../billing/talk_time_format.dart';
 import 'kapy_ai_parts.dart';
 import '../empty_state.dart';
 
@@ -204,7 +205,7 @@ class _KapyAiChatsState extends State<KapyAiChats> {
     final open = widget.kapyAi.current?.id == chat.id;
     final active = chat.id == _active;
     final match = kapyChatMatchLine(chat, _search.text);
-    return MouseRegion(
+    final row = MouseRegion(
       onEnter: (_) => setState(() => _active = chat.id),
       onExit: (_) {
         if (_active == chat.id) setState(() => _active = null);
@@ -232,8 +233,8 @@ class _KapyAiChatsState extends State<KapyAiChats> {
               padding: EdgeInsets.only(
                 left: 10,
                 right: 4,
-                top: match == null ? 0 : 6,
-                bottom: match == null ? 0 : 6,
+                top: match == null && chat.talk == null ? 0 : 6,
+                bottom: match == null && chat.talk == null ? 0 : 6,
               ),
               child: Row(
                 children: [
@@ -260,6 +261,26 @@ class _KapyAiChatsState extends State<KapyAiChats> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: kapyText(12, 16, palette.textTertiary),
+                          )
+                        else if (chat.talked case final talked?)
+                          Row(
+                            key: ValueKey('kapy-ai-chat-talk-${chat.id}'),
+                            children: [
+                              KapyIcon(
+                                KapyIcons.callOutlined,
+                                size: 11,
+                                color: palette.textTertiary,
+                              ),
+                              const SizedBox(width: 4),
+                              Flexible(
+                                child: Text(
+                                  'Talk · ${talkTimeLength(talked)}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: kapyText(12, 16, palette.textTertiary),
+                                ),
+                              ),
+                            ],
                           ),
                       ],
                     ),
@@ -293,6 +314,21 @@ class _KapyAiChatsState extends State<KapyAiChats> {
           ),
         ),
       ),
+    );
+    if (AppPlatform.hasPointer) return row;
+    // To a finger, a swipe left shows Rename and Delete as a long press
+    // does, and a swipe right puts them away (KAP-1000 B9).
+    return GestureDetector(
+      key: ValueKey('kapy-ai-chat-swipe-${chat.id}'),
+      onHorizontalDragEnd: (details) {
+        final velocity = details.primaryVelocity ?? 0;
+        if (velocity < -150) {
+          setState(() => _active = chat.id);
+        } else if (velocity > 150 && active) {
+          setState(() => _active = null);
+        }
+      },
+      child: row,
     );
   }
 

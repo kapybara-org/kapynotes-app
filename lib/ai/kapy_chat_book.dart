@@ -406,6 +406,7 @@ class KapyChatBook extends ChangeNotifier {
             recording: merged.recording,
             recap: merged.recap,
             scope: merged.scope,
+            talk: merged.talk,
           ),
         );
         _assembleAll(id);
@@ -435,6 +436,7 @@ class KapyChatBook extends ChangeNotifier {
             recording: existing.recording,
             recap: merged.recap,
             scope: existing.scope,
+            talk: existing.talk,
           ),
         );
       }
@@ -525,6 +527,7 @@ class KapyChatBook extends ChangeNotifier {
         recording: chat.recording,
         recap: chat.recap,
         scope: chat.scope,
+        talk: chat.talk,
       ),
     );
   }

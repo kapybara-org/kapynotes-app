@@ -188,6 +188,11 @@ class FakeSession extends ChangeNotifier {
     userId = id;
     notifyListeners();
   }
+
+  void signOut() {
+    userId = null;
+    notifyListeners();
+  }
 }
 
 /// Billing for whoever [session] says, answered by [api], with no store.

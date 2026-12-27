@@ -36,6 +36,7 @@ import 'kapy_ask_box_test.dart' as kapy_ask_box;
 import 'kapy_ai_sheet_test.dart' as kapy_ai_sheet;
 import 'link_pill_emoji_test.dart' as link_pill_emoji;
 import 'phone_about_test.dart' as phone_about;
+import 'phone_ask_bar_test.dart' as phone_ask_bar;
 import 'phone_back_test.dart' as phone_back;
 import 'phone_bar_android_test.dart' as phone_bar_android;
 import 'phone_calendar_test.dart' as phone_calendar;
@@ -60,6 +61,7 @@ import 'phone_remove_noise_test.dart' as phone_remove_noise;
 import 'phone_share_test.dart' as phone_share;
 import 'phone_sharing_test.dart' as phone_sharing;
 import 'phone_tab_swipe_test.dart' as phone_tab_swipe;
+import 'phone_talk_test.dart' as phone_talk;
 import 'phone_tasks_test.dart' as phone_tasks;
 import 'phone_time_line_test.dart' as phone_time_line;
 import 'phone_trash_test.dart' as phone_trash;
@@ -78,6 +80,7 @@ const _tests = <String, void Function()>{
   'kapy_ai_sheet': kapy_ai_sheet.main,
   'link_pill_emoji': link_pill_emoji.main,
   'phone_about': phone_about.main,
+  'phone_ask_bar': phone_ask_bar.main,
   'phone_back': phone_back.main,
   'phone_bar_android': phone_bar_android.main,
   'phone_calendar': phone_calendar.main,
@@ -102,6 +105,7 @@ const _tests = <String, void Function()>{
   'phone_share': phone_share.main,
   'phone_sharing': phone_sharing.main,
   'phone_tab_swipe': phone_tab_swipe.main,
+  'phone_talk': phone_talk.main,
   'phone_tasks': phone_tasks.main,
   'phone_time_line': phone_time_line.main,
   'phone_trash': phone_trash.main,

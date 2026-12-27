@@ -37,6 +37,16 @@ class MobileData {
     }
   }
 
+  /// Whether the phone has no connection at all right now. One that will
+  /// not say counts as connected: asking then says what went wrong.
+  Future<bool> offlineNow() async {
+    try {
+      return isOffline(await _connectivity.checkConnectivity());
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Whether the phone is on Wi-Fi or Ethernet, each time the connection
   /// changes. Not "off mobile data": a phone in a tunnel reports no connection
   /// at all, and a download started then would fail and stop waiting.
@@ -48,6 +58,11 @@ class MobileData {
   @visibleForTesting
   static bool isOnlyMobile(List<ConnectivityResult> results) =>
       results.contains(ConnectivityResult.mobile) && !isUnmetered(results);
+
+  @visibleForTesting
+  static bool isOffline(List<ConnectivityResult> results) =>
+      results.isNotEmpty &&
+      results.every((result) => result == ConnectivityResult.none);
 
   @visibleForTesting
   static bool isUnmetered(List<ConnectivityResult> results) =>

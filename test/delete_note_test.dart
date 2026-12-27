@@ -105,7 +105,13 @@ Future<void> _pump(
 
 Note _note(String title) => notes.allNotes.singleWhere((n) => n.title == title);
 
-Finder _row(String title) => find.widgetWithText(NoteRow, title);
+/// [title]'s row in its day, not its pinned tile over the days.
+Finder _row(String title) => find.ancestor(
+  of: find.text(title),
+  matching: find.byWidgetPredicate(
+    (widget) => widget is NoteRow && widget.style != NoteRowStyle.tile,
+  ),
+);
 
 /// The list's rows, top to bottom.
 List<String> _titles(WidgetTester tester) => [

@@ -20,7 +20,7 @@ import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/tags.dart';
 import 'package:kapy_notes/data/task_board.dart';
-import 'package:kapy_notes/ui/sidebar_days.dart';
+import 'package:kapy_notes/ui/notes_list.dart' show NotesGroupHeading;
 import 'package:kapy_notes/ui/sidebar_timestamp.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
@@ -117,11 +117,11 @@ void main() {
         ),
       );
       await tester.pumpAndSettle(const Duration(seconds: 1));
-      expect(find.byType(SidebarDateBlock), findsWidgets);
+      expect(find.byType(NotesGroupHeading), findsWidgets);
 
       final list = find
           .ancestor(
-            of: find.byType(SidebarDateBlock).first,
+            of: find.byType(NotesGroupHeading).first,
             matching: find.byType(Scrollable),
           )
           .first;
@@ -149,7 +149,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(_keyed('recap-card-week-'), findsNothing);
       final day = _key(
-        'day-date-day-${earlier.year}-${earlier.month}-${earlier.day}',
+        'day-heading-${earlier.year}-${earlier.month}-${earlier.day}',
       );
       final monthAt = down(month);
       await reach(day);

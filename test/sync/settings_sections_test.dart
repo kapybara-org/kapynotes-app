@@ -592,7 +592,7 @@ void main() {
       mcp: mcp,
     );
     const only = 'locks your notes so only you can read them';
-    const except = ', except folders you let an assistant read at any time';
+    const except = ', except notebooks you let an assistant read at any time';
     const note = 'Your passphrase locks your notes so only you can read them';
     Future<void> expectSaid({required bool reading}) async {
       expect(mcp.readsAnytime, reading);
@@ -620,7 +620,7 @@ void main() {
       await tester.enterText(find.byKey(const ValueKey('settings-search')), '');
       await tester.pumpAndSettle();
       if (!reading) {
-        expect(find.textContaining('except folders'), findsNothing);
+        expect(find.textContaining('except notebooks'), findsNothing);
       }
     }
 

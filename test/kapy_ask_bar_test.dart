@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:file_selector/file_selector.dart' show XFile;
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/page_suggestions.dart';
@@ -54,12 +55,24 @@ Future<Future<KapyAskOutcome?>> _open(
   List<KapyPageSuggestion> suggestions = _suggestions,
   String? viewLabel = 'View',
   KapyNamedNote? note,
+  KapyAskPeriod? period,
+  String words = '',
+  bool offline = false,
   _Matches? seen,
   Future<void> Function()? onUpgrade,
   bool still = false,
+  bool talks = false,
+  double textScale = 1,
+  double keyboard = 0,
+  Size size = const Size(393, 852),
 }) async {
-  tester.view.physicalSize = const Size(393, 852);
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
+  // The box is a route on the root navigator, so it reads the view's own
+  // keyboard and text size, not the page's MediaQuery.
+  tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+  tester.platformDispatcher.textScaleFactorTestValue = textScale;
+  addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
   addTearDown(tester.view.reset);
   late BuildContext host;
   await tester.pumpWidget(
@@ -68,7 +81,7 @@ Future<Future<KapyAskOutcome?>> _open(
       debugShowCheckedModeBanner: false,
       home: MediaQuery(
         data: MediaQueryData(
-          size: const Size(393, 852),
+          size: size,
           padding: const EdgeInsets.only(top: 62, bottom: 34),
           disableAnimations: still,
         ),
@@ -89,7 +102,11 @@ Future<Future<KapyAskOutcome?>> _open(
     suggestions: suggestions,
     viewLabel: viewLabel,
     note: note,
+    period: period,
+    words: words,
+    isOffline: () async => offline,
     onUpgrade: onUpgrade,
+    talks: talks,
     matches: (context, field, matches, pick) {
       seen?.field = field;
       seen?.matches = matches;
@@ -146,6 +163,23 @@ void main() {
     String words(WidgetTester tester) => tester
         .widget<Text>(find.byKey(const ValueKey('kapy-ask-bar-words')))
         .data!;
+
+    testWidgets('its whole height opens it, to a finger and a screen reader', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      var opened = 0;
+      await pump(tester, asks: false, onOpen: () => opened++);
+      final node = tester.getSemantics(
+        find.bySemanticsLabel('Search notes, tasks and events'),
+      );
+      expect(node.rect.height, KapyAskBar.height);
+      final bar = tester.getRect(find.byKey(const ValueKey('kapy-ask-bar')));
+      expect(bar.height, KapyAskBar.height);
+      await tester.tapAt(Offset(bar.center.dx, bar.top + 4));
+      expect(opened, 1);
+      semantics.dispose();
+    });
 
     testWidgets('finds and asks with Kapy AI, and only searches without it', (
       tester,
@@ -364,6 +398,14 @@ void main() {
       await tester.pump();
       final send = find.byKey(const ValueKey('kapy-ask-send'));
       expect(send, findsOneWidget);
+      final palette = KapyTheme.light().extension<CalcPalette>()!;
+      final fill = tester
+          .widget<Material>(
+            find.ancestor(of: send, matching: find.byType(Material)).first,
+          )
+          .color;
+      expect(fill, palette.textPrimary, reason: '+ is the only orange');
+      expect(fill, isNot(palette.accentFill));
       await tester.tap(send);
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('kapy-ask-box')), findsNothing);
@@ -451,6 +493,108 @@ void main() {
       await tester.tap(find.text('Sum it up'));
       await tester.pumpAndSettle();
       expect((await outcome as KapyAskQuestion).noteId, 'arjun');
+    });
+  });
+
+  group('from a recap', () {
+    final period = (period: _yesterday, label: 'Today');
+
+    testWidgets('it asks about the period, not a note, and finds nothing', (
+      tester,
+    ) async {
+      final outcome = await _open(tester, ai: _ai(), period: period);
+      expect(find.byKey(const ValueKey('kapy-ask-period')), findsOneWidget);
+      expect(find.text('Ask about today'), findsOneWidget);
+      await tester.enterText(_field, 'What did I finish?');
+      await tester.pump();
+      expect(find.byKey(const ValueKey('matches')), findsNothing);
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      await tester.pumpAndSettle();
+      final asked = await outcome as KapyAskQuestion;
+      expect(asked.text, 'What did I finish?');
+      expect(asked.period, _yesterday);
+      expect(asked.noteId, isNull);
+    });
+
+    testWidgets('its ✕ takes the period off, and the box searches again', (
+      tester,
+    ) async {
+      final outcome = await _open(tester, ai: _ai(), period: period);
+      await tester.tap(find.byKey(const ValueKey('kapy-ask-period-remove')));
+      await tester.pump();
+      expect(find.text('Search or ask Kapy'), findsOneWidget);
+      await tester.enterText(_field, 'sintra');
+      await tester.pump();
+      expect(find.text('Matches for sintra'), findsOneWidget);
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      await tester.pumpAndSettle();
+      expect((await outcome as KapyAskQuestion).period, isNull);
+    });
+  });
+
+  testWidgets('it opens with what was typed before, and what it finds', (
+    tester,
+  ) async {
+    final outcome = await _open(tester, ai: _ai(), words: 'sintra');
+    expect(tester.widget<TextField>(_field).controller!.text, 'sintra');
+    expect(find.text('Matches for sintra'), findsOneWidget);
+    expect(find.text('Catch me up on this week'), findsNothing);
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await tester.pumpAndSettle();
+    expect((await outcome as KapyAskQuestion).text, 'sintra');
+  });
+
+  group('offline', () {
+    final offlineLine = find.byKey(const ValueKey('kapy-ask-offline'));
+
+    testWidgets('with Kapy AI Cloud, the box says so, offers this device, '
+        'and keeps its suggestions', (tester) async {
+      final ai = _ai();
+      await _open(tester, ai: ai, offline: true);
+      expect(offlineLine, findsOneWidget);
+      expect(
+        find.text('You’re offline. Kapy AI Cloud can answer when you’re back.'),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('kapy-ask-suggestions')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('kapy-ask-offline-device')));
+      await tester.pump();
+      expect(ai.model.kind, KapyModelKind.device);
+      expect(offlineLine, findsNothing);
+    });
+
+    testWidgets('with nothing on this device, no device and no suggestions, '
+        'but finding still works', (tester) async {
+      final ai = FakeKapyAi(
+        pro: true,
+        deviceState: const DeviceModelState(
+          status: DeviceModelStatus.notDownloaded,
+        ),
+      )..set(model: KapyModel.cloud);
+      await _open(tester, ai: ai, offline: true);
+      expect(offlineLine, findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('kapy-ask-offline-device')),
+        findsNothing,
+      );
+      expect(find.byKey(const ValueKey('kapy-ask-suggestions')), findsNothing);
+      await tester.enterText(_field, 'sintra');
+      await tester.pump();
+      expect(find.text('Matches for sintra'), findsOneWidget);
+    });
+
+    testWidgets('online, or with this device answering, it says nothing', (
+      tester,
+    ) async {
+      await _open(tester, ai: _ai());
+      expect(offlineLine, findsNothing);
+      final device = FakeKapyAi(pro: true);
+      await _open(tester, ai: device, offline: true);
+      expect(device.model.kind, KapyModelKind.device);
+      expect(offlineLine, findsNothing);
     });
   });
 
@@ -549,5 +693,194 @@ void main() {
     ]) {
       expect(tester.getSize(finder).height, greaterThanOrEqualTo(44));
     }
+  });
+
+  group('talk', () {
+    testWidgets('Talk takes Ask’s slot while nothing is typed, and closes '
+        'the box with the note it is about', (tester) async {
+      final outcome = await _open(
+        tester,
+        ai: _ai(),
+        talks: true,
+        note: (id: 'lisbon', title: 'Lisbon trip'),
+      );
+      final talk = find.byKey(const ValueKey('kapy-talk'));
+      expect(talk, findsOneWidget);
+      expect(find.byKey(const ValueKey('kapy-ask-send')), findsNothing);
+
+      await tester.enterText(_field, 'flights');
+      await tester.pump();
+      expect(talk, findsNothing);
+      expect(find.byKey(const ValueKey('kapy-ask-send')), findsOneWidget);
+
+      await tester.enterText(_field, '');
+      await tester.pump();
+      await tester.tap(talk);
+      await tester.pumpAndSettle();
+      final closed = await outcome;
+      expect(closed, isA<KapyAskTalk>());
+      expect((closed! as KapyAskTalk).noteId, 'lisbon');
+    });
+
+    testWidgets('a device that can’t talk keeps Ask in the slot', (
+      tester,
+    ) async {
+      await _open(tester, ai: _ai());
+      expect(find.byKey(const ValueKey('kapy-talk')), findsNothing);
+    });
+
+    testWidgets('with Kapy AI off there is no Talk', (tester) async {
+      await _open(tester, talks: true);
+      expect(find.byKey(const ValueKey('kapy-talk')), findsNothing);
+    });
+  });
+
+  // KAP-1000 on an iPhone SE at 2× text, with the keyboard up: the suggestions
+  // scroll in the room left above the box rather than overflow it.
+  testWidgets('at 2× text with the keyboard up, the suggestions scroll', (
+    tester,
+  ) async {
+    await _open(
+      tester,
+      ai: _ai(),
+      textScale: 2,
+      keyboard: 260,
+      size: const Size(375, 667),
+    );
+    expect(tester.takeException(), isNull);
+    final card = tester.getRect(
+      find.byKey(const ValueKey('kapy-ask-suggestions')),
+    );
+    final composer = tester.getRect(
+      find.byKey(const ValueKey('kapy-ask-composer')),
+    );
+    expect(card.bottom, lessThanOrEqualTo(composer.top));
+    final last = find.byKey(
+      ValueKey('kapy-ask-suggestion-${_suggestions.last.text}'),
+    );
+    expect(last.hitTestable(), findsOneWidget, reason: 'nearest the box');
+  });
+
+  // What a screen reader and phone_v2's check find: each button's own node,
+  // which must be the whole target, not the words or the chip drawn in it.
+  testWidgets("each button's node is the whole 44 pt target", (tester) async {
+    final semantics = tester.ensureSemantics();
+    await _open(tester, ai: _ai());
+    for (final label in ['Chats', 'View']) {
+      final size = tester.getSemantics(find.bySemanticsLabel(label)).rect.size;
+      expect(size.height, greaterThanOrEqualTo(44), reason: label);
+    }
+    semantics.dispose();
+  });
+
+  group("the bar at a computer's page foot (KAP-1008)", () {
+    Future<void> pumpPageBar(
+      WidgetTester tester, {
+      required double width,
+      bool asks = true,
+      String? shortcut = '⌘K',
+      VoidCallback? onOpen,
+      double scale = 1,
+    }) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.light(),
+          home: MediaQuery(
+            data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+            child: Scaffold(
+              body: Align(
+                alignment: Alignment.bottomCenter,
+                child: SizedBox(
+                  width: width,
+                  child: KapyPageBar(
+                    asks: asks,
+                    shortcut: shortcut,
+                    onOpen: onOpen ?? () {},
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final keycap = find.byKey(const ValueKey('kapy-page-bar-keycap'));
+
+    testWidgets('it reads Search or ask Kapy with its chord, and a click '
+        'anywhere on it opens', (tester) async {
+      var opened = 0;
+      await pumpPageBar(tester, width: 680, onOpen: () => opened++);
+      expect(find.text('Search or ask Kapy'), findsOneWidget);
+      expect(find.text('⌘K'), findsOneWidget);
+      expect(
+        tester.getSize(find.byKey(const ValueKey('kapy-page-bar'))).height,
+        40,
+      );
+      await tester.tap(find.text('⌘K'));
+      await tester.tapAt(
+        tester.getTopLeft(find.byKey(const ValueKey('kapy-page-bar'))) +
+            const Offset(6, 6),
+      );
+      expect(opened, 2);
+    });
+
+    testWidgets('with Kapy AI off it only searches, and says so', (
+      tester,
+    ) async {
+      await pumpPageBar(tester, width: 680, asks: false);
+      expect(find.text('Search notes, tasks and events'), findsOneWidget);
+      expect(find.textContaining('Kapy'), findsNothing);
+    });
+
+    testWidgets('narrow, the chord gives way first, then the words grow '
+        'shorter, and nothing overflows', (tester) async {
+      await pumpPageBar(tester, width: 680);
+      expect(keycap, findsOneWidget);
+      await pumpPageBar(tester, width: 150);
+      expect(keycap, findsNothing);
+      expect(find.text('Search or ask'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await pumpPageBar(tester, width: 680, shortcut: null);
+      expect(keycap, findsNothing, reason: 'a tablet without a keyboard');
+    });
+
+    testWidgets('at the largest text it grows rather than cutting its words, '
+        'and stops growing at 1.3x', (tester) async {
+      await pumpPageBar(tester, width: 680, scale: 3);
+      final bar = tester.getSize(find.byKey(const ValueKey('kapy-page-bar')));
+      expect(bar.height, greaterThanOrEqualTo(40));
+      final words = tester.renderObject<RenderParagraph>(
+        find.text('Search or ask Kapy'),
+      );
+      expect(words.didExceedMaxLines, isFalse);
+      expect(words.textScaler.scale(14), closeTo(14 * 1.3, 0.01));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets("a panel at the page's right says its width while it is "
+        'there, and takes it back as it goes', (tester) async {
+      final asides = KapyBarAsides();
+      addTearDown(asides.dispose);
+      Future<void> pumpAside(double? width) => tester.pumpWidget(
+        KapyBarScope(
+          asides: asides,
+          child: width == null
+              ? const SizedBox()
+              : KapyBarAside(width: width, child: const SizedBox()),
+        ),
+      );
+      await pumpAside(320);
+      await tester.pump();
+      expect(asides.width, 320);
+      await pumpAside(332);
+      await tester.pump();
+      expect(asides.width, 332);
+      await pumpAside(null);
+      await tester.pump();
+      expect(asides.width, 0);
+    });
   });
 }

@@ -258,17 +258,27 @@ class KapyIcons {
     0xE025,
     HugeIcons.strokeRoundedFlag02,
   );
+
+  /// A notebook, wherever one is shown, made or moved to: its row, New
+  /// notebook and Move to notebook… all draw the same notebook.
   static const folderOutlined = KapyIconData(
     0xE0E7,
+    HugeIcons.strokeRoundedNotebook01,
+  );
+
+  /// A folder of files on the computer's disk, such as the one an import
+  /// from another app asks for. Not a notebook.
+  static const diskFolderOutlined = KapyIconData(
+    0xE10C,
     HugeIcons.strokeRoundedFolder01,
   );
   static const folderAddOutlined = KapyIconData(
     0xE0E8,
-    HugeIcons.strokeRoundedFolderAdd,
+    HugeIcons.strokeRoundedNotebook01,
   );
   static const folderMoveOutlined = KapyIconData(
     0xE0E9,
-    HugeIcons.strokeRoundedFolderMoveTo,
+    HugeIcons.strokeRoundedNotebook01,
   );
   static const flashAutoRounded = KapyIconData(
     0xE026,
@@ -664,6 +674,25 @@ class KapyIcons {
     0xE0F7,
     HugeIcons.strokeRoundedMessageAdd01,
   );
+
+  /// A chat kept, as the first talk says its words are.
+  static const chatOutlined = KapyIconData(
+    0xE10C,
+    HugeIcons.strokeRoundedBubbleChat,
+  );
+
+  /// Talking with Kapy, as a phone call is: wherever a talk starts or is
+  /// told of.
+  static const callOutlined = KapyIconData(
+    0xE10D,
+    HugeIcons.strokeRoundedCall02,
+  );
+
+  /// Hanging up: the red button that ends a talk.
+  static const callEndOutlined = KapyIconData(
+    0xE10E,
+    HugeIcons.strokeRoundedCallEnd01,
+  );
   static const chatEditOutlined = KapyIconData(
     0xE0DE,
     HugeIcons.strokeRoundedBubbleChatEdit,
@@ -784,5 +813,20 @@ class KapyIcons {
   static const loadingRounded = KapyIconData(
     0xE10C,
     HugeIcons.strokeRoundedLoading03,
+  );
+
+  /// Kapy AI and the web: asking before the first search, what it searched
+  /// for and the sites it found, and why it couldn't search.
+  static const globalSearchOutlined = KapyIconData(
+    0xE10C,
+    HugeIcons.strokeRoundedGlobalSearch,
+  );
+  static const globeOutlined = KapyIconData(
+    0xE10D,
+    HugeIcons.strokeRoundedGlobe02,
+  );
+  static const globeOffOutlined = KapyIconData(
+    0xE10E,
+    HugeIcons.strokeRoundedGlobeX,
   );
 }

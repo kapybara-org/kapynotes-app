@@ -1,0 +1,397 @@
+// A made-up talk with Kapy on a phone and the Mac (KAP-1003): the whole app
+// with a talk that answers from this test, never from a server, and the
+// device's own talk sound under it, so the native code behind a talk runs:
+// the microphone and Kapy's voice through it, and the talk shown outside
+// the app (Android's notification, the iPhone's Live Activity).
+//
+//   flutter drive --driver test_driver/integration_test.dart \
+//     --target integration_test/phone_talk_test.dart -d <device> \
+//     --dart-define=KAPYNOTES_SYNC=false
+//
+// One question and its answer, the speed list, Mute, then, where
+// tool/ci/phone_screenshots.sh is the host, the phone locked with the talk
+// on its lock screen, filmed as phone-talk.mp4. A card over the app says
+// the talk is made up. Kapy's voice is silence.
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/ai/kapy_ai.dart';
+import 'package:kapy_notes/ai/talk/channel_talk_audio.dart';
+import 'package:kapy_notes/ai/talk/kapy_talk.dart';
+import 'package:kapy_notes/ai/talk/talk_audio.dart';
+import 'package:kapy_notes/ai/talk/talk_protocol.dart';
+import 'package:kapy_notes/ai/talk/talk_socket.dart';
+import 'package:kapy_notes/app.dart';
+import 'package:kapy_notes/core/appearance.dart';
+import 'package:kapy_notes/data/layout_prefs.dart';
+import 'package:kapy_notes/data/local_store.dart';
+import 'package:kapy_notes/data/notes_store.dart';
+import 'package:kapy_notes/data/onboarding.dart';
+import 'package:kapy_notes/data/shortcut_prefs.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../test/ai/talk/talk_fakes.dart';
+import '../test/fake_kapy_ai.dart';
+import '../test/support/store_updates.dart';
+import 'offline_binding.dart';
+import 'rates_support.dart';
+import 'screenshot.dart';
+
+class _MemoryStore extends LocalStore {
+  _MemoryStore() : super(fileName: 'phone-talk-integration.json');
+
+  @override
+  Future<void> load() async {}
+
+  @override
+  Future<void> flush() async {}
+
+  @override
+  void put(String key, Object? value) => data[key] = value;
+}
+
+class _Host implements TalkHost {
+  @override
+  String? get lang => 'en';
+
+  @override
+  Map<String, Object?> context(String heard) => const {'notes': []};
+
+  @override
+  Future<String?> answered(String question, TalkDone done) async => null;
+
+  @override
+  Future<void> heardOnly(String answerId, String heard) async {}
+}
+
+/// The device's own talk sound, with what its microphone hears counted and
+/// dropped: the talk hears silence, 20 ms of it at a time, so nothing the
+/// room says turns Kapy down. Without [device] (the Mac, whose runner has no microphone set up
+/// for this file) only the talk's words show.
+class _MadeUpAudio implements TalkAudio {
+  _MadeUpAudio(this.device);
+
+  final TalkAudio? device;
+  final _silence = StreamController<Uint8List>.broadcast();
+  StreamSubscription<Uint8List>? _heard;
+  Timer? _ticks;
+  int frames = 0;
+
+  @override
+  Future<bool> allowed() async => true;
+
+  @override
+  Future<Stream<Uint8List>> hear() async {
+    final device = this.device;
+    if (device != null) {
+      try {
+        _heard = (await device.hear()).listen((_) => frames++);
+        debugPrint('talk-native: the microphone opened');
+      } on Object catch (error) {
+        debugPrint('talk-native: the microphone did not open: $error');
+      }
+    }
+    _ticks = Timer.periodic(
+      const Duration(milliseconds: 20),
+      (_) => _silence.add(Uint8List(640)),
+    );
+    return _silence.stream;
+  }
+
+  @override
+  void play(int turn, Uint8List pcm) => device?.play(turn, pcm);
+
+  @override
+  Future<Duration> stop(int turn) async =>
+      await device?.stop(turn) ?? Duration.zero;
+
+  @override
+  bool get playing => device?.playing ?? false;
+
+  @override
+  Future<void> close() async {
+    _ticks?.cancel();
+    await _heard?.cancel();
+    await _silence.close();
+    await device?.close();
+  }
+
+  @override
+  void showOutside(TalkOutside state, {required DateTime began}) =>
+      device?.showOutside(state, began: began);
+
+  @override
+  void hideOutside() => device?.hideOutside();
+
+  @override
+  Future<bool> carryOn() async => await device?.carryOn() ?? true;
+
+  @override
+  Stream<TalkPress> get presses => device?.presses ?? const Stream.empty();
+}
+
+class _TalkingKapyAi extends FakeKapyAi {
+  _TalkingKapyAi(this.connection, {required this.native}) : super(pro: true);
+
+  final FakeConnection connection;
+  final bool native;
+  _MadeUpAudio? audio;
+
+  @override
+  KapyTalk? startTalk(
+    TalkAudio audio, {
+    String? noteId,
+    TalkConnector? connect,
+  }) {
+    final sound = this.audio = _MadeUpAudio(
+      native && audio is ChannelTalkAudio ? audio : null,
+    );
+    final talk = talkShown = KapyTalk(
+      connect: () async => connection,
+      audio: sound,
+      host: _Host(),
+    );
+    talkAbout = noteId;
+    unawaited(talk.start());
+    notifyListeners();
+    return talk;
+  }
+}
+
+const _usage = {
+  'usedSeconds': 240,
+  'quotaSeconds': 1800,
+  'creditSeconds': 0,
+  'resetsAt': '2027-01-01T00:00:00.000Z',
+  'period': 'month',
+};
+
+/// Says that the talk on screen is made up, over the whole app.
+class _MadeUpCard extends StatelessWidget {
+  const _MadeUpCard();
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    child: Align(
+      alignment: const Alignment(0, 0.3),
+      child: Padding(
+        padding: EdgeInsets.zero,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: const Color(0xE6171717),
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            child: Text(
+              'A made-up talk for this film: no real voice',
+              style: TextStyle(
+                color: Color(0xFFFFFFFF),
+                fontSize: 13,
+                decoration: TextDecoration.none,
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+void main() {
+  offlineBinding().framePolicy =
+      LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
+
+  Future<void> wait(int milliseconds) =>
+      Future<void>.delayed(Duration(milliseconds: milliseconds));
+
+  testWidgets('a made-up talk: a question, its answer, speed, Mute, locked', (
+    tester,
+  ) async {
+    kapyAiAvailable = true;
+    final phone = Platform.isIOS || Platform.isAndroid;
+    // The phone's own sound only where the host grants the microphone first:
+    // an iPhone's before the app starts, an emulator's now.
+    final native = phone && hostReadsScreens;
+    if (native && Platform.isAndroid) {
+      expect(await deviceAction('grant'), isNull, reason: 'the microphone');
+    }
+
+    final store = _MemoryStore();
+    store.data[Onboarding.storeKey] = Onboarding.welcomeRevision;
+    final edited = DateTime.now().millisecondsSinceEpoch;
+    store.data['notes.v1'] = [
+      {
+        'id': 'arjun',
+        'body':
+            'Call with Arjun\nPricing page by Friday, annual plan shown first.\n'
+            'His first invoice can be split over two months.\n- [x] Send the deck',
+        'createdAt': edited,
+        'updatedAt': edited,
+      },
+    ];
+    final prefs = LayoutPrefs(store)..load();
+    prefs.appearance = AppearanceMode.light;
+    prefs.markTalkIntroShown();
+    final notes = NotesStore(store);
+    await notes.load();
+    final connection = FakeConnection();
+    final ai = _TalkingKapyAi(connection, native: native);
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Stack(
+          children: [
+            KapyNotesApp(
+              store: store,
+              storeUpdates: quietStoreUpdates(store),
+              notes: notes,
+              rates: offlineRates(store),
+              prefs: prefs,
+              shortcuts: ShortcutPrefs(store)..load(),
+              kapyAi: ai,
+            ),
+            const _MadeUpCard(),
+          ],
+        ),
+      ),
+    );
+    await wait(2500);
+
+    var filmed = phone && await deviceAction('record:phone-talk') == null;
+    // A simulator's screen can't be read while it is being filmed, so the
+    // iPhone's shots are the app's own until the film ends.
+    final deviceShots = !(filmed && Platform.isIOS);
+    FocusManager.instance.primaryFocus?.unfocus();
+    final back = find.byKey(const ValueKey('note-back'));
+    if (back.evaluate().isNotEmpty) {
+      await tester.tap(back);
+      await wait(1200);
+    }
+    final bar = find.byKey(const ValueKey('kapy-ask-bar'));
+    if (bar.evaluate().isNotEmpty) {
+      await tester.tap(bar);
+    } else {
+      await tester.tap(find.byKey(const ValueKey('page-kapy-ai')));
+    }
+    await wait(1200);
+    await tester.tap(find.byKey(const ValueKey('kapy-talk')));
+    await wait(800);
+    final talk = ai.talk!;
+    expect(talk.stopped, isNull);
+    connection.say({'t': 'ready', 'usage': _usage});
+    connection.say({'t': 'state', 'state': 'listening'});
+    await wait(1800);
+    await screenshot('phone-talk-listening', device: deviceShots);
+
+    for (final words in [
+      'What did I',
+      'What did I promise',
+      'What did I promise Arjun',
+    ]) {
+      connection.say({'t': 'partial', 'text': words});
+      await wait(450);
+    }
+    connection.say({
+      't': 'final',
+      'turn': 1,
+      'text': 'What did I promise Arjun?',
+    });
+    connection.say({'t': 'state', 'state': 'thinking'});
+    await wait(900);
+    const reply =
+        'The pricing page by Friday, with the annual plan shown first. '
+        'And his first invoice can be split over two months.';
+    connection.say({
+      't': 'say',
+      'turn': 1,
+      'text': 'The pricing page by Friday, with the annual plan shown first.',
+    });
+    // Five seconds of Kapy's voice, as silence: 24 kHz, 16-bit.
+    connection.voiceIn.add((turn: 1, pcm: Uint8List(24000 * 2 * 5)));
+    connection.say({'t': 'state', 'state': 'speaking'});
+    await wait(2200);
+    connection.say({
+      't': 'say',
+      'turn': 1,
+      'text': 'And his first invoice can be split over two months.',
+    });
+    await wait(1500);
+    await screenshot('phone-talk-speaking', device: deviceShots);
+    await wait(1300);
+    connection.say({
+      't': 'done',
+      'turn': 1,
+      'reply': reply,
+      'changes': [],
+      'newNote': null,
+      'actions': [],
+      'cut': false,
+    });
+    connection.say({'t': 'state', 'state': 'listening'});
+    await wait(1500);
+
+    await tester.tap(find.byKey(const ValueKey('kapy-talk-speed')));
+    await wait(1200);
+    await screenshot('phone-talk-speeds', device: deviceShots);
+    await tester.tap(find.byKey(const ValueKey('kapy-talk-speed-1.25')));
+    await wait(1200);
+    expect(talk.speed, 1.25);
+    await tester.tap(find.byKey(const ValueKey('kapy-talk-mute')));
+    await wait(1500);
+    expect(talk.muted, isTrue);
+    await screenshot('phone-talk-muted', device: deviceShots);
+    await tester.tap(find.byKey(const ValueKey('kapy-talk-mute')));
+    await wait(1000);
+
+    if (native) {
+      // Away, with the talk on the lock screen: nothing pumps a frame until
+      // the app is back.
+      final lock = await deviceAction('lock');
+      bool inFront() =>
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+      for (var i = 0; lock == null && inFront() && i < 10; i++) {
+        await wait(1000);
+      }
+      if (lock == null && !inFront()) {
+        await deviceAction('wake');
+        await wait(3000);
+        if (Platform.isIOS) {
+          await deviceAction('allow');
+          await wait(3000);
+          await deviceAction('wake');
+        }
+        await wait(6000);
+        if (!deviceShots) {
+          debugPrint('film: ${await deviceAction("record-stop") ?? "saved"}');
+          filmed = false;
+        }
+        try {
+          await deviceShot('phone-talk-lock-screen');
+        } on StateError catch (error) {
+          debugPrint('No lock screen shot: $error');
+        }
+        await deviceAction('unlock');
+      } else {
+        debugPrint('Not locked (${lock ?? 'the app stayed in front'}).');
+      }
+      await deviceAction('back');
+      for (var i = 0; i < 30 && !inFront(); i++) {
+        await wait(1000);
+      }
+      await wait(1500);
+      expect(talk.stopped, isNull, reason: 'the talk ended while away');
+      debugPrint('talk-native: ${ai.audio?.frames} microphone frames heard');
+    }
+
+    await tester.tap(find.byKey(const ValueKey('kapy-talk-end')));
+    await wait(2000);
+    if (filmed) {
+      debugPrint('film: ${await deviceAction("record-stop") ?? "saved"}');
+    }
+    await screenshot('phone-talk-ended');
+  });
+}

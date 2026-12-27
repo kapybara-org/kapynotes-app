@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
@@ -13,11 +14,13 @@ import '../../recaps/recap_period.dart';
 import '../dictation_button.dart';
 import '../editor/editor_context_menu.dart';
 import '../floating_glass.dart';
+import '../keycap.dart';
 import '../touch_reach.dart';
 import 'kapy_ai_attach.dart';
 import 'kapy_ai_parts.dart';
 import 'kapy_ai_picker.dart';
 import 'kapy_ai_quick.dart';
+import 'kapy_ai_talk.dart';
 
 /// What the ask bar's box was closed with, for the page under it to carry
 /// out once the box and the keyboard have gone.
@@ -43,6 +46,14 @@ class KapyAskQuestion extends KapyAskOutcome {
 /// Chats, above the open bar.
 class KapyAskChats extends KapyAskOutcome {
   const KapyAskChats();
+}
+
+/// Talk, in Ask's slot while nothing is typed: a talk with Kapy, about the
+/// box's note when it has one.
+class KapyAskTalk extends KapyAskOutcome {
+  const KapyAskTalk({this.noteId});
+
+  final String? noteId;
 }
 
 /// View on Notes, Filter on Tasks: the page's own filters.
@@ -135,7 +146,11 @@ class KapyAskBar extends StatelessWidget {
                     key: const ValueKey('kapy-ask-bar-open'),
                     behavior: HitTestBehavior.opaque,
                     onTap: onOpen,
-                    child: Padding(
+                    // The whole height of the bar is the target, not only
+                    // its line of words.
+                    child: Container(
+                      constraints: const BoxConstraints(minHeight: height),
+                      alignment: Alignment.centerLeft,
                       padding: EdgeInsets.only(
                         left: 16,
                         right: end == null ? 16 : 10,
@@ -167,7 +182,12 @@ class KapyAskBar extends StatelessWidget {
                                 ),
                             ],
                           ),
-                          Expanded(child: _Words(asks: asks)),
+                          Expanded(
+                            child: _Words(
+                              asks: asks,
+                              style: wordsStyle(palette.textTertiary),
+                            ),
+                          ),
                         ],
                       ),
                     ),
@@ -184,15 +204,252 @@ class KapyAskBar extends StatelessWidget {
   }
 }
 
-/// The bar's words, the shorter ones where the whole would be cut.
-class _Words extends StatelessWidget {
-  const _Words({required this.asks});
+/// The bar at the foot of a computer's or a tablet's page (KAP-1008, step
+/// 4): quiet glass with the magnifier, its words and, with a keyboard, the
+/// chord that opens it too. A click anywhere on it opens ⌘K, where Tab asks
+/// Kapy.
+class KapyPageBar extends StatelessWidget {
+  const KapyPageBar({
+    super.key,
+    required this.asks,
+    required this.onOpen,
+    this.shortcut,
+  });
 
+  /// Whether Kapy AI can be asked; without it the bar only searches.
   final bool asks;
+  final VoidCallback onOpen;
+
+  /// The chord that opens it, as the keycap prints it. Null leaves the
+  /// keycap out, as on a tablet without a keyboard.
+  final String? shortcut;
+
+  static const double height = 40;
+
+  /// As wide as a note's writing at most, as the boards draw it.
+  static const double maxWidth = 680;
+
+  /// From the page's foot and its sides.
+  static const double margin = 16;
+
+  /// The narrowest page the bar stands on, its margins included.
+  static const double leastWidth = 240;
+
+  /// The largest text the bar grows to.
+  static const double maxTextScale = 1.3;
+
+  static TextStyle wordsStyle(Color color) => kapyText(14, 18, color);
+
+  /// How much of the page's foot the bar covers, with the gap above it that
+  /// the last line keeps, at the reader's text size.
+  static double roomOf(BuildContext context) {
+    final scale = MediaQuery.textScalerOf(
+      context,
+    ).clamp(maxScaleFactor: maxTextScale);
+    return margin + math.max(height, scale.scale(18) + 22) + 12;
+  }
 
   @override
   Widget build(BuildContext context) {
-    final style = KapyAskBar.wordsStyle(context.palette.textTertiary);
+    final palette = context.palette;
+    final shortcut = this.shortcut;
+    final words = kapyAskWords(asks: asks, short: false);
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: maxTextScale,
+      child: Tooltip(
+        message: shortcut == null ? words : '$words  $shortcut',
+        excludeFromSemantics: true,
+        child: FloatingGlass(
+          key: const ValueKey('kapy-page-bar'),
+          role: GlassRole.bar,
+          look: GlassLook.of(context),
+          radius: AppRadii.surface,
+          child: Material(
+            type: MaterialType.transparency,
+            child: Semantics(
+              button: true,
+              label: words,
+              hint: shortcut,
+              excludeSemantics: true,
+              onTap: onOpen,
+              child: InkWell(
+                key: const ValueKey('kapy-page-bar-open'),
+                borderRadius: BorderRadius.circular(AppRadii.surface),
+                mouseCursor: SystemMouseCursors.click,
+                onTap: onOpen,
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: height),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  child: LayoutBuilder(
+                    builder: (context, box) {
+                      // The chord gives way before the words do.
+                      final painter = TextPainter(
+                        text: TextSpan(
+                          text: words,
+                          style: wordsStyle(palette.textTertiary),
+                        ),
+                        textDirection: Directionality.of(context),
+                        textScaler: MediaQuery.textScalerOf(context),
+                        maxLines: 1,
+                      )..layout();
+                      final keycap =
+                          shortcut != null &&
+                          16 +
+                                  10 +
+                                  painter.width +
+                                  10 +
+                                  Keycap.widthOf(
+                                    context,
+                                    shortcut,
+                                    plain: true,
+                                  ) <=
+                              box.maxWidth;
+                      painter.dispose();
+                      return Row(
+                        spacing: 10,
+                        children: [
+                          KapyIcon(
+                            KapyIcons.searchRounded,
+                            size: 16,
+                            color: palette.textSecondary,
+                          ),
+                          Expanded(
+                            child: _Words(
+                              asks: asks,
+                              style: wordsStyle(palette.textTertiary),
+                            ),
+                          ),
+                          if (keycap)
+                            Keycap(
+                              shortcut,
+                              key: const ValueKey('kapy-page-bar-keycap'),
+                              plain: true,
+                            ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// How much of the page's foot [KapyPageBar] covers, for what scrolls under
+/// it to keep its last line, row or total clear of it. Zero where the bar
+/// isn't over the page.
+class KapyBarRoom extends InheritedWidget {
+  const KapyBarRoom({super.key, required this.room, required super.child});
+
+  final double room;
+
+  static double of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<KapyBarRoom>()?.room ?? 0;
+
+  @override
+  bool updateShouldNotify(KapyBarRoom old) => room != old.room;
+}
+
+/// What stands at the page's right down to its foot, by who put it there,
+/// for the bar to centre on what is left of the page.
+class KapyBarAsides extends ChangeNotifier {
+  final _widths = <Object, double>{};
+
+  /// The widest of them, or zero with none.
+  double get width => _widths.values.fold(0.0, math.max);
+
+  bool _gone = false;
+
+  void _set(Object owner, double? width) {
+    if (_gone) return;
+    final before = this.width;
+    width == null ? _widths.remove(owner) : _widths[owner] = width;
+    if (this.width != before) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _gone = true;
+    super.dispose();
+  }
+}
+
+/// Hands [KapyBarAside] the page's [KapyBarAsides].
+class KapyBarScope extends InheritedWidget {
+  const KapyBarScope({super.key, required this.asides, required super.child});
+
+  final KapyBarAsides asides;
+
+  static KapyBarAsides? maybeOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<KapyBarScope>()?.asides;
+
+  @override
+  bool updateShouldNotify(KapyBarScope old) => asides != old.asides;
+}
+
+/// A panel standing at the page's right down to its foot, as a notebook's
+/// Add notes does: the bar at the page's foot keeps left of its [width]
+/// while it is there.
+class KapyBarAside extends StatefulWidget {
+  const KapyBarAside({super.key, required this.width, required this.child});
+
+  final double width;
+  final Widget child;
+
+  @override
+  State<KapyBarAside> createState() => _KapyBarAsideState();
+}
+
+class _KapyBarAsideState extends State<KapyBarAside> {
+  KapyBarAsides? _asides;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final asides = KapyBarScope.maybeOf(context);
+    if (asides != _asides) _say(null);
+    _asides = asides;
+    _say(widget.width);
+  }
+
+  @override
+  void didUpdateWidget(KapyBarAside old) {
+    super.didUpdateWidget(old);
+    if (old.width != widget.width) _say(widget.width);
+  }
+
+  @override
+  void dispose() {
+    _say(null);
+    super.dispose();
+  }
+
+  /// After the frame, since the bar is built beside this, not under it.
+  void _say(double? width) {
+    final asides = _asides;
+    if (asides == null) return;
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => asides._set(this, width),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
+/// The bar's words, the shorter ones where the whole would be cut.
+class _Words extends StatelessWidget {
+  const _Words({required this.asks, required this.style});
+
+  final bool asks;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
         final whole = kapyAskWords(asks: asks, short: false);
@@ -368,10 +625,12 @@ Future<KapyAskOutcome?> showKapyAskBox(
   KapyNamedNote? note,
   KapyAskPeriod? period,
   String words = '',
+  Future<bool> Function()? isOffline,
   VoidCallback? onManageAccounts,
   Future<void> Function()? onUpgrade,
   KapyFilesToNote? onFilesToNote,
   ValueChanged<String>? onOpenNote,
+  bool talks = false,
 }) {
   final navigator = Navigator.of(context, rootNavigator: true);
   return navigator.push(
@@ -390,10 +649,12 @@ Future<KapyAskOutcome?> showKapyAskBox(
         note: note,
         period: period,
         words: words,
+        isOffline: isOffline,
         onManageAccounts: onManageAccounts,
         onUpgrade: onUpgrade,
         onFilesToNote: onFilesToNote,
         onOpenNote: onOpenNote,
+        talks: talks,
         onDone: (outcome) => Navigator.of(context).pop(outcome),
       ),
     ),
@@ -467,14 +728,19 @@ class KapyAskBox extends StatefulWidget {
     this.note,
     this.period,
     this.words = '',
+    this.isOffline,
     this.onManageAccounts,
     this.onUpgrade,
     this.onFilesToNote,
     this.onOpenNote,
+    this.talks = false,
   });
 
   final KapyAi? kapyAi;
   final KapyAskMatchesBuilder matches;
+
+  /// Talk takes Ask's slot while nothing is typed: this device can talk.
+  final bool talks;
   final List<KapyPageSuggestion> suggestions;
   final String? viewLabel;
   final DictationController? dictation;
@@ -490,6 +756,10 @@ class KapyAskBox extends StatefulWidget {
 
   /// What the field opens with: the words of a search come back to.
   final String words;
+
+  /// Whether the phone has no connection, asked as the box opens: with Kapy
+  /// AI Cloud answering, the box says so before anything is asked (B9).
+  final Future<bool> Function()? isOffline;
   final VoidCallback? onManageAccounts;
   final Future<void> Function()? onUpgrade;
   final KapyFilesToNote? onFilesToNote;
@@ -509,12 +779,20 @@ class _KapyAskBoxState extends State<KapyAskBox> {
   final _matches = KapyAskMatches();
   bool _picking = false;
   bool _done = false;
+  bool _offline = false;
   late KapyNamedNote? _note = widget.kapyAi?.enabled ?? false
       ? widget.note
       : null;
   late KapyAskPeriod? _period = widget.kapyAi?.enabled ?? false
       ? widget.period
       : null;
+
+  /// [label] inside a sentence: "today", "this week", and a date as it is
+  /// written, its month and weekday keeping their capitals.
+  static String _spoken(String label) =>
+      label == 'Today' || label.startsWith('This ')
+      ? label.toLowerCase()
+      : label;
 
   /// Whether a chip says what the box asks about, so it finds nothing.
   bool get _about => _note != null || _period != null;
@@ -529,7 +807,24 @@ class _KapyAskBoxState extends State<KapyAskBox> {
     _matches.ask = () => _ask(_field.text);
     // Listening, the keyboard stays down: the words come from the mic.
     if (!widget.listen) _focus.requestFocus();
+    if (_ai != null) unawaited(_checkOffline());
   }
+
+  Future<void> _checkOffline() async {
+    final offline = await widget.isOffline?.call() ?? false;
+    if (offline && mounted) setState(() => _offline = true);
+  }
+
+  /// The model on this phone that answers without a connection, if any.
+  static KapyModel? _deviceModel(KapyAi ai) => switch (ai.device.status) {
+    DeviceModelStatus.builtIn || DeviceModelStatus.ready => ai.device.model,
+    _ => null,
+  };
+
+  /// Offline with Kapy AI Cloud chosen, which cannot answer until the
+  /// connection is back.
+  bool _cloudOffline(KapyAi ai) =>
+      _offline && ai.model.kind == KapyModelKind.cloud;
 
   @override
   void dispose() {
@@ -761,7 +1056,8 @@ class _KapyAskBoxState extends State<KapyAskBox> {
             (choice) => _close(KapyAskPicked(choice, typed: _field.text)),
           );
     if (_typing) return matches;
-    final suggestions = ai == null
+    final suggestions =
+        ai == null || (_cloudOffline(ai) && _deviceModel(ai) == null)
         ? const <KapyPageSuggestion>[]
         : widget.suggestions;
     final view = widget.viewLabel;
@@ -790,24 +1086,29 @@ class _KapyAskBoxState extends State<KapyAskBox> {
             padding: const EdgeInsets.only(bottom: 4),
             child: Row(spacing: 8, children: chips),
           ),
+        // At large text with the keyboard up the card can be taller than
+        // the room above the box: it scrolls there, its last row nearest.
         if (suggestions.isNotEmpty)
-          DecoratedBox(
-            key: const ValueKey('kapy-ask-suggestions'),
-            decoration: kapyCard(palette, radius: 20),
-            child: Material(
-              type: MaterialType.transparency,
-              borderRadius: BorderRadius.circular(20),
-              clipBehavior: Clip.antiAlias,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Column(
-                  children: [
-                    for (final suggestion in suggestions)
-                      _SuggestionRow(
-                        suggestion: suggestion,
-                        onPressed: () => _suggest(suggestion),
-                      ),
-                  ],
+          Flexible(
+            child: DecoratedBox(
+              key: const ValueKey('kapy-ask-suggestions'),
+              decoration: kapyCard(palette, radius: 20),
+              child: Material(
+                type: MaterialType.transparency,
+                borderRadius: BorderRadius.circular(20),
+                clipBehavior: Clip.antiAlias,
+                child: SingleChildScrollView(
+                  reverse: true,
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Column(
+                    children: [
+                      for (final suggestion in suggestions)
+                        _SuggestionRow(
+                          suggestion: suggestion,
+                          onPressed: () => _suggest(suggestion),
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -837,6 +1138,13 @@ class _KapyAskBoxState extends State<KapyAskBox> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (ai != null && _cloudOffline(ai))
+                _OfflineLine(
+                  onUseDevice: switch (_deviceModel(ai)) {
+                    final model? => () => setState(() => ai.pickModel(model)),
+                    null => null,
+                  },
+                ),
               if (_note case final note?)
                 Align(
                   alignment: Alignment.centerLeft,
@@ -883,7 +1191,7 @@ class _KapyAskBoxState extends State<KapyAskBox> {
                       hintText: _note != null
                           ? 'Ask about this note'
                           : _period != null
-                          ? 'Ask about ${_period!.label.toLowerCase()}'
+                          ? 'Ask about ${_spoken(_period!.label)}'
                           : ai != null && _attachments.files.isNotEmpty
                           ? kapyAttachedLine(_attachments)
                           : kapyAskWords(asks: ai != null, short: false),
@@ -928,13 +1236,25 @@ class _KapyAskBoxState extends State<KapyAskBox> {
                       ),
                       if (ai != null && canSend) const SizedBox(width: 8),
                     ],
-                    if (ai != null && (canSend || dictation == null))
+                    if (ai != null &&
+                        widget.talks &&
+                        !canSend &&
+                        _period == null) ...[
+                      if (dictation != null) const SizedBox(width: 8),
+                      KapyTalkButton(
+                        round: true,
+                        extent: 36,
+                        iconSize: 18,
+                        onPressed: () => _close(KapyAskTalk(noteId: _note?.id)),
+                      ),
+                    ] else if (ai != null && (canSend || dictation == null))
                       KeepsKeyboard(
                         child: Tooltip(
                           message: 'Ask',
                           child: Material(
+                            // Send is ink: + stays the only orange (B1).
                             color: canSend
-                                ? palette.totalPillBackground
+                                ? palette.textPrimary
                                 : palette.controlBackground,
                             shape: const CircleBorder(),
                             clipBehavior: Clip.antiAlias,
@@ -948,7 +1268,7 @@ class _KapyAskBoxState extends State<KapyAskBox> {
                                     KapyIcons.arrowUpRounded,
                                     size: 18,
                                     color: canSend
-                                        ? palette.totalPillText
+                                        ? palette.editorBackground
                                         : palette.textTertiary,
                                   ),
                                 ),
@@ -1058,30 +1378,37 @@ class _Chip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    // 36 tall as B1 draws it, in a 44 target to a finger.
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      excludeFromSemantics: true,
+    // 36 tall as B1 draws it, in a 44 target to a finger, which is also
+    // the one button a screen reader finds.
+    return Semantics(
+      button: true,
+      label: label,
       onTap: onPressed,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Material(
-          color: palette.cardBackground,
-          shape: const StadiumBorder(),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onPressed,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 36),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: 6,
-                  children: [
-                    KapyIcon(icon, size: 16, color: palette.textSecondary),
-                    Text(label, style: kapyText(14, 18, palette.textPrimary)),
-                  ],
+      excludeSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        excludeFromSemantics: true,
+        onTap: onPressed,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Material(
+            color: palette.cardBackground,
+            shape: const StadiumBorder(),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onPressed,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 36),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 6,
+                    children: [
+                      KapyIcon(icon, size: 16, color: palette.textSecondary),
+                      Text(label, style: kapyText(14, 18, palette.textPrimary)),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -1147,6 +1474,74 @@ class _SuggestionRow extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// KAPY-35 L1: offline with Kapy AI Cloud chosen, said in the box before
+/// anything is asked, with today's way to the model on this phone.
+class _OfflineLine extends StatelessWidget {
+  const _OfflineLine({required this.onUseDevice});
+
+  final VoidCallback? onUseDevice;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Padding(
+      key: const ValueKey('kapy-ask-offline'),
+      padding: const EdgeInsets.only(right: 8, bottom: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 8,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: KapyIcon(
+              KapyIcons.wifiOffRounded,
+              size: 16,
+              color: palette.textSecondary,
+            ),
+          ),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'You’re offline. Kapy AI Cloud can answer when you’re '
+                  'back.',
+                  style: kapyText(14, 20, palette.textSecondary),
+                ),
+                if (onUseDevice case final use?)
+                  Semantics(
+                    button: true,
+                    child: GestureDetector(
+                      key: const ValueKey('kapy-ask-offline-device'),
+                      behavior: HitTestBehavior.opaque,
+                      onTap: use,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 44),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          widthFactor: 1,
+                          child: Text(
+                            'Use this device',
+                            style: kapyText(
+                              14,
+                              20,
+                              palette.textPrimary,
+                              weight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

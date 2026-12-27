@@ -251,7 +251,7 @@ class McpLibrary {
     final tagged = {for (final name in tagNames) _tag(name).id};
     final inFolder = folderId == null ? null : _folderStore().tree;
     if (inFolder != null && inFolder.byId(folderId!) == null) {
-      throw const McpRefusal('No folder with that id.');
+      throw const McpRefusal('No notebook with that id.');
     }
     final pool =
         switch (place) {
@@ -1692,19 +1692,20 @@ class McpLibrary {
 
   FolderStore _folderStore() {
     final store = folders;
-    if (store == null) throw const McpRefusal('Folders aren’t available.');
+    if (store == null) throw const McpRefusal('Notebooks aren’t available.');
     return store;
   }
 
   static String folderRefusal(FolderRefusal refusal) => switch (refusal) {
-    FolderRefusal.emptyName => 'Give the folder a name.',
+    FolderRefusal.emptyName => 'Give the notebook a name.',
     FolderRefusal.longName => 'Use up to $folderNameMax characters.',
-    FolderRefusal.nameTaken => 'A folder here already has that name.',
-    FolderRefusal.tooDeep => 'Folders go at most $folderDepthMax levels deep.',
-    FolderRefusal.intoItself => 'A folder can’t go inside itself.',
-    FolderRefusal.gone => 'That folder was deleted.',
+    FolderRefusal.nameTaken => 'A notebook here already has that name.',
+    FolderRefusal.tooDeep =>
+      'Notebooks go at most $folderDepthMax levels deep.',
+    FolderRefusal.intoItself => 'A notebook can’t go inside itself.',
+    FolderRefusal.gone => 'That notebook was deleted.',
     FolderRefusal.full =>
-      'Folders are full. Take some notes out of folders to file more.',
+      'Notebooks are full. Take some notes out of notebooks to make room.',
   };
 
   /// Whether a note may sit in a folder: the person's own, not a drawing,
@@ -1785,12 +1786,14 @@ class McpLibrary {
   String? fileNote(String id, String? folderId) {
     final store = _folderStore();
     final note = read(id);
-    if (note.isDrawing) throw const McpRefusal('Folders hold notes only.');
+    if (note.isDrawing) throw const McpRefusal('Notebooks hold notes only.');
     if (note.isArchived) {
-      throw const McpRefusal('Archived notes can’t be filed.');
+      throw const McpRefusal('Archived notes can’t be put in a notebook.');
     }
     if (_sharedWithMe(note)) {
-      throw const McpRefusal('Notes shared with you can’t be filed.');
+      throw const McpRefusal(
+        'Notes shared with you can’t be put in a notebook.',
+      );
     }
     final from = store.tree.folderOf(id);
     final refusal = store.file([id], folderId);

@@ -271,6 +271,9 @@ class Account extends ChangeNotifier {
 
   /// The current session token, for API clients built outside this object.
   String? get token => _token;
+
+  /// This device, as the server knows it.
+  String get deviceId => _state.deviceId;
   String? get lastError => _lastError;
   SyncService? get sync => _sync;
 
