@@ -476,12 +476,9 @@ final class FullScreenFrame {
       return shown.width >= min(frame.width, 80) && shown.height >= min(chromeHeight, 24)
     }
     guard let screen = home ?? fallback ?? NSScreen.main else { return frame }
-    var area = screen.visibleFrame
-    // In full screen the menu bar hides, and the visible part can be the
-    // whole screen: the window's title bar should still clear it.
-    if area.maxY >= screen.frame.maxY {
-      area.size.height -= NSStatusBar.system.thickness
-    }
+    // While full screen ends the visible part can still be the whole
+    // screen; the net on didExit places it again in the screen's own.
+    let area = screen.visibleFrame
     let size = NSSize(width: min(frame.width, area.width), height: min(frame.height, area.height))
     if home != nil && size == frame.size { return frame }
     var placed = NSRect(origin: frame.origin, size: size)
