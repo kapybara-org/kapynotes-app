@@ -112,7 +112,11 @@ class ControlWriting extends ControlFace {
     required this.left,
     required this.done,
     required this.open,
+    this.notes = true,
   });
+
+  /// A summary is written too; otherwise only the words.
+  final bool notes;
 
   /// The meeting's, or the call's.
   final String title;
@@ -241,7 +245,7 @@ class MeetingControl extends ChangeNotifier {
   Timer? _copiedTimer;
   Timer? _ticker;
 
-  ({String title, Duration? left, DateTime since})? _writing;
+  ({String title, Duration? left, bool notes, DateTime since})? _writing;
   Timer? _writingTimer;
   Timer? _writingTicker;
 
@@ -423,11 +427,11 @@ class MeetingControl extends ChangeNotifier {
   /// A recording that just ended is being written up, [left] being how long
   /// that should take. Nothing while a question or another recording is up:
   /// the part before a Split here says nothing, and its note is in the list.
-  void writing(String title, Duration? left) {
+  void writing(String title, Duration? left, {bool notes = true}) {
     if (_busy) return;
     _clearReady();
     _open = false;
-    _writing = (title: title, left: left, since: clock.now());
+    _writing = (title: title, left: left, notes: notes, since: clock.now());
     _writingTimer?.cancel();
     _writingDue = false;
     final short = left != null && left <= writingFor;
@@ -697,7 +701,7 @@ class MeetingControl extends ChangeNotifier {
   }
 
   ControlWriting _writingFace(
-    ({String title, Duration? left, DateTime since}) writing,
+    ({String title, Duration? left, bool notes, DateTime since}) writing,
   ) {
     final left = writing.left;
     final gone = clock.now().difference(writing.since);
@@ -709,6 +713,7 @@ class MeetingControl extends ChangeNotifier {
       left: left == null || gone >= left ? null : left - gone,
       done: done,
       open: _open || _hovered,
+      notes: writing.notes,
     );
   }
 

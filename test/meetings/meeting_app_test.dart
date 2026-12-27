@@ -214,31 +214,31 @@ void main() {
       await quit(tester);
     });
 
-    testWidgets('and the control says Writing, then what the note holds', (
-      tester,
-    ) async {
-      final audio = await launch(tester);
-      await until(tester, () => audio.watching);
-      final control = home(tester).meetingControl!;
-      final faces = <ControlFace>[];
-      void seen() => faces.add(control.face);
-      control.addListener(seen);
-      await call(tester, audio);
-      await until(tester, () => control.face is ControlReady);
-      control.removeListener(seen);
-      final writing = faces.whereType<ControlWriting>().first;
-      expect(writing.title, startsWith('Call at '));
-      final ready = (control.face as ControlReady).notes;
-      expect(ready.noteId, meetingNotes().single);
-      expect(ready.title, writing.title);
-      expect(
-        ready.holds,
-        NotesHold.recording,
-        reason: 'no speech model on this computer',
-      );
-      control.closeReady();
-      await quit(tester);
-    });
+    testWidgets(
+      'with no speech model the control skips Writing and says what the note holds',
+      (tester) async {
+        final audio = await launch(tester);
+        await until(tester, () => audio.watching);
+        final control = home(tester).meetingControl!;
+        final faces = <ControlFace>[];
+        void seen() => faces.add(control.face);
+        control.addListener(seen);
+        await call(tester, audio);
+        await until(tester, () => control.face is ControlReady);
+        control.removeListener(seen);
+        expect(faces.whereType<ControlWriting>(), isEmpty);
+        final ready = (control.face as ControlReady).notes;
+        expect(ready.noteId, meetingNotes().single);
+        expect(ready.title, startsWith('Call at '));
+        expect(
+          ready.holds,
+          NotesHold.recording,
+          reason: 'no speech model on this computer',
+        );
+        control.closeReady();
+        await quit(tester);
+      },
+    );
 
     testWidgets('the home page says which note is in front', (tester) async {
       await notes.load();

@@ -38,10 +38,18 @@ sealed class MeetingNoteNews {
 }
 
 /// Being written: [left] is how long that should take, judged by how fast
-/// this computer wrote down earlier recordings; null before it has.
+/// this computer wrote down earlier recordings; null before it has. With
+/// [notes], a summary is written too; without, only the words. Never told
+/// for a recording this computer can't write down now.
 class MeetingNoteWriting extends MeetingNoteNews {
-  const MeetingNoteWriting(super.noteId, super.about, {required this.left});
+  const MeetingNoteWriting(
+    super.noteId,
+    super.about, {
+    required this.left,
+    required this.notes,
+  });
   final Duration? left;
+  final bool notes;
 }
 
 /// As complete as it gets on this computer, for now: [ref] says what it
@@ -364,8 +372,29 @@ class MeetingNotes extends ChangeNotifier {
       _save();
       if (tracks.folder.path == fresh && !waited) {
         _announced.add(hash);
-        onNews?.call(MeetingNoteWriting(noteId, about, left: _timeFor(tracks)));
+        if (await _canWrite(tracks)) {
+          onNews?.call(
+            MeetingNoteWriting(
+              noteId,
+              about,
+              left: _timeFor(tracks),
+              notes: _ai() != null,
+            ),
+          );
+        }
       }
+    }
+  }
+
+  /// Whether this computer can write [tracks] down now.
+  Future<bool> _canWrite(MeetingTracks tracks) async {
+    if (tracks.call == null && tracks.room == null) return false;
+    final transcriber = _transcriber();
+    if (transcriber == null) return false;
+    try {
+      return await transcriber.readiness() == TranscriberReadiness.ready;
+    } on Exception {
+      return false;
     }
   }
 

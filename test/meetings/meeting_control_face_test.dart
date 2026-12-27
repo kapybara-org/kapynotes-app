@@ -510,6 +510,21 @@ void main() {
       await tester.pump();
     });
 
+    testWidgets('Writing with no summary to come says it writes the words', (
+      tester,
+    ) async {
+      recorder.value = const Ended(EndReason.callEnded, null);
+      control.writing('Call at 10:15', null, notes: false);
+      await pump(tester);
+      expect(find.text('Writing'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('meeting-writing-small')));
+      await tester.pump();
+      expect(find.text('Writing down what was said'), findsOneWidget);
+      expect(find.text('Writing the notes'), findsNothing);
+      control.ready(null);
+      await tester.pump();
+    });
+
     testWidgets('Writing with no estimate says only that', (tester) async {
       recorder.value = const Ended(EndReason.callEnded, null);
       control.writing('Call at 10:15', null);

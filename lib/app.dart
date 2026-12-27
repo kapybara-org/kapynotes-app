@@ -1196,8 +1196,8 @@ class _KapyNotesAppState extends State<KapyNotesApp>
         note.isHidden ||
         (_meetingNotes?.inFront?.call(news.noteId) ?? false);
     switch (news) {
-      case MeetingNoteWriting(:final about, :final left):
-        if (!quiet) control.writing(about.title, left);
+      case MeetingNoteWriting(:final about, :final left, :final notes):
+        if (!quiet) control.writing(about.title, left, notes: notes);
       case MeetingNoteSettled(:final noteId, :final about, :final ref):
         control.ready(
           quiet

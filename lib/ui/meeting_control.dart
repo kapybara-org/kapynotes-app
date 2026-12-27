@@ -79,6 +79,11 @@ String controlTime(Duration time) {
       : '${time.inMinutes}:${two(seconds)}';
 }
 
+/// What the open Writing face says it writes: the notes only when a
+/// summary comes too.
+String writingTitle(ControlWriting writing) =>
+    writing.notes ? 'Writing the notes' : 'Writing down what was said';
+
 /// How long Writing should still take: "about 2 min".
 String writingLeft(Duration left) =>
     'about ${math.max(1, (left.inSeconds / 60).ceil())} min';
@@ -381,8 +386,8 @@ class MeetingControlFace extends StatelessWidget {
       liveRegion: true,
       onTap: control.toggleOpen,
       label: left == null
-          ? 'Writing the notes'
-          : 'Writing the notes, ${writingLeft(left)}',
+          ? writingTitle(writing)
+          : '${writingTitle(writing)}, ${writingLeft(left)}',
       child: GestureDetector(
         key: const ValueKey('meeting-writing-small'),
         onTap: control.toggleOpen,
@@ -428,7 +433,7 @@ class MeetingControlFace extends StatelessWidget {
         const SizedBox(width: 12),
         Expanded(
           child: _Words(
-            title: 'Writing the notes',
+            title: writingTitle(writing),
             sub: [
               writing.title,
               ?(left == null ? null : writingLeft(left)),

@@ -549,6 +549,7 @@ void main() {
       final writing = news.first as MeetingNoteWriting;
       expect(writing.about.title, 'Weekly design sync');
       expect(writing.left, isNull, reason: 'nothing written here before');
+      expect(writing.notes, isTrue);
       final settled = news.last as MeetingNoteSettled;
       expect(settled.noteId, writing.noteId);
       expect(settled.ref.outline!.todos, hasLength(2));
@@ -590,11 +591,23 @@ void main() {
         final made = writer();
         final news = told(made);
         await record(made);
+        expect(news.whereType<MeetingNoteWriting>(), isEmpty);
         final settled = news.whereType<MeetingNoteSettled>().single;
         expect(settled.ref.transcript, isNull);
         expect(settled.ref.stage, MeetingNoteStage.needsSpeech);
       },
     );
+
+    test('no Kapy AI: Writing says only the words are coming', () async {
+      ai = null;
+      final made = writer();
+      final news = told(made);
+      await record(made);
+      expect((news.first as MeetingNoteWriting).notes, isFalse);
+      final settled = news.whereType<MeetingNoteSettled>().single;
+      expect(settled.ref.transcript, isNotNull);
+      expect(settled.ref.outline, isNull);
+    });
 
     test(
       'a recording that waited for room is written up without a word',
