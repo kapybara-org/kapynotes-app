@@ -1,5 +1,6 @@
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
@@ -443,6 +444,14 @@ void main() {
             drawn.height,
             greaterThan(14),
             reason: 'the words still grow with the text, as far as fits',
+          );
+          final paragraph = tester.renderObject<RenderParagraph>(words);
+          expect(
+            paragraph.size.width,
+            greaterThanOrEqualTo(
+              paragraph.getMaxIntrinsicWidth(double.infinity) - 1e-6,
+            ),
+            reason: 'the words are shown whole, not cut off at the edge',
           );
         });
       }
