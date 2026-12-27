@@ -194,9 +194,9 @@ extension _MeetingsSection on _SettingsDialogState {
         key: const ValueKey('meeting-every-call-sheet'),
         title: const Text('Record every call without asking?'),
         content: const Text(
-          'Telling the others is up to you. Kapy still copies the line for '
-          'the chat each time, if you keep that on, and the red dot stays at '
-          'the top of the screen.',
+          'Telling the others is up to you. The red dot stays at the top of '
+          'the screen while Kapy records, and if “Offer a line for the chat” '
+          'is on, the line is still copied for you at every call.',
         ),
         actions: [
           TextButton(
