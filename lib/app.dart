@@ -1109,7 +1109,9 @@ class _KapyNotesAppState extends State<KapyNotesApp>
         ),
       );
     }
-    unawaited(writer.placerReady());
+    // What a note says is still being written is picked up once the notes
+    // are read.
+    unawaited(Future(() => _hydration).then((_) => writer.placerReady()));
     await MeetingFolder.sweepSound(
       folder,
       prefs.keepSound,
@@ -1339,6 +1341,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
 
   Future<void> _finishRecordingThenFlush() async {
     await _meetingRecorder?.stop();
+    await _meetingNotes?.flush();
     await _recording.finishRecordingAndFlush();
     await _flushAfterHydration();
   }

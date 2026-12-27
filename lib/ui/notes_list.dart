@@ -672,7 +672,7 @@ class NoteListRowFace extends StatelessWidget {
       excludeFromSemantics: true,
       child: Semantics(
         label: writing,
-        child: const BusyPie(least: 1 / 12),
+        child: const BusyPie(least: 1 / 12, stepped: true),
       ),
     ),
     null => KapyIcon(markOf(note, glance), size: size, color: color),
