@@ -7697,6 +7697,14 @@ void main() {
     Future<int> marked(WidgetTester tester, int date) =>
         notesMarked(tester, DateTime(2026, 11, date));
 
+    /// Shuts the navigator [marked] leaves open, so the tabs beside it are
+    /// whole again rather than folded to the open one.
+    Future<void> shutDay(WidgetTester tester) async {
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('day-navigator')), findsNothing);
+    }
+
     final whenChip = find.byKey(const ValueKey('notes-filter-chip'));
     Future<void> tap(WidgetTester tester, Finder target) async {
       await tester.tap(target);
@@ -8215,6 +8223,7 @@ void main() {
       await pick(tester, 18);
       expect(tabTitles(tester), ['Standup notes']);
       expect(await marked(tester, 18), 1);
+      await shutDay(tester);
       Finder dayOfTab() => find.descendant(
         of: find.byType(NoteTabRow),
         matching: find.textContaining(' · '),
@@ -8227,6 +8236,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(tabTitles(tester), ['Standup notes']);
       expect(await marked(tester, 18), 0);
+      await shutDay(tester);
       expect(tester.widget<Text>(dayOfTab()).data, ' · Today');
 
       await pick(tester, 19);
@@ -8293,6 +8303,7 @@ void main() {
         unorderedEquals(['Pricing ideas', 'Standup notes', 'October plan']),
       );
       expect(await marked(tester, 18), 3);
+      await shutDay(tester);
       expect(whyOfTab('Pricing ideas'), findsNothing);
       expect(whyOfTab('Standup notes'), findsNothing);
       expect(whyOfTab('October plan'), findsNothing);
@@ -8326,6 +8337,7 @@ void main() {
         'Pricing ideas',
       ]);
       expect(await marked(tester, 18), 3);
+      await shutDay(tester);
       expect(whyOfTab('Pricing ideas'), findsNothing);
     });
 
