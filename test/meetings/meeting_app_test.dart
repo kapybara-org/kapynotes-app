@@ -454,6 +454,123 @@ void main() {
       expect(meetingNotes(), hasLength(1));
       await quit(tester);
     });
+
+    testWidgets('Open shows the meeting note from its title even where it was '
+        'open and typed in, and coming back leaves it be until it is typed in '
+        'or left', (tester) async {
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      for (final name in [
+        'window_manager',
+        'tray_manager',
+        'kapynotes/menubar_panel',
+      ]) {
+        final channel = MethodChannel(name);
+        messenger.setMockMethodCallHandler(
+          channel,
+          (call) async => call.method.startsWith('is') ? false : null,
+        );
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      }
+      await notes.load();
+      final agenda = notes.create(body: 'Agenda\n').id;
+      final integration = DesktopIntegration(layoutPrefs: prefs);
+      final audio = await launch(tester, desktopIntegration: integration);
+      await until(tester, () => audio.watching);
+      final control = home(tester).meetingControl!;
+      final writer = home(tester).meetingNotes!;
+      await call(tester, audio);
+      await until(tester, () => control.face is ControlReady);
+      final noteId = (control.face as ControlReady).notes.noteId;
+      final note = notes.byId(noteId)!;
+      notes.updateDocument(
+        noteId,
+        [
+          note.body.trimRight(),
+          for (var i = 1; i <= 80; i++) 'Line $i of what was typed',
+          '',
+        ].join('\n'),
+        note.formats,
+        note.attachments,
+      );
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+
+      bool typingIn(String id) =>
+          FocusManager.instance.primaryFocus?.debugLabel == 'note-editor:$id';
+      double scrolled() => tester
+          .state<ScrollableState>(
+            find
+                .descendant(
+                  of: find.byType(NoteEditor),
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          )
+          .position
+          .pixels;
+      Future<void> frames() async {
+        for (var i = 0; i < 5; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+      }
+
+      // Open and typed in, to its end: Open still shows its title.
+      integration.window!.openNote(noteId);
+      await until(tester, () => writer.inFront!(noteId) && typingIn(noteId));
+      await frames();
+      expect(scrolled(), greaterThan(0));
+      expect(integration.summonInstead!(), isTrue);
+      await frames();
+      expect(typingIn(noteId), isFalse, reason: 'already open, no caret');
+      expect(scrolled(), 0, reason: 'already open, its title at the top');
+
+      // Scrolled down and left for another note: Open shows its title.
+      tester
+          .state<ScrollableState>(
+            find
+                .descendant(
+                  of: find.byType(NoteEditor),
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          )
+          .position
+          .jumpTo(400);
+      await frames();
+      expect(scrolled(), 400);
+      integration.window!.openNote(agenda);
+      await until(tester, () => writer.inFront!(agenda));
+      control.ready(
+        NotesReady(
+          noteId: noteId,
+          title: 'Call',
+          length: const Duration(seconds: 2),
+          todos: 0,
+          holds: NotesHold.recording,
+        ),
+      );
+      expect(integration.summonInstead!(), isTrue);
+      await until(tester, () => writer.inFront!(noteId));
+      await frames();
+      expect(scrolled(), 0, reason: 'not where it was left');
+
+      // Coming back to the window leaves it be.
+      integration.onWindowFocus();
+      await frames();
+      expect(typingIn(noteId), isFalse, reason: 'still being read');
+
+      // Typed in once, coming back is coming back to the middle of it.
+      final editor = tester.state<NoteEditorState>(find.byType(NoteEditor));
+      editor.focusHere();
+      await frames();
+      expect(typingIn(noteId), isTrue);
+      FocusManager.instance.primaryFocus?.unfocus();
+      await frames();
+      integration.onWindowFocus();
+      await frames();
+      expect(typingIn(noteId), isTrue, reason: 'it was typed in');
+      await quit(tester);
+    });
   });
 
   group('at the free note limit', () {
