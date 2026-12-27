@@ -160,7 +160,7 @@ class TalkService : Service() {
             // Paused, Carry on takes Mute's place, from the lock screen too.
             if (paused) {
                 builder.addAction(
-                    R.drawable.ic_dictate,
+                    R.drawable.ic_play,
                     context.getString(R.string.talk_carry_on),
                     pressIntent(context, ACTION_CARRY_ON),
                 )

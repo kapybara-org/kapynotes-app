@@ -151,7 +151,7 @@ enum KapyTalkWayOn { again, newTalk, settings, pro, signIn, addTime }
       );
     case TalkStop.quiet:
       return (
-        title: 'The talk ended after ten quiet minutes',
+        title: 'The talk ended after a ten-minute pause',
         line: 'What was said is kept in Chats. Start a new talk to carry on.',
         way: KapyTalkWayOn.newTalk,
       );

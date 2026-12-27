@@ -29,6 +29,7 @@ final class TalkAudio: NSObject, FlutterStreamHandler {
   /// each stops the engine, and an app with no sound going is put to sleep.
   private var configChanges: NSObjectProtocol?
   private var resets: NSObjectProtocol?
+  private var resigns: NSObjectProtocol?
   private var engine: AVAudioEngine?
   private var player: AVAudioPlayerNode?
   private var converter: AVAudioConverter?
@@ -146,6 +147,14 @@ final class TalkAudio: NSObject, FlutterStreamHandler {
           forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main
         ) { [weak self] _ in self?.rebuild() }
       }
+      // Going behind the lock screen or another app: a talk whose sound
+      // isn't running there would be put to sleep, so it is started again
+      // first.
+      if resigns == nil {
+        resigns = NotificationCenter.default.addObserver(
+          forName: UIApplication.willResignActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in self?.keepRunning() }
+      }
     #endif
     let engine = AVAudioEngine()
     let input = engine.inputNode
@@ -209,6 +218,16 @@ final class TalkAudio: NSObject, FlutterStreamHandler {
     player.play()
     scheduled = 0
     turnStarts = [:]
+  }
+
+  /// The engine running as the app leaves the front, or started again.
+  private func keepRunning() {
+    guard let engine = engine, !engine.isRunning else { return }
+    NSLog("KapyNotes: talk: the sound wasn't running as the app went away; starting it again")
+    #if os(iOS)
+      try? AVAudioSession.sharedInstance().setActive(true)
+    #endif
+    restart()
   }
 
   /// The media services reset: nothing the engine held is left. All of it
@@ -335,6 +354,8 @@ final class TalkAudio: NSObject, FlutterStreamHandler {
       interruptions = nil
       if let resets = resets { NotificationCenter.default.removeObserver(resets) }
       resets = nil
+      if let resigns = resigns { NotificationCenter.default.removeObserver(resigns) }
+      resigns = nil
       try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     #endif
   }

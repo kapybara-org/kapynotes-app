@@ -200,6 +200,23 @@ class _MadeUpCard extends StatelessWidget {
   );
 }
 
+/// How long the phone stays locked: longer than a phone gives an app with
+/// no sound going before it puts it to sleep.
+const _lockedFor = Duration(seconds: 130);
+
+/// [action] by the run's host, with how long it took in the log, so a slow
+/// host is told from a sleeping app.
+Future<String?> act(String action) async {
+  final started = DateTime.now();
+  debugPrint('host: $action…');
+  final error = await deviceAction(action);
+  debugPrint(
+    'host: $action ${error ?? 'done'} in '
+    '${DateTime.now().difference(started).inMilliseconds} ms',
+  );
+  return error;
+}
+
 void main() {
   offlineBinding().framePolicy =
       LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
@@ -348,21 +365,49 @@ void main() {
     await wait(1000);
 
     if (native) {
+      // The film is of the talk on screen; a simulator filming is slow to
+      // lock and wake, so it stops first.
+      if (filmed && Platform.isIOS) {
+        debugPrint('film: ${await act('record-stop') ?? "saved"}');
+        filmed = false;
+      }
       // Away, with the talk on the lock screen: nothing pumps a frame until
       // the app is back.
-      final lock = await deviceAction('lock');
+      final lock = await act('lock');
       bool inFront() =>
           WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
       for (var i = 0; lock == null && inFront() && i < 10; i++) {
         await wait(1000);
       }
       if (lock == null && !inFront()) {
-        await deviceAction('wake');
+        // Locked for over two minutes, as in a pocket. The app's own clock
+        // goes on only while the phone keeps it awake: a talk put to sleep
+        // shows as a gap here.
+        final locked = DateTime.now();
+        var last = locked;
+        var longestGap = Duration.zero;
+        while (DateTime.now().difference(locked) < _lockedFor) {
+          await wait(5000);
+          final now = DateTime.now();
+          final gap = now.difference(last);
+          if (gap > longestGap) longestGap = gap;
+          last = now;
+          debugPrint(
+            'talk-native: locked ${now.difference(locked).inSeconds} s, '
+            '${ai.audio?.frames} microphone frames, talk ${talk.phase.name}',
+          );
+        }
+        expect(
+          longestGap,
+          lessThan(const Duration(seconds: 20)),
+          reason: 'the app was put to sleep while locked',
+        );
+        await act('wake');
         await wait(3000);
         if (Platform.isIOS) {
-          await deviceAction('allow');
+          await act('allow');
           await wait(3000);
-          await deviceAction('wake');
+          await act('wake');
         }
         await wait(6000);
         if (!deviceShots) {
@@ -374,11 +419,11 @@ void main() {
         } on StateError catch (error) {
           debugPrint('No lock screen shot: $error');
         }
-        await deviceAction('unlock');
+        await act('unlock');
       } else {
         debugPrint('Not locked (${lock ?? 'the app stayed in front'}).');
       }
-      await deviceAction('back');
+      await act('back');
       for (var i = 0; i < 30 && !inFront(); i++) {
         await wait(1000);
       }

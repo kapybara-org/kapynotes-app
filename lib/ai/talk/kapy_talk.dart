@@ -165,8 +165,10 @@ class KapyTalk extends ChangeNotifier {
   bool get cannotHear => _cannotHear;
   bool _cannotHear = false;
 
-  /// How long a microphone may send nothing before the talk says so.
+  /// How long a microphone may send nothing before the talk says so, and
+  /// before the talk starts the phone's sound again.
   static const Duration unheardAfter = Duration(seconds: 5);
+  static const Duration _restartAfter = Duration(seconds: 2);
 
   /// Seconds in a row the microphone sent nothing, and that it sent only
   /// silence, for the log.
@@ -728,6 +730,13 @@ class KapyTalk extends ChangeNotifier {
     }
     _secondsUnheard = framesCame ? 0 : _secondsUnheard + 1;
     _secondsSilent = soundCame ? 0 : _secondsSilent + 1;
+    if (_secondsUnheard == _restartAfter.inSeconds) {
+      // The microphone went silent: the phone's sound may have stopped
+      // under the talk, which a locked phone then puts to sleep. Start it
+      // again before anyone has to notice.
+      debugPrint('KapyNotes: talk: no sound for 2 s; starting it again');
+      unawaited(_audio.carryOn().catchError((Object _) => false));
+    }
     final limit = unheardAfter.inSeconds;
     if (_secondsSilent == limit && framesCame) {
       debugPrint(

@@ -2845,6 +2845,8 @@ class KapyAiController extends KapyAi {
           ? Connectivity().onConnectivityChanged
                 .map((results) => results.map((r) => r.name).toSet().join(','))
                 .distinct()
+                // The first is the network the talk began on.
+                .skip(1)
           : null,
     )..addListener(_notify);
     host.talk = talk;

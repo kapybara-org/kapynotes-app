@@ -122,15 +122,15 @@ class _TimedAudio implements TalkAudio {
     var loud = false;
     var lastLoud = 0;
     return (await _audio.hear()).map((pcm) {
-      final samples = pcm.buffer.asInt16List(
-        pcm.offsetInBytes,
-        pcm.length ~/ 2,
-      );
+      // A frame from the platform may start at an odd byte.
+      final bytes = ByteData.sublistView(pcm);
+      final count = pcm.length ~/ 2;
       var sum = 0.0;
-      for (final sample in samples) {
+      for (var at = 0; at < count; at++) {
+        final sample = bytes.getInt16(at * 2, Endian.little);
         sum += sample * sample;
       }
-      final rms = math.sqrt(sum / math.max(1, samples.length));
+      final rms = math.sqrt(sum / math.max(1, count));
       final now = DateTime.now().millisecondsSinceEpoch;
       if (rms > 500) {
         if (!loud) _mark('app-mic-loud');

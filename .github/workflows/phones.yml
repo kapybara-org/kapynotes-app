@@ -33,6 +33,10 @@ on:
         description: Run only the release build check of live translation on Android, instead of the phone tests
         type: boolean
         default: false
+      repeat:
+        description: How many times in a row to run each test, for one that must hold every time
+        required: false
+        default: '1'
 
 permissions:
   contents: read
@@ -47,6 +51,7 @@ concurrency:
 env:
   FLUTTER_VERSION: '3.50.4'
   PHONE_TESTS: ${{ inputs.tests }}
+  PHONE_REPEAT: ${{ inputs.repeat || '1' }}
 
 jobs:
   # Checks the names in `tests` before either phone job takes a runner, so a
