@@ -211,7 +211,7 @@ class NotesStore extends ChangeNotifier {
   /// sending it, so these leave nothing on the server.
   void _dropAbandonedBlanks() => deleteAll([
     for (final note in _notes)
-      if (note.isBlank &&
+      if ((note.isBlank || note.isUntouchedDayEntry) &&
           note.syncedAt == null &&
           note.updatedAt == note.createdAt &&
           !note.isShared &&

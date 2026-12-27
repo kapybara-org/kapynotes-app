@@ -9,6 +9,7 @@ import '../core/appearance.dart';
 import '../core/editor_font.dart';
 import '../core/platform.dart';
 import '../core/system_region.dart';
+import 'check_in_prefs.dart';
 import 'daily_separator.dart';
 import 'local_store.dart';
 import 'time_zones.dart';
@@ -179,6 +180,10 @@ class LayoutPrefs extends ChangeNotifier {
   static const String _defaultNoteKey = 'defaultNote.v1';
 
   final LocalStore _store;
+
+  /// The day's question on this device: read from the store as it stands,
+  /// so the reminders' first pass knows it before [load] runs.
+  late final CheckInPrefs checkIn = CheckInPrefs(_store);
 
   /// The language the device is read in, which [NumberSystem.auto] falls back
   /// to. Injectable so tests can resolve against a locale they choose.
