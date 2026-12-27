@@ -4,6 +4,7 @@ import 'package:http/testing.dart';
 import 'package:kapy_notes/ai/kapy_ai_controller.dart';
 import 'package:kapy_notes/ai/talk/kapy_talk.dart';
 import 'package:kapy_notes/ai/talk/talk_protocol.dart';
+import 'package:kapy_notes/ai/talk/talk_socket.dart';
 import 'package:kapy_notes/calc/engine.dart';
 import 'package:kapy_notes/data/check_in_prefs.dart';
 import 'package:kapy_notes/data/note.dart';
@@ -26,6 +27,14 @@ const _said = [
   'But the walk home was lovely, really clear out.',
   'मेरी बहन अगले महीने पुणे जा रही है।',
 ];
+
+const _usage = {
+  'usedSeconds': 0,
+  'quotaSeconds': 3600,
+  'creditSeconds': 0,
+  'proSeconds': 3600,
+  'period': 'balance',
+};
 
 /// What Kapy said back, none of which may reach My day.
 const _kapy = [
@@ -80,15 +89,31 @@ void main() {
     return ai;
   }
 
-  Future<KapyTalk> dayCall(KapyAiController ai) async {
+  Future<KapyTalk> dayCall(
+    KapyAiController ai, {
+    TalkConnector? connect,
+  }) async {
     final talk = ai.startTalk(
       audio,
       opening: TalkOpening.day,
-      connect: () async => connection,
+      connect: connect ?? () async => connection,
     );
     await pumpEventQueue();
     return talk;
   }
+
+  /// [talk] kept in the day's entry when it stops.
+  void keeping(KapyTalk talk) => DayCallKeeper(
+    talk: talk,
+    day: today,
+    checkIn: checkIn,
+    notes: notes,
+    onKept: (_) {},
+  );
+
+  /// What the call left in the day's entry, under its name.
+  String? kept() =>
+      checkIn.entryOf(today)?.body.substring(Note.dayEntryBody.length);
 
   /// Kapy's turn [turn], spoken and done, asking for a change and a new
   /// note as a talk about notes would, which a day's call must never make.
@@ -212,6 +237,97 @@ void main() {
         '${Note.dayEntryTitle}\n${_said[0]}',
       );
     });
+  });
+
+  group('words the screen showed as heard when the call stops', () {
+    test('a sentence still being heard at End is kept', () async {
+      final ai = await build();
+      final talk = await dayCall(ai);
+      keeping(talk);
+      kapySays(1, _kapy[0]);
+      connection.say({'t': 'partial', 'text': 'And that was my day'});
+      await pumpEventQueue();
+      ai.closeTalk();
+      expect(kept(), 'And that was my day');
+    });
+
+    test('End in the middle of a long sentence ends that turn\'s paragraph '
+        'with what was heard of it', () async {
+      final ai = await build();
+      final talk = await dayCall(ai);
+      keeping(talk);
+      kapySays(1, _kapy[0]);
+      connection
+        ..say({'t': 'final', 'turn': 2, 'text': 'Work was long.'})
+        ..say({'t': 'partial', 'text': 'And then I'})
+        ..say({'t': 'partial', 'text': 'And then I walked home along the'});
+      await pumpEventQueue();
+      ai.closeTalk();
+      expect(kept(), 'Work was long. And then I walked home along the');
+    });
+
+    test('the server\'s own last piece is kept once, not again from the '
+        'screen', () async {
+      final ai = await build();
+      final talk = await dayCall(ai);
+      keeping(talk);
+      kapySays(1, _kapy[0]);
+      connection
+        ..say({'t': 'partial', 'text': 'That was it'})
+        ..say({'t': 'final', 'turn': 2, 'text': 'That was it'})
+        ..say({'t': 'end', 'reason': 'too-long'});
+      await pumpEventQueue();
+      expect(talk.stopped, isNotNull);
+      expect(kept(), 'That was it');
+    });
+
+    test(
+      'a phone call mid-sentence, then carrying on, keeps each word once',
+      () async {
+        final ai = await build();
+        final talk = await dayCall(ai);
+        keeping(talk);
+        kapySays(1, _kapy[0]);
+        connection
+          ..say({'t': 'partial', 'text': 'Work was really'})
+          // What the server sends as the phone call pauses the talk.
+          ..say({'t': 'final', 'turn': 2, 'text': 'Work was really'})
+          ..say({'t': 'state', 'state': 'paused'})
+          ..say({'t': 'state', 'state': 'listening'})
+          ..say({'t': 'partial', 'text': 'long today.'})
+          ..say({'t': 'final', 'turn': 3, 'text': 'long today.'});
+        await pumpEventQueue();
+        ai.closeTalk();
+        expect(kept(), 'Work was really\n\nlong today.');
+      },
+    );
+
+    test(
+      'the connection lost for good mid-sentence keeps what was heard',
+      () async {
+        final ai = await build();
+        var calls = 0;
+        final talk = await dayCall(
+          ai,
+          connect: () async {
+            if (calls++ == 0) return connection;
+            throw const TalkSignedOut();
+          },
+        );
+        keeping(talk);
+        connection.say({'t': 'ready', 'usage': _usage, 'talk': 'talk-1'});
+        kapySays(1, _kapy[0]);
+        connection
+          ..say({'t': 'final', 'turn': 2, 'text': 'Work was long.'})
+          ..say({'t': 'partial', 'text': 'I walked home'});
+        await pumpEventQueue();
+        connection.drop();
+        await pumpEventQueue();
+        expect(talk.stopped, TalkStop.signedOut);
+        expect(talk.hearing, isEmpty);
+        expect(kept(), 'Work was long. I walked home');
+      },
+    );
   });
 
   group('the words', () {

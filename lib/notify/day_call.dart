@@ -20,18 +20,31 @@ bool dayCallOffered({
     talkTimeLeft > Duration.zero;
 
 /// What a call from the day's question leaves in the day's entry: the
-/// person's own words as the listener finished hearing them, in the order
-/// they said them, one paragraph a turn (the server sends a turn's pieces
-/// as each pause comes), and never a word of Kapy's. Empty when they said
-/// nothing.
-String dayCallWords(Iterable<TalkLine> lines) {
+/// person's own words as the listener heard them, in the order they said
+/// them, one paragraph a turn (the server sends a turn's pieces as each
+/// pause comes), and never a word of Kapy's. [unfinished] is what the
+/// screen last showed as heard with no turn's words after it, as when the
+/// call stopped mid-sentence: the end of the person's turn still open, or
+/// a paragraph of its own after Kapy's. Empty when they said nothing.
+String dayCallWords(Iterable<TalkLine> lines, {String unfinished = ''}) {
   final turns = <int, List<String>>{};
+  TalkLine? last;
   for (final line in lines) {
+    last = line;
     final text = line.text.trim();
     if (line.kapy || text.isEmpty) continue;
     (turns[line.turn] ??= []).add(text);
   }
-  return [for (final pieces in turns.values) pieces.join(' ')].join('\n\n');
+  final paragraphs = [for (final pieces in turns.values) pieces.join(' ')];
+  final rest = unfinished.trim();
+  if (rest.isNotEmpty) {
+    if (last != null && !last.kapy && paragraphs.isNotEmpty) {
+      paragraphs.last = '${paragraphs.last} $rest';
+    } else {
+      paragraphs.add(rest);
+    }
+  }
+  return paragraphs.join('\n\n');
 }
 
 /// What a call put in a day's entry, to take back with Undo.
@@ -89,10 +102,21 @@ class DayCallKeeper {
 
   bool _done = false;
 
+  /// What the screen showed as heard that no turn's words have followed
+  /// yet: kept when the talk lets it go, as a lost connection does.
+  String _unfinished = '';
+  int _said = 0;
+
   void _changed() {
+    final said = talk.lines.where((line) => !line.kapy).length;
+    if (said != _said) {
+      _said = said;
+      _unfinished = '';
+    }
+    if (talk.hearing.trim().isNotEmpty) _unfinished = talk.hearing;
     if (talk.stopped == null) return;
     dispose();
-    final kept = keep(dayCallWords(talk.lines));
+    final kept = keep(dayCallWords(talk.lines, unfinished: _unfinished));
     if (kept != null) onKept(kept);
   }
 
