@@ -180,6 +180,20 @@ void main() {
       expect(app.prefs.checkIn.isOn, isFalse);
       expect(app.host.asked, 0);
     });
+
+    testWidgets('says nothing of a late alarm, on a phone that runs them '
+        'late', (tester) async {
+      _on(TargetPlatform.android);
+      final app = await _launch(tester, firstRun: true);
+      app.host.onTime = false;
+      await app.reminders.refresh();
+      await _toCheckIn(tester);
+      expect(find.textContaining('may ask late'), findsNothing);
+      await _tap(tester, find.text('Ask me each day'));
+      expect(app.prefs.checkIn.isOn, isTrue);
+      expect(find.textContaining('may ask late'), findsNothing);
+      expect(find.textContaining('may come late'), findsNothing);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
   });
 
   group('Settings › Notes', () {
@@ -215,6 +229,31 @@ void main() {
       expect(app.prefs.checkIn.minute, 20 * 60 + 30, reason: 'kept for later');
       expect(app.host.asked, 1, reason: 'asked once per install');
     });
+
+    testWidgets('on an Android phone that runs alarms late, it says the '
+        'question may come late, with the way to allow it on time', (
+      tester,
+    ) async {
+      _on(TargetPlatform.android);
+      final app = await _launch(tester, size: const Size(1200, 800));
+      app.host.onTime = false;
+      final late = find.textContaining('Kapy Notes may ask late on this ');
+      await openSettings(tester, section: SettingsSection.notes);
+      expect(late, findsNothing, reason: 'not while it is off');
+
+      app.prefs.checkIn.isOn = true;
+      await app.reminders.refresh();
+      await tester.pumpAndSettle();
+      expect(late, findsOneWidget);
+      expect(find.textContaining('Reminders may come late'), findsNothing);
+      await _tap(tester, find.text('Allow asking on time'));
+      expect(app.host.allowedOnTime, 1);
+
+      app.host.onTime = true;
+      await app.reminders.refresh();
+      await tester.pumpAndSettle();
+      expect(late, findsNothing);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
     testWidgets('on Linux, it says the app has to be running to ask', (
       tester,

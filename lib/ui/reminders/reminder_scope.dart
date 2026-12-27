@@ -60,8 +60,7 @@ class ReminderScope extends InheritedNotifier<Listenable> {
   /// already open, passes [keepRunning] to take Linux's link to Keep running
   /// itself. With [synced] false, for what only this device reminds of, the
   /// line never says the other devices will. With [question], for the
-  /// day's question, it says this device can't ask, and says nothing of a
-  /// late alarm: a question a few minutes late is still asked that day.
+  /// day's question, it says this device can't ask, or may ask late.
   Widget? notice({
     required VoidCallback leave,
     VoidCallback? keepRunning,
@@ -87,8 +86,11 @@ class ReminderScope extends InheritedNotifier<Listenable> {
                   },
       );
     }
-    if (reminders.mayComeLate.value && !question) {
-      return MayComeLateLine(onAllow: () => unawaited(reminders.allowOnTime()));
+    if (reminders.mayComeLate.value) {
+      return MayComeLateLine(
+        question: question,
+        onAllow: () => unawaited(reminders.allowOnTime()),
+      );
     }
     return null;
   }

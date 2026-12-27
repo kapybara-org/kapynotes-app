@@ -202,17 +202,25 @@ class CantRemindLine extends StatelessWidget {
 }
 
 /// P9: Android without alarm access may run a reminder late. Its link opens
-/// Android's Alarms and reminders page for the app.
+/// Android's Alarms and reminders page for the app. With [question], said of
+/// the day's question.
 class MayComeLateLine extends StatelessWidget {
-  const MayComeLateLine({super.key, required this.onAllow});
+  const MayComeLateLine({
+    super.key,
+    required this.onAllow,
+    this.question = false,
+  });
 
   final VoidCallback onAllow;
+  final bool question;
 
   @override
   Widget build(BuildContext context) => ReminderNotice(
     icon: ReminderIcons.bell,
-    text: 'Reminders may come late on this $thisPhoneWord.',
-    action: 'Allow on-time reminders',
+    text: question
+        ? 'Kapy Notes may ask late on this $thisPhoneWord.'
+        : 'Reminders may come late on this $thisPhoneWord.',
+    action: question ? 'Allow asking on time' : 'Allow on-time reminders',
     onAction: onAllow,
   );
 }

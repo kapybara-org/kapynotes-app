@@ -38,7 +38,7 @@ extension _NotesSection on _SettingsDialogState {
     );
     final checkIn = prefs.checkIn;
     final reminders = ReminderScope.maybeOf(context);
-    final cantAsk = checkIn.isOn
+    final askNotice = checkIn.isOn
         ? reminders?.notice(
             leave: () {},
             keepRunning: () {
@@ -92,7 +92,7 @@ extension _NotesSection on _SettingsDialogState {
             ),
         ],
         note: 'It stays quiet on days you’ve already written.',
-        after: [?cantAsk],
+        after: [?askNotice],
       ),
       _Group(
         null,

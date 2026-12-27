@@ -50,6 +50,7 @@ class FakeHost implements ReminderHost {
   final List<int> cancelled = [];
   int asked = 0;
   bool onTime = true;
+  int allowedOnTime = 0;
   bool permitted = true;
   String? launch;
   String? launchedBy;
@@ -135,7 +136,7 @@ class FakeHost implements ReminderHost {
   Future<bool> canBeOnTime() async => onTime;
 
   @override
-  Future<void> allowOnTime() async {}
+  Future<void> allowOnTime() async => allowedOnTime++;
 
   @override
   Future<void> askPermission() async => asked++;
