@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io' show File, Platform;
 
 import 'package:flutter/services.dart';
@@ -5,6 +7,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/timezone.dart' as tz;
 
 import '../core/platform.dart';
+import 'reminder.dart';
 import 'reminder_host.dart';
 
 /// The system's notifications through flutter_local_notifications:
@@ -36,13 +39,99 @@ class PluginReminderHost implements ReminderHost {
     importance: Importance.high,
   );
 
-  static const DarwinInitializationSettings _darwin =
+  /// The day's question's own channel, so it can be silenced apart from
+  /// reminders in Android's settings.
+  static const AndroidNotificationChannel _checkInChannel =
+      AndroidNotificationChannel(
+        'check-in',
+        'How was your day?',
+        description: 'The question Kapy Notes asks once a day.',
+        importance: Importance.high,
+      );
+
+  /// The day's question's buttons on iOS and macOS, opening the app.
+  static const String _checkInCategory = 'check-in';
+
+  static DarwinNotificationAction _darwinAction(ReminderAction action) =>
+      DarwinNotificationAction.plain(
+        action.name,
+        action.label,
+        options: const {DarwinNotificationActionOption.foreground},
+      );
+
+  static final DarwinInitializationSettings _darwin =
       DarwinInitializationSettings(
         // Asked when the first reminder is set, never at launch.
         requestAlertPermission: false,
         requestSoundPermission: false,
         requestBadgePermission: false,
+        notificationCategories: [
+          DarwinNotificationCategory(
+            _checkInCategory,
+            actions: [_darwinAction(ReminderAction.write)],
+          ),
+        ],
       );
+
+  /// What a notification of [kind] looks like, with [actions] for buttons
+  /// and, on Android, gone by itself at [expires]. On Windows a button's
+  /// arguments are what its press hands back as the payload, so each
+  /// carries [payload] with the button's id in it.
+  static NotificationDetails _detailsFor({
+    required ReminderKind kind,
+    required List<ReminderAction> actions,
+    required String payload,
+    DateTime? expires,
+    DateTime? from,
+  }) {
+    if (kind != ReminderKind.checkIn) return _details;
+    final timeout = expires?.difference(from ?? DateTime.now()).inMilliseconds;
+    const darwin = DarwinNotificationDetails(
+      categoryIdentifier: _checkInCategory,
+    );
+    return NotificationDetails(
+      android: AndroidNotificationDetails(
+        _checkInChannel.id,
+        _checkInChannel.name,
+        channelDescription: _checkInChannel.description,
+        importance: Importance.high,
+        priority: Priority.high,
+        category: AndroidNotificationCategory.reminder,
+        timeoutAfter: timeout != null && timeout > 0 ? timeout : null,
+        actions: [
+          for (final action in actions)
+            AndroidNotificationAction(
+              action.name,
+              action.label,
+              showsUserInterface: true,
+            ),
+        ],
+      ),
+      iOS: darwin,
+      macOS: darwin,
+      linux: LinuxNotificationDetails(
+        actions: [
+          for (final action in actions)
+            LinuxNotificationAction(key: action.name, label: action.label),
+        ],
+      ),
+      windows: WindowsNotificationDetails(
+        actions: [
+          for (final action in actions)
+            WindowsAction(
+              content: action.label,
+              arguments: pressedPayload(payload, action),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// [payload] with [action] written into it, for a Windows button.
+  static String pressedPayload(String payload, ReminderAction action) {
+    final raw = jsonDecode(payload);
+    return raw is Map ? jsonEncode({...raw, 'pressed': action.name}) : payload;
+  }
 
   static const NotificationDetails _details = NotificationDetails(
     android: AndroidNotificationDetails(
@@ -68,9 +157,24 @@ class PluginReminderHost implements ReminderHost {
   bool get holdsSchedule =>
       AppPlatform.isAndroid || AppPlatform.isIOS || AppPlatform.isMacOS;
 
+  /// Done once [initialize] has run, well or not: Windows says what started
+  /// the app only after.
+  final Completer<void> _initialized = Completer();
+
   @override
   Future<void> initialize({
-    required ValueChanged<String?> onTap,
+    required ReminderResponse onTap,
+    required VoidCallback onClockChanged,
+  }) async {
+    try {
+      await _initialize(onTap: onTap, onClockChanged: onClockChanged);
+    } finally {
+      if (!_initialized.isCompleted) _initialized.complete();
+    }
+  }
+
+  Future<void> _initialize({
+    required ReminderResponse onTap,
     required VoidCallback onClockChanged,
   }) async {
     channel.setMethodCallHandler((call) async {
@@ -93,20 +197,46 @@ class PluginReminderHost implements ReminderHost {
               )
             : null,
       ),
-      onDidReceiveNotificationResponse: (response) => onTap(response.payload),
+      onDidReceiveNotificationResponse: (response) =>
+          onTap(response.payload, _actionOf(response)),
     );
     await _android?.createNotificationChannel(_channel);
+    await _android?.createNotificationChannel(_checkInChannel);
   }
 
-  @override
-  Future<String?> launchPayload() async {
+  /// The button pressed, or null for a plain tap. Windows hands back a
+  /// button's arguments as both, so its button is read from the payload.
+  static String? _actionOf(NotificationResponse? response) {
+    final action = response?.actionId;
+    return action == null || action == response?.payload ? null : action;
+  }
+
+  /// What started the app, asked of the system once it is ready: an answer
+  /// from before [initialize] is done can still change, and is asked again.
+  Future<NotificationResponse?> _launchResponse() {
+    if (_launch case final known?) return known;
+    final asked = _readLaunchResponse();
+    if (_initialized.isCompleted) _launch = asked;
+    return asked;
+  }
+
+  Future<NotificationResponse?>? _launch;
+
+  Future<NotificationResponse?> _readLaunchResponse() async {
     // Linux cannot start an app from a notification, and the plugin says so
     // by throwing.
     if (AppPlatform.isLinux) return null;
+    if (AppPlatform.isWindows) await _initialized.future;
     final launch = await _plugin.getNotificationAppLaunchDetails();
     if (launch == null || !launch.didNotificationLaunchApp) return null;
-    return launch.notificationResponse?.payload;
+    return launch.notificationResponse;
   }
+
+  @override
+  Future<String?> launchPayload() async => (await _launchResponse())?.payload;
+
+  @override
+  Future<String?> launchAction() async => _actionOf(await _launchResponse());
 
   @override
   Future<List<HeldReminder>> held() async => [
@@ -130,10 +260,19 @@ class PluginReminderHost implements ReminderHost {
     required String body,
     required String payload,
     required bool exact,
+    ReminderKind kind = ReminderKind.note,
+    List<ReminderAction> actions = const [],
+    DateTime? expires,
   }) => _plugin.zonedSchedule(
     id: id,
     scheduledDate: tz.TZDateTime.from(at, tz.UTC),
-    notificationDetails: _details,
+    notificationDetails: _detailsFor(
+      kind: kind,
+      actions: actions,
+      payload: payload,
+      expires: expires,
+      from: at,
+    ),
     androidScheduleMode: exact
         ? AndroidScheduleMode.exactAllowWhileIdle
         : AndroidScheduleMode.inexactAllowWhileIdle,
@@ -151,11 +290,19 @@ class PluginReminderHost implements ReminderHost {
     required String title,
     required String body,
     required String payload,
+    ReminderKind kind = ReminderKind.note,
+    List<ReminderAction> actions = const [],
+    DateTime? expires,
   }) => _plugin.show(
     id: id,
     title: title,
     body: body,
-    notificationDetails: _details,
+    notificationDetails: _detailsFor(
+      kind: kind,
+      actions: actions,
+      payload: payload,
+      expires: expires,
+    ),
     payload: payload,
   );
 

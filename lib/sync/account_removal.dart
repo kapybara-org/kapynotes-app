@@ -89,7 +89,7 @@ class AccountRemoval {
   static const Set<String> keptKeys = {
     // LayoutPrefs, less the notes and folders that were open.
     'addNotesShown.v1', 'alwaysOnTop.v1', 'appTextSize.v1', 'appearance.v1',
-    'askBeforeDeleting.v1', 'autoTitles.v1', 'cameraDevice.v1',
+    'askBeforeDeleting.v1', 'autoTitles.v1', 'cameraDevice.v1', 'checkIn.v1',
     'cameraVideo.v1', 'caret.v1', 'currency.v1', 'dailySeparators.v1',
     'defaultNote.v1', 'editorTextScale.v1', 'foldersShown.v1',
     'hiddenFolderVisible.v1', 'increaseContrast.v1',

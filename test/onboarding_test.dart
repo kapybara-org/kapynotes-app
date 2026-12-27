@@ -129,6 +129,16 @@ Future<void> _onward(WidgetTester tester) {
   return _tap(tester, _primary);
 }
 
+/// Passes the day's question with Not now, after checking it's the step
+/// on screen.
+Future<void> _notAskedEachDay(WidgetTester tester) async {
+  expect(
+    find.byKey(const ValueKey('onboarding-check-in-time')),
+    findsOneWidget,
+  );
+  await _tap(tester, find.byKey(const ValueKey('onboarding-not-now')));
+}
+
 Future<void> _skip(WidgetTester tester) =>
     _tap(tester, find.byKey(const ValueKey('onboarding-skip')));
 
@@ -309,7 +319,7 @@ void main() {
     testWidgets('Get started, Back, Not now and Start writing', (tester) async {
       final store = MemoryStore();
       await _launch(tester, store);
-      expect(_dots(tester), 4, reason: 'no account, Kapy AI or Pro here');
+      expect(_dots(tester), 5, reason: 'no account, Kapy AI or Pro here');
       expect(find.text('Get started'), findsOneWidget);
 
       await _tap(tester, _primary);
@@ -321,6 +331,7 @@ void main() {
       await _tap(tester, _primary);
       expect(find.text('Bring your notes'), findsOneWidget);
       await _tap(tester, find.byKey(const ValueKey('onboarding-not-now')));
+      await _notAskedEachDay(tester);
       expect(find.text('You’re all set'), findsOneWidget);
       expect(
         find.byKey(const ValueKey('onboarding-skip')),
@@ -329,8 +340,11 @@ void main() {
       );
       expect(find.byKey(const ValueKey('onboarding-back')), findsOneWidget);
       await _tap(tester, find.byKey(const ValueKey('onboarding-back')));
-      expect(find.text('Bring your notes'), findsOneWidget);
-      await _tap(tester, find.byKey(const ValueKey('onboarding-not-now')));
+      expect(
+        find.byKey(const ValueKey('onboarding-check-in-time')),
+        findsOneWidget,
+      );
+      await _notAskedEachDay(tester);
 
       await _tap(tester, find.text('Start writing'));
       expect(_flow, findsNothing);
@@ -438,7 +452,7 @@ void main() {
     ) async {
       final ai = FakeKapyAi();
       await _launch(tester, MemoryStore(), kapyAi: ai);
-      expect(_dots(tester), 5);
+      expect(_dots(tester), 6);
       await _tap(tester, _primary);
       await _tap(tester, _primary);
       await _tap(tester, find.byKey(const ValueKey('onboarding-not-now')));
@@ -477,7 +491,7 @@ void main() {
     ) async {
       final store = MemoryStore();
       await _launch(tester, store, account: _signedOut(store));
-      expect(_dots(tester), 5, reason: 'Get started goes on without one');
+      expect(_dots(tester), 6, reason: 'Get started goes on without one');
       await _tap(tester, find.byKey(const ValueKey('onboarding-sign-in')));
       expect(find.text('Your notes, everywhere'), findsOneWidget);
       // Email and password first, filled by the password manager, with the
@@ -510,6 +524,7 @@ void main() {
       await _tap(tester, _primary);
       await _tap(tester, _primary);
       await _tap(tester, find.byKey(const ValueKey('onboarding-not-now')));
+      await _notAskedEachDay(tester);
       expect(find.text('Write without limits'), findsOneWidget);
       expect(find.text('Price shown at checkout'), findsOneWidget);
       expect(
@@ -558,6 +573,7 @@ void main() {
       await _tap(tester, _primary);
       await _tap(tester, _primary);
       await _tap(tester, find.byKey(const ValueKey('onboarding-not-now')));
+      await _notAskedEachDay(tester);
       expect(find.text('Write without limits'), findsOneWidget);
       expect(find.text(r'US$24 once'), findsOneWidget);
       expect(find.text('Price shown at checkout'), findsNothing);
@@ -582,6 +598,7 @@ void main() {
       await _tap(tester, _primary);
       await _tap(tester, _primary);
       await _tap(tester, find.byKey(const ValueKey('onboarding-not-now')));
+      await _notAskedEachDay(tester);
       expect(find.text('Write without limits'), findsOneWidget);
       expect(find.text(r'$24.00 once'), findsOneWidget);
       expect(find.text('Paid once. Not a subscription.'), findsOneWidget);
@@ -1269,7 +1286,10 @@ void main() {
       result = true;
       await _tap(tester, find.text('Choose an app…'));
       expect(opened, 2);
-      expect(find.text('You’re all set'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('onboarding-check-in-time')),
+        findsOneWidget,
+      );
     });
   });
 
@@ -1369,8 +1389,10 @@ void main() {
       );
       expect(
         _dots(tester),
-        6,
-        reason: 'Welcome, Make it yours, Import, Kapy AI, Pro, Done',
+        7,
+        reason:
+            'Welcome, Make it yours, Import, Kapy AI, How was your day, Pro, '
+            'Done',
       );
 
       await _tap(tester, _primary);
@@ -1380,6 +1402,11 @@ void main() {
       expect(find.text('Bring your notes'), findsOneWidget);
       await _onward(tester);
       expect(find.text('Ask your notes'), findsOneWidget);
+      await _onward(tester);
+      expect(
+        find.byKey(const ValueKey('onboarding-check-in-time')),
+        findsOneWidget,
+      );
       await _onward(tester);
       expect(find.text('Write without limits'), findsOneWidget);
       await _onward(tester);
@@ -1394,6 +1421,7 @@ void main() {
       expect(prefs.theme, AppTheme.fjord);
       expect(ai.enabled, isTrue);
       expect(store.data[Onboarding.setupKey], isTrue);
+      expect(prefs.checkIn.isOn, isFalse, reason: 'Not now turns nothing on');
       expect(store.data['notes.v2'], notesBefore, reason: 'no welcome note');
     });
 

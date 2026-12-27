@@ -1321,7 +1321,8 @@ class SyncService extends ChangeNotifier implements RemoteCaretSource {
   /// dirty, until something is written in it: one opened and left sends
   /// nothing, and its first letter sends it whole, with whatever it was
   /// filed under meanwhile. A note the server has, emptied, still goes.
-  bool _holdsBack(Note note) => note.isBlank && _docs.neverSent(note.id);
+  bool _holdsBack(Note note) =>
+      (note.isBlank || note.isUntouchedDayEntry) && _docs.neverSent(note.id);
 
   /// The welcome note is for somebody starting. A copy this device made
   /// before it signed in to an account that already has notes, or had them

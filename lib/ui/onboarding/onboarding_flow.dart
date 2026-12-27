@@ -18,10 +18,13 @@ import '../../data/notes_store.dart';
 import '../../data/onboarding.dart';
 import '../../data/tags.dart';
 import '../../data/task_library.dart';
+import '../../notify/day_check_in.dart' show checkInTitle;
 import '../../sync/account.dart' show Account, AccountState;
 import '../account/sync_pane.dart' show SignInPanel, SignInPanelState, SyncPane;
 import '../../sync/device_name.dart' show thisDeviceWord;
 import '../billing/trial_offer.dart';
+import '../check_in/check_in_time.dart';
+import '../reminders/reminder_scope.dart';
 import '../safety_dialogs.dart' show unawaitedLaunch;
 import '../settings_rows.dart' show SettingsSwitch;
 import '../sidebar_timestamp.dart';
@@ -36,7 +39,7 @@ import 'onboarding_art.dart';
 /// offer: no account in a build without sync, no Kapy AI where it is not
 /// built, no Pro where nothing can be bought or it is already owned.
 /// Signing in is a page of its own along the way, not a step.
-enum OnboardingStep { welcome, appearance, import, kapyAi, pro, done }
+enum OnboardingStep { welcome, appearance, import, kapyAi, checkIn, pro, done }
 
 /// Shows the first-run steps over the app: a window on a desktop, full-screen
 /// pages on a phone. Returns when they are done or skipped. With [replay],
@@ -309,6 +312,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     if (_offerSignIn) unawaited(_account?.loadSignInProviders());
     _billing?.addListener(_refresh);
     widget.kapyAi?.addListener(_refresh);
+    widget.prefs.checkIn.addListener(_refresh);
   }
 
   @override
@@ -316,6 +320,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     _account?.removeListener(_onAccount);
     _billing?.removeListener(_refresh);
     widget.kapyAi?.removeListener(_refresh);
+    widget.prefs.checkIn.removeListener(_refresh);
     super.dispose();
   }
 
@@ -331,6 +336,9 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       if (!_settingsCame) OnboardingStep.appearance,
       if (!_returning) OnboardingStep.import,
       if (!_returning && widget.kapyAi != null) OnboardingStep.kapyAi,
+      // A device joining an account that is already set up was asked on
+      // the first one; Settings asks here too, for whoever wants both.
+      if (!_returning) OnboardingStep.checkIn,
       // Kept while it is on screen, so buying Pro there does not pull the
       // step out from under the press.
       if (offerPro || _step == OnboardingStep.pro) OnboardingStep.pro,
@@ -404,6 +412,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       _forward = forward;
       _step = step;
     });
+    if (step == OnboardingStep.checkIn) widget.prefs.checkIn.markOffered();
     final billing = _billing;
     if (step == OnboardingStep.pro &&
         billing != null &&
@@ -561,7 +570,9 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final visualHeight = switch (_step) {
       OnboardingStep.pro => 180.0,
-      OnboardingStep.appearance || OnboardingStep.kapyAi => 280.0,
+      OnboardingStep.appearance ||
+      OnboardingStep.kapyAi ||
+      OnboardingStep.checkIn => 280.0,
       _ when _step == OnboardingStep.done && _returning => 280.0,
       _ => 330.0,
     };
@@ -734,6 +745,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     OnboardingStep.appearance => OnboardingArt.appearance,
     OnboardingStep.import => OnboardingArt.import,
     OnboardingStep.kapyAi => OnboardingArt.kapyAi,
+    OnboardingStep.checkIn => OnboardingArt.checkIn,
     OnboardingStep.pro => OnboardingArt.pro,
     OnboardingStep.done =>
       _returning ? OnboardingArt.welcomeBack : OnboardingArt.done,
@@ -776,6 +788,11 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       'Ask a question and Kapy AI answers from what you’ve written. It’s '
           'optional, and it reads hidden notes only while you have '
           'Hidden\u00A0Notes open.',
+    ),
+    OnboardingStep.checkIn => (
+      checkInTitle,
+      'Kapy Notes can ask once a day, at a time you choose. A few lines are '
+          'enough, and they stay with that day.',
     ),
     // Signed in along the way, a new account's trial is already running.
     OnboardingStep.pro when _trialEndsAt != null => _proIsOn(_trialEndsAt!),
@@ -874,6 +891,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
           ),
         ),
         OnboardingStep.kapyAi => _kapyAiSwitch(context, phone: phone),
+        OnboardingStep.checkIn => _checkInTime(context, phone: phone),
         OnboardingStep.pro => _plans(context, phone: phone),
         _ => null,
       };
@@ -948,6 +966,81 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
         ),
       ),
     );
+  }
+
+  // --------------------------------------------------------------- checkIn
+
+  /// The time the question comes at, which opens the list of times.
+  Widget _checkInTime(BuildContext context, {required bool phone}) {
+    final p = context.palette;
+    final checkIn = widget.prefs.checkIn;
+    final words = chromeStyle(
+      size: phone ? 16 : 14,
+      line: phone ? 20 : 18,
+      weight: 500,
+      color: p.textPrimary,
+    );
+    return SizedBox(
+      width: phone ? double.infinity : 320,
+      child: Material(
+        color: p.cardBackground,
+        borderRadius: BorderRadius.circular(phone ? 14 : AppRadii.group),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: const ValueKey('onboarding-check-in-time'),
+          onTap: () => unawaited(_chooseCheckInTime()),
+          child: Semantics(
+            button: true,
+            label: 'Ask at ${checkInClock(checkIn.minute)}',
+            excludeSemantics: true,
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: phone ? 16 : 14,
+                vertical: phone ? 14 : 12,
+              ),
+              child: Row(
+                children: [
+                  Expanded(child: Text('Ask at', style: words)),
+                  Text(
+                    checkInClock(checkIn.minute),
+                    style: chromeStyle(
+                      size: phone ? 16 : 14,
+                      line: phone ? 20 : 18,
+                      weight: 400,
+                      color: p.textSecondary,
+                      tabular: true,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  KapyIcon(
+                    KapyIcons.chevronRightRounded,
+                    size: phone ? 20 : 16,
+                    color: p.textTertiary,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _chooseCheckInTime() async {
+    final checkIn = widget.prefs.checkIn;
+    final chosen = await pickCheckInTime(context, selected: checkIn.minute);
+    if (chosen != null) checkIn.minute = chosen;
+  }
+
+  /// Ask me each day: the question is on, then the system asks whether
+  /// Kapy Notes may notify, once, and only now that the person said yes.
+  /// Whatever they answer there, the steps go on; Settings says what a no
+  /// means.
+  Future<void> _askEachDay() async {
+    widget.prefs.checkIn.isOn = true;
+    final reminders = ReminderScope.maybeOf(context)?.reminders;
+    if (reminders != null) await reminders.askPermission();
+    if (mounted) _next();
   }
 
   // ------------------------------------------------------------------- pro
@@ -1319,6 +1412,15 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       case OnboardingStep.import:
         return stack(
           primary('Choose an app…', () => unawaited(_import())),
+          quiet('Not now', _next, key: const ValueKey('onboarding-not-now')),
+        );
+      // Played again with the question on, the time is all there is to
+      // change.
+      case OnboardingStep.checkIn when widget.prefs.checkIn.isOn:
+        return stack(primary('Continue', _next));
+      case OnboardingStep.checkIn:
+        return stack(
+          primary('Ask me each day', () => unawaited(_askEachDay())),
           quiet('Not now', _next, key: const ValueKey('onboarding-not-now')),
         );
       case OnboardingStep.pro:

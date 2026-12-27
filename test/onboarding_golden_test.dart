@@ -32,6 +32,7 @@ void main() {
     'appearance',
     'import',
     'kapy_ai',
+    'check_in',
     'pro',
     'done',
   ];
@@ -151,7 +152,7 @@ void main() {
       // KAP-988: Pro signed out with plans enforced, then Pro once its Sign in
       // has started a new account's trial.
       if (brightness == Brightness.light) {
-        // The desktop's step 6 already draws Pro signed out with the days.
+        // The desktop's step 7 already draws Pro signed out with the days.
         for (final signIn in [if (platform != null) false, true]) {
           final name =
               '${signIn ? 'pro_is_on' : 'pro_trial_offer'}${platform == null ? '' : '_android'}';
