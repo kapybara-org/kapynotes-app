@@ -40,8 +40,10 @@ void main() {
 
   void listen(CallApp app, {bool on = true}) =>
       sense.add(on ? CallStarted(app) : CallEnded(app));
-  void play(CallApp app, {bool on = true}) =>
-      sense.add(CallPlaying(app, playing: on));
+  void play(CallApp app, {bool on = true, bool onItsMicrophoneOnly = false}) =>
+      sense.add(
+        CallPlaying(app, playing: on, onItsMicrophoneOnly: onItsMicrophoneOnly),
+      );
 
   test('Spokenly dictating for half a minute is never a call', () {
     fakeAsync((time) {
@@ -160,6 +162,49 @@ void main() {
       play(_chromeSound, on: false);
       listen(_chromeMic, on: false);
       expect(said, ['started 710', 'ended 710']);
+    });
+  });
+
+  test('dictating into a headset, which shows the app playing on that '
+      'headset only, is never a call', () {
+    fakeAsync((time) {
+      start();
+      listen(_spokenly);
+      play(_spokenly, onItsMicrophoneOnly: true);
+      time.elapse(const Duration(seconds: 30));
+      listen(_spokenly, on: false);
+      play(_spokenly, on: false);
+      expect(said, isEmpty);
+    });
+  });
+
+  test('a call heard on speakers counts once its sound goes beyond the '
+      'microphone, and stops counting as sound when it falls back to it', () {
+    fakeAsync((time) {
+      start();
+      listen(_call);
+      play(_call, onItsMicrophoneOnly: true);
+      time.elapse(const Duration(seconds: 10));
+      expect(said, isEmpty);
+      play(_call);
+      time.elapse(const Duration(milliseconds: 2900));
+      expect(said, isEmpty, reason: '3 s of sound, from when it was heard');
+      time.elapse(const Duration(milliseconds: 100));
+      expect(said, ['started 640']);
+      listen(_call, on: false);
+      expect(said, ['started 640', 'ended 640']);
+
+      time.elapse(const Duration(seconds: 10));
+      listen(_call);
+      play(_call);
+      time.elapse(const Duration(seconds: 1));
+      play(_call, onItsMicrophoneOnly: true);
+      time.elapse(const Duration(seconds: 10));
+      expect(
+        said,
+        hasLength(2),
+        reason: 'its sound fell back to the microphone',
+      );
     });
   });
 

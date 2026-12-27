@@ -16,6 +16,12 @@ import Foundation
 /// The audio server's notices are listened for, and the list is read again
 /// every second too: on GitHub's macOS 15 runner a process taking the
 /// microphone raised none that reached this.
+///
+/// Playing comes with whether the process plays only on devices it also
+/// listens on. On macOS 15 an app that only listens, through an audio queue,
+/// on a microphone that is also a speaker (a headset, AirPods, a loopback
+/// driver) shows as running output on that device: running its input runs
+/// the whole device. Sound on another device is sound for sure.
 @available(macOS 14.2, *)
 final class CallWatcher {
   struct MicUser: Equatable {
@@ -27,7 +33,7 @@ final class CallWatcher {
   enum Change {
     case started(MicUser)
     case ended(MicUser)
-    case playing(MicUser, Bool)
+    case playing(MicUser, Bool, onItsMicrophoneOnly: Bool)
   }
 
   private let queue = DispatchQueue(label: "com.kapybara.kapynotes.calls")
@@ -37,6 +43,7 @@ final class CallWatcher {
 
   private var users: [pid_t: MicUser] = [:]
   private var players: [pid_t: MicUser] = [:]
+  private var onItsMicrophone: [pid_t: Bool] = [:]
   private var watched: [AudioObjectID: [(AudioObjectPropertySelector, AudioObjectPropertyListenerBlock)]] = [:]
   private var listListener: AudioObjectPropertyListenerBlock?
   private var poll: DispatchSourceTimer?
@@ -83,6 +90,7 @@ final class CallWatcher {
       watched = [:]
       users = [:]
       players = [:]
+      onItsMicrophone = [:]
     }
   }
 
@@ -106,14 +114,41 @@ final class CallWatcher {
       watched[process] = listeners
     }
 
+    var objects: [pid_t: AudioObjectID] = [:]
     let listening = running(processes, kAudioProcessPropertyIsRunningInput, known: users)
-    let playing = running(processes, kAudioProcessPropertyIsRunningOutput, known: players)
+    let playing = running(processes, kAudioProcessPropertyIsRunningOutput, known: players, objects: &objects)
+    var mine: [pid_t: Bool] = [:]
+    for (pid, object) in objects where playing[pid] != nil { mine[pid] = Self.playsOnItsMicrophoneOnly(object) }
     for (pid, user) in users where listening[pid] == nil { onChange(.ended(user)) }
-    for (pid, user) in players where playing[pid] == nil { onChange(.playing(user, false)) }
-    for (pid, user) in playing where players[pid] == nil { onChange(.playing(user, true)) }
+    for (pid, user) in players where playing[pid] == nil {
+      onChange(.playing(user, false, onItsMicrophoneOnly: false))
+    }
+    for (pid, user) in playing where players[pid] == nil || onItsMicrophone[pid] != mine[pid] {
+      onChange(.playing(user, true, onItsMicrophoneOnly: mine[pid] ?? false))
+    }
     for (pid, user) in listening where users[pid] == nil { onChange(.started(user)) }
     users = listening
     players = playing
+    onItsMicrophone = mine
+  }
+
+  /// Whether every device [process] runs output on is one it takes input
+  /// from: no proof of sound, as above. False when the audio server doesn't
+  /// say which devices.
+  private static func playsOnItsMicrophoneOnly(_ process: AudioObjectID) -> Bool {
+    let output = devices(process, kAudioObjectPropertyScopeOutput)
+    guard !output.isEmpty else { return false }
+    return Set(output).isSubset(of: Set(devices(process, kAudioObjectPropertyScopeInput)))
+  }
+
+  private static func devices(_ process: AudioObjectID, _ scope: AudioObjectPropertyScope) -> [AudioObjectID] {
+    var address = AudioObjectPropertyAddress(
+      mSelector: kAudioProcessPropertyDevices, mScope: scope, mElement: kAudioObjectPropertyElementMain)
+    var size: UInt32 = 0
+    guard AudioObjectGetPropertyDataSize(process, &address, 0, nil, &size) == noErr, size > 0 else { return [] }
+    var ids = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
+    guard AudioObjectGetPropertyData(process, &address, 0, nil, &size, &ids) == noErr else { return [] }
+    return ids
   }
 
   private static let watchedProperties = [
@@ -126,11 +161,21 @@ final class CallWatcher {
     _ processes: [AudioObjectID], _ selector: AudioObjectPropertySelector,
     known: [pid_t: MicUser]
   ) -> [pid_t: MicUser] {
+    var objects: [pid_t: AudioObjectID] = [:]
+    return running(processes, selector, known: known, objects: &objects)
+  }
+
+  /// [objects] gets each one's audio server object.
+  private func running(
+    _ processes: [AudioObjectID], _ selector: AudioObjectPropertySelector,
+    known: [pid_t: MicUser], objects: inout [pid_t: AudioObjectID]
+  ) -> [pid_t: MicUser] {
     var now: [pid_t: MicUser] = [:]
     for process in processes where CoreAudioQuery.uint32(process, selector) == 1 {
       guard let pid = CoreAudioQuery.pid(process), !ignored.contains(pid) else { continue }
       if let user = known[pid] ?? users[pid] ?? players[pid] ?? describe(pid: pid, process: process) {
         now[pid] = user
+        objects[pid] = process
       }
     }
     return now

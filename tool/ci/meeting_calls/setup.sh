@@ -75,6 +75,16 @@ launchctl kickstart -k "gui/$(id -u)/com.apple.tccd" 2>/dev/null || true
 sudo killall tccd 2>/dev/null || true
 sleep 8
 
+# The calls play on a speaker of their own, as on a Mac whose microphone
+# and speakers are two devices; the microphone stays BlackHole, which is a
+# speaker too, like a headset.
+speaker="$(SwitchAudioSource -a -t output | grep -v 'BlackHole 2ch' | head -1)"
+if [[ -n $speaker ]]; then
+  SwitchAudioSource -t output -s "$speaker"
+else
+  echo 'no output but BlackHole: the calls play on the microphone' >&2
+fi
+
 nohup python3 "$here/driver.py" "$apps" 47392 > "$apps/driver.log" 2>&1 &
 disown
 for _ in $(seq 20); do
