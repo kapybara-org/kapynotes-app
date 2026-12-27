@@ -21,6 +21,22 @@ const _covered = {
   'tool/ci/android_release_check.sh': 'the Android release check',
 };
 
+/// Files that start a container but never the app in it, and why.
+const _startsNoApp = {
+  '.github/workflows/desktop-release.yml':
+      'installs the .deb from the apt repository and only reads its version',
+  'packaging/linux/make_apt_key.sh': 'runs sq to make the apt signing key',
+  'packaging/test_make_apt_key.py':
+      'stands in for docker to test make_apt_key.sh',
+};
+
+/// A line that runs the app's binary, bare, by path, or through env, sudo or
+/// xvfb-run.
+final _runsApp = RegExp(
+  r'^\s*(?:(?:sudo|env(?:\s+\w+=\S*)*|xvfb-run(?:\s+-\S+)*)\s+)*(?:\S*/)?kapynotes(?:\s|$)',
+  multiLine: true,
+);
+
 Iterable<File> _scripts() sync* {
   for (final root in ['.github/workflows', 'tool', 'packaging']) {
     for (final entity in Directory(root).listSync(recursive: true)) {
@@ -107,7 +123,8 @@ void main() {
     }
     final uncovered = {
       for (final MapEntry(key: path, value: how) in found.entries)
-        if (!_covered.containsKey(path)) path: how,
+        if (!_covered.containsKey(path) && !_startsNoApp.containsKey(path))
+          path: how,
     };
     expect(
       uncovered,
@@ -117,5 +134,25 @@ void main() {
           'on. Keep their copies from sending usage counts, then add them to '
           '_covered with a test that shows it.',
     );
+  });
+
+  test('a file listed as starting no app runs none', () {
+    expect(_runsApp.hasMatch('kapynotes --version'), isTrue);
+    expect(_runsApp.hasMatch('  env CI=true /usr/bin/kapynotes'), isTrue);
+    expect(_runsApp.hasMatch('xvfb-run -a kapynotes'), isTrue);
+    expect(_runsApp.hasMatch('apt-get install -y kapynotes'), isFalse);
+    for (final MapEntry(key: path, value: why) in _startsNoApp.entries) {
+      final text = File(path).readAsStringSync();
+      expect(
+        text,
+        contains('docker'),
+        reason: '$path is listed but has no container',
+      );
+      expect(
+        _runsApp.allMatches(text).map((match) => match[0]),
+        isEmpty,
+        reason: '$path is listed because it $why',
+      );
+    }
   });
 }
