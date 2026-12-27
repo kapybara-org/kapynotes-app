@@ -303,7 +303,7 @@ void main() {
         isA<UpdateInstallerException>().having(
           (e) => e.message,
           'message',
-          'Kapy Notes was moved. Open it again to update',
+          'Reopen Kapy Notes to update',
         ),
       ),
     );

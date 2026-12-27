@@ -99,8 +99,7 @@ exec "$app"
       update.appImages[appImage.architecture];
 
   @override
-  String get noPackageMessage =>
-      'This release has no download for this computer';
+  String get noPackageMessage => 'No download for this computer';
 
   @override
   Future<Directory> directory() async => Directory(appImage.folder);
@@ -133,9 +132,7 @@ exec "$app"
   bool isOutOfSpace(OSError? error) =>
       error?.errorCode == 28 || error?.errorCode == 122;
 
-  static const _moved = UpdateInstallerException(
-    'Kapy Notes was moved. Open it again to update',
-  );
+  static const _moved = UpdateInstallerException('Reopen Kapy Notes to update');
 
   /// Still the file the app was started from, in the same place: not moved,
   /// renamed, replaced by another copy or written to since.
@@ -206,7 +203,7 @@ exec "$app"
       // that is left to do.
       debugPrint('KapyNotes: could not start the new version: $error');
       throw const UpdateInstallerException(
-        'Updated. Quit and open Kapy Notes to finish',
+        'Updated. Reopen Kapy Notes to finish',
       );
     }
   }
