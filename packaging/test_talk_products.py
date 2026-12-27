@@ -28,14 +28,20 @@ PLAY_HOST = "androidpublisher.googleapis.com"
 TOKEN_HOST = "oauth2.googleapis.com"
 PLAY_PREFIX = f"/androidpublisher/v3/applications/{talk_products.BUNDLE}"
 
-# prices.md, the $3 column.
-PRICES_MD = {
-    "talk_30": (149, 149), "talk_60": (299, 299), "talk_90": (449, 449), "talk_120": (599, 599),
-    "talk_150": (749, 749), "talk_180": (899, 899), "talk_210": (1049, 1049), "talk_240": (1199, 1199),
-    "talk_270": (1349, 1349), "talk_300": (1499, 1499), "talk_330": (1649, 1649), "talk_360": (1799, 1799),
-    "talk_390": (1949, 1949), "talk_420": (2099, 2099), "talk_450": (2249, 2249), "talk_480": (2399, 2399),
-    "talk_510": (2549, 2549), "talk_540": (2699, 2699), "talk_570": (2849, 2849), "talk_600": (2999, 2999),
+# $10 for 5 hours, a cent under, and the rupee price is the same figure: ₹100 for a dollar.
+PRICES = {
+    "talk_300": (999, 999), "talk_600": (1999, 1999), "talk_900": (2999, 2999), "talk_1200": (3999, 3999),
+    "talk_1500": (4999, 4999), "talk_1800": (5999, 5999), "talk_2100": (6999, 6999), "talk_2400": (7999, 7999),
+    "talk_2700": (8999, 8999), "talk_3000": (9999, 9999),
 }
+# The 18 half-hour lengths that are no longer sold: talk_30 to talk_570, less talk_300.
+RETIRED = [minutes for minutes in range(30, 571, 30) if minutes != 300]
+# talk_300 and talk_600 were first made at the half-hour prices: $14.99 / ₹1,499 and $29.99 / ₹2,999.
+OLD_PRICES = {"talk_300": (1499, 1499), "talk_600": (2999, 2999)}
+OLD_REVIEW_NOTE = ("Talk time with Kapy AI for Kapy Notes Pro. Sign in with the review account, which owns Pro. "
+                   "It is added to the account and used after the month's included talk time.")
+OLD_GOOGLE_DESCRIPTION = ("Talk time with Kapy AI in Kapy Notes Pro. Used after your monthly talk time, "
+                          "and kept until you use it.")
 
 
 class Reply:
@@ -64,6 +70,9 @@ class FakeApple:
     def __init__(self):
         self.iaps = {"100": {"productId": f"{talk_products.BUNDLE}.storage_5gb", "name": "Storage 5 GB",
                              "inAppPurchaseType": "NON_CONSUMABLE", "reviewNote": "", "familySharable": False}}
+        # The review state of each product; one that is not here is MISSING_METADATA, None has no state.
+        self.states = {}
+        self.deleted = []
         self.versions = {}
         self.localizations = {}
         self.schedules = {}
@@ -76,6 +85,10 @@ class FakeApple:
     def new_id(self):
         self.next_id += 1
         return str(self.next_id)
+
+    def listed(self, key, value):
+        state = self.states.get(key, "MISSING_METADATA")
+        return {**value, **({"state": state} if state else {})}
 
     @staticmethod
     def point_id(iap_id, territory, amount):
@@ -104,7 +117,7 @@ class FakeApple:
 
     def handle(self, method, path, query, body):
         if method == "GET" and path == f"/v1/apps/{talk_products.APP}/inAppPurchasesV2":
-            return {"data": [{"type": "inAppPurchases", "id": key, "attributes": dict(value)}
+            return {"data": [{"type": "inAppPurchases", "id": key, "attributes": self.listed(key, value)}
                              for key, value in self.iaps.items()], "links": {}}
         if method == "GET" and path == "/v1/territories":
             return {"data": [{"type": "territories", "id": code} for code in self.TERRITORIES], "links": {}}
@@ -132,6 +145,11 @@ class FakeApple:
             self.iaps[iap_id] = dict(data["attributes"])
             return {"data": {"type": "inAppPurchases", "id": iap_id, "attributes": dict(data["attributes"])}}
         found = re.fullmatch(r"/v2/inAppPurchases/(\w+)", path)
+        if method == "DELETE" and found:
+            if found[1] not in self.iaps:
+                return 404
+            self.deleted.append(self.iaps.pop(found[1])["productId"])
+            return None
         if method == "PATCH" and found:
             self.iaps[found[1]].update(body["data"]["attributes"])
             return {"data": {"type": "inAppPurchases", "id": found[1], "attributes": self.iaps[found[1]]}}
@@ -224,6 +242,7 @@ class FakePlay:
 
     def __init__(self):
         self.products = {}
+        self.deleted = []
 
     def handle(self, method, path, query, body):
         assert path.startswith(PLAY_PREFIX), path
@@ -231,6 +250,12 @@ class FakePlay:
         found = re.fullmatch(r"/oneTimeProducts/([\w.]+)", path)
         if method == "GET" and found:
             return copy.deepcopy(self.products[found[1]]) if found[1] in self.products else 404
+        if method == "DELETE" and found:
+            if found[1] not in self.products:
+                return 404
+            del self.products[found[1]]
+            self.deleted.append(found[1])
+            return {}
         if method == "POST" and path == "/pricing:convertRegionPrices":
             assert body["price"]["currencyCode"] == "USD"
             return {
@@ -356,66 +381,144 @@ class Case(unittest.TestCase):
     def writes(self, host):
         return [(method, path) for netloc, method, path in self.calls if netloc == host and method != "GET"]
 
+    def apple_id(self, sku):
+        [key] = [key for key, value in self.apple.iaps.items() if value["productId"].endswith("." + sku)]
+        return key
+
+    def seed_apple(self, minutes, state="MISSING_METADATA"):
+        key = self.apple.new_id()
+        self.apple.iaps[key] = {"productId": f"{talk_products.BUNDLE}.talk_{minutes}", "name": f"Talk time {minutes}",
+                                "inAppPurchaseType": "CONSUMABLE", "reviewNote": "", "familySharable": False}
+        self.apple.states[key] = state
+        return key
+
+    def seed_apple_retired(self, state="MISSING_METADATA"):
+        return {minutes: self.seed_apple(minutes, state) for minutes in RETIRED}
+
+    def seed_play(self, minutes, state="DRAFT"):
+        product_id = f"{talk_products.BUNDLE}.talk_{minutes}"
+        self.play.products[product_id] = {
+            "packageName": talk_products.BUNDLE, "productId": product_id,
+            "listings": [{"languageCode": "en-US", "title": f"Talk time {minutes}", "description": "Old."}],
+            "purchaseOptions": [{"purchaseOptionId": "buy", "state": state}]}
+        return product_id
+
+    def seed_play_retired(self, state="DRAFT"):
+        return {minutes: self.seed_play(minutes, state) for minutes in RETIRED}
+
 
 class ProductsTest(Case):
-    def test_twenty_lengths_in_half_hour_steps(self):
+    def test_ten_lengths_in_five_hour_steps(self):
+        self.assertEqual(talk_products.MINUTES, tuple(range(300, 3001, 300)))
         self.assertEqual([item.sku for item in talk_products.PRODUCTS],
-                         [f"talk_{minutes}" for minutes in range(30, 601, 30)])
-        self.assertEqual(talk_products.PRODUCTS[0].id, "com.kapybara.kapynotes.talk_30")
-        self.assertEqual(talk_products.PRODUCTS[-1].id, "com.kapybara.kapynotes.talk_600")
+                         [f"talk_{minutes}" for minutes in range(300, 3001, 300)])
+        self.assertEqual(len(talk_products.PRODUCTS), 10)
+        self.assertEqual(talk_products.PRODUCTS[0].id, "com.kapybara.kapynotes.talk_300")
+        self.assertEqual(talk_products.PRODUCTS[-1].id, "com.kapybara.kapynotes.talk_3000")
         names = {item.sku: item.name for item in talk_products.PRODUCTS}
-        self.assertEqual(names["talk_30"], "30 min of talk time")
-        self.assertEqual(names["talk_60"], "1 h of talk time")
-        self.assertEqual(names["talk_150"], "2 h 30 min of talk time")
+        self.assertEqual(names["talk_300"], "5 h of talk time")
         self.assertEqual(names["talk_600"], "10 h of talk time")
-        self.assertEqual(talk_products.select("talk_150")[0].reference, "Talk time 2 h 30 min")
+        self.assertEqual(names["talk_1500"], "25 h of talk time")
+        self.assertEqual(names["talk_3000"], "50 h of talk time")
+        self.assertEqual(talk_products.select("talk_900")[0].reference, "Talk time 15 h")
 
-    def test_three_dollars_an_hour_less_a_cent(self):
-        self.assertEqual(talk_products.HOUR_CENTS, 300)
+    def test_ten_dollars_for_five_hours_less_a_cent(self):
+        self.assertEqual(talk_products.HOUR_CENTS, 200)
         prices = {item.sku: (item.cents, item.rupees) for item in talk_products.PRODUCTS}
-        self.assertEqual(prices["talk_30"], (149, 149))
-        self.assertEqual(prices["talk_120"], (599, 599))
-        self.assertEqual(prices["talk_600"], (2999, 2999))
-        self.assertEqual(prices, PRICES_MD)
+        self.assertEqual(prices["talk_300"], (999, 999))
+        self.assertEqual(prices["talk_1200"], (3999, 3999))
+        self.assertEqual(prices["talk_3000"], (9999, 9999))
+        self.assertEqual(prices, PRICES)
 
-    def test_india_is_three_hundred_rupees_an_hour_less_one(self):
-        self.assertEqual(talk_products.HOUR_RUPEES, 300)
-        self.assertEqual(talk_products.india_rupees(30), 149)
-        self.assertEqual(talk_products.india_rupees(120), 599)
-        self.assertEqual(talk_products.india_rupees(210), 1049)
-        self.assertEqual(talk_products.india_rupees(600), 2999)
+    def test_india_is_two_hundred_rupees_an_hour_less_one(self):
+        self.assertEqual(talk_products.HOUR_RUPEES, 200)
+        self.assertEqual(talk_products.india_rupees(300), 999)
+        self.assertEqual(talk_products.india_rupees(600), 1999)
+        self.assertEqual(talk_products.india_rupees(1500), 4999)
+        self.assertEqual(talk_products.india_rupees(3000), 9999)
         rupees = [item.rupees for item in talk_products.PRODUCTS]
         self.assertEqual(rupees, sorted(set(rupees)), "two lengths at one price")
-        self.assertEqual(talk_products.rupees_text(2999), "₹2,999")
-        self.assertEqual(talk_products.rupees_text(149), "₹149")
+        self.assertEqual(talk_products.rupees_text(9999), "₹9,999")
+        self.assertEqual(talk_products.rupees_text(999), "₹999")
 
     def test_copy_fits_the_stores(self):
         talk_products.check_copy()
         self.assertLessEqual(max(len(item.name) for item in talk_products.PRODUCTS), 30)
+        self.assertLessEqual(max(len(item.reference) for item in talk_products.PRODUCTS), 64)
+        self.assertLessEqual(max(len(item.name) for item in talk_products.PRODUCTS), talk_products.LIMITS["google title"])
         self.assertLessEqual(len(talk_products.APPLE_DESCRIPTION), 45)
         self.assertLessEqual(len(talk_products.REVIEW_NOTE), 4000)
         self.assertLessEqual(len(talk_products.GOOGLE_DESCRIPTION), 200)
+
+    def test_no_word_says_month(self):
+        texts = [talk_products.APPLE_DESCRIPTION, talk_products.GOOGLE_DESCRIPTION, talk_products.REVIEW_NOTE]
+        for item in talk_products.PRODUCTS:
+            texts += [item.name, item.reference]
+        for text in texts:
+            self.assertNotRegex(text.lower(), r"month", text)
+        self.assertEqual(talk_products.GOOGLE_DESCRIPTION,
+                         "Talk time with Kapy AI in Kapy Notes Pro. Added to the talk time you have, "
+                         "and kept until you use it.")
+        self.assertTrue(talk_products.REVIEW_NOTE.endswith(
+            "It is added to the account's talk time, which is kept until it is used."))
+        self.assertEqual(talk_products.APPLE_DESCRIPTION, "Talk with Kapy. Kept until you use it.")
+        here = os.path.dirname(os.path.abspath(__file__))
+        for path in (os.path.join(here, "talk_products.py"),
+                     os.path.join(here, "..", ".github", "workflows", "store-products.yml")):
+            with open(path, encoding="utf-8") as handle:
+                self.assertNotRegex(handle.read().lower(), r"\bmonth|a month", path)
 
     def test_plan_prints_every_length_offline(self):
         code, log = self.run_script("plan")
         self.assertEqual(code, 0)
         self.assertEqual(self.calls, [])
-        self.assertIn("talk_30   com.kapybara.kapynotes.talk_30   30 min of talk time        $1.49  ₹149", log)
-        self.assertIn("$29.99  ₹2,999", log)
-        self.assertEqual(sum(1 for line in log.splitlines() if line.startswith("talk_")), 20)
+        rows = [line for line in log.splitlines() if line.startswith("talk_")]
+        self.assertEqual(rows, [
+            "talk_300  com.kapybara.kapynotes.talk_300  5 h of talk time           $9.99  ₹999",
+            "talk_600  com.kapybara.kapynotes.talk_600  10 h of talk time         $19.99  ₹1,999",
+            "talk_900  com.kapybara.kapynotes.talk_900  15 h of talk time         $29.99  ₹2,999",
+            "talk_1200 com.kapybara.kapynotes.talk_1200 20 h of talk time         $39.99  ₹3,999",
+            "talk_1500 com.kapybara.kapynotes.talk_1500 25 h of talk time         $49.99  ₹4,999",
+            "talk_1800 com.kapybara.kapynotes.talk_1800 30 h of talk time         $59.99  ₹5,999",
+            "talk_2100 com.kapybara.kapynotes.talk_2100 35 h of talk time         $69.99  ₹6,999",
+            "talk_2400 com.kapybara.kapynotes.talk_2400 40 h of talk time         $79.99  ₹7,999",
+            "talk_2700 com.kapybara.kapynotes.talk_2700 45 h of talk time         $89.99  ₹8,999",
+            "talk_3000 com.kapybara.kapynotes.talk_3000 50 h of talk time         $99.99  ₹9,999",
+        ])
 
     def test_only_picks_one_length(self):
-        self.assertEqual([item.sku for item in talk_products.select("talk_30")], ["talk_30"])
-        self.assertEqual(len(talk_products.select(None)), 20)
-        code, log = self.run_script("plan", "--only", "talk_600")
+        self.assertEqual([item.sku for item in talk_products.select("talk_300")], ["talk_300"])
+        self.assertEqual(len(talk_products.select(None)), 10)
+        code, log = self.run_script("plan", "--only", "talk_3000")
         self.assertEqual(code, 0)
-        self.assertEqual([line.split()[0] for line in log.splitlines() if line.startswith("talk_")], ["talk_600"])
+        self.assertEqual([line.split()[0] for line in log.splitlines() if line.startswith("talk_")], ["talk_3000"])
 
     def test_only_refuses_anything_else(self):
-        for bad in ("talk_45", "talk_0", "talk_630", "talk_030", "30", "TALK_30", "talk_30 "):
+        for bad in ("talk_30", "talk_150", "talk_450", "talk_0", "talk_3300", "talk_0300", "300", "TALK_300",
+                    "talk_300 "):
             code, log = self.run_script("plan", "--only", bad)
             self.assertEqual(code, 1, bad)
-            self.assertIn("--only takes one of talk_30", log)
+            self.assertIn("--only takes one of talk_300, talk_600, ... talk_3000 (5-hour steps)", log)
+
+    def test_the_workflow_takes_the_same_lengths(self):
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".github", "workflows",
+                            "store-products.yml")
+        with open(path, encoding="utf-8") as handle:
+            workflow = handle.read()
+        check = re.search(r'if ! \[\[ "\$ONLY" =~ (\S+) \]\] \|\| \(\( (.+?) \)\); then', workflow)
+        self.assertTrue(check, "the only input check")
+        pattern, arithmetic = check[1], check[2]
+        for minutes in range(0, 3601, 30):
+            wanted = minutes in talk_products.MINUTES
+            bounds = re.fullmatch(r"minutes < (\d+) \|\| minutes > (\d+) \|\| minutes % (\d+) != 0", arithmetic)
+            low, high, step = (int(part) for part in bounds.groups())
+            refused = not re.fullmatch(pattern.replace("[[:digit:]]", r"\d"), f"talk_{minutes}") or \
+                minutes < low or minutes > high or minutes % step != 0
+            self.assertEqual(not refused, wanted, minutes)
+        self.assertIn("only must be talk_300 to talk_3000 in 5-hour steps, or empty for all ten", workflow)
+        self.assertIn("(talk_300 to talk_3000 in 5-hour steps); empty for all ten", workflow)
+        self.assertNotIn("all 20", workflow)
+        self.assertNotIn("talk_600 in half-hour", workflow)
 
 
 class AppleTest(Case):
@@ -423,17 +526,17 @@ class AppleTest(Case):
         code, log = self.run_script("apple", "--dry-run")
         self.assertEqual(code, 0, log)
         self.assertEqual(self.writes(APPLE_HOST), [])
-        self.assertIn('would create the consumable "Talk time 30 min"', log)
-        self.assertIn("would set the price to US$1.49 and ₹149 in India, base territory USA", log)
+        self.assertIn('would create the consumable "Talk time 5 h"', log)
+        self.assertIn("would set the price to US$9.99 and ₹999 in India, base territory USA", log)
         self.assertIn("would make it available in all 5 territories and in new ones", log)
-        self.assertIn("  talk_30     US$1.49    ₹149  (Apple's own ₹149)", log)
-        self.assertIn("  talk_90     US$4.49    ₹449  (Apple's own ₹449)", log)
-        self.assertIn("  talk_600   US$29.99  ₹2,999  (Apple's own ₹2,999)", log)
+        self.assertIn("  talk_300    US$9.99    ₹999  (Apple's own ₹999)", log)
+        self.assertIn("  talk_900   US$29.99  ₹2,999  (Apple's own ₹2,999)", log)
+        self.assertIn("  talk_3000  US$99.99  ₹9,999  (Apple's own ₹9,999)", log)
         self.assertIn("in 0 of 4 territories (India is set by hand and left out)", log)
         self.assertIn("Dry run: nothing was written.", log)
 
     def test_apply_creates_in_order_then_changes_nothing(self):
-        code, log = self.run_script("apple", "--only", "talk_30")
+        code, log = self.run_script("apple", "--only", "talk_300")
         self.assertEqual(code, 0, log)
         self.assertEqual(self.writes(APPLE_HOST), [
             ("POST", "/v2/inAppPurchases"),
@@ -442,80 +545,129 @@ class AppleTest(Case):
             ("POST", "/v1/inAppPurchasePriceSchedules"),
             ("POST", "/v1/inAppPurchaseAvailabilities"),
         ])
-        [iap_id] = [key for key, value in self.apple.iaps.items() if value["productId"].endswith("talk_30")]
+        iap_id = self.apple_id("talk_300")
         self.assertEqual(self.apple.iaps[iap_id], {
-            "name": "Talk time 30 min", "productId": "com.kapybara.kapynotes.talk_30",
+            "name": "Talk time 5 h", "productId": "com.kapybara.kapynotes.talk_300",
             "inAppPurchaseType": "CONSUMABLE", "familySharable": False, "reviewNote": talk_products.REVIEW_NOTE})
         [localization] = self.apple.localizations.values()
         self.assertEqual((localization["locale"], localization["name"], localization["description"]),
-                         ("en-US", "30 min of talk time", "Talk with Kapy. Kept until you use it."))
+                         ("en-US", "5 h of talk time", "Talk with Kapy. Kept until you use it."))
         self.assertEqual(self.apple.schedules[iap_id], {"base": "USA", "points": {
-            "USA": f"pp-{iap_id}-USA-149", "IND": f"pp-{iap_id}-IND-149"}})
+            "USA": f"pp-{iap_id}-USA-999", "IND": f"pp-{iap_id}-IND-999"}})
         self.assertEqual(self.apple.availability[iap_id], {"new": True, "territories": FakeApple.TERRITORIES})
         self.assertIn("App Review screenshot", log)
+        self.assertNotIn("reprice", log.lower())
 
         self.calls.clear()
-        code, log = self.run_script("apple", "--only", "talk_30")
+        code, log = self.run_script("apple", "--only", "talk_300")
         self.assertEqual(code, 0, log)
         self.assertEqual(self.writes(APPLE_HOST), [])
         self.assertIn("  already there", log)
         self.assertIn("1 of 1 already there", log)
 
-    def test_all_twenty_then_a_second_run_writes_nothing(self):
+    def test_all_ten_then_a_second_run_writes_nothing(self):
         code, log = self.run_script("apple")
         self.assertEqual(code, 0, log)
-        self.assertEqual(len(self.writes(APPLE_HOST)), 100)
+        self.assertEqual(len(self.writes(APPLE_HOST)), 50)
         self.calls.clear()
         code, log = self.run_script("apple")
         self.assertEqual(code, 0, log)
         self.assertEqual(self.writes(APPLE_HOST), [])
-        self.assertEqual(log.count("  already there"), 20)
+        self.assertEqual(log.count("  already there"), 10)
+
+    def make_old_priced(self):
+        """talk_300 and talk_600 as they are in the store: the half-hour prices, the old review note."""
+        self.run_script("apple", "--only", "talk_300")
+        self.run_script("apple", "--only", "talk_600")
+        for sku, (cents, rupees) in OLD_PRICES.items():
+            iap_id = self.apple_id(sku)
+            self.apple.iaps[iap_id]["reviewNote"] = OLD_REVIEW_NOTE
+            self.apple.schedules[iap_id]["points"] = {"USA": f"pp-{iap_id}-USA-{cents}",
+                                                      "IND": f"pp-{iap_id}-IND-{rupees}"}
+        self.calls.clear()
+
+    def test_an_existing_product_at_the_old_price_is_repriced_and_reported(self):
+        self.make_old_priced()
+        code, log = self.run_script("apple", "--only", "talk_300", "--dry-run")
+        self.assertEqual(code, 0, log)
+        self.assertEqual(self.writes(APPLE_HOST), [])
+        self.assertIn("would reprice from US$14.99 and ₹1,499 to US$9.99 and ₹999", log)
+        self.assertIn("Would reprice 1: talk_300", log)
+        self.assertIn("0 of 1 already there", log)
+
+        self.calls.clear()
+        code, log = self.run_script("apple")
+        self.assertEqual(code, 0, log)
+        ids = {sku: self.apple_id(sku) for sku in OLD_PRICES}
+        self.assertEqual(sorted(self.writes(APPLE_HOST)[:4]), sorted([
+            ("PATCH", f"/v2/inAppPurchases/{ids['talk_300']}"),
+            ("PATCH", f"/v2/inAppPurchases/{ids['talk_600']}"),
+            ("POST", "/v1/inAppPurchasePriceSchedules"),
+            ("POST", "/v1/inAppPurchasePriceSchedules"),
+        ]))
+        self.assertIn("reprice from US$14.99 and ₹1,499 to US$9.99 and ₹999", log)
+        self.assertIn("reprice from US$29.99 and ₹2,999 to US$19.99 and ₹1,999", log)
+        self.assertIn("Repriced 2: talk_300, talk_600", log)
+        self.assertEqual(self.apple.schedules[ids["talk_300"]], {"base": "USA", "points": {
+            "USA": f"pp-{ids['talk_300']}-USA-999", "IND": f"pp-{ids['talk_300']}-IND-999"}})
+        self.assertEqual(self.apple.schedules[ids["talk_600"]], {"base": "USA", "points": {
+            "USA": f"pp-{ids['talk_600']}-USA-1999", "IND": f"pp-{ids['talk_600']}-IND-1999"}})
+        self.assertEqual(self.apple.iaps[ids["talk_300"]]["reviewNote"], talk_products.REVIEW_NOTE)
+        self.assertIn("0 of 10 already there", log)
+
+        self.calls.clear()
+        code, log = self.run_script("apple")
+        self.assertEqual(code, 0, log)
+        self.assertEqual(self.writes(APPLE_HOST), [])
+        self.assertIn("  already there", log)
+        self.assertIn("10 of 10 already there", log)
+        self.assertNotIn("Repriced", log)
 
     def test_only_what_differs_is_written(self):
-        self.run_script("apple", "--only", "talk_120")
+        self.run_script("apple", "--only", "talk_1200")
         [localization_id] = self.apple.localizations
         self.apple.localizations[localization_id]["name"] = "2 hours"
-        [iap_id] = [key for key, value in self.apple.iaps.items() if value["productId"].endswith("talk_120")]
+        iap_id = self.apple_id("talk_1200")
         self.apple.iaps[iap_id]["reviewNote"] = "old note"
         self.apple.schedules[iap_id]["points"]["USA"] = f"pp-{iap_id}-USA-999"
         self.calls.clear()
-        code, log = self.run_script("apple", "--only", "talk_120")
+        code, log = self.run_script("apple", "--only", "talk_1200")
         self.assertEqual(code, 0, log)
         self.assertEqual(self.writes(APPLE_HOST), [
             ("PATCH", f"/v2/inAppPurchases/{iap_id}"),
             ("PATCH", f"/v2/inAppPurchaseLocalizations/{localization_id}"),
             ("POST", "/v1/inAppPurchasePriceSchedules"),
         ])
-        self.assertEqual(self.apple.localizations[localization_id]["name"], "2 h of talk time")
-        self.assertEqual(self.apple.schedules[iap_id]["points"], {"USA": f"pp-{iap_id}-USA-599",
-                                                                  "IND": f"pp-{iap_id}-IND-599"})
+        self.assertEqual(self.apple.localizations[localization_id]["name"], "20 h of talk time")
+        self.assertEqual(self.apple.schedules[iap_id]["points"], {"USA": f"pp-{iap_id}-USA-3999",
+                                                                  "IND": f"pp-{iap_id}-IND-3999"})
 
     def test_a_wrong_or_missing_india_price_is_put_right(self):
         for spoil in ("wrong", "missing"):
             with self.subTest(spoil=spoil):
                 self.apple = FakeApple()
-                self.run_script("apple", "--only", "talk_120")
-                [iap_id] = [key for key, value in self.apple.iaps.items() if value["productId"].endswith("talk_120")]
+                self.run_script("apple", "--only", "talk_1200")
+                iap_id = self.apple_id("talk_1200")
                 if spoil == "wrong":
                     self.apple.schedules[iap_id]["points"]["IND"] = f"pp-{iap_id}-IND-999"
                 else:
                     del self.apple.schedules[iap_id]["points"]["IND"]
                 self.calls.clear()
-                code, log = self.run_script("apple", "--only", "talk_120")
+                code, log = self.run_script("apple", "--only", "talk_1200")
                 self.assertEqual(code, 0, log)
                 self.assertEqual(self.writes(APPLE_HOST), [("POST", "/v1/inAppPurchasePriceSchedules")])
-                self.assertEqual(self.apple.schedules[iap_id]["points"]["IND"], f"pp-{iap_id}-IND-599")
+                self.assertEqual(self.apple.schedules[iap_id]["points"]["IND"], f"pp-{iap_id}-IND-3999")
                 self.calls.clear()
-                self.assertEqual(self.run_script("apple", "--only", "talk_120")[0], 0)
+                self.assertEqual(self.run_script("apple", "--only", "talk_1200")[0], 0)
                 self.assertEqual(self.writes(APPLE_HOST), [])
 
     def test_a_wrong_base_territory_or_closed_new_territories_is_put_right(self):
-        self.run_script("apple", "--only", "talk_120")
-        [iap_id] = [key for key, value in self.apple.iaps.items() if value["productId"].endswith("talk_120")]
+        self.run_script("apple", "--only", "talk_1200")
+        iap_id = self.apple_id("talk_1200")
         self.apple.schedules[iap_id]["base"] = "IND"
         self.apple.availability[iap_id]["new"] = False
         self.calls.clear()
-        code, log = self.run_script("apple", "--only", "talk_120")
+        code, log = self.run_script("apple", "--only", "talk_1200")
         self.assertEqual(code, 0, log)
         self.assertEqual(self.writes(APPLE_HOST), [("POST", "/v1/inAppPurchasePriceSchedules"),
                                                    ("POST", "/v1/inAppPurchaseAvailabilities")])
@@ -523,60 +675,60 @@ class AppleTest(Case):
         self.assertIs(self.apple.availability[iap_id]["new"], True)
 
     def test_an_approved_version_gets_a_new_one(self):
-        self.run_script("apple", "--only", "talk_30")
+        self.run_script("apple", "--only", "talk_300")
         [version] = self.apple.versions.values()
         version["state"] = "APPROVED"
         [localization] = self.apple.localizations.values()
         localization["description"] = "Old words."
         self.calls.clear()
-        code, log = self.run_script("apple", "--only", "talk_30")
+        code, log = self.run_script("apple", "--only", "talk_300")
         self.assertEqual(code, 0, log)
         self.assertEqual(self.writes(APPLE_HOST), [("POST", "/v1/inAppPurchaseVersions"),
                                                     ("POST", "/v2/inAppPurchaseLocalizations")])
 
     def test_a_version_in_review_stops_the_run(self):
-        self.run_script("apple", "--only", "talk_30")
+        self.run_script("apple", "--only", "talk_300")
         [version] = self.apple.versions.values()
         version["state"] = "WAITING_FOR_REVIEW"
         [localization] = self.apple.localizations.values()
         localization["name"] = "Old name"
         self.calls.clear()
-        code, log = self.run_script("apple", "--only", "talk_30")
+        code, log = self.run_script("apple", "--only", "talk_300")
         self.assertEqual(code, 1)
         self.assertIn("WAITING_FOR_REVIEW", log)
         self.assertEqual(self.writes(APPLE_HOST), [])
 
     def test_no_rupee_point_stops_the_run_before_anything_is_written(self):
-        self.apple.missing.add(("IND", 1049))
+        self.apple.missing.add(("IND", 4999))
         for args in (("apple",), ("apple", "--dry-run")):
             self.calls.clear()
             code, log = self.run_script(*args)
             self.assertEqual(code, 1, args)
-            self.assertIn("Apple has no IND price point at ₹1,049; stopping", log)
+            self.assertIn("Apple has no IND price point at ₹4,999; stopping", log)
             self.assertEqual(self.writes(APPLE_HOST), [])
             self.assertNotIn("would create", log)
 
     def test_apples_own_india_price_is_shown_beside_ours(self):
-        self.apple.own[("IND", 1049)] = 999
-        code, log = self.run_script("apple", "--only", "talk_210", "--dry-run")
+        self.apple.own[("IND", 4999)] = 4499
+        code, log = self.run_script("apple", "--only", "talk_1500", "--dry-run")
         self.assertEqual(code, 0, log)
-        self.assertIn("  talk_210   US$10.49  ₹1,049  (Apple's own ₹999)", log)
+        self.assertIn("  talk_1500  US$49.99  ₹4,999  (Apple's own ₹4,499)", log)
         self.assertNotIn("costs the same as or less", log)
 
     def test_territories_where_a_longer_length_costs_no_more_are_listed(self):
-        self.apple.own[("GBR", 899)] = self.apple.own_price("GBR", 749)
-        self.apple.own[("JPN", 1049)] = self.apple.own_price("JPN", 899) - 1
-        self.apple.own[("IND", 1049)] = 999
-        self.apple.own[("IND", 899)] = 999
+        self.apple.own[("GBR", 1999)] = self.apple.own_price("GBR", 999)
+        self.apple.own[("JPN", 2999)] = self.apple.own_price("JPN", 1999) - 1
+        self.apple.own[("IND", 2999)] = 1999
+        self.apple.own[("IND", 1999)] = 1999
         code, log = self.run_script("apple", "--dry-run")
         self.assertEqual(code, 0, log)
         self.assertIn("costs the same as or less than a shorter one in 2 of 4 territories: GBR, JPN "
                       "(India is set by hand and left out)", log)
 
     def test_a_product_of_another_type_stops_the_run(self):
-        self.apple.iaps["200"] = {"productId": "com.kapybara.kapynotes.talk_30", "name": "Talk time 30 min",
+        self.apple.iaps["200"] = {"productId": "com.kapybara.kapynotes.talk_300", "name": "Talk time 5 h",
                                   "inAppPurchaseType": "NON_CONSUMABLE", "reviewNote": "", "familySharable": False}
-        code, log = self.run_script("apple", "--only", "talk_30")
+        code, log = self.run_script("apple", "--only", "talk_300")
         self.assertEqual(code, 1)
         self.assertIn("not CONSUMABLE", log)
         self.assertEqual(self.writes(APPLE_HOST), [])
@@ -602,20 +754,20 @@ class AppleTest(Case):
 
 
 class GoogleTest(Case):
-    PRODUCT = "com.kapybara.kapynotes.talk_30"
+    PRODUCT = "com.kapybara.kapynotes.talk_300"
 
     def test_dry_run_reads_and_writes_nothing(self):
         code, log = self.run_script("google", "--dry-run")
         self.assertEqual(code, 0, log)
         self.assertEqual(self.writes(PLAY_HOST), [])
-        self.assertEqual(len(self.calls), 20)
+        self.assertEqual(len(self.calls), 10)
         self.assertIn("would create it: US and IN at our prices", log)
         self.assertNotIn("would activate", log)
         self.assertIn('"buy" stays inactive until a run with activate', log)
         self.assertIn("Dry run: nothing was written.", log)
 
     def test_a_dry_run_with_activate_says_it_would_activate(self):
-        code, log = self.run_script("google", "--only", "talk_30", "--dry-run", "--activate")
+        code, log = self.run_script("google", "--only", "talk_300", "--dry-run", "--activate")
         self.assertEqual(code, 0, log)
         self.assertIn('would activate the purchase option "buy"', log)
         self.assertEqual(self.writes(PLAY_HOST), [])
@@ -627,7 +779,7 @@ class GoogleTest(Case):
         self.assertEqual(self.calls, [])
 
     def test_apply_creates_in_order_then_changes_nothing(self):
-        code, log = self.run_script("google", "--only", "talk_30")
+        code, log = self.run_script("google", "--only", "talk_300")
         self.assertEqual(code, 0, log)
         self.assertEqual(self.calls, [
             (PLAY_HOST, "GET", f"{PLAY_PREFIX}/oneTimeProducts/{self.PRODUCT}"),
@@ -635,15 +787,15 @@ class GoogleTest(Case):
             (PLAY_HOST, "PATCH", f"{PLAY_PREFIX}/onetimeproducts/{self.PRODUCT}"),
         ])
         stored = self.play.products[self.PRODUCT]
-        self.assertEqual(stored["listings"], [{"languageCode": "en-US", "title": "30 min of talk time",
+        self.assertEqual(stored["listings"], [{"languageCode": "en-US", "title": "5 h of talk time",
                                                "description": talk_products.GOOGLE_DESCRIPTION}])
         [option] = stored["purchaseOptions"]
         self.assertEqual(option["purchaseOptionId"], "buy")
         self.assertEqual(option["state"], "DRAFT")
         self.assertEqual(option["buyOption"], {"legacyCompatible": True, "multiQuantityEnabled": False})
         prices = {config["regionCode"]: config["price"] for config in option["regionalPricingAndAvailabilityConfigs"]}
-        self.assertEqual(prices["US"], {"currencyCode": "USD", "units": "1", "nanos": 490000000})
-        self.assertEqual(prices["IN"], {"currencyCode": "INR", "units": "149", "nanos": 0})
+        self.assertEqual(prices["US"], {"currencyCode": "USD", "units": "9", "nanos": 990000000})
+        self.assertEqual(prices["IN"], {"currencyCode": "INR", "units": "999", "nanos": 0})
         self.assertEqual(prices["GB"], {"currencyCode": "GBP", "units": "1", "nanos": 290000000})
         self.assertEqual(sorted(prices), ["GB", "IN", "JP", "US"])
         self.assertTrue(all(config["availability"] == "AVAILABLE"
@@ -651,13 +803,13 @@ class GoogleTest(Case):
         self.assertEqual(option["newRegionsConfig"]["availability"], "AVAILABLE")
 
         self.calls.clear()
-        code, log = self.run_script("google", "--only", "talk_30")
+        code, log = self.run_script("google", "--only", "talk_300")
         self.assertEqual(code, 0, log)
         self.assertEqual(self.calls, [(PLAY_HOST, "GET", f"{PLAY_PREFIX}/oneTimeProducts/{self.PRODUCT}")])
         self.assertIn("  already there", log)
 
         self.calls.clear()
-        code, log = self.run_script("google", "--only", "talk_30", "--activate")
+        code, log = self.run_script("google", "--only", "talk_300", "--activate")
         self.assertEqual(code, 0, log)
         self.assertEqual(self.writes(PLAY_HOST), [
             ("POST", f"{PLAY_PREFIX}/oneTimeProducts/{self.PRODUCT}/purchaseOptions:batchUpdateStates")])
@@ -665,40 +817,96 @@ class GoogleTest(Case):
 
         for args in (("--activate",), ()):
             self.calls.clear()
-            code, log = self.run_script("google", "--only", "talk_30", *args)
+            code, log = self.run_script("google", "--only", "talk_300", *args)
             self.assertEqual(code, 0, log)
             self.assertEqual(self.writes(PLAY_HOST), [])
             self.assertIn("1 of 1 already there", log)
             self.assertEqual(self.play.products[self.PRODUCT]["purchaseOptions"][0]["state"], "ACTIVE")
 
-    def test_all_twenty_then_a_second_run_writes_nothing(self):
+    def test_all_ten_then_a_second_run_writes_nothing(self):
         code, log = self.run_script("google")
         self.assertEqual(code, 0, log)
-        self.assertEqual(len(self.writes(PLAY_HOST)), 40)
+        self.assertEqual(len(self.writes(PLAY_HOST)), 20)
         self.calls.clear()
         code, log = self.run_script("google")
         self.assertEqual(code, 0, log)
         self.assertEqual(self.writes(PLAY_HOST), [])
-        self.assertIn("20 of 20 already there", log)
+        self.assertIn("10 of 10 already there", log)
+
+    def make_old_priced(self, state=None):
+        """talk_300 and talk_600 as they are in the store: the half-hour prices, the old description."""
+        for sku, (cents, rupees) in OLD_PRICES.items():
+            self.run_script("google", "--only", sku, *(("--activate",) if state == "ACTIVE" else ()))
+            product = self.play.products[f"{talk_products.BUNDLE}.{sku}"]
+            product["listings"][0]["description"] = OLD_GOOGLE_DESCRIPTION
+            [option] = product["purchaseOptions"]
+            for config in option["regionalPricingAndAvailabilityConfigs"]:
+                if config["regionCode"] == "US":
+                    config["price"] = {"currencyCode": "USD", "units": str(cents // 100),
+                                       "nanos": cents % 100 * 10_000_000}
+                if config["regionCode"] == "IN":
+                    config["price"] = {"currencyCode": "INR", "units": str(rupees), "nanos": 0}
+        self.calls.clear()
+
+    def test_an_existing_product_at_the_old_price_is_repriced_and_reported(self):
+        self.make_old_priced("ACTIVE")
+        code, log = self.run_script("google", "--dry-run")
+        self.assertEqual(code, 0, log)
+        self.assertEqual(self.writes(PLAY_HOST), [])
+        self.assertIn("(reprice from US$14.99 and ₹1,499)", log)
+        self.assertIn("Would reprice 2: talk_300, talk_600", log)
+
+        self.calls.clear()
+        code, log = self.run_script("google", "--only", "talk_300")
+        self.assertEqual(code, 0, log)
+        self.assertEqual(self.writes(PLAY_HOST), [("POST", f"{PLAY_PREFIX}/pricing:convertRegionPrices"),
+                                                  ("PATCH", f"{PLAY_PREFIX}/onetimeproducts/{self.PRODUCT}")])
+        self.assertIn("update the en-US listing, US price, IN price (reprice from US$14.99 and ₹1,499)", log)
+        self.assertIn("Repriced 1: talk_300", log)
+        self.assertIn("0 of 1 already there", log)
+        [option] = self.play.products[self.PRODUCT]["purchaseOptions"]
+        prices = {config["regionCode"]: config["price"] for config in option["regionalPricingAndAvailabilityConfigs"]}
+        self.assertEqual(prices["US"], {"currencyCode": "USD", "units": "9", "nanos": 990000000})
+        self.assertEqual(prices["IN"], {"currencyCode": "INR", "units": "999", "nanos": 0})
+        self.assertEqual(prices["GB"], {"currencyCode": "GBP", "units": "1", "nanos": 290000000})
+        self.assertEqual(option["state"], "ACTIVE")
+
+        self.calls.clear()
+        code, log = self.run_script("google")
+        self.assertEqual(code, 0, log)
+        self.assertIn("(reprice from US$29.99 and ₹2,999)", log)
+        self.assertIn("Repriced 1: talk_600", log)
+        talk_600 = self.play.products[f"{talk_products.BUNDLE}.talk_600"]["purchaseOptions"][0]
+        prices = {config["regionCode"]: config["price"] for config in talk_600["regionalPricingAndAvailabilityConfigs"]}
+        self.assertEqual(prices["US"], {"currencyCode": "USD", "units": "19", "nanos": 990000000})
+        self.assertEqual(prices["IN"], {"currencyCode": "INR", "units": "1999", "nanos": 0})
+
+        self.calls.clear()
+        code, log = self.run_script("google")
+        self.assertEqual(code, 0, log)
+        self.assertEqual(self.writes(PLAY_HOST), [])
+        self.assertIn("10 of 10 already there", log)
+        self.assertNotIn("Repriced", log)
 
     def test_a_wrong_price_is_rewritten_and_an_active_option_left_active(self):
-        self.run_script("google", "--only", "talk_30", "--activate")
+        self.run_script("google", "--only", "talk_300", "--activate")
         [option] = self.play.products[self.PRODUCT]["purchaseOptions"]
         for config in option["regionalPricingAndAvailabilityConfigs"]:
             if config["regionCode"] == "IN":
                 config["price"] = {"currencyCode": "INR", "units": "130", "nanos": 0}
         self.calls.clear()
-        code, log = self.run_script("google", "--only", "talk_30")
+        code, log = self.run_script("google", "--only", "talk_300")
         self.assertEqual(code, 0, log)
         self.assertEqual(self.writes(PLAY_HOST), [("POST", f"{PLAY_PREFIX}/pricing:convertRegionPrices"),
                                                   ("PATCH", f"{PLAY_PREFIX}/onetimeproducts/{self.PRODUCT}")])
         self.assertIn("update the IN price", log)
+        self.assertEqual(self.play.products[self.PRODUCT]["purchaseOptions"][0]["state"], "ACTIVE")
 
     def test_a_closed_region_or_a_buy_option_not_legacy_compatible_is_put_right(self):
         for spoil in ("region", "legacy"):
             with self.subTest(spoil=spoil):
                 self.play = FakePlay()
-                self.run_script("google", "--only", "talk_30")
+                self.run_script("google", "--only", "talk_300")
                 [option] = self.play.products[self.PRODUCT]["purchaseOptions"]
                 if spoil == "region":
                     for config in option["regionalPricingAndAvailabilityConfigs"]:
@@ -707,12 +915,12 @@ class GoogleTest(Case):
                 else:
                     option["buyOption"]["legacyCompatible"] = False
                 self.calls.clear()
-                code, log = self.run_script("google", "--only", "talk_30")
+                code, log = self.run_script("google", "--only", "talk_300")
                 self.assertEqual(code, 0, log)
                 self.assertEqual(self.writes(PLAY_HOST), [("POST", f"{PLAY_PREFIX}/pricing:convertRegionPrices"),
                                                           ("PATCH", f"{PLAY_PREFIX}/onetimeproducts/{self.PRODUCT}")])
                 self.calls.clear()
-                self.assertEqual(self.run_script("google", "--only", "talk_30")[0], 0)
+                self.assertEqual(self.run_script("google", "--only", "talk_300")[0], 0)
                 self.assertEqual(self.writes(PLAY_HOST), [])
 
     def test_403_names_the_permission(self):
@@ -749,10 +957,226 @@ class GoogleTest(Case):
         self.assertNotIn("disabled", log)
 
 
+class RetireTest(Case):
+    def test_the_list_is_the_eighteen_half_hour_lengths_and_never_a_length_still_sold(self):
+        self.assertEqual(len(RETIRED), 18)
+        self.assertEqual(list(talk_products.RETIRED), RETIRED)
+        self.assertEqual(RETIRED[0], 30)
+        self.assertEqual(RETIRED[-1], 570)
+        self.assertNotIn(300, talk_products.RETIRED)
+        self.assertNotIn(600, talk_products.RETIRED)
+        self.assertFalse(set(talk_products.RETIRED) & set(talk_products.MINUTES))
+        self.assertEqual([sku for sku, _ in talk_products.retired_ids()], [f"talk_{m}" for m in RETIRED])
+
+    def test_a_list_that_reaches_a_length_still_sold_is_refused(self):
+        self.patch(talk_products, "RETIRED", (*talk_products.RETIRED, 600))
+        self.seed_apple(600)
+        code, log = self.run_script("retire", "apple")
+        self.assertEqual(code, 1)
+        self.assertIn("still sold", log)
+        self.assertEqual(self.calls, [])
+
+    def test_it_needs_a_store_and_takes_no_only_or_activate(self):
+        for args in (("retire",), ("retire", "apple", "--only", "talk_30"), ("retire", "google", "--activate"),
+                     ("plan", "apple"), ("apple", "google")):
+            self.calls.clear()
+            code, log = self.run_script(*args)
+            self.assertEqual(code, 1, args)
+            self.assertEqual(self.calls, [], args)
+
+    def seed_store_apple(self):
+        """The retired lengths, talk_300 and talk_600 with their prices, a length not on the list, and the app's other product."""
+        retired = self.seed_apple_retired()
+        still_sold = {minutes: self.seed_apple(minutes) for minutes in (300, 600, 900, 630)}
+        return retired, still_sold
+
+    def test_apple_dry_run_deletes_nothing(self):
+        retired, still_sold = self.seed_store_apple()
+        before = copy.deepcopy(self.apple.iaps)
+        code, log = self.run_script("retire", "apple", "--dry-run")
+        self.assertEqual(code, 0, log)
+        self.assertEqual([call for call in self.calls if call[1] != "GET"], [])
+        self.assertEqual(self.apple.iaps, before)
+        self.assertEqual(log.count("would delete talk_"), 18)
+        self.assertIn("would delete talk_30\n", log)
+        self.assertIn("would delete talk_570\n", log)
+        self.assertNotIn("talk_300", log.replace("talk_30\n", ""))
+        self.assertIn("Would delete 18", log)
+        self.assertIn("Dry run: nothing was written.", log)
+
+    def test_apple_deletes_exactly_the_eighteen_then_says_already_gone(self):
+        retired, still_sold = self.seed_store_apple()
+        code, log = self.run_script("retire", "apple")
+        self.assertEqual(code, 0, log)
+        self.assertEqual(self.writes(APPLE_HOST), [("DELETE", f"/v2/inAppPurchases/{retired[minutes]}")
+                                                   for minutes in RETIRED])
+        self.assertEqual(self.apple.deleted, [f"{talk_products.BUNDLE}.talk_{minutes}" for minutes in RETIRED])
+        self.assertEqual(sorted(value["productId"] for value in self.apple.iaps.values()),
+                         sorted([f"{talk_products.BUNDLE}.storage_5gb",
+                                 *(f"{talk_products.BUNDLE}.talk_{minutes}" for minutes in still_sold)]))
+        self.assertIn("Deleted 18", log)
+        self.assertIn("0 of 18 already gone", log)
+
+        self.calls.clear()
+        code, log = self.run_script("retire", "apple")
+        self.assertEqual(code, 0, log)
+        self.assertEqual(self.writes(APPLE_HOST), [])
+        self.assertEqual(log.count(": already gone"), 18)
+        self.assertIn("18 of 18 already gone", log)
+        self.assertIn("Deleted 0", log)
+
+    def test_apple_ready_to_submit_may_be_deleted(self):
+        retired = self.seed_apple_retired("READY_TO_SUBMIT")
+        code, log = self.run_script("retire", "apple")
+        self.assertEqual(code, 0, log)
+        self.assertEqual(len(self.apple.deleted), 18)
+
+    def test_apple_a_product_that_was_ever_submitted_stops_the_run_with_nothing_deleted(self):
+        states = ("WAITING_FOR_REVIEW", "IN_REVIEW", "APPROVED", "REJECTED", "DEVELOPER_ACTION_NEEDED",
+                  "PENDING_BINARY_APPROVAL", "REMOVED_FROM_SALE", "DEVELOPER_REMOVED_FROM_SALE",
+                  "PROCESSING_CONTENT", "WAITING_FOR_UPLOAD", "SOMETHING_NEW", None)
+        for state in states:
+            for last in (False, True):
+                with self.subTest(state=state, last=last):
+                    self.apple = FakeApple()
+                    retired = self.seed_apple_retired()
+                    self.apple.states[retired[570 if last else 30]] = state
+                    for args in (("retire", "apple"), ("retire", "apple", "--dry-run")):
+                        self.calls.clear()
+                        code, log = self.run_script(*args)
+                        self.assertEqual(code, 1, log)
+                        self.assertIn("Nothing was deleted", log)
+                        self.assertIn(f"talk_{570 if last else 30} is {state}", log)
+                        self.assertEqual([call for call in self.calls if call[1] != "GET"], [])
+                        self.assertEqual(self.apple.deleted, [])
+                        self.assertEqual(len(self.apple.iaps), 19)
+
+    def test_apple_a_missing_product_is_already_gone_and_the_rest_go(self):
+        retired = self.seed_apple_retired()
+        del self.apple.iaps[retired[90]]
+        code, log = self.run_script("retire", "apple")
+        self.assertEqual(code, 0, log)
+        self.assertIn("  talk_90: already gone", log)
+        self.assertIn("1 of 18 already gone", log)
+        self.assertEqual(len(self.apple.deleted), 17)
+
+    def test_apple_a_product_gone_between_the_read_and_the_delete_is_not_an_error(self):
+        retired = self.seed_apple_retired()
+        self.refuse[("DELETE", f"/v2/inAppPurchases/{retired[60]}")] = (404, {"errors": [{
+            "status": "404", "code": "NOT_FOUND", "title": "Not found"}]})
+        code, log = self.run_script("retire", "apple")
+        self.assertEqual(code, 0, log)
+        self.assertEqual(len(self.apple.deleted), 17)
+
+    def test_apple_a_refused_delete_names_the_role_and_no_body(self):
+        retired = self.seed_apple_retired()
+        self.refuse[("DELETE", f"/v2/inAppPurchases/{retired[30]}")] = (403, {"errors": [{
+            "status": "403", "code": "FORBIDDEN_ERROR", "title": "Forbidden", "detail": f"key {KEY_ID} issuer {ISSUER}"}]})
+        code, log = self.run_script("retire", "apple")
+        self.assertEqual(code, 1)
+        self.assertIn(f"DELETE /v2/inAppPurchases/{retired[30]} -> 403 FORBIDDEN_ERROR: Forbidden", log)
+        self.assertNotIn(KEY_ID, log)
+        self.assertNotIn(ISSUER, log)
+        self.assertEqual(self.apple.deleted, [])
+
+    def seed_store_google(self, state="DRAFT"):
+        retired = self.seed_play_retired(state)
+        still_sold = {minutes: self.seed_play(minutes, "ACTIVE") for minutes in (300, 600, 900, 630)}
+        return retired, still_sold
+
+    def test_google_dry_run_deletes_nothing(self):
+        retired, still_sold = self.seed_store_google()
+        before = copy.deepcopy(self.play.products)
+        code, log = self.run_script("retire", "google", "--dry-run")
+        self.assertEqual(code, 0, log)
+        self.assertEqual(self.writes(PLAY_HOST), [])
+        self.assertEqual(self.play.products, before)
+        self.assertEqual(len(self.calls), 18)
+        self.assertEqual(log.count("would delete talk_"), 18)
+        self.assertIn("Would delete 18", log)
+        self.assertIn("Dry run: nothing was written.", log)
+
+    def test_google_deletes_exactly_the_eighteen_then_says_already_gone(self):
+        retired, still_sold = self.seed_store_google()
+        code, log = self.run_script("retire", "google")
+        self.assertEqual(code, 0, log)
+        self.assertEqual(self.writes(PLAY_HOST), [("DELETE", f"{PLAY_PREFIX}/oneTimeProducts/{retired[minutes]}")
+                                                  for minutes in RETIRED])
+        self.assertEqual(self.play.deleted, list(retired.values()))
+        self.assertEqual(sorted(self.play.products), sorted(still_sold.values()))
+        self.assertIn("Deleted 18", log)
+
+        self.calls.clear()
+        code, log = self.run_script("retire", "google")
+        self.assertEqual(code, 0, log)
+        self.assertEqual(self.writes(PLAY_HOST), [])
+        self.assertEqual(log.count(": already gone"), 18)
+        self.assertIn("18 of 18 already gone", log)
+        self.assertEqual(sorted(self.play.products), sorted(still_sold.values()))
+
+    def test_google_an_option_that_is_not_active_may_be_deleted(self):
+        for state in ("DRAFT", "INACTIVE", "INACTIVE_PUBLISHED"):
+            with self.subTest(state=state):
+                self.play = FakePlay()
+                self.seed_play_retired(state)
+                code, log = self.run_script("retire", "google")
+                self.assertEqual(code, 0, log)
+                self.assertEqual(len(self.play.deleted), 18)
+
+    def test_google_an_active_option_stops_the_run_with_nothing_deleted(self):
+        for minutes in (30, 270, 570):
+            with self.subTest(minutes=minutes):
+                self.play = FakePlay()
+                retired = self.seed_play_retired()
+                self.play.products[retired[minutes]]["purchaseOptions"].append(
+                    {"purchaseOptionId": "other", "state": "ACTIVE"})
+                for args in (("retire", "google"), ("retire", "google", "--dry-run")):
+                    self.calls.clear()
+                    code, log = self.run_script(*args)
+                    self.assertEqual(code, 1, log)
+                    self.assertIn("Nothing was deleted", log)
+                    self.assertIn(f"talk_{minutes} has an active purchase option", log)
+                    self.assertEqual(self.writes(PLAY_HOST), [])
+                    self.assertEqual(self.play.deleted, [])
+                    self.assertEqual(len(self.play.products), 18)
+
+    def test_google_a_missing_product_is_already_gone_and_the_rest_go(self):
+        retired = self.seed_play_retired()
+        del self.play.products[retired[90]]
+        code, log = self.run_script("retire", "google")
+        self.assertEqual(code, 0, log)
+        self.assertIn("  talk_90: already gone", log)
+        self.assertEqual(len(self.play.deleted), 17)
+
+    def test_google_a_refused_delete_names_the_permission_and_no_message(self):
+        retired = self.seed_play_retired()
+        self.refuse[("DELETE", f"{PLAY_PREFIX}/oneTimeProducts/{retired[30]}")] = (403, {"error": {
+            "status": "PERMISSION_DENIED", "message": f"{CLIENT_EMAIL} lacks access; token {GOOGLE_TOKEN}"}})
+        code, log = self.run_script("retire", "google")
+        self.assertEqual(code, 1)
+        self.assertIn(f"DELETE {PLAY_PREFIX}/oneTimeProducts/{retired[30]} -> 403 PERMISSION_DENIED", log)
+        self.assertNotIn(CLIENT_EMAIL, log)
+        self.assertNotIn(GOOGLE_TOKEN, log)
+        self.assertEqual(self.play.deleted, [])
+
+
 class SecretsTest(Case):
     def test_no_secret_reaches_the_log(self):
         logs = []
         for args in (("apple", "--dry-run"), ("apple",), ("apple",), ("google", "--dry-run"), ("google",)):
+            code, log = self.run_script(*args)
+            self.assertEqual(code, 0, log)
+            logs.append(log)
+        self.seed_apple_retired("WAITING_FOR_REVIEW")
+        self.seed_play_retired("ACTIVE")
+        for args in (("retire", "apple"), ("retire", "google"), ("retire", "apple", "--dry-run")):
+            code, log = self.run_script(*args)
+            self.assertEqual(code, 1, log)
+            logs.append(log)
+        self.apple, self.play = FakeApple(), FakePlay()
+        self.seed_apple_retired()
+        self.seed_play_retired()
+        for args in (("retire", "apple", "--dry-run"), ("retire", "google"), ("retire", "apple"), ("retire", "google")):
             code, log = self.run_script(*args)
             self.assertEqual(code, 0, log)
             logs.append(log)
