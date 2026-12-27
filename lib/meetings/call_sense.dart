@@ -4,8 +4,9 @@ import 'package:clock/clock.dart';
 
 import 'meeting_audio.dart';
 
-/// Apps people call in, by bundle id, that count on the microphone alone:
-/// a call in one may play nothing until someone speaks.
+/// Apps people call in, that count on the microphone alone: a call in one
+/// may play nothing until someone speaks. By bundle id on the Mac, by
+/// lower-case exe name on Windows and by process binary name on Linux.
 const Set<String> knownCallApps = {
   'us.zoom.xos',
   'com.microsoft.teams2',
@@ -23,6 +24,31 @@ const Set<String> knownCallApps = {
   'org.telegram.desktop',
   'org.whispersystems.signal-desktop',
   'com.logmein.GoToMeeting',
+  'zoom.exe',
+  'ms-teams.exe',
+  'teams.exe',
+  'slack.exe',
+  'discord.exe',
+  'ciscocollabhost.exe',
+  'webexmta.exe',
+  'atmgr.exe',
+  'skype.exe',
+  'whatsapp.exe',
+  'whatsapp.root.exe',
+  'telegram.exe',
+  'signal.exe',
+  'g2mcomm.exe',
+  'goto.exe',
+  'zoom',
+  'teams-for-linux',
+  'slack',
+  'Discord',
+  'discord',
+  'skypeforlinux',
+  'telegram-desktop',
+  'Telegram',
+  'signal-desktop',
+  'CiscoCollabHost',
 };
 
 /// Apple's own apps a call can be in: every other app of Apple's that
@@ -60,18 +86,30 @@ String? personName(String name, String bundleId) {
 /// for as long: a call does both, while dictation, Siri's listener and
 /// voice recorders only listen. An app in [knownCallApps] needs only the
 /// listening. The system listening never counts, nor does Kapy Notes.
-/// The call lasts until the app has let go of the microphone.
+/// The call lasts until the app has let go of the microphone; one that
+/// listens again within [comeBack] is the same call, counted at once.
 class CallSense {
-  CallSense({this.hold = const Duration(seconds: 3), this.ownBundleId = ''});
+  CallSense({
+    this.hold = const Duration(seconds: 3),
+    this.comeBack = const Duration(seconds: 5),
+    this.ownBundleId = '',
+  });
 
   /// How long an app must listen, and play, before it counts.
   final Duration hold;
+
+  /// How soon after its call ended an app back on the microphone is still
+  /// in that call, as after a rejoin or a change of microphone.
+  final Duration comeBack;
 
   /// Kapy Notes', whose own listening is never a call.
   final String ownBundleId;
 
   final _calls = StreamController<CallChange>.broadcast(sync: true);
   final _apps = <String, _App>{};
+
+  /// When each app's last call ended, for [comeBack].
+  final _endedAt = <String, DateTime>{};
   bool _disposed = false;
 
   /// The calls: started once an app counts, ended as it lets go of the
@@ -102,6 +140,7 @@ class CallSense {
             state
               ..call = false
               ..shown = null;
+            _endedAt[key] = now;
             _calls.add(CallEnded(shown));
           }
         } else if (state.call && state.shown == app) {
@@ -129,6 +168,9 @@ class CallSense {
     state.timer?.cancel();
     final listening = state.listeningSince;
     if (state.call || listening == null || _disposed) return;
+    final now = clock.now();
+    _endedAt.removeWhere((_, at) => now.difference(at) > comeBack);
+    if (_endedAt.remove(key) != null) return _count(state);
     var due = listening.add(hold);
     if (!knownCallApps.contains(key)) {
       final playing = state.playingSince;
@@ -136,11 +178,15 @@ class CallSense {
       final played = playing.add(hold);
       if (played.isAfter(due)) due = played;
     }
-    final wait = due.difference(clock.now());
+    final wait = due.difference(now);
     if (wait > Duration.zero) {
       state.timer = Timer(wait, () => _judge(key, state));
       return;
     }
+    _count(state);
+  }
+
+  void _count(_App state) {
     final shown = state.listening.values.first;
     state
       ..call = true
@@ -154,6 +200,7 @@ class CallSense {
       state.timer?.cancel();
     }
     _apps.clear();
+    _endedAt.clear();
     unawaited(_calls.close());
   }
 }
