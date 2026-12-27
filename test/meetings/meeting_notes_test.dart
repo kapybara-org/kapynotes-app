@@ -429,6 +429,31 @@ void main() {
     }
   });
 
+  test('a name that climbs out of the recordings folder finds nothing, even '
+      'where a recording sits above it', () async {
+    final folder = await _finishedFolder(root);
+    final inner = Directory('${folder.path}/inner')..createSync();
+    final made = MeetingNotes(
+      store: store,
+      notes: notes,
+      transcriber: () => words,
+      ai: () => ai,
+      device: () => 'Sanjay’s MacBook Air',
+      now: () => now,
+      folders: () async => inner,
+    );
+    addTearDown(made.dispose);
+    final ref = NoteMeetingRef(
+      offset: 0,
+      hash: '${NoteMeetingRef.hashPrefix}..',
+      key: Uint8List(32),
+      startedAt: 0,
+      durationMs: 0,
+      stage: MeetingNoteStage.done,
+    );
+    expect(await made.soundOf(ref), isNull);
+  });
+
   test('a deleted note lets its meeting go', () async {
     ai = null;
     words.ready = TranscriberReadiness.needsDownload;
