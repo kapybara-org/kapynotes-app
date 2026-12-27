@@ -208,6 +208,29 @@ class KapyTalk extends ChangeNotifier {
   Future<void> start() async {
     if (_phase != TalkPhase.opening || _stopped != null) return;
     if (!await _audio.allowed()) return _finish(TalkStop.microphoneDenied);
+    // The sound first, the socket after: a phone locked the moment Call is
+    // pressed keeps an app with its sound running awake, and puts one still
+    // waiting on the network to sleep.
+    final Stream<Uint8List> sound;
+    try {
+      sound = await _audio.hear();
+    } on Object {
+      return _finish(TalkStop.noMicrophone);
+    }
+    if (_stopped != null) return;
+    _subscriptions
+      ..add(sound.listen(_onSound))
+      ..add(
+        _audio.presses.listen(
+          (press) => switch (press) {
+            TalkPress.mute => mute(true),
+            TalkPress.unmute => mute(false),
+            TalkPress.end => unawaited(end()),
+            TalkPress.call => pauseForCall(),
+            TalkPress.carryOn => unawaited(resume()),
+          },
+        ),
+      );
     final TalkConnection connection;
     try {
       connection = await _connect();
@@ -229,26 +252,8 @@ class KapyTalk extends ChangeNotifier {
       'context': context,
     });
     if (speed != 1) _send({'t': 'speed', 'speed': speed});
-    final Stream<Uint8List> sound;
-    try {
-      sound = await _audio.hear();
-    } on Object {
-      return end(TalkStop.noMicrophone);
-    }
-    if (_stopped != null) return;
-    _subscriptions
-      ..add(sound.listen(_onSound))
-      ..add(
-        _audio.presses.listen(
-          (press) => switch (press) {
-            TalkPress.mute => mute(true),
-            TalkPress.unmute => mute(false),
-            TalkPress.end => unawaited(end()),
-            TalkPress.call => pauseForCall(),
-            TalkPress.carryOn => unawaited(resume()),
-          },
-        ),
-      );
+    if (_muted) _send({'t': 'mute', 'muted': true});
+    if (_pausedForCall) _send({'t': 'pause'});
     final networkChanges = _networkChanges;
     if (networkChanges != null) {
       // Another network: this socket is gone with the last one, so the talk

@@ -513,16 +513,38 @@ void main() {
       expect(denied.stopped, TalkStop.microphoneDenied);
       expect(opened, isFalse);
 
+      // The sound opens before the socket, so a microphone that won't open
+      // never opens one either.
       audio
         ..allow = true
         ..noMicrophone = true;
-      final none = talk();
+      final none = talk(
+        connect: () async {
+          opened = true;
+          return connection;
+        },
+      );
       await none.start();
       expect(none.stopped, TalkStop.noMicrophone);
-      expect(connection.sent.last, {'t': 'end'});
-      expect(connection.closed, isTrue);
+      expect(opened, isFalse);
     },
   );
+
+  test('the sound starts before the socket is opened, so a phone locked '
+      'the moment Call is pressed keeps the talk awake', () async {
+    final waiting = Completer<TalkConnection>();
+    final it = talk(connect: () => waiting.future);
+    unawaited(it.start());
+    await pumpEventQueue();
+    expect(audio.mic.hasListener, isTrue);
+    expect(it.phase, TalkPhase.opening);
+    // A call or Mute pressed while it opens is told to the server with start.
+    it.mute(true);
+    waiting.complete(connection);
+    await pumpEventQueue();
+    expect(connection.kinds.take(2), ['start', 'mute']);
+    await it.end();
+  });
 
   test(
     'the server ending it, the socket dropping, and ending it here',

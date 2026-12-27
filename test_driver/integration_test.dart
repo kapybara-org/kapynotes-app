@@ -44,9 +44,19 @@ Future<void> main() async {
             isolateId: event.isolate!.id,
             args: {'name': name, 'error': ?error},
           );
+        case 'kapynotes.deviceLog':
+          // What the app has to say, in the run's own log: an app built
+          // once for every test prints nowhere a run reads.
+          stderr.writeln('app: ${event.extensionData?.data['line']}');
         case 'kapynotes.deviceAction':
           final action = '${event.extensionData?.data['action']}';
-          final error = await _act(device, action);
+          String? error;
+          try {
+            error = await _act(device, action);
+          } on Object catch (thrown) {
+            // Answered all the same, so the test is never left waiting.
+            error = '$thrown';
+          }
           if (error != null) stderr.writeln('Could not $action: $error');
           await service.callServiceExtension(
             'ext.kapynotes.deviceAction',
@@ -144,6 +154,10 @@ end run
 /// `expand:Recording paused`. An emulator's keyboard is swiped with
 /// `swipe:` and a key pressed with `key:`, as each says below.
 Future<String?> _act(String device, String action) async {
+  if (action.startsWith('record:') &&
+      Platform.environment['KAPYNOTES_NO_RECORDING'] == '1') {
+    return 'no recording in a run that counts';
+  }
   if (action.startsWith('record:')) {
     return _record(device, action.substring(7));
   }

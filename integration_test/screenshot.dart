@@ -79,6 +79,16 @@ Future<String?> deviceAction(
   );
 }
 
+/// Says [line] in the test's log and, where a host reads the device, in the
+/// run's own log too, which an app built for every phone test never reaches
+/// with its prints.
+void hostLog(String line) {
+  debugPrint(line);
+  if (hostReadsScreens) {
+    developer.postEvent('kapynotes.deviceLog', {'line': line});
+  }
+}
+
 /// Whether the run's host reads the device's screen and acts on it, as
 /// tool/ci/phone_screenshots.sh has it do.
 const hostReadsScreens = String.fromEnvironment('KAPYNOTES_DEVICE_SHOTS') != '';

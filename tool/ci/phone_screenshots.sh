@@ -36,7 +36,8 @@
 # to build/screenshots/phone-progress.txt as they happen, so a job stopped
 # mid-run still shows which file it was on.
 # PHONE_REPEAT (1) runs each file that many times in a row, for a test that
-# must hold every time.
+# must hold every time, and then nothing is filmed: a simulator filming is
+# slow, and a run that counts must not lean on it.
 # PHONE_TESTS, when set, names the only tests to run, such as
 # `phone_recording_away`, for a run that checks one test. A name that isn't
 # one of the phone tests below fails the run, so a typo, or a desktop test
@@ -144,6 +145,7 @@ if [[ -n ${PHONE_TESTS:-} && -z $picked ]]; then
   exit 1
 fi
 PHONE_TESTS=$picked
+if (( ${PHONE_REPEAT:-1} > 1 )); then export KAPYNOTES_NO_RECORDING=1; fi
 if [[ $device == --check ]]; then
   map=$(dirname "$0")/../../integration_test/phones.dart
   for name in $phone_tests; do
