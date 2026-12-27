@@ -109,6 +109,43 @@ void main() {
     });
   });
 
+  test('so does one on Windows or Linux, named by its exe or binary', () {
+    fakeAsync((time) {
+      start();
+      listen(const CallApp(pid: 900, bundleId: 'zoom.exe', name: 'Zoom'));
+      listen(
+        const CallApp(pid: 901, bundleId: 'teams-for-linux', name: 'Teams'),
+      );
+      listen(const CallApp(pid: 902, bundleId: 'notepad.exe', name: 'Notepad'));
+      time.elapse(const Duration(seconds: 3));
+      expect(said, ['started 900', 'started 901']);
+    });
+  });
+
+  test('a call back on the microphone within 5 s is the same call, counted '
+      'at once; later, it is judged again', () {
+    fakeAsync((time) {
+      start();
+      listen(_call);
+      play(_call);
+      time.elapse(const Duration(seconds: 3));
+      listen(_call, on: false);
+      play(_call, on: false);
+      time.elapse(const Duration(seconds: 4));
+      listen(_call);
+      expect(said, ['started 640', 'ended 640', 'started 640']);
+
+      listen(_call, on: false);
+      time.elapse(const Duration(seconds: 6));
+      listen(_call);
+      time.elapse(const Duration(seconds: 5));
+      expect(said, hasLength(4), reason: 'listening alone, too late');
+      play(_call);
+      time.elapse(const Duration(seconds: 3));
+      expect(said.last, 'started 640');
+    });
+  });
+
   test('a browser call: the helper that listens and the one that plays are '
       'one app', () {
     fakeAsync((time) {

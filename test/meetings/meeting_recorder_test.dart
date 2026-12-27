@@ -621,6 +621,33 @@ void main() {
     });
   });
 
+  test('a call that lets go of the microphone for a moment, longer than '
+      'the sense waits to judge it but inside the grace, records on', () async {
+    final rejoin = MeetingRecorder(
+      audio: audio,
+      folders: () async => root,
+      callEndGrace: const Duration(milliseconds: 600),
+      sense: CallSense(hold: const Duration(milliseconds: 400)),
+    );
+    addTearDown(rejoin.dispose);
+    await rejoin.init();
+    audio.startCall(_zoom);
+    await settle(const Duration(milliseconds: 450));
+    expect((rejoin.value as Asked).call, _zoom);
+    await rejoin.record();
+    expect(rejoin.value, isA<Recording>());
+
+    audio.endCall(_zoom);
+    await settle(const Duration(milliseconds: 350));
+    audio.startCall(_zoom);
+    await settle(const Duration(milliseconds: 1000));
+    expect(
+      (rejoin.value as Recording).call,
+      _zoom,
+      reason: 'back inside the grace, so the same recording goes on',
+    );
+  });
+
   group('what was recorded is not lost', () {
     test('a full disk ends the recording and keeps it', () async {
       await recorder.record();
