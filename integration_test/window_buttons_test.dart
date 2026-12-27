@@ -371,21 +371,34 @@ void main() {
     await check('back from full screen');
 
     // Just the note, with its keys, and back.
-    Future<void> justTheNote() async {
+    Future<void> keys() async {
       await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
       await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
       await tester.sendKeyEvent(LogicalKeyboardKey.keyS);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
-      await settle();
     }
 
-    await justTheNote();
+    await keys();
+    await settle();
     await soft('Just the note', () async {
       expect(prefs.justTheNote, isTrue);
     });
+    // ignore: avoid_print
+    print('BUTTONS only the note: ${(await frames())['buttons']}');
     await shot('just-the-note');
-    await justTheNote();
+    // Where the close button is, and how clear, as the row comes back:
+    // [x, y, width, height, shown, alpha, alpha on screen].
+    await keys();
+    final clock = Stopwatch()..start();
+    while (clock.elapsedMilliseconds < 400) {
+      final close = ((await frames())['buttons']! as List<Object?>).first;
+      // ignore: avoid_print
+      print('BUTTONS row back +${clock.elapsedMilliseconds} ms: $close');
+      await tester.pump();
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+    }
+    await settle();
     await soft('back from Just the note', () async {
       expect(prefs.justTheNote, isFalse);
     });

@@ -317,6 +317,8 @@ final class WindowButtons {
         return [
           Double(frame.minX), Double(top), Double(frame.width), Double(frame.height),
           button.isHidden || button.alphaValue < 0.5 ? 0 : 1,
+          Double(button.alphaValue),
+          Double(button.layer?.presentation()?.opacity ?? button.layer?.opacity ?? -1),
         ]
       }
       var corner = -1.0
@@ -347,11 +349,19 @@ final class WindowButtons {
     guard let window else { return }
     let visible = always || shown || window.styleMask.contains(.fullScreen)
     let buttons = self.buttons
+    var unhidden = false
     if visible {
       for button in buttons where button.isHidden {
         button.alphaValue = 0
         button.isHidden = false
+        unhidden = true
       }
+    }
+    // Shown again, AppKit lays them out at its own place: have it do that
+    // now, while they are still clear, and move them before they fade in.
+    if unhidden, shown {
+      buttons.first?.superview?.superview?.layoutSubtreeIfNeeded()
+      place()
     }
     NSAnimationContext.runAnimationGroup(
       { context in
