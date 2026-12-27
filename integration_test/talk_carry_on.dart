@@ -85,11 +85,13 @@ class _TimedKapyAi extends KapyAiController {
     TalkAudio audio, {
     String? noteId,
     TalkConnector? connect,
+    TalkOpening opening = TalkOpening.ask,
   }) {
     final talk = super.startTalk(
       _TimedAudio(audio),
       noteId: noteId,
       connect: connect,
+      opening: opening,
     );
     var phase = talk.phase;
     var down = false;
