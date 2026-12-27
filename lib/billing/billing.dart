@@ -192,7 +192,7 @@ class Billing extends ChangeNotifier {
     if (plan == null || !plan.deviceLimitOn) return null;
     final devices = plan.devices;
     if (devices != null && devices.places == null) return null;
-    return proDevicePlaces;
+    return _terms?.devicePlaces ?? proDevicePlaces;
   }
 
   /// What a refusal of one more device at web checkout means, in words.
@@ -534,10 +534,15 @@ class Billing extends ChangeNotifier {
       if (_userId != id) {
         return const PurchaseFailed('Sign in again to continue.');
       }
-      if (!(plan?.devices?.canAdd ?? false)) {
-        return PurchaseFailed(
-          plan?.devices?.places == null ? deviceNoLimit : deviceNeedsPro,
-        );
+      final devices = plan?.devices;
+      if (!(devices?.canAdd ?? false)) {
+        return PurchaseFailed(switch ((plan, devices)) {
+          // Not known yet: offline, or an answer still on its way.
+          (null, _) => 'Couldn’t reach Kapy cloud. Try again.',
+          (_, final devices?) when devices.places == null => deviceNoLimit,
+          (final plan?, null) when !plan.deviceLimitOn => deviceNoLimit,
+          _ => deviceNeedsPro,
+        });
       }
     }
     if (usesWebCheckout) return _buyOnWeb(sku, id);

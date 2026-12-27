@@ -272,6 +272,14 @@ void main() {
       expect(billing.devicesPromised, 3);
       expect(billing.devicePlaces, isNull);
       expect(billing.canAddDevice, isFalse);
+      final refused = await billing.buy(Sku.device1);
+      expect((refused as PurchaseFailed).message, Billing.deviceNeedsPro);
+      expect(store.log.where((l) => l.startsWith('buy')), isEmpty);
+
+      // The number is the server's, signed in as signed out.
+      termsApi.devicePlaces = 5;
+      await terms.refreshIfStale();
+      expect(billing.devicesPromised, 5);
     });
 
     test('an account with no limit keeps the old words', () async {
