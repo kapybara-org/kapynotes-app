@@ -48,6 +48,7 @@ import 'data/usage_counts.dart';
 import 'notify/app_reminders.dart';
 import 'notify/day_check_in.dart';
 import 'notify/meeting_reminders.dart';
+import 'notify/reminder.dart' show ReminderTap;
 import 'speech/sherpa_transcriber.dart';
 import 'speech/speech_api.dart';
 import 'sync/account.dart';
@@ -123,7 +124,8 @@ Future<void> main([List<String> args = const []]) async {
   final calendars = CalendarSource.forThisDevice(store);
   // Reminders on notes, tasks and, while its switch is on, meetings, handed
   // to the system or kept by the app. Nothing touches the system until
-  // start(), behind the first frame.
+  // start(), behind the first frame, but a desktop's read of the tap that
+  // started the app, beside the notes'.
   final reminders = appReminders(
     notes: notes,
     days: days,
@@ -236,6 +238,7 @@ Future<void> main([List<String> args = const []]) async {
   }
 
   DesktopIntegration? desktopIntegration;
+  ReminderTap? tapped;
   if (AppPlatform.isDesktop) {
     // Desktop needs the saved window geometry before its native window is
     // shown, and the geometry lives in the same file as the notes. The window
@@ -248,6 +251,7 @@ Future<void> main([List<String> args = const []]) async {
       notes.load(),
       windowManager.ensureInitialized(),
       RegionTime.refresh(),
+      launchTap(reminders, days).then((tap) => tapped = tap),
     ]);
     StartupLog.mark('notes-loaded');
     prefs.load();
@@ -316,6 +320,7 @@ Future<void> main([List<String> args = const []]) async {
       days: days,
       chats: chats,
       reminders: reminders,
+      launchTap: tapped,
       calendars: calendars,
       memories: memories,
       // Here, where no test runs: see KapyNotesApp.deepLinks.

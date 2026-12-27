@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/platform.dart';
@@ -9,8 +11,12 @@ import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/rates.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
+import 'package:kapy_notes/notify/app_reminders.dart' show launchTap;
 import 'package:kapy_notes/notify/day_check_in.dart';
+import 'package:kapy_notes/notify/reminder.dart';
 import 'package:kapy_notes/notify/reminder_scheduler.dart';
+import 'package:kapy_notes/ui/editor/note_editor.dart';
+import 'package:kapy_notes/ui/home_page.dart';
 import 'package:kapy_notes/ui/check_in/check_in_offer_row.dart';
 import 'package:kapy_notes/ui/check_in/check_in_time.dart';
 import 'package:kapy_notes/ui/sidebar.dart' show NoteRow;
@@ -42,12 +48,20 @@ class _App {
 }
 
 /// The app over a fresh store with a scheduler on a fake system, as a first
-/// run when [firstRun] says so.
+/// run when [firstRun] says so. [tapped] is the payload of a notification
+/// that started it, pressed with [tappedBy]: a phone reads it beside the
+/// notes, and a desktop's `main()` before the app is built. With [held],
+/// the system hasn't said yet. Into [seen] goes each note an editor showed,
+/// in order, from the first frame on, and '' for the page with none.
 Future<_App> _launch(
   WidgetTester tester, {
   bool firstRun = false,
   Size? size,
   MemoryStore? over,
+  String? tapped,
+  String? tappedBy,
+  Completer<void>? held,
+  List<String>? seen,
 }) async {
   final store = over ?? MemoryStore();
   if (!firstRun && over == null) {
@@ -66,11 +80,17 @@ Future<_App> _launch(
   final prefs = LayoutPrefs(store);
   final shortcuts = ShortcutPrefs(store);
   final days = NoteDayStore(store);
-  await notes.load();
-  await days.load();
+  final desktop = !AppPlatform.isMobile;
+  if (tapped == null || desktop) {
+    await notes.load();
+    await days.load();
+  }
   prefs.load();
   shortcuts.load();
-  final host = fakes.FakeHost();
+  final host = fakes.FakeHost()
+    ..launch = tapped
+    ..launchedBy = tappedBy
+    ..launchHeld = held;
   final checkIn = DayCheckIn(prefs: prefs.checkIn, notes: notes, days: days);
   final reminders = ReminderScheduler(
     host: host,
@@ -79,6 +99,9 @@ Future<_App> _launch(
     stale: () => checkIn.stale,
   );
   addTearDown(reminders.dispose);
+  final read = tapped != null && desktop
+      ? await launchTap(reminders, days)
+      : null;
   await tester.pumpWidget(
     KapyNotesApp(
       store: store,
@@ -88,8 +111,29 @@ Future<_App> _launch(
       shortcuts: shortcuts,
       days: days,
       reminders: reminders,
+      launchTap: read,
     ),
   );
+  if (seen != null || tapped != null) {
+    seen ??= [];
+    for (var i = 0; i < 300; i++) {
+      final shown = [
+        for (final editor in tester.widgetList<NoteEditor>(
+          find.byType(NoteEditor),
+        ))
+          editor.noteId,
+        if (find.byType(HomePage).evaluate().isNotEmpty) '',
+      ];
+      if (shown.isNotEmpty && (seen.isEmpty || seen.last != shown.first)) {
+        seen.add(shown.first);
+      }
+      if (!tester.binding.hasScheduledFrame &&
+          find.byType(HomePage).evaluate().isNotEmpty) {
+        break;
+      }
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+  }
   await tester.pumpAndSettle();
   return _App(store, notes, prefs, shortcuts, days, host, reminders);
 }
@@ -120,6 +164,32 @@ void _on(TargetPlatform platform) {
 }
 
 Finder get _offer => find.byKey(const ValueKey('check-in-offer'));
+
+/// The payload of [day]'s question, today's when it doesn't say.
+String _questionFor({DateTime? day}) {
+  final question = checkInReminders(
+    today: day ?? DateTime.now(),
+    minute: 21 * 60,
+    answered: false,
+  ).first;
+  return question.tap.payload(
+    at: DateTime.now(),
+    exact: true,
+    actions: question.actions,
+  );
+}
+
+/// What an earlier open left: Groceries last opened and, on a phone, the
+/// list on screen.
+Future<MemoryStore> _leftOnGroceries(WidgetTester tester) async {
+  final app = await _launch(tester);
+  final groceries = app.notes.create(body: 'Groceries\nOat milk');
+  app.prefs.lastOpenedNoteId = groceries.id;
+  app.prefs.phoneNoteOpen = false;
+  await app.store.flush();
+  await tester.pumpWidget(const SizedBox());
+  return app.store;
+}
 
 /// The app opened again over what an earlier open left, as after a quit;
 /// on a phone, back on Home's list unless [toList] says not.
@@ -435,6 +505,153 @@ void main() {
       await tester.pumpAndSettle();
       expect(_offer, findsOneWidget);
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+  });
+
+  group('a start from a notification', () {
+    testWidgets('on a phone left on the list, Write opens on a new entry for '
+        'the day, with the cursor in it, never another note first', (
+      tester,
+    ) async {
+      _on(TargetPlatform.iOS);
+      final store = await _leftOnGroceries(tester);
+      final seen = <String>[];
+      final app = await _launch(
+        tester,
+        over: store,
+        tapped: _questionFor(),
+        tappedBy: 'write',
+        seen: seen,
+      );
+      final entry = app.notes.notes.where(isDayEntry).single;
+      expect(seen, [entry.id]);
+      expect(app.prefs.lastOpenedNoteId, entry.id);
+      expect(app.days.shownDayOf(entry.id), isNotNull);
+      expect(FocusManager.instance.primaryFocus, isNotNull);
+      expect(app.reminders.taps.pending, isNull, reason: 'opened once');
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+    testWidgets("last night's, tapped the next morning, opens on last night's "
+        'entry', (tester) async {
+      _on(TargetPlatform.android);
+      final now = DateTime.now();
+      final yesterday = DateTime(now.year, now.month, now.day - 1);
+      final first = await _launch(tester);
+      first.reminders.taps.offer(_questionFor(day: yesterday));
+      await tester.pumpAndSettle();
+      final entry = first.notes.notes.where(isDayEntry).single;
+      first.notes.updateBody(entry.id, 'My day\nDinner with Meera.');
+      final groceries = first.notes.create(body: 'Groceries\nOat milk');
+      first.prefs.lastOpenedNoteId = groceries.id;
+      await tester.pumpWidget(const SizedBox());
+
+      final seen = <String>[];
+      final app = await _launch(
+        tester,
+        over: first.store,
+        tapped: _questionFor(day: yesterday),
+        seen: seen,
+      );
+      expect(seen, [entry.id]);
+      expect(app.notes.notes.where(isDayEntry), hasLength(1));
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    testWidgets('left unwritten, the entry it opened on goes as its tab '
+        'closes, as one a tap opens does', (tester) async {
+      _on(TargetPlatform.macOS);
+      final first = await _launch(tester);
+      final groceries = first.notes.create(body: 'Groceries\nOat milk');
+      first.prefs.lastOpenedNoteId = groceries.id;
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(const SizedBox());
+
+      final app = await _launch(
+        tester,
+        over: first.store,
+        tapped: _questionFor(),
+      );
+      final entry = app.notes.notes.where(isDayEntry).single;
+      expect(app.prefs.lastOpenedNoteId, entry.id);
+      await pressShortcut(
+        tester,
+        app.shortcuts.bindingFor(ShortcutAction.closeTab)!,
+      );
+      expect(app.notes.byId(entry.id), isNull, reason: 'nothing written');
+      expect(app.notes.byId(groceries.id), isNotNull);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+    testWidgets("a note's reminder opens on its note, over the list and "
+        'whatever was open', (tester) async {
+      _on(TargetPlatform.iOS);
+      final first = await _launch(tester);
+      final dentist = first.notes.create(body: 'Dentist\nCall at nine');
+      final groceries = first.notes.create(body: 'Groceries\nOat milk');
+      first.prefs.lastOpenedNoteId = groceries.id;
+      first.prefs.phoneNoteOpen = false;
+      await tester.pumpWidget(const SizedBox());
+      final tap = ReminderTap(
+        ReminderKind.note,
+        recordId: dentist.id,
+        noteId: dentist.id,
+      );
+      final seen = <String>[];
+      final app = await _launch(
+        tester,
+        over: first.store,
+        tapped: tap.payload(at: DateTime.now(), exact: true),
+        seen: seen,
+      );
+      expect(seen, [dentist.id]);
+      expect(app.reminders.taps.pending, isNull);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+    testWidgets('when the system is slow to say, it starts as it always does, '
+        'and opens the entry once it has said', (tester) async {
+      _on(TargetPlatform.iOS);
+      final first = await _launch(tester);
+      final groceries = first.notes.create(body: 'Groceries\nOat milk');
+      first.prefs.lastOpenedNoteId = groceries.id;
+      await tester.pumpWidget(const SizedBox());
+      final held = Completer<void>();
+      final seen = <String>[];
+      final app = await _launch(
+        tester,
+        over: first.store,
+        tapped: _questionFor(),
+        held: held,
+        seen: seen,
+      );
+      expect(seen.where((id) => id.isNotEmpty), everyElement(groceries.id));
+      expect(app.notes.notes.where(isDayEntry), isEmpty);
+
+      held.complete();
+      await tester.pumpAndSettle();
+      final entry = app.notes.notes.where(isDayEntry).single;
+      expect(app.prefs.lastOpenedNoteId, entry.id);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+    for (final platform in [TargetPlatform.macOS, TargetPlatform.windows]) {
+      testWidgets('on a computer, the window opens on the entry, even with a '
+          'note set to open on', (tester) async {
+        _on(platform);
+        final first = await _launch(tester);
+        final groceries = first.notes.create(body: 'Groceries\nOat milk');
+        first.prefs.defaultNoteId = groceries.id;
+        await tester.pumpAndSettle();
+        await tester.pumpWidget(const SizedBox());
+
+        final seen = <String>[];
+        final app = await _launch(
+          tester,
+          over: first.store,
+          tapped: _questionFor(),
+          tappedBy: 'write',
+          seen: seen,
+        );
+        final entry = app.notes.notes.where(isDayEntry).single;
+        expect(seen, [entry.id]);
+        expect(app.prefs.defaultNoteId, groceries.id, reason: 'still theirs');
+      }, variant: TargetPlatformVariant.only(platform));
+    }
   });
 
   group('a tap on the question', () {

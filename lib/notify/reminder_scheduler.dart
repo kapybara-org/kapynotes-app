@@ -109,6 +109,7 @@ class ReminderScheduler {
   static const Duration _look = Duration(minutes: 1);
 
   final Completer<ReminderTap?> _launched = Completer();
+  bool _launchRead = false;
   Timer? _settleTimer;
   Timer? _clockTimer;
   Future<void>? _running;
@@ -132,16 +133,18 @@ class ReminderScheduler {
   DateTime? _wallSeen;
   Stopwatch _awake = clock.stopwatch();
 
-  /// The tap that started the app, once the system has said; null when none
-  /// did.
-  Future<ReminderTap?> get launched => _launched.future;
+  /// Readies the system's side and takes the tap that started the app, once:
+  /// what [start] begins with, and what a desktop asks for ahead of its
+  /// first frame. The tap, once the system has said; null when none did.
+  Future<ReminderTap?> readLaunch() {
+    if (!_launchRead) {
+      _launchRead = true;
+      unawaited(_readLaunch());
+    }
+    return _launched.future;
+  }
 
-  /// Readies the system's side, takes the tap that started the app, and
-  /// makes the first pass once the data is read. From then on every change
-  /// makes another.
-  Future<void> start() async {
-    if (_started) return;
-    _started = true;
+  Future<void> _readLaunch() async {
     String? payload;
     String? action;
     try {
@@ -157,6 +160,15 @@ class ReminderScheduler {
     }
     taps.offer(payload, action);
     _launched.complete(taps.pending);
+  }
+
+  /// Takes the tap that started the app (see [readLaunch]) and makes the
+  /// first pass once the data is read. From then on every change makes
+  /// another.
+  Future<void> start() async {
+    if (_started) return;
+    _started = true;
+    await readLaunch();
     await _ready?.call();
     if (_disposed) return;
     _changes?.addListener(_changed);

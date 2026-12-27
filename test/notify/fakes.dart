@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/notify/reminder.dart';
@@ -54,6 +56,10 @@ class FakeHost implements ReminderHost {
   bool permitted = true;
   String? launch;
   String? launchedBy;
+
+  /// While set and not complete, the system hasn't said what started the
+  /// app.
+  Completer<void>? launchHeld;
   Set<int> refuse = {};
   ReminderResponse? onTap;
   VoidCallback? onClockChanged;
@@ -68,7 +74,10 @@ class FakeHost implements ReminderHost {
   }
 
   @override
-  Future<String?> launchPayload() async => launch;
+  Future<String?> launchPayload() async {
+    await launchHeld?.future;
+    return launch;
+  }
 
   @override
   Future<String?> launchAction() async => launchedBy;

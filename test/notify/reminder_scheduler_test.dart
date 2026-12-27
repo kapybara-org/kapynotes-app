@@ -313,7 +313,7 @@ void main() {
       host.launch = tap.payload(at: now, exact: true);
       final s = scheduler();
       await s.start();
-      expect(await s.launched, tap);
+      expect(await s.readLaunch(), tap);
       expect(s.taps.take(), tap);
       expect(s.taps.take(), isNull);
 

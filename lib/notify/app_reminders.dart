@@ -10,6 +10,7 @@ import '../data/task_library.dart';
 import 'day_check_in.dart';
 import 'meeting_reminders.dart';
 import 'plugin_reminder_host.dart';
+import 'reminder.dart';
 import 'reminder_host.dart';
 import 'reminder_scheduler.dart';
 import 'reminder_source.dart';
@@ -71,6 +72,26 @@ ReminderScheduler appReminders({
       ];
     },
   );
+}
+
+/// How long a start waits for the system to say which reminder, if any,
+/// started the app. Longer, and it starts as it always does.
+const Duration launchTapWait = Duration(milliseconds: 300);
+
+/// The reminder tap that started the app, read before its first page is
+/// built so that page is the tap's note: null when none did, or when the
+/// system hasn't said within [launchTapWait]. A question's tap has the
+/// notes' [days] read too, so its day's entry can be found.
+Future<ReminderTap?> launchTap(
+  ReminderScheduler reminders,
+  NoteDayStore? days,
+) async {
+  final tap = await reminders.readLaunch().timeout(
+    launchTapWait,
+    onTimeout: () => null,
+  );
+  if (tap?.kind == ReminderKind.checkIn) await days?.load();
+  return tap;
 }
 
 /// Hands the system the last plan again in the zone the device is in now,

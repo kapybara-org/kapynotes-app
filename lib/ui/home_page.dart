@@ -278,6 +278,7 @@ class HomePage extends StatefulWidget {
     this.folders,
     this.days,
     this.reminderTaps,
+    this.openingNoteId,
     required this.store,
     this.welcomeNoteId,
     this.launchIntent = LaunchIntent.open,
@@ -329,6 +330,11 @@ class HomePage extends StatefulWidget {
   /// Taps on reminders, for a phone's page to open: its note, or Tasks with
   /// the task's Details. Null on a desktop, whose window opens them.
   final ReminderTaps? reminderTaps;
+
+  /// The note this launch opens on, ahead of the one it would: a reminder's,
+  /// tapped with the app closed, on its own day and, on a phone, over the
+  /// list.
+  final String? openingNoteId;
 
   /// The times tasks and notes keep, for the calendar. Left out, the ones
   /// this build keeps; a test hands over its own.
@@ -856,12 +862,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       _showRowOf(_todayShown, picked: true);
     }
     final opening = widget.prefs.resolveOpeningNoteId(ids);
-    final launch =
-        widget.prefs.defaultNoteId ??
-        (saved ? null : opening ?? widget.notes.lastEditedNote?.id);
+    final tapped = widget.openingNoteId;
+    final launch = tapped != null && ids.contains(tapped)
+        ? tapped
+        : widget.prefs.defaultNoteId ??
+              (saved ? null : opening ?? widget.notes.lastEditedNote?.id);
     if (launch != null && ids.contains(launch)) {
       _showDayOf(launch);
       _workspace.open(launch);
+      if (launch == tapped) _phonePageOpen = true;
     }
     _watchMidnight();
     _selectedId = _workspace.selectedNoteId;
@@ -3900,10 +3909,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       notes: widget.notes,
       days: widget.days,
     );
-    final asked = day == null || day.isAfter(checkIn.today)
-        ? checkIn.today
-        : day;
+    final asked = checkIn.askedDay(day);
     if (checkIn.entryOf(asked) case final entry?) {
+      // One a launch made for the tap (see [HomePage.openingNoteId]) goes
+      // again unwritten, as one made here does.
+      if (entry.isUntouchedDayEntry) {
+        _freshNoteIds.add(entry.id);
+        _dayEntryIds.add(entry.id);
+      }
       _openTaskNote(entry.id);
       _focusSelectedEditorAtEnd();
       return;
@@ -3912,10 +3925,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       unawaited(_explainNoteLimit(creating: true));
       return;
     }
-    final note = widget.notes.create(body: Note.dayEntryBody, authored: false);
+    final note = checkIn.makeEntry(asked);
     _freshNoteIds.add(note.id);
     _dayEntryIds.add(note.id);
-    widget.days?.startOn(note.id, asked);
     setState(() {
       _archiveQuery = '';
       _archiveMode = false;

@@ -396,7 +396,7 @@ void main() {
         ..launchedBy = 'write';
       final s = scheduler();
       await s.start();
-      final tap = await s.launched;
+      final tap = await s.readLaunch();
       expect(tap?.kind, ReminderKind.checkIn);
       expect(tap?.action, ReminderAction.write);
       s.dispose();

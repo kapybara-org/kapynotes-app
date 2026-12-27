@@ -73,6 +73,8 @@ import 'data/store_updates.dart';
 import 'data/update_checker.dart';
 import 'data/usage_counts.dart';
 import 'images/image_picker.dart';
+import 'notify/app_reminders.dart' show launchTap;
+import 'notify/day_check_in.dart';
 import 'notify/reminder.dart';
 import 'notify/reminder_scheduler.dart';
 import 'mcp/mcp_library.dart';
@@ -128,6 +130,7 @@ class KapyNotesApp extends StatefulWidget {
     this.days,
     this.chats,
     this.reminders,
+    this.launchTap,
     this.memories,
     this.recording,
     this.kapyAi,
@@ -185,6 +188,11 @@ class KapyNotesApp extends StatefulWidget {
   /// Reminders on notes and tasks; null leaves them out. Started in `main()`,
   /// where no test runs.
   final ReminderScheduler? reminders;
+
+  /// The reminder tap that started the app, where it was read before the
+  /// app was built, as a desktop's `main()` reads it with the notes. Where
+  /// the notes are read here, the tap is read beside them.
+  final ReminderTap? launchTap;
 
   /// What Kapy AI remembers, which the account syncs; Kapy AI keeps its own
   /// where this is null.
@@ -662,6 +670,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       onSummarized: () => _storeRating?.summaryFinished(),
     );
     if (widget.notes.isLoaded) {
+      _openOnLaunchTap(widget.launchTap);
       _activateLoadedApp(
         intent: _launchedForShare ? LaunchIntent.share : LaunchIntent.open,
       );
@@ -716,20 +725,13 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     // A reminder tapped with the app closed opens its note first. The
     // platform has said by the time the notes are read; it is not waited on
     // for long when it has not.
-    final reminder = widget.reminders?.launched.timeout(
-      const Duration(milliseconds: 300),
-      onTimeout: () => null,
-    );
+    final reminders = widget.reminders;
+    final tapped = reminders == null ? null : launchTap(reminders, widget.days);
     await widget.notes.load();
-    final tapped = await reminder;
+    final tap = await tapped;
     final intent = await launch;
     if (!mounted) return;
-    if (tapped != null &&
-        tapped.kind == ReminderKind.note &&
-        widget.notes.byId(tapped.noteId) != null) {
-      widget.reminders?.taps.take();
-      widget.prefs.lastOpenedNoteId = tapped.noteId;
-    }
+    _openOnLaunchTap(tap);
 
     widget.prefs.load();
     widget.shortcuts.load();
@@ -743,6 +745,37 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     // note being thrown away — so no edit path counts references, and this
     // answers the question in one place instead.
     unawaited(widget.notes.sweepBlobs());
+  }
+
+  /// The note the first page opens on, for a reminder tapped with the app
+  /// closed: a note's own note, or the entry of the day the question asked
+  /// about, made now when it has none, so the page never shows another note
+  /// first. The question's tap stays waiting, for the page to put the cursor
+  /// in it. Null opens the note the app would.
+  String? _launchNoteId;
+
+  void _openOnLaunchTap(ReminderTap? tap) {
+    if (tap == null || tap != widget.reminders?.taps.pending) return;
+    switch (tap.kind) {
+      case ReminderKind.note:
+        if (widget.notes.byId(tap.noteId) == null) return;
+        widget.reminders?.taps.take();
+        _launchNoteId = tap.noteId;
+      case ReminderKind.checkIn:
+        final checkIn = DayCheckIn(
+          prefs: widget.prefs.checkIn,
+          notes: widget.notes,
+          days: widget.days,
+        );
+        final day = checkIn.askedDay(dayOfKey(tap.recordId));
+        _launchNoteId =
+            checkIn.entryOf(day)?.id ??
+            (widget.account?.noteLimit?.canCreate ?? true
+                ? checkIn.makeEntry(day).id
+                : null);
+      case ReminderKind.task || ReminderKind.meeting:
+        return;
+    }
   }
 
   void _activateLoadedApp({
@@ -855,8 +888,8 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   /// Opens a tapped reminder in a desktop's window: its note, or Tasks with
   /// the task's Details. The window's actions are the home page's, set a
   /// frame after it mounts, so a tap that came first waits a few frames for
-  /// them. A note's tap that started the app opens as its first note (see
-  /// [_hydrateInBackground]); a phone's page opens the rest itself.
+  /// them. The note of a tap that started the app is its first page's (see
+  /// [_openOnLaunchTap]); a phone's page opens the rest itself.
   void _openReminderTap([int frames = 0]) {
     final integration = widget.desktopIntegration;
     final taps = widget.reminders?.taps;
@@ -1368,6 +1401,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
                     reminderTaps: widget.desktopIntegration == null
                         ? widget.reminders?.taps
                         : null,
+                    openingNoteId: _launchNoteId,
                     store: widget.store,
                     welcomeNoteId: _welcomeNoteId,
                     launchIntent: _launchIntent,

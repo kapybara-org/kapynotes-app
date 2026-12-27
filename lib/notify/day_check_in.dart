@@ -124,6 +124,21 @@ class DayCheckIn {
   /// Today's entry, written in or not.
   Note? get todaysEntry => entryOf(today);
 
+  /// The day a tapped question opens: the [day] it asked about, or today
+  /// when it says none or a day still to come.
+  DateTime askedDay(DateTime? day) {
+    final asked = day == null ? null : dateOnlyOf(day);
+    return asked == null || asked.isAfter(today) ? today : asked;
+  }
+
+  /// A new entry for [day], under its name alone: made by the app, in no
+  /// notebook, never hidden, and on that day.
+  Note makeEntry(DateTime day) {
+    final note = _notes.create(body: Note.dayEntryBody, authored: false);
+    _days?.startOn(note.id, dateOnlyOf(day));
+    return note;
+  }
+
   /// Whether today is answered: its entry has words in it.
   bool get answered {
     final entry = todaysEntry;
