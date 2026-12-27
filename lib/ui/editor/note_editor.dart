@@ -53,7 +53,7 @@ import '../../data/shortcut_prefs.dart';
 import '../compact_icon_button.dart';
 import '../focus_ring.dart';
 import '../notebook_paper.dart';
-import '../page_toolbar.dart' show NotePathLine, PagePlace, RowInset;
+import '../page_toolbar.dart' show NotePathLine, PagePlace, RowEdge, RowInset;
 import '../page_turn.dart' show HiddenWhileTurning, PageTurn;
 import '../celebrate.dart';
 import '../kapy_cursor_peek.dart';
@@ -137,6 +137,7 @@ import 'slash_command_menu.dart';
 import 'slash_commands.dart';
 import '../../sync/presence.dart';
 import 'live_text_card.dart';
+import '../tonal_button.dart';
 
 /// [edit] is where in the old body the change happened, as the editor saw
 /// it; null when it cannot say. See [NotesStore.updateDocument].
@@ -563,9 +564,6 @@ class NoteEditor extends StatefulWidget {
 }
 
 class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
-  /// Between the window's toolbar row and the first line under it.
-  static const double _rowGap = 12;
-
   static const _pasteAsPlainTextLabel = 'Paste plain text';
 
   /// The first retry waits well past the 100 ms or so an IME that took the
@@ -1131,6 +1129,9 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
 
   /// The note's field, once built.
   NoteFieldState? get _field => _fieldKey.currentState;
+
+  /// How far the field's lines go on under the row and the bar.
+  EdgeInsets _bleed = EdgeInsets.zero;
 
   void _onShortcutsChanged() {
     if (mounted) setState(() {});
@@ -4721,7 +4722,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           ),
         ),
         actions: [
-          TextButton(
+          QuietTextButton(
             onPressed: () => Navigator.of(context).pop(false),
             child: const Text('Cancel'),
           ),
@@ -10450,7 +10451,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     // note stand below the row.
     final underRow = widget.phone ? 0.0 : RowInset.of(context);
     if (underRow > 0 && !_findOpen) {
-      basePadding = basePadding.copyWith(top: underRow + _rowGap);
+      basePadding = basePadding.copyWith(top: underRow + RowEdge.gap);
     }
     final noteFolders = EditorMetrics.page || widget.phone
         ? NoteFolders.maybeOf(context)
@@ -10491,6 +10492,14 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
               (tableName == null ? metaGap : 0)
         : 0.0;
     basePadding = basePadding.copyWith(top: basePadding.top + metaAbove);
+    // The lines slide on under the row and the bar at the foot, where the
+    // page fades them out, instead of stopping short of them.
+    _bleed = EdgeInsets.only(
+      top: underRow > 0 && !_findOpen ? basePadding.top : 0,
+      bottom: barRoom > 0 && !recordingShown && !widget.cramped
+          ? basePadding.bottom
+          : 0,
+    );
     final writingSize = textStyle.fontSize ?? kDefaultFontSize;
     final mobileTableCell = AppPlatform.isMobile ? _activeTableCell() : null;
     final statusShown = widget.readOnly || widget.typing.isNotEmpty;
@@ -11422,6 +11431,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                 controller: _controller,
                 focusNode: _focusNode,
                 scrollController: _scrollController,
+                bleed: _bleed,
                 autofocus: !widget.readOnly && widget.autofocus,
                 revealOnOpen:
                     AppPlatform.isMobile && widget.ensureKeyboardVisible,

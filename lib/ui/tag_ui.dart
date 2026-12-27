@@ -13,6 +13,7 @@ import 'editor/editor_context_menu.dart';
 import 'pill_scroller.dart';
 import 'settings_rows.dart';
 import 'tag_colours.dart';
+import 'tonal_button.dart';
 
 /// A tag as the lists offer it, with how many notes carry it.
 typedef TagEntry = ({Tag tag, int count});
@@ -992,7 +993,7 @@ Future<void> deleteTag(BuildContext context, TagStore store, TagEntry entry) {
         "the tag goes, and notes it coloured take their next tag's colour.",
       ),
       actions: [
-        TextButton(
+        QuietTextButton(
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Cancel'),
         ),

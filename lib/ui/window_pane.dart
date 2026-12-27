@@ -2,7 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/theme.dart';
 
-/// A pane standing [inset] in from the window's edges, with [radius] corners:
+/// A pane standing [inset] in from the window's edges, with [radius] corners,
+/// which share the centre of a macOS 26 window's 26 corner (26 − 8 = 18):
 /// the rail and the notes list on the left, Kapy AI or the calendar on the
 /// right (Liquid Glass, Final M1 and M3). It casts the board's lift and a
 /// half-point ring, and under Increase Contrast it is outlined. What it holds

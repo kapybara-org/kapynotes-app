@@ -326,21 +326,34 @@ void main() {
   });
 
   group('New beside the way back to the list', () {
-    testWidgets('its plus is the sage that marks the main action', (
-      tester,
-    ) async {
+    testWidgets('it is the one filled button: a white plus on a round accent '
+        'fill, the colour behind the icon rather than on it', (tester) async {
       await tester.pumpWidget(
         harness(toolbar(listVisible: false, onNew: () {})),
       );
 
+      final palette = tester.element(newButton).palette;
       final plus = tester.widget<KapyIcon>(
         find.descendant(of: newButton, matching: find.byType(KapyIcon)),
       );
-      expect(plus.color, tester.element(newButton).palette.accentText);
+      expect(plus.color, palette.onAccent);
+      final fill = tester
+          .widgetList<Container>(
+            find.descendant(of: newButton, matching: find.byType(Container)),
+          )
+          .map((box) => box.decoration)
+          .whereType<BoxDecoration>()
+          .single;
+      expect(fill.shape, BoxShape.circle);
+      expect(fill.color, palette.accentFill);
+      final showsList = tester.widget<KapyIcon>(
+        find.descendant(of: showList, matching: find.byType(KapyIcon)),
+      );
+      expect(showsList.color, palette.textSecondary);
     });
 
     testWidgets(
-      'sits 2 after it in its capsule, the same quiet button, and makes what the '
+      'sits 2 after it in its capsule, the same size, and makes what the '
       'list\'s New makes',
       (tester) async {
         var made = 0;

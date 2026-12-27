@@ -83,6 +83,14 @@ class MainFlutterWindow: NSWindow {
     self.backgroundColor = NSColor.clear
     self.isOpaque = false
     self.titlebarAppearsTransparent = true
+    // macOS 26 gives a window with a toolbar its larger, 26 corner, so the
+    // panes' 18 corners, 8 in, share its centre (Liquid Glass's concentric
+    // corners). The toolbar holds nothing: the row is Flutter's.
+    if #available(macOS 26, *) {
+      self.toolbar = NSToolbar(identifier: "kapynotes.window")
+      self.toolbarStyle = .unified
+      self.titlebarSeparatorStyle = .none
+    }
     self.contentViewController = hostViewController
     self.setFrame(windowFrame, display: true)
 

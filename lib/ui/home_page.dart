@@ -219,6 +219,7 @@ import 'import/import_notes.dart';
 import '../import/import_model.dart' show ImportInput;
 import 'draw/drawing_canvas.dart';
 import '../audio/live_text.dart';
+import 'tonal_button.dart';
 
 /// The narrowest desktop layout that holds the notes list beside the page.
 /// Narrower, the window keeps the rail and the page and opens the list over
@@ -4629,7 +4630,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           ),
         ),
         actions: [
-          TextButton(
+          QuietTextButton(
             onPressed: () => Navigator.of(context).pop(false),
             child: const Text('Cancel'),
           ),
@@ -6226,6 +6227,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   ),
                 ),
               ),
+              if (shown)
+                Positioned(
+                  left: start,
+                  right: aside,
+                  bottom: 0,
+                  child: const KapyBarEdge(),
+                ),
               if (shown)
                 Positioned(
                   left: start + KapyPageBar.margin,

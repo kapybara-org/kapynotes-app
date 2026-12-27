@@ -339,6 +339,37 @@ class KapyPageBar extends StatelessWidget {
   }
 }
 
+/// The page's soft edge over its foot, under [KapyPageBar], which a note
+/// slides beneath as it scrolls (Liquid Glass's scroll edge): the page's
+/// colour, solid behind the bar's lower part, then fading to nothing where
+/// a note's last line stands at rest. The same on glass and on the solid
+/// looks.
+class KapyBarEdge extends StatelessWidget {
+  const KapyBarEdge({super.key});
+
+  /// How much of the edge, from the bottom, is the page's colour at full
+  /// strength.
+  static const double solid = 0.4;
+
+  @override
+  Widget build(BuildContext context) {
+    final paper = context.palette.paperColor;
+    return IgnorePointer(
+      child: Container(
+        height: KapyPageBar.roomOf(context),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.bottomCenter,
+            end: Alignment.topCenter,
+            stops: const [0, solid, 1],
+            colors: [paper, paper, paper.withMultipliedAlpha(0)],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// How much of the page's foot [KapyPageBar] covers, for what scrolls under
 /// it to keep its last line, row or total clear of it. Zero where the bar
 /// isn't over the page.

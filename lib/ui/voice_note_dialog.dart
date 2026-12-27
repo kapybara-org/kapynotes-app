@@ -727,7 +727,7 @@ class _VoiceNoteViewState extends State<VoiceNoteView> {
             'to apply them now.',
           ),
           actions: [
-            TextButton(
+            QuietTextButton(
               onPressed: () => Navigator.of(context).pop(false),
               child: const Text('Later'),
             ),
@@ -1136,7 +1136,7 @@ class _VoiceNoteViewState extends State<VoiceNoteView> {
         title: const Text('Delete this voice note?'),
         content: const Text('Removes the audio, transcript, and summary.'),
         actions: [
-          TextButton(
+          QuietTextButton(
             onPressed: () => Navigator.of(context).pop(false),
             child: const Text('Cancel'),
           ),

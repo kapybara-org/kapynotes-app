@@ -81,6 +81,7 @@ import 'spaces_rail.dart' show SignedOutFace;
 import 'store_update_notice.dart';
 import 'tag_ui.dart';
 import 'theme_cards.dart';
+import 'tonal_button.dart';
 import 'touch_sheet.dart';
 import 'link/link_approve.dart';
 import 'voice_consent_sheet.dart';

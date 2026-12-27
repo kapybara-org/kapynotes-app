@@ -69,6 +69,7 @@ class NoteField extends StatefulWidget {
     this.keyboardRoom,
     this.onKeyboardRoom,
     this.coveredBelow = 0,
+    this.bleed = EdgeInsets.zero,
     this.onFloatingCursor,
   });
 
@@ -186,6 +187,11 @@ class NoteField extends StatefulWidget {
   /// field, such as Kapy AI's sheet, so the note's last lines can scroll up
   /// above it.
   final double coveredBelow;
+
+  /// How far over and under the field its lines go on being drawn as they
+  /// scroll out of it: under the window's row and the bar at the page's
+  /// foot, which they slide beneath, where the page fades them out.
+  final EdgeInsets bleed;
 
   @override
   State<NoteField> createState() => NoteFieldState();
@@ -2210,6 +2216,9 @@ class NoteFieldState extends State<NoteField>
     return heights.topOf(line) - (scroll.hasClients ? scroll.offset : 0.0);
   }
 
+  /// How far over and under its box the field draws its lines.
+  EdgeInsets get bleed => widget.bleed;
+
   /// The field's box, once laid out.
   RenderBox? get box {
     final box = context.findRenderObject();
@@ -3119,9 +3128,16 @@ class NoteFieldState extends State<NoteField>
                             ),
                           ),
                           child: ClipRect(
-                            clipper: const _RowsClip(),
+                            clipper: _RowsClip(widget.bleed),
                             child: CustomScrollView(
                               clipBehavior: Clip.none,
+                              scrollCacheExtent: ScrollCacheExtent.pixels(
+                                RenderAbstractViewport.defaultCacheExtent +
+                                    math.max(
+                                      widget.bleed.top,
+                                      widget.bleed.bottom,
+                                    ),
+                              ),
                               controller: widget.scrollController,
                               scrollBehavior: ScrollConfiguration.of(
                                 context,
@@ -3261,14 +3277,20 @@ class _SideBarDrag extends OneSequenceGestureRecognizer {
 /// reach past its sides: a table wider than the column reaches into the
 /// margin, and so does the selection over it.
 class _RowsClip extends CustomClipper<Rect> {
-  const _RowsClip();
+  const _RowsClip(this.bleed);
+
+  final EdgeInsets bleed;
 
   @override
-  Rect getClip(Size size) =>
-      Rect.fromLTRB(-size.width, 0, size.width * 2, size.height);
+  Rect getClip(Size size) => Rect.fromLTRB(
+    -size.width,
+    -bleed.top,
+    size.width * 2,
+    size.height + bleed.bottom,
+  );
 
   @override
-  bool shouldReclip(_RowsClip oldClipper) => false;
+  bool shouldReclip(_RowsClip oldClipper) => bleed != oldClipper.bleed;
 }
 
 /// The field's own node in the semantics tree, described afresh with every

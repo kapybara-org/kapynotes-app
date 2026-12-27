@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/sharing_sheet.dart';
+import 'package:kapy_notes/ui/tonal_button.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'support/confirm_buttons.dart';
@@ -46,9 +47,19 @@ void main() {
       await ask(tester);
       final cancel = find.byKey(const ValueKey('sharing-ask-cancel'));
       final answer = find.byKey(const ValueKey('sharing-ask-ok'));
-      expect(tester.widget(cancel), isA<TextButton>());
+      expect(tester.widget(cancel), isA<QuietTextButton>());
       expect(tester.widget(answer), isA<FilledButton>());
       final context = tester.element(answer);
+      // Cancel's words are the text's own ink: the answer alone is coloured.
+      final cancelStyle = tester
+          .widget<TextButton>(
+            find.descendant(of: cancel, matching: find.byType(TextButton)),
+          )
+          .style!;
+      expect(
+        cancelStyle.foregroundColor!.resolve({}),
+        context.palette.textPrimary,
+      );
       expect(fillOf(answer), context.palette.accentFill);
       expect(
         fillOf(answer),

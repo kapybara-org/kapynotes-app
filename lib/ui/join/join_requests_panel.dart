@@ -6,6 +6,7 @@ import '../../core/theme.dart';
 import '../../sync/joining.dart';
 import '../control_surface.dart';
 import 'joining_ui.dart';
+import '../tonal_button.dart';
 import 'space_link_panel.dart' show SharingRun;
 
 /// Who has asked to join through the space's link, and the buttons that let
@@ -83,7 +84,7 @@ class _JoinRequestsPanelState extends State<JoinRequestsPanel> {
           'by email.',
         ),
         actions: [
-          TextButton(
+          QuietTextButton(
             onPressed: () => Navigator.of(context).pop(false),
             child: const Text('Cancel'),
           ),

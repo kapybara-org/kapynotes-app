@@ -91,6 +91,24 @@ void main() {
     final page = find.byKey(const ValueKey('page-pane'));
     final folded = find.byKey(const ValueKey('note-tabs-folded'));
 
+    // A CI Mac may have Reduce Transparency on, which would draw the solid
+    // look: say so, then turn it off so the pictures show the real glass.
+    // ignore: avoid_print
+    print(
+      'GLASS Reduce Transparency '
+      '${SystemTransparency.reducedOf(tester.element(page))}',
+    );
+    Future<void> reduceTransparency(bool on) async {
+      await binding.defaultBinaryMessenger.handlePlatformMessage(
+        SystemTransparency.channel.name,
+        const StandardMethodCodec().encodeMethodCall(MethodCall('changed', on)),
+        (_) {},
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await reduceTransparency(false);
+
     Future<void> wheel(double by, {int steps = 1}) async {
       for (var step = 0; step < steps; step++) {
         await tester.sendEventToBinding(
@@ -161,14 +179,7 @@ void main() {
     prefs.appearance = AppearanceMode.light;
     // ignore: avoid_print
     print('GLASS scroll, glass: ${await scrollCost()}');
-    await binding.defaultBinaryMessenger.handlePlatformMessage(
-      SystemTransparency.channel.name,
-      const StandardMethodCodec().encodeMethodCall(
-        const MethodCall('changed', true),
-      ),
-      (_) {},
-    );
-    await tester.pumpAndSettle();
+    await reduceTransparency(true);
     // ignore: avoid_print
     print('GLASS scroll, solid: ${await scrollCost()}');
   });
