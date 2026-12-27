@@ -1698,6 +1698,24 @@ void main() {
     }
   }
 
+  testWidgets("on a Mac with the list beside the page, the page's row starts "
+      "where it does in full screen: the window's buttons are over the "
+      'rail, not the page', (tester) async {
+    await pumpForGolden(
+      tester,
+      size: const Size(1280, 800),
+      brightness: Brightness.light,
+      platform: TargetPlatform.macOS,
+    );
+    final tabs = find.byType(NoteTabRow);
+    expect(tabs, findsOneWidget);
+    final windowed = tester.getRect(tabs);
+    addTearDown(() => WindowChrome.fullScreen.value = false);
+    WindowChrome.fullScreen.value = true;
+    await tester.pumpAndSettle();
+    expect(tester.getRect(tabs), windowed);
+  });
+
   // Sun 30 picked, a day with no notes: no tabs, and the day's own page
   // with its name and New note in the middle, in the full window and in one
   // narrowed to 820, where the list beside the page leaves it 408.

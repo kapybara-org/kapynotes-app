@@ -63,7 +63,8 @@ jobs:
       - run: flutter test $(git grep -l matchesGoldenFile -- 'test/*_test.dart')
 
       # The tests that skip anywhere but a Mac, where the window's buttons are
-      # drawn over the app. No other job runs flutter test on a Mac.
+      # drawn over the app. Desktop CI's macOS job runs only the menu bar's
+      # engine check.
       - name: Mac-only tests
         run: |
           files=$(git grep -l "tags: 'mac'" -- 'test/*_test.dart' || true)

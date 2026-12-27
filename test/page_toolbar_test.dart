@@ -584,6 +584,66 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('short of room for its name, the last level is its icon '
+      'alone, with the whole path in its tooltip, before it goes', (
+    tester,
+  ) async {
+    final icon = find.byKey(const ValueKey('page-path-icon'));
+    final seen = <String>[];
+    for (var width = 560.0; width >= 200; width -= 4) {
+      await tester.pumpWidget(
+        harness(toolbar(listVisible: false), width: width),
+      );
+      final named = onPath('Clients').evaluate().isNotEmpty;
+      final alone = icon.evaluate().isNotEmpty && !named;
+      final form = named ? 'named' : (alone ? 'icon' : 'none');
+      if (seen.isEmpty || seen.last != form) seen.add(form);
+      if (alone) {
+        expect(find.byTooltip('My notes › Work › Clients'), findsOneWidget);
+      }
+      expect(tester.takeException(), isNull, reason: 'at $width');
+    }
+    expect(seen.take(2), ['named', 'icon']);
+  });
+
+  testWidgets("a day's page takes a row of its own for the path sooner than "
+      'a page with no day, by about the short day it keeps whole', (
+    tester,
+  ) async {
+    late BuildContext context;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (inner) {
+            context = inner;
+            return const SizedBox();
+          },
+        ),
+      ),
+    );
+    double widest({required bool dated}) {
+      var last = 0.0;
+      for (var width = 100.0; width <= 1000; width += 1) {
+        if (PageToolbar.pathOwnRow(
+          context,
+          width: width,
+          listVisible: false,
+          underList: false,
+          offersNew: true,
+          dated: dated,
+        )) {
+          last = width;
+        }
+      }
+      return last;
+    }
+
+    final undated = widest(dated: false);
+    final dated = widest(dated: true);
+    expect(undated, greaterThan(100));
+    expect(dated - undated, greaterThanOrEqualTo(40));
+  });
+
   testWidgets('a drawing\'s path, with nothing to fold, keeps Drawings until '
       'Saved leaves the bar', (tester) async {
     const shelf = PagePath(
