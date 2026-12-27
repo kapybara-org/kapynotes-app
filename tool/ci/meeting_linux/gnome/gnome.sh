@@ -44,6 +44,7 @@ mkdir -p $HOME/.local/share/com.kapybara.kapynotes
 echo '{"onboarding.v1":1,"setup.v1":true}' >$HOME/.local/share/com.kapybara.kapynotes/kapy-notes.json
 # The call app: a recorder under its own program name, as a real one has.
 cp "$(command -v pacat)" /tmp/bin/zoom
+cp "$(command -v pacat)" /tmp/bin/callapp
 python3 -c "
 import numpy as np, wave
 t = np.arange(16000 * 150) / 16000
@@ -161,6 +162,22 @@ n=$(notes); shot 6-off
 check "switched off for Kapy Notes: nothing asks and nothing records 15 s into a call" '[[ $n != *"Kapy Notes"* ]] && ! recording && ! written'
 end
 gsettings set $apps_key enable true
+
+echo "=================== an app that isn't a known caller"
+# It counts once it has listened and played for 3 s each: a running stream
+# plays, silent or not, as a call with nobody speaking yet does.
+env GDK_BACKEND=wayland /app/kapynotes >/out/app-unknown.log 2>&1 &
+app=$!
+sleep 15
+/tmp/bin/callapp --record --raw --client-name='Call App' /dev/null & zoom=$!
+sleep 8
+n=$(notes); echo "$n"
+check "an app that only listens is not asked about" '[[ $n != *"Call App"* ]] && ! recording'
+/tmp/bin/callapp --playback --raw --client-name='Call App' /dev/zero & tone=$!
+sleep 6
+n=$(notes); echo "$n"; shot 6b-unknown-asked
+check "once it plays too, silence included, it is asked about" '[[ $n == *"A call in Call App"*"[Not now,Record]"* ]]'
+end
 
 echo "=================== no notification server"
 dbus-daemon --session --address=unix:path=/tmp/bare_bus --fork --print-pid >/dev/null
