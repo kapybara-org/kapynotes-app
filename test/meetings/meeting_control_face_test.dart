@@ -268,6 +268,32 @@ void main() {
     await end(tester);
   });
 
+  testWidgets('the level bars move a dozen times a second at most, and '
+      'not at all while the level holds', (tester) async {
+    recorder.value = _recording();
+    await pump(tester);
+    await tester.pump(MeetingControl.startedFor);
+    final bars = tester.renderObject<RenderCustomPaint>(
+      find.byKey(const ValueKey('meeting-level')),
+    );
+    var moves = 0;
+    bars.painter!.addListener(() => moves++);
+
+    // As loud and as quiet in turn, as often as the recorder says it.
+    for (var ms = 0; ms < 2000; ms += 10) {
+      if (ms % 120 == 0) recorder.level.value = (ms ~/ 120).isEven ? 0.9 : 0.1;
+      await tester.pump(const Duration(milliseconds: 10));
+    }
+    expect(moves, inInclusiveRange(16, 25));
+
+    recorder.level.value = 0.5;
+    await tester.pump(const Duration(seconds: 1));
+    moves = 0;
+    await tester.pump(const Duration(seconds: 2));
+    expect(moves, 0);
+    await end(tester);
+  });
+
   testWidgets('small, it shows the time and opens on a click', (tester) async {
     recorder.value = _recording();
     await pump(tester);
