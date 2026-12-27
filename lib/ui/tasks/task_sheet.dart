@@ -328,8 +328,8 @@ class _TaskEditorState extends State<TaskEditor> {
     final palette = context.palette;
     final phone = widget.phone;
     final style = _style(
-      phone ? 22 : 17,
-      phone ? 28 : 22,
+      AppTypeScale.paneTitle,
+      AppTypeScale.paneTitle + (phone ? 6 : 5),
       widget.item.line.done ? palette.textTertiary : palette.textPrimary,
       FontWeight.w600,
     );
@@ -353,8 +353,8 @@ class _TaskEditorState extends State<TaskEditor> {
     final palette = context.palette;
     final phone = widget.phone;
     final style = _style(
-      phone ? 15 : 13,
-      phone ? 21 : 20,
+      AppTypeScale.body,
+      AppTypeScale.body + (phone ? 6 : 7),
       palette.textSecondary,
     );
     return TextField(
@@ -493,8 +493,8 @@ class _TaskEditorState extends State<TaskEditor> {
         item.entry.skipTo(widget.tasks.now()) != null;
     final opens = editable && !item.line.done;
     final words = _style(
-      phone ? 15 : 13,
-      phone ? 20 : 18,
+      AppTypeScale.body,
+      AppTypeScale.body + 5,
       palette.textSecondary,
     );
     return Builder(
@@ -539,8 +539,8 @@ class _TaskEditorState extends State<TaskEditor> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: _style(
-                            phone ? 15 : 13,
-                            phone ? 20 : 18,
+                            AppTypeScale.body,
+                            AppTypeScale.body + 5,
                             rule == null
                                 ? palette.textTertiary
                                 : palette.textPrimary,
@@ -576,8 +576,8 @@ class _TaskEditorState extends State<TaskEditor> {
                         'Last done ${firstOnLabel(last)}',
                         key: const ValueKey('task-last-done'),
                         style: _style(
-                          phone ? 13 : 12,
-                          phone ? 18 : 16,
+                          AppTypeScale.caption,
+                          AppTypeScale.caption + 4,
                           palette.textTertiary,
                         ),
                       ),
@@ -598,8 +598,8 @@ class _TaskEditorState extends State<TaskEditor> {
     final phone = widget.phone;
     final onMove = widget.actions.onMove;
     final words = _style(
-      phone ? 15 : 13,
-      phone ? 20 : 18,
+      AppTypeScale.body,
+      AppTypeScale.body + 5,
       palette.textSecondary,
     );
     return Semantics(
@@ -640,8 +640,8 @@ class _TaskEditorState extends State<TaskEditor> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: _style(
-                      phone ? 15 : 13,
-                      phone ? 20 : 18,
+                      AppTypeScale.body,
+                      AppTypeScale.body + 5,
                       widget.tasks.read().isHome(widget.item)
                           ? palette.textPrimary
                           : palette.accentText,
@@ -694,7 +694,7 @@ class _TaskEditorState extends State<TaskEditor> {
       ),
       label: Text(
         _editable ? 'Delete' : 'Remove from my list',
-        style: _style(phone ? 15 : 13, phone ? 20 : 18, error),
+        style: _style(AppTypeScale.body, AppTypeScale.body + 5, error),
       ),
     );
     final pills = [
@@ -782,8 +782,8 @@ class _TaskEditorState extends State<TaskEditor> {
       child: Text(
         'Done',
         style: _style(
-          phone ? 17 : 13,
-          phone ? 22 : 18,
+          phone ? AppTypeScale.title : AppTypeScale.control,
+          (phone ? AppTypeScale.title : AppTypeScale.control) + 5,
           palette.accentText,
           FontWeight.w600,
         ),
@@ -797,7 +797,11 @@ class _TaskEditorState extends State<TaskEditor> {
           padding: const EdgeInsets.only(top: 6),
           child: Text(
             'You can view this note, not change it.',
-            style: _style(13, 18, context.palette.textTertiary),
+            style: _style(
+              AppTypeScale.body,
+              AppTypeScale.body + 5,
+              context.palette.textTertiary,
+            ),
           ),
         );
 
@@ -998,7 +1002,14 @@ class _TaskEditorState extends State<TaskEditor> {
             foregroundDecoration: BoxDecoration(border: Border(bottom: edge)),
             child: Row(
               children: [
-                Text('Task', style: _style(13, 18, palette.textPrimary)),
+                Text(
+                  'Task',
+                  style: _style(
+                    AppTypeScale.body,
+                    AppTypeScale.body + 5,
+                    palette.textPrimary,
+                  ),
+                ),
                 const Expanded(child: WindowDragArea(child: SizedBox.expand())),
                 ?_menuButton(),
                 _doneButton(),
@@ -1115,8 +1126,8 @@ class _Pill extends StatelessWidget {
                   Text(
                     label,
                     style: uiStyle(
-                      phone ? 14 : 12,
-                      phone ? 18 : 16,
+                      AppTypeScale.small,
+                      AppTypeScale.small + 4,
                       FontWeight.w400,
                       palette.textSecondary,
                     ),

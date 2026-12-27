@@ -130,8 +130,8 @@ class CalendarDetails extends StatelessWidget {
                         Text(
                           back,
                           style: chromeStyle(
-                            size: 13,
-                            line: 17,
+                            size: AppTypeScale.body,
+                            line: AppTypeScale.body + 4,
                             weight: AppWeight.regular,
                             color: palette.textSecondary,
                           ),
@@ -373,8 +373,8 @@ class _Card extends StatelessWidget {
                     child: Text(
                       title,
                       style: chromeStyle(
-                        size: sheet ? 17 : 15,
-                        line: sheet ? 22 : 20,
+                        size: AppTypeScale.paneTitle,
+                        line: AppTypeScale.paneTitle + 5,
                         weight: AppWeight.semibold,
                         color: palette.textPrimary,
                       ),
@@ -386,8 +386,8 @@ class _Card extends StatelessWidget {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: chromeStyle(
-                        size: sheet ? 13 : 12,
-                        line: sheet ? 17 : 16,
+                        size: AppTypeScale.body,
+                        line: AppTypeScale.body + 5,
                         weight: AppWeight.regular,
                         color: palette.textSecondary,
                         tabular: true,
@@ -398,9 +398,23 @@ class _Card extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: 16),
-        for (final row in rows) ...[row, const SizedBox(height: 12)],
-        const SizedBox(height: 6),
+        const SizedBox(height: 12),
+        for (final row in rows)
+          Container(
+            constraints: const BoxConstraints(minHeight: 40),
+            alignment: Alignment.centerLeft,
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            decoration: BoxDecoration(
+              border: Border(
+                bottom: BorderSide(
+                  color: palette.separator,
+                  width: AppHairline.of(context),
+                ),
+              ),
+            ),
+            child: row,
+          ),
+        const SizedBox(height: 14),
         if (sheet)
           Row(
             spacing: 8,
@@ -446,8 +460,8 @@ class _Row extends StatelessWidget {
               Text(
                 text,
                 style: chromeStyle(
-                  size: 13,
-                  line: 17,
+                  size: AppTypeScale.body,
+                  line: AppTypeScale.body + 5,
                   weight: AppWeight.regular,
                   color: palette.textPrimary,
                 ),
@@ -456,8 +470,8 @@ class _Row extends StatelessWidget {
                 Text(
                   detail,
                   style: chromeStyle(
-                    size: 12,
-                    line: 16,
+                    size: AppTypeScale.caption,
+                    line: AppTypeScale.caption + 4,
                     weight: AppWeight.regular,
                     color: palette.textTertiary,
                   ),
@@ -548,8 +562,8 @@ class _TimeRow extends StatelessWidget {
                   Text(
                     time == null ? 'Add a time' : timeWords(time, region, now),
                     style: chromeStyle(
-                      size: 12,
-                      line: 16,
+                      size: AppTypeScale.caption,
+                      line: AppTypeScale.caption + 4,
                       weight: AppWeight.medium,
                       color: time == null ? palette.textSecondary : ink,
                       tabular: true,
