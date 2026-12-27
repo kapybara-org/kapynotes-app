@@ -294,6 +294,51 @@ void main() {
     await end(tester);
   });
 
+  testWidgets('a screen reader can press every button, not only find it', (
+    tester,
+  ) async {
+    final reader = tester.ensureSemantics();
+    SemanticsNode node(String label) =>
+        tester.getSemantics(find.bySemanticsLabel(label));
+    void canPress(String label) => expect(
+      node(label).getSemanticsData().hasAction(SemanticsAction.tap),
+      isTrue,
+      reason: label,
+    );
+    Future<void> press(String label) async {
+      canPress(label);
+      tester.semantics.tap(find.semantics.byLabel(label));
+      await tester.pump();
+    }
+
+    recorder.value = const Asked(_zoom);
+    await pump(tester);
+    canPress('Record');
+    await press('Not now');
+    expect(recorder.value, isA<NotRecording>());
+
+    recorder.value = const Asked(_zoom);
+    await pump(tester);
+    await press('Record');
+    expect(find.text('Before your first recording'), findsOneWidget);
+    canPress('Copy the line and record');
+    canPress('Record without it');
+
+    recorder.value = _recording();
+    await pump(tester);
+    await tester.pump(MeetingControl.startedFor);
+    await press('Recording, 0:08');
+    expect(find.text('Stop'), findsOneWidget);
+    canPress('Off the record');
+    canPress('Stop');
+    await press('More');
+    await press('Copy a line for the chat');
+    expect(copied, hasLength(2));
+    await tester.pump(MeetingControl.copiedFor);
+    await end(tester);
+    reader.dispose();
+  });
+
   testWidgets('around a notch it leaves the notch empty', (tester) async {
     const screen = ControlScreen(notchWidth: 186, notchHeight: 37);
     recorder.value = _recording();
