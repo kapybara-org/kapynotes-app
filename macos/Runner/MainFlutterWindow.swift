@@ -39,6 +39,22 @@ class MainFlutterWindow: NSWindow {
   /// the way the menu's Quit does: the app saves, then goes.
   private var quitSignals: [DispatchSourceSignal] = []
 
+  /// The window's size and place from before full screen, which it gets
+  /// back as full screen ends (KAP-1024).
+  private let fullScreenFrame = FullScreenFrame()
+
+  override func setFrame(_ frameRect: NSRect, display flag: Bool) {
+    super.setFrame(fullScreenFrame.frame(for: frameRect, of: self), display: flag)
+  }
+
+  override func setFrame(
+    _ frameRect: NSRect, display displayFlag: Bool, animate animateFlag: Bool
+  ) {
+    super.setFrame(
+      fullScreenFrame.frame(for: frameRect, of: self), display: displayFlag,
+      animate: animateFlag)
+  }
+
   override func awakeFromNib() {
     let flutterViewController = KapyFlutterViewController()
     flutterViewController.backgroundColor = NSColor.clear
@@ -135,6 +151,7 @@ class MainFlutterWindow: NSWindow {
       window: self
     )
 
+    fullScreenFrame.watch(self)
     windowButtons = WindowButtons(
       window: self, messenger: flutterViewController.engine.binaryMessenger)
     #if DEBUG
@@ -329,6 +346,7 @@ final class WindowButtons {
       return [
         "buttons": frames,
         "corner": corner,
+        "fullScreenLog": FullScreenFrame.debugLog,
         "fullScreen": window.styleMask.contains(.fullScreen),
         "size": [Double(content.bounds.width), Double(height)],
         "toolbar": window.toolbar != nil,
@@ -405,6 +423,101 @@ final class WindowButtons {
       if button.frame.origin != origin { button.setFrameOrigin(origin) }
     }
     if !shown { show(animated: false) }
+  }
+}
+
+/// Gives the window back its size and place from before full screen as full
+/// screen ends (KAP-1024). Left to itself, AppKit brought it back at the frame
+/// in MainMenu.xib, 600 × 630 and centred, whatever it had been since. The
+/// frame it had as full screen began is kept, and whatever AppKit sets while
+/// full screen ends, other than the screen's own, becomes that frame, so the
+/// window lands there rather than jumping to it after.
+final class FullScreenFrame {
+  /// The frame as full screen began, until it has ended.
+  private var normal: NSRect?
+  private var leaving = false
+  private var observers: [NSObjectProtocol] = []
+
+  #if DEBUG
+    /// For integration_test/window_buttons_test.dart: each step of full
+    /// screen and each frame set while it begins or ends, with who set it.
+    static var debugLog: [String] = []
+    private var inside = false
+
+    private func note(_ what: String) {
+      FullScreenFrame.debugLog.append(what)
+      if FullScreenFrame.debugLog.count > 80 {
+        FullScreenFrame.debugLog.removeFirst(FullScreenFrame.debugLog.count - 80)
+      }
+    }
+  #endif
+
+  deinit {
+    for observer in observers {
+      NotificationCenter.default.removeObserver(observer)
+    }
+  }
+
+  func watch(_ window: NSWindow) {
+    func on(_ name: Notification.Name, _ body: @escaping (FullScreenFrame, NSWindow) -> Void) {
+      observers.append(
+        NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) {
+          [weak self, weak window] _ in
+          guard let self, let window else { return }
+          body(self, window)
+        })
+    }
+    on(NSWindow.willEnterFullScreenNotification) { this, window in
+      if !window.styleMask.contains(.fullScreen) { this.normal = window.frame }
+      #if DEBUG
+        this.inside = true
+        this.note("will enter at \(NSStringFromRect(window.frame))")
+      #endif
+    }
+    on(NSWindow.didEnterFullScreenNotification) { this, window in
+      #if DEBUG
+        this.inside = false
+        this.note("did enter at \(NSStringFromRect(window.frame))")
+      #endif
+    }
+    on(NSWindow.willExitFullScreenNotification) { this, window in
+      this.leaving = true
+      #if DEBUG
+        this.inside = true
+        this.note("will exit at \(NSStringFromRect(window.frame))")
+      #endif
+    }
+    on(NSWindow.didExitFullScreenNotification) { this, window in
+      this.leaving = false
+      #if DEBUG
+        this.inside = false
+        this.note("did exit at \(NSStringFromRect(window.frame))")
+      #endif
+      if let normal = this.normal, window.frame != normal {
+        window.setFrame(normal, display: true)
+      }
+      this.normal = nil
+    }
+  }
+
+  /// What to set for [proposed]: the frame from before full screen while it
+  /// ends, short of the screen's own frame.
+  func frame(for proposed: NSRect, of window: NSWindow) -> NSRect {
+    var frame = proposed
+    if leaving, let normal, proposed != window.screen?.frame { frame = normal }
+    #if DEBUG
+      if inside {
+        let caller = Thread.callStackSymbols.dropFirst(2).prefix(4).map { line in
+          line.split(separator: " ", omittingEmptySubsequences: true).dropFirst(3)
+            .joined(separator: " ")
+        }
+        note(
+          "set \(NSStringFromRect(proposed))"
+            + (frame == proposed ? "" : " as \(NSStringFromRect(frame))")
+            + " by \(caller.joined(separator: " < "))")
+      }
+    #endif
+    return frame
   }
 }
 

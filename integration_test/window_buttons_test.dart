@@ -1,9 +1,10 @@
 // The Mac's own close, minimise and zoom buttons against the window's row
 // (KAP-1008, direction A): where macOS draws them, nothing of ours within 8
 // of them in dark and light with the list open and hidden, and still so after
-// a resize, the smallest window, full screen and Just the note. The page's
-// date leading the row opens over the tabs and its month drops down inside
-// the window, while the row's empty stretches still drag the window. Each
+// a resize, the smallest window, full screen and Just the note, and the
+// window back at its own size and place after full screen (KAP-1024). The
+// page's date leading the row opens over the tabs and its month drops down
+// inside the window, while the row's empty stretches still drag it. Each
 // state is read off the screen, the real buttons in it, as
 // build/screenshots/window-buttons-*-device.png when the run's host reads
 // the window (tool/ci/mac_tests.sh), and the window's own corner radius is
@@ -138,8 +139,8 @@ void main() {
     }
 
     // Inside the runner's 1024 × 677 work area, so no shot is cut.
-    Future<void> bounds(Size size) async {
-      final asked = const Offset(8, 36) & size;
+    Future<void> bounds(Size size, {Offset at = const Offset(8, 36)}) async {
+      final asked = at & size;
       await windowManager.setBounds(asked);
       await settle();
       final got = await windowManager.getBounds();
@@ -350,25 +351,48 @@ void main() {
     await bounds(const Size(1000, 660));
     await check('back from the smallest window');
 
-    // Full screen, where macOS shows its buttons in the menu bar, and back.
-    // ignore: avoid_print
-    print(
-      'BUTTONS bounds before full screen ${await windowManager.getBounds()}',
-    );
-    await windowManager.setFullScreen(true);
-    await Future<void>.delayed(const Duration(seconds: 2));
-    await check('full screen');
-    await windowManager.setFullScreen(false);
-    // ignore: avoid_print
-    print(
-      'BUTTONS bounds leaving full screen ${await windowManager.getBounds()}',
-    );
-    await Future<void>.delayed(const Duration(seconds: 2));
-    // ignore: avoid_print
-    print(
-      'BUTTONS bounds 2 s after full screen ${await windowManager.getBounds()}',
-    );
-    await check('back from full screen');
+    // Full screen, where macOS shows its buttons in the menu bar, and back
+    // at the size and place the window had (KAP-1024): twice with the list
+    // open, and once hidden in another frame. Each step of it and each frame
+    // set meanwhile is printed, with who set it.
+    var logged = 0;
+    Future<void> fullScreenRound(String where, {Size? size}) async {
+      if (size != null) await bounds(size, at: const Offset(120, 48));
+      final before = await windowManager.getBounds();
+      await windowManager.setFullScreen(true);
+      await Future<void>.delayed(const Duration(seconds: 2));
+      await check('full screen, $where');
+      await windowManager.setFullScreen(false);
+      final leaving = await windowManager.getBounds();
+      await Future<void>.delayed(const Duration(seconds: 2));
+      await settle();
+      final after = await windowManager.getBounds();
+      final log = (await frames())['fullScreenLog']! as List<Object?>;
+      // ignore: avoid_print
+      print(
+        'BUTTONS full screen, $where: before $before, leaving $leaving, '
+        'after $after\n  ${log.skip(logged).join('\n  ')}',
+      );
+      logged = log.length;
+      await soft('back from full screen, $where', () async {
+        for (final (got, wanted) in [
+          (after.left, before.left),
+          (after.top, before.top),
+          (after.width, before.width),
+          (after.height, before.height),
+        ]) {
+          expect(got, moreOrLessEquals(wanted, epsilon: 1), reason: '$after');
+        }
+      });
+      await check('back from full screen, $where');
+    }
+
+    await fullScreenRound('list open');
+    await fullScreenRound('list open, a second time');
+    await listShown(false);
+    await fullScreenRound('list hidden', size: const Size(860, 600));
+    await listShown(true);
+    await bounds(const Size(1000, 660));
 
     // Just the note, with its keys, and back.
     Future<void> keys() async {
