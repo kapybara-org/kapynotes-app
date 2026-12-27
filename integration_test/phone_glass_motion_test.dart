@@ -227,7 +227,7 @@ void main() {
       });
 
       await motion('tap-between-tabs', () async {
-        for (final to in ['tasks', 'kapyAi', 'notes', 'kapyAi', 'notes']) {
+        for (final to in ['tasks', 'calendar', 'notes', 'calendar', 'notes']) {
           await tester.tap(find.byKey(ValueKey('bar-$to')));
           await rest(900);
         }

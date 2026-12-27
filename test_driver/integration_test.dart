@@ -702,10 +702,21 @@ Future<String?> _shareInGroup(String device, List<String> names) async {
 
 /// Shares a photo with Kapy Notes as a person does on simulator [device],
 /// in one go, since Kapy Notes and the test in it are put away meanwhile:
-/// `share-sheet:FILE|WORDS` puts integration_test/share_fixtures/FILE in
+/// `share-sheet:FILE|BUTTON` puts integration_test/share_fixtures/FILE in
 /// Photos, opens it there, presses Share and Kapy Notes in the share sheet,
-/// saves the screen as share-sheet-iphone, types WORDS into Kapy Notes' own
-/// sheet on its on-screen keys, presses Save and opens Kapy Notes again.
+/// saves the screen as share-sheet-iphone, and presses BUTTON in Kapy Notes'
+/// own sheet, `ask` for Ask Kapy or `note` for Add to Notes, which opens
+/// Kapy Notes. Where Kapy Notes doesn't come to the front by itself, that is
+/// the error, and it is opened again for the test in it to hear. `look`
+/// only looks at the sheet, closes Photos under it, and opens Kapy Notes
+/// again itself. FILE,FILE selects the newest photos in Photos and shares
+/// them together.
+///
+/// `|off` after BUTTON is for Kapy AI switched off, whose sheet has only
+/// Add to Notes, saved as share-sheet-kapy-ai-off-iphone; `|dark` names
+/// the screenshot share-sheet-dark-iphone, for a test that went dark first;
+/// `|largest` shows the sheet at the largest text size, as
+/// share-sheet-largest-iphone, and puts the size back.
 /// Each press in Photos is by its label, through AXe's [answer]; where one
 /// isn't on the screen the run's log gets what the screen holds. In Kapy
 /// Notes' sheet, which AXe can't see into, each is by place.
@@ -715,11 +726,25 @@ Future<String?> _shareFromPhotos(
   Future<String?> Function(String label) answer,
   Future<String?> Function(int x, int y) touch,
 ) async {
-  // FILE|WORDS, or FILE||off with Kapy AI switched off, whose sheet has no
-  // field and is saved as share-sheet-kapy-ai-off-iphone.
   final parts = [...request.split('|'), '', ''];
-  final [name, words, mode, ...] = parts;
-  final off = mode == 'off';
+  final [files, button, mode, ...] = parts;
+  final names = files.split(',');
+  final largest = mode == 'largest';
+  // The buttons sit at the bottom edge, Add to Notes last, whatever height
+  // the sheet is given: each is pressed where it is with the home
+  // indicator's 34 points below the sheet's content or with none.
+  final ({String what, int x, int y})? press = switch (button) {
+    'ask' => (what: 'pressing Ask Kapy', x: 201, y: 754),
+    'note' => (what: 'pressing Add to Notes', x: 201, y: 816),
+    _ => null,
+  };
+  if (press == null && button != 'look') return 'no button "$button"';
+  final shot = switch (mode) {
+    'off' => 'share-sheet-kapy-ai-off-iphone',
+    'dark' => 'share-sheet-dark-iphone',
+    'largest' => 'share-sheet-largest-iphone',
+    _ => 'share-sheet-iphone',
+  };
   Future<String?> xcrun(List<String> arguments) async {
     final result = await Process.run('xcrun', arguments);
     return result.exitCode == 0
@@ -727,13 +752,22 @@ Future<String?> _shareFromPhotos(
         : 'xcrun ${arguments.join(' ')}: ${result.stderr}'.trim();
   }
 
-  final added = await xcrun([
-    'simctl',
-    'addmedia',
-    device,
-    'integration_test/share_fixtures/$name',
-  ]);
-  if (added != null) return added;
+  Future<String?> textSize(String size) =>
+      xcrun(['simctl', 'ui', device, 'content_size', size]);
+  if (largest) {
+    final sized = await textSize('accessibility-extra-extra-extra-large');
+    if (sized != null) return sized;
+  }
+
+  for (final name in names) {
+    final added = await xcrun([
+      'simctl',
+      'addmedia',
+      device,
+      'integration_test/share_fixtures/$name',
+    ]);
+    if (added != null) return added;
+  }
   final opened = await xcrun([
     'simctl',
     'launch',
@@ -779,17 +813,53 @@ Future<String?> _shareFromPhotos(
     return 'could not $what';
   }
 
-  final error = await _sendFromPhotos(
+  final sent = await _sendFromPhotos(
     device,
-    words,
     answer,
     touch,
     step,
-    off: off,
+    shot: shot,
+    press: press,
+    photos: names.length,
   );
-  if (error != null) await _shareExtensionLog(device);
-  // Kapy Notes is opened again however it went, for the test in it to hear.
+  if (press == null) {
+    // Photos going takes its share sheet, and Kapy Notes' in it, along.
+    await xcrun(['simctl', 'terminate', device, 'com.apple.mobileslideshow']);
+    await Future<void>.delayed(const Duration(seconds: 2));
+  }
+  if (largest) await textSize('large');
+  if (press == null) {
+    return await xcrun(['simctl', 'launch', device, _app]) ?? sent;
+  }
+  final error = sent ?? await _waitForKapyNotes(device);
+  if (error == null) return null;
+  await _shareExtensionLog(device);
+  // Kapy Notes is opened again, for the test in it to hear what went wrong.
   return await xcrun(['simctl', 'launch', device, _app]) ?? error;
+}
+
+/// Waits up to 15 s for Kapy Notes to be the app in front on simulator
+/// [device], as AXe sees it, saying in the log what is in front meanwhile.
+Future<String?> _waitForKapyNotes(String device) async {
+  var front = '';
+  for (var attempt = 0; attempt < 15; attempt++) {
+    await Future<void>.delayed(const Duration(seconds: 1));
+    final screen = await Process.run('axe', ['describe-ui', '--udid', device]);
+    final Object? tree;
+    try {
+      tree = jsonDecode('${screen.stdout}');
+    } on FormatException {
+      continue;
+    }
+    final apps = [
+      for (final node in tree is List ? tree : [tree])
+        if (node is Map && node['type'] == 'Application') '${node['AXLabel']}',
+    ];
+    front = apps.join(', ');
+    stderr.writeln('In front: $front');
+    if (apps.contains('Kapy Notes')) return null;
+  }
+  return 'Kapy Notes did not open from its sheet (in front: $front)';
 }
 
 /// What the Share extension logged on simulator [device], and any crash of
@@ -830,12 +900,13 @@ Future<void> _shareExtensionLog(String device) async {
 
 Future<String?> _sendFromPhotos(
   String device,
-  String words,
   Future<String?> Function(String label) answer,
   Future<String?> Function(int x, int y) touch,
   Future<String?> Function(String what, Future<String?> Function() press)
   step, {
-  bool off = false,
+  required String shot,
+  required ({String what, int x, int y})? press,
+  int photos = 1,
 }) async {
   // AXe never sees into the extension, so its sheet is given a moment to
   // come up, and from there everything is pressed by place on CI's
@@ -852,71 +923,47 @@ Future<String?> _sendFromPhotos(
   if (await answer('Back') == null) {
     await Future<void>.delayed(const Duration(seconds: 2));
   }
-  return await step('open the photo', () => _tapNewestPhoto(device)) ??
-      // Photos can let the first tap on the photo go while its grid settles,
-      // so a photo that didn't open is tapped again.
-      await step('press Share', () async {
-        if (await answer('Share') == null) return null;
-        await _tapNewestPhoto(device);
-        await Future<void>.delayed(const Duration(seconds: 2));
-        return answer('Share');
-      }) ??
+  final chosen = photos == 1
+      ? await step('open the photo', () => _tapNewestPhoto(device)) ??
+            // Photos can let the first tap on the photo go while its grid
+            // settles, so a photo that didn't open is tapped again.
+            await step('press Share', () async {
+              if (await answer('Share') == null) return null;
+              await _tapNewestPhoto(device);
+              await Future<void>.delayed(const Duration(seconds: 2));
+              return answer('Share');
+            })
+      : await step('press Select', () => answer('Select')) ??
+            await step(
+              'select the newest $photos photos',
+              () => _tapNewestPhoto(device, count: photos),
+            ) ??
+            await step('press Share', () => answer('Share'));
+  return chosen ??
       await step('choose Kapy Notes', () => answer('Kapy Notes')) ??
       await byPlace('waiting for it to come up', () async {
         await Future<void>.delayed(const Duration(seconds: 4));
         return null;
       }) ??
-      await _readScreen(
-        device,
-        off ? 'share-sheet-kapy-ai-off-iphone' : 'share-sheet-iphone',
-      ) ??
-      (words.isEmpty
-          ? null
-          : await byPlace('typing "$words" on its keyboard', () async {
-                  // On the keys on the screen, as a person types: a key sent
-                  // as a hardware keyboard's (axe type) makes the simulator
-                  // take one as plugged in, and show none on the screen
-                  // from then on, in every app.
-                  for (final key in words.toLowerCase().split('')) {
-                    final at = _iPhone17Key(key);
-                    if (at == null) return 'no key for "$key"';
-                    final error = await touch(at.x, at.y);
-                    if (error != null) return error;
-                    // A key pressed while the last one is still going up
-                    // can be lost.
-                    await Future<void>.delayed(
-                      const Duration(milliseconds: 400),
-                    );
-                  }
+      await _readScreen(device, shot) ??
+      (press == null
+          // Only looked at: once more, later, for a sheet slow to draw.
+          ? await byPlace('looking again', () async {
+                  await Future<void>.delayed(const Duration(seconds: 8));
                   return null;
                 }) ??
-                await _readScreen(device, 'share-sheet-typed-iphone')) ??
-      // With no field, Save is higher by the field and its gap.
-      await byPlace('pressing Save', () => touch(201, off ? 297 : 409));
-}
-
-/// Where [key] is on the on-screen keyboard of CI's iPhone 17 (402 × 874
-/// pt), in points, for a lowercase letter. There is no space bar: a touch
-/// on it that a busy Mac makes last too long is taken as a hold, which
-/// moves the caret instead of typing a space.
-({int x, int y})? _iPhone17Key(String key) {
-  const rows = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
-  const left = [23.0, 42.5, 82.0];
-  const top = [619, 673, 727];
-  for (final (row, letters) in rows.indexed) {
-    final at = letters.indexOf(key);
-    if (at >= 0) return (x: (left[row] + at * 39.5).round(), y: top[row]);
-  }
-  return null;
+                await _readScreen(device, '$shot-later')
+          : await byPlace(press.what, () => touch(press.x, press.y)));
 }
 
 /// Taps the newest photo AXe finds in Photos' library grid on simulator
 /// [device]: one from this year, whose label names no year, or else the last
 /// one listed.
-Future<String?> _tapNewestPhoto(String device) async {
+Future<String?> _tapNewestPhoto(String device, {int count = 1}) async {
   final screen = await Process.run('axe', ['describe-ui', '--udid', device]);
   if (screen.exitCode != 0) return 'axe describe-ui: ${screen.stderr}'.trim();
-  Map<String, dynamic>? last;
+  final all = <Map<String, dynamic>>[];
+  final thisYear = <Map<String, dynamic>>[];
   void visit(Object? node) {
     if (node is List) {
       node.forEach(visit);
@@ -926,8 +973,9 @@ Future<String?> _tapNewestPhoto(String device) async {
           label.startsWith('Photo, ') &&
           'Photo, '.allMatches(label).length == 1 &&
           node['frame'] is Map;
-      if (one && (last == null || !RegExp(r', \d{4},').hasMatch(label))) {
-        last = node;
+      if (one) {
+        all.add(node);
+        if (!RegExp(r', \d{4},').hasMatch(label)) thisYear.add(node);
       }
       visit(node['children']);
     }
@@ -938,20 +986,25 @@ Future<String?> _tapNewestPhoto(String device) async {
   } on FormatException {
     return 'axe describe-ui said no JSON';
   }
-  final frame = last?['frame'] as Map<String, dynamic>?;
-  if (frame == null) return 'no photo on the screen';
-  final x = (frame['x'] as num) + (frame['width'] as num) / 2;
-  final y = (frame['y'] as num) + (frame['height'] as num) / 2;
-  final tapped = await Process.run('axe', [
-    'tap',
-    '-x',
-    '${x.round()}',
-    '-y',
-    '${y.round()}',
-    '--udid',
-    device,
-  ]);
-  return tapped.exitCode == 0 ? null : 'axe tap: ${tapped.stderr}'.trim();
+  final pool = thisYear.length >= count ? thisYear : all;
+  if (pool.length < count) return 'not $count photos on the screen';
+  for (final photo in pool.sublist(pool.length - count)) {
+    final frame = photo['frame'] as Map<String, dynamic>;
+    final x = (frame['x'] as num) + (frame['width'] as num) / 2;
+    final y = (frame['y'] as num) + (frame['height'] as num) / 2;
+    final tapped = await Process.run('axe', [
+      'tap',
+      '-x',
+      '${x.round()}',
+      '-y',
+      '${y.round()}',
+      '--udid',
+      device,
+    ]);
+    if (tapped.exitCode != 0) return 'axe tap: ${tapped.stderr}'.trim();
+    if (count > 1) await Future<void>.delayed(const Duration(seconds: 1));
+  }
+  return null;
 }
 
 Future<String?> _systemLog(String device) async {

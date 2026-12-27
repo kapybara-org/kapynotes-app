@@ -373,7 +373,7 @@ void main() {
     test('the import step leaves out Reminders, which holds to-dos', () {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
       addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
-      expect(importAppsHere, contains(ImportApp.reminders));
+      expect(importAppsHere(const []), contains(ImportApp.reminders));
       expect(onboardingImportApps, [
         ImportApp.evernote,
         ImportApp.appleNotes,

@@ -19,6 +19,7 @@ class SharedItems {
     this.unread = 0,
     this.tooBig = const [],
     this.words,
+    this.toNote = false,
   });
 
   /// The files, in the order they were shared, each under the name it had
@@ -39,6 +40,11 @@ class SharedItems {
   /// What the person wrote for Kapy AI as they shared, where the platform
   /// asks.
   final String? words;
+
+  /// Whether the person chose Add to Notes in the Share extension on an
+  /// iPhone or iPad: what was shared goes into the note they pick, as with
+  /// Kapy AI switched off, rather than to Kapy AI.
+  final bool toNote;
 
   bool get isEmpty =>
       files.isEmpty &&
@@ -94,6 +100,7 @@ class ShareInbox {
     if (root == null && _supported) {
       _channel.setMethodCallHandler((call) async {
         if (call.method == 'arrived') _arrivals.value++;
+        if (call.method == 'opening') _openings.value++;
       });
     }
   }
@@ -121,6 +128,15 @@ class ShareInbox {
   @visibleForTesting
   void debugArrived() => _arrivals.value++;
 
+  /// Ticks each time the Share extension on an iPhone or iPad brings the
+  /// running app back to the front with a share.
+  ValueListenable<int> get openings => _openings;
+  final ValueNotifier<int> _openings = ValueNotifier(0);
+
+  /// Says the Share extension brought the app back, for a test.
+  @visibleForTesting
+  void debugOpening() => _openings.value++;
+
   /// The folders this run has taken and not yet let go of, by name.
   final Set<String> _taking = {};
 
@@ -131,6 +147,9 @@ class ShareInbox {
   static const Duration copyFor = Duration(days: 1);
 
   static const String _manifest = 'share.json';
+
+  /// share.json's `into` for a share the person chose Add to Notes for.
+  static const String _intoNote = 'note';
   static const String _takingPrefix = '.taking-';
 
   Directory? _root;
@@ -190,6 +209,10 @@ class ShareInbox {
   /// A folder this run took and didn't let go of stays with it; one a
   /// previous run took and never let go of, because it ended first, is
   /// waiting again, since what it was put into ended with that run.
+  ///
+  /// Shares going to a note and shares going to Kapy AI are never taken
+  /// together: those going where the first waiting one goes are taken, and
+  /// the rest wait for the next take.
   Future<SharedBatch?> take() async {
     final waiting = await _waiting();
     if (waiting.isEmpty) return null;
@@ -199,7 +222,11 @@ class ShareInbox {
     final dirs = <Directory>[];
     var over = 0;
     var unread = 0;
+    bool? toNote;
     for (final dir in waiting) {
+      final note = await _goesToNote(dir);
+      toNote ??= note;
+      if (note != toNote) continue;
       final name = _nameOf(dir);
       final id = name.startsWith(_takingPrefix)
           ? name.substring(_takingPrefix.length)
@@ -233,9 +260,25 @@ class ShareInbox {
         unread: unread,
         tooBig: tooBig,
         words: words.isEmpty ? null : words.join('\n'),
+        toNote: toNote ?? false,
       ),
       dirs,
     );
+  }
+
+  /// Whether the share in [dir] goes to a note, as its record says, read
+  /// before the share is taken.
+  Future<bool> _goesToNote(Directory dir) async {
+    try {
+      final raw = jsonDecode(
+        await File(
+          '${dir.path}${Platform.pathSeparator}$_manifest',
+        ).readAsString(),
+      );
+      return raw is Map && raw['into'] == _intoNote;
+    } on Object {
+      return false;
+    }
   }
 
   /// Clears away shares never taken within [keptFor], and copies the

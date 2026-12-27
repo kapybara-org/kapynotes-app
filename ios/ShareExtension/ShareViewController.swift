@@ -5,19 +5,22 @@ import UniformTypeIdentifiers
 import UserNotifications
 
 /// Kapy Notes in the share sheet, for photos, videos and audio: a small sheet
-/// that shows what is being shared and asks, if the person likes, what Kapy
-/// AI should do with it. Save leaves the files in the App Group, where Kapy
-/// Notes takes them the next time it is open (ios/Runner/ShareInbox.swift,
-/// lib/core/share_inbox.dart) and opens Kapy AI on a new question with them.
+/// that shows what is being shared, with two ways on. Ask Kapy opens Kapy
+/// Notes on Kapy AI, on a new question with the files, for the person to say
+/// there what to do with them; Add to Notes opens it on the note picker.
+/// With Kapy AI switched off, only Add to Notes is offered. Either leaves
+/// the files in the App Group first, where Kapy Notes takes them
+/// (ios/Runner/ShareInbox.swift, lib/core/share_inbox.dart), so a Kapy Notes
+/// that doesn't open from here still has them the next time it is open.
 /// Nothing leaves the device here, and nothing is sent to Kapy AI until the
 /// person asks.
 ///
 /// Files are copied as they are, never decoded, into `share_inbox/.tmp-<id>`
 /// as soon as the sheet opens, and renamed to `<id>` with their share.json
-/// on Save. Cancel, or the sheet going away, throws the copies out; any left
-/// behind by an extension the system stopped are cleared by the app after a
-/// day.
-final class ShareViewController: UIViewController, UITextViewDelegate {
+/// once a button is pressed. Cancel, or the sheet going away, throws the
+/// copies out; any left behind by an extension the system stopped are
+/// cleared by the app after a day.
+final class ShareViewController: UIViewController {
   /// KapyAttachment.perQuestion: the most files one question takes.
   static let perShare = 8
   /// proAttachmentMaxBytes less fileSealingOverhead: a file bigger than this
@@ -27,8 +30,8 @@ final class ShareViewController: UIViewController, UITextViewDelegate {
   static let kinds: [(UTType, String)] = [(.image, "image"), (.movie, "video"), (.audio, "audio")]
 
   private let id = UUID().uuidString.lowercased()
-  /// Whether Kapy AI is switched off in the app, which then asks for a note
-  /// to add what is shared to, and has no use for words.
+  /// Whether Kapy AI is switched off in the app, which then offers only Add
+  /// to Notes.
   private let kapyAiOff = ShareViewController.kapyAiIsOff()
   private var tmp: URL?
   private var copies: [Copy?] = []
@@ -38,10 +41,24 @@ final class ShareViewController: UIViewController, UITextViewDelegate {
   private let loading = DispatchGroup()
   private var saved = false
 
-  private let field = UITextView()
-  private let placeholder = UILabel()
-  private let save = UIButton(type: .system)
+  private let ask = UIButton(type: .system)
+  private let addToNotes = UIButton(type: .system)
+  private let done = UIButton(type: .system)
+  private let hint = UILabel()
+  /// Where what is shared is shown, in the room above the buttons: one
+  /// file large and whole, several as tiles in a row that scrolls.
+  private let stage = UIView()
   private let strip = UIStackView()
+  private var tiles: [UIView] = []
+  /// Whether one file is shown, alone on the stage.
+  private var single = false
+
+  /// Where Kapy Notes puts what is shared, as share.json says it
+  /// (lib/core/share_inbox.dart).
+  private enum Into: String {
+    case kapyAi
+    case note
+  }
 
   private struct Copy {
     let file: URL
@@ -56,27 +73,30 @@ final class ShareViewController: UIViewController, UITextViewDelegate {
   private var secondary: UIColor { dark ? UIColor(hex: 0xA3A3A3) : UIColor(hex: 0x525252) }
   private var page: UIColor { dark ? UIColor(hex: 0x1A1A1A) : UIColor(hex: 0xFFFFFF) }
   private var chip: UIColor { dark ? UIColor(hex: 0x262626) : UIColor(hex: 0xF1F1F1) }
-  private var divider: UIColor { dark ? UIColor(hex: 0x2E2E2E) : UIColor(hex: 0xE5E5E5) }
   private var accentFill: UIColor { dark ? UIColor(hex: 0xC05815) : UIColor(hex: 0xBD5A22) }
 
-  private func geist(_ size: CGFloat, _ weight: UIFont.Weight = .regular) -> UIFont {
+  /// Geist at [size], scaled with the person's text size up to [most]
+  /// points, where given.
+  private func geist(
+    _ size: CGFloat, _ weight: UIFont.Weight = .regular, most: CGFloat? = nil
+  ) -> UIFont {
     let base = UIFont(name: "Geist", size: size) ?? .systemFont(ofSize: size)
     let traits = [UIFontDescriptor.TraitKey.weight: weight]
     let descriptor = base.fontDescriptor.addingAttributes([.traits: traits])
-    return UIFontMetrics.default.scaledFont(for: UIFont(descriptor: descriptor, size: size))
+    let font = UIFont(descriptor: descriptor, size: size)
+    guard let most else { return UIFontMetrics.default.scaledFont(for: font) }
+    return UIFontMetrics.default.scaledFont(for: font, maximumPointSize: most)
   }
 
   override func viewDidLoad() {
     super.viewDidLoad()
+    // Half the screen where the host lets the sheet be, which leaves the
+    // buttons where they are, at the bottom edge.
+    sheetPresentationController?.detents = [.medium(), .large()]
+    sheetPresentationController?.prefersGrabberVisible = true
+    single = providers().compactMap(Self.kind(of:)).count == 1
     build()
     start()
-  }
-
-  /// With the caret in the field and the keyboard up, for words to go with
-  /// what is shared at once.
-  override func viewDidAppear(_ animated: Bool) {
-    super.viewDidAppear(animated)
-    if !saved && !kapyAiOff { field.becomeFirstResponder() }
   }
 
   override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
@@ -87,17 +107,23 @@ final class ShareViewController: UIViewController, UITextViewDelegate {
   private func build() {
     let cancel = UIButton(type: .system)
     cancel.setTitle("Cancel", for: .normal)
-    cancel.titleLabel?.font = geist(17)
+    // Held at the largest size before the accessibility sizes, as the
+    // system's own bars are.
+    cancel.titleLabel?.font = geist(17, most: 23)
     cancel.addTarget(self, action: #selector(cancelTapped), for: .touchUpInside)
     cancel.accessibilityIdentifier = "share-cancel"
 
     let title = UILabel()
     title.text = "Kapy Notes"
-    title.font = geist(17, .semibold)
+    title.font = geist(17, .semibold, most: 23)
+    title.setContentCompressionResistancePriority(.defaultHigh - 1, for: .horizontal)
     title.textAlignment = .center
     title.tag = 1
 
     let bar = UIView()
+    // Centred, unless that would run it into Cancel.
+    let centered = title.centerXAnchor.constraint(equalTo: bar.centerXAnchor)
+    centered.priority = .defaultHigh
     for view in [cancel, title] {
       view.translatesAutoresizingMaskIntoConstraints = false
       bar.addSubview(view)
@@ -105,98 +131,140 @@ final class ShareViewController: UIViewController, UITextViewDelegate {
     NSLayoutConstraint.activate([
       cancel.leadingAnchor.constraint(equalTo: bar.leadingAnchor),
       cancel.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
-      title.centerXAnchor.constraint(equalTo: bar.centerXAnchor),
+      title.leadingAnchor.constraint(greaterThanOrEqualTo: cancel.trailingAnchor, constant: 8),
+      title.trailingAnchor.constraint(lessThanOrEqualTo: bar.trailingAnchor),
+      centered,
       title.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
       bar.heightAnchor.constraint(equalToConstant: 52),
     ])
 
-    strip.axis = .horizontal
-    strip.spacing = 8
-    let scroller = UIScrollView()
-    scroller.showsHorizontalScrollIndicator = false
-    strip.translatesAutoresizingMaskIntoConstraints = false
-    scroller.addSubview(strip)
-    NSLayoutConstraint.activate([
-      strip.leadingAnchor.constraint(equalTo: scroller.contentLayoutGuide.leadingAnchor),
-      strip.trailingAnchor.constraint(equalTo: scroller.contentLayoutGuide.trailingAnchor),
-      strip.topAnchor.constraint(equalTo: scroller.contentLayoutGuide.topAnchor),
-      strip.bottomAnchor.constraint(equalTo: scroller.contentLayoutGuide.bottomAnchor),
-      strip.heightAnchor.constraint(equalTo: scroller.frameLayoutGuide.heightAnchor),
-      scroller.heightAnchor.constraint(equalToConstant: 72),
-    ])
-
-    field.font = geist(17)
-    field.backgroundColor = .clear
-    field.textContainerInset = UIEdgeInsets(top: 12, left: 10, bottom: 12, right: 10)
-    field.layer.cornerRadius = 12
-    field.layer.borderWidth = 1
-    field.delegate = self
-    field.accessibilityLabel = "What should Kapy AI do?"
-    field.accessibilityIdentifier = "share-words"
-    placeholder.text = "What should Kapy AI do?"
-    placeholder.font = geist(17)
-    placeholder.translatesAutoresizingMaskIntoConstraints = false
-    field.addSubview(placeholder)
-    NSLayoutConstraint.activate([
-      placeholder.leadingAnchor.constraint(equalTo: field.leadingAnchor, constant: 15),
-      placeholder.topAnchor.constraint(equalTo: field.topAnchor, constant: 12),
-      field.heightAnchor.constraint(equalToConstant: 96),
-    ])
-
-    let hint = UILabel()
+    let several = providers().count > 1
+    let these = several ? "these" : "this"
     hint.text =
       kapyAiOff
-      ? "The next time you open Kapy\u{00A0}Notes, you choose a note to add these to."
-      : "Kapy AI opens with these the next time you open Kapy\u{00A0}Notes. Nothing is sent until you ask."
+      ? "Kapy\u{00A0}Notes opens so you can choose a note for \(these)."
+      : "Kapy\u{00A0}Notes opens with \(these). Nothing is sent until you ask."
     hint.font = geist(13)
+    hint.adjustsFontForContentSizeCategory = true
     hint.numberOfLines = 0
-    hint.tag = 2
+    // The hint and the buttons keep their own height, and the stage takes
+    // the rest; where there's none left, the hint gives way, never a button.
+    hint.setContentHuggingPriority(.required, for: .vertical)
+    hint.setContentCompressionResistancePriority(.required - 1, for: .vertical)
 
-    save.setTitle("Save", for: .normal)
-    save.titleLabel?.font = geist(17, .semibold)
-    save.layer.cornerRadius = 12
-    save.addTarget(self, action: #selector(saveTapped), for: .touchUpInside)
-    save.accessibilityIdentifier = "share-save"
-    save.heightAnchor.constraint(equalToConstant: 50).isActive = true
+    // The way most people go first, where Save was; with Kapy AI switched
+    // off, Add to Notes takes its place.
+    style(ask, "Ask Kapy", id: "share-ask-kapy", action: #selector(askTapped))
+    style(addToNotes, "Add to Notes", id: "share-add-to-notes", action: #selector(addToNotesTapped))
+    style(done, "Done", id: "share-done", action: #selector(doneTapped))
+    done.isHidden = true
 
-    let column = UIStackView(
-      arrangedSubviews: kapyAiOff ? [bar, scroller, hint, save] : [bar, scroller, field, hint, save]
-    )
-    column.axis = .vertical
-    column.spacing = 16
-    column.setCustomSpacing(4, after: bar)
-    column.translatesAutoresizingMaskIntoConstraints = false
-    view.addSubview(column)
+    // At the bottom edge, within the thumb's reach, whatever height the
+    // sheet is given.
+    let buttons = kapyAiOff ? [addToNotes, done] : [ask, addToNotes, done]
+    let actions = UIStackView(arrangedSubviews: [hint] + buttons)
+    actions.axis = .vertical
+    actions.spacing = 12
+    actions.setCustomSpacing(16, after: hint)
+
+    for part in [bar, stage, actions] {
+      part.translatesAutoresizingMaskIntoConstraints = false
+      view.addSubview(part)
+    }
+    let guide = view.safeAreaLayoutGuide
     NSLayoutConstraint.activate([
-      column.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 20),
-      column.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -20),
-      column.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 4),
-      column.bottomAnchor.constraint(
-        lessThanOrEqualTo: view.keyboardLayoutGuide.topAnchor, constant: -16
-      ),
+      bar.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 20),
+      bar.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -20),
+      bar.topAnchor.constraint(equalTo: guide.topAnchor, constant: 4),
+      stage.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 20),
+      stage.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -20),
+      stage.topAnchor.constraint(equalTo: bar.bottomAnchor, constant: 8),
+      stage.bottomAnchor.constraint(equalTo: actions.topAnchor, constant: -16),
+      actions.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 20),
+      actions.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -20),
+      actions.bottomAnchor.constraint(equalTo: guide.bottomAnchor, constant: -16),
     ])
+    stage.heightAnchor.constraint(greaterThanOrEqualToConstant: 0).isActive = true
+
+    if !single {
+      // Tiles as tall as the stage up to 160 points, square, in a row that
+      // scrolls; the stage gives way first at the largest text sizes.
+      strip.axis = .horizontal
+      strip.spacing = 8
+      let scroller = UIScrollView()
+      scroller.showsHorizontalScrollIndicator = false
+      strip.translatesAutoresizingMaskIntoConstraints = false
+      scroller.translatesAutoresizingMaskIntoConstraints = false
+      scroller.addSubview(strip)
+      stage.addSubview(scroller)
+      // Above everything inside a tile, below the hint's own height.
+      let tall = scroller.heightAnchor.constraint(equalToConstant: 160)
+      tall.priority = UILayoutPriority(900)
+      // Centred while the row doesn't fill the width; from the left, and
+      // scrolling, once it does.
+      let content = scroller.contentLayoutGuide
+      let snug = content.widthAnchor.constraint(equalTo: strip.widthAnchor)
+      snug.priority = .defaultLow
+      NSLayoutConstraint.activate([
+        content.widthAnchor.constraint(greaterThanOrEqualTo: scroller.frameLayoutGuide.widthAnchor),
+        snug,
+        strip.centerXAnchor.constraint(equalTo: content.centerXAnchor),
+        strip.leadingAnchor.constraint(greaterThanOrEqualTo: content.leadingAnchor),
+        strip.trailingAnchor.constraint(lessThanOrEqualTo: content.trailingAnchor),
+        strip.topAnchor.constraint(equalTo: scroller.contentLayoutGuide.topAnchor),
+        strip.bottomAnchor.constraint(equalTo: scroller.contentLayoutGuide.bottomAnchor),
+        strip.heightAnchor.constraint(equalTo: scroller.frameLayoutGuide.heightAnchor),
+        scroller.leadingAnchor.constraint(equalTo: stage.leadingAnchor),
+        scroller.trailingAnchor.constraint(equalTo: stage.trailingAnchor),
+        scroller.centerYAnchor.constraint(equalTo: stage.centerYAnchor),
+        scroller.heightAnchor.constraint(lessThanOrEqualTo: stage.heightAnchor),
+        tall,
+      ])
+    }
     paint()
   }
+
+  /// A full-width button at least 50 points high, whose title wraps rather
+  /// than clips at the largest text sizes.
+  private func style(_ button: UIButton, _ title: String, id: String, action: Selector) {
+    var look = UIButton.Configuration.filled()
+    look.title = title
+    look.cornerStyle = .fixed
+    look.background.cornerRadius = 12
+    look.contentInsets = NSDirectionalEdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16)
+    look.titleLineBreakMode = .byWordWrapping
+    let font = geist(17, .semibold)
+    look.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+      var outgoing = incoming
+      outgoing.font = font
+      return outgoing
+    }
+    button.configuration = look
+    button.addTarget(self, action: action, for: .touchUpInside)
+    button.accessibilityIdentifier = id
+    button.heightAnchor.constraint(greaterThanOrEqualToConstant: 50).isActive = true
+    button.setContentHuggingPriority(.required, for: .vertical)
+    button.setContentCompressionResistancePriority(.required, for: .vertical)
+  }
+
+  /// The button that leads, filled with the accent: Ask Kapy, or Add to
+  /// Notes where it is the only way on.
+  private var lead: UIButton { kapyAiOff ? addToNotes : ask }
 
   private func paint() {
     view.backgroundColor = page
     (view.viewWithTag(1) as? UILabel)?.textColor = ink
-    (view.viewWithTag(2) as? UILabel)?.textColor = secondary
-    field.textColor = ink
-    field.tintColor = accentFill
-    field.layer.borderColor = divider.cgColor
-    placeholder.textColor = secondary
-    save.backgroundColor = accentFill
-    save.setTitleColor(.white, for: .normal)
+    hint.textColor = done.isHidden ? secondary : ink
+    for button in [ask, addToNotes, done] {
+      let leads = button === lead || button === done
+      button.configuration?.baseBackgroundColor = leads ? accentFill : chip
+      button.configuration?.baseForegroundColor = leads ? .white : ink
+    }
     view.tintColor = ink
-    for tile in strip.arrangedSubviews {
+    for tile in tiles {
       tile.backgroundColor = chip
       (tile.viewWithTag(3) as? UILabel)?.textColor = secondary
     }
-  }
-
-  func textViewDidChange(_ textView: UITextView) {
-    placeholder.isHidden = !textView.text.isEmpty
   }
 
   // MARK: Copying
@@ -368,28 +436,64 @@ final class ShareViewController: UIViewController, UITextViewDelegate {
 
   private func addTile() -> UIView {
     let tile = UIView()
-    tile.layer.cornerRadius = 10
+    tile.layer.cornerRadius = single ? 16 : 12
     tile.clipsToBounds = true
     tile.backgroundColor = chip
     tile.translatesAutoresizingMaskIntoConstraints = false
-    tile.widthAnchor.constraint(equalToConstant: 72).isActive = true
-    strip.addArrangedSubview(tile)
+    tiles.append(tile)
+    guard single else {
+      tile.widthAnchor.constraint(equalTo: tile.heightAnchor).isActive = true
+      strip.addArrangedSubview(tile)
+      return tile
+    }
+    // As big as the stage lets it be, until its picture gives it its shape;
+    // weaker than the hint's and the buttons' heights, so the stage, and the
+    // tile in it, gives way first.
+    stage.addSubview(tile)
+    let wide = tile.widthAnchor.constraint(equalTo: stage.widthAnchor)
+    wide.priority = UILayoutPriority(300)
+    let tall = tile.heightAnchor.constraint(equalTo: stage.heightAnchor)
+    tall.priority = UILayoutPriority(299)
+    NSLayoutConstraint.activate([
+      tile.centerXAnchor.constraint(equalTo: stage.centerXAnchor),
+      tile.centerYAnchor.constraint(equalTo: stage.centerYAnchor),
+      tile.widthAnchor.constraint(lessThanOrEqualTo: stage.widthAnchor),
+      tile.heightAnchor.constraint(lessThanOrEqualTo: stage.heightAnchor),
+      wide,
+      tall,
+    ])
     return tile
   }
 
   private func fill(_ tile: UIView, with copy: Copy) {
     var picture: UIImage?
-    if copy.kind == "image" { picture = Self.thumbnail(ofPicture: copy.file) }
-    if copy.kind == "video" { picture = Self.thumbnail(ofVideo: copy.file) }
+    let pixels: CGFloat = single ? 1200 : 480
+    if copy.kind == "image" { picture = Self.thumbnail(ofPicture: copy.file, pixels: pixels) }
+    if copy.kind == "video" { picture = Self.thumbnail(ofVideo: copy.file, pixels: pixels) }
+    if single {
+      // Whole, in its own shape; a file with no picture is a square chip.
+      let shape = picture?.size ?? CGSize(width: 1, height: 1)
+      if shape.width > 0 && shape.height > 0 {
+        tile.heightAnchor.constraint(
+          equalTo: tile.widthAnchor, multiplier: shape.height / shape.width
+        ).isActive = true
+      }
+      if picture == nil { tile.widthAnchor.constraint(lessThanOrEqualToConstant: 200).isActive = true }
+    }
     let shown: UIView
     if let picture {
       let image = UIImageView(image: picture)
       image.contentMode = .scaleAspectFill
+      // Sized by its tile, never by the picture's own pixels.
+      for axis in [NSLayoutConstraint.Axis.horizontal, .vertical] {
+        image.setContentHuggingPriority(UILayoutPriority(1), for: axis)
+        image.setContentCompressionResistancePriority(UILayoutPriority(1), for: axis)
+      }
       shown = image
     } else {
       let label = UILabel()
       label.text = copy.file.lastPathComponent
-      label.font = geist(11)
+      label.font = geist(13)
       label.numberOfLines = 3
       label.lineBreakMode = .byTruncatingMiddle
       label.textAlignment = .center
@@ -410,46 +514,108 @@ final class ShareViewController: UIViewController, UITextViewDelegate {
     tile.isAccessibilityElement = true
   }
 
-  /// A small picture of [file], read without decoding it whole.
-  private static func thumbnail(ofPicture file: URL) -> UIImage? {
+  /// A picture of [file] at most [pixels] on its longer side, read without
+  /// decoding it whole.
+  private static func thumbnail(ofPicture file: URL, pixels: CGFloat) -> UIImage? {
     guard let source = CGImageSourceCreateWithURL(file as CFURL, nil) else { return nil }
     let options: [CFString: Any] = [
       kCGImageSourceCreateThumbnailFromImageAlways: true,
       kCGImageSourceCreateThumbnailWithTransform: true,
-      kCGImageSourceThumbnailMaxPixelSize: 216,
+      kCGImageSourceThumbnailMaxPixelSize: pixels,
     ]
     guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
     else { return nil }
     return UIImage(cgImage: image)
   }
 
-  private static func thumbnail(ofVideo file: URL) -> UIImage? {
+  private static func thumbnail(ofVideo file: URL, pixels: CGFloat) -> UIImage? {
     let generator = AVAssetImageGenerator(asset: AVURLAsset(url: file))
     generator.appliesPreferredTrackTransform = true
-    generator.maximumSize = CGSize(width: 216, height: 216)
+    generator.maximumSize = CGSize(width: pixels, height: pixels)
     guard let image = try? generator.copyCGImage(at: .zero, actualTime: nil) else { return nil }
     return UIImage(cgImage: image)
   }
 
-  // MARK: Save and cancel
+  // MARK: Ask Kapy, Add to Notes and Cancel
 
-  @objc private func saveTapped() {
-    save.isEnabled = false
-    save.setTitle("Saving…", for: .normal)
-    let words = kapyAiOff ? "" : field.text.trimmingCharacters(in: .whitespacesAndNewlines)
+  @objc private func askTapped() { send(into: .kapyAi, pressed: ask) }
+
+  @objc private func addToNotesTapped() { send(into: .note, pressed: addToNotes) }
+
+  @objc private func doneTapped() { extensionContext?.completeRequest(returningItems: nil) }
+
+  /// Once every file is copied, which for a long video takes a while,
+  /// stores the share and opens Kapy Notes on it. Where Kapy Notes doesn't
+  /// open, the share stays stored, and the sheet says so and how to get to
+  /// it, as the notification does where Kapy Notes may post one.
+  private func send(into: Into, pressed: UIButton) {
+    for button in [ask, addToNotes] { button.isEnabled = false }
+    pressed.configuration?.showsActivityIndicator = true
     loading.notify(queue: .main) { [weak self] in
       guard let self else { return }
-      let stored = self.store(words: words)
+      let stored = self.store(into: into)
       self.saved = stored
       guard stored else {
         self.extensionContext?.completeRequest(returningItems: nil)
         return
       }
       Self.tellApp()
-      Self.notify(files: self.copies.compactMap { $0 }.count, kapyAiOff: self.kapyAiOff) {
+      let files = self.copies.compactMap { $0 }.count
+      self.openKapyNotes { opened in
+        guard opened else {
+          self.sayWhereItIs(files: files, into: into)
+          return
+        }
         self.extensionContext?.completeRequest(returningItems: nil)
       }
     }
+  }
+
+  /// The address Kapy Notes opens on for a share (ios/Runner/QuickCapture.swift).
+  private static let shareAddress = URL(string: "kapynotes://share")!
+
+  /// The one place the extension opens Kapy Notes. iOS gives a share
+  /// extension no supported way to, so this is the known one: the
+  /// UIApplication up the responder chain, asked to open Kapy Notes'
+  /// address. [then] hears whether it did: false where there is no
+  /// UIApplication, or no answer within a second, and then true should
+  /// Kapy Notes open after all. Taken out, every share goes the way a false
+  /// one does.
+  private func openKapyNotes(then: @escaping (Bool) -> Void) {
+    var answered: Bool?
+    let answer = { (opened: Bool) in
+      guard answered == nil || (answered == false && opened) else { return }
+      answered = opened
+      then(opened)
+    }
+    var responder: UIResponder? = self
+    while let current = responder {
+      if let application = current as? UIApplication {
+        application.open(Self.shareAddress, options: [:]) { opened in
+          DispatchQueue.main.async { answer(opened) }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { answer(false) }
+        return
+      }
+      responder = current.next
+    }
+    answer(false)
+  }
+
+  /// Where Kapy Notes didn't open: the share is kept, and the sheet says
+  /// so, with Done in place of the buttons.
+  private func sayWhereItIs(files: Int, into: Into) {
+    let them = files == 1 ? "it" : "them"
+    hint.text =
+      into == .kapyAi
+      ? "Saved. Open Kapy\u{00A0}Notes to ask Kapy about \(them)."
+      : "Saved. Open Kapy\u{00A0}Notes to choose a note for \(them)."
+    hint.font = geist(17)
+    ask.isHidden = true
+    addToNotes.isHidden = true
+    done.isHidden = false
+    paint()
+    Self.notify(files: files, into: into) {}
   }
 
   @objc private func cancelTapped() {
@@ -473,7 +639,7 @@ final class ShareViewController: UIViewController, UITextViewDelegate {
   /// Writes share.json beside the copies and renames the folder, so the app
   /// only ever sees a share that is whole. False when there is nothing for
   /// it to take or say.
-  private func store(words: String) -> Bool {
+  private func store(into: Into) -> Bool {
     guard let tmp else { return false }
     let inbox = tmp.deletingLastPathComponent()
     let files = copies.compactMap { $0 }
@@ -491,7 +657,7 @@ final class ShareViewController: UIViewController, UITextViewDelegate {
       "unread": unread,
       "tooBig": tooBig,
     ]
-    if !words.isEmpty { manifest["words"] = words }
+    manifest["into"] = into.rawValue
     do {
       let data = try JSONSerialization.data(withJSONObject: manifest)
       try data.write(to: tmp.appendingPathComponent("share.json"), options: .atomic)
@@ -505,9 +671,8 @@ final class ShareViewController: UIViewController, UITextViewDelegate {
   /// Where Kapy Notes may already show notifications, one saying the files
   /// are ready, which opens Kapy Notes on a tap. The extension never asks
   /// for that permission, and posts nothing where it isn't given. [done]
-  /// runs once the notification is handed over, since the extension may be
-  /// stopped as soon as it completes.
-  private static func notify(files: Int, kapyAiOff: Bool, done: @escaping () -> Void) {
+  /// runs once the notification is handed over.
+  private static func notify(files: Int, into: Into, done: @escaping () -> Void) {
     guard files > 0 else {
       done()
       return
@@ -522,11 +687,11 @@ final class ShareViewController: UIViewController, UITextViewDelegate {
       }
       let content = UNMutableNotificationContent()
       content.body =
-        switch (kapyAiOff, files == 1) {
-        case (false, true): "Saved for Kapy AI. Tap to ask about it."
-        case (false, false): "Saved for Kapy AI. Tap to ask about them."
-        case (true, true): "Saved. Tap to choose a note for it."
-        case (true, false): "Saved. Tap to choose a note for them."
+        switch (into, files == 1) {
+        case (.kapyAi, true): "Saved for Kapy AI. Tap to ask about it."
+        case (.kapyAi, false): "Saved for Kapy AI. Tap to ask about them."
+        case (.note, true): "Saved. Tap to choose a note for it."
+        case (.note, false): "Saved. Tap to choose a note for them."
         }
       content.threadIdentifier = "share"
       let request = UNNotificationRequest(identifier: "share", content: content, trigger: nil)
