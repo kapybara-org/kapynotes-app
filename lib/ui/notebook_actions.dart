@@ -692,7 +692,8 @@ Future<void> showMoveNotebookSheet(
       folder: folder,
       onPick: (parentId) {
         Navigator.of(sheet).pop();
-        if (parentId == folder.parentId) return;
+        final from = folder.parentId;
+        if (parentId == from) return;
         final refusal = store.move(folderId, parentId: parentId);
         if (refusal != null) {
           return Toast.show(context, folderRefusalText(refusal), isError: true);
@@ -700,7 +701,12 @@ Future<void> showMoveNotebookSheet(
         if (parentId != null) onMoved?.call(parentId);
         Toast.show(
           context,
-          'Moved to ${parentId == null ? 'Notebooks' : store.tree.byId(parentId)?.name}',
+          switch (parentId == null ? null : store.tree.byId(parentId)) {
+            final parent? => 'Moved “${folder.name}” into “${parent.name}”',
+            null => 'Moved “${folder.name}” to Notebooks',
+          },
+          action: 'Undo',
+          onAction: () => store.move(folderId, parentId: from),
         );
       },
     );

@@ -1444,6 +1444,8 @@ class NotebooksSidebarState extends State<NotebooksSidebar> {
     final folder = tree.byId(id);
     final target = tree.byId(drop.id);
     if (folder == null || target == null) return;
+    final from = folder.parentId;
+    final fromIndex = tree.childrenOf(from).indexWhere((f) => f.id == id);
     final FolderRefusal? refusal;
     String? movedTo;
     if (drop.band == DropBand.inside) {
@@ -1454,7 +1456,7 @@ class NotebooksSidebarState extends State<NotebooksSidebar> {
       );
       if (refusal == null) {
         widget.onFold(target.id, true);
-        movedTo = target.name;
+        movedTo = 'into “${target.name}”';
       }
     } else {
       final parentId = target.parentId;
@@ -1469,13 +1471,21 @@ class NotebooksSidebarState extends State<NotebooksSidebar> {
             siblings.indexOf(target.id) + (drop.band == DropBand.after ? 1 : 0),
       );
       if (refusal == null && parentId != folder.parentId) {
-        movedTo = parentId == null ? 'Notebooks' : tree.byId(parentId)?.name;
+        movedTo = switch (parentId == null ? null : tree.byId(parentId)) {
+          final parent? => 'into “${parent.name}”',
+          null => 'to Notebooks',
+        };
       }
     }
     if (refusal != null) {
       Toast.show(context, folderRefusalText(refusal), isError: true);
     } else if (movedTo != null) {
-      Toast.show(context, 'Moved to $movedTo');
+      Toast.show(
+        context,
+        'Moved “${folder.name}” $movedTo',
+        action: 'Undo',
+        onAction: () => store.place(id, parentId: from, index: fromIndex),
+      );
     }
   }
 

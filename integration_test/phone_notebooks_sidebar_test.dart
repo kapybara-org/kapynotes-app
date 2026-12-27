@@ -262,7 +262,7 @@ Future<void> notebooksSidebarFilm(WidgetTester tester) async {
   );
   await tester.pump(const Duration(milliseconds: 300));
   await finger.up();
-  await toastBeat(find.text('Moved to Home'), 1200);
+  await toastBeat(find.text('Moved “Recipes” into “Home”'), 1200);
   Toast.debugTimeUp();
   await tester.pumpAndSettle();
   expect(now(recipes).parentId, home.id);
