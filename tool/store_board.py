@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Store boards for 1.36.0 (KAPY-264): puts a device capture under its eyebrow
+"""Store boards for 1.37.0 (KAPY-301): puts a device capture under its eyebrow
 and headline, as the approved Paper boards in packaging/store-assets draw
 them: a #0D0D0D ground, a Geist eyebrow in #E8772D, a Shantell Sans headline,
 and the capture in a thin rounded frame with a faint warm glow, cut off at
@@ -32,7 +32,7 @@ SHOTS = {
     "meeting": ("Meeting notes", "A note for every meeting, in one tap", "phone-meeting-note", False),
     "tasks": ("Tasks", "Every to-do, from every note", "phone-tasks", False),
     "daily": ("Daily notes", "A page for every day", "phone-notes", False),
-    "reminders": ("Reminders", "Give any to-do a time", "phone-when", False),
+    "notebooks": ("Notebooks", "A notebook for every project", "phone-notebooks", False),
     "kapy-ai": ("Kapy AI", "Ready for every meeting", "phone-kapy-ai", False),
     "voice": ("Voice notes", "Say it, and it's written down", "phone-voice", False),
     "calculator": ("Live calculator", "Lines that add up as you type", "phone-calculator", False),
@@ -40,37 +40,38 @@ SHOTS = {
                ("phone-recap-month", "phone-recap-year"), True),
 }
 # Calendar, notes and to-dos first, as the store's first three pictures are
-# all that search shows. Google Play takes 8 phone pictures, Apple 10, and
-# each set ends on the sign-off.
-PLAY_PHONE = ["calendar", "meeting", "tasks", "daily", "kapy-ai", "voice", "calculator"]
-IPHONE = ["calendar", "meeting", "tasks", "daily", "reminders", "kapy-ai", "voice", "calculator", "recaps"]
+# all that search shows, then the notes by day and by notebook. Google Play
+# takes 8 phone pictures, Apple 10, and each set ends on the sign-off.
+PLAY_PHONE = ["calendar", "meeting", "tasks", "daily", "notebooks", "kapy-ai", "voice"]
+IPHONE = ["calendar", "meeting", "tasks", "daily", "notebooks", "kapy-ai", "voice", "calculator", "recaps"]
 TABLET = {
     "01": ("Calendar", "Notes, to-dos and your calendar, in one app", "tab10-calendar", False),
     "02": ("Meeting notes", "Your day beside your writing", "tab10-meeting-note", False),
     "03": ("Tasks", "Every to-do, from every note", "tab10-tasks", False),
-    "04": ("Kapy AI", "Ready for every meeting", "tab10-kapy-ai", False),
-    "05": ("Live calculator", "Lines that add up as you type", "tab10-calculator", False),
+    "04": ("Notebooks", "A notebook for every project", "tab10-notebooks", False),
+    "05": ("Kapy AI", "Ready for every meeting", "tab10-kapy-ai", False),
 }
 # The 7" has no calendar panel and no Tasks board: its shot 2 is its notes
 # beside the meeting note.
 TAB7 = {
     "01": ("Calendar", "Notes, to-dos and your calendar, in one app", "tab7-calendar", False),
     "02": ("Daily notes", "A page for every day", "tab7-meeting-note", False),
-    "03": ("Kapy AI", "Ready for every meeting", "tab7-kapy-ai", False),
-    "04": ("Live calculator", "Lines that add up as you type", "tab7-calculator", False),
+    "03": ("Notebooks", "A notebook for every project", "tab7-notebooks", False),
+    "04": ("Kapy AI", "Ready for every meeting", "tab7-kapy-ai", False),
 }
 
-# Captures whose point is at the foot of the screen (a sheet, a chat), shown
-# as the whole phone, smaller, instead of cut off at the bottom.
-WHOLE = {"phone-when", "phone-kapy-ai"}
+# Captures whose point reaches the foot of the screen (a chat, the notebooks
+# sidebar down to New notebook), shown as the whole phone, smaller, instead
+# of cut off at the bottom.
+WHOLE = {"phone-notebooks", "phone-kapy-ai"}
 
 BOARDS = {}
 for i, name in enumerate(PLAY_PHONE, 1):
     BOARDS[f"play-phone-{i:02d}"] = ("play-store/phone", f"{i:02d}", "phone", (1080, 1920), SHOTS[name])
 for i, name in enumerate(IPHONE, 1):
     BOARDS[f"ios-iphone-{i:02d}"] = ("app-store/iphone-6.9", f"{i:02d}", "iphone", (1320, 2868), SHOTS[name])
-# The iPad's own five, in the order the Captain set: Tasks third. On its
-# side, as the tablets' are, so the panels sit beside the note.
+# The iPad's own five: Tasks third, Notebooks fourth. On its side, as the
+# tablets' are, so the panels sit beside the note.
 for n, (eyebrow, headline, capture, pro) in TABLET.items():
     BOARDS[f"ios-ipad-{n}"] = ("app-store/ipad-13", n, "ipad", (2752, 2064),
                                (eyebrow, headline, capture, pro))
@@ -221,6 +222,9 @@ def compose(key):
             margin = at(40)
             framed(board, shot, (margin, top, size[0] - margin, size[1] + 400), at(64), at(45))
         else:
+            # Low enough that the cut falls above the Ask Kapy bar, which
+            # would otherwise be cut in half at the board's foot.
+            top = max(top, 505)
             framed(board, shot, (at(148), top, at(931), size[1] + 200), at(64), at(45))
     else:
         brow = font("Geist-Variable.ttf", 31, 500)
@@ -338,13 +342,38 @@ def feature():
     print(out.relative_to(ROOT))
 
 
+# The Microsoft Store's nine: the Windows window itself, 1920 x 1080, in the
+# order handoffs/microsoft-store/listing.md uploads them.
+MS_STORE = ["1-calendar", "2-meeting-note", "3-notes", "4-tasks", "5-voice",
+            "6-kapy-ai", "7-notebooks", "8-notes-dark", "9-ai-apps"]
+
+
+def ms_store(key):
+    """The window as Windows drew it at 150%, less DWM's frame bounds past
+    its sides, foot and top, at exactly 1920 x 1080."""
+    name = key.removeprefix("ms-store-")
+    window = Image.open(ROOT / "build" / "screenshots" / "windows" / f"windows-store-{name}-device.png")
+    window = window.convert("RGB").crop((2, 6, window.width - 2, window.height - 2))
+    if abs(window.width / window.height - 16 / 9) > 0.01:
+        raise SystemExit(f"{key}: the window is {window.width} x {window.height}, not 16:9")
+    if window.size != (1920, 1080):
+        window = window.resize((1920, 1080), Image.LANCZOS)
+    out = ROOT / "build" / "store-assets" / "microsoft-store" / f"{name}.png"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    window.save(out, optimize=True)
+    print(out.relative_to(ROOT))
+
+
 def main(args):
     if not args or args == ["--list"]:
-        print("\n".join(sorted([*BOARDS, *SIGNOFF, "play-feature"])))
+        print("\n".join(sorted([*BOARDS, *SIGNOFF, "play-feature",
+                                 *(f"ms-store-{name}" for name in MS_STORE)])))
         return
     for key in args:
         if key == "play-feature":
             feature()
+        elif key.startswith("ms-store-"):
+            ms_store(key)
         elif key in SIGNOFF:
             signoff(key)
         else:

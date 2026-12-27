@@ -1,12 +1,14 @@
 #!/bin/bash
-# One store screenshot for 1.36.0 (KAPY-264): sets the emulator's clock to
+# One store screenshot for 1.37.0 (KAPY-301): sets the emulator's clock to
 # Friday 8 January 2027 10:15 in Lisbon, its status bar to 10:15 with full
 # signal and battery and no notifications, its system look to dark and a
 # tablet's screen to landscape and its language to British English, then runs the shot in
-# integration_test/store_shots_136_test.dart. The device's own screen lands
+# integration_test/store_shots_137_test.dart. The device's own screen lands
 # as build/screenshots/<shot>-device.png.
 #
 #   tool/store_shots.sh <emulator serial> <shot>
+#
+# or every shot of a set in one run, with phone, tab10 or tab7 for <shot>.
 #
 # The emulator needs root (a google_apis image) to set its clock.
 set -euo pipefail
@@ -70,17 +72,25 @@ fi
 adb shell am force-stop com.kapybara.kapynotes
 adb logcat -c
 adb forward --remove-all
-rm -f "build/screenshots/$shot-device.png"
+case $shot in
+  phone | tab10 | tab7) pick=(--dart-define=KAPYNOTES_STORE_SET="$shot"); files=("build/screenshots/$shot-"*-device.png) ;;
+  *) pick=(--dart-define=KAPYNOTES_STORE_SHOT="$shot"); files=("build/screenshots/$shot-device.png") ;;
+esac
+rm -f "${files[@]}"
 KAPYNOTES_DEVICE_SHOTS=$device flutter drive \
   --driver test_driver/integration_test.dart \
-  --target integration_test/store_shots_136_test.dart -d "$device" \
+  --target integration_test/store_shots_137_test.dart -d "$device" \
   --dart-define=KAPYNOTES_SYNC=false \
   --dart-define=KAPYNOTES_DEVICE_SHOTS="$device" \
-  --dart-define=KAPYNOTES_STORE_SHOT="$shot"
-test -s "build/screenshots/$shot-device.png"
+  "${pick[@]}"
+shopt -s nullglob
+case $shot in
+  phone | tab10 | tab7) files=("build/screenshots/$shot-"*-device.png) ;;
+esac
+test -s "${files[0]:-}"
 if anr; then
   echo "A system dialog was over the screen; $shot needs taking again." >&2
-  rm -f "build/screenshots/$shot-device.png"
+  rm -f "${files[@]}"
   exit 1
 fi
-echo "build/screenshots/$shot-device.png"
+printf '%s\n' "${files[@]}"

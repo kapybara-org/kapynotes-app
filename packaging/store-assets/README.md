@@ -29,21 +29,29 @@ line on paid features. The last phone board of each store shows the phone's
 Calendar in front of a computer's Calendar page in light: a Windows window on
 Google Play, a Mac window on the App Store.
 
-The captures come from `integration_test/store_shots_136_test.dart`, which
-seeds one realistic account on Friday 8 January 2027 at 10:15 and takes one
-shot a run. The headlines, order and layout are in `tool/store_board.py`.
+The captures come from `integration_test/store_shots_137_test.dart`, which
+seeds one realistic account on Friday 8 January 2027 at 10:15, its notes
+filed in notebooks (Work, Trips with Lisbon inside, Home, Reading, Journal),
+and takes one shot or one device's set a run. The headlines, order and
+layout are in `tool/store_board.py`.
 
 - **Android phone and tablets:** `tool/store_shots.sh <emulator serial> <shot>`
   on a rooted emulator (a google_apis image) sets its clock, status bar, look,
   language and orientation, then takes the shot into `build/screenshots/`.
+  With `phone`, `tab10` or `tab7` for `<shot>` it takes that device's whole
+  set in one run.
 - **iPhone and iPad:** the same test on an iPhone 17 Pro Max and an iPad Pro
   13-inch simulator, with `KAPYNOTES_STORE_SET` set to `iphone` or `ipad`, the
   iPad turned on its side. The captures go in `build/screenshots/apple/iphone`
   and `build/screenshots/apple/ipad`.
 - **The computer windows:** the same test on macOS and Windows, with
-  `KAPYNOTES_STORE_SET` set to `mac` or `windows`, in light, which reads the
-  app's own window off the screen into `build/screenshots/apple/mac` and
-  `build/screenshots/windows`.
+  `KAPYNOTES_STORE_SET` set to `mac` or `windows`, which reads the app's own
+  window off the screen into `build/screenshots/apple/mac` and
+  `build/screenshots/windows`. The Mac set also takes the README's two
+  pictures (`mac-readme-light` and `mac-readme-dark`, for
+  `.github/readme/`), and the Windows set the Microsoft Store's nine
+  (`windows-store-*`, 1920 × 1080 on a 150% screen), which are uploaded in
+  Partner Center and aren't kept here.
 
 To change a shot:
 1. Retake its capture.
