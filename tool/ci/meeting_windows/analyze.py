@@ -19,6 +19,7 @@ from datetime import datetime
 from pathlib import Path
 
 RATE = 16000
+CALL_SECONDS = 60  # as film.ps1 runs Call.exe
 failures = 0
 
 
@@ -97,18 +98,25 @@ def main():
         say(start < 29 and end > 36,
             f"the lines said off the record (29 to 36 s) are inside it ({start:.2f} to {end:.2f})")
 
-    # Holes: the hum in every 50 ms of every piece, a little in from its ends.
+    # Holes: the hum in every 50 ms of every piece, from half a second in
+    # (while both captures start, a piece begins with a little silence,
+    # printed) until the call ends (the recording runs on a few seconds after
+    # it).
+    lead = started - call_start
     for name, samples in tracks.items():
         hum = windows(samples, 250, 50)
         position, longest = 0.0, 0.0
-        for _, length in pieces[name]:
-            seconds = length / 1e6
-            first, last = int((position + 0.15) / 0.05), int((position + seconds - 0.15) / 0.05)
+        for at, length in pieces[name]:
+            seconds = min(length / 1e6, CALL_SECONDS - lead - at / 1000)
+            first, last = int((position + 0.5) / 0.05), int((position + seconds - 0.15) / 0.05)
+            quiet = next((i for i in range(int(position / 0.05), len(hum)) if hum[i] >= 2e-3), None)
+            if quiet is not None:
+                print(f"{name}: a piece starts with {(quiet - position / 0.05) * 50:.0f} ms of silence")
             run = 0
             for i in range(first, min(last, len(hum))):
                 run = run + 1 if hum[i] < 2e-3 else 0
                 longest = max(longest, run * 0.05)
-            position += seconds
+            position += length / 1e6
         say(longest <= 0.05, f"{name}: no hole (longest without the hum {longest * 1000:.0f} ms)")
 
     # Drift: each beep's place on one track against the other.
@@ -138,7 +146,6 @@ def main():
     # it. The call's track is everything the PC plays but Kapy Notes, as on a
     # Mac, and the cable "you" speak into is played to, so it hears it too:
     # printed, not judged.
-    lead = started - call_start
     first = pieces["room"][0][1] / 1e6
     if lead < 8 and 8.3 < lead + first:
         at, count = int((8.05 - lead) * RATE), int(0.2 * RATE)
