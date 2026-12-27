@@ -7,6 +7,7 @@
 //   watch        the call watcher sees another process take the microphone,
 //                never this one, which holds it too, and a call app closed
 //                mid-call
+//   quiet        a quiet call, off the record and back: heard all through
 //   callapp      the film's stand-in call holds the microphone for 8 s, alone
 //                and while also playing to the speakers: its call lasts
 //   watchlog     beside the film: the watcher's view and the microphone's
@@ -375,6 +376,45 @@ void CheckCallApp() {
   SetEnvironmentVariableW(L"KAPY_CALL_WINDOW", nullptr);
 }
 
+// A quiet call (run.ps1 plays its tone at a tenth of the usual level), off
+// the record for 11 s and back: the call's track hears the quiet tone all
+// through both pieces, as the film's quiet hum must be.
+void CheckQuiet() {
+  {
+    MeetingRecorder recorder([](const MeetingEvent& e) { events.Add(e); });
+    Expect(StartNow(recorder).empty(), "the recording started");
+    Wait(4);
+    Call(recorder, &MeetingRecorder::Pause);
+    Say("off the record");
+    Wait(11);
+    Call(recorder, &MeetingRecorder::Resume);
+    Wait(6);
+    Call(recorder, &MeetingRecorder::Stop);
+  }
+  const int pieces = PieceCount(L"call");
+  Expect(pieces == 2, "two pieces (" + std::to_string(pieces) + ")");
+  for (int i = 1; i <= pieces; ++i) {
+    const Heard call = Decode(Piece(L"call", i));
+    const double length = Seconds(call);
+    std::string levels;
+    int quiet = 0, windows = 0;
+    for (double at = 0.6; at + 0.25 <= length; at += 0.25) {
+      const double level = Loudness(call, 1000, at, at + 0.25);
+      char one[16];
+      snprintf(one, sizeof(one), " %.3f", level);
+      levels += one;
+      ++windows;
+      if (level < 0.005) ++quiet;
+    }
+    const std::string n = "piece " + std::to_string(i);
+    Say(n + ": the quiet tone, each 0.25 s:" + levels);
+    Expect(windows > 0 && quiet == 0,
+           n + ": the quiet call is heard all through (" +
+               std::to_string(quiet) + " of " + std::to_string(windows) +
+               " moments missing)");
+  }
+}
+
 void CheckRecord(bool idle) {
   PROCESS_INFORMATION room = Spawn(
       L"tone 3000 120 \"" + Env(L"KAPY_ROOM_OUT", L"CABLE Input") + L"\" 0.4");
@@ -603,6 +643,8 @@ int wmain(int argc, wchar_t** argv) {
     Expect(MeetingRecorder::HearsCalls(), "this Windows hears other apps");
   } else if (mode == L"watch") {
     CheckWatch();
+  } else if (mode == L"quiet") {
+    CheckQuiet();
   } else if (mode == L"callapp") {
     CheckCallApp();
   } else if (mode == L"watchlog") {
