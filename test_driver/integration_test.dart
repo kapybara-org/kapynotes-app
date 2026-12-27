@@ -1262,7 +1262,7 @@ for window in windows where (window[kCGWindowLayer as String] as? Int) == 0
 Future<String?> _readWindowsWindow(File file, {bool fill = false}) async {
   final script = File('${Directory.systemTemp.path}\\kapynotes_window.ps1');
   await script.writeAsString(r'''
-param([string] $Out, [string] $Fill)
+param([string] $Out, [string] $Fill, [string] $Diag)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 Add-Type @"
@@ -1276,6 +1276,7 @@ public static class KapyWindow {
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect rect);
   [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int cx, int cy, uint flags);
   [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr window);
+  [DllImport("user32.dll")] public static extern bool RedrawWindow(IntPtr window, IntPtr rect, IntPtr region, uint flags);
   [DllImport("user32.dll")] public static extern IntPtr MonitorFromWindow(IntPtr window, uint flags);
   [DllImport("user32.dll")] public static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
   [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr window, int what, out Rect rect, int size);
@@ -1296,11 +1297,30 @@ function Move-By($w, $dx, $dy) {
   [KapyWindow]::SetWindowPos($w, [IntPtr]::Zero, $outer.Left + $dx, $outer.Top + $dy, 0, 0, 0x15) | Out-Null
   Start-Sleep -Milliseconds 800
 }
-function Save-Region($r) {
+function Save-Region($r, $path = $Out) {
   $image = New-Object System.Drawing.Bitmap ($r.Right - $r.Left), ($r.Bottom - $r.Top)
   $graphics = [System.Drawing.Graphics]::FromImage($image)
   $graphics.CopyFromScreen($r.Left, $r.Top, 0, 0, $image.Size)
-  $image.Save($Out, [System.Drawing.Imaging.ImageFormat]::Png)
+  $image.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+}
+# What lay past every screen while the app drew is not filled in by moving
+# the window, so once moved it is asked to paint, as Windows asks a window
+# whose hidden part comes into view, and then drawn afresh: a pixel wider
+# and back, which gives the app two frames and leaves it as it was. With
+# diag, the screen is also saved before each step.
+function Repaint($w, $r) {
+  if ($Diag -eq 'diag') { Save-Region $r ($Out -replace '-device\.png$', '-stale.png') }
+  [KapyWindow]::RedrawWindow($w, [IntPtr]::Zero, [IntPtr]::Zero, 0x585) | Out-Null
+  Start-Sleep -Milliseconds 800
+  if ($Diag -eq 'diag') { Save-Region $r ($Out -replace '-device\.png$', '-redrawn.png') }
+  $outer = New-Object KapyWindow+Rect
+  [KapyWindow]::GetWindowRect($w, [ref] $outer) | Out-Null
+  $width = $outer.Right - $outer.Left
+  $height = $outer.Bottom - $outer.Top
+  [KapyWindow]::SetWindowPos($w, [IntPtr]::Zero, 0, 0, $width + 1, $height, 0x16) | Out-Null
+  Start-Sleep -Milliseconds 800
+  [KapyWindow]::SetWindowPos($w, [IntPtr]::Zero, 0, 0, $width, $height, 0x16) | Out-Null
+  Start-Sleep -Milliseconds 1500
 }
 [KapyWindow]::SetProcessDpiAwarenessContext([IntPtr](-4)) | Out-Null
 $window = [KapyWindow]::FindWindow($null, 'Kapy Notes')
@@ -1333,6 +1353,7 @@ if ($Fill -eq 'fill') {
       $rect.Right - $border -lt $screen.Right -or $rect.Bottom - $border -lt $screen.Bottom) {
     throw "the window $(Format-Rect $rect) does not cover the screen $(Format-Rect $screen)"
   }
+  Repaint $window $screen
   Save-Region $screen
 } else {
   $dx = [Math]::Max(0, $screen.Left - $rect.Left) + [Math]::Min(0, $screen.Right - $rect.Right)
@@ -1341,6 +1362,8 @@ if ($Fill -eq 'fill') {
     Move-By $window $dx $dy
     $rect = Get-Frame $window
     Write-Host "moved onto the screen: $(Format-Rect $rect)"
+    Repaint $window $rect
+    $rect = Get-Frame $window
   }
   if ($rect.Left -lt $screen.Left -or $rect.Top -lt $screen.Top -or
       $rect.Right -gt $screen.Right -or $rect.Bottom -gt $screen.Bottom) {
@@ -1357,6 +1380,7 @@ if ($Fill -eq 'fill') {
     script.path,
     file.absolute.path,
     fill ? 'fill' : 'frame',
+    Platform.environment['KAPYNOTES_WINDOWS_DIAG'] == '1' ? 'diag' : 'plain',
   ]);
   if (read.exitCode != 0) return '${read.stdout}${read.stderr}'.trim();
   stdout.writeln('${file.path}: ${'${read.stdout}'.trim()}');

@@ -1279,9 +1279,19 @@ void main() {
     // Claude Code and Codex, each given its setup by the app and then used
     // once with it, as either app's first call would.
     for (final kind in ['claudeCode', 'codex']) {
+      await Clipboard.setData(const ClipboardData(text: ''));
       await tap(tester, key('mcp-connect-$kind'));
-      final setup = await Clipboard.getData(Clipboard.kTextPlain);
-      await tester.runAsync(() => _mcpHello(setup?.text ?? ''));
+      // The app copies the setup once it has made the key, which can come
+      // after the frames settle.
+      var setup = '';
+      for (var wait = 0; wait < 40 && !setup.contains('Bearer'); wait++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 250)),
+        );
+        await tester.pump();
+        setup = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
+      }
+      await tester.runAsync(() => _mcpHello(setup));
       // Away and back, which folds the setup that was shown.
       await tap(tester, key('settings-section-general'));
       await tap(tester, key('settings-section-connectedApps'));
