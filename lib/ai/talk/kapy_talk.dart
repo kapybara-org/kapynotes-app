@@ -650,6 +650,7 @@ class KapyTalk extends ChangeNotifier {
       TalkPhase.listening => TalkOutside.listening,
       TalkPhase.thinking => TalkOutside.thinking,
       TalkPhase.speaking => TalkOutside.speaking,
+      TalkPhase.paused when _pausedForCall => TalkOutside.callPaused,
       TalkPhase.paused => TalkOutside.paused,
     };
     if (state == null || state == _shownOutside) return;

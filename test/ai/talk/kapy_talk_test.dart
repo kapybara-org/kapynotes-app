@@ -184,7 +184,7 @@ void main() {
       expect(connection.sent.last, {'t': 'pause'});
       expect(it.phase, TalkPhase.paused);
       expect(it.pausedForCall, isTrue);
-      expect(audio.outside.last, TalkOutside.paused);
+      expect(audio.outside.last, TalkOutside.callPaused);
       // The server stops the answer, says listening, then paused: the talk
       // stays paused for the call.
       connection.say({'t': 'state', 'state': 'listening'});
@@ -220,7 +220,7 @@ void main() {
       expect(it.pausedForCall, isTrue);
       expect(it.phase, TalkPhase.paused);
       expect(audio.outside, isNot(contains(TalkOutside.listening)));
-      expect(audio.outside.last, TalkOutside.paused);
+      expect(audio.outside.last, TalkOutside.callPaused);
       await it.end();
     },
   );
