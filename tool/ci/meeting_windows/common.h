@@ -5,6 +5,7 @@
 #include <windows.h>
 
 #include <audioclient.h>
+#include <audiopolicy.h>
 #include <mfapi.h>
 #include <mfidl.h>
 #include <mfreadwrite.h>

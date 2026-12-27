@@ -538,7 +538,41 @@ int wmain(int argc, wchar_t** argv) {
           " pid " + std::to_string(user.pid) + " " + user.bundle_id +
           " at unix ms " + std::to_string(UnixMs()));
     });
-    Wait(_wtof(Env(L"KAPY_WATCH_SECONDS", L"80").c_str()));
+    // And each second, every session on the default microphone, as Windows
+    // reports it.
+    const int seconds = _wtoi(Env(L"KAPY_WATCH_SECONDS", L"80").c_str());
+    ComPtr<IMMDevice> mic = DeviceNamed(L"default", true);
+    ComPtr<IAudioSessionManager2> manager;
+    if (mic) {
+      mic->Activate(__uuidof(IAudioSessionManager2), CLSCTX_ALL, nullptr,
+                    reinterpret_cast<void**>(manager.GetAddressOf()));
+    }
+    for (int i = 0; i < seconds; ++i) {
+      std::string line = "sessions at " + std::to_string(UnixMs()) + ":";
+      ComPtr<IAudioSessionEnumerator> sessions;
+      if (manager && SUCCEEDED(manager->GetSessionEnumerator(&sessions))) {
+        int count = 0;
+        sessions->GetCount(&count);
+        for (int j = 0; j < count; ++j) {
+          ComPtr<IAudioSessionControl> control;
+          ComPtr<IAudioSessionControl2> session;
+          if (FAILED(sessions->GetSession(j, &control)) ||
+              FAILED(control.As(&session))) {
+            continue;
+          }
+          AudioSessionState state = AudioSessionStateInactive;
+          session->GetState(&state);
+          DWORD pid = 0;
+          session->GetProcessId(&pid);
+          line += " " + std::to_string(pid) + "=" +
+                  (state == AudioSessionStateActive     ? "active"
+                   : state == AudioSessionStateInactive ? "inactive"
+                                                        : "expired");
+        }
+      }
+      Say(line);
+      Wait(1);
+    }
   } else if (mode == L"record") {
     CheckRecord(false);
   } else if (mode == L"idle") {
