@@ -8864,39 +8864,52 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                   children: [
                                     if (agenda != null) ...[
                                       if (!cramped)
-                                        _clearOfWindowButtons(
-                                          PageToolbar(
-                                            crumb: CalendarPageTitle(
-                                              memory: _calendarMemory,
-                                            ),
-                                            listVisible: listFits && listShown,
-                                            underList: !listFits && listShown,
-                                            onShowList: _rowListAction,
-                                            showListShortcut: _rowListShortcut,
-                                            showListLabel: _rowListLabel,
-                                            actions: [
-                                              CalendarViewControls(
-                                                memory: _calendarMemory,
+                                        // The title's room follows its day
+                                        // and view.
+                                        ListenableBuilder(
+                                          listenable: _calendarMemory,
+                                          builder: (context, _) =>
+                                              _clearOfWindowButtons(
+                                                PageToolbar(
+                                                  crumb: CalendarPageTitle(
+                                                    memory: _calendarMemory,
+                                                  ),
+                                                  listVisible:
+                                                      listFits && listShown,
+                                                  underList:
+                                                      !listFits && listShown,
+                                                  onShowList: _rowListAction,
+                                                  showListShortcut:
+                                                      _rowListShortcut,
+                                                  showListLabel: _rowListLabel,
+                                                  actions: [
+                                                    CalendarViewControls(
+                                                      memory: _calendarMemory,
+                                                    ),
+                                                  ],
+                                                  assistant: _kapyAiButton(
+                                                    extent: PageToolbar
+                                                        .buttonExtent,
+                                                    pageBar: true,
+                                                  ),
+                                                  moreActions: const [
+                                                    KapyMenuAction(
+                                                      value:
+                                                          'calendar-settings',
+                                                      label:
+                                                          'Calendar settings',
+                                                      icon: KapyIcons
+                                                          .settingsGearOutlined,
+                                                    ),
+                                                  ],
+                                                  onMore: (_, _) =>
+                                                      _showSettings(
+                                                        section: SettingsSection
+                                                            .calendars,
+                                                      ),
+                                                  updates: widget.updates,
+                                                ),
                                               ),
-                                            ],
-                                            assistant: _kapyAiButton(
-                                              extent: PageToolbar.buttonExtent,
-                                              pageBar: true,
-                                            ),
-                                            moreActions: const [
-                                              KapyMenuAction(
-                                                value: 'calendar-settings',
-                                                label: 'Calendar settings',
-                                                icon: KapyIcons
-                                                    .settingsGearOutlined,
-                                              ),
-                                            ],
-                                            onMore: (_, _) => _showSettings(
-                                              section:
-                                                  SettingsSection.calendars,
-                                            ),
-                                            updates: widget.updates,
-                                          ),
                                         ),
                                       Expanded(
                                         child: PastPane(

@@ -17,6 +17,9 @@ import 'calendar_when.dart';
 import '../tasks/task_marks.dart';
 import '../tasks/task_place.dart' show TaskUndo;
 import '../kapy_ai/kapy_ask_bar.dart' show KapyBarGround, KapyBarRoom;
+import '../context_menu.dart';
+import '../page_toolbar.dart'
+    show ActionsRoom, ToolbarActionsRoom, ToolbarCrumb;
 
 /// What can be dragged on the page: a task or a note, never a meeting,
 /// which stays where its calendar puts it.
@@ -203,39 +206,84 @@ class _CalendarKeysState extends State<CalendarKeys> {
   );
 }
 
-/// The page's title over its view: "Thursday 10 December" for a day, and
-/// "December 2026" for a week or a month.
-class CalendarPageTitle extends StatelessWidget {
+/// [text]'s width in [style] at the reader's text size.
+double _widthOf(BuildContext context, String text, TextStyle style) {
+  final painter = TextPainter(
+    text: TextSpan(
+      text: text,
+      style: DefaultTextStyle.of(context).style.merge(style),
+    ),
+    textDirection: TextDirection.ltr,
+    textScaler: MediaQuery.textScalerOf(context),
+    maxLines: 1,
+  )..layout();
+  final width = painter.width;
+  painter.dispose();
+  return width;
+}
+
+/// The page's title over its view, in the longest form that fits whole:
+/// "Thursday 10 December", "Thu 10 Dec" or "Thu 10" for a day, and
+/// "December 2026" or "Dec 2026" for a week or a month. Never cut short.
+class CalendarPageTitle extends StatelessWidget implements ToolbarCrumb {
   const CalendarPageTitle({super.key, required this.memory});
 
   final CalendarMemory memory;
 
+  static const double _inset = 6;
+
+  static TextStyle _style(Color color) =>
+      chromeStyle(size: 15, line: 20, weight: AppWeight.semibold, color: color);
+
+  /// The title's forms, longest first.
+  static List<String> forms(CalendarView view, DateTime day) =>
+      view == CalendarView.day
+      ? [longDate(day), shortDate(day), '${shortWeekday(day)} ${day.day}']
+      : [
+          '${monthName(day)} ${day.year}',
+          '${dayAndMonth(day).split(' ').last} ${day.year}',
+        ];
+
+  double _width(BuildContext context, String form) =>
+      (_inset + _widthOf(context, form, _style(const Color(0xFF000000))))
+          .ceilToDouble();
+
+  @override
+  double leastWidth(BuildContext context) =>
+      _width(context, forms(memory.view, memory.day).first);
+
+  @override
+  double shortestWidth(BuildContext context) =>
+      _width(context, forms(memory.view, memory.day).last);
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: memory,
-    builder: (context, _) {
-      final day = memory.day;
-      return Padding(
-        padding: const EdgeInsets.only(left: 6),
-        child: Semantics(
-          header: true,
-          child: Text(
-            memory.view == CalendarView.day
-                ? longDate(day)
-                : '${monthName(day)} ${day.year}',
-            key: const ValueKey('calendar-page-title'),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: chromeStyle(
-              size: 15,
-              line: 20,
-              weight: AppWeight.semibold,
-              color: context.palette.textPrimary,
+    builder: (context, _) => LayoutBuilder(
+      builder: (context, box) {
+        final all = forms(memory.view, memory.day);
+        final form = all.firstWhere(
+          (form) => _width(context, form) <= box.maxWidth,
+          orElse: () => all.last,
+        );
+        return Padding(
+          padding: const EdgeInsets.only(left: _inset),
+          child: Semantics(
+            header: true,
+            label: all.first,
+            excludeSemantics: true,
+            child: Text(
+              form,
+              key: const ValueKey('calendar-page-title'),
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.clip,
+              style: _style(context.palette.textPrimary),
             ),
           ),
-        ),
-      );
-    },
+        );
+      },
+    ),
   );
 }
 
@@ -267,57 +315,63 @@ class CalendarViewControls extends StatelessWidget {
           ),
         ),
       );
+      // Without room for the switch whole, one button names the view and
+      // opens the three, as a segmented control does where it can't fit.
+      final whole = ToolbarActionsRoom.of(context) == ActionsRoom.whole;
       return Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            padding: const EdgeInsets.all(2),
-            decoration: BoxDecoration(
-              color: palette.trackBackground,
-              borderRadius: BorderRadius.circular(AppRadii.group),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 2,
-              children: [
-                for (final view in CalendarView.values)
-                  Semantics(
-                    selected: view == memory.view,
-                    child: CalendarTap(
-                      key: ValueKey('calendar-view-${view.name}'),
-                      onTap: () => memory.setView(view),
-                      label: view.label,
-                      radius: 6,
-                      hover: view != memory.view,
-                      child: Container(
-                        height: 24,
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: view == memory.view
-                              ? palette.segmentSelected
-                              : null,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          view.label,
-                          style: chromeStyle(
-                            size: 12,
-                            line: 16,
-                            weight: view == memory.view
-                                ? AppWeight.medium
-                                : AppWeight.regular,
+          if (!whole)
+            _ViewMenuButton(memory: memory)
+          else
+            Container(
+              padding: const EdgeInsets.all(2),
+              decoration: BoxDecoration(
+                color: palette.trackBackground,
+                borderRadius: BorderRadius.circular(AppRadii.group),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 2,
+                children: [
+                  for (final view in CalendarView.values)
+                    Semantics(
+                      selected: view == memory.view,
+                      child: CalendarTap(
+                        key: ValueKey('calendar-view-${view.name}'),
+                        onTap: () => memory.setView(view),
+                        label: view.label,
+                        radius: 6,
+                        hover: view != memory.view,
+                        child: Container(
+                          height: 24,
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
                             color: view == memory.view
-                                ? palette.textPrimary
-                                : palette.textSecondary,
+                                ? palette.segmentSelected
+                                : null,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            view.label,
+                            style: chromeStyle(
+                              size: 12,
+                              line: 16,
+                              weight: view == memory.view
+                                  ? AppWeight.medium
+                                  : AppWeight.regular,
+                              color: view == memory.view
+                                  ? palette.textPrimary
+                                  : palette.textSecondary,
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
-          ),
           const SizedBox(width: 16),
           arrow(KapyIcons.chevronLeftRounded, 'Previous $unit', -1),
           const SizedBox(width: 4),
@@ -351,6 +405,91 @@ class CalendarViewControls extends StatelessWidget {
       );
     },
   );
+}
+
+/// The view as one button, "Day ⌄", opening Day, Week and Month with a tick
+/// by the one showing.
+class _ViewMenuButton extends StatelessWidget {
+  const _ViewMenuButton({required this.memory});
+
+  final CalendarMemory memory;
+
+  static TextStyle _style(Color color) =>
+      chromeStyle(size: 12, line: 16, weight: AppWeight.medium, color: color);
+
+  Future<void> _open(BuildContext context) async {
+    final box = context.findRenderObject()! as RenderBox;
+    final bounds = box.localToGlobal(Offset.zero) & box.size;
+    final picked = await showKapyContextMenu<String>(
+      context: context,
+      globalPosition: bounds.bottomLeft + const Offset(0, 4),
+      avoidGlobalBounds: bounds,
+      items: kapyMenuItems((
+        heading: null,
+        groups: [
+          [
+            for (final view in CalendarView.values)
+              KapyMenuAction(
+                value: view.name,
+                label: view.label,
+                checked: view == memory.view,
+              ),
+          ],
+        ],
+      ), key: (value) => 'calendar-view-$value'),
+    );
+    if (picked == null) return;
+    memory.setView(CalendarView.values.byName(picked));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    // As wide as its longest view, so it holds its place as the view changes.
+    final widest = CalendarView.values
+        .map(
+          (view) => _widthOf(context, view.label, _style(palette.textPrimary)),
+        )
+        .reduce(math.max)
+        .ceilToDouble();
+    return Builder(
+      builder: (context) => CalendarTap(
+        key: const ValueKey('calendar-view-menu'),
+        onTap: () => _open(context),
+        label: 'View, ${memory.view.label}',
+        radius: AppRadii.group,
+        hover: false,
+        child: Container(
+          height: 28,
+          padding: const EdgeInsets.only(left: 12, right: 9),
+          decoration: BoxDecoration(
+            color: palette.trackBackground,
+            borderRadius: BorderRadius.circular(AppRadii.group),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 4,
+            children: [
+              SizedBox(
+                width: widest,
+                child: Text(
+                  memory.view.label,
+                  maxLines: 1,
+                  softWrap: false,
+                  style: _style(palette.textPrimary),
+                ),
+              ),
+              KapyIcon(
+                KapyIcons.chevronDownRounded,
+                size: 13,
+                color: palette.textSecondary,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// The Calendar page under its bar: Day (V03, V04), Week (V05) or Month
@@ -1675,7 +1814,7 @@ class _DayLists extends StatelessWidget {
                       label: task.words,
                       radius: 0,
                       child: Container(
-                        height: 38,
+                        constraints: const BoxConstraints(minHeight: 38),
                         padding: const EdgeInsets.only(left: 12, right: 14),
                         child: Row(
                           spacing: 8,
@@ -1684,42 +1823,7 @@ class _DayLists extends StatelessWidget {
                               task: task,
                               onChanged: args.actions.setDone,
                             ),
-                            Expanded(
-                              child: Text(
-                                task.words,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: taskWordsStyle(
-                                  palette,
-                                  done: task.done,
-                                  ahead: task.ahead,
-                                ),
-                              ),
-                            ),
-                            if (!task.done)
-                              ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  maxWidth: 160,
-                                ),
-                                child: Text(
-                                  switch (task.time) {
-                                    final time? => region.minute(time.minute),
-                                    null when task.day != null => 'All day',
-                                    null => 'Anytime',
-                                  },
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: chromeStyle(
-                                    size: 12,
-                                    line: 16,
-                                    weight: AppWeight.regular,
-                                    color: task.time == null
-                                        ? palette.textTertiary
-                                        : palette.textSecondary,
-                                    tabular: true,
-                                  ),
-                                ),
-                              ),
+                            Expanded(child: _DayTaskWords(task: task)),
                             if (task.repeat case final rule?
                                 when !task.done && !task.ahead)
                               RepeatMark(
@@ -1749,6 +1853,91 @@ class _DayLists extends StatelessWidget {
           ],
         ],
       ),
+    );
+  }
+}
+
+/// A Day list task's words, then its time, All day or Anytime flush right.
+/// The words come first: where the two don't fit, All day and Anytime go,
+/// and an hour moves under the words.
+class _DayTaskWords extends StatelessWidget {
+  const _DayTaskWords({required this.task});
+
+  final AgendaTask task;
+
+  /// How much of the words keeps them readable beside the time.
+  static const int _leastLetters = 8;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final region = CalendarRegion.of(context);
+    final style = taskWordsStyle(palette, done: task.done, ahead: task.ahead);
+    final words = Text(
+      task.words,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: style,
+    );
+    final when = task.done
+        ? null
+        : switch (task.time) {
+            final time? => region.minute(time.minute),
+            null when task.day != null => 'All day',
+            null => 'Anytime',
+          };
+    if (when == null) {
+      return Align(alignment: Alignment.centerLeft, child: words);
+    }
+    final whenStyle = chromeStyle(
+      size: 12,
+      line: 16,
+      weight: AppWeight.regular,
+      color: task.time == null ? palette.textTertiary : palette.textSecondary,
+      tabular: true,
+    );
+    final label = Text(
+      when,
+      key: ValueKey('calendar-day-task-when-${task.id}'),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: whenStyle,
+    );
+    return LayoutBuilder(
+      builder: (context, box) {
+        final least = math.min(
+          _widthOf(context, task.words, style),
+          _widthOf(
+            context,
+            '${task.words.characters.take(_leastLetters)}…',
+            style,
+          ),
+        );
+        final side = math.min(160.0, _widthOf(context, when, whenStyle));
+        if (box.maxWidth - 8 - side >= least) {
+          return Row(
+            spacing: 8,
+            children: [
+              Expanded(child: words),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 160),
+                child: label,
+              ),
+            ],
+          );
+        }
+        if (task.time == null) {
+          return Align(alignment: Alignment.centerLeft, child: words);
+        }
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 3),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [words, label],
+          ),
+        );
+      },
     );
   }
 }
@@ -1792,34 +1981,48 @@ class _WeekView extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Container(
-          height: 38,
+          constraints: const BoxConstraints(minHeight: 38),
           decoration: BoxDecoration(
             border: Border(
               bottom: BorderSide(color: palette.separator, width: hairline),
             ),
           ),
-          child: Row(
-            children: [
-              const SizedBox(width: _labels),
-              for (final day in days)
-                Expanded(
-                  child: Center(
-                    child: CalendarTap(
-                      key: ValueKey('calendar-week-day-${day.day}'),
-                      onTap: () => args.memory.showDay(day, inDay: true),
-                      label: longDate(day),
-                      radius: AppRadii.control,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 3,
+          // Where one day's weekday and number don't fit side by side in its
+          // column, every weekday stands over its number.
+          child: LayoutBuilder(
+            builder: (context, box) {
+              final column = (box.maxWidth - _labels) / days.length - 12;
+              final stacked = days.any(
+                (day) => _DayName.inlineWidth(context, day, args.now) > column,
+              );
+              return Row(
+                children: [
+                  const SizedBox(width: _labels),
+                  for (final day in days)
+                    Expanded(
+                      child: Center(
+                        child: CalendarTap(
+                          key: ValueKey('calendar-week-day-${day.day}'),
+                          onTap: () => args.memory.showDay(day, inDay: true),
+                          label: longDate(day),
+                          radius: AppRadii.control,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 3,
+                            ),
+                            child: _DayName(
+                              day: day,
+                              now: args.now,
+                              stacked: stacked,
+                            ),
+                          ),
                         ),
-                        child: _DayName(day: day, now: args.now),
                       ),
                     ),
-                  ),
-                ),
-            ],
+                ],
+              );
+            },
           ),
         ),
         _AllDay(args: args, days: days),
@@ -1832,61 +2035,75 @@ class _WeekView extends StatelessWidget {
 }
 
 class _DayName extends StatelessWidget {
-  const _DayName({required this.day, required this.now});
+  const _DayName({required this.day, required this.now, required this.stacked});
 
   final DateTime day;
   final DateTime now;
+
+  /// The weekday over the number, where they don't fit side by side.
+  final bool stacked;
+
+  static TextStyle _weekday(Color color) =>
+      chromeStyle(size: 12, line: 16, weight: AppWeight.regular, color: color);
+
+  static TextStyle _number(Color color) => chromeStyle(
+    size: 12,
+    line: 16,
+    weight: AppWeight.medium,
+    color: color,
+    tabular: true,
+  );
+
+  /// The width [day]'s name takes with its weekday beside its number.
+  static double inlineWidth(BuildContext context, DateTime day, DateTime now) {
+    const ink = Color(0xFF000000);
+    return _widthOf(context, shortWeekday(day), _weekday(ink)) +
+        5 +
+        (sameDay(day, now)
+            ? 22.0
+            : _widthOf(context, '${day.day}', _number(ink)));
+  }
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final today = sameDay(day, now);
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      spacing: 5,
-      children: [
-        Text(
-          shortWeekday(day),
-          style: chromeStyle(
-            size: 12,
-            line: 16,
-            weight: AppWeight.regular,
-            color: today ? palette.accentText : palette.textSecondary,
+    final children = [
+      Text(
+        shortWeekday(day),
+        style: _weekday(today ? palette.accentText : palette.textSecondary),
+      ),
+      if (today)
+        Container(
+          width: 22,
+          height: 22,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: palette.accentFill,
+            shape: BoxShape.circle,
           ),
-        ),
-        if (today)
-          Container(
-            width: 22,
-            height: 22,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: palette.accentFill,
-              shape: BoxShape.circle,
-            ),
-            child: Text(
-              '${day.day}',
-              style: chromeStyle(
-                size: 12,
-                line: 16,
-                weight: AppWeight.semibold,
-                color: palette.onAccent,
-                tabular: true,
-              ),
-            ),
-          )
-        else
-          Text(
+          child: Text(
             '${day.day}',
             style: chromeStyle(
               size: 12,
               line: 16,
-              weight: AppWeight.medium,
-              color: palette.textPrimary,
+              weight: AppWeight.semibold,
+              color: palette.onAccent,
               tabular: true,
             ),
           ),
-      ],
-    );
+        )
+      else
+        Text('${day.day}', style: _number(palette.textPrimary)),
+    ];
+    return stacked
+        ? Column(
+            key: ValueKey('calendar-week-day-stacked-${day.day}'),
+            mainAxisSize: MainAxisSize.min,
+            spacing: 1,
+            children: children,
+          )
+        : Row(mainAxisSize: MainAxisSize.min, spacing: 5, children: children);
   }
 }
 
