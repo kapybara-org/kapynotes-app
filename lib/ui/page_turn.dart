@@ -521,6 +521,7 @@ class TabPages<T extends Object> extends StatefulWidget {
     this.canStart,
     this.travel,
     this.swipe,
+    this.pullBefore,
   });
 
   final List<T> tabs;
@@ -539,6 +540,12 @@ class TabPages<T extends Object> extends StatefulWidget {
 
   /// Lets a part outside the tabs, in a [TabSwipeArea], turn them too.
   final TabSwipe? swipe;
+
+  /// What a drag right on the first tab pulls in, where there is no tab
+  /// before it to turn to, such as a phone's sidebar. Only a drag on the
+  /// tabs themselves pulls it, never one on a [TabSwipeArea]. On an
+  /// iPhone the left 20 pt are left to an [EdgePull] for it, on every tab.
+  final SidePull? pullBefore;
 
   /// How steep a drag across may run and still turn the tabs (rise over
   /// run): a thumb's swipe slants up to about 30°.
@@ -577,6 +584,10 @@ class _TabPagesState<T extends Object> extends State<TabPages<T>>
   double _pulled = 0;
   bool _dragging = false;
   _SidewaysDragRecognizer? _turn;
+
+  /// Whether the drag going on pulls [TabPages.pullBefore] rather than
+  /// turning the tabs.
+  bool _pullingBefore = false;
 
   /// The tabs as built, until the pages are built again.
   final Map<T, Widget> _built = {};
@@ -645,6 +656,13 @@ class _TabPagesState<T extends Object> extends State<TabPages<T>>
     final canStart = widget.canStart;
     if (!mounted || widget.tabs.length < 2) return false;
     if (canStart == null || _fadingTo != null) return false;
+    // An iPhone's left 20 pt pull out what comes before the tabs, from any
+    // tab, through an [EdgePull] over them.
+    if (widget.pullBefore != null &&
+        Theme.of(context).platform == TargetPlatform.iOS &&
+        event.position.dx < PageTurn.backEdge) {
+      return false;
+    }
     if (Theme.of(context).platform == TargetPlatform.android) {
       final media = MediaQuery.of(context);
       final edges = media.systemGestureInsets;
@@ -658,6 +676,36 @@ class _TabPagesState<T extends Object> extends State<TabPages<T>>
     _shift.stop();
     _dragging = true;
     _pulled = _shift.value;
+  }
+
+  /// A drag on the tabs themselves: one going right from the first tab
+  /// pulls [TabPages.pullBefore], to its end.
+  void _dragOwn(DragUpdateDetails details) {
+    final pull = widget.pullBefore;
+    if (_pullingBefore) return pull?.update(details.primaryDelta ?? 0);
+    if (pull != null &&
+        _dragging &&
+        _pulled == 0 &&
+        (details.primaryDelta ?? 0) > 0 &&
+        _beside(-1) == null) {
+      _pullingBefore = true;
+      _dragging = false;
+      pull.start();
+      return pull.update(details.primaryDelta ?? 0);
+    }
+    _drag(details);
+  }
+
+  void _endOwn(DragEndDetails details) {
+    if (!_pullingBefore) return _end(details);
+    _pullingBefore = false;
+    widget.pullBefore?.end(details.primaryVelocity ?? 0);
+  }
+
+  void _cancelOwn() {
+    if (!_pullingBefore) return _cancel();
+    _pullingBefore = false;
+    widget.pullBefore?.end(0);
   }
 
   void _drag(DragUpdateDetails details) {
@@ -817,9 +865,9 @@ class _TabPagesState<T extends Object> extends State<TabPages<T>>
                     ..owners = ((event) => _ownersUnder(context, event))
                     ..dragStartBehavior = DragStartBehavior.down
                     ..onStart = _begin
-                    ..onUpdate = _drag
-                    ..onEnd = _end
-                    ..onCancel = _cancel,
+                    ..onUpdate = _dragOwn
+                    ..onEnd = _endOwn
+                    ..onCancel = _cancelOwn,
                 ),
         },
         child: pages,
@@ -965,6 +1013,58 @@ class _TabSwipeAreaState extends State<TabSwipeArea> {
       ),
     );
   }
+}
+
+/// Something a sideways drag pulls in from the screen's left edge, such as
+/// a phone's sidebar: told as the drag starts, how far it moves across,
+/// negative to the left, and its speed across once let go.
+abstract class SidePull {
+  void start();
+  void update(double across);
+  void end(double velocity);
+}
+
+/// A strip along the screen's left edge where a drag right pulls [pull], as
+/// iOS's own edge swipe does: from the touch slop across, at most
+/// [PageTurn.slop], so ahead of anything under the strip that takes a drag
+/// across, such as the week strip. A tap goes through it.
+class EdgePull extends StatelessWidget {
+  const EdgePull({
+    super.key,
+    required this.pull,
+    this.width = PageTurn.backEdge,
+  });
+
+  final SidePull pull;
+  final double width;
+
+  @override
+  Widget build(BuildContext context) => PositionedDirectional(
+    start: 0,
+    top: 0,
+    bottom: 0,
+    width: width,
+    child: RawGestureDetector(
+      key: const ValueKey('edge-pull'),
+      behavior: HitTestBehavior.translucent,
+      gestures: {
+        _SidewaysDragRecognizer:
+            GestureRecognizerFactoryWithHandlers<_SidewaysDragRecognizer>(
+              () => _SidewaysDragRecognizer(debugOwner: this),
+              (drag) => drag
+                ..edge = true
+                ..gestureSettings = MediaQuery.maybeGestureSettingsOf(context)
+                ..dragStartBehavior = DragStartBehavior.down
+                ..onStart = ((_) => pull.start())
+                ..onUpdate = ((details) =>
+                    pull.update(details.primaryDelta ?? 0))
+                ..onEnd = ((details) => pull.end(details.primaryVelocity ?? 0))
+                ..onCancel = (() => pull.end(0)),
+            ),
+      },
+      child: const SizedBox.expand(),
+    ),
+  );
 }
 
 /// Set as a [MetaData]'s data on a widget that takes a drag across of its

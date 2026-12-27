@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/gestures.dart'
     show PointerDeviceKind, PointerScrollEvent, kSecondaryButton;
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart'
     show LogicalKeyboardKey, MethodCall, StandardMethodCodec;
 import 'package:image/image.dart' as img;
@@ -19,6 +20,8 @@ import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/billing/billing.dart';
 import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/core/toast.dart';
+import 'package:kapy_notes/core/window_chrome.dart';
 import 'package:kapy_notes/data/auto_titles.dart';
 import 'package:kapy_notes/data/folders.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
@@ -42,6 +45,9 @@ import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/data/update_checker.dart';
 import 'package:kapy_notes/data/blob_store.dart';
 import 'package:kapy_notes/images/note_image_provider.dart';
+import 'package:kapy_notes/ui/page_toolbar.dart' show RowInset;
+import 'package:kapy_notes/ui/calendar/calendar_panel.dart'
+    show CalendarPanelButton;
 import 'package:kapy_notes/ui/just_the_note.dart';
 import 'package:kapy_notes/ui/phone_tab_row.dart';
 import 'package:kapy_notes/ui/app_logo.dart';
@@ -96,6 +102,12 @@ var _goldenTaskNow = _goldenNow;
 /// one after another keep that order in a day's first row rather than tying
 /// and falling back to their random ids.
 var _goldenNotesNow = _goldenNow;
+
+/// Moves the notes' and notebooks' clock on by a moment, so what a fixture
+/// makes or pins one after another never ties on when it changed and always
+/// lists in one order.
+void goldenMomentLater() =>
+    _goldenNotesNow = _goldenNotesNow.add(const Duration(milliseconds: 1));
 final _goldenRatesFetchedAt = DateTime(2026, 9, 2, 12);
 
 /// Renders the whole app at a fixed size for visual review.
@@ -188,6 +200,9 @@ Future<void> pumpForGolden(
   /// Signed in to an account on Pro with two invitations waiting, so that
   /// Settings has its account, its sharing and every one of its categories.
   bool signedIn = false,
+
+  /// How many of those invitations wait: Priya's, then Arjun's.
+  int invitations = 2,
 
   /// With [signedIn], two of Sam's notes shared with Priya, who has joined.
   bool withSharedNotes = false,
@@ -326,7 +341,7 @@ Future<void> pumpForGolden(
   goldenNotes = notes;
   goldenTags = TagStore(store);
   await goldenTags.load();
-  goldenFolders = FolderStore(store);
+  goldenFolders = FolderStore(store, now: () => _goldenNotesNow);
   await goldenFolders.load();
   if (withDays) {
     goldenDays = NoteDayStore(store, now: () => _goldenNow);
@@ -518,7 +533,13 @@ Future<void> pumpForGolden(
   // Publish the cached rates without going near the network.
   rates.loadCache();
   final account = signedIn
-      ? await _signIn(tester, store, notes, sharedNotes: withSharedNotes)
+      ? await _signIn(
+          tester,
+          store,
+          notes,
+          invitations: invitations,
+          sharedNotes: withSharedNotes,
+        )
       : accountFor?.call(store, notes);
 
   await tester.pumpWidget(
@@ -551,6 +572,25 @@ Future<void> pumpForGolden(
     await tester.pump();
   }
   await warmAppLogo(tester);
+}
+
+/// Gives every notebook still without a cover one by its place in the
+/// tree, as a cover left to a notebook's random id would change from one
+/// render to the next.
+void pinCovers() {
+  final tree = goldenFolders.tree;
+  var index = 0;
+  void walk(String? parentId) {
+    for (final folder in tree.childrenOf(parentId)) {
+      if (folder.look == null) {
+        goldenFolders.setLook(folder.id, NotebookLook.fallback(index));
+      }
+      index++;
+      walk(folder.id);
+    }
+  }
+
+  walk(null);
 }
 
 /// The mark is decoded at the size it is drawn, which is a cache entry of
@@ -611,8 +651,9 @@ Future<NoteDayStore> boardDays() async {
 }
 
 /// Sam, signed in on Pro against a server of the test's own, with Priya and
-/// Arjun each waiting on an answer to an invitation; with [sharedNotes], two
-/// of his notes shared with Priya, who has joined.
+/// Arjun each waiting on an answer to an invitation, or only the first
+/// [invitations] of them; with [sharedNotes], two of his notes shared with
+/// Priya, who has joined.
 ///
 /// The account loads its own tags and tasks, on the real clock its sign-in
 /// needs: the image's own were loaded on the test's, and a load awaited
@@ -621,11 +662,15 @@ Future<Account> _signIn(
   WidgetTester tester,
   MemoryStore store,
   NotesStore notes, {
+  int invitations = 2,
   bool sharedNotes = false,
 }) async {
   final server = FakeServer();
   final sam = server.user('user-1')..name = 'Sam';
-  for (final (index, name) in const ['Priya', 'Arjun'].indexed) {
+  for (final (index, name) in const [
+    'Priya',
+    'Arjun',
+  ].take(invitations).indexed) {
     final owner = server.user('user-${index + 2}')..name = name;
     server.spaces['space-$name'] =
         FakeSpace(
@@ -1453,6 +1498,306 @@ void main() {
     );
   });
 
+  // The smallest window (rc-log741): on a day's own page the bar keeps the
+  // way back to the list, New, a whole short day, the calendar and More,
+  // every one whole and in reach, clear of the window's own buttons, on each
+  // computer and at double-size text. "My notes" gives way first, whole or
+  // its icon alone; where the row still can't hold both ends, the way back
+  // to the list and the path take a row of their own under it.
+  for (final (platform, name) in const [
+    (TargetPlatform.macOS, 'mac'),
+    (TargetPlatform.windows, 'windows'),
+    (TargetPlatform.linux, 'linux'),
+  ]) {
+    for (final scale in const [1.0, 2.0]) {
+      testWidgets('desktop light $name smallest window, a day with notes and '
+          'no tab, at ${scale}x text', (tester) async {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await pumpForGolden(
+          tester,
+          size: const Size(1280, 800),
+          brightness: Brightness.light,
+          withWeek: true,
+          withDays: true,
+          platform: platform,
+        );
+        await pickDay(tester, DateTime(2026, 8, 31));
+        await tester.pumpAndSettle();
+        final listed = find.byWidgetPredicate(
+          (widget) =>
+              widget.key is ValueKey<String> &&
+              (widget.key! as ValueKey<String>).value.startsWith(
+                'day-page-note-',
+              ),
+        );
+        for (
+          var closed = 0;
+          closed < 12 && listed.evaluate().isEmpty;
+          closed++
+        ) {
+          final id = tester
+              .widget<NoteTabRow>(find.byType(NoteTabRow))
+              .activeId;
+          await tester.tap(find.byKey(ValueKey('close-tab-$id')));
+          await tester.pumpAndSettle();
+        }
+        // The closed tabs' toast times out before the pictures.
+        Toast.debugTimeUp();
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Closed '), findsNothing);
+        const window = Size(400, 520);
+        tester.view.physicalSize = window;
+        tester.view.display.size = window;
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.text('Monday, 31 August'), findsOneWidget);
+        // The page keeps clear of the bar, of its second row too.
+        expect(
+          tester
+              .widgetList<RowInset>(find.byType(RowInset))
+              .map((inset) => inset.top)
+              .reduce((a, b) => a > b ? a : b),
+          greaterThanOrEqualTo(
+            tester.getRect(find.byKey(const ValueKey('page-toolbar'))).height -
+                0.5,
+          ),
+        );
+
+        final keepClear = switch (platform) {
+          TargetPlatform.macOS => const Rect.fromLTWH(
+            0,
+            0,
+            WindowChrome.trafficLightsWidth,
+            WindowChrome.trafficLightsHeight,
+          ),
+          TargetPlatform.windows => Rect.fromLTWH(
+            window.width - WindowChrome.captionWidth,
+            0,
+            WindowChrome.captionWidth,
+            WindowChrome.captionHeight,
+          ),
+          _ => Rect.zero,
+        };
+        final bar = find.byKey(const ValueKey('page-toolbar'));
+        for (final part in [
+          find.byKey(const ValueKey('page-show-list')),
+          find.byKey(const ValueKey('page-new')),
+          find.byKey(const ValueKey('day-strip-date')),
+          find.descendant(of: bar, matching: find.byType(CalendarPanelButton)),
+          find.byKey(const ValueKey('page-more')),
+        ]) {
+          expect(part, findsOneWidget, reason: '$part');
+          final at = tester.getRect(part);
+          expect(
+            (Offset.zero & window).intersect(at),
+            at,
+            reason: '$part is on screen',
+          );
+          expect(
+            keepClear.overlaps(at),
+            isFalse,
+            reason: "$part is clear of the window's buttons",
+          );
+          expect(part.hitTestable(), findsOneWidget, reason: '$part presses');
+        }
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('day-strip-date')),
+            matching: find.text('Mon 31'),
+          ),
+          findsOneWidget,
+        );
+        // The day gives way to the bar no further than 1.5 times its size;
+        // short of that the calendar would go into More.
+        expect(
+          tester
+              .renderObject<RenderParagraph>(
+                find.descendant(
+                  of: find.byKey(const ValueKey('day-strip-date')),
+                  matching: find.byType(RichText),
+                ),
+              )
+              .textScaler
+              .scale(1),
+          greaterThanOrEqualTo(scale == 1 ? 1 : 1.5),
+        );
+        // Every word on the bar is whole: none cut at its box or past its
+        // last line.
+        for (final words in tester.renderObjectList<RenderParagraph>(
+          find.descendant(of: bar, matching: find.byType(RichText)),
+        )) {
+          expect(
+            words.didExceedMaxLines,
+            isFalse,
+            reason: words.text.toPlainText(),
+          );
+          expect(
+            words.size.width,
+            greaterThanOrEqualTo(
+              words.getMaxIntrinsicWidth(double.infinity) - 0.5,
+            ),
+            reason: '${words.text.toPlainText()} is whole',
+          );
+        }
+        // In full screen the Mac's buttons are in the menu bar, and the bar
+        // starts beside the rail again.
+        if (platform == TargetPlatform.macOS) {
+          final clear = tester.getRect(
+            find.byKey(const ValueKey('page-show-list')),
+          );
+          addTearDown(() => WindowChrome.fullScreen.value = false);
+          WindowChrome.fullScreen.value = true;
+          await tester.pumpAndSettle();
+          expect(
+            tester.getRect(find.byKey(const ValueKey('page-show-list'))).left,
+            lessThan(WindowChrome.trafficLightsWidth),
+          );
+          WindowChrome.fullScreen.value = false;
+          await tester.pumpAndSettle();
+          expect(
+            tester.getRect(find.byKey(const ValueKey('page-show-list'))),
+            clear,
+          );
+        }
+        if (platform != TargetPlatform.linux) {
+          await expectLater(
+            find.byType(KapyNotesApp),
+            matchesGoldenFile(
+              'goldens/desktop_light_${name}_smallest_day_page'
+              '${scale == 1 ? '' : '_2x'}.png',
+            ),
+          );
+        }
+
+        // Open, the day's navigator is whole and in reach too. Where it
+        // has no room before the day, as on Windows here, it takes the
+        // actions' capsule, which keeps its edges, while the calendar and
+        // More step out beneath it (rc-log741 add.5).
+        final capsule = find.byKey(const ValueKey('page-actions'));
+        final shut = tester.getRect(capsule);
+        final calendar = find.descendant(
+          of: bar,
+          matching: find.byType(CalendarPanelButton),
+        );
+        final more = find.byKey(const ValueKey('page-more'));
+        // Clicked, and the pointer moved off it, with the keyboard still
+        // on it, so no tooltip shows in the picture.
+        final pointer = await tester.createGesture(
+          kind: PointerDeviceKind.mouse,
+        );
+        final day = tester.getCenter(
+          find.byKey(const ValueKey('day-strip-date')).hitTestable(),
+        );
+        await pointer.addPointer(location: day);
+        addTearDown(pointer.removePointer);
+        await pointer.down(day);
+        await pointer.up();
+        await tester.pumpAndSettle();
+        await pointer.moveTo(
+          window.bottomRight(Offset.zero) - const Offset(1, 1),
+        );
+        await tester.pumpAndSettle();
+        final navigator = find.byKey(const ValueKey('day-navigator'));
+        expect(navigator, findsOneWidget);
+        final open = tester.getRect(navigator);
+        expect(
+          (Offset.zero & window).intersect(open),
+          open,
+          reason: 'the navigator is on screen',
+        );
+        expect(keepClear.overlaps(open), isFalse);
+        final parts = find.descendant(
+          of: navigator,
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget.key == const ValueKey('day-strip-month') ||
+                '${widget.key}'.startsWith("[<'day-strip-2") ||
+                '${widget.key}'.startsWith("[<'day-nav-"),
+          ),
+        );
+        expect(parts, findsAtLeastNWidgets(2));
+        for (final part in parts.evaluate()) {
+          expect(
+            find.byWidget(part.widget).hitTestable(),
+            findsOneWidget,
+            reason: '${part.widget.key} presses',
+          );
+        }
+        final taken = platform == TargetPlatform.windows;
+        if (taken) {
+          expect(tester.getRect(capsule), shut);
+          expect(shut.inflate(0.5).contains(open.topLeft), isTrue);
+          expect(shut.inflate(0.5).contains(open.bottomRight), isTrue);
+        }
+        expect(calendar.hitTestable(), taken ? findsNothing : findsOneWidget);
+        expect(more.hitTestable(), taken ? findsNothing : findsOneWidget);
+        if (platform != TargetPlatform.linux) {
+          await expectLater(
+            find.byType(KapyNotesApp),
+            matchesGoldenFile(
+              'goldens/desktop_light_${name}_smallest_day_page_open'
+              '${scale == 1 ? '' : '_2x'}.png',
+            ),
+          );
+        }
+
+        // Esc shuts it, with the keyboard back on the day, and gives the
+        // capsule back.
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(navigator, findsNothing);
+        expect(FocusManager.instance.primaryFocus?.debugLabel, 'day-navigator');
+        expect(tester.getRect(capsule), shut);
+        expect(calendar.hitTestable(), findsOneWidget);
+        expect(more.hitTestable(), findsOneWidget);
+
+        // A little wider, where the day decides whether the path takes a
+        // row of its own, the page still keeps clear of every row the bar
+        // takes, and the day stays whole.
+        for (var width = 400.0; width <= 560; width += 8) {
+          tester.view.physicalSize = Size(width, window.height);
+          tester.view.display.size = Size(width, window.height);
+          await tester.pumpAndSettle();
+          expect(
+            tester
+                .widgetList<RowInset>(find.byType(RowInset))
+                .map((inset) => inset.top)
+                .reduce((a, b) => a > b ? a : b),
+            greaterThanOrEqualTo(tester.getRect(bar).height - 0.5),
+            reason: 'at $width',
+          );
+          expect(
+            find.descendant(
+              of: find.byKey(const ValueKey('day-strip-date')),
+              matching: find.text('Mon 31'),
+            ),
+            findsOneWidget,
+            reason: 'at $width',
+          );
+        }
+      });
+    }
+  }
+
+  testWidgets("on a Mac with the list beside the page, the page's row starts "
+      "where it does in full screen: the window's buttons are over the "
+      'rail, not the page', (tester) async {
+    await pumpForGolden(
+      tester,
+      size: const Size(1280, 800),
+      brightness: Brightness.light,
+      platform: TargetPlatform.macOS,
+    );
+    final tabs = find.byType(NoteTabRow);
+    expect(tabs, findsOneWidget);
+    final windowed = tester.getRect(tabs);
+    addTearDown(() => WindowChrome.fullScreen.value = false);
+    WindowChrome.fullScreen.value = true;
+    await tester.pumpAndSettle();
+    expect(tester.getRect(tabs), windowed);
+  });
+
   // Sun 30 picked, a day with no notes: no tabs, and the day's own page
   // with its name and New note in the middle, in the full window and in one
   // narrowed to 820, where the list beside the page leaves it 408.
@@ -1767,9 +2112,9 @@ void main() {
         await tester.tap(back);
         await tester.pumpAndSettle();
       }
-      await tester.tap(find.byKey(const ValueKey('home-title-folders')));
+      await tester.tap(find.byKey(const ValueKey('sidebar-menu')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('folders-drawings-tile')));
+      await tester.tap(find.byKey(const ValueKey('sidebar-place-drawings')));
       await tester.pumpAndSettle();
       await expectLater(
         find.byType(KapyNotesApp),
@@ -1831,15 +2176,17 @@ void main() {
     }
     goldenPrefs
       ..setFolderOpen(work.id, true)
-      ..setFolderOpen(clients.id, true)
-      ..foldersShown = true;
+      ..setFolderOpen(clients.id, true);
+    pinCovers();
     await tester.pumpAndSettle();
     await tester.tap(
       find.descendant(
-        of: find.byKey(const ValueKey('folders-tab')),
+        of: find.byType(Sidebar),
         matching: find.text('Call with Arjun'),
       ),
     );
+    await tester.pumpAndSettle();
+    goldenPrefs.foldersShown = true;
     await tester.pumpAndSettle();
     await expectLater(
       find.byType(KapyNotesApp),
@@ -1881,8 +2228,9 @@ void main() {
       ..setFolderOpen(work.id, true)
       ..setFolderOpen(clients.id, true)
       ..foldersShown = true;
+    pinCovers();
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(ValueKey('folder-${clients.id}')));
+    await tester.tap(find.byKey(ValueKey('notebook-row-${clients.id}')));
     await tester.pumpAndSettle();
     Finder tick(String title) => find.byKey(ValueKey('add-note-${ids[title]}'));
     await tester.tap(tick('Dentist'));
@@ -1895,7 +2243,7 @@ void main() {
     await drag.moveBy(const Offset(12, 2));
     await tester.pump();
     await drag.moveTo(
-      tester.getCenter(find.byKey(ValueKey('folder-${personal.id}'))),
+      tester.getCenter(find.byKey(ValueKey('notebook-row-${personal.id}'))),
     );
     await tester.pumpAndSettle();
     await expectLater(
@@ -1937,6 +2285,7 @@ void main() {
       goldenPrefs
         ..setFolderOpen(work.id, true)
         ..setFolderOpen(clients.id, true);
+      pinCovers();
       await tester.pumpAndSettle();
       for (final title in ['Lisbon budget', 'Dentist']) {
         await tester.tap(
@@ -1963,7 +2312,7 @@ void main() {
       await drag.moveBy(const Offset(0, 60));
       await tester.pump();
       await drag.moveTo(
-        tester.getCenter(find.byKey(ValueKey('folder-${personal.id}'))),
+        tester.getCenter(find.byKey(ValueKey('notebook-row-${personal.id}'))),
       );
       await tester.pumpAndSettle();
       await expectLater(
@@ -2017,18 +2366,20 @@ void main() {
     }
     goldenPrefs
       ..setFolderOpen(work.id, true)
-      ..setFolderOpen(clients.id, true)
-      ..foldersShown = true;
+      ..setFolderOpen(clients.id, true);
+    pinCovers();
     await tester.pumpAndSettle();
     await tester.tap(
       find.descendant(
-        of: find.byKey(const ValueKey('folders-tab')),
+        of: find.byType(Sidebar),
         matching: find.text('Call with Arjun'),
       ),
     );
     await tester.pumpAndSettle();
+    goldenPrefs.foldersShown = true;
+    await tester.pumpAndSettle();
     await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
-    await tester.tap(find.byKey(ValueKey('folder-${clients.id}')));
+    await tester.tap(find.byKey(ValueKey('notebook-row-${clients.id}')));
     await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
     await tester.pumpAndSettle();
     await tester.tap(
@@ -2554,7 +2905,10 @@ void main() {
 
   testWidgets('desktop dark, sidebar collapsed', (tester) async {
     // The page starts a margin in from the rail, as in Paper's window with
-    // the list hidden.
+    // the list hidden. The caret stays put, shown, rather than blink into or
+    // out of the picture.
+    EditableText.debugDeterministicCursor = true;
+    addTearDown(() => EditableText.debugDeterministicCursor = false);
     await pumpForGolden(
       tester,
       size: const Size(760, 520),
@@ -2999,6 +3353,7 @@ void main() {
         bool firstRun = false,
         NoteDayStore? days,
         bool signedIn = false,
+        int invitations = 2,
         bool withImageStore = false,
         bool withDays = false,
         StoreUpdates? storeUpdates,
@@ -3024,6 +3379,7 @@ void main() {
           withYesterday: !firstRun,
           days: days,
           signedIn: signedIn,
+          invitations: invitations,
           withImageStore: withImageStore,
           withDays: withDays,
           storeUpdates: storeUpdates,
@@ -3480,31 +3836,75 @@ void main() {
       testWidgets('phone drawings, $name', (tester) async {
         await pumpPhone(tester);
         await tapAndSettle(tester, 'note-back');
-        await tapAndSettle(tester, 'home-title-folders');
-        await tapAndSettle(tester, 'folders-drawings-tile');
+        await tapAndSettle(tester, 'sidebar-menu');
+        await tapAndSettle(tester, 'sidebar-place-drawings');
         await matches('drawings');
       });
 
-      // KAP-753: the tree card as 1ZG9-0 draws it, a folder open on a folder
-      // inside it and three notes, each row a finger's height.
-      testWidgets('phone folders, a folder open, $name', (tester) async {
-        await pumpPhone(tester);
-        final testing = goldenFolders.create('testing')!;
-        goldenFolders.create('Trips', parentId: testing.id);
-        goldenFolders.create('Work');
+      // KAP-1004: the Notebooks sidebar over Notes, its notebooks as a list
+      // and as covers, and at the largest text across the whole phone.
+      /// The sidebar boards' notebooks: Trips, open, with Lisbon's two notes
+      /// in it, then Work and Reading.
+      void seedNotebooks() {
+        final trips = goldenFolders.create('Trips')!;
+        goldenFolders.setLook(trips.id, const NotebookLook('sea'));
+        final lisbon = goldenFolders.create('Lisbon', parentId: trips.id)!;
+        // Every cover set, as one left to the notebook's random id would
+        // change from one render to the next.
+        goldenFolders.setLook(lisbon.id, const NotebookLook('lilac'));
+        final work = goldenFolders.create('Work')!;
+        goldenFolders.setLook(work.id, const NotebookLook('slate'));
+        final reading = goldenFolders.create('Reading')!;
+        goldenFolders.setLook(
+          reading.id,
+          const NotebookLook('wheat', pattern: 'stripes'),
+        );
+        goldenPrefs.setFolderOpen(trips.id, true);
         goldenFolders.file([
           for (final body in [
-            'Launch checklist\nPress kit',
-            'Standup notes\nBlocked on review',
             'Lisbon trip planning in October, flights and stays\nTAP',
+            'Sintra day\nTrain at nine',
           ])
             goldenNotes.create(body: body).id,
-        ], testing.id);
-        await tapAndSettle(tester, 'note-back');
-        await tapAndSettle(tester, 'home-title-folders');
-        await tapAndSettle(tester, 'folder-chevron-${testing.id}');
-        await matches('folders_open');
-      });
+        ], lisbon.id);
+      }
+
+      for (final view in ['list', 'grid', 'largest_text']) {
+        testWidgets('phone notebooks sidebar, $view, $name', (tester) async {
+          if (view == 'largest_text') {
+            tester.platformDispatcher.textScaleFactorTestValue = 2;
+            addTearDown(
+              tester.platformDispatcher.clearTextScaleFactorTestValue,
+            );
+          }
+          await pumpPhone(tester);
+          goldenPrefs.notebooksGrid = view == 'grid';
+          seedNotebooks();
+          await tapAndSettle(tester, 'note-back');
+          await tapAndSettle(tester, 'sidebar-menu');
+          await matches('notebooks_sidebar_$view');
+        });
+      }
+
+      // KAP-1004: signed in, with one invitation waiting, so the sidebar
+      // has Shared and its dot.
+      if (phone == 'iphone') {
+        testWidgets('phone notebooks sidebar, shared, $name', (tester) async {
+          await pumpPhone(tester, signedIn: true, invitations: 1);
+          seedNotebooks();
+          await tapAndSettle(tester, 'note-back');
+          await tapAndSettle(tester, 'sidebar-menu');
+          expect(
+            find.byKey(const ValueKey('sidebar-place-shared')),
+            findsOneWidget,
+          );
+          expect(
+            find.byKey(const ValueKey('sidebar-shared-dot')),
+            findsOneWidget,
+          );
+          await matches('notebooks_sidebar_shared');
+        });
+      }
 
       // M16: signed in, with the mode chosen rather than followed, as the
       // board has it, and this version's notes not yet looked at.
@@ -3829,6 +4229,7 @@ void main() {
                   note.id,
             ], clients.id);
           }
+          pinCovers();
           await tester.tap(
             find.byKey(
               ValueKey(
@@ -3942,6 +4343,41 @@ void main() {
         await expectLater(
           find.byKey(const ValueKey('page-toolbar')),
           matchesGoldenFile('goldens/tasks_bar_${step}_macos_dark.png'),
+        );
+      }
+      // Past the Mac's window buttons the smallest windows have less
+      // room: there the date gives way, and "Today" and "0 of 6" stay
+      // whole (rc-log741 add.8).
+      final band = find.descendant(
+        of: find.byKey(const ValueKey('tasks-band-title')),
+        matching: find.byType(Text),
+      );
+      for (final (width, dated) in const [(408.0, true), (400.0, false)]) {
+        tester.view.physicalSize = Size(width, 760);
+        await tester.pumpAndSettle();
+        expect(form(tester), 'shorter', reason: 'at $width');
+        expect(band, findsNWidgets(dated ? 2 : 1), reason: 'at $width');
+        expect(tester.widget<Text>(band.first).data, 'Today');
+        for (final words in tester.renderObjectList<RenderParagraph>(
+          find.descendant(
+            of: find.byKey(const ValueKey('page-toolbar')),
+            matching: find.byType(RichText),
+          ),
+        )) {
+          expect(words.didExceedMaxLines, isFalse);
+          expect(
+            words.size.width,
+            greaterThanOrEqualTo(
+              words.getMaxIntrinsicWidth(double.infinity) - 0.5,
+            ),
+            reason: '${words.text.toPlainText()} is whole at $width',
+          );
+        }
+        await expectLater(
+          find.byKey(const ValueKey('page-toolbar')),
+          matchesGoldenFile(
+            'goldens/tasks_bar_${width.toInt()}_macos_dark.png',
+          ),
         );
       }
     });
