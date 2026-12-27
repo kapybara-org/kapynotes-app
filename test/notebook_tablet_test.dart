@@ -252,4 +252,51 @@ void main() {
     await _finger(tester, _treeRow(trips), to: _treeRow(work));
     expect(folders.tree.byId(trips.id)!.parentId, work.id);
   });
+
+  testWidgets('a finger that moves before the hold scrolls: resting after, '
+      'it still carries nothing', (tester) async {
+    await _pump(tester);
+    final gesture = await tester.startGesture(
+      tester.getCenter(_treeRow(trips)),
+      kind: PointerDeviceKind.touch,
+    );
+    await gesture.moveBy(const Offset(0, 30));
+    await tester.pump();
+    await tester.pump(kLongPressTimeout + const Duration(milliseconds: 50));
+    await gesture.moveTo(tester.getCenter(_treeRow(work)));
+    await tester.pump(const Duration(milliseconds: 50));
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(folders.tree.byId(trips.id)!.parentId, isNull);
+    expect(find.byType(PopupMenuItem<String>), findsNothing);
+  });
+
+  testWidgets('a notebook held and carried down the tree moves it, not the '
+      'list', (tester) async {
+    final shelves = [
+      for (var i = 0; i < 30; i++)
+        folders.create('Shelf ${i.toString().padLeft(2, '0')}')!,
+    ];
+    await _pump(tester);
+    final list = find.byKey(const ValueKey('notebooks-tree'));
+    double offset() => tester
+        .state<ScrollableState>(
+          find.descendant(of: list, matching: find.byType(Scrollable)).first,
+        )
+        .position
+        .pixels;
+    expect(offset(), 0);
+    final gesture = await tester.startGesture(
+      tester.getCenter(_treeRow(shelves[2])),
+      kind: PointerDeviceKind.touch,
+    );
+    await tester.pump(kLongPressTimeout + const Duration(milliseconds: 50));
+    for (var step = 0; step < 6; step++) {
+      await gesture.moveBy(const Offset(0, -40));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(offset(), 0, reason: 'the list stays where it was');
+    await gesture.up();
+    await tester.pumpAndSettle();
+  });
 }
