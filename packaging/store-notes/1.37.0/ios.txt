@@ -1,0 +1,12 @@
+Kapy Notes 1.37.0
+
+- Folders are now called notebooks. Everything in them is where you left it.
+- On an iPhone, ☰ at the top of Notes, Tasks and Calendar opens your notebooks on a paper sidebar over the page, as a list or a grid of covers. A swipe in from the left edge opens it too.
+- Give a notebook a cover, pin the ones you open most, and keep notebooks inside notebooks. Hold one for everything else you can do with it.
+- Ask Kapy from the bar over Notes, Tasks and Calendar. Type to find notes, to-dos and events, or ask Kapy AI. The Kapy AI tab now lives in the bar, with your chats under Chats.
+- In a note, ask Kapy about that note.
+- On an iPad, a new look: a slim rail, a calmer notes list with rows sized for a finger, and a bar at the foot of the page to search or ask Kapy.
+- On an iPad, Notebooks has its own place on the rail, with a page for each notebook. Drag notes onto a notebook, and drag notebooks to nest them or change their order.
+- Bring your lists from Microsoft To Do: sign in, pick your lists, and they arrive with their steps, due dates, reminders and repeats.
+- Repeating to-dos you bring from Todoist, TickTick or Reminders now repeat here too.
+- Ask Kapy AI what’s on this afternoon, and it reads every event your calendars hold then.
