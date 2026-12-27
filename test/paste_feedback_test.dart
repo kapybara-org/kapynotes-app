@@ -457,6 +457,45 @@ void main() {
       await _finish(tester);
     });
 
+    testWidgets('a whole .md page into a blank note is named by its heading, '
+        'and Plain text instead, which writes the same, has no row', (
+      tester,
+    ) async {
+      const titled = '# Trip budget\n\n$page';
+      final editor = await _pumpEditor(
+        tester,
+        body: Note.blankBody,
+        clipboard: const ClipboardSnapshot(
+          text: titled,
+          html: '<pre>$titled</pre>',
+          sourceUrl: 'http://127.0.0.1:31142/trip.md',
+        ),
+      );
+      NoteDriver(tester).controller.selection = const TextSelection.collapsed(
+        offset: Note.blankBody.length,
+      );
+      await tester.pump(const Duration(milliseconds: 600));
+      await _paste(tester, editor);
+      expect(_note(tester), 'Trip budget\n$page');
+      await tester.tap(_chip);
+      await tester.pump();
+      expect(ticked(format), isTrue);
+      expect(find.byKey(const ValueKey('paste-plain-text')), findsNothing);
+
+      await tester.tap(keep);
+      await tester.pump();
+      await tester.pump();
+      expect(_note(tester), '${Note.blankBody}```\n$titled\n```');
+      await tester.tap(_chip);
+      await tester.pump();
+      expect(find.byKey(const ValueKey('paste-plain-text')), findsNothing);
+      await tester.tap(format);
+      await tester.pump();
+      await tester.pump();
+      expect(_note(tester), 'Trip budget\n$page');
+      await _finish(tester);
+    });
+
     testWidgets('code that does not read as markdown keeps the usual menu', (
       tester,
     ) async {

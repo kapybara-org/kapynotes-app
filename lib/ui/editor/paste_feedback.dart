@@ -20,6 +20,7 @@ class ConvertedPaste {
     this.clipboardText = '',
     this.choice,
     this.formatted = false,
+    this.formattedText,
     this.before = TextEditingValue.empty,
     this.beforeAttachments = const [],
   });
@@ -46,6 +47,10 @@ class ConvertedPaste {
   /// Whether [choice]'s formatted words went in, rather than its code.
   final bool formatted;
 
+  /// What Format it writes, to set beside [plainText]: [choice]'s formatted
+  /// words as the paste writes them, such as with a heading naming the note.
+  final String? formattedText;
+
   /// The note, with its selection and pictures, as it was before the paste:
   /// what the other of [choice] is pasted into, as if it had been the paste.
   final TextEditingValue before;
@@ -54,7 +59,8 @@ class ConvertedPaste {
   /// Whether Plain text instead writes something other than both of
   /// [choice]'s ways, and so has a row of its own beside them.
   bool get plainDiffers =>
-      choice == null || cleanPastedText(plainText) != choice!.formatted.text;
+      choice == null ||
+      cleanPastedText(plainText) != (formattedText ?? choice!.formatted.text);
 }
 
 /// The sage wash over what a converted paste wrote, fading out over

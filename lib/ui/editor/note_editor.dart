@@ -2693,6 +2693,9 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         clipboardText: plain,
         choice: choice,
         formatted: identical(output, choice?.formatted),
+        formattedText: choice == null || named == null
+            ? null
+            : namedByHeading(choice.formatted)?.text,
         before: value.copyWith(selection: selection),
         beforeAttachments: attachments,
       );
