@@ -45,17 +45,28 @@ function Run([string] $mode, [string] $folder = '') {
 
 Run hearing
 Run watch
+Run callapp
 
 # The call: a process outside the check's tree, playing to the speakers.
 $call = Start-Process $audio -ArgumentList 'tone', '1000', '900', 'default', '0.4' -PassThru -WindowStyle Hidden
 Start-Sleep 1
+$other = Start-Process $audio -ArgumentList 'tone', '2000', '40', "`"$env:KAPY_ROOM_OUT`"", '0.1' -PassThru -WindowStyle Hidden
 Run record
+Stop-Process -Id $other.Id -Force -ErrorAction SilentlyContinue
 Run stall
 Run device
 Run kill
 Run verify-kill
 Run quit
 Run verify-quit
+
+# A quiet call, as the film's hum is.
+Stop-Process -Id $call.Id -Force -ErrorAction SilentlyContinue
+$call = Start-Process $audio -ArgumentList 'tone', '1000', '900', 'default', '0.04' -PassThru -WindowStyle Hidden
+Start-Sleep 1
+Run quiet
+Stop-Process -Id $call.Id -Force -ErrorAction SilentlyContinue
+$call = Start-Process $audio -ArgumentList 'tone', '1000', '900', 'default', '0.4' -PassThru -WindowStyle Hidden
 
 # A full disk, on a small disk of its own.
 $vhd = Join-Path $env:RUNNER_TEMP 'small.vhdx'

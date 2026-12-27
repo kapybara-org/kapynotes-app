@@ -50,7 +50,8 @@ double Number(const EncodableValue* arguments, const char* key,
   if (!value) return otherwise;
   if (const auto* d = std::get_if<double>(value)) return *d;
   if (const auto* i = std::get_if<int32_t>(value)) return *i;
-  if (const auto* l = std::get_if<int64_t>(value)) return static_cast<double>(*l);
+  if (const auto* l = std::get_if<int64_t>(value))
+    return static_cast<double>(*l);
   return otherwise;
 }
 

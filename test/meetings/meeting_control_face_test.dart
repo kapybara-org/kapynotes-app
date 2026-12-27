@@ -268,6 +268,32 @@ void main() {
     await end(tester);
   });
 
+  testWidgets('the level bars move a dozen times a second at most, and '
+      'not at all while the level holds', (tester) async {
+    recorder.value = _recording();
+    await pump(tester);
+    await tester.pump(MeetingControl.startedFor);
+    final bars = tester.renderObject<RenderCustomPaint>(
+      find.byKey(const ValueKey('meeting-level')),
+    );
+    var moves = 0;
+    bars.painter!.addListener(() => moves++);
+
+    // As loud and as quiet in turn, as often as the recorder says it.
+    for (var ms = 0; ms < 2000; ms += 10) {
+      if (ms % 120 == 0) recorder.level.value = (ms ~/ 120).isEven ? 0.9 : 0.1;
+      await tester.pump(const Duration(milliseconds: 10));
+    }
+    expect(moves, inInclusiveRange(16, 25));
+
+    recorder.level.value = 0.5;
+    await tester.pump(const Duration(seconds: 1));
+    moves = 0;
+    await tester.pump(const Duration(seconds: 2));
+    expect(moves, 0);
+    await end(tester);
+  });
+
   testWidgets('small, it shows the time and opens on a click', (tester) async {
     recorder.value = _recording();
     await pump(tester);
@@ -292,6 +318,51 @@ void main() {
     await tester.pump(MeetingControl.copiedFor);
     expect(find.text('Line copied'), findsNothing);
     await end(tester);
+  });
+
+  testWidgets('a screen reader can press every button, not only find it', (
+    tester,
+  ) async {
+    final reader = tester.ensureSemantics();
+    SemanticsNode node(String label) =>
+        tester.getSemantics(find.bySemanticsLabel(label));
+    void canPress(String label) => expect(
+      node(label).getSemanticsData().hasAction(SemanticsAction.tap),
+      isTrue,
+      reason: label,
+    );
+    Future<void> press(String label) async {
+      canPress(label);
+      tester.semantics.tap(find.semantics.byLabel(label));
+      await tester.pump();
+    }
+
+    recorder.value = const Asked(_zoom);
+    await pump(tester);
+    canPress('Record');
+    await press('Not now');
+    expect(recorder.value, isA<NotRecording>());
+
+    recorder.value = const Asked(_zoom);
+    await pump(tester);
+    await press('Record');
+    expect(find.text('Before your first recording'), findsOneWidget);
+    canPress('Copy the line and record');
+    canPress('Record without it');
+
+    recorder.value = _recording();
+    await pump(tester);
+    await tester.pump(MeetingControl.startedFor);
+    await press('Recording, 0:08');
+    expect(find.text('Stop'), findsOneWidget);
+    canPress('Off the record');
+    canPress('Stop');
+    await press('More');
+    await press('Copy a line for the chat');
+    expect(copied, hasLength(2));
+    await tester.pump(MeetingControl.copiedFor);
+    await end(tester);
+    reader.dispose();
   });
 
   testWidgets('around a notch it leaves the notch empty', (tester) async {

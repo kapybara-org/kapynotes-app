@@ -5,10 +5,12 @@
 #include <windows.h>
 
 #include <audioclient.h>
+#include <audiopolicy.h>
 #include <mfapi.h>
 #include <mfidl.h>
 #include <mfreadwrite.h>
 #include <mmdeviceapi.h>
+#include <psapi.h>
 #include <wrl/client.h>
 
 #include <cmath>
@@ -94,8 +96,15 @@ inline std::vector<Endpoint> Endpoints() {
   return all;
 }
 
-// The active endpoint whose name contains |part| exactly as written (so
-// "CABLE Input" isn't "CABLE-A Input"), of the given direction.
+// Whether |part| names this endpoint: its id (as sound.ps1 passes, since
+// Device Manager's names aren't the sound system's), or a part of its name
+// exactly as written (so "CABLE Input" isn't "CABLE-A Input").
+inline bool Names(const Endpoint& endpoint, const std::wstring& part) {
+  return _wcsicmp(endpoint.id.c_str(), part.c_str()) == 0 ||
+         endpoint.name.find(part) != std::wstring::npos;
+}
+
+// The active endpoint |part| names, of the given direction.
 inline ComPtr<IMMDevice> DeviceNamed(const std::wstring& part, bool capture) {
   ComPtr<IMMDeviceEnumerator> devices;
   ComPtr<IMMDevice> device;
@@ -109,8 +118,7 @@ inline ComPtr<IMMDevice> DeviceNamed(const std::wstring& part, bool capture) {
     return device;
   }
   for (const Endpoint& endpoint : Endpoints()) {
-    if (endpoint.capture == capture &&
-        endpoint.name.find(part) != std::wstring::npos) {
+    if (endpoint.capture == capture && Names(endpoint, part)) {
       devices->GetDevice(endpoint.id.c_str(), &device);
       return device;
     }
@@ -151,8 +159,7 @@ inline bool SetDefault(const std::wstring& part, bool capture) {
     return false;
   }
   for (const Endpoint& endpoint : Endpoints()) {
-    if (endpoint.capture != capture ||
-        endpoint.name.find(part) == std::wstring::npos) {
+    if (endpoint.capture != capture || !Names(endpoint, part)) {
       continue;
     }
     bool ok = true;
@@ -232,6 +239,15 @@ inline double Loudness(const Heard& heard, double hertz, double from, double to)
   const size_t end = std::min(heard.samples.size(), (size_t)(to * heard.rate));
   if (end <= start) return 0;
   return Goertzel(heard.samples.data() + start, end - start, heard.rate, hertz);
+}
+
+// How long a track is silent of |hertz| from its start, in seconds.
+inline double Leading(const Heard& heard, double hertz) {
+  const double length = heard.rate > 0 ? heard.samples.size() / heard.rate : 0;
+  for (double at = 0; at + 0.05 <= length; at += 0.05) {
+    if (Loudness(heard, hertz, at, at + 0.05) > 0.02) return at;
+  }
+  return length;
 }
 
 // The ADTS frames in a file, and whether the last one is whole.

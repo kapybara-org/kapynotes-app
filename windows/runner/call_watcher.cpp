@@ -28,9 +28,8 @@ std::string Utf8(const std::wstring& text) {
 
 std::wstring Wide(const std::string& text) {
   if (text.empty()) return {};
-  const int size = ::MultiByteToWideChar(CP_UTF8, 0, text.data(),
-                                         static_cast<int>(text.size()), nullptr,
-                                         0);
+  const int size = ::MultiByteToWideChar(
+      CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
   std::wstring out(size, L'\0');
   ::MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()),
                         out.data(), size);
@@ -66,8 +65,7 @@ std::wstring FileDescription(const std::wstring& path) {
 }
 
 std::wstring ImagePath(DWORD pid) {
-  HANDLE process =
-      ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+  HANDLE process = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
   if (!process) return {};
   wchar_t path[MAX_PATH * 2];
   DWORD size = static_cast<DWORD>(std::size(path));
@@ -146,6 +144,17 @@ void ForEachActiveSession(IMMDeviceEnumerator* devices, EDataFlow flow,
   }
 }
 
+// Only an app that's still running counts, whatever its session says.
+bool Running(DWORD pid) {
+  HANDLE process = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+  if (!process) return ::GetLastError() == ERROR_ACCESS_DENIED;
+  DWORD code = 0;
+  const bool running =
+      ::GetExitCodeProcess(process, &code) && code == STILL_ACTIVE;
+  ::CloseHandle(process);
+  return running;
+}
+
 void ActivePids(IAudioSessionManager2* manager, std::set<DWORD>* pids) {
   ComPtr<IAudioSessionEnumerator> sessions;
   if (FAILED(manager->GetSessionEnumerator(&sessions))) return;
@@ -165,6 +174,7 @@ void ActivePids(IAudioSessionManager2* manager, std::set<DWORD>* pids) {
     if (session->IsSystemSoundsSession() == S_OK) continue;
     DWORD pid = 0;
     if (FAILED(session->GetProcessId(&pid)) || pid == 0) continue;
+    if (!Running(pid)) continue;
     pids->insert(pid);
   }
 }
@@ -213,9 +223,10 @@ void CallWatcher::Loop() {
             auto found = watched.find(key);
             if (found == watched.end()) {
               Watched entry;
-              if (FAILED(device->Activate(
-                      __uuidof(IAudioSessionManager2), CLSCTX_ALL, nullptr,
-                      reinterpret_cast<void**>(entry.manager.GetAddressOf())))) {
+              if (FAILED(device->Activate(__uuidof(IAudioSessionManager2),
+                                          CLSCTX_ALL, nullptr,
+                                          reinterpret_cast<void**>(
+                                              entry.manager.GetAddressOf())))) {
                 return;
               }
               // Listing once first is what makes Windows send the notices.
@@ -299,8 +310,8 @@ std::wstring ExePathFor(const std::string& bundle_id) {
   for (HKEY root : {HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE}) {
     wchar_t path[MAX_PATH * 2];
     DWORD size = sizeof(path);
-    if (::RegGetValueW(root, key.c_str(), nullptr, RRF_RT_REG_SZ, nullptr,
-                       path, &size) == ERROR_SUCCESS) {
+    if (::RegGetValueW(root, key.c_str(), nullptr, RRF_RT_REG_SZ, nullptr, path,
+                       &size) == ERROR_SUCCESS) {
       std::wstring found(path);
       if (found.size() > 1 && found.front() == L'"') {
         found = found.substr(1, found.find(L'"', 1) - 1);

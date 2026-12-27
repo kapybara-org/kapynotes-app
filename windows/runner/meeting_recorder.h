@@ -62,8 +62,9 @@ struct MeetingEvent {
 // own capture time, so a busy PC that holds packets up only delays them.
 //
 // Everything happens on one thread of the recorder's own, which owns both
-// captures, both encoders and both files; the methods below only hand it
-// work.
+// encoders and both files; the methods below only hand it work. Each capture
+// is read on a thread of its own, which keeps what it reads for that thread,
+// so a recorder held up by a slow disk writes late rather than losing sound.
 class MeetingRecorder {
  public:
   using EventHandler = std::function<void(const MeetingEvent&)>;

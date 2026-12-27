@@ -123,6 +123,35 @@ void main() {
     expect(panel.isShown, isFalse);
   });
 
+  testWidgets('a panel gone while it is still being shown does nothing more', (
+    tester,
+  ) async {
+    native(tester);
+    answers['isSupported'] = (_) => true;
+    answers['show'] = (_) => 99;
+    final recorder = MeetingRecorder(
+      audio: FakeMeetingAudio(),
+      folders: () => throw StateError('never records here'),
+    );
+    final prefs = MeetingPrefs(MemoryLocalStore());
+    final control = MeetingControl(
+      recorder: recorder,
+      prefs: prefs,
+      copy: (_) async {},
+    );
+    addTearDown(() {
+      control.dispose();
+      recorder.dispose();
+    });
+    final panel = MeetingControlPanel(control: control, prefs: prefs);
+    recorder.value = const Asked(_zoom);
+    await tester.pump();
+    panel.dispose();
+    await tester.pump(MeetingControlPanel.showTimeout);
+    expect(tester.takeException(), isNull);
+    expect(recorder.value, isA<Asked>());
+  });
+
   testWidgets('a question answered while it is still being shown is hidden '
       'at once', (tester) async {
     native(tester);
@@ -209,5 +238,44 @@ void main() {
     final sheet = placed();
     expect(sheet.height, greaterThan(question.height));
     expect(sheet, drawn());
+  });
+
+  testWidgets('a face shown again after the control was hidden is never '
+      'placed at no size', (tester) async {
+    native(tester);
+    answers['isSupported'] = (_) => true;
+    answers['screen'] = (_) => <String, Object>{};
+    answers['show'] = (_) => tester.view.viewId;
+    make();
+    await tester.pumpWidget(
+      wrapWithView: false,
+      MeetingControlView(
+        panel: panel,
+        control: control,
+        level: ValueNotifier(0),
+        writtenOnDevice: () => true,
+        onEditLine: () {},
+        onOpenNotes: (_) {},
+        onMicrophoneSettings: () {},
+      ),
+    );
+    recorder.value = const Asked(_zoom);
+    await tester.pumpAndSettle();
+    control.notNow();
+    await tester.pumpAndSettle();
+    expect(methods().last, 'hide');
+    calls.clear();
+    recorder.value = const Asked(_zoom);
+    await tester.pumpAndSettle();
+    expect(methods(), containsAllInOrder(['show', 'reveal']));
+    for (final call in calls) {
+      if (call.method != 'show' && call.method != 'place') continue;
+      final size = call.arguments as Map;
+      expect(
+        Size(size['width'] as double, size['height'] as double).isEmpty,
+        isFalse,
+        reason: '${call.method} at no size',
+      );
+    }
   });
 }

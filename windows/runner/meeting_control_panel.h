@@ -1,12 +1,11 @@
 #ifndef RUNNER_MEETING_CONTROL_PANEL_H_
 #define RUNNER_MEETING_CONTROL_PANEL_H_
 
-#include <windows.h>
-
 #include <flutter/binary_messenger.h>
 #include <flutter/encodable_value.h>
 #include <flutter/method_channel.h>
 #include <flutter_windows.h>
+#include <windows.h>
 
 #include <memory>
 
@@ -34,9 +33,9 @@ class MeetingControlPanel {
     bool corner = false;
   };
 
-  void Handle(const flutter::MethodCall<flutter::EncodableValue>& call,
-              std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
-                  result);
+  void Handle(
+      const flutter::MethodCall<flutter::EncodableValue>& call,
+      std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
   // Makes the window and its view the first time; false without an engine.
   bool Ensure(const flutter::EncodableValue* arguments);
   void Place(const Placement& placement);

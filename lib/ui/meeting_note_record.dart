@@ -12,7 +12,8 @@ import 'meeting_control.dart' show controlTime, meetingRed;
 
 /// Record beside a meeting note's meeting line, for a meeting not over yet,
 /// and while anything records, the same recording as the live control at
-/// the top of the screen: its time, Off the record or Resume, and Stop.
+/// the top of the screen: its time, Off the record or Resume, Stop, and
+/// Stop and delete.
 class MeetingNoteRecord extends StatelessWidget {
   const MeetingNoteRecord({
     super.key,
@@ -94,6 +95,20 @@ class MeetingNoteRecord extends StatelessWidget {
             color: context.palette.textSecondary,
           ),
           onTap: () => unawaited(control.stop()),
+        ),
+        _Chip(
+          key: const ValueKey('note-meeting-stop-and-delete'),
+          phone: phone,
+          label: 'Stop and delete',
+          semantics: 'Stop and delete. Deletes the recording and its notes',
+          tooltip: 'Deletes the recording and its notes',
+          color: context.palette.dangerText,
+          lead: KapyIcon(
+            KapyIcons.deleteOutlined,
+            size: 13,
+            color: context.palette.dangerText,
+          ),
+          onTap: () => unawaited(control.stopAndDelete()),
         ),
       ],
     );

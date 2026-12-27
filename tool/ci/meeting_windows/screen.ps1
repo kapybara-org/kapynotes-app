@@ -21,6 +21,16 @@ public static class KapyScreen {
 
   public static void PerMonitorAware() { SetProcessDpiAwarenessContext(new IntPtr(-4)); }
 
+  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
+  [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+  // Brings a window to the front as a click on it would: Windows lets a
+  // process do that just after a key press.
+  public static bool BringToFront(IntPtr hwnd) {
+    keybd_event(0x12, 0, 0, UIntPtr.Zero);
+    keybd_event(0x12, 0, 2, UIntPtr.Zero);
+    return SetForegroundWindow(hwnd);
+  }
+
   public static IntPtr Find(string className) {
     IntPtr found = IntPtr.Zero;
     EnumWindows((hwnd, l) => {
@@ -55,5 +65,45 @@ public static class KapyScreen {
     }
   }
 }
-'@ -ReferencedAssemblies System.Drawing
+
+// What a screen reader is given: Flutter on Windows answers through MSAA.
+public static class KapyAccess {
+  public class Node { public string Name; public int Role, Depth, X, Y, W, H; }
+  [DllImport("oleacc.dll")] static extern int AccessibleObjectFromWindow(IntPtr hwnd, int id, ref Guid iid, [MarshalAs(UnmanagedType.IUnknown)] out object found);
+  [DllImport("oleacc.dll")] static extern int AccessibleChildren(Accessibility.IAccessible parent, int start, int count, [Out] object[] children, out int obtained);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string className, string title);
+
+  public static System.Collections.Generic.List<Node> List(IntPtr top) {
+    var list = new System.Collections.Generic.List<Node>();
+    IntPtr view = FindWindowEx(top, IntPtr.Zero, "FLUTTERVIEW", null);
+    if (view == IntPtr.Zero) view = top;
+    var iid = new Guid("618736E0-3C3D-11CF-810C-00AA00389B71");
+    object found;
+    if (AccessibleObjectFromWindow(view, -4, ref iid, out found) != 0 || found == null) return list;
+    Walk((Accessibility.IAccessible)found, 0, list);
+    return list;
+  }
+
+  static void Walk(Accessibility.IAccessible parent, int depth, System.Collections.Generic.List<Node> list) {
+    if (depth > 40 || list.Count > 400) return;
+    int count = 0;
+    try { count = parent.accChildCount; } catch { }
+    if (count <= 0) return;
+    var children = new object[count];
+    int got;
+    if (AccessibleChildren(parent, 0, count, children, out got) != 0) return;
+    for (int i = 0; i < got; i++) {
+      var child = children[i] as Accessibility.IAccessible;
+      var owner = child ?? parent;
+      object id = child != null ? (object)0 : children[i];
+      var node = new Node { Depth = depth };
+      try { node.Name = owner.get_accName(id); } catch { }
+      try { node.Role = Convert.ToInt32(owner.get_accRole(id)); } catch { }
+      try { owner.accLocation(out node.X, out node.Y, out node.W, out node.H, id); } catch { }
+      list.Add(node);
+      if (child != null) Walk(child, depth + 1, list);
+    }
+  }
+}
+'@ -ReferencedAssemblies System.Drawing, Accessibility
 [KapyScreen]::PerMonitorAware()

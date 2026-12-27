@@ -350,6 +350,7 @@ class MeetingControlFace extends StatelessWidget {
 
   Widget _small(ControlLive live) => Semantics(
     button: true,
+    onTap: control.toggleOpen,
     label: live.offTheRecord
         ? 'Off the record, ${controlTime(live.time)}'
         : 'Recording, ${controlTime(live.time)}',
@@ -922,37 +923,112 @@ class _SmallTrail extends StatelessWidget {
 }
 
 /// Bars that move with how loud the meeting is, never flat while it records.
-class _Level extends StatelessWidget {
+/// One painter, which moves at most [step] apart and only while the bars are
+/// still on their way to the level: a call that lasts an hour doesn't keep
+/// the window drawing every frame.
+class _Level extends StatefulWidget {
   const _Level({required this.level, required this.scale, required this.bars});
 
   final ValueListenable<double> level;
   final double scale;
   final List<double> bars;
 
+  static const step = Duration(milliseconds: 80);
+
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder<double>(
-    valueListenable: level,
-    builder: (context, loud, _) => SizedBox(
-      height: 14 * scale,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (var i = 0; i < bars.length; i++) ...[
-            if (i > 0) SizedBox(width: 2.5 * scale),
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 110),
-              width: 2.5 * scale,
-              height: math.max(3, bars[i] * (0.25 + 0.75 * loud)) * scale,
-              decoration: BoxDecoration(
-                color: _Ink.text,
-                borderRadius: BorderRadius.circular(2 * scale),
-              ),
-            ),
-          ],
-        ],
+  State<_Level> createState() => _LevelState();
+}
+
+class _LevelState extends State<_Level> {
+  late final _shown = ValueNotifier<double>(widget.level.value);
+  Timer? _moving;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.level.addListener(_follow);
+  }
+
+  @override
+  void didUpdateWidget(_Level old) {
+    super.didUpdateWidget(old);
+    if (old.level == widget.level) return;
+    old.level.removeListener(_follow);
+    widget.level.addListener(_follow);
+    _follow();
+  }
+
+  @override
+  void dispose() {
+    widget.level.removeListener(_follow);
+    _moving?.cancel();
+    _shown.dispose();
+    super.dispose();
+  }
+
+  void _follow() => _moving ??= Timer.periodic(_Level.step, (_) => _move());
+
+  void _move() {
+    final gap = widget.level.value - _shown.value;
+    if (gap.abs() < 0.02) {
+      _shown.value = widget.level.value;
+      _moving?.cancel();
+      _moving = null;
+    } else {
+      _shown.value += gap * 0.7;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => RepaintBoundary(
+    child: CustomPaint(
+      key: const ValueKey('meeting-level'),
+      size: Size(
+        (2 * widget.bars.length - 1) * 2.5 * widget.scale,
+        14 * widget.scale,
+      ),
+      painter: _LevelPainter(
+        loud: _shown,
+        bars: widget.bars,
+        scale: widget.scale,
       ),
     ),
   );
+}
+
+class _LevelPainter extends CustomPainter {
+  _LevelPainter({required this.loud, required this.bars, required this.scale})
+    : super(repaint: loud);
+
+  final ValueListenable<double> loud;
+  final List<double> bars;
+  final double scale;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final ink = Paint()..color = _Ink.text;
+    final width = 2.5 * scale;
+    for (var i = 0; i < bars.length; i++) {
+      final height =
+          math.max(3.0, bars[i] * (0.25 + 0.75 * loud.value)) * scale;
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(
+            i * 2 * width,
+            (size.height - height) / 2,
+            width,
+            height,
+          ),
+          Radius.circular(2 * scale),
+        ),
+        ink,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_LevelPainter old) =>
+      old.loud != loud || old.bars != bars || old.scale != scale;
 }
 
 class _Dot extends StatelessWidget {
@@ -1072,6 +1148,7 @@ class _Button extends StatelessWidget {
     return Semantics(
       button: true,
       label: semantics ?? label,
+      onTap: onPressed,
       child: ExcludeSemantics(
         child: Material(
           color: primary ? _Ink.text : _Ink.button,
@@ -1133,6 +1210,7 @@ class _MenuItem extends StatelessWidget {
     return Semantics(
       button: true,
       label: title,
+      onTap: onTap,
       child: ExcludeSemantics(
         child: InkWell(
           onTap: onTap,

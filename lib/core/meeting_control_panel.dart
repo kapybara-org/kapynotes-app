@@ -88,9 +88,11 @@ class MeetingControlPanel extends ChangeNotifier with WidgetsBindingObserver {
 
   bool get isShown => _shown;
 
-  /// The size the control's content measured: the panel takes it.
+  /// The size the control's content measured: the panel takes it. Nothing,
+  /// while the control is hidden, isn't a size: the window keeps the last
+  /// face's until the next face measures.
   void fit(Size size) {
-    if (_size == size) return;
+    if (size.isEmpty || _size == size) return;
     _size = size;
     if (_shown || _showing) unawaited(_placeNow());
   }
@@ -159,6 +161,7 @@ class MeetingControlPanel extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> _unseen() async {
+    if (_disposed) return;
     notifyListeners();
     await control.unseen();
   }
@@ -205,7 +208,16 @@ class MeetingControlPanel extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
+
+  /// Gone with the app, while a showing may still be answering.
+  bool _disposed = false;
+
+  @override
   void dispose() {
+    _disposed = true;
     WidgetsBinding.instance.removeObserver(this);
     _channel.setMethodCallHandler(null);
     control.removeListener(_follow);

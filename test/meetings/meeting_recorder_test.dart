@@ -6,9 +6,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/audio/mp4_duration.dart';
 import 'package:kapy_notes/meetings/meeting_audio.dart';
 import 'package:kapy_notes/meetings/meeting_folder.dart';
+import 'package:kapy_notes/calendar/calendar_model.dart';
 import 'package:kapy_notes/meetings/meeting_prefs.dart';
 import 'package:kapy_notes/meetings/meeting_recorder.dart';
+import 'package:kapy_notes/meetings/meeting_rules.dart';
 
+import '../calendar/calendar_fakes.dart';
 import 'fake_meeting_audio.dart';
 
 const _zoom = CallApp(pid: 501, bundleId: 'us.zoom.xos', name: 'zoom.us');
@@ -332,7 +335,18 @@ void main() {
   group('a folder that can\'t be finished', () {
     Future<void> spoil(Directory folder) async {
       final file = File('${folder.path}/${MeetingFolder.manifestName}');
-      Map manifest() => jsonDecode(file.readAsStringSync()) as Map;
+      // On Windows the recorder replacing it holds it for a moment.
+      Map manifest() {
+        for (var tries = 1; ; tries++) {
+          try {
+            return jsonDecode(file.readAsStringSync()) as Map;
+          } on PathAccessException {
+            if (tries == 50) rethrow;
+            sleep(const Duration(milliseconds: 5));
+          }
+        }
+      }
+
       while (!(manifest()['pieces'] as Map).containsKey('1')) {
         await settle();
       }
@@ -668,6 +682,44 @@ void main() {
       }
       return recorder.value as Recording;
     }
+
+    test('a meeting joined from Kapy Notes, in the browser its link opens, '
+        'is asked about like any other call, and records by itself only when '
+        'that meeting is set to Record', () async {
+      final prefs = MeetingPrefs(MemoryLocalStore());
+      final one = event(
+        calendar(googleAccount(), 'sam@rivera.studio', 'Work'),
+        'sync',
+        DateTime.now().subtract(const Duration(minutes: 2)),
+      );
+      final sync = CalendarEvent(
+        kind: one.kind,
+        accountId: one.accountId,
+        calendarId: one.calendarId,
+        eventId: one.eventId,
+        title: 'Weekly design sync',
+        start: one.start,
+        end: one.end,
+        videoLink: Uri.parse('https://meet.google.com/abc-defg-hij'),
+      );
+      await following(meetingRule(prefs, readMeetings: (_, _) async => [sync]));
+      audio.startCall(_chrome);
+      for (var i = 0; i < 400 && recorder.value is! Asked; i++) {
+        await settle();
+      }
+      expect((recorder.value as Asked).call, _chrome);
+      expect(audio.calledLog, isNot(contains('start')));
+      recorder.decline();
+      audio.endCall(_chrome);
+      await Future<void>.delayed(_grace * 2);
+
+      prefs.setMeetingStart(meetingSeriesKeys(sync), MeetingStart.record);
+      audio.startCall(_chrome);
+      final state = await started();
+      expect(state.byItself, isTrue);
+      expect(state.call, _chrome);
+      await recorder.stopAndDelete();
+    });
 
     test('ask asks, and records nothing', () async {
       await following((_) => MeetingStart.ask);
