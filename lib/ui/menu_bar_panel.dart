@@ -1685,7 +1685,7 @@ class _Row extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 8),
         decoration: BoxDecoration(
           color: highlighted ? context.palette.cardBackground : null,
-          borderRadius: BorderRadius.circular(7),
+          borderRadius: BorderRadius.circular(AppRadii.control),
         ),
         child: child,
       ),
