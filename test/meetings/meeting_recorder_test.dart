@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/audio/mp4_duration.dart';
+import 'package:kapy_notes/meetings/call_sense.dart';
 import 'package:kapy_notes/meetings/meeting_audio.dart';
 import 'package:kapy_notes/meetings/meeting_folder.dart';
 import 'package:kapy_notes/calendar/calendar_model.dart';
@@ -33,6 +34,7 @@ void main() {
         folders: () async => root,
         callEndGrace: _grace,
         longest: longest ?? MeetingRecorder.longestRecording,
+        sense: CallSense(hold: Duration.zero),
         write: write,
       );
 
@@ -522,7 +524,8 @@ void main() {
       expect((recorder.value as Asked).call, helper);
     });
 
-    test('two apps with no bundle id are two calls, not one', () async {
+    test('two apps with no bundle id are two calls, not one, and the '
+        'recording goes on while either is', () async {
       const first = CallApp(pid: 901, bundleId: '', name: 'Call');
       const second = CallApp(pid: 902, bundleId: '', name: 'Other');
       audio.startCall(first);
@@ -533,6 +536,9 @@ void main() {
       expect((recorder.value as Recording).call, first);
 
       audio.endCall(first);
+      await Future<void>.delayed(_grace * 2);
+      expect((recorder.value as Recording).call, second);
+      audio.endCall(second);
       expect((await whenEnded()).reason, EndReason.callEnded);
     });
 
@@ -607,6 +613,77 @@ void main() {
       expect(seen.whereType<Ended>().single.reason, EndReason.split);
       expect(seen.last, isA<Recording>());
       expect(folders, hasLength(2));
+    });
+  });
+
+  group('two calls, and what isn’t a call', () {
+    const teams = CallApp(
+      pid: 620,
+      bundleId: 'com.microsoft.teams2',
+      name: 'Microsoft Teams',
+    );
+    const siri = CallApp(pid: 872, bundleId: 'com.apple.CoreSpeech', name: '');
+
+    test('a call that starts while another is asked about is asked about '
+        'next', () async {
+      audio.startCall(_zoom);
+      await settle();
+      audio.startCall(teams);
+      await settle();
+      expect((recorder.value as Asked).call, _zoom);
+      recorder.decline();
+      expect((recorder.value as Asked).call, teams);
+    });
+
+    test('a call takes the place of an ask whose app has let go of the '
+        'microphone', () async {
+      audio.startCall(_zoom);
+      await settle();
+      audio.endCall(_zoom);
+      audio.startCall(teams);
+      await settle();
+      expect((recorder.value as Asked).call, teams);
+      await settle(_grace * 2);
+      expect((recorder.value as Asked).call, teams);
+    });
+
+    test('once an ask closes as its call ends, a call still on is asked '
+        'about', () async {
+      audio.startCall(_zoom);
+      await settle();
+      audio.startCall(teams);
+      await settle();
+      audio.endCall(_zoom);
+      await settle(_grace * 2);
+      expect((recorder.value as Asked).call, teams);
+    });
+
+    test(
+      'Siri’s listener is never asked about, nor what Spokenly hears',
+      () async {
+        audio
+          ..listen(siri)
+          ..playing(siri)
+          ..listen(const CallApp(pid: 9, bundleId: 'app.spokenly', name: 'S'));
+        await settle();
+        expect(recorder.value, isA<NotRecording>());
+      },
+    );
+
+    test('a recording made while Siri’s listener is on ends with the call, '
+        'the listener staying on', () async {
+      audio.listen(siri);
+      audio.startCall(_zoom);
+      await settle();
+      await recorder.record();
+      audio.play(const Duration(seconds: 1));
+      final started = DateTime.now();
+      audio.endCall(_zoom);
+      expect((await whenEnded()).reason, EndReason.callEnded);
+      expect(
+        DateTime.now().difference(started),
+        lessThan(_grace + const Duration(seconds: 1)),
+      );
     });
   });
 
@@ -723,6 +800,7 @@ void main() {
         audio: audio,
         folders: () async => root,
         callEndGrace: _grace,
+        sense: CallSense(hold: Duration.zero),
         rule: rule,
         stopWithCall: stopWithCall,
       );
