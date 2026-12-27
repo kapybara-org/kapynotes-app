@@ -342,8 +342,9 @@ jobs:
           mkdir -p control
           dpkg-deb -e "$deb" control
           for script in postinst postrm; do
-            test -x "control/$script" && sh -n "control/$script"
-            ! grep -q '@[A-Z]*@' "control/$script"
+            test -x "control/$script" || { echo "::error::$script is not executable"; exit 1; }
+            sh -n "control/$script"
+            if grep -q '@[A-Z]*@' "control/$script"; then echo "::error::$script still has a placeholder"; exit 1; fi
           done
           grep -qx "Architectures: $debarch" control/postinst
           python3 packaging/test_make_apt_key.py
