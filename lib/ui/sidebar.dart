@@ -3194,6 +3194,11 @@ class SidebarWindowBar extends StatelessWidget {
       line: 28,
       color: palette.textHeading,
     );
+    // The title grows with the text only to its largest step, 28, so a name
+    // as long as "Notebooks" stays whole beside the buttons.
+    final titleScaler = MediaQuery.textScalerOf(
+      context,
+    ).clamp(maxScaleFactor: 28 / 22);
     // A tablet's buttons keep 8 between their 44 pt targets while the bar
     // has room for its title beside them; narrower, they give up both, so
     // nothing runs off the bar's end.
@@ -3286,6 +3291,7 @@ class SidebarWindowBar extends StatelessWidget {
                                                 maxLines: 1,
                                                 overflow: TextOverflow.ellipsis,
                                                 style: titleStyle,
+                                                textScaler: titleScaler,
                                               ),
                                             ),
                                           ),
@@ -3300,6 +3306,7 @@ class SidebarWindowBar extends StatelessWidget {
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
                                             style: titleStyle,
+                                            textScaler: titleScaler,
                                           ),
                                         ),
                                       },

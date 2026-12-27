@@ -971,7 +971,7 @@ class NotebooksRootPage extends StatelessWidget {
         const SizedBox(height: AppSpace.s4),
         Text(
           '${total == 1 ? '1 notebook' : '$total notebooks'} · '
-          '${held == 1 ? '1 note' : '$held notes'} in them',
+          '${held == 1 ? '1 note' : '$held notes'} in ${total == 1 ? 'it' : 'them'}',
           key: const ValueKey('notebook-page-meta'),
           style: NotebookPageLayout.metaStyle(palette),
         ),

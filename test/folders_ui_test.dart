@@ -3093,6 +3093,15 @@ void main() {
           );
         }
       }
+      final title = find.byKey(const ValueKey('sidebar-space-title'));
+      expect(
+        tester.renderObject<RenderParagraph>(title).didExceedMaxLines,
+        isFalse,
+        reason: '"Notebooks" stays whole at the largest text',
+      );
+      await tester.tap(title);
+      await tester.pumpAndSettle();
+      expect(find.text('1 notebook · 0 notes in it'), findsOneWidget);
     });
   });
 }
