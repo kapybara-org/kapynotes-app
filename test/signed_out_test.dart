@@ -548,7 +548,7 @@ void main() {
         () => Future<void>.delayed(const Duration(milliseconds: 50)),
       );
       await tester.pumpAndSettle();
-      final newNote = find.byKey(const ValueKey('sidebar-new-note'));
+      final newNote = find.byKey(const ValueKey('page-new'));
       fill(app, 1);
       await tester.tap(newNote);
       await tester.pumpAndSettle();

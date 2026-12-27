@@ -100,7 +100,8 @@ import 'package:kapy_notes/ui/tasks/tasks_sidebar.dart';
 import 'package:kapy_notes/ui/settings_rows.dart';
 import 'package:kapy_notes/ui/settings_search.dart' show SettingsFlashLayer;
 import 'package:kapy_notes/ui/note_tabs.dart';
-import 'package:kapy_notes/ui/chrome_capsule.dart' show ChromeCapsule, FirstFit;
+import 'package:kapy_notes/ui/chrome_capsule.dart'
+    show CapsuleButton, ChromeCapsule, FirstFit;
 import 'package:kapy_notes/ui/window_pane.dart' show WindowPane;
 import 'package:kapy_notes/ui/notes_list.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
@@ -113,6 +114,7 @@ import 'package:kapy_notes/ui/notebook_tree.dart' show NotebookTree;
 import 'package:kapy_notes/ui/recaps/recap_rail.dart';
 import 'package:kapy_notes/ui/sidebar_timestamp.dart';
 import 'package:kapy_notes/ui/spaces_rail.dart';
+import 'package:kapy_notes/ui/split_view.dart' show PageStart;
 import 'package:kapy_notes/ui/tag_colours.dart' show TagDots;
 import 'package:kapy_notes/ui/tag_ui.dart';
 import 'package:kapy_notes/ui/page_pane.dart';
@@ -1983,7 +1985,7 @@ void main() {
         await tester.tap(find.widgetWithText(NoteRow, 'Open note'));
         await tester.pumpAndSettle();
 
-        await tester.tap(find.byKey(const ValueKey('sidebar-new-note')));
+        await tester.tap(find.byKey(listNewKey()));
         await tester.pumpAndSettle();
 
         // The blank page Android opens on keeps the first tab.
@@ -3240,7 +3242,7 @@ void main() {
     expect(field.controller.text, 'Leave this exactly here');
     expect(field.focusNode.hasFocus, isFalse);
 
-    await tester.tap(find.byKey(const ValueKey('sidebar-new-note')));
+    await tester.tap(find.byKey(listNewKey()));
     await tester.pumpAndSettle();
     final newNoteField = tester.widget<NoteField>(
       find.descendant(of: find.byType(NoteEditor), matching: noteField),
@@ -3258,7 +3260,7 @@ void main() {
     setUp(() => prefs.autoTitlesEnabled = true);
 
     Future<TextEditingController> newNote(WidgetTester tester) async {
-      await tester.tap(find.byKey(const ValueKey('sidebar-new-note')));
+      await tester.tap(find.byKey(listNewKey()));
       await tester.pumpAndSettle();
       return tester
           .widget<NoteField>(
@@ -3684,7 +3686,7 @@ void main() {
       expect(prefs.sidebarVisible, isTrue);
       expect(
         tester.getRect(find.byType(Sidebar)).right,
-        lessThanOrEqualTo(tester.getRect(find.byType(PagePane)).left),
+        lessThanOrEqualTo(pageRect(tester).left),
       );
 
       // Narrowed again, the window folds it away and keeps every action.
@@ -7724,6 +7726,14 @@ void main() {
     Future<int> marked(WidgetTester tester, int date) =>
         notesMarked(tester, DateTime(2026, 11, date));
 
+    /// Shuts the navigator [marked] leaves open, so the tabs beside it are
+    /// whole again rather than folded to the open one.
+    Future<void> shutDay(WidgetTester tester) async {
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('day-navigator')), findsNothing);
+    }
+
     final whenChip = find.byKey(const ValueKey('notes-filter-chip'));
     Future<void> tap(WidgetTester tester, Finder target) async {
       await tester.tap(target);
@@ -8242,6 +8252,7 @@ void main() {
       await pick(tester, 18);
       expect(tabTitles(tester), ['Standup notes']);
       expect(await marked(tester, 18), 1);
+      await shutDay(tester);
       Finder dayOfTab() => find.descendant(
         of: find.byType(NoteTabRow),
         matching: find.textContaining(' · '),
@@ -8254,6 +8265,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(tabTitles(tester), ['Standup notes']);
       expect(await marked(tester, 18), 0);
+      await shutDay(tester);
       expect(tester.widget<Text>(dayOfTab()).data, ' · Today');
 
       await pick(tester, 19);
@@ -8320,6 +8332,7 @@ void main() {
         unorderedEquals(['Pricing ideas', 'Standup notes', 'October plan']),
       );
       expect(await marked(tester, 18), 3);
+      await shutDay(tester);
       expect(whyOfTab('Pricing ideas'), findsNothing);
       expect(whyOfTab('Standup notes'), findsNothing);
       expect(whyOfTab('October plan'), findsNothing);
@@ -8353,6 +8366,7 @@ void main() {
         'Pricing ideas',
       ]);
       expect(await marked(tester, 18), 3);
+      await shutDay(tester);
       expect(whyOfTab('Pricing ideas'), findsNothing);
     });
 
@@ -9864,6 +9878,40 @@ void main() {
       );
     });
 
+    // Liquid Glass check, item 2: it grows out of the bar, over the page
+    // left in view.
+    testWidgets('it grows out of the bar: the field in its place and as '
+        'wide, the results above it, and no scrim over the page', (
+      tester,
+    ) async {
+      await pumpApp(tester, size: const Size(1280, 800));
+      notes.create(body: 'Groceries\nolive oil 12.50');
+      await tester.pumpAndSettle();
+      final bar = tester.getRect(find.byKey(const ValueKey('kapy-page-bar')));
+
+      await tester.tap(find.byKey(const ValueKey('kapy-page-bar')));
+      await tester.pumpAndSettle();
+      final glass = tester.getRect(find.byKey(const ValueKey('command-menu')));
+      final field = tester.getRect(menuField());
+      expect(glass.bottom, moreOrLessEquals(bar.bottom, epsilon: 0.5));
+      expect(glass.left, moreOrLessEquals(bar.left, epsilon: 0.5));
+      expect(glass.width, moreOrLessEquals(bar.width, epsilon: 0.5));
+      expect(field.bottom, lessThanOrEqualTo(bar.bottom + 0.5));
+      expect(field.top, greaterThanOrEqualTo(bar.top - 0.5));
+
+      await search(tester, 'olive');
+      expect(
+        tester.getRect(menuRow('Groceries')).bottom,
+        lessThanOrEqualTo(tester.getRect(menuField()).top),
+      );
+      expect(
+        tester
+            .widgetList<ModalBarrier>(find.byType(ModalBarrier))
+            .map((barrier) => barrier.color),
+        everyElement(anyOf(isNull, Colors.transparent)),
+      );
+    });
+
     testWidgets('a setting it finds opens Settings on that pane', (
       tester,
     ) async {
@@ -10197,18 +10245,10 @@ void main() {
     expect(sidebar.width, LayoutPrefs.defaultSidebarWidth);
     expect(bar.top, sidebar.top);
     expect(find.byKey(const ValueKey('sidebar-search-field')), findsNothing);
-    // New note is the bar's +, as it is beside the page.
-    expect(
-      find.descendant(
-        of: find.byType(SidebarWindowBar),
-        matching: find.byKey(const ValueKey('sidebar-new-note')),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      tester.getSize(find.byKey(const ValueKey('sidebar-new-note'))),
-      const Size.square(30),
-    );
+    // New note leads the window's row, as it does beside the page, and
+    // the list's bar has none of its own.
+    expect(find.byKey(const ValueKey('sidebar-new-note')), findsNothing);
+    expect(find.byKey(const ValueKey('page-new')), findsOneWidget);
   });
 
   testWidgets("the bar at the page's foot prints Search's chord at its end, "
@@ -10239,7 +10279,7 @@ void main() {
   });
 
   group('drawings', () {
-    Finder plus() => find.byKey(const ValueKey('sidebar-new-note'));
+    Finder plus() => find.byKey(listNewKey());
     Finder modeSwitch() => find.byKey(const ValueKey('note-mode-switch'));
     List<String> titles(WidgetTester tester) => [
       for (final row in tester.widgetList<NoteRow>(find.byType(NoteRow)))
@@ -10299,20 +10339,21 @@ void main() {
       addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
       await pumpApp(tester);
       final chord = shortcuts.hintFor(ShortcutAction.newNote)!;
+      // The + leading the window's row, as on every computer.
       expect(
-        tester.widget<CompactIconButton>(plus()).tooltip,
+        tester.widget<CapsuleButton>(plus()).tooltip,
         SidebarWindowBar.newTooltip('note', chord),
       );
 
       await tester.tap(find.byKey(const ValueKey('rail-drawings')));
       await tester.pumpAndSettle();
       expect(
-        tester.widget<CompactIconButton>(plus()).tooltip,
+        tester.widget<CapsuleButton>(plus()).tooltip,
         SidebarWindowBar.newTooltip('drawing', chord),
       );
       expect(
         find.descendant(
-          of: find.byType(SidebarWindowBar),
+          of: find.byKey(const ValueKey('page-toolbar')),
           matching: find.text(chord.keycapLabel),
         ),
         findsNothing,
@@ -11728,16 +11769,11 @@ void main() {
           'holds', (tester) async {
         AppPlatform.debugTargetPlatformOverride = platform;
         addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
-        // A Mac's window row leads with both whether the list shows or not,
-        // and its list has no New of its own.
-        final mac = platform == TargetPlatform.macOS;
+        // Every computer's window row leads with both whether the list
+        // shows or not, and its list has no New of its own.
         await pumpWithTasks(tester);
-        expect(sidebarNew, mac ? findsNothing : findsOneWidget);
-        if (mac) {
-          expectBesideShowList(tester);
-        } else {
-          expect(pageNew, findsNothing);
-        }
+        expect(sidebarNew, findsNothing);
+        expectBesideShowList(tester);
 
         await tester.tap(find.byKey(listHideKey()));
         await tester.pumpAndSettle();
@@ -11775,9 +11811,9 @@ void main() {
 
         await tester.tap(showList);
         await tester.pumpAndSettle();
-        expect(pageNew, mac ? findsOneWidget : findsNothing);
+        expect(pageNew, findsOneWidget);
         expect(find.byKey(const ValueKey('rail-new')), findsNothing);
-        expect(sidebarNew, mac ? findsNothing : findsOneWidget);
+        expect(sidebarNew, findsNothing);
       });
     }
 
@@ -11875,7 +11911,7 @@ void main() {
   });
 
   group('asking for a new note while already in one', () {
-    Finder plus() => find.byKey(const ValueKey('sidebar-new-note'));
+    Finder plus() => find.byKey(listNewKey());
 
     testWidgets('a blank note is the new note, so no second one appears', (
       tester,
@@ -11995,7 +12031,7 @@ void main() {
   });
 
   group('leaving a new note without writing in it', () {
-    Finder plus() => find.byKey(const ValueKey('sidebar-new-note'));
+    Finder plus() => find.byKey(listNewKey());
     Finder row(String title) =>
         find.widgetWithText(NoteRow, title).hitTestable().first;
 
@@ -18590,7 +18626,7 @@ void main() {
             )
             .first,
       );
-      final page = tester.getRect(pane);
+      final page = pageRect(tester);
       expect(
         sidePane().right,
         greaterThan(tester.getRect(find.byType(Sidebar)).right - 1),
@@ -18605,25 +18641,25 @@ void main() {
       expect(box().decoration, isNull);
       expect(box().color, tester.element(pane).palette.paperColor);
 
-      await tester.tap(find.byKey(const ValueKey('sidebar-hide')));
+      await tester.tap(find.byKey(listHideKey()));
       await tester.pumpAndSettle();
-      expect(tester.getRect(pane).left, sidePane().right);
+      expect(pageRect(tester).left, sidePane().right);
       expect(
         sidePane().right,
         closeTo(tester.getRect(find.byType(SpacesRail)).right, 0.01),
       );
     });
 
-    testWidgets('New note is the + in the bar over the list, its chord '
-        'in its tooltip', (tester) async {
+    testWidgets('New note is the + leading the window\'s row over the list, '
+        'its chord in its tooltip', (tester) async {
       await notes.load();
       notes.create(body: 'Something written');
       await pumpApp(tester);
 
-      final add = find.byKey(const ValueKey('sidebar-new-note'));
-      final bar = tester.getRect(find.byType(SidebarWindowBar));
+      final add = find.byKey(listNewKey());
+      final list = tester.getRect(find.byType(Sidebar));
       expect(add, findsOneWidget);
-      expect(tester.getCenter(add).dy, closeTo(bar.center.dy, 0.5));
+      expect(tester.getRect(add).bottom, lessThanOrEqualTo(list.top));
       expect(
         find.text(shortcuts.bindingFor(ShortcutAction.newNote)!.keycapLabel),
         findsNothing,
@@ -18649,7 +18685,7 @@ void main() {
       prefs.sidebarWidth = LayoutPrefs.minSidebarWidth;
       await tester.pumpAndSettle();
 
-      final add = find.byKey(const ValueKey('sidebar-new-note'));
+      final add = find.byKey(listNewKey());
       expect(
         find.descendant(of: add, matching: find.text('New note')),
         findsNothing,
@@ -18665,52 +18701,6 @@ void main() {
       await tester.tap(add);
       await tester.pumpAndSettle();
       expect(notes.notes, hasLength(2));
-    });
-
-    testWidgets('the bar puts the list away with the toolbar\'s own toggle', (
-      tester,
-    ) async {
-      await pumpApp(tester);
-      notes.create();
-      await tester.pumpAndSettle();
-
-      final binding = shortcuts.bindingFor(ShortcutAction.toggleSidebar)!;
-      final hide = find.byKey(const ValueKey('sidebar-hide'));
-      expect(
-        find.descendant(
-          of: find.byType(SidebarWindowBar),
-          matching: find.byTooltip('Hide notes  ${binding.keycapLabel}'),
-        ),
-        findsOneWidget,
-      );
-      // Drawn the way the board draws it: 30pt square, at the control radius.
-      expect(tester.getSize(hide), const Size.square(30));
-      final button = tester.widget<IconButton>(
-        find.descendant(of: hide, matching: find.byType(IconButton)),
-      );
-      expect(
-        button.style!.shape!.resolve({}),
-        RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadii.control),
-        ),
-      );
-
-      await tester.tap(hide);
-      await tester.pumpAndSettle();
-      expect(prefs.sidebarVisible, isFalse);
-      // The page moves up to the rail, flush against it.
-      expect(
-        tester.getRect(find.byType(PagePane)).left,
-        tester.getRect(find.byType(SpacesRail)).right,
-      );
-
-      await tester.tap(notesToggleWithLabel('Show notes'));
-      await tester.pumpAndSettle();
-      expect(prefs.sidebarVisible, isTrue);
-      expect(
-        tester.getRect(find.byType(PagePane)).left,
-        tester.getRect(find.byType(Sidebar)).right,
-      );
     });
 
     testWidgets('Drawings lists only drawings, and New there makes one', (
@@ -18743,7 +18733,7 @@ void main() {
 
       // New in Drawings makes a drawing, so the list stays where it is.
       await openSpace(tester, 'drawings');
-      await tester.tap(find.byKey(const ValueKey('sidebar-new-note')));
+      await tester.tap(find.byKey(listNewKey()));
       await tester.pumpAndSettle();
       expect(spaceTitle(tester), 'Drawings');
       expect(spaceCount(tester), '2');
@@ -18775,7 +18765,7 @@ void main() {
       await tester.pumpAndSettle();
       expectNewDrawing();
 
-      await tester.tap(find.byKey(const ValueKey('sidebar-new-note')));
+      await tester.tap(find.byKey(listNewKey()));
       await tester.pumpAndSettle();
       expectNewDrawing();
 
@@ -19608,7 +19598,7 @@ void main() {
       // The page stands flush against the rail, as D10 draws the window with
       // the list hidden.
       expect(
-        tester.getRect(find.byType(PagePane)).left,
+        pageRect(tester).left,
         tester.getRect(find.byType(SpacesRail)).right,
       );
     });
@@ -19644,7 +19634,7 @@ void main() {
       expect(find.byType(Sidebar), findsNothing);
 
       await open();
-      await tester.tap(find.byKey(const ValueKey('sidebar-hide')));
+      await tester.tap(find.byKey(listHideKey()));
       await tester.pumpAndSettle();
       expect(find.byType(Sidebar), findsNothing);
 
@@ -19663,7 +19653,7 @@ void main() {
       // So does a new one.
       await open();
       final before = notes.notes.length;
-      await tester.tap(find.byKey(const ValueKey('sidebar-new-note')));
+      await tester.tap(find.byKey(listNewKey()));
       await tester.pumpAndSettle();
       expect(notes.notes, hasLength(before + 1));
       expect(find.byType(Sidebar), findsNothing);
@@ -19685,7 +19675,7 @@ void main() {
 
         expect(
           tester.getCenter(notice).dx,
-          tester.getCenter(find.byType(PagePane)).dx,
+          pageRect(tester).center.dx,
           reason: '$width',
         );
         expect(
@@ -19696,12 +19686,9 @@ void main() {
       }
 
       // With the list hidden, the page beside the rail's inset pane.
-      await tester.tap(find.byKey(const ValueKey('sidebar-hide')));
+      await tester.tap(find.byKey(listHideKey()));
       await tester.pumpAndSettle();
-      expect(
-        tester.getCenter(notice).dx,
-        tester.getCenter(find.byType(PagePane)).dx,
-      );
+      expect(tester.getCenter(notice).dx, pageRect(tester).center.dx);
       expect(
         tester.getRect(notice).left,
         greaterThan(tester.getRect(find.byType(SpacesRail)).right),
@@ -19749,7 +19736,7 @@ void main() {
       expect(tester.getCenter(notice).dx, 300);
       expect(tester.getRect(notice).bottom, low);
 
-      await tester.tap(find.byKey(const ValueKey('sidebar-hide')));
+      await tester.tap(find.byKey(listHideKey()));
       await tester.pumpAndSettle();
       expect(tester.getRect(notice).bottom, low);
     });
@@ -19785,10 +19772,7 @@ void main() {
         ),
         reason: 'above the bar at the foot of the page, never under it',
       );
-      expect(
-        tester.getCenter(notice).dx,
-        tester.getCenter(find.byType(PagePane)).dx,
-      );
+      expect(tester.getCenter(notice).dx, pageRect(tester).center.dx);
     });
 
     // Parity item 64: the page's menu took the notice to the window's
@@ -21469,7 +21453,7 @@ void main() {
     addTearDown(recording.dispose);
     await pumpApp(tester, recording: recording);
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('sidebar-new-note')));
+    await tester.tap(find.byKey(listNewKey()));
     await tester.pumpAndSettle();
     final note = notes.allNotes.singleWhere((note) => note.isEmpty);
     expect(openNoteField(tester).controller.text, Note.blankBody);
@@ -22382,12 +22366,26 @@ class _UsageApi implements UsageCountApi {
   }
 }
 
-/// The notes list's New: in its bar, or on a Mac at the start of the
-/// window's row, where it is whether the list shows or not.
+/// The notes list's New: in its bar on a tablet, or on a computer at the
+/// start of the window's row, where it is whether the list shows or not.
 ValueKey<String> listNewKey() =>
     ValueKey(WindowChrome.rowAcross ? 'page-new' : 'sidebar-new-note');
 
-/// What hides the notes list: the toggle in its bar, or on a Mac the way to
-/// the list at the start of the window's row.
+/// What hides the notes list: the toggle in its bar on a tablet, or on a
+/// computer the way to the list at the start of the window's row.
 ValueKey<String> listHideKey() =>
     ValueKey(WindowChrome.rowAcross ? 'page-show-list' : 'sidebar-hide');
+
+/// Where the page stands: right of the pane, which a row across the window
+/// leaves under the page's own paint ([PageStart]).
+Rect pageRect(WidgetTester tester) {
+  final page = tester.getRect(find.byType(PagePane));
+  final start = find.byType(PageStart);
+  if (start.evaluate().isEmpty) return page;
+  return Rect.fromLTRB(
+    page.left + tester.widget<PageStart>(start.first).start,
+    page.top,
+    page.right,
+    page.bottom,
+  );
+}

@@ -37,11 +37,12 @@ class WindowChrome {
   /// True where the OS draws window controls over the app's own content.
   static bool get overlaysContent => AppPlatform.isMacOS;
 
-  /// Whether the window's row runs across the whole window, the buttons at
-  /// its start and the list button and New after them in every state, with
-  /// the rail, the list and the page under it: on a Mac, so no edge of a
-  /// card ever meets the buttons (KAP-1008).
-  static bool get rowAcross => overlaysContent;
+  /// Whether the window's row runs across the whole window, the list
+  /// button and New at its start in every state, after a Mac's buttons,
+  /// with the rail, the list and the page under it: on every computer, so
+  /// no edge of a card ever meets a Mac's buttons, and the row keeps its
+  /// groups in the same places on each system (KAP-1008).
+  static bool get rowAcross => AppPlatform.isDesktop;
 
   /// The window's row's middle line, which the buttons sit on:
   /// [buttonsMiddle] down, and lower as the row grows with the text.

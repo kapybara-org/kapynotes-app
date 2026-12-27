@@ -183,7 +183,9 @@ void main() {
       expect(find.byKey(const ValueKey('day-nav-back')), findsOneWidget);
       final whole = tester.getSize(navigator).width;
 
-      tester.view.physicalSize = const Size(600, 720);
+      // The row across the window keeps the way to the list and New at its
+      // start, and the caption buttons at its end.
+      tester.view.physicalSize = const Size(520, 720);
       await tester.pumpAndSettle();
       expect(navigator, findsOneWidget);
       expectOnThePage(tester, 'narrowed');

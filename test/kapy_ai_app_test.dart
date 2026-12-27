@@ -2092,8 +2092,9 @@ void main() {
       final id = await openMenuOverNote(tester);
 
       await type(tester, 'sintra');
+      // Rising from the field, where the best result sits.
       for (var step = 0; step < 3; step++) {
-        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
       }
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);

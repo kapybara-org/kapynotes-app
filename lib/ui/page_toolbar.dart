@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart' show kMiddleMouseButton;
+import 'package:flutter/rendering.dart' show RenderPositionedBox;
+import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/platform.dart';
@@ -20,6 +22,7 @@ import 'toolbar.dart' show UpdateRestartButton;
 import 'side_panel.dart' show SidePanelDock;
 import 'split_view.dart' show PageStart;
 import 'unloaded_pictures_status.dart';
+import 'window_pane.dart';
 import 'window_drag_area.dart';
 
 /// One level of a page's path: a folder, which opens from the path, or a
@@ -230,11 +233,38 @@ class PageToolbar extends StatelessWidget {
   /// How far in from the window's left a row across the window starts past
   /// the Mac's buttons, so the first thing in it, the way to the list, keeps
   /// as much room from zoom as the buttons keep above them. Nothing in full
-  /// screen, where the buttons are in the menu bar.
+  /// screen, where the buttons are in the menu bar, and nothing on Windows
+  /// and Linux, which have none there.
   static double get lead =>
-      WindowChrome.rowAcross && !WindowChrome.fullScreen.value
+      WindowChrome.rowAcross &&
+          WindowChrome.overlaysContent &&
+          !WindowChrome.fullScreen.value
       ? WindowChrome.trafficLightsWidth - inset
       : 0;
+
+  /// Whether the way to the list and New keep the row's first line, in the
+  /// same place, whatever goes under it: on a Mac, past its buttons. On
+  /// Windows and Linux, whose caption buttons take the row's end, they lead
+  /// the row of their own under it where the first can't hold both ends,
+  /// as the tabs or the path do.
+  static bool get _listKeepsFirstLine =>
+      WindowChrome.rowAcross && WindowChrome.overlaysContent;
+
+  /// From the row's left end to its first capsule: [inset], or, for a row
+  /// that starts at the window's own left edge on Windows and Linux
+  /// ([RowAtWindowEdge]), the cards' 8, so the way to the list stands over
+  /// the card's edge.
+  static double _left(BuildContext context) =>
+      WindowChrome.rowAcross &&
+          !WindowChrome.overlaysContent &&
+          RowAtWindowEdge.of(context)
+      ? WindowPane.inset
+      : inset;
+
+  /// How far a row across the window, starting where [lead] leaves it,
+  /// runs over the pane before the page starts. Zero elsewhere.
+  static double _pastPane(BuildContext context) =>
+      WindowChrome.rowAcross ? math.max(0.0, PageStart.of(context) - lead) : 0;
 
   /// In a row across the window with the list open, how much of the row's
   /// start stands over the list's pane, holding the way to the list and New
@@ -243,7 +273,10 @@ class PageToolbar extends StatelessWidget {
   static double _overList(BuildContext context, {required bool listVisible}) {
     final start = PageStart.of(context);
     return WindowChrome.rowAcross && listVisible && start > 0
-        ? math.max(start - lead, inset + _listButtonsWidth(offersNew: true) + 8)
+        ? math.max(
+            start - lead,
+            _left(context) + _listButtonsWidth(offersNew: true) + 8,
+          )
         : 0;
   }
 
@@ -445,7 +478,7 @@ class PageToolbar extends StatelessWidget {
   }
 
   /// Whether the row offers New beside the way back to the list: always on
-  /// a Mac, whose list has no New of its own ([WindowChrome.rowAcross]).
+  /// a computer, whose list has no New of its own ([WindowChrome.rowAcross]).
   static bool _offersNew(
     BuildContext context, {
     required bool listVisible,
@@ -538,7 +571,7 @@ class PageToolbar extends StatelessWidget {
         ? this.create
         : null;
     final overList = _overList(context, listVisible: listVisible);
-    if (overList == 0) return _toolbar(context, create);
+    if (overList == 0) return _TabsBesideDay(child: _toolbar(context, create));
     final rowHeight = AppControlMetrics.scaleBar(context, height);
     // The day fills the pane's part of the row after the way to the list
     // and New, short of the note's edge, in the first form that fits there.
@@ -547,59 +580,67 @@ class PageToolbar extends StatelessWidget {
         ? null
         : _dayLeads(
             context,
-            overList - inset - _listButtonsWidth(offersNew: create != null) - 8,
+            overList -
+                _left(context) -
+                _listButtonsWidth(offersNew: create != null) -
+                8,
           );
     // One row, whose empty stretches drag the window, over the list's pane
     // as well as the page; what grows open in it fades what it covers.
     // The way to the list, New and the day lie over the row across its
     // whole width, so the day open past the pane still takes its clicks.
-    return FadesUnderCover(
-      child: Stack(
-        key: const ValueKey('page-toolbar'),
-        children: [
-          const Positioned.fill(
-            child: WindowDragArea(child: SizedBox.expand()),
-          ),
-          Padding(
-            padding: const EdgeInsets.only(left: inset),
-            child: RowStart(
-              child: Stack(
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SizedBox(width: overList - inset, height: rowHeight),
-                      Expanded(
-                        child: _toolbar(
-                          context,
-                          null,
-                          ownRow: false,
-                          dayPlaced: dayOver != null,
-                        ),
-                      ),
-                    ],
-                  ),
-                  Positioned(
-                    left: 0,
-                    top: 0,
-                    right: 0,
-                    height: rowHeight,
-                    child: Row(
+    return _TabsBesideDay(
+      child: FadesUnderCover(
+        child: Stack(
+          key: const ValueKey('page-toolbar'),
+          children: [
+            const Positioned.fill(
+              child: WindowDragArea(child: SizedBox.expand()),
+            ),
+            Padding(
+              padding: EdgeInsets.only(left: _left(context)),
+              child: RowStart(
+                child: Stack(
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        _listButtons(context, create),
-                        if (date != null && dayOver != null) ...[
-                          const SizedBox(width: 8),
-                          _LeadingDay(rest: dayOver, child: date),
-                        ],
-                        const Spacer(),
+                        SizedBox(
+                          width: overList - _left(context),
+                          height: rowHeight,
+                        ),
+                        Expanded(
+                          child: _toolbar(
+                            context,
+                            null,
+                            ownRow: false,
+                            dayPlaced: dayOver != null,
+                          ),
+                        ),
                       ],
                     ),
-                  ),
-                ],
+                    Positioned(
+                      left: 0,
+                      top: 0,
+                      right: 0,
+                      height: rowHeight,
+                      child: Row(
+                        children: [
+                          _listButtons(context, create),
+                          if (date != null && dayOver != null) ...[
+                            const SizedBox(width: 8),
+                            _LeadingDay(rest: dayOver, child: date),
+                          ],
+                          const Spacer(),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -661,9 +702,7 @@ class PageToolbar extends StatelessWidget {
         // the list, less the room the tabs keep at each stage, or with the
         // tabs and the way back to the list in a row of their own, all of
         // it.
-        // A Mac keeps the way to the list and New on the first line, in the
-        // same place, whatever goes under it.
-        final listStays = WindowChrome.rowAcross && !listVisible;
+        final listStays = _listKeepsFirstLine && !listVisible;
         final trailingRoom = below
             ? math.max(
                 0.0,
@@ -715,15 +754,19 @@ class PageToolbar extends StatelessWidget {
                         unfolds: unfolds,
                         date: date,
                         leads: leads,
+                        ownRow: ownRow,
                       ),
                     ),
                     if (below)
                       SizedBox(
                         key: const ValueKey('page-tabs-row'),
                         height: tabsRowHeight(context),
+                        // Under a row across the window, it starts past
+                        // the pane, which stands under the first line only.
                         child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: inset,
+                          padding: EdgeInsets.only(
+                            left: inset + (ownRow ? _pastPane(context) : 0),
+                            right: inset,
                           ),
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -779,6 +822,7 @@ class PageToolbar extends StatelessWidget {
     required Widget Function(Widget child) unfolds,
     required Widget? date,
     required DayRest? leads,
+    required bool ownRow,
   }) {
     final crumb = this.crumb;
     final tabs = below ? null : this.tabs;
@@ -801,11 +845,15 @@ class PageToolbar extends StatelessWidget {
     final folded = RowFold.of(context);
     final right = _right(context);
     return Padding(
-      padding: EdgeInsets.only(left: inset, right: right),
+      padding: EdgeInsets.only(
+        // Past the list's pane, the row starts at the page's edge.
+        left: ownRow ? _left(context) : inset,
+        right: right,
+      ),
       child: RowStart(
         child: Row(
           children: [
-            if (!listVisible && (!below || WindowChrome.rowAcross)) ...[
+            if (!listVisible && (!below || _listKeepsFirstLine)) ...[
               _listButtons(context, create),
               const SizedBox(width: 8),
             ],
@@ -823,7 +871,9 @@ class PageToolbar extends StatelessWidget {
                   // The tabs fade their capsule alone.
                   child: below
                       ? const SizedBox.shrink()
-                      : tabs ?? FadesUnder(child: crumb ?? _pathOf(pathWidth)),
+                      : tabs != null
+                      ? _BesideDay(child: tabs)
+                      : FadesUnder(child: crumb ?? _pathOf(pathWidth)),
                 ),
               ),
             ),
@@ -1919,4 +1969,179 @@ class ToolbarActionsRoom extends InheritedWidget {
   @override
   bool updateShouldNotify(ToolbarActionsRoom oldWidget) =>
       room != oldWidget.room;
+}
+
+/// Tells the tabs where the day at the row's start covers while it is open
+/// ([_BesideDay]).
+class _TabsBesideDay extends StatefulWidget {
+  const _TabsBesideDay({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_TabsBesideDay> createState() => _TabsBesideDayState();
+}
+
+class _TabsBesideDayState extends State<_TabsBesideDay> {
+  RenderObject? Function()? _cover;
+
+  @override
+  Widget build(BuildContext context) => NotificationListener<GrowsOpen>(
+    onNotification: (note) {
+      if (note.rightwards) {
+        final cover = note.open ? note.cover : null;
+        if (cover != _cover) setState(() => _cover = cover);
+      }
+      return false;
+    },
+    child: _DayCover(cover: _cover, child: widget.child),
+  );
+}
+
+class _DayCover extends InheritedWidget {
+  const _DayCover({required this.cover, required super.child});
+
+  final RenderObject? Function()? cover;
+
+  static RenderObject? Function()? of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_DayCover>()?.cover;
+
+  @override
+  bool updateShouldNotify(_DayCover oldWidget) => cover != oldWidget.cover;
+}
+
+/// The tabs, which, while the day at the row's start is open over them,
+/// fold to the open note's chip ("Lisbon trip budget 2 ⌄") and stand the
+/// row's gap past it, so they stay where they were and one click away
+/// rather than fade beneath it (Tab bars: never hide the tab bar). Where
+/// even the chip has no room before the row's right end, they fade as
+/// before.
+class _BesideDay extends StatefulWidget {
+  const _BesideDay({required this.child});
+
+  final Widget child;
+
+  /// The row's gap between capsules.
+  static const double gap = 8;
+
+  @override
+  State<_BesideDay> createState() => _BesideDayState();
+}
+
+class _BesideDayState extends State<_BesideDay> {
+  RenderObject? Function()? _cover;
+
+  /// How far right they stand, once measured, and whether they fit there.
+  double? _shift;
+  bool _fits = false;
+  bool _watching = false;
+
+  static Rect? _rect(RenderObject? box) =>
+      box is RenderBox && box.attached && box.hasSize
+      ? MatrixUtils.transformRect(
+          box.getTransformTo(null),
+          Offset.zero & box.size,
+        )
+      : null;
+
+  void _measure() {
+    final cover = GrowsOpen.shown(_cover?.call());
+    final mine = _rect(context.findRenderObject());
+    final room = _rect(
+      context.findAncestorRenderObjectOfType<RenderPositionedBox>(),
+    );
+    if (cover == null || mine == null || room == null) return;
+    // What they hold past the room they stand off the open day.
+    final width = mine.width - (_shift ?? 0);
+    final beside = cover.top < mine.bottom && mine.top < cover.bottom;
+    final shift = beside
+        ? math.max(0.0, cover.right + _BesideDay.gap - mine.left)
+        : 0.0;
+    final fits = mine.left + shift + width <= room.right;
+    if (shift != _shift || fits != _fits) {
+      setState(() {
+        _shift = shift;
+        _fits = fits;
+      });
+    }
+  }
+
+  void _watch() {
+    if (_watching) return;
+    _watching = true;
+    void frame(Duration _) {
+      if (!mounted || _cover == null) {
+        _watching = false;
+        return;
+      }
+      _measure();
+      SchedulerBinding.instance.addPostFrameCallback(frame);
+    }
+
+    SchedulerBinding.instance.addPostFrameCallback(frame);
+  }
+
+  /// Holds the keyboard's place while it is in the folded chip, which goes
+  /// as the day shuts.
+  final _focus = FocusNode(skipTraversal: true, canRequestFocus: false);
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final wasFolded = _cover != null;
+    _cover = _DayCover.of(context);
+    final folded = _cover != null;
+    if (folded) {
+      _watch();
+    } else {
+      _shift = null;
+      _fits = false;
+      // Tab from the open day into the chip shuts the day: the keyboard
+      // goes on to the open tab rather than back to the day.
+      if (wasFolded && _focus.hasFocus) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          _focus.traversalDescendants.firstOrNull?.requestFocus();
+        });
+      }
+    }
+    final hidden = folded && !(_shift != null && _fits);
+    // One shape open or shut, so the tabs keep their state.
+    return IgnorePointer(
+      ignoring: hidden,
+      child: ExcludeSemantics(
+        excluding: hidden,
+        child: Opacity(
+          opacity: hidden ? 0 : 1,
+          child: Padding(
+            padding: EdgeInsets.only(left: folded ? _shift ?? 0 : 0),
+            child: Focus(
+              focusNode: _focus,
+              child: RowFold.asFolded(
+                folded: folded || RowFold.of(context),
+                child: widget.child,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Marks a row that starts at the window's own left edge, as a page's row
+/// across the window does ([PageToolbar]).
+class RowAtWindowEdge extends InheritedWidget {
+  const RowAtWindowEdge({super.key, required super.child});
+
+  static bool of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<RowAtWindowEdge>() != null;
+
+  @override
+  bool updateShouldNotify(RowAtWindowEdge oldWidget) => false;
 }
