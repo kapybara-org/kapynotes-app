@@ -434,6 +434,26 @@ void main() {
     checker.dispose();
   });
 
+  test('a .deb with its apt source leaves updates to the system and asks '
+      'for nothing', () async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
+    AppPlatform.debugIsUpdatedByAptOverride = true;
+    addTearDown(() => AppPlatform.debugIsUpdatedByAptOverride = null);
+    final asked = <Uri>[];
+    final checker = _checker(
+      _MemoryStore(),
+      client: MockClient((request) async {
+        asked.add(request.url);
+        return http.Response(_manifest(), 200);
+      }),
+    );
+
+    expect(await checker.check(), isFalse);
+    expect(asked, isEmpty);
+    expect(checker.hasUpdate, isFalse);
+    checker.dispose();
+  });
+
   test('the Microsoft Store copy asks for nothing and offers nothing, '
       'whatever a setup.exe install beside it found', () async {
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;

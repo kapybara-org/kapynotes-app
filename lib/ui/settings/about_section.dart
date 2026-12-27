@@ -146,8 +146,8 @@ extension _AboutSection on _SettingsDialogState {
 
   /// When the update actually happens, which is not the same everywhere:
   /// Sparkle installs a downloaded release whenever the app quits, the
-  /// Windows installer and a new AppImage only when asked, and Linux's other
-  /// packages are installed by hand.
+  /// Windows installer and a new AppImage only when asked, a .deb with its
+  /// apt source by the system's updates, and Linux's other packages by hand.
   static String _updatesNote(UpdateChecker updates) {
     if (AppPlatform.isFlatpak) {
       return 'Flatpak keeps Kapy Notes up to date, through your software '
@@ -155,6 +155,10 @@ extension _AboutSection on _SettingsDialogState {
     }
     if (AppPlatform.isMicrosoftStore) {
       return 'The Microsoft Store keeps Kapy Notes up to date.';
+    }
+    if (AppPlatform.isUpdatedByApt) {
+      return "Your system's software updates keep Kapy Notes up to date, "
+          'along with your other apps.';
     }
     if (AppPlatform.isLinux && !AppPlatform.hasAutoUpdate) {
       return 'Checks for updates daily. Download opens the new version in '
