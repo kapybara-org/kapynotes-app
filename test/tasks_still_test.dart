@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ui/side_panel.dart' show RightCut;
@@ -206,6 +207,60 @@ void main() {
           await settle(tester);
         });
       }
+    }
+  }
+
+  for (final (platform, name) in [
+    (TargetPlatform.linux, 'Linux'),
+    (TargetPlatform.windows, 'Windows'),
+    (TargetPlatform.macOS, 'a Mac'),
+  ]) {
+    for (final width in [400.0, 480.0, 600.0]) {
+      testWidgets('on $name ${width.toInt()} wide, the pane over the page '
+          'cuts through no button in the row\'s corner: New steps aside '
+          'while the pane covers its place', (tester) async {
+        await openTasks(
+          tester,
+          size: Size(width, 720),
+          platform: platform,
+          list: false,
+          clearOfBar: false,
+        );
+        await tester.tap(find.text('Call the bank').first);
+        await tester.pumpAndSettle();
+        final pane = tester.getRect(
+          find.byKey(const ValueKey('task-panel-overlay')),
+        );
+        // Nor do the row's words: what follows New keeps its place under
+        // the pane rather than moving up to its edge.
+        for (final words in tester.renderObjectList<RenderParagraph>(
+          find.descendant(
+            of: find.byKey(const ValueKey('page-toolbar')),
+            matching: find.byType(RichText),
+          ),
+        )) {
+          final at = words.localToGlobal(Offset.zero) & words.size;
+          expect(
+            at.left < pane.left - 0.5 && at.right > pane.left + 0.5,
+            isFalse,
+            reason:
+                '"${words.text.toPlainText()}" at $at, the pane from '
+                '${pane.left}',
+          );
+        }
+        for (final button in ['page-show-list', 'page-new']) {
+          for (final element in find.byKey(ValueKey(button)).evaluate()) {
+            final box = element.renderObject! as RenderBox;
+            final at = box.localToGlobal(Offset.zero) & box.size;
+            expect(
+              at.left < pane.left - 0.5 && at.right > pane.left + 0.5,
+              isFalse,
+              reason: '$button at $at, the pane from ${pane.left}',
+            );
+          }
+        }
+        await settle(tester);
+      });
     }
   }
 
