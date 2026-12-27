@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/billing/billing.dart';
 import 'package:kapy_notes/billing/entitlements.dart';
@@ -60,7 +62,49 @@ Entitlements limited({
   },
 });
 
+/// An answer that leaves when asked and arrives when [gate] opens, as one
+/// given just before a device signs out elsewhere would.
+class _SlowApi extends FakeBillingApi {
+  Completer<void>? gate;
+
+  @override
+  Future<Entitlements> entitlements() async {
+    calls++;
+    final given = answer();
+    await gate?.future;
+    return given;
+  }
+}
+
 void main() {
+  test('places that move while an answer is on its way are asked about '
+      'again', () async {
+    final session = FakeSession();
+    final api = _SlowApi()..answer = () => limited(waiting: true);
+    final billing = Billing(
+      session: session,
+      userId: () => session.userId,
+      token: () => session.userId == null ? null : 'token',
+      api: (_) => api,
+      store: FakePurchaseStore(supported: false),
+    );
+    addTearDown(billing.dispose);
+    session.signIn('user-1');
+    await pumpEventQueue();
+    expect(billing.deviceWaiting, isTrue);
+
+    api.gate = Completer<void>();
+    final first = billing.refresh();
+    await pumpEventQueue();
+    api.answer = () => limited();
+    unawaited(billing.placesMayHaveChanged());
+    api.gate!.complete();
+    await first;
+    await pumpEventQueue();
+    expect(billing.deviceWaiting, isFalse);
+    expect(api.calls, 3);
+  });
+
   group('the answer', () {
     test('no devices field is no limit, and says the limit is off', () {
       final plan = Entitlements.fromJson({'plan': 'pro', 'sync': true});

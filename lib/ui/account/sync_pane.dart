@@ -1753,7 +1753,9 @@ class _ReadyState extends State<_Ready> {
         if (mounted && fresh != null) setState(() => _devices = fresh);
         // A place it held goes to the device that waited longest, perhaps
         // this one.
-        if (_billing?.devicePlaces != null) unawaited(_billing?.refresh());
+        if (_billing case final billing? when billing.devicePlaces != null) {
+          unawaited(billing.placesMayHaveChanged());
+        }
       case SignOutElsewhere.sessionEnded:
         progress.error("This device's session has ended. Sign in again.");
       case SignOutElsewhere.failed:

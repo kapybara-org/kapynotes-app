@@ -304,7 +304,7 @@ class _DeviceChoiceState extends State<DeviceChoice> {
         setState(() => _devices = [...?_devices]..remove(device));
         // The server tells this device's socket too; asking here as well
         // means a device without one learns it at once.
-        unawaited(_billing.refresh());
+        unawaited(_billing.placesMayHaveChanged());
         widget.account.sync?.recheckCoverage();
         unawaited(_load());
       case SignOutElsewhere.sessionEnded:

@@ -1162,7 +1162,7 @@ class Account extends ChangeNotifier {
       // where devices are limited, so nothing new is asked while they aren't.
       ..onPlacesMayHaveChanged = () {
         if (_billing?.entitlements?.devices != null || service.holdsForPlace) {
-          unawaited(_billing?.refresh());
+          unawaited(_billing?.placesMayHaveChanged());
         }
       };
     _tasks.attachSync(service.reconcileTasksNow);

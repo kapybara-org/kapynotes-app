@@ -125,6 +125,10 @@ class Billing extends ChangeNotifier {
   bool _offersLoading = false;
   bool _offersFailed = false;
   bool _refreshing = false;
+
+  /// Device places moved while an answer was on its way, so it is asked for
+  /// once more when that one lands.
+  bool _askPlacesAgain = false;
   bool _refreshFailed = false;
   BillingActivity _activity = BillingActivity.idle;
   Sku? _activeSku;
@@ -316,6 +320,7 @@ class Billing extends ChangeNotifier {
     _offers = const [];
     _offersFailed = false;
     _refreshing = false;
+    _askPlacesAgain = false;
     _refreshFailed = false;
     _notice = null;
     _webCheckoutPending = null;
@@ -466,8 +471,24 @@ class Billing extends ChangeNotifier {
       if (_userId == id) {
         _refreshing = false;
         _notifyListeners();
+        if (_askPlacesAgain) {
+          _askPlacesAgain = false;
+          unawaited(refresh());
+        }
       }
     }
+  }
+
+  /// The server said which devices hold the account's places may have
+  /// changed: a device signed out, one more bought, a refund. Asks again, and
+  /// if an answer is already on its way, once more after it, since that one
+  /// may have been given before the change.
+  Future<void> placesMayHaveChanged() async {
+    if (_refreshing) {
+      _askPlacesAgain = true;
+      return;
+    }
+    await refresh();
   }
 
   /// A computer's price is the server's, asked at most once a day: signed
