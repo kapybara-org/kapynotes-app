@@ -862,7 +862,7 @@ void main() {
         {
           'Only meetings with other people': 'On',
           'Appears': '1 hour before',
-          "Time left while it's on": 'Off',
+          'Time left once it starts': 'Off',
         },
       );
 

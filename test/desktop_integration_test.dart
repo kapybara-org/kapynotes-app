@@ -1152,7 +1152,7 @@ void main() {
         'Choose what shows here…',
         '—',
         'Open Kapy Notes',
-        'New Note',
+        'New note',
         '—',
         'Quit Kapy Notes',
       ]);

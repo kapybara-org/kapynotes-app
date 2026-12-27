@@ -172,7 +172,12 @@ class AppTray with TrayListener {
         MenuItem.separator(),
       ],
       MenuItem(key: _openKey, label: 'Open Kapy Notes'),
-      MenuItem(key: _newNoteKey, label: 'New Note'),
+      // A Mac's menus are in title case; Windows' and Linux's in sentence
+      // case, as their other items are.
+      MenuItem(
+        key: _newNoteKey,
+        label: AppPlatform.isMacOS ? 'New Note' : 'New note',
+      ),
       if (AppPlatform.isMacOS) ...[
         MenuItem(key: _newTaskKey, label: 'New Task'),
         MenuItem.separator(),

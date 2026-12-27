@@ -196,7 +196,7 @@ List<SettingsSearchEntry<SettingsSection>> calendarSearchEntries(
         keywords: const ['menu bar', 'tray', 'countdown', 'before'],
       ),
       entry(
-        "Time left while it's on",
+        'Time left once it starts',
         target: 'calendars-menu-bar-left',
         group: _trayPlace,
         value: onOff(prefs.menuBarTimeLeft),
@@ -538,7 +538,7 @@ class _CalendarsPaneState extends State<CalendarsPane> {
       ),
       SettingsToggleRow(
         key: const ValueKey('calendars-menu-bar-left'),
-        title: "Time left while it's on",
+        title: 'Time left once it starts',
         value: prefs.menuBarTimeLeft,
         onChanged: (on) => prefs.menuBarTimeLeft = on,
       ),

@@ -138,7 +138,7 @@ void main() {
     final items = ((menu.arguments as Map)['menu'] as Map)['items'] as List;
     expect(
       [for (final item in items) (item as Map)['label']],
-      ['Open Kapy Notes', 'New Note', '', 'Quit Kapy Notes'],
+      ['Open Kapy Notes', 'New note', '', 'Quit Kapy Notes'],
     );
   });
 
@@ -312,7 +312,7 @@ void main() {
         'Join Standup',
         '—',
         'Open Kapy Notes',
-        'New Note',
+        'New note',
         '—',
         'Quit Kapy Notes',
       ]);
@@ -339,7 +339,7 @@ void main() {
       await subject.setMeetings((countdown: null, rows: [], join: null));
       expect(menuLabels(calls.first), [
         'Open Kapy Notes',
-        'New Note',
+        'New note',
         '—',
         'Quit Kapy Notes',
       ]);
@@ -552,7 +552,7 @@ void main() {
         'Choose what shows here…',
         '—',
         'Open Kapy Notes',
-        'New Note',
+        'New note',
         '—',
         'Quit Kapy Notes',
       ]);
