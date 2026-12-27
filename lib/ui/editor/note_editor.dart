@@ -53,7 +53,7 @@ import '../../data/shortcut_prefs.dart';
 import '../compact_icon_button.dart';
 import '../focus_ring.dart';
 import '../notebook_paper.dart';
-import '../page_toolbar.dart' show NotePathLine, PagePlace, RowEdge, RowInset;
+import '../page_toolbar.dart' show NotePathLine, PagePlace, RowInset;
 import '../page_turn.dart' show HiddenWhileTurning, PageTurn;
 import '../celebrate.dart';
 import '../kapy_cursor_peek.dart';
@@ -10446,12 +10446,15 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     if (askRoom > 0 && !widget.cramped) {
       basePadding = basePadding.copyWith(bottom: basePadding.bottom + askRoom);
     }
-    // Under the window's toolbar row the words start 12 below it and slide
-    // under it as the note scrolls; with the find bar open, the bar and the
-    // note stand below the row.
+    // Under the window's toolbar row the headline stands its room below it
+    // and the words slide under the row as the note scrolls; with the find
+    // bar open, the bar and the note stand below the row.
     final underRow = widget.phone ? 0.0 : RowInset.of(context);
-    if (underRow > 0 && !_findOpen) {
-      basePadding = basePadding.copyWith(top: underRow + RowEdge.gap);
+    final underTheRow = underRow > 0 && !_findOpen;
+    if (underTheRow) {
+      basePadding = basePadding.copyWith(
+        top: underRow + EditorMetrics.headRoom(MediaQuery.sizeOf(context)),
+      );
     }
     final noteFolders = EditorMetrics.page || widget.phone
         ? NoteFolders.maybeOf(context)
@@ -10461,7 +10464,9 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           in noteFolders?.tree.pathOfNote(widget.noteId) ?? const [])
         (name: folder.name, folderId: folder.id),
     ];
-    if (folders.isNotEmpty) {
+    // Under the row the folders take the room above the title; anywhere
+    // else they make room for themselves.
+    if (folders.isNotEmpty && !underTheRow) {
       basePadding = basePadding.copyWith(
         top: basePadding.top + EditorMetrics.pathRow + EditorMetrics.pathGap,
       );
@@ -10495,7 +10500,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     // The lines slide on under the row and the bar at the foot, where the
     // page fades them out, instead of stopping short of them.
     _bleed = EdgeInsets.only(
-      top: underRow > 0 && !_findOpen ? basePadding.top : 0,
+      top: underTheRow ? basePadding.top : 0,
       bottom: barRoom > 0 && !recordingShown && !widget.cramped
           ? basePadding.bottom
           : 0,

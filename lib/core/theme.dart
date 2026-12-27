@@ -1004,6 +1004,19 @@ class EditorMetrics {
   static const double pathRow = 16;
   static double get pathGap => AppPlatform.isMobile ? 6 : 9;
 
+  /// The room above a note's headline, from the foot of the toolbar row to
+  /// the top of the title's row: [headRoomRoomy] in a window with room to
+  /// spare, [headRoomCompact] in a short or narrow one. A filed note's
+  /// folders take its upper part, [pathRow] and [pathGap] above the title,
+  /// so a headline stands at the same height in a notebook or out of one.
+  /// Every page with a headline under the row starts it here.
+  static double headRoom(Size window) =>
+      window.height < 640 || window.width < 720
+      ? headRoomCompact
+      : headRoomRoomy;
+  static const double headRoomRoomy = 36;
+  static const double headRoomCompact = 28;
+
   /// A heading against Clean's writing: on the page 22, 19 and 17, each at
   /// the bottom of a row of 40 for the first level and 36 below it, and a
   /// step smaller on a phone. Set with proportional leading, nearly all of
