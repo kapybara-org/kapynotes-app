@@ -690,17 +690,23 @@ Future<Account> _signIn(
     await account.sharing!.refresh();
     if (!sharedNotes) return;
     final priya = server.user('user-2');
+    // Each step a moment after the last, so the two notes never tie on
+    // when they changed and always list, and open as tabs, in one order.
+    void later() =>
+        _goldenNotesNow = _goldenNotesNow.add(const Duration(milliseconds: 1));
     final budget = notes.create(body: 'Trip budget\nFlights, the flat, trains');
-    notes.create(body: 'Packing list\nPassport, chargers, sandals');
+    later();
+    final packing = notes.create(
+      body: 'Packing list\nPassport, chargers, sandals',
+    );
     await account.sync!.syncNow();
+    later();
     final space = await account.sharing!.shareNoteWith(
       budget.id,
       email: priya.email,
     );
-    await account.sharing!.shareNoteWith(
-      notes.notes.firstWhere((note) => note.title == 'Packing list').id,
-      email: priya.email,
-    );
+    later();
+    await account.sharing!.shareNoteWith(packing.id, email: priya.email);
     server.spaces[space.id]!
       ..invites.clear()
       ..members[priya.id] = SpaceRole.member;
