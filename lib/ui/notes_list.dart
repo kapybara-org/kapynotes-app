@@ -22,6 +22,7 @@ import 'context_menu.dart';
 import 'draw/drawing_geometry.dart';
 import 'draw/drawing_painter.dart';
 import 'editor/editor_context_menu.dart';
+import 'busy_pie.dart';
 import 'hugged_text.dart';
 import 'note_hover_preview.dart' show NotePreviewQuiet;
 import 'notes_grouping.dart';
@@ -44,7 +45,7 @@ enum NoteMedia {
 
   static Set<NoteMedia> inNote(Note note) => {
     for (final ref in note.attachments)
-      if (ref is NoteVoiceRef)
+      if (ref is NoteVoiceRef || ref is NoteMeetingRef)
         voice
       else if (ref is NoteVideoRef)
         video
@@ -76,6 +77,7 @@ class NoteGlance {
     required this.done,
     required this.boxes,
     required this.media,
+    required this.writing,
   });
 
   /// The first line under the note's [Note.name], without a checkbox,
@@ -99,6 +101,9 @@ class NoteGlance {
   final int done;
   final int boxes;
   final Set<NoteMedia> media;
+
+  /// A meeting's words or summary are still being written into the note.
+  final bool writing;
 
   static final _read = Expando<(CalcEngine?, NoteGlance)>();
 
@@ -185,6 +190,12 @@ class NoteGlance {
       done: tasks.where((task) => task.done).length,
       boxes: tasks.length,
       media: NoteMedia.inNote(note),
+      writing: note.attachments.any(
+        (ref) =>
+            ref is NoteMeetingRef &&
+            (ref.stage == MeetingNoteStage.words ||
+                ref.stage == MeetingNoteStage.outline),
+      ),
     );
     _read[note] = (engine, glance);
     return glance;
@@ -640,6 +651,21 @@ class NoteListRowFace extends StatelessWidget {
     tabular: true,
   );
 
+  /// A row's mark, [size] wide: the writing pie while a meeting's notes are
+  /// written into it, and otherwise [markOf].
+  static Widget markFor(
+    Note note,
+    NoteGlance glance, {
+    required double size,
+    required Color color,
+  }) => glance.writing
+      ? Semantics(
+          key: const ValueKey('note-row-writing'),
+          label: 'Notes being written',
+          child: const BusyPie(),
+        )
+      : KapyIcon(markOf(note, glance), size: size, color: color);
+
   /// What a note's mark says it is, at a desktop row's start: a drawing, a
   /// recording, or words.
   static KapyIconData markOf(Note note, NoteGlance glance) => note.isDrawing
@@ -773,8 +799,9 @@ class NoteListRowFace extends StatelessWidget {
           key: const ValueKey('note-row-mark'),
           dimension: markSlot,
           child: Center(
-            child: KapyIcon(
-              markOf(note, glance),
+            child: markFor(
+              note,
+              glance,
               size: AppPlatform.hasPointer ? 16 : 18,
               color: marked ? palette.textPrimary : palette.textSecondary,
             ),
@@ -1034,6 +1061,8 @@ class NoteListRowFace extends StatelessWidget {
       switch (ref) {
         case NoteVoiceRef():
           voice += ref.duration;
+        case NoteMeetingRef():
+          voice += Duration(milliseconds: ref.durationMs);
         case NoteVideoRef():
           video += ref.duration;
         case NoteImageRef():
@@ -1175,8 +1204,9 @@ class NotePinTile extends StatelessWidget {
           SizedBox.square(
             dimension: NoteListRowFace.markSlot,
             child: Center(
-              child: KapyIcon(
-                NoteListRowFace.markOf(note, glance),
+              child: NoteListRowFace.markFor(
+                note,
+                glance,
                 size: AppPlatform.hasPointer ? 14 : 18,
                 color: palette.textSecondary,
               ),
