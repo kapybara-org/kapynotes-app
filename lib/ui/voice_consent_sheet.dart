@@ -18,8 +18,8 @@ const String _audioRoute =
     'Kapy does not keep it.';
 
 const List<String> _cloudPoints = [
-  'A cloud summary sends the transcript to an AI service too. It is not kept, '
-      'and it is never used to train AI.',
+  'A cloud summary sends the transcript to an AI service too. Kapy does not '
+      'keep it either, and it is never used to train AI.',
   'Your other notes stay private.',
 ];
 
