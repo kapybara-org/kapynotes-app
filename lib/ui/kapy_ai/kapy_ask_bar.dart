@@ -422,51 +422,42 @@ class RenderKapyBarEdge extends RenderBox {
   @override
   void paint(PaintingContext context, Offset offset) {
     final origin = localToGlobal(Offset.zero);
-    final top = origin.dy;
-    // Each stretch across takes the colour of the last pane laid there that
-    // reaches down into the edge, or the page's.
-    final grounds = [
-      for (final (:rect, :color) in _grounds._grounds.values)
-        if (rect.bottom > top &&
-            rect.right > origin.dx &&
-            rect.left < origin.dx + size.width)
-          (
-            left: math.max(0.0, rect.left - origin.dx),
-            right: math.min(size.width, rect.right - origin.dx),
-            color: color,
-          ),
+    final edge = offset & size;
+    // Each pane that reaches into the edge takes its colour inside its own
+    // shape, rounded foot and all, the last laid there over the others;
+    // the page's colour takes the rest, the margins under and beside them.
+    final shapes = [
+      for (final (:shape, :color) in _grounds._grounds.values)
+        if (shape.outerRect.shift(offset - origin).overlaps(edge))
+          (path: Path()..addRRect(shape.shift(offset - origin)), color: color),
     ];
-    final cuts = {
-      0.0,
-      size.width,
-      for (final ground in grounds) ...[ground.left, ground.right],
-    }.toList()..sort();
-    for (var i = 0; i + 1 < cuts.length; i++) {
-      final from = cuts[i];
-      final to = cuts[i + 1];
-      if (to - from <= 0) continue;
-      final middle = (from + to) / 2;
-      var color = _paper;
-      for (final ground in grounds) {
-        if (ground.left <= middle && middle < ground.right) {
-          color = ground.color;
-        }
-      }
-      final rect = Rect.fromLTRB(from, 0, to, size.height).shift(offset);
-      context.canvas.drawRect(
-        rect,
+    final canvas = context.canvas;
+    void fill(Path? within, Color color) {
+      canvas.save();
+      if (within != null) canvas.clipPath(within);
+      canvas.drawRect(
+        edge,
         Paint()
-          ..shader =
-              LinearGradient(
-                begin: Alignment.bottomCenter,
-                end: Alignment.topCenter,
-                stops: const [0, KapyBarEdge.solid, 1],
-                colors: [color, color, color.withMultipliedAlpha(0)],
-              ).createShader(
-                Rect.fromLTWH(offset.dx, offset.dy, size.width, size.height),
-              ),
+          ..shader = LinearGradient(
+            begin: Alignment.bottomCenter,
+            end: Alignment.topCenter,
+            stops: const [0, KapyBarEdge.solid, 1],
+            colors: [color, color, color.withMultipliedAlpha(0)],
+          ).createShader(edge),
       );
+      canvas.restore();
     }
+
+    var rest = Path()..addRect(edge);
+    for (var i = 0; i < shapes.length; i++) {
+      var own = shapes[i].path;
+      for (final above in shapes.skip(i + 1)) {
+        own = Path.combine(PathOperation.difference, own, above.path);
+      }
+      rest = Path.combine(PathOperation.difference, rest, shapes[i].path);
+      fill(own, shapes[i].color);
+    }
+    fill(shapes.isEmpty ? null : rest, _paper);
   }
 }
 
@@ -474,13 +465,21 @@ class RenderKapyBarEdge extends RenderBox {
 /// Calendar's day pane or a task's pane does: [KapyBarEdge] over it takes
 /// [color], not the page's.
 class KapyBarGround extends SingleChildRenderObjectWidget {
-  const KapyBarGround({super.key, required this.color, super.child});
+  const KapyBarGround({
+    super.key,
+    required this.color,
+    this.radius = 0,
+    super.child,
+  });
 
   final Color color;
 
+  /// The pane's corners, which the edge keeps.
+  final double radius;
+
   @override
   RenderObject createRenderObject(BuildContext context) =>
-      RenderKapyBarGround(KapyBarScope.maybeOf(context), color);
+      RenderKapyBarGround(KapyBarScope.maybeOf(context), color, radius);
 
   @override
   void updateRenderObject(
@@ -489,12 +488,13 @@ class KapyBarGround extends SingleChildRenderObjectWidget {
   ) {
     renderObject
       ..grounds = KapyBarScope.maybeOf(context)
-      ..color = color;
+      ..color = color
+      ..radius = radius;
   }
 }
 
 class RenderKapyBarGround extends RenderProxyBox {
-  RenderKapyBarGround(this._grounds, this._color);
+  RenderKapyBarGround(this._grounds, this._color, this._radius);
 
   KapyBarAsides? _grounds;
   set grounds(KapyBarAsides? value) {
@@ -511,11 +511,21 @@ class RenderKapyBarGround extends RenderProxyBox {
     markNeedsPaint();
   }
 
+  double _radius;
+  set radius(double value) {
+    if (value == _radius) return;
+    _radius = value;
+    markNeedsPaint();
+  }
+
   @override
   void paint(PaintingContext context, Offset offset) {
     super.paint(context, offset);
     _grounds?._setGround(this, (
-      rect: localToGlobal(Offset.zero) & size,
+      shape: RRect.fromRectAndRadius(
+        localToGlobal(Offset.zero) & size,
+        Radius.circular(_radius),
+      ),
       color: _color,
     ));
   }
@@ -554,13 +564,13 @@ class KapyBarAsides extends ChangeNotifier {
 
   /// The panes of their own colour that stand down to the foot, where each
   /// was painted last, for [KapyBarEdge].
-  final _grounds = <Object, ({Rect rect, Color color})>{};
+  final _grounds = <Object, ({RRect shape, Color color})>{};
   final _groundsMoved = ChangeNotifier();
   bool _groundsToTell = false;
 
   /// Told as a pane paints, so the edge, painted after it in the same
   /// frame or the next, finds it where it is.
-  void _setGround(Object owner, ({Rect rect, Color color})? ground) {
+  void _setGround(Object owner, ({RRect shape, Color color})? ground) {
     if (_gone || _grounds[owner] == ground) return;
     ground == null ? _grounds.remove(owner) : _grounds[owner] = ground;
     if (_groundsToTell) return;
