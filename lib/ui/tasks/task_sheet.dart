@@ -19,6 +19,7 @@ import '../reminders/reminder_scope.dart';
 import '../reminders/reminder_time.dart';
 import '../reminders/task_time_row.dart';
 import '../sheet_grabber.dart';
+import '../compact_icon_button.dart';
 import '../side_panel.dart';
 import '../touch_sheet.dart';
 import '../window_drag_area.dart';
@@ -873,16 +874,12 @@ class _TaskEditorState extends State<TaskEditor> {
     if (onMenu == null) return null;
     final phone = widget.phone;
     return Builder(
-      builder: (button) => IconButton(
+      builder: (button) => CompactIconButton(
         key: const ValueKey('task-more'),
         tooltip: 'More',
+        extent: phone ? 44 : SidePanelHeader.button.extent,
+        radius: SidePanelHeader.button.radius,
         onPressed: () => onMenu(button),
-        style: IconButton.styleFrom(
-          minimumSize: Size.square(phone ? 44 : 28),
-          fixedSize: Size.square(phone ? 44 : 28),
-          padding: EdgeInsets.zero,
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        ),
         icon: KapyIcon(
           KapyIcons.moreHorizontalRounded,
           size: phone ? 20 : 16,

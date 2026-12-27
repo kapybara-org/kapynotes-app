@@ -94,7 +94,8 @@ void placeTask(
   TaskUndo.offer(overlay, message, () => tasks.restorePlace(item, before));
 }
 
-/// Remove time: [item] keeps its day, without an hour, in All day.
+/// Remove time: [item] keeps its day, without an hour, in All day. A time
+/// that reminded says its reminder went with it.
 void removeTaskTime(
   BuildContext context,
   TasksController tasks,
@@ -103,7 +104,9 @@ void removeTaskTime(
   context,
   tasks,
   item,
-  message: 'Time removed',
+  message: tasks.index.byId(item.id)?.time.v?.alert ?? false
+      ? 'Reminder removed'
+      : 'Time removed',
   change: () => tasks.removeTime(item),
 );
 

@@ -1504,7 +1504,7 @@ void main() {
         'Edit',
         'Copy text',
         'Open task',
-        'Remove',
+        'Delete',
       ]) {
         expect(find.byKey(ValueKey('task-menu-$entry')), findsOneWidget);
       }
@@ -1572,7 +1572,7 @@ void main() {
         'Mark done',
         'Copy text',
         'Open task',
-        'Remove',
+        'Delete',
       ];
       for (final side in ['left', 'right']) {
         await rightClick(find.byKey(ValueKey('tasks-pair-$side')));
@@ -1667,7 +1667,7 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
       await tester.pumpAndSettle();
       expect(menu('Do now'), findsOneWidget);
-      expect(menu('Remove'), findsOneWidget);
+      expect(menu('Delete'), findsOneWidget);
       final card = tester.getRect(left);
       final shown = tester.getRect(
         find.byKey(const ValueKey('kapy-context-menu')),
@@ -1770,7 +1770,7 @@ void main() {
         );
         await tester.longPress(rent);
         await tester.pumpAndSettle();
-        expect(menu('Remove'), findsOneWidget);
+        expect(menu('Delete'), findsOneWidget);
         await tester.tap(menu('Do now'));
         await settle(tester);
         expect(item('Pay the rent').doNow, isTrue);
@@ -1793,7 +1793,7 @@ void main() {
       expect(target.width, greaterThanOrEqualTo(28));
       await tester.longPress(rent);
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('task-menu-Remove')), findsNothing);
+      expect(find.byKey(const ValueKey('task-menu-Delete')), findsNothing);
       await tester.longPress(find.byKey(const ValueKey('tasks-pair-right')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('task-menu-Do now')), findsNothing);
@@ -1818,7 +1818,27 @@ void main() {
             )
             .first,
       );
-      expect(node.getSemanticsData().customSemanticsActionIds, hasLength(10));
+      final labels = [
+        for (final id in node.getSemanticsData().customSemanticsActionIds!)
+          CustomSemanticsAction.getAction(id)!.label,
+      ];
+      expect(labels, [
+        'Mark done',
+        'Open task',
+        'Show note',
+        'Open in Notes',
+        'Add a time…',
+        'Move to Today',
+        'Move to Tomorrow',
+        'Move to Choose a day…',
+        'Repeat…',
+        'Do now',
+        'Pick',
+        'Move to the end',
+        'Edit',
+        'Copy text',
+        'Delete',
+      ]);
       semantics.dispose();
       await settle(tester);
     });
