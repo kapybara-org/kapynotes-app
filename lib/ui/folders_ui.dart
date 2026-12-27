@@ -5,6 +5,7 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/platform.dart';
 import '../core/theme.dart';
 import '../core/toast.dart';
 import '../core/type_ahead.dart';
@@ -1765,12 +1766,14 @@ Future<({String? folderId, bool picked})?> _pickFolderAt(
   ),
 );
 
-/// A place in the folder list: a folder, or My notes for none.
+/// A place in the folder list: a folder, or My notes for none; [recent]
+/// among the ones notes went into last, over the rest.
 class _Place {
-  const _Place(this.folder, {this.enabled = true});
+  const _Place(this.folder, {this.enabled = true, this.recent = false});
 
   final Folder? folder;
   final bool enabled;
+  final bool recent;
 }
 
 /// One field that finds a folder, over My notes and every folder with the
@@ -1807,6 +1810,14 @@ class _FolderPicker extends StatefulWidget {
 
 class _FolderPickerState extends State<_FolderPicker> {
   static const double _rowHeight = 30;
+  static const double _headingHeight = 26;
+
+  /// Beside a pointer, filing notes: the notebooks they went into last come
+  /// first, under "Recent", then "All" of them under "Notes", which takes
+  /// them out of every notebook (KAP-1008).
+  bool get _sorted => AppPlatform.hasPointer && widget.moving == null;
+
+  String get _topLabel => _sorted ? 'Notes' : 'My notes';
 
   final _query = TextEditingController();
   final _scroll = ScrollController();
@@ -1825,7 +1836,9 @@ class _FolderPickerState extends State<_FolderPicker> {
   void _reveal(int index) {
     if (!_scroll.hasClients) return;
     final position = _scroll.position;
-    final top = index * _rowHeight;
+    final recent = _places().where((place) => place.recent).length;
+    final headings = recent == 0 ? 0 : (index < recent ? 1 : 2);
+    final top = index * _rowHeight + headings * _headingHeight;
     final bottom = top + _rowHeight - position.viewportDimension;
     if (position.pixels > top) {
       position.jumpTo(top);
@@ -1841,7 +1854,11 @@ class _FolderPickerState extends State<_FolderPicker> {
     final moving = widget.moving;
     final query = _query.text.trim().toLowerCase();
     final places = <_Place>[
-      if (query.isEmpty || 'my notes'.contains(query)) const _Place(null),
+      if (_sorted && query.isEmpty)
+        for (final id in widget.store.recent)
+          _Place(tree.byId(id), recent: true),
+      if (query.isEmpty || _topLabel.toLowerCase().contains(query))
+        const _Place(null),
     ];
     void add(Folder folder) {
       if (query.isEmpty || folder.name.toLowerCase().contains(query)) {
@@ -1988,15 +2005,41 @@ class _FolderPickerState extends State<_FolderPicker> {
         );
       }
 
+      Widget heading(String label) => Container(
+        height: _headingHeight,
+        alignment: AlignmentDirectional.bottomStart,
+        padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
+        child: Text(
+          label,
+          style: _chrome(12, 16, FontWeight.w400, palette.textTertiary),
+        ),
+      );
+      final recent = places.where((place) => place.recent).length;
       final rows = <Widget>[
-        for (final (index, place) in places.indexed)
+        for (final (index, place) in places.indexed) ...[
+          if (recent > 0 && index == 0) heading('Recent'),
+          if (recent > 0 && index == recent) heading('All'),
           switch (place.folder) {
             null => row(
               index,
               key: const ValueKey('folder-pick-top'),
               icon: KapyIcons.noteOutlined,
-              label: 'My notes',
+              label: _topLabel,
+              detail: _sorted ? 'Not in a notebook' : null,
               ticked: widget.current.contains(null),
+            ),
+            final folder when place.recent => row(
+              index,
+              key: ValueKey('folder-pick-recent-${folder.id}'),
+              icon: KapyIcons.folderOutlined,
+              label: folder.name,
+              detail: switch (folder.parentId) {
+                final parentId? => [
+                  for (final each in tree.pathOf(parentId)) each.name,
+                ].join(' › '),
+                null => null,
+              },
+              ticked: widget.current.contains(folder.id),
             ),
             final folder => row(
               index,
@@ -2013,6 +2056,7 @@ class _FolderPickerState extends State<_FolderPicker> {
               ticked: widget.current.contains(folder.id),
             ),
           },
+        ],
         if (created != null)
           row(
             places.length,
@@ -2098,7 +2142,10 @@ class _FolderPickerState extends State<_FolderPicker> {
             ),
             Flexible(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: _rowHeight * 9),
+                constraints: BoxConstraints(
+                  maxHeight:
+                      _rowHeight * 9 + (recent > 0 ? _headingHeight * 2 : 0),
+                ),
                 child: ListView(
                   controller: _scroll,
                   shrinkWrap: true,

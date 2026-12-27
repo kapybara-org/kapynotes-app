@@ -1057,6 +1057,76 @@ void main() {
       }, variant: TargetPlatformVariant.desktop());
     }
 
+    testWidgets('Move to notebook… offers the notebooks notes went into last '
+        'under Recent, with their paths, then All under Notes; typing finds '
+        'at any depth instead', (tester) async {
+      await pumpWindow(tester);
+      final work = goldenFolders.create('Work')!;
+      final clients = goldenFolders.create('Clients', parentId: work.id)!;
+      final home = goldenFolders.create('Home')!;
+      goldenFolders.create('Reading');
+      final note = goldenNotes.create(body: 'Pricing ideas');
+      goldenFolders
+        ..file([goldenNotes.create(body: 'Rent').id], home.id)
+        ..file([goldenNotes.create(body: 'Acme').id], clients.id);
+      await tester.pumpAndSettle();
+      await rightClick(tester, rowOf(note.id));
+      await tapKey(tester, 'folder-note-${note.id}');
+
+      final picker = find.byKey(const ValueKey('folder-picker'));
+      double top(Finder finder) =>
+          tester.getTopLeft(find.descendant(of: picker, matching: finder)).dy;
+      final recentClients = find.byKey(
+        ValueKey('folder-pick-recent-${clients.id}'),
+      );
+      final recentHome = find.byKey(ValueKey('folder-pick-recent-${home.id}'));
+      final notes = find.byKey(const ValueKey('folder-pick-top'));
+      expect(top(find.text('Recent')), lessThan(top(recentClients)));
+      expect(top(recentClients), lessThan(top(recentHome)));
+      expect(top(recentHome), lessThan(top(find.text('All'))));
+      expect(top(find.text('All')), lessThan(top(notes)));
+      expect(
+        find.descendant(
+          of: recentClients,
+          matching: find.textContaining('Work'),
+        ),
+        findsOneWidget,
+        reason: 'its path',
+      );
+      expect(
+        find.descendant(of: notes, matching: find.textContaining('Notes')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: picker, matching: find.text('My notes')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(ValueKey('folder-pick-recent-${work.id}')),
+        findsNothing,
+      );
+
+      await tester.enterText(
+        find.byKey(const ValueKey('folder-picker-field')),
+        'cli',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Recent'), findsNothing);
+      expect(recentClients, findsNothing);
+      expect(find.byKey(ValueKey('folder-pick-${clients.id}')), findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const ValueKey('folder-picker-field')),
+        '',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(recentHome);
+      await tester.pumpAndSettle();
+      expect(goldenFolders.tree.folderOf(note.id), home.id);
+      expect(find.text('Moved to “Home”'), findsOneWidget);
+      expect(goldenFolders.recent.first, home.id);
+    });
+
     testWidgets('Move to folder… files a note, in a new folder named in its '
         'field, and Undo takes it back out', (tester) async {
       await pumpWindow(tester);

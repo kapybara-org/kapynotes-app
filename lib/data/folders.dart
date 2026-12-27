@@ -655,6 +655,12 @@ class FolderStore extends ChangeNotifier {
 
   static const String _key = 'folders.v1';
 
+  /// The notebooks notes went into last on this device, newest first. Kept
+  /// beside the records, never synced: Move to… offers them first.
+  static const String _recentKey = 'recentNotebooks.v1';
+  static const int recentKept = 3;
+  List<String> _recent = const [];
+
   /// How long a deleted folder keeps its record, so Undo can bring it back
   /// with what was in it. Then [prune] lets it go.
   static const Duration deletedFolderKept = Duration(days: 30);
@@ -718,6 +724,12 @@ class FolderStore extends ChangeNotifier {
 
   Future<bool> _load() async {
     await _store.load();
+    final recent = _store.data[_recentKey];
+    _recent = List.unmodifiable([
+      if (recent is List)
+        for (final id in recent)
+          if (id is String) id,
+    ]);
     final raw = _store.data[_key];
     if (raw is! Map) {
       _store.put(_key, _toJson());
@@ -975,10 +987,22 @@ class FolderStore extends ChangeNotifier {
   /// [checkFile] refuses. A filing is stamped past all this device holds for
   /// the note, the delete that took it out included, so it outranks what it
   /// replaces on every device, however far ahead the clock that wrote that.
+  /// The notebooks notes went into last, newest first, of those still here.
+  List<String> get recent => [
+    for (final id in _recent)
+      if (tree.byId(id) != null) id,
+  ];
+
   FolderRefusal? file(Iterable<String> noteIds, String? folderId) {
     final ids = noteIds.toSet();
     final refusal = checkFile(ids, folderId);
     if (refusal != null) return refusal;
+    if (folderId != null && ids.isNotEmpty && _recent.firstOrNull != folderId) {
+      _recent = List.unmodifiable(
+        [folderId, ..._recent.where((id) => id != folderId)].take(recentKept),
+      );
+      _store.put(_recentKey, _recent);
+    }
     final now = _stamp();
     var moved = false;
     for (final noteId in ids) {
