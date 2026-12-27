@@ -235,7 +235,7 @@ class CalendarPageTitle extends StatelessWidget implements ToolbarCrumb {
   static const double _inset = 6;
 
   static TextStyle _style(Color color) =>
-      TextRole.title.inColor(color, touch: false);
+      TextRole.headline.inColor(color, touch: false);
 
   /// The title's forms, longest first.
   static List<String> forms(CalendarView view, DateTime day) {

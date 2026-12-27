@@ -3982,16 +3982,24 @@ class TasksTodayCrumb extends StatelessWidget implements ToolbarCrumb {
   double shortestWidth(BuildContext context) =>
       _shortest(context).ceilToDouble();
 
-  double _shortest(BuildContext context) =>
-      math.min(_width(context, title), _width(context, 'Today'));
+  double _shortest(BuildContext context) => math.min(
+    _width(context, title, _name(const Color(0xFF000000))),
+    _width(context, 'Today', _name(const Color(0xFF000000))),
+  );
 
-  double _width(BuildContext context, String text) {
+  static TextStyle _name(Color color) =>
+      TextRole.headline.inColor(color, touch: false);
+
+  static TextStyle _date(Color color) =>
+      TextRole.headline.inColor(color, weight: AppWeight.regular, touch: false);
+
+  double _width(BuildContext context, String text, [TextStyle? style]) {
     final painter = TextPainter(
       text: TextSpan(
         text: text,
-        style: DefaultTextStyle.of(context).style.merge(
-          TextRole.body.inColor(const Color(0xFF000000), touch: false),
-        ),
+        style: DefaultTextStyle.of(
+          context,
+        ).style.merge(style ?? _date(const Color(0xFF000000))),
       ),
       textDirection: TextDirection.ltr,
       textScaler: MediaQuery.textScalerOf(context),
@@ -4010,7 +4018,7 @@ class TasksTodayCrumb extends StatelessWidget implements ToolbarCrumb {
       title,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: TextRole.body.inColor(ink.text, touch: false),
+      style: _name(ink.text),
     );
     return LayoutBuilder(
       builder: (context, box) {
@@ -4045,7 +4053,7 @@ class TasksTodayCrumb extends StatelessWidget implements ToolbarCrumb {
               Text(
                 SidebarTimestamp.dayAndDate(now),
                 maxLines: 1,
-                style: TextRole.body.inColor(ink.quiet, touch: false),
+                style: _date(ink.quiet),
               ),
             ],
           ],
