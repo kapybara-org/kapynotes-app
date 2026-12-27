@@ -1393,6 +1393,82 @@ class _Chip extends StatelessWidget {
   }
 }
 
+/// What a page suggests asking, as a row of chips just above its bar: on a
+/// meeting's note, the questions about that meeting (board 2). Each chip
+/// is one question; the row shortens its words before it ever wraps.
+class KapyBarSuggestions extends StatelessWidget {
+  const KapyBarSuggestions({
+    super.key,
+    required this.suggestions,
+    required this.onPick,
+  });
+
+  final List<KapyPageSuggestion> suggestions;
+  final ValueChanged<KapyPageSuggestion> onPick;
+
+  static const double height = 28;
+
+  /// Between the chips and the bar.
+  static const double gap = 8;
+
+  static TextStyle wordsStyle(Color color) => kapyText(13, 16, color);
+
+  /// How much more of the page's foot the chips cover, their gap included,
+  /// at the reader's text size.
+  static double roomOf(BuildContext context) {
+    final scale = MediaQuery.textScalerOf(
+      context,
+    ).clamp(maxScaleFactor: KapyPageBar.maxTextScale);
+    return math.max(height, scale.scale(16) + 12) + gap;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: KapyPageBar.maxTextScale,
+      child: Row(
+        key: const ValueKey('kapy-bar-suggestions'),
+        spacing: 6,
+        children: [
+          for (final suggestion in suggestions)
+            Flexible(
+              child: Tooltip(
+                message: suggestion.text,
+                excludeFromSemantics: true,
+                child: FloatingGlass(
+                  role: GlassRole.bar,
+                  look: GlassLook.of(context),
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: InkWell(
+                      key: ValueKey('kapy-bar-suggestion-${suggestion.text}'),
+                      borderRadius: BorderRadius.circular(height / 2),
+                      mouseCursor: SystemMouseCursors.click,
+                      onTap: () => onPick(suggestion),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: (height - 16) / 2,
+                        ),
+                        child: Text(
+                          suggestion.text,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: wordsStyle(palette.textSecondary),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 /// One suggestion: its mark in a soft square and its words, all one target.
 class _SuggestionRow extends StatelessWidget {
   const _SuggestionRow({required this.suggestion, required this.onPressed});

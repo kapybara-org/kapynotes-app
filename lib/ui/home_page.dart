@@ -5926,13 +5926,21 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               !cramped &&
               !_kapyPanel.isOpen &&
               box.maxWidth - aside >= KapyPageBar.leastWidth;
+          final suggestions = shown
+              ? _barSuggestions
+              : const <KapyPageSuggestion>[];
           return Stack(
             children: [
               Positioned.fill(
                 child: KapyBarScope(
                   asides: _barAsides,
                   child: KapyBarRoom(
-                    room: shown ? KapyPageBar.roomOf(context) : 0,
+                    room: shown
+                        ? KapyPageBar.roomOf(context) +
+                              (suggestions.isEmpty
+                                  ? 0
+                                  : KapyBarSuggestions.roomOf(context))
+                        : 0,
                     child: page,
                   ),
                 ),
@@ -5949,14 +5957,27 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                         maxWidth: KapyPageBar.maxWidth,
                       ),
                       child: ToastClearance(
-                        child: KapyPageBar(
-                          asks: _kapyAiOn,
-                          shortcut: AppPlatform.hasPointer
-                              ? widget.shortcuts
-                                    .hintFor(ShortcutAction.findNotes)
-                                    ?.keycapLabel
-                              : null,
-                          onOpen: () => unawaited(_openCommandMenu()),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          spacing: KapyBarSuggestions.gap,
+                          children: [
+                            if (suggestions.isNotEmpty)
+                              KapyBarSuggestions(
+                                suggestions: suggestions,
+                                onPick: (suggestion) =>
+                                    _openKapyAi(question: suggestion.text),
+                              ),
+                            KapyPageBar(
+                              asks: _kapyAiOn,
+                              shortcut: AppPlatform.hasPointer
+                                  ? widget.shortcuts
+                                        .hintFor(ShortcutAction.findNotes)
+                                        ?.keycapLabel
+                                  : null,
+                              onOpen: () => unawaited(_openCommandMenu()),
+                            ),
+                          ],
                         ),
                       ),
                     ),
@@ -5968,6 +5989,37 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       ),
     );
   }
+
+  /// What the bar offers to ask above itself: on a meeting's note once what
+  /// was said is written down, while Kapy AI can answer and may read that
+  /// note, so never on a Hidden one. Only a chip pressed is asked.
+  List<KapyPageSuggestion> get _barSuggestions {
+    final ai = _kapyAi;
+    final id = _kapyNoteOnScreen;
+    if (!_kapyAiOn || ai == null || id == null || !kapyAnyoneAnswers(ai)) {
+      return const [];
+    }
+    final note = widget.notes.byId(id);
+    return note != null && _meetingWritten(note)
+        ? kapyMeetingSuggestions(person: _meetingPerson(id))
+        : const [];
+  }
+
+  /// Whether [note] holds a meeting's recording with what was said written
+  /// down.
+  static bool _meetingWritten(Note note) => note.attachments.any(
+    (ref) =>
+        ref is NoteMeetingRef && (ref.transcript?.segments.isNotEmpty ?? false),
+  );
+
+  /// The first person a meeting's note names, by first name, for what is
+  /// suggested about it.
+  String? _meetingPerson(String noteId) => widget.days
+      ?.meetingOf(noteId)
+      ?.people
+      .map((person) => person.name.trim().split(' ').first)
+      .where((name) => name.isNotEmpty)
+      .firstOrNull;
 
   /// What stands at the page's right over its foot, such as a notebook's
   /// Add notes, which the bar keeps left of.
@@ -6087,6 +6139,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     setUpSpeech: widget.meetingNotes == null
         ? null
         : () => _showSettings(section: SettingsSection.voice),
+    writeAgain: widget.meetingNotes?.writeAgain,
+    hasSound: widget.meetingNotes?.hasSound,
     child: _calendars == null
         ? child
         : MeetingLineScope(
@@ -9700,14 +9754,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _askOnBack = null;
     FocusManager.instance.primaryFocus?.unfocus();
     final ai = _kapyAiOn ? _kapyAi : null;
-    final person = note == null
-        ? null
-        : widget.days
-              ?.meetingOf(note.id)
-              ?.people
-              .map((person) => person.name.trim().split(' ').first)
-              .where((name) => name.isNotEmpty)
-              .firstOrNull;
+    final person = note == null ? null : _meetingPerson(note.id);
     final page = switch (_phoneTab) {
       PhoneTab.tasks => KapyPage.tasks,
       PhoneTab.calendar => KapyPage.calendar,
@@ -9720,6 +9767,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         kapyAi: ai,
         suggestions: ai == null || period != null || !kapyAnyoneAnswers(ai)
             ? const []
+            : note != null && _meetingWritten(note)
+            ? kapyMeetingSuggestions(person: person)
             : note != null
             ? kapyNoteSuggestions(person: person)
             : kapyPageSuggestions(page, _pageFacts(ai)),
