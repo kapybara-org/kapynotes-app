@@ -1,5 +1,9 @@
 import 'package:flutter/gestures.dart'
-    show PointerDeviceKind, kPrimaryMouseButton, kSecondaryButton;
+    show
+        PointerDeviceKind,
+        kLongPressTimeout,
+        kPrimaryMouseButton,
+        kSecondaryButton;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/data/folders.dart';
@@ -11,7 +15,8 @@ import 'test_fonts.dart';
 
 /// KAP-1008 on a computer, steps 5 to 9: the tree beside the rail, a
 /// notebook's page and the Notebooks page, filing by drag, nesting by
-/// carrying, and covers on rows, pins, tabs and the cover picker. Every
+/// carrying, and covers on rows, pins, tabs and the cover picker; then the
+/// same on a tablet, carried by a finger's hold. Every
 /// cover is set, as one left to a notebook's random id would change from
 /// one render to the next.
 void main() {
@@ -39,11 +44,13 @@ void main() {
     required Brightness brightness,
     Size size = const Size(1440, 900),
     bool tree = true,
+    TargetPlatform? platform,
   }) async {
     await pumpForGolden(
       tester,
       size: size,
       brightness: brightness,
+      platform: platform,
       withNote: false,
     );
     final folders = goldenFolders;
@@ -296,6 +303,81 @@ void main() {
     await tap(tester, row(made['trips']!));
     await drawKapys(tester);
     await matches('desktop_dark_notebook_page_largest_text');
+  });
+
+  /// A full-screen iPad on its side, its notebooks' tree open.
+  Future<Map<String, Folder>> seedTablet(
+    WidgetTester tester, {
+    required Brightness brightness,
+  }) async {
+    final made = await seed(
+      tester,
+      brightness: brightness,
+      size: const Size(1180, 820),
+      platform: TargetPlatform.iOS,
+      tree: false,
+    );
+    final back = find.byKey(const ValueKey('note-back'));
+    if (back.evaluate().isNotEmpty) await tap(tester, back);
+    await tap(tester, find.byKey(const ValueKey('rail-notebooks')));
+    return made;
+  }
+
+  /// A finger held on [finder] till it takes it up.
+  Future<TestGesture> hold(WidgetTester tester, Finder finder) async {
+    final finger = await tester.startGesture(
+      tester.getCenter(finder),
+      kind: PointerDeviceKind.touch,
+    );
+    await tester.pump(kLongPressTimeout + const Duration(milliseconds: 50));
+    return finger;
+  }
+
+  // A tablet's notebook's page beside the tree, its rows 44 tall.
+  testWidgets('tablet dark notebooks, a notebook\'s page', (tester) async {
+    final made = await seedTablet(tester, brightness: Brightness.dark);
+    await tap(tester, row(made['trips']!));
+    await drawKapys(tester);
+    await matches('tablet_dark_notebook_page');
+  });
+
+  // A tablet's Notebooks page: every top notebook as a cover.
+  testWidgets('tablet light notebooks, the Notebooks page', (tester) async {
+    await seedTablet(tester, brightness: Brightness.light);
+    await tap(tester, find.byKey(const ValueKey('sidebar-space-title')));
+    await drawKapys(tester);
+    await matches('tablet_light_notebooks_root');
+  });
+
+  // Reading held and carried between Home's notebooks by a finger: the line
+  // at the level it picks.
+  testWidgets('tablet light notebooks, a notebook carried by a finger', (
+    tester,
+  ) async {
+    final made = await seedTablet(tester, brightness: Brightness.light);
+    final finger = await hold(tester, row(made['reading']!));
+    await finger.moveBy(const Offset(0, 14));
+    await tester.pump();
+    final kyoto = tester.getRect(row(made['kyoto']!));
+    await finger.moveTo(Offset(kyoto.right - 20, kyoto.bottom - 2));
+    await tester.pump();
+    await drawKapys(tester);
+    await matches('tablet_light_notebook_level_line');
+    await finger.up();
+    await tester.pumpAndSettle();
+  });
+
+  // A note held on Trips' page and let go where it was: its actions.
+  testWidgets('tablet light notebooks, a note\'s actions from a hold', (
+    tester,
+  ) async {
+    final made = await seedTablet(tester, brightness: Brightness.light);
+    await tap(tester, row(made['trips']!));
+    final finger = await hold(tester, noteRow('Packing list').last);
+    await finger.up();
+    await tester.pumpAndSettle();
+    await drawKapys(tester);
+    await matches('tablet_light_note_hold_actions');
   });
 }
 

@@ -190,6 +190,9 @@ void main() {
       findsWidgets,
     );
     expect(folders.tree.folderOf('packing'), trips.id);
+    expect(find.text('Open to the side'), findsOneWidget);
+    expect(find.text('Ctrl+Enter'), findsNothing);
+    expect(find.text('Alt+Click'), findsNothing);
     expect(
       tester
           .widget<Text>(find.byKey(const ValueKey('notebook-page-title')))
