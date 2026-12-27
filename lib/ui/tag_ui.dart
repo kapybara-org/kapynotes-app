@@ -689,7 +689,11 @@ class _NoteAddTagState extends State<NoteAddTag> {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  KapyIcon(KapyIcons.addRounded, size: 12, color: ink),
+                  KapyIcon(
+                    KapyIcons.addRounded,
+                    size: MediaQuery.textScalerOf(context).scale(12),
+                    color: ink,
+                  ),
                   const SizedBox(width: 3),
                   Text('Tag', style: _text(12, FontWeight.w400, ink, line: 14)),
                 ],
