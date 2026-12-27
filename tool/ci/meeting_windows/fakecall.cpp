@@ -263,6 +263,28 @@ int wmain(int argc, wchar_t** argv) {
     capture->Initialize(AUDCLNT_SHAREMODE_SHARED, 0, 2000000, 0, mix, nullptr);
     capture->Start();
   }
+  // And read, as a call app does: a stream nobody reads goes quiet once its
+  // buffer fills, and Windows counts it as let go.
+  std::atomic<bool> listening{true};
+  std::thread listener([&] {
+    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    ComPtr<IAudioCaptureClient> reader;
+    if (capture) capture->GetService(IID_PPV_ARGS(&reader));
+    while (reader && listening) {
+      UINT32 frames = 0;
+      while (SUCCEEDED(reader->GetNextPacketSize(&frames)) && frames > 0) {
+        BYTE* data = nullptr;
+        DWORD flags = 0;
+        if (FAILED(
+                reader->GetBuffer(&data, &frames, &flags, nullptr, nullptr))) {
+          break;
+        }
+        reader->ReleaseBuffer(frames);
+      }
+      Sleep(20);
+    }
+    CoUninitialize();
+  });
   LARGE_INTEGER started, frequency;
   QueryPerformanceFrequency(&frequency);
   Output out_speakers(L"default", speakers);
@@ -286,6 +308,8 @@ int wmain(int argc, wchar_t** argv) {
   }
   stop = true;
   a.join();
+  listening = false;
+  listener.join();
   if (capture) capture->Stop();
   std::printf("call ended\n");
   return 0;
