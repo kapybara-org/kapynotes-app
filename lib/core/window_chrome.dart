@@ -1,3 +1,6 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
 import 'platform.dart';
 
 /// Space the operating system paints its own controls into, on top of the
@@ -35,4 +38,24 @@ class WindowChrome {
   static double get captionWidth => drawsCaption ? 3 * captionButtonWidth : 0;
   static double get captionHeight => drawsCaption ? 32 : 0;
   static const double captionButtonWidth = 46;
+
+  /// Shows or hides the Mac's close, minimise and zoom buttons, which go
+  /// with the row over the note while only the note shows (MainFlutterWindow
+  /// .swift's WindowButtons). Elsewhere, and in full screen, nothing changes.
+  static void showButtons(bool shown) {
+    if (!AppPlatform.isMacOS || shown == _buttonsShown) return;
+    _buttonsShown = shown;
+    _buttons.invokeMethod<void>('setShown', shown).catchError((Object _) {});
+  }
+
+  static bool _buttonsShown = true;
+  static const _buttons = MethodChannel('kapynotes/window_buttons');
+
+  /// Forgets what the buttons were last told, as a new window starts.
+  @visibleForTesting
+  static void debugReset() => _buttonsShown = true;
+
+  /// What the buttons were last told.
+  @visibleForTesting
+  static bool get debugButtonsShown => _buttonsShown;
 }

@@ -4,7 +4,6 @@ import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/task_board.dart';
 import 'package:kapy_notes/ui/editor_panes.dart';
 import 'package:kapy_notes/ui/notes_list.dart';
-import 'package:kapy_notes/ui/sidebar.dart';
 import 'package:kapy_notes/ui/tasks/task_marks.dart';
 import 'package:kapy_notes/ui/tasks/tasks_sidebar.dart';
 import 'package:material_ui/material_ui.dart';
@@ -25,8 +24,8 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets("Today wears Refine D v2's list with ticks (2L9H-0), under a "
-      '14 px search glyph', (tester) async {
+  testWidgets("Today wears Refine D v2's list with ticks (2L9H-0), with no "
+      'search over it: the bar at the foot of the page finds', (tester) async {
     await pump(
       tester,
       TasksSidebar(
@@ -40,7 +39,6 @@ void main() {
         onFilter: (_) {},
         labelOf: (note) => note.title,
         windowBar: const SizedBox.shrink(),
-        onSearch: () {},
       ),
     );
 
@@ -52,15 +50,7 @@ void main() {
       findsOneWidget,
     );
     expect(findKapyIcon(KapyIcons.tasksOutlined), findsNothing);
-    expect(
-      tester.getSize(
-        find.descendant(
-          of: find.byType(SidebarSearchField),
-          matching: findKapyIcon(KapyIcons.searchRounded),
-        ),
-      ),
-      const Size.square(14),
-    );
+    expect(findKapyIcon(KapyIcons.searchRounded), findsNothing);
   });
 
   testWidgets('Show notes wears the sidebar toggle glyph', (tester) async {

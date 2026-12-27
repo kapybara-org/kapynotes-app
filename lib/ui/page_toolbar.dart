@@ -87,6 +87,7 @@ class PageToolbar extends StatelessWidget {
     required this.listVisible,
     required this.onShowList,
     this.showListShortcut,
+    this.showListLabel = 'Show notes',
     this.listNoticeWaiting = false,
     this.create,
     this.underList = false,
@@ -133,6 +134,10 @@ class PageToolbar extends StatelessWidget {
   final bool listVisible;
   final VoidCallback onShowList;
   final String? showListShortcut;
+
+  /// What the way back to the list says it does: Show everything while only
+  /// the note shows, where it brings back the rail and the row too.
+  final String showListLabel;
 
   /// Whether a notice waits at the top of the hidden list, such as the one
   /// before a Pro trial ends: the way back to the list wears a dot.
@@ -575,7 +580,7 @@ class PageToolbar extends StatelessWidget {
               context,
               CapsuleButton(
                 key: const ValueKey('page-show-list'),
-                tooltip: ['Show notes', ?showListShortcut].join('  '),
+                tooltip: [showListLabel, ?showListShortcut].join('  '),
                 icon: KapyIcons.menuOpenRounded,
                 onPressed: onShowList,
               ),
@@ -814,7 +819,7 @@ class PageToolbar extends StatelessWidget {
             PopupMenuItem(
               key: const ValueKey('page-more-update'),
               value: _updateValue,
-              height: AppPlatform.hasPointer ? 36 : 44,
+              height: AppControlMetrics.menuRow(touch: 44),
               child: const KapyMenuActionRow(
                 KapyMenuAction(
                   value: _updateValue,
@@ -830,7 +835,7 @@ class PageToolbar extends StatelessWidget {
               value: action.value,
               enabled: action.enabled,
               // A touch screen gives each action a 44 pt target.
-              height: AppPlatform.hasPointer ? 36 : 44,
+              height: AppControlMetrics.menuRow(touch: 44),
               child: KapyMenuActionRow(action, touch: false),
             ),
         ],
@@ -1112,7 +1117,7 @@ class _PathState extends State<_Path> {
             PopupMenuItem(
               key: ValueKey('$keyName-$folderId'),
               value: folderId,
-              height: 32,
+              height: AppControlMetrics.menuRow(touch: 32),
               child: Padding(
                 padding: EdgeInsets.only(left: 12.0 * depth),
                 child: Row(

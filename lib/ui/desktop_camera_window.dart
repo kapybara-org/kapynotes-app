@@ -16,6 +16,7 @@ import '../images/desktop_camera.dart';
 import '../images/image_picker.dart';
 import '../video/video_ingest.dart';
 import '../video/video_picker.dart';
+import 'context_menu.dart';
 import 'tonal_button.dart';
 
 /// Photos and videos in one file dialog, for when the camera can't be used.
@@ -906,55 +907,75 @@ class _CameraList extends StatelessWidget {
           side: BorderSide(color: palette.controlBorder),
           borderRadius: BorderRadius.circular(AppRadii.control),
         ),
-        child: PopupMenuButton<DesktopCameraDevice>(
-          key: const ValueKey('camera-list'),
-          enabled: enabled,
-          tooltip: 'Camera',
-          initialValue: active,
-          position: PopupMenuPosition.over,
-          onSelected: onChosen,
-          itemBuilder: (_) => [
-            for (final camera in cameras)
-              PopupMenuItem(
-                key: ValueKey('camera-choice-${camera.id}'),
-                value: camera,
-                child: Text(camera.name, overflow: TextOverflow.ellipsis),
-              ),
-          ],
-          child: Container(
-            height: 36,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 8,
-              children: [
-                KapyIcon(
-                  KapyIcons.cameraOutlined,
-                  size: 16,
-                  color: palette.textSecondary,
-                ),
-                Flexible(
-                  child: Text(
-                    active.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
+        child: Builder(
+          builder: (button) => InkWell(
+            key: const ValueKey('camera-list'),
+            onTap: enabled ? () => _open(button, active) : null,
+            child: Tooltip(
+              message: 'Camera',
+              child: Container(
+                height: 36,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 8,
+                  children: [
+                    KapyIcon(
+                      KapyIcons.cameraOutlined,
+                      size: 16,
                       color: palette.textSecondary,
-                      fontSize: AppTypeScale.body,
                     ),
-                  ),
+                    Flexible(
+                      child: Text(
+                        active.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: palette.textSecondary,
+                          fontSize: AppTypeScale.body,
+                        ),
+                      ),
+                    ),
+                    KapyIcon(
+                      KapyIcons.chevronDownRounded,
+                      size: 14,
+                      color: palette.textTertiary,
+                    ),
+                  ],
                 ),
-                KapyIcon(
-                  KapyIcons.chevronDownRounded,
-                  size: 14,
-                  color: palette.textTertiary,
-                ),
-              ],
+              ),
             ),
           ),
         ),
       ),
     );
+  }
+
+  /// The cameras in a menu over the list, the one in use ticked.
+  Future<void> _open(BuildContext button, DesktopCameraDevice active) async {
+    final box = button.findRenderObject()! as RenderBox;
+    final chosen = await showKapyContextMenu<DesktopCameraDevice>(
+      context: button,
+      globalPosition: box.localToGlobal(Offset.zero),
+      items: [
+        for (final camera in cameras)
+          PopupMenuItem(
+            key: ValueKey('camera-choice-${camera.id}'),
+            value: camera,
+            height: AppControlMetrics.menuRow(),
+            padding: KapyMenuActionRow.inset,
+            child: KapyMenuActionRow(
+              KapyMenuAction(
+                value: camera.id,
+                label: camera.name,
+                checked: camera.id == active.id,
+              ),
+              touch: false,
+            ),
+          ),
+      ],
+    );
+    if (chosen != null) onChosen(chosen);
   }
 }
 

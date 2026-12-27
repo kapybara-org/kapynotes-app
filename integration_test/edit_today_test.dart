@@ -24,7 +24,7 @@ import 'package:kapy_notes/data/task_library.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/ui/editor/note_field.dart';
 import 'package:kapy_notes/ui/notes_grouping.dart' show dayShown;
-import 'package:kapy_notes/ui/sidebar_days.dart';
+import 'package:kapy_notes/ui/notes_list.dart' show NotesGroupHeading;
 import 'package:kapy_notes/ui/sidebar.dart' show NoteRow;
 import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
@@ -115,12 +115,27 @@ void main() {
     );
   }
 
+  /// The list's day headings, newest first.
+  final dayHeadings = find.byWidgetPredicate(
+    (widget) =>
+        widget is NotesGroupHeading &&
+        widget.key is ValueKey<String> &&
+        (widget.key! as ValueKey<String>).value.startsWith('day-heading-'),
+  );
+
+  DateTime dayOf(NotesGroupHeading heading) {
+    final [year, month, day] = (heading.key! as ValueKey<String>).value
+        .substring('day-heading-'.length)
+        .split('-')
+        .map(int.parse)
+        .toList();
+    return DateTime(year, month, day);
+  }
+
   /// The days the list heads, newest first.
   List<DateTime> listedDays(WidgetTester tester) => [
-    for (final block in tester.widgetList<SidebarDateBlock>(
-      find.byType(SidebarDateBlock),
-    ))
-      block.day,
+    for (final heading in tester.widgetList<NotesGroupHeading>(dayHeadings))
+      dayOf(heading),
   ];
 
   final field = find.byType(NoteField);
@@ -193,10 +208,8 @@ void main() {
     ], reason: "yesterday's only note is under Today now");
     expect(
       [
-        for (final block in tester.widgetList<SidebarDateBlock>(
-          find.byType(SidebarDateBlock),
-        ))
-          if (block.open) block.day,
+        for (final heading in tester.widgetList<NotesGroupHeading>(dayHeadings))
+          if (heading.strong) dayOf(heading),
       ],
       [today()],
       reason: 'the page went to today with the note',
@@ -215,7 +228,10 @@ void main() {
     // the week folds into one date button in a narrow window.
     await tester.tap(
       find.byWidgetPredicate(
-        (widget) => widget is SidebarDateBlock && !widget.today,
+        (widget) =>
+            widget is NotesGroupHeading &&
+            widget.label == 'Yesterday' &&
+            widget.onTap != null,
       ),
       kind: PointerDeviceKind.mouse,
     );
