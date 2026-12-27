@@ -252,6 +252,35 @@ void main() {
     await it.end();
   });
 
+  test('a microphone that sends nothing for five seconds is said to be '
+      'unheard until it sends again, and never while muted', () {
+    fakeAsync((async) {
+      final it = talk();
+      unawaited(it.start());
+      async.flushMicrotasks();
+      connection.say({'t': 'ready', 'usage': usage});
+      async.elapse(const Duration(milliseconds: 4500));
+      expect(it.cannotHear, isFalse);
+      async.elapse(const Duration(seconds: 1));
+      expect(it.cannotHear, isTrue);
+      // Silence is still sound coming: a room is heard.
+      audio.mic.add(Uint8List(640));
+      async.elapse(const Duration(seconds: 1));
+      expect(it.cannotHear, isFalse);
+      it.mute(true);
+      async.elapse(const Duration(seconds: 10));
+      expect(it.cannotHear, isFalse);
+      it.mute(false);
+      async.elapse(const Duration(seconds: 6));
+      expect(it.cannotHear, isTrue);
+      audio.pressed.add(TalkPress.call);
+      async.elapse(const Duration(seconds: 1));
+      expect(it.cannotHear, isFalse);
+      unawaited(it.end());
+      async.flushMicrotasks();
+    });
+  });
+
   group('a voice over Kapy', () {
     Uint8List mic(int ms, {bool voice = false}) {
       final samples = Int16List(ms * 16);

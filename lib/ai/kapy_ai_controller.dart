@@ -31,6 +31,7 @@ import '../speech/live_translation.dart';
 import '../speech/transcriber.dart';
 import '../sync/config.dart';
 import '../sync/key_store.dart';
+import '../sync/sync_api.dart' show protocolHeader, protocolVersion;
 import '../ui/editor/change_wash.dart';
 import 'answer_engine.dart';
 import 'cloud_client.dart';
@@ -157,7 +158,7 @@ class KapyAiController extends KapyAi {
     final helper = _sandboxed ? _toolHelper : null;
     _codex = codex ?? CodexCli(helper: helper);
     _claudeCode = claudeCode ?? ClaudeCodeCli(helper: helper);
-    final web = client ?? http.Client();
+    final web = _web = client ?? http.Client();
     _cloud = KapyCloudClient(baseUrl: _apiBaseUrl, token: _token, client: web);
     _openRouter = OpenRouterAccount(
       secrets: secrets ?? defaultSecureStore(),
@@ -222,6 +223,7 @@ class KapyAiController extends KapyAi {
   late final LocalTool _codex;
   late final LocalTool _claudeCode;
   late final KapyCloudClient _cloud;
+  late final http.Client _web;
   late final OpenRouterAccount _openRouter;
 
   Future<void>? _started;
@@ -326,6 +328,11 @@ class KapyAiController extends KapyAi {
     }
     _wasOffer = offer;
     if (isPro != _wasPro && _started != null) unawaited(_refreshUsage());
+    if (_signedIn != _wasSignedIn) {
+      // Another account may come next: it is asked about afresh.
+      if (!_signedIn) _store.setTalkOffered(false, _now());
+      unawaited(_askTalk());
+    }
     _wasPro = isPro;
     _wasSignedIn = _signedIn;
     // Signed in or upgraded from the card: the held question goes ahead, or
@@ -344,6 +351,56 @@ class KapyAiController extends KapyAi {
       _notify();
     } on AnswerFailure {
       // The row reads without a count until the server answers.
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Whether this account may talk
+
+  /// How long the server's word on talking holds before the app, coming
+  /// back to the front, asks again: so Talk shows within hours of talking
+  /// being switched on.
+  static const Duration talkRecheck = Duration(hours: 3);
+
+  @override
+  bool get talkOffered => _signedIn && _store.talkOffered;
+
+  @override
+  void checkTalk() {
+    final asked = _store.talkAskedAt;
+    if (asked != null && _now().difference(asked).abs() < talkRecheck) return;
+    unawaited(_askTalk());
+  }
+
+  bool _askingTalk = false;
+
+  /// `GET /voice/usage`: 404 is talking off for this account; any other
+  /// answer from the server (talk time, sign in, Pro needed) means it is on.
+  /// Offline or a server error leaves what it last said.
+  Future<void> _askTalk() async {
+    final token = _token();
+    if (token == null || _askingTalk) return;
+    _askingTalk = true;
+    try {
+      final response = await _web
+          .get(
+            _apiBaseUrl.resolve(talkUsagePath),
+            headers: {
+              'authorization': 'Bearer $token',
+              protocolHeader: '$protocolVersion',
+            },
+          )
+          .timeout(const Duration(seconds: 20));
+      final status = response.statusCode;
+      if (status >= 500 || _disposed) return;
+      final offered = status != 404;
+      final changed = offered != _store.talkOffered;
+      _store.setTalkOffered(offered, _now());
+      if (changed) _notify();
+    } on Object {
+      // Offline: Talk stays as it was.
+    } finally {
+      _askingTalk = false;
     }
   }
 

@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/talk/kapy_talk.dart';
@@ -376,6 +378,22 @@ void main() {
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('kapy-talk-resume')));
     expect(connection.sent.last, {'t': 'resume'});
+    await talk.end();
+  });
+
+  testWidgets('a microphone that sends nothing says Kapy can’t hear it', (
+    tester,
+  ) async {
+    asDesktop();
+    final talk = await started();
+    final ai = FakeKapyAi(pro: true)..talkShown = talk;
+    await pump(tester, ai, panel());
+    connection.say({'t': 'state', 'state': 'listening'});
+    await tester.pump(const Duration(seconds: 6));
+    expect(find.text('Kapy can’t hear your microphone'), findsOneWidget);
+    audio.mic.add(Uint8List(640));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Listening'), findsOneWidget);
     await talk.end();
   });
 

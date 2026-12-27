@@ -580,6 +580,14 @@ class _Where extends StatelessWidget {
         ),
         'Muted',
       ),
+      TalkPhase.listening || TalkPhase.speaking when talk.cannotHear => (
+        KapyIcon(
+          KapyIcons.micOffRounded,
+          size: 28,
+          color: palette.textTertiary,
+        ),
+        'Kapy can’t hear your microphone',
+      ),
       TalkPhase.listening => (_Wave(color: palette.textPrimary), 'Listening'),
       TalkPhase.speaking => (
         _Wave(color: palette.accent),

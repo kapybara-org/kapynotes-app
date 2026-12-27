@@ -68,6 +68,13 @@ class FakeKapyAi extends KapyAi {
   @override
   KapyTalk? get talk => talkShown;
 
+  /// Whether the server lets this account talk; the Talk button shows only
+  /// then.
+  bool talkShows = true;
+
+  @override
+  bool get talkOffered => talkShows;
+
   @override
   String? get talkNoteId => talkAbout;
 

@@ -957,6 +957,14 @@ abstract class KapyAi extends ChangeNotifier {
   /// The note the talk is about; null for all the notes.
   String? get talkNoteId => null;
 
+  /// Whether this account may talk with Kapy, as the server last said: the
+  /// Talk button shows only then.
+  bool get talkOffered => false;
+
+  /// Asks the server again whether this account may talk, unless it said
+  /// within the last few hours: at launch and each time the app comes back.
+  void checkTalk() {}
+
   /// Starts a talk, about the note [noteId] when the person is in one.
   KapyTalk? startTalk(
     TalkAudio audio, {

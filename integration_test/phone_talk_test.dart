@@ -67,8 +67,8 @@ class _Host implements TalkHost {
 }
 
 /// The device's own talk sound, with what its microphone hears counted and
-/// dropped: the talk hears silence, so nothing the room says turns Kapy
-/// down. Without [device] (the Mac, whose runner has no microphone set up
+/// dropped: the talk hears silence, 20 ms of it at a time, so nothing the
+/// room says turns Kapy down. Without [device] (the Mac, whose runner has no microphone set up
 /// for this file) only the talk's words show.
 class _MadeUpAudio implements TalkAudio {
   _MadeUpAudio(this.device);
@@ -76,6 +76,7 @@ class _MadeUpAudio implements TalkAudio {
   final TalkAudio? device;
   final _silence = StreamController<Uint8List>.broadcast();
   StreamSubscription<Uint8List>? _heard;
+  Timer? _ticks;
   int frames = 0;
 
   @override
@@ -92,6 +93,10 @@ class _MadeUpAudio implements TalkAudio {
         debugPrint('talk-native: the microphone did not open: $error');
       }
     }
+    _ticks = Timer.periodic(
+      const Duration(milliseconds: 20),
+      (_) => _silence.add(Uint8List(640)),
+    );
     return _silence.stream;
   }
 
@@ -107,6 +112,7 @@ class _MadeUpAudio implements TalkAudio {
 
   @override
   Future<void> close() async {
+    _ticks?.cancel();
     await _heard?.cancel();
     await _silence.close();
     await device?.close();

@@ -57,6 +57,20 @@ class KapyAiStore {
 
   set talkSpeed(double value) => _set('talkSpeed', value);
 
+  /// Whether the server lets this account talk, as it last said, and when
+  /// it said so. False until it has said.
+  bool get talkOffered => _settings['talkOffered'] == true;
+  DateTime? get talkAskedAt => switch (_settings['talkAskedAt']) {
+    final int ms => DateTime.fromMillisecondsSinceEpoch(ms),
+    _ => null,
+  };
+  void setTalkOffered(bool offered, DateTime at) =>
+      _store.putNow(_settingsKey, {
+        ..._settings,
+        'talkOffered': offered,
+        'talkAskedAt': at.millisecondsSinceEpoch,
+      });
+
   /// Looking things up, agreed to once per device.
   bool get researchConsent => _settings['researchConsent'] == true;
   set researchConsent(bool value) => _set('researchConsent', value);

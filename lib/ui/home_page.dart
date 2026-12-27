@@ -780,6 +780,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (_taskController != null) unawaited(_loadTaskFolds());
     _kapyAiWasOn = _kapyAiOn;
     _kapyAi?.addListener(_onKapyAi);
+    _kapyAi?.checkTalk();
     if (_kapyAi != null) unawaited(_shares.tellKapyAi(on: _kapyAiOn));
     _kapyPanel.addListener(_onKapyPanel);
     _shares.arrivals.addListener(_onShareArrived);
@@ -957,6 +958,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       _leaveHiddenNotes();
     }
     if (state == AppLifecycleState.resumed) {
+      _kapyAi?.checkTalk();
       _beginOpenSession();
       _startNewDay();
       _watchMidnight();
@@ -5392,7 +5394,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         now: widget.notes.now,
         mentionPlace: _kapyMentionPlace,
         dictation: _dictation,
-        onTalk: platformTalks ? (noteId) => _startTalk(ai, noteId) : null,
+        onTalk: platformTalks && ai.talkOffered
+            ? (noteId) => _startTalk(ai, noteId)
+            : null,
         onTalkEnded: inSheet || compact
             ? ({required saved}) => _talkEnded(ai, onClose, saved: saved)
             : null,
@@ -9208,7 +9212,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         onFilesToNote: _kapyFilesToNote,
         onOpenNote: _openKapySource,
         matches: _askMatches,
-        talks: platformTalks,
+        talks: platformTalks && (ai?.talkOffered ?? false),
       );
     } finally {
       _askOpen = false;

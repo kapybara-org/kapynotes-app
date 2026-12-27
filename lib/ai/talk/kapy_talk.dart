@@ -118,6 +118,7 @@ class KapyTalk extends ChangeNotifier {
   final List<StreamSubscription<Object?>> _subscriptions = [];
   Timer? _alive;
   Timer? _contextTimer;
+  Timer? _hearingCheck;
   DateTime _lastSent = DateTime.fromMillisecondsSinceEpoch(0);
   String? _contextSent;
 
@@ -126,6 +127,23 @@ class KapyTalk extends ChangeNotifier {
 
   bool _muted = false;
   bool get muted => _muted;
+
+  /// Whether the microphone, open and neither muted nor paused, has sent
+  /// nothing at all for [unheardAfter]: Kapy can't hear the person, and the
+  /// talk says so until sound comes.
+  bool get cannotHear => _cannotHear;
+  bool _cannotHear = false;
+
+  /// How long a microphone may send nothing before the talk says so.
+  static const Duration unheardAfter = Duration(seconds: 5);
+
+  /// Seconds in a row the microphone sent nothing, and that it sent only
+  /// silence, for the log.
+  int _secondsUnheard = 0;
+  int _secondsSilent = 0;
+  int _frames = 0;
+  bool _soundThisSecond = false;
+  bool _framesThisSecond = false;
 
   /// How fast Kapy speaks, at the same pitch: one of [talkSpeeds].
   double get speed => _voice.speed;
@@ -213,6 +231,10 @@ class KapyTalk extends ChangeNotifier {
         ),
       );
     _showOutside();
+    _hearingCheck = Timer.periodic(
+      const Duration(seconds: 1),
+      (_) => _checkHearing(),
+    );
     _alive = Timer.periodic(talkAlive, (_) {
       if (_now().difference(_lastSent) >= talkAlive) _send({'t': 'alive'});
     });
@@ -220,6 +242,11 @@ class KapyTalk extends ChangeNotifier {
 
   void _onSound(Uint8List pcm) {
     if (_muted || _pausedForCall || _stopped != null) return;
+    _frames++;
+    _framesThisSecond = true;
+    if (!_soundThisSecond && pcm.any((byte) => byte != 0)) {
+      _soundThisSecond = true;
+    }
     _connection?.sendSound(pcm);
     _lastSent = _now();
     _listen.hear(pcm);
@@ -502,11 +529,56 @@ class KapyTalk extends ChangeNotifier {
     _finish(why);
   }
 
+  /// Once a second: whether the microphone sent anything since the last.
+  /// Nothing for [unheardAfter] shows in the talk and the log; only
+  /// silence, which a quiet room never quite is, goes to the log alone.
+  void _checkHearing() {
+    final listening =
+        !_muted &&
+        !_pausedForCall &&
+        (_phase == TalkPhase.listening ||
+            _phase == TalkPhase.thinking ||
+            _phase == TalkPhase.speaking);
+    final framesCame = _framesThisSecond;
+    final soundCame = _soundThisSecond;
+    _framesThisSecond = false;
+    _soundThisSecond = false;
+    if (!listening) {
+      _secondsUnheard = 0;
+      _secondsSilent = 0;
+      if (_cannotHear) {
+        _cannotHear = false;
+        notifyListeners();
+      }
+      return;
+    }
+    _secondsUnheard = framesCame ? 0 : _secondsUnheard + 1;
+    _secondsSilent = soundCame ? 0 : _secondsSilent + 1;
+    final limit = unheardAfter.inSeconds;
+    if (_secondsSilent == limit && framesCame) {
+      debugPrint(
+        'KapyNotes: talk: the microphone sent only silence for $limit s '
+        '($_frames frames so far)',
+      );
+    }
+    final cannotHear = _secondsUnheard >= limit;
+    if (cannotHear == _cannotHear) return;
+    _cannotHear = cannotHear;
+    debugPrint(
+      cannotHear
+          ? 'KapyNotes: talk: the microphone sent nothing for $limit s '
+                '($_frames frames so far)'
+          : 'KapyNotes: talk: the microphone is sending again',
+    );
+    notifyListeners();
+  }
+
   void _finish(TalkStop why) {
     if (_stopped != null) return;
     _stopped = why;
     _phase = TalkPhase.ended;
     _alive?.cancel();
+    _hearingCheck?.cancel();
     _contextTimer?.cancel();
     for (final subscription in _subscriptions) {
       unawaited(subscription.cancel());
