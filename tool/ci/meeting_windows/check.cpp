@@ -506,6 +506,13 @@ void CheckDisk() {
 
 }  // namespace
 
+uint64_t UnixMs() {
+  FILETIME now;
+  GetSystemTimePreciseAsFileTime(&now);
+  return ((((uint64_t)now.dwHighDateTime) << 32) | now.dwLowDateTime) / 10000 -
+         11644473600000ull;
+}
+
 int wmain(int argc, wchar_t** argv) {
   CoInitializeEx(nullptr, COINIT_MULTITHREADED);
   MFStartup(MF_VERSION);
@@ -523,6 +530,15 @@ int wmain(int argc, wchar_t** argv) {
     Expect(MeetingRecorder::HearsCalls(), "this Windows hears other apps");
   } else if (mode == L"watch") {
     CheckWatch();
+  } else if (mode == L"watchlog") {
+    // Beside the film: what the watcher sees, for as long as the film runs.
+    CallWatcher watcher([](CallWatcher::Change change, const MicUser& user) {
+      Say(std::string(change == CallWatcher::Change::kStarted ? "started"
+                                                              : "ended") +
+          " pid " + std::to_string(user.pid) + " " + user.bundle_id +
+          " at unix ms " + std::to_string(UnixMs()));
+    });
+    Wait(_wtof(Env(L"KAPY_WATCH_SECONDS", L"80").c_str()));
   } else if (mode == L"record") {
     CheckRecord(false);
   } else if (mode == L"idle") {
