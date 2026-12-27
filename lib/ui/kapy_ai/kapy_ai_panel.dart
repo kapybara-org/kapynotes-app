@@ -846,7 +846,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
 
   void _talkWayOn(KapyTalkWayOn way, String? noteId) {
     switch (way) {
-      case KapyTalkWayOn.again:
+      case KapyTalkWayOn.again || KapyTalkWayOn.newTalk:
         widget.onTalk?.call(noteId);
       case KapyTalkWayOn.settings:
         unawaited(openMicrophoneSettings());
