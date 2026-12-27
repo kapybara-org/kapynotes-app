@@ -144,6 +144,7 @@ void main() {
     final semantics = tester.ensureSemantics();
     await open(tester);
     await tapShown(tester, find.text('Record by itself'));
+    await tapShown(tester, find.text('Record every call'));
     expect(prefs.start, MeetingStart.record);
     expectChecked(tester, 'Record by itself', true);
     expectChecked(tester, 'Ask me', false);
@@ -191,11 +192,80 @@ void main() {
     await tapShown(tester, find.text('Only meetings on my calendar'));
     await tapShown(tester, find.text('Stop when the call ends'));
     await tapShown(tester, find.text('Offer a line for the chat'));
-    await tapShown(tester, find.text('Tell voices apart'));
     expect(prefs.calendarOnly, isTrue);
     expect(prefs.stopWhenCallEnds, isFalse);
     expect(prefs.offerChatLine, isFalse);
-    expect(prefs.tellVoicesApart, isTrue);
+    expect(
+      find.text('Tell voices apart'),
+      findsNothing,
+      reason: 'a switch that does nothing yet',
+    );
+  });
+
+  group('recording every call without a question asks once', () {
+    final sheet = find.byKey(const ValueKey('meeting-every-call-sheet'));
+
+    testWidgets('Record by itself with any call: Cancel keeps Ask me', (
+      tester,
+    ) async {
+      await open(tester);
+      await tapShown(tester, find.text('Record by itself'));
+      expect(sheet, findsOneWidget);
+      expect(find.text('Record every call without asking?'), findsOneWidget);
+      expect(
+        find.text(
+          'Telling the others is up to you. Kapy still copies the line for '
+          'the chat each time, if you keep that on, and the red dot stays at '
+          'the top of the screen.',
+        ),
+        findsOneWidget,
+      );
+      await tapShown(tester, find.text('Cancel'));
+      expect(sheet, findsNothing);
+      expect(prefs.start, MeetingStart.ask);
+      expect(prefs.everyCallAsked, isFalse);
+    });
+
+    testWidgets('Record every call chooses it, and it never asks again', (
+      tester,
+    ) async {
+      await open(tester);
+      await tapShown(tester, find.text('Record by itself'));
+      await tapShown(
+        tester,
+        find.byKey(const ValueKey('meeting-every-call-yes')),
+      );
+      expect(prefs.start, MeetingStart.record);
+      expect(prefs.everyCallAsked, isTrue);
+      await tapShown(tester, find.text('Ask me'));
+      await tapShown(tester, find.text('Record by itself'));
+      expect(sheet, findsNothing);
+      expect(prefs.start, MeetingStart.record);
+    });
+
+    testWidgets('only calendar meetings: no question, until any call would '
+        'count', (tester) async {
+      prefs.calendarOnly = true;
+      await open(tester);
+      await tapShown(tester, find.text('Record by itself'));
+      expect(sheet, findsNothing);
+      expect(prefs.start, MeetingStart.record);
+      await tapShown(tester, find.text('Only meetings on my calendar'));
+      expect(sheet, findsOneWidget);
+      await tapShown(tester, find.text('Cancel'));
+      expect(prefs.calendarOnly, isTrue);
+      await tapShown(tester, find.text('Only meetings on my calendar'));
+      await tapShown(tester, find.text('Record every call'));
+      expect(prefs.calendarOnly, isFalse);
+      expect(prefs.everyCallAsked, isTrue);
+    });
+
+    testWidgets('Ask me or Never with any call asks nothing', (tester) async {
+      await open(tester);
+      await tapShown(tester, find.text('Never'));
+      expect(sheet, findsNothing);
+      expect(prefs.start, MeetingStart.never);
+    });
   });
 
   testWidgets('the chat line in the person\'s own words', (tester) async {

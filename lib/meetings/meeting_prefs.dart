@@ -165,11 +165,11 @@ class MeetingPrefs extends ChangeNotifier {
     _put(data);
   }
 
-  /// The voices in the call are told apart by name online, with Pro. Off:
-  /// You and The others.
-  bool get tellVoicesApart => _flag('voices', false);
-  set tellVoicesApart(bool value) =>
-      _setFlag('voices', value, byDefault: false);
+  /// Whether the person was asked, once, before Record by itself with any
+  /// call counting recorded every call without a question.
+  bool get everyCallAsked => _flag('everyCallAsked', false);
+  set everyCallAsked(bool value) =>
+      _setFlag('everyCallAsked', value, byDefault: false);
 
   /// How long the sound is kept: one of [meetingSoundKeeps].
   Duration? get keepSound => switch (_data['keepDays']) {
