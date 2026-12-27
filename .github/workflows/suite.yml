@@ -167,7 +167,7 @@ jobs:
         if: ${{ !cancelled() && hashFiles('test/floating_glass_impeller_test.dart') != '' }}
         shell: bash
         run: |
-          out=$(flutter test --no-pub --enable-impeller test/floating_glass_impeller_test.dart 2>&1) || { echo "$out"; exit 1; }
+          out=$(flutter test --no-pub --enable-impeller --reporter expanded test/floating_glass_impeller_test.dart 2>&1) || { echo "$out"; exit 1; }
           echo "$out"
           grep -q "All tests passed" <<<"$out" || { echo "::error::The Impeller glass tests did not run"; exit 1; }
 
