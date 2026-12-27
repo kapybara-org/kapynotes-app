@@ -1565,11 +1565,11 @@ void main() {
         );
 
         final keepClear = switch (platform) {
-          TargetPlatform.macOS => const Rect.fromLTWH(
+          TargetPlatform.macOS => Rect.fromLTWH(
             0,
             0,
             WindowChrome.trafficLightsWidth,
-            WindowChrome.trafficLightsHeight,
+            WindowChrome.rowMiddle.value + WindowChrome.buttonSize / 2,
           ),
           TargetPlatform.windows => Rect.fromLTWH(
             window.width - WindowChrome.captionWidth,
@@ -1641,7 +1641,7 @@ void main() {
           );
         }
         // In full screen the Mac's buttons are in the menu bar, and the bar
-        // starts beside the rail again.
+        // starts at the window's left.
         if (platform == TargetPlatform.macOS) {
           final clear = tester.getRect(
             find.byKey(const ValueKey('page-show-list')),
@@ -1767,10 +1767,11 @@ void main() {
             greaterThanOrEqualTo(tester.getRect(bar).height - 0.5),
             reason: 'at $width',
           );
+          // Leading the row it may say its month too (Sanjay, 27 Dec).
           expect(
             find.descendant(
               of: find.byKey(const ValueKey('day-strip-date')),
-              matching: find.text('Mon 31'),
+              matching: find.textContaining('Mon 31'),
             ),
             findsOneWidget,
             reason: 'at $width',
@@ -2690,9 +2691,10 @@ void main() {
     });
   }
 
-  // The same tabs after the window narrows to 852, too narrow for all three
-  // beside + and for the strip's days. Gym plan, pinned, stays on the row
-  // beside Book ideas, the open tab, and Standup notes folds into "1 more".
+  // The same tabs on a Mac after the window narrows to 880, too narrow for
+  // all three beside + once the date leads the row over the list. Gym plan,
+  // pinned, stays on the row beside Book ideas, the open tab, and Standup
+  // notes folds into "1 more".
   testWidgets('desktop dark week, a pinned tab in a narrow window', (
     tester,
   ) async {
@@ -2701,11 +2703,12 @@ void main() {
       size: const Size(1280, 800),
       brightness: Brightness.dark,
       withWeek: true,
+      platform: TargetPlatform.macOS,
     );
     await openThreePinGym(tester);
     // Narrow enough that one tab folds into "+1 ⌄" beside the row's date
     // and actions: the pinned one and the open one stay.
-    tester.view.physicalSize = const Size(1060, 800);
+    tester.view.physicalSize = const Size(880, 800);
     await tester.pumpAndSettle();
     expect(tabTitled('Gym plan'), findsOneWidget);
     expect(tabTitled('Book ideas'), findsOneWidget);
@@ -4345,14 +4348,14 @@ void main() {
           matchesGoldenFile('goldens/tasks_bar_${step}_macos_dark.png'),
         );
       }
-      // Past the Mac's window buttons the smallest windows have less
-      // room: there the date gives way, and "Today" and "0 of 6" stay
-      // whole (rc-log741 add.8).
+      // Past the Mac's window buttons, in the row across the window, the
+      // smallest windows have less room: under 422 the date gives way, and
+      // "Today" and "0 of 6" stay whole (rc-log741 add.8).
       final band = find.descendant(
         of: find.byKey(const ValueKey('tasks-band-title')),
         matching: find.byType(Text),
       );
-      for (final (width, dated) in const [(408.0, true), (400.0, false)]) {
+      for (final (width, dated) in const [(424.0, true), (420.0, false)]) {
         tester.view.physicalSize = Size(width, 760);
         await tester.pumpAndSettle();
         expect(form(tester), 'shorter', reason: 'at $width');

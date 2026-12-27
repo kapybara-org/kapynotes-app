@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/core/window_chrome.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 
 import 'support/no_network.dart';
@@ -16,6 +17,12 @@ import 'support/no_network.dart';
 Future<void> testExecutable(FutureOr<void> Function() testMain) async {
   LayoutPrefs.debugUtcOffset = () => Duration.zero;
   setUp(_phoneScreen);
+  // A Mac's pictures show its close, minimise and zoom buttons where macOS
+  // draws them, so nothing of ours goes under them unseen.
+  setUp(() {
+    WindowChrome.debugReset();
+    WindowChrome.debugPaintButtons = true;
+  });
   if (Platform.environment['KAPYNOTES_E2E_TOKEN']?.isEmpty ?? true) {
     blockNetwork();
   }

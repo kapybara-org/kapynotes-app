@@ -752,8 +752,8 @@ void main() {
       expect(find.byKey(const ValueKey('note-path')), findsNothing);
     });
 
-    testWidgets('a folder in front has its date, then its actions with More '
-        "last, at the row's far end", (tester) async {
+    testWidgets('a folder in front has its date leading the row, and its '
+        "actions with More last at the row's far end", (tester) async {
       await pumpWindow(tester);
       final work = goldenFolders.create('Work')!;
       await tester.pumpAndSettle();
@@ -767,7 +767,8 @@ void main() {
       );
       expect(find.byKey(const ValueKey('page-saved')), findsNothing);
       expect(actions.right, bar.right - PageToolbar.inset);
-      expect(actions.left - date.right, 8);
+      expect(date.left, bar.left + PageToolbar.inset);
+      expect(date.right, lessThan(actions.left));
       final more = tester.getRect(find.byKey(const ValueKey('page-more')));
       expect(more.right, lessThan(actions.right));
       expect(more.center.dy, bar.center.dy);

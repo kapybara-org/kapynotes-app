@@ -4,6 +4,7 @@ import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/window_placement.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
+import 'package:screen_retriever/screen_retriever.dart';
 
 class _MemoryStore extends LocalStore {
   _MemoryStore() : super(fileName: 'window-placement-test.json');
@@ -184,6 +185,67 @@ void main() {
       expect(nativeBounds, const Rect.fromLTWH(840, 102, 600, 720));
       expect(prefs.windowBounds, nativeBounds);
     });
+  });
+
+  group('the displays, asked for the main window', () {
+    late List<MethodCall> screenCalls;
+
+    setUp(() {
+      screenCalls = [];
+      MainWindowScreens.install();
+      messenger.setMockMethodCallHandler(screenChannel, (call) async {
+        screenCalls.add(call);
+        return switch (call.method) {
+          'getPrimaryDisplay' => display,
+          'getAllDisplays' => {
+            'displays': [display],
+          },
+          'getCursorScreenPoint' => {'dx': 720.0, 'dy': 450.0},
+          _ => null,
+        };
+      });
+    });
+
+    tearDown(() {
+      ScreenRetrieverPlatform.instance = MethodChannelScreenRetriever();
+    });
+
+    testWidgets('with its pixel ratio, read from the main window alone', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 2;
+      addTearDown(tester.view.reset);
+
+      expect(
+        await workAreaHolding(const Rect.fromLTWH(100, 100, 600, 720)),
+        const Rect.fromLTWH(0, 24, 1440, 876),
+      );
+      expect((await screenRetriever.getPrimaryDisplay()).id, 'primary');
+      expect(
+        await screenRetriever.getCursorScreenPoint(),
+        const Offset(720, 450),
+      );
+      expect(screenCalls.map((call) => call.method), [
+        'getAllDisplays',
+        'getPrimaryDisplay',
+        'getCursorScreenPoint',
+      ]);
+      for (final call in screenCalls) {
+        expect(call.arguments, {'devicePixelRatio': 2.0});
+      }
+    });
+
+    test(
+      'no displays is a failure, which leaves the work area unknown',
+      () async {
+        messenger.setMockMethodCallHandler(screenChannel, (call) async {
+          return {'displays': []};
+        });
+
+        await expectLater(screenRetriever.getAllDisplays(), throwsException);
+        expect(await workAreaHolding(Rect.zero), isNull);
+      },
+    );
   });
 
   test('a partly clipped window stays exact while its top is reachable', () {
