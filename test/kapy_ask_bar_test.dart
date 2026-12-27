@@ -997,5 +997,72 @@ void main() {
         }
       }
     }
+
+    // With nothing typed on a device that talks, the call button takes
+    // Send's place beside the mic, and the name still fits whole.
+    for (var width = 250.0; width <= 450; width += 10) {
+      for (final scale in [1.0, 1.3, 1.6, 2.0]) {
+        for (final (name, make) in models) {
+          testWidgets(
+            'shows ${name.split(' · ').first} whole beside the call button '
+            'at ${width.round()} wide, $scale× text',
+            (tester) async {
+              final dictation = DictationController(
+                recorder: FakeMicrophone.new,
+                device: FakeTranscriber('device'),
+              );
+              addTearDown(dictation.dispose);
+              await _open(
+                tester,
+                ai: make(),
+                dictation: dictation,
+                talks: true,
+                textScale: scale,
+                size: Size(width, 852),
+              );
+              expect(tester.takeException(), isNull);
+              expect(find.byKey(const ValueKey('kapy-talk')), findsOneWidget);
+
+              final button = find.byKey(const ValueKey('kapy-ai-model-button'));
+              final words = find.descendant(
+                of: button,
+                matching: find.byType(Text),
+              );
+              expect(tester.widget<Text>(words).data, name);
+              final paragraph = tester.renderObject<RenderParagraph>(words);
+              expect(paragraph.didExceedMaxLines, isFalse);
+              // Beside the mic and the call it keeps to one line; where it
+              // can't, it takes a line of its own above them.
+              final talk = tester.getRect(
+                find.byKey(const ValueKey('kapy-talk')),
+              );
+              final shown = tester.getRect(button);
+              final lines = paragraph
+                  .getBoxesForSelection(
+                    TextSelection(baseOffset: 0, extentOffset: name.length),
+                  )
+                  .map((line) => line.top.round())
+                  .toSet();
+              expect(
+                lines.length == 1 || shown.bottom <= talk.top,
+                isTrue,
+                reason: 'the name wraps beside the call button: $shown, $talk',
+              );
+              final box = tester.getRect(button);
+              for (final other in [
+                find.byKey(const ValueKey('dictation-mic')),
+                find.byKey(const ValueKey('kapy-talk')),
+              ]) {
+                expect(
+                  box.overlaps(tester.getRect(other)),
+                  isFalse,
+                  reason: 'the name keeps clear of the mic and the call',
+                );
+              }
+            },
+          );
+        }
+      }
+    }
   });
 }
