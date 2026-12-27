@@ -377,7 +377,14 @@ class _KapyTalkViewState extends State<KapyTalkView> {
             ),
           ),
           if (problem != null)
-            _Problem(problem: problem, onWayOn: widget.onWayOn)
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(context).height * 0.4,
+              ),
+              child: SingleChildScrollView(
+                child: _Problem(problem: problem, onWayOn: widget.onWayOn),
+              ),
+            )
           else
             AnimatedOpacity(
               opacity: _choosingSpeed ? 0 : 1,

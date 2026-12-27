@@ -545,6 +545,50 @@ void main() {
     await next.end();
   });
 
+  testWidgets('at the largest text, used up with Add talk time still fits: '
+      'what it says scrolls', (tester) async {
+    tester.view.physicalSize = const Size(430, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final talk = await started();
+    final ai = FakeKapyAi(pro: true)..talkShown = talk;
+    final controller = panel();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KapyTheme.light(),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            textScaler: const TextScaler.linear(3.1),
+            disableAnimations: true,
+          ),
+          child: child!,
+        ),
+        home: Scaffold(
+          body: KapyAiPanel(
+            kapyAi: ai,
+            controller: controller,
+            inSheet: true,
+            noteOf: (_) => null,
+            onOpenNote: (_) {},
+            onManageAccounts: () {},
+            onClose: controller.close,
+            now: () => _now,
+            onTalk: (_) {},
+            onAddTalkTime: () async => true,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await usedUp(tester);
+    expect(tester.takeException(), isNull);
+    final add = find.byKey(const ValueKey('kapy-talk-way-addTime'));
+    await tester.ensureVisible(add);
+    await tester.pump();
+    expect(add.hitTestable(), findsOneWidget);
+    await talk.end();
+  });
+
   testWidgets('Add talk time closed without a purchase stays used up', (
     tester,
   ) async {
