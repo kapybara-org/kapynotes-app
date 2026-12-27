@@ -224,6 +224,34 @@ void main() {
     expect(read(), isEmpty);
   });
 
+  test('a task on a day with no hour reminds of nothing, repeating or '
+      'not, and one whose hour was taken away stops reminding', () {
+    note('a', 'Errands\n☐ Call the bank');
+    note('b', 'Home\n☐ Water the plants');
+    note('c', 'Team\n☐ Send the report');
+    TaskEntry only(String noteId) =>
+        index.entries.singleWhere((e) => e.noteId == noteId);
+    index.update(
+      only('a').copyWith(time: const Stamped(null, 2), day: Stamped(day, 2)),
+    );
+    index.update(
+      only('b').copyWith(
+        time: const Stamped(null, 2),
+        day: Stamped(day, 2),
+        repeat: Stamped(TaskRepeat.daily(day), 2),
+      ),
+    );
+    timeTasks('c', 700);
+    expect(only('b').repeating, isNotNull);
+    expect([for (final r in read()) r.title], ['Send the report']);
+
+    index.update(
+      only('c').copyWith(time: const Stamped(null, 3), day: Stamped(day, 3)),
+    );
+    expect(only('c').onDay, day);
+    expect(read(), isEmpty);
+  });
+
   test('a time with its alert off shows but reminds of nothing', () {
     note('a', 'Errands\n☐ Call the bank');
     note('b', 'Plan\n☐ Write it');

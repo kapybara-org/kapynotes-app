@@ -392,8 +392,9 @@ class McpTools {
       'description':
           'Lists checklist items across notes, or in one note. Open ones by '
           'default. query, tags, a notebook and a range of days narrow it to '
-          'the notes that match, as in list_notes. A repeating task says '
-          'how it repeats and the day it is next due.',
+          'the notes that match, as in list_notes. A task with a date says '
+          'the day it is due, and its time when it has one; a repeating '
+          'task also says how it repeats and the day it is next due.',
       'inputSchema': _object({
         'status': {
           'type': 'string',
@@ -2092,6 +2093,10 @@ class McpTools {
     return day;
   }
 
+  static String _hm(int minute) =>
+      '${(minute ~/ 60).toString().padLeft(2, '0')}:'
+      '${(minute % 60).toString().padLeft(2, '0')}';
+
   static String _ymd(DateTime day) =>
       '${day.year.toString().padLeft(4, '0')}-'
       '${day.month.toString().padLeft(2, '0')}-'
@@ -2243,6 +2248,7 @@ class McpTools {
 
   Map<String, Object?> _taskOf(McpTask task) {
     final repeat = library.repeatOf(task);
+    final due = library.dueOf(task);
     return {
       'id': task.id,
       'note_id': task.note.id,
@@ -2252,6 +2258,8 @@ class McpTools {
       'details': taskDetailsText(task.note.body, task.line),
       if (repeat != null) 'repeats': repeat.rule.summary,
       if (repeat != null) 'next': _ymd(repeat.next),
+      if (due != null) 'due': _ymd(due.day),
+      if (due?.time case final time?) 'time': _hm(time.minute),
     };
   }
 

@@ -26,12 +26,25 @@ DateTime calendarTimeStart(CalendarTime time) => DateTime(
 abstract class CalendarTimes implements Listenable {
   CalendarTime? ofTask(TaskEntry entry);
 
+  /// The day a task sits on without an hour (TaskEntry `day`), null while
+  /// it has a time or no day.
+  DateTime? dayOfTask(TaskEntry entry);
+
+  /// Whether [entry] was taken off the calendar: it had a day or a time,
+  /// and has neither now. Such a task waits in To plan, whatever day its
+  /// note is on.
+  bool tookOff(TaskEntry entry);
+
   /// A note's time. Its day is the note's own.
   CalendarTime? ofNote(String noteId);
 
   /// Gives [task] [time], or takes its time away with null. False, changing
   /// nothing, when the time can't be kept.
   bool setTask(TaskItem task, CalendarTime? time);
+
+  /// Puts [task] on [day] without an hour, keeping how it repeats, or takes
+  /// it off the calendar with null. False, changing nothing, when it can't.
+  bool setTaskDay(TaskItem task, DateTime? day);
 
   /// Gives [task] [time] and how it repeats, as When saves them: [repeat]
   /// a rule, or null for one date.
@@ -64,6 +77,15 @@ class KeptCalendarTimes extends ChangeNotifier implements CalendarTimes {
   };
 
   @override
+  DateTime? dayOfTask(TaskEntry entry) => entry.onDay;
+
+  @override
+  bool tookOff(TaskEntry entry) =>
+      entry.time.v == null &&
+      entry.onDay == null &&
+      (entry.time.at > 0 || entry.day.at > 0);
+
+  @override
   CalendarTime? ofNote(String noteId) {
     final days = this.days;
     final time = days?.timeOf(noteId);
@@ -85,6 +107,17 @@ class KeptCalendarTimes extends ChangeNotifier implements CalendarTimes {
               time.minute,
               alert: time.alert,
             ),
+    );
+    return true;
+  }
+
+  @override
+  bool setTaskDay(TaskItem task, DateTime? day) {
+    final tasks = this.tasks;
+    if (tasks == null || tasks.index.byId(task.id) == null) return false;
+    tasks.setDay(
+      task,
+      day == null ? null : DateTime(day.year, day.month, day.day),
     );
     return true;
   }

@@ -27,18 +27,22 @@ class _MemoryStore extends LocalStore {
   void put(String key, Object? value) => data[key] = value;
 }
 
-/// The times the tasks have, by their words, and a tell when they change.
+/// The times the tasks have, by their words, the days of those on a day
+/// with no hour, and a tell when they change.
 class _Times extends ChangeNotifier {
-  _Times(this.byWords);
+  _Times(this.byWords, {this.days = const {}});
 
   Map<String, TaskTime> byWords;
+  Map<String, DateTime> days;
   int asked = 0;
 
-  Map<String, TaskTime> of(String noteId) {
+  Map<String, TaskDue> of(String noteId) {
     asked++;
     return {
+      for (final MapEntry(key: words, value: day) in days.entries)
+        wordsDigest(words): (day: day, time: null),
       for (final MapEntry(key: words, value: time) in byWords.entries)
-        wordsDigest(words): time,
+        wordsDigest(words): (day: time.day, time: time),
     };
   }
 
@@ -69,12 +73,13 @@ void main() {
     WidgetTester tester,
     String body,
     Map<String, TaskTime> times, {
+    Map<String, DateTime> days = const {},
     bool dark = true,
     Set<String> repeating = const {},
     List<String>? ticked,
   }) async {
     final engine = CalcEngine(ratesPerUsd: const {'EUR': 0.86});
-    final source = _Times(times);
+    final source = _Times(times, days: days);
     saved = [];
     await tester.binding.setSurfaceSize(const Size(900, 560));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -180,6 +185,20 @@ void main() {
     });
     expect(timeText(tester, 1), '3:00 PM');
     expect(timeText(tester, 2), 'Tue 9:00 AM');
+  });
+
+  testWidgets('a task on a day with no hour shows its day, with no bell, '
+      'and none on a task with no date', (tester) async {
+    await pumpNote(
+      tester,
+      'Plans\n☐ Send the deck\n☐ Pay rent\n☐ Book a room\n',
+      const {},
+      days: {'Send the deck': DateTime(2025, 11, 22), 'Pay rent': _tuesday},
+    );
+    expect(timeText(tester, 1), 'Tomorrow');
+    expect(timeText(tester, 2), 'Tue 25');
+    expect(timeOn(3), findsNothing);
+    expect(find.byKey(const ValueKey('task-time-bell-1')), findsNothing);
   });
 
   testWidgets('a done task shows no time', (tester) async {

@@ -46,7 +46,7 @@ import '../../data/attachment_limits.dart';
 import '../../data/note.dart';
 import '../../data/task_details.dart';
 import '../../data/task_folds.dart';
-import '../../data/task_index.dart' show TaskTime, wordsDigest;
+import '../../data/task_index.dart' show TaskDue, wordsDigest;
 import '../../data/task_lines.dart';
 import '../../data/note_format.dart';
 import '../../data/shortcut_prefs.dart';
@@ -78,7 +78,7 @@ import '../note_day_scope.dart';
 import '../calendar/meeting_line.dart';
 import '../reminders/note_time_mark.dart';
 import '../reminders/reminder_notices.dart' show ReminderIcons;
-import '../reminders/reminder_time.dart' show dateOnly, listWhen;
+import '../reminders/reminder_time.dart' show dateOnly, listWhen, reminderDay;
 import 'note_header.dart';
 import '../store_rating_scope.dart';
 import '../tag_ui.dart';
@@ -173,12 +173,12 @@ typedef ImagePrepared =
 typedef AttachmentUploadProgressFor =
     ValueListenable<double?> Function(String hash);
 
-/// Where an editor reads the times of its note's open tasks: [of] gives them
-/// by [wordsDigest] of each task's words, and [changes] says when they may
-/// have changed.
+/// Where an editor reads the times of its note's open tasks, or their day
+/// when they have no hour: [of] gives them by [wordsDigest] of each task's
+/// words, and [changes] says when they may have changed.
 typedef NoteTaskTimes = ({
   Listenable changes,
-  Map<String, TaskTime> Function(String noteId) of,
+  Map<String, TaskDue> Function(String noteId) of,
 });
 
 /// Which of a note's open tasks repeat, by [wordsDigest] of their words, as
@@ -726,7 +726,7 @@ class NoteEditorState extends State<NoteEditor>
 
   /// The times [NoteEditor.taskTimes] gives this note, by the digest of each
   /// task's words.
-  Map<String, TaskTime> _taskTimes = const {};
+  Map<String, TaskDue> _taskTimes = const {};
 
   /// The digests of this note's tasks that repeat.
   Set<String> _taskRepeats = const {};
@@ -736,9 +736,9 @@ class NoteEditorState extends State<NoteEditor>
 
   /// The time each task line shows, by line, for [_lineTimesText] and
   /// [_lineTimesFrom].
-  Map<int, TaskTime> _lineTimes = const {};
+  Map<int, TaskDue> _lineTimes = const {};
   String? _lineTimesText;
-  Map<String, TaskTime>? _lineTimesFrom;
+  Map<String, TaskDue>? _lineTimesFrom;
 
   /// The last [NoteEditor.onCalculations] answer, for the note it was about.
   (String, bool)? _calculationsSaid;
@@ -7983,11 +7983,12 @@ class NoteEditorState extends State<NoteEditor>
     });
   }
 
-  /// The time each task line shows, by line. A task whose words were just
-  /// edited keeps the time its line showed until the tasks read the new
-  /// words, so typing never makes the time blink. With the text as it was,
-  /// only the tasks' own times count, so a time taken away goes at once.
-  Map<int, TaskTime> _timedLines() {
+  /// The time, or the day with no hour, each task line shows, by line. A
+  /// task whose words were just edited keeps what its line showed until the
+  /// tasks read the new words, so typing never makes the time blink. With
+  /// the text as it was, only the tasks' own times count, so a time taken
+  /// away goes at once.
+  Map<int, TaskDue> _timedLines() {
     final text = _controller.text;
     final times = _taskTimes;
     if (identical(text, _lineTimesText) && identical(times, _lineTimesFrom)) {
@@ -7999,7 +8000,7 @@ class NoteEditorState extends State<NoteEditor>
         before != null &&
         before != text &&
         '\n'.allMatches(before).length == '\n'.allMatches(text).length;
-    final timed = <int, TaskTime>{};
+    final timed = <int, TaskDue>{};
     final digests = <int, String>{};
     if (times.isNotEmpty) {
       var line = 0;
@@ -8028,19 +8029,23 @@ class NoteEditorState extends State<NoteEditor>
   /// The room between an inline time's bell and its time.
   static const double _bellGap = 4;
 
-  /// A task's time after its words, in the quiet ink of the line's own
-  /// size, with the bell before it when it reminds, or null on a line
-  /// without one.
+  /// A task's time after its words, or its day ("Tomorrow") when it has no
+  /// hour, in the quiet ink of the line's own size, with the bell before it
+  /// when it reminds, or null on a line without one.
   LineTrailing? _timeAfter(
     int line,
     TextStyle style,
     TextScaler scaler,
     Color ink,
   ) {
-    final time = _timedLines()[line];
-    if (time == null) return null;
+    final due = _timedLines()[line];
+    if (due == null) return null;
     final now = widget.now?.call() ?? DateTime.now();
-    final text = listWhen(time.day, time.minute, today: dateOnly(now));
+    final alert = due.time?.alert ?? false;
+    final text = switch (due.time) {
+      final time? => listWhen(time.day, time.minute, today: dateOnly(now)),
+      null => reminderDay(due.day, today: dateOnly(now)),
+    };
     final drawn = style.copyWith(color: ink);
     final painter = TextPainter(
       text: TextSpan(text: text, style: drawn),
@@ -8049,11 +8054,11 @@ class NoteEditorState extends State<NoteEditor>
       maxLines: 1,
     )..layout();
     final glyph = scaler.scale(drawn.fontSize ?? 16);
-    final bell = time.alert ? glyph : 0.0;
+    final bell = alert ? glyph : 0.0;
     final repeats = _taskRepeats.contains(_lineDigests[line]);
     final width =
         painter.width +
-        (time.alert ? bell + _bellGap : 0) +
+        (alert ? bell + _bellGap : 0) +
         (repeats ? glyph + _bellGap : 0);
     painter.dispose();
     final words = Text(
@@ -8066,11 +8071,11 @@ class NoteEditorState extends State<NoteEditor>
     );
     return (
       child: IgnorePointer(
-        child: time.alert || repeats
+        child: alert || repeats
             ? Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (time.alert) ...[
+                  if (alert) ...[
                     KapyIcon(
                       ReminderIcons.bell,
                       key: ValueKey('task-time-bell-$line'),

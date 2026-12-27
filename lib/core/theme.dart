@@ -1542,6 +1542,10 @@ class AppTypeScale {
 
   /// The lockup on the empty state, the one display-sized thing in the app.
   static double get display => _touch ? 34 : 32;
+
+  /// What a task's or the Calendar's pane holds, named over it: a task's
+  /// words, a meeting's or a note's name. Set semibold, 5 more for its line.
+  static double get paneTitle => _touch ? 22 : 17;
 }
 
 /// Geist's tracking by size: tighter as text grows, a little open at 13 and

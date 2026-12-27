@@ -7,10 +7,6 @@ import 'package:kapy_notes/calendar/calendar_source.dart';
 import 'package:kapy_notes/core/iconography.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/region_time.dart';
-import 'package:kapy_notes/data/stamped.dart';
-import 'package:kapy_notes/data/task_board.dart';
-import 'package:kapy_notes/data/task_index.dart';
-import 'package:kapy_notes/data/task_repeat.dart';
 import 'package:kapy_notes/ui/calendar/add_to_calendar.dart';
 import 'package:kapy_notes/ui/calendar/calendar_details.dart';
 import 'package:kapy_notes/ui/calendar/calendar_memory.dart';
@@ -20,7 +16,6 @@ import 'package:kapy_notes/ui/reminders/when_picker.dart';
 import 'package:kapy_notes/ui/reminders/when_route.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../calendar/agenda_fixtures.dart';
 import '../calendar/calendar_fakes.dart';
 import '../calendar/recording_handoff.dart';
 import '../test_fonts.dart';
@@ -80,17 +75,17 @@ void main() {
     return log;
   }
 
-  testWidgets('a timed task\'s Details offers Add to calendar beside Open in '
-      'Tasks, and with nothing connected a Mac offers four calendars', (
+  testWidgets('a timed note\'s Details offers Add to calendar beside Open '
+      'note, and with nothing connected a Mac offers four calendars', (
     tester,
   ) async {
     final handoff = RecordingHandoff().install();
-    await details(tester, const TaskPick('call:Send the deck'));
+    await details(tester, const NotePick('quote'));
     expect(add, findsOneWidget);
     expect(find.text(addToCalendarLabel), findsOneWidget);
     expect(
       tester.getTopLeft(add).dx,
-      greaterThan(tester.getTopRight(key('calendar-details-open-in-tasks')).dx),
+      greaterThan(tester.getTopRight(key('calendar-details-open-note')).dx),
     );
 
     await tester.tap(add);
@@ -117,17 +112,17 @@ void main() {
     await tester.pumpAndSettle();
     final (choice, draft) = handoff.opened.single;
     expect(choice, const CalendarChoice(CalendarApp.google));
-    expect(draft.title, 'Send the deck');
-    expect(draft.start, DateTime(2026, 12, 10, 12));
-    expect(draft.end, DateTime(2026, 12, 10, 12, 30));
-    expect(draft.from, 'From “Call with Arjun” in Kapy Notes');
+    expect(draft.title, 'Quote for the deck');
+    expect(draft.start, DateTime(2026, 12, 10, 16));
+    expect(draft.end, DateTime(2026, 12, 10, 16, 30));
+    expect(draft.from, 'From “Quote for the deck” in Kapy Notes');
   }, variant: onMac);
 
   testWidgets('a click outside closes the choice and nothing opens', (
     tester,
   ) async {
     final handoff = RecordingHandoff().install();
-    await details(tester, const TaskPick('call:Send the deck'));
+    await details(tester, const NotePick('quote'));
     await tester.tap(add);
     await tester.pumpAndSettle();
     await tester.tapAt(const Offset(1400, 880));
@@ -153,77 +148,10 @@ void main() {
     expect(draft.from, 'From “Quote for the deck” in Kapy Notes');
   }, variant: onMac);
 
-  testWidgets('a repeating task\'s Details offers Add once to calendar, and '
-      'one that doesn\'t repeat Add to calendar', (tester) async {
+  testWidgets('a note with no time has no Add to calendar', (tester) async {
     RecordingHandoff().install();
-    final call = agendaNote(
-      'call',
-      'Call with Arjun\nSend the deck',
-      DateTime(2026, 12, 9, 15),
-    );
-    final item = agendaItem(call, 'Send the deck');
-    final daily = TaskItem(
-      entry: item.entry.copyWith(
-        time: Stamped(TaskTime(calendarToday, 720, alert: false), 1),
-        repeat: Stamped(
-          TaskRepeat(every: RepeatEvery.day, start: calendarToday),
-          1,
-        ),
-      ),
-      note: item.note,
-      words: item.words,
-      line: item.line,
-    );
-    await details(
-      tester,
-      TaskPick(daily.entry.id),
-      agenda: agendaOf(
-        open: [daily],
-        notes: [call],
-        times: FakeCalendarTimes(
-          tasks: {
-            'Send the deck': (day: calendarToday, minute: 720, alert: false),
-          },
-        ),
-      ),
-    );
-    expect(
-      find.descendant(of: add, matching: find.text(addOnceToCalendarLabel)),
-      findsOneWidget,
-    );
-    await details(tester, const TaskPick('call:Send the deck'));
-    expect(
-      find.descendant(of: add, matching: find.text(addToCalendarLabel)),
-      findsOneWidget,
-    );
-  }, variant: onMac);
-
-  testWidgets('a task or note with no time, or a task done, has no Add to '
-      'calendar', (tester) async {
-    RecordingHandoff().install();
-    await details(tester, const TaskPick('call:Book the train'));
-    expect(key('calendar-details-open-in-tasks'), findsOneWidget);
-    expect(add, findsNothing);
     await details(tester, const NotePick('call'));
     expect(key('calendar-details-open-note'), findsOneWidget);
-    expect(add, findsNothing);
-    final agenda = boardAgenda(
-      times: FakeCalendarTimes(
-        tasks: {
-          'Move the notes into the release page': (
-            day: calendarToday,
-            minute: 540,
-            alert: false,
-          ),
-        },
-      ),
-    ).agenda;
-    final ticked = agenda
-        .tasksOn(calendarToday)
-        .firstWhere((task) => task.done);
-    expect(ticked.time, isNotNull);
-    await details(tester, TaskPick(ticked.id), agenda: agenda);
-    expect(key('calendar-details-open-in-tasks'), findsOneWidget);
     expect(add, findsNothing);
   }, variant: onMac);
 
@@ -231,7 +159,7 @@ void main() {
       'choice', (tester) async {
     final handoff = RecordingHandoff().install();
     final source = await sourceWith(tester, const [], deviceOn: true);
-    await details(tester, const TaskPick('call:Send the deck'), source: source);
+    await details(tester, const NotePick('quote'), source: source);
     await tester.tap(add);
     await tester.pumpAndSettle();
     expect(find.text('Google Calendar'), findsNothing);
@@ -247,7 +175,7 @@ void main() {
       googleAccount(),
       outlookAccount,
     ], deviceOn: true);
-    await details(tester, const TaskPick('call:Send the deck'), source: source);
+    await details(tester, const NotePick('quote'), source: source);
     await tester.tap(add);
     await tester.pumpAndSettle();
     double y(String text) => tester.getTopLeft(find.text(text)).dy;
@@ -265,7 +193,7 @@ void main() {
   testWidgets('on Linux the choice has Google Calendar and both Outlooks, '
       'and no device calendar', (tester) async {
     RecordingHandoff(canAdd: false).install();
-    await details(tester, const TaskPick('call:Send the deck'));
+    await details(tester, const NotePick('quote'));
     await tester.tap(add);
     await tester.pumpAndSettle();
     expect(find.text('Apple Calendar'), findsNothing);
@@ -277,7 +205,7 @@ void main() {
   testWidgets('a calendar that doesn\'t open says so', (tester) async {
     RecordingHandoff(opens: false).install();
     final source = await sourceWith(tester, const [], deviceOn: true);
-    await details(tester, const TaskPick('call:Send the deck'), source: source);
+    await details(tester, const NotePick('quote'), source: source);
     await tester.tap(add);
     await tester.pumpAndSettle();
     expect(find.text(addToCalendarFailed), findsOneWidget);
@@ -296,7 +224,7 @@ void main() {
           child: TextButton(
             onPressed: () => showCalendarDetails(
               context,
-              pick: const TaskPick('call:Send the deck'),
+              pick: const NotePick('quote'),
               agenda: boardAgenda().agenda,
               events: const [],
               source: null,
@@ -461,7 +389,7 @@ void main() {
   group('goldens', () {
     for (final brightness in Brightness.values) {
       final name = brightness.name;
-      testWidgets('a timed task\'s Details with the choice open, $name', (
+      testWidgets('a timed note\'s Details with the choice open, $name', (
         tester,
       ) async {
         RecordingHandoff().install();
@@ -473,7 +401,7 @@ void main() {
             child: SizedBox(
               width: CalendarDetails.width,
               child: CalendarDetails(
-                pick: const TaskPick('call:Send the deck'),
+                pick: const NotePick('quote'),
                 agenda: boardAgenda().agenda,
                 events: const [],
                 source: null,
@@ -496,7 +424,7 @@ void main() {
       }, variant: onMac);
     }
 
-    testWidgets('a phone\'s choice over a task\'s Details, dark', (
+    testWidgets('a phone\'s choice over a note\'s Details, dark', (
       tester,
     ) async {
       RecordingHandoff().install();
@@ -508,7 +436,7 @@ void main() {
             child: TextButton(
               onPressed: () => showCalendarDetails(
                 context,
-                pick: const TaskPick('call:Send the deck'),
+                pick: const NotePick('quote'),
                 agenda: boardAgenda().agenda,
                 events: const [],
                 source: null,
