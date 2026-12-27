@@ -336,7 +336,11 @@ int wmain(int argc, wchar_t** argv) {
   if (windowed) SetTimer(window, 1, (UINT)(seconds * 1000), nullptr);
   MSG message;
   while (windowed && GetMessageW(&message, nullptr, 0, 0)) {
-    if (message.message == WM_TIMER) DestroyWindow(window);
+    // Only its own timer: Windows sends the thread others of its own.
+    if (message.message == WM_TIMER && message.hwnd == window &&
+        message.wParam == 1) {
+      DestroyWindow(window);
+    }
     TranslateMessage(&message);
     DispatchMessageW(&message);
   }
