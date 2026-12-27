@@ -144,11 +144,7 @@ void main() {
   });
 
   LocalModelStore storeFor(LocalSpeechModel model, http.Client client) =>
-      LocalModelStore(
-        catalogue: [model],
-        directory: temp,
-        client: client,
-      );
+      LocalModelStore(catalogue: [model], directory: temp, client: client);
 
   group('waiting for Wi-Fi', () {
     final bodies = {'encoder.onnx': _bytes(300)};
@@ -202,7 +198,10 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       await store.download(model);
       expect(fetches, greaterThan(0));
-      expect(store.stateOf(model).status, isNot(LocalModelStatus.waitingForWifi));
+      expect(
+        store.stateOf(model).status,
+        isNot(LocalModelStatus.waitingForWifi),
+      );
     });
 
     test('already on Wi-Fi, it downloads straight away', () async {
@@ -267,6 +266,14 @@ void main() {
       expect(MobileData.isOnlyMobile([none]), isFalse);
     });
 
+    test('offline only with no connection of any kind', () {
+      expect(MobileData.isOffline([none]), isTrue);
+      expect(MobileData.isOffline([]), isFalse);
+      expect(MobileData.isOffline([mobile]), isFalse);
+      expect(MobileData.isOffline([vpn]), isFalse);
+      expect(MobileData.isOffline([wifi, none]), isFalse);
+    });
+
     test('starts a wait only on Wi-Fi or Ethernet', () {
       expect(MobileData.isUnmetered([wifi]), isTrue);
       expect(MobileData.isUnmetered([wifi, mobile]), isTrue);
@@ -296,10 +303,19 @@ void main() {
     expect(state.progress, 1);
 
     final dir = await store.directoryFor(model);
-    expect(File('${dir.path}/encoder.onnx').readAsBytesSync(), bodies['encoder.onnx']);
-    expect(File('${dir.path}/tokens.txt').readAsBytesSync(), bodies['tokens.txt']);
+    expect(
+      File('${dir.path}/encoder.onnx').readAsBytesSync(),
+      bodies['encoder.onnx'],
+    );
+    expect(
+      File('${dir.path}/tokens.txt').readAsBytesSync(),
+      bodies['tokens.txt'],
+    );
     // No part files left behind.
-    expect(dir.listSync().map((e) => e.uri.pathSegments.last), isNot(contains('encoder.onnx.part')));
+    expect(
+      dir.listSync().map((e) => e.uri.pathSegments.last),
+      isNot(contains('encoder.onnx.part')),
+    );
   });
 
   test('a second store finds what the first one downloaded', () async {
@@ -330,7 +346,11 @@ void main() {
 
     await store.download(model);
     expect(store.stateOf(model).status, LocalModelStatus.failed);
-    expect(store.stateOf(model).receivedBytes, 200, reason: 'kept for the retry');
+    expect(
+      store.stateOf(model).receivedBytes,
+      200,
+      reason: 'kept for the retry',
+    );
 
     final full = _Server(bodies);
     final resumed = LocalModelStore(
@@ -346,27 +366,39 @@ void main() {
     expect(full.requests.single.headers['range'], 'bytes=200-');
     expect(full.served['encoder.onnx'], 300, reason: 'only the remainder');
     final dir = await resumed.directoryFor(model);
-    expect(File('${dir.path}/encoder.onnx').readAsBytesSync(), bodies['encoder.onnx']);
+    expect(
+      File('${dir.path}/encoder.onnx').readAsBytesSync(),
+      bodies['encoder.onnx'],
+    );
   });
 
-  test('a server that ignores the range header still lands correct bytes', () async {
-    final bodies = {'encoder.onnx': _bytes(400)};
-    final model = _model(bodies);
+  test(
+    'a server that ignores the range header still lands correct bytes',
+    () async {
+      final bodies = {'encoder.onnx': _bytes(400)};
+      final model = _model(bodies);
 
-    await storeFor(model, _Server(bodies, truncateTo: 100).client).download(model);
+      await storeFor(
+        model,
+        _Server(bodies, truncateTo: 100).client,
+      ).download(model);
 
-    final server = _Server(bodies, honoursRange: false);
-    final store = storeFor(model, server.client);
-    addTearDown(store.dispose);
+      final server = _Server(bodies, honoursRange: false);
+      final store = storeFor(model, server.client);
+      addTearDown(store.dispose);
 
-    await store.download(model);
+      await store.download(model);
 
-    expect(store.stateOf(model).status, LocalModelStatus.ready);
-    final dir = await store.directoryFor(model);
-    // The whole body was written over the partial one rather than appended to
-    // it, which is the only way the checksum can pass here.
-    expect(File('${dir.path}/encoder.onnx').readAsBytesSync(), bodies['encoder.onnx']);
-  });
+      expect(store.stateOf(model).status, LocalModelStatus.ready);
+      final dir = await store.directoryFor(model);
+      // The whole body was written over the partial one rather than appended to
+      // it, which is the only way the checksum can pass here.
+      expect(
+        File('${dir.path}/encoder.onnx').readAsBytesSync(),
+        bodies['encoder.onnx'],
+      );
+    },
+  );
 
   test('bytes that fail their checksum are thrown away, not kept', () async {
     final model = _model({'encoder.onnx': _bytes(300)});

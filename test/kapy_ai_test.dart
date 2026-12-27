@@ -2895,6 +2895,31 @@ void main() {
       await tester.pump();
     }
 
+    testWidgets('to a finger, a swipe left shows Rename and Delete, as a '
+        'long press does, and a swipe right puts them away', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      final ai = await open(tester);
+      final rename = find.byKey(const ValueKey('kapy-ai-rename-today'));
+      final delete = find.byKey(const ValueKey('kapy-ai-delete-today'));
+      final row = find.byKey(const ValueKey('kapy-ai-chat-today'));
+      expect(rename, findsNothing);
+
+      await tester.fling(row, const Offset(-120, 0), 800);
+      await tester.pumpAndSettle();
+      expect(rename, findsOneWidget);
+      expect(delete, findsOneWidget);
+
+      await tester.fling(row, const Offset(120, 0), 800);
+      await tester.pumpAndSettle();
+      expect(rename, findsNothing);
+
+      await tester.longPress(row);
+      await tester.pumpAndSettle();
+      expect(rename, findsOneWidget);
+      expect(ai.calls, isEmpty, reason: 'neither opens the chat');
+    });
+
     testWidgets('renames in place: ↵ saves', (tester) async {
       final ai = await open(tester);
       await hover(tester, 'today');
@@ -3924,6 +3949,7 @@ void main() {
         KapyModel model = KapyModel.cloud,
         List<String> leftOut = const [],
         int? credits,
+        KapyWeb? web,
       }) => KapyMessage(
         id: 'a',
         role: KapyRole.assistant,
@@ -3933,6 +3959,7 @@ void main() {
         leftOut: leftOut,
         credits: credits,
         act: act,
+        web: web,
       );
 
       Future<void> change(
@@ -3947,24 +3974,30 @@ void main() {
         KapyPending? pending,
         Future<void> Function()? then,
         bool attached = true,
+        List<KapySearchLine> searching = const [],
+        bool webSearch = true,
       }) {
         final ai =
             FakeKapyAi(
-              pro: true,
-              usage: CloudUsage(
-                remaining: 494,
-                limit: 500,
-                resetsAt: DateTime(2026, 12),
-              ),
-            )..set(
-              model: KapyModel.cloud,
-              current: _chat(
-                'c1',
-                'Kyoto in April',
-                messages: [_question(question), ?reply],
-              ),
-              pending: pending,
-            );
+                pro: true,
+                usage: CloudUsage(
+                  remaining: 494,
+                  limit: 500,
+                  resetsAt: DateTime(2026, 12),
+                ),
+              )
+              ..set(
+                model: KapyModel.cloud,
+                current: _chat(
+                  'c1',
+                  'Kyoto in April',
+                  messages: [_question(question), ?reply],
+                ),
+                pending: pending,
+                answering: searching.isNotEmpty,
+              )
+              ..searchLines = searching;
+        if (!webSearch) ai.webSearch = false;
         if (undoable) ai.undoable.add('a');
         if (applicable) ai.applicable.add('a');
         final controller = KapyAiPanelController()
@@ -4142,6 +4175,138 @@ void main() {
               brightness: brightness,
               phone: phone,
               undoable: true,
+            );
+          });
+
+          testWidgets('a change that searched the web, with its words and '
+              'sites, $where', (tester) async {
+            await change(
+              tester,
+              'change_searched_$where',
+              'Look up the visa rules and add them to this note',
+              answer(
+                'Added the visa rules to this note, from 3 sites.',
+                credits: 3,
+                web: const KapyWeb(
+                  status: KapyWebStatus.searched,
+                  words: [
+                    'Portugal Schengen visa Indian citizens',
+                    'Schengen visa documents VFS India',
+                  ],
+                  sources: [
+                    (url: 'https://www.vfsglobal.com/', title: 'VFS Global'),
+                    (url: 'https://vistos.mne.gov.pt/', title: 'Vistos'),
+                    (
+                      url: 'https://www.schengenvisainfo.com/',
+                      title: 'Schengen Visa Info',
+                    ),
+                  ],
+                ),
+                act: const KapyAct(
+                  status: KapyActStatus.applied,
+                  added: 6,
+                  noteId: 'n1',
+                  sources: [
+                    'https://www.vfsglobal.com/',
+                    'https://vistos.mne.gov.pt/',
+                    'https://www.schengenvisainfo.com/',
+                  ],
+                ),
+              ),
+              brightness: brightness,
+              phone: phone,
+              undoable: true,
+            );
+          });
+
+          testWidgets('before the first search, $where', (tester) async {
+            await change(
+              tester,
+              'web_notice_$where',
+              'Is Pena Palace open on Mondays?',
+              null,
+              brightness: brightness,
+              phone: phone,
+              pending: const KapyWebSearchAsk([
+                'Pena Palace opening hours Monday',
+              ]),
+            );
+          });
+
+          testWidgets('before a search on words from the notes, $where', (
+            tester,
+          ) async {
+            await change(
+              tester,
+              'web_notice_note_words_$where',
+              'Is it open late on Fridays?',
+              null,
+              brightness: brightness,
+              phone: phone,
+              pending: const KapyWebSearchAsk(
+                ['Bombay Canteen opening hours Friday'],
+                fromNotes: ['Bombay Canteen'],
+                first: false,
+              ),
+            );
+          });
+
+          testWidgets('searching, $where', (tester) async {
+            await change(
+              tester,
+              'web_searching_$where',
+              'Look up the visa rules and add them to this note',
+              null,
+              brightness: brightness,
+              phone: phone,
+              searching: const [
+                (words: 'Portugal Schengen visa Indian citizens', done: true),
+                (words: 'Schengen visa documents VFS India', done: false),
+              ],
+            );
+          });
+
+          testWidgets('an answer with its sources, $where', (tester) async {
+            await change(
+              tester,
+              'web_sources_$where',
+              'Is Pena Palace open on Mondays?',
+              answer(
+                'Yes. Pena Palace is open every day, Mondays included, from '
+                '9:30 to 18:30, with the last entry at 17:45.',
+                credits: 3,
+                web: const KapyWeb(
+                  status: KapyWebStatus.searched,
+                  words: ['Pena Palace opening hours Monday'],
+                  sources: [
+                    (url: 'https://www.parquesdesintra.pt/en/', title: 'P'),
+                    (url: 'https://www.visitportugal.com/', title: 'V'),
+                    (url: 'https://www.timeout.com/lisbon', title: 'T'),
+                  ],
+                ),
+              ),
+              brightness: brightness,
+              phone: phone,
+            );
+          });
+
+          testWidgets('searching switched off, $where', (tester) async {
+            await change(
+              tester,
+              'web_off_$where',
+              'Is Pena Palace open on Mondays?',
+              answer(
+                'I can’t check this live. As far as I know, Pena Palace opens '
+                'every day, Mondays included, but its hours change with the '
+                'seasons, so check before you go.',
+                web: const KapyWeb(
+                  status: KapyWebStatus.off,
+                  words: ['Pena Palace opening hours Monday'],
+                ),
+              ),
+              brightness: brightness,
+              phone: phone,
+              webSearch: false,
             );
           });
 

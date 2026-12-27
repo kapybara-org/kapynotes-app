@@ -431,7 +431,7 @@ void main() {
     expect(dayInCapsule, findsNothing);
     expect(dot, findsNothing);
 
-    await width(900);
+    await width(880);
     expect(restart, findsOneWidget);
     expect(dayInCapsule, findsOneWidget);
     expect(dot, findsNothing);
@@ -531,11 +531,11 @@ void main() {
     final store = _MemoryStore();
     final (checker, _) = await _readyChecker(store);
     await _pump(tester, store, checker: checker);
-    tester.view.physicalSize = const Size(900, 700);
+    tester.view.physicalSize = const Size(880, 700);
     await tester.pumpAndSettle();
     final restart = find.byKey(const ValueKey('toolbar-update-restart'));
     expect(restart, findsOneWidget);
-    final navigator = await openNavigator(tester, 900);
+    final navigator = await openNavigator(tester, 880);
     expect(tester.takeException(), isNull);
     expect(restart, findsOneWidget, reason: 'Update stays where it was');
     expect(
@@ -682,14 +682,14 @@ void main() {
     await _pump(tester, store, checker: checker);
     final restart = find.byKey(const ValueKey('toolbar-update-restart'));
     final widths = <double, bool>{};
-    for (final width in [860.0, 900.0]) {
+    for (final width in [840.0, 880.0]) {
       tester.view.physicalSize = Size(width, 700);
       await tester.pumpAndSettle();
       widths[width] = restart.evaluate().isNotEmpty;
     }
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
     addTearDown(mouse.removePointer);
-    await mouse.addPointer(location: const Offset(890, 600));
+    await mouse.addPointer(location: const Offset(870, 600));
     await mouse.moveTo(
       tester.getCenter(find.byKey(const ValueKey('day-strip-date'))),
     );
@@ -697,13 +697,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('day-navigator')), findsOneWidget);
 
-    tester.view.physicalSize = const Size(860, 700);
+    tester.view.physicalSize = const Size(840, 700);
     await tester.pumpAndSettle();
-    await mouse.moveTo(const Offset(430, 600));
+    await mouse.moveTo(const Offset(420, 600));
     await tester.pump(DayNavigator.closeDelay);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('day-navigator')), findsNothing);
-    expect(restart.evaluate().isNotEmpty, widths[860]);
+    expect(restart.evaluate().isNotEmpty, widths[840]);
   });
 
   testWidgets('a download that fails to install says so, and goes back to '

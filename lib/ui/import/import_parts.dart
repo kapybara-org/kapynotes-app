@@ -9,7 +9,10 @@ import '../../data/folders.dart';
 import '../../export/importer.dart' as backup;
 import '../../import/import_model.dart';
 import '../../import/import_writer.dart';
+import '../../import/task_lists.dart' show importedTaskMinute;
 import '../../sync/device_name.dart' show thisDeviceWord, thisPhoneWord;
+import '../reminders/reminder_time.dart' show minuteTime;
+import '../settings_rows.dart' show SettingsSwitch;
 import '../sharing_sheet.dart';
 import '../store_rating_scope.dart';
 
@@ -124,7 +127,7 @@ class ImportFrame extends StatelessWidget {
     final Widget content;
     if (list != null) {
       content = SizedBox(
-        height: math.min(452, media.height - 82),
+        height: math.min(472, media.height - 82),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -490,8 +493,9 @@ class ImportAppMark extends StatelessWidget {
         switch (app) {
           ImportApp.appleNotes => KapyIcons.noteOutlined,
           ImportApp.reminders => KapyIcons.checklistRounded,
+          ImportApp.microsoftTodo => KapyIcons.tasksOutlined,
           ImportApp.keep => KapyIcons.stickyNoteOutlined,
-          ImportApp.other => KapyIcons.folderOutlined,
+          ImportApp.other => KapyIcons.diskFolderOutlined,
           _ => KapyIcons.archiveOutlined,
         },
         size: size,
@@ -800,6 +804,7 @@ class ImportSummary extends StatelessWidget {
     this.source,
     this.large = false,
     this.lines = const [],
+    this.choice,
     this.leftOut = const [],
     this.limit,
     this.onUpgrade,
@@ -810,6 +815,9 @@ class ImportSummary extends StatelessWidget {
   final String? source;
   final bool large;
   final List<String> lines;
+
+  /// What the person picks before importing, under the lines.
+  final Widget? choice;
   final List<String> leftOut;
   final String? limit;
   final VoidCallback? onUpgrade;
@@ -837,6 +845,7 @@ class ImportSummary extends StatelessWidget {
             style: _body(context, color: large ? palette.textSecondary : null),
           ),
         ],
+        if (choice case final choice?) ...[const SizedBox(height: 14), choice],
         if (leftOut.isNotEmpty) ...[
           const SizedBox(height: 18),
           Text('Left out', style: _quiet(context)),
@@ -866,6 +875,155 @@ class ImportSummary extends StatelessWidget {
         if (storage case final storage?) ...[
           const SizedBox(height: 18),
           Text(storage, style: _body(context)),
+        ],
+      ],
+    );
+  }
+}
+
+/// One list to pick before importing: picked or not, and [here] when an
+/// earlier import already brought it.
+typedef ImportListRow = ({ImportGroup group, bool picked, bool here});
+
+/// The lists an app offers, each with a tick and how many tasks it brings,
+/// and whether the finished tasks come too.
+class ImportListChoice extends StatelessWidget {
+  const ImportListChoice({
+    super.key,
+    required this.groups,
+    required this.finished,
+    required this.onPick,
+    required this.onFinished,
+    required this.asSheet,
+  });
+
+  final List<ImportListRow> groups;
+  final bool finished;
+  final void Function(String key, bool picked) onPick;
+  final ValueChanged<bool> onFinished;
+  final bool asSheet;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final phone = asSheet;
+    final name = chromeStyle(
+      size: phone ? 16 : 13,
+      line: phone ? 21 : 17,
+      weight: AppWeight.regular,
+      color: palette.textPrimary,
+    );
+    final quiet = chromeStyle(
+      size: phone ? 15 : 12.5,
+      line: phone ? 20 : 16,
+      weight: AppWeight.regular,
+      color: palette.textTertiary,
+      tabular: true,
+    );
+    final rowPadding = phone
+        ? const EdgeInsets.fromLTRB(16, 12, 16, 12)
+        : const EdgeInsets.fromLTRB(10, 7, 12, 7);
+    final anyFinished = groups.any((row) => row.group.finished > 0);
+    Widget row(int i, ImportListRow row) {
+      final group = row.group;
+      final brings = group.open + (finished ? group.finished : 0);
+      final live = !row.here && brings > 0;
+      final note = row.here
+          ? 'Already here'
+          : brings == 0
+          ? (group.finished > 0 ? 'Only finished' : 'Empty')
+          : '$brings ${brings == 1 ? 'task' : 'tasks'}';
+      final label = group.name.trim().isEmpty ? 'Tasks' : group.name.trim();
+      return Semantics(
+        key: ValueKey('import-list-${group.key}'),
+        button: true,
+        enabled: live,
+        checked: row.picked,
+        label:
+            '$label, ${row.here ? 'already here' : '$brings ${brings == 1 ? 'task' : 'tasks'}'}',
+        excludeSemantics: true,
+        child: InkWell(
+          onTap: live ? () => onPick(group.key, !row.picked) : null,
+          child: Container(
+            padding: rowPadding,
+            decoration: BoxDecoration(
+              border: i == 0
+                  ? null
+                  : Border(top: BorderSide(color: palette.paneEdge)),
+            ),
+            child: Row(
+              children: [
+                KapyIcon(
+                  row.picked
+                      ? KapyIcons.checkCircleRounded
+                      : KapyIcons.circleOutlined,
+                  size: phone ? 22 : 16,
+                  color: row.picked ? palette.accentFill : palette.textTertiary,
+                ),
+                SizedBox(width: phone ? 12 : 9),
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: live
+                        ? name
+                        : name.copyWith(color: palette.textTertiary),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Text(note, style: quiet),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(
+            phone ? AppRadii.card : AppRadii.control,
+          ),
+          child: ColoredBox(
+            color: palette.sidebarBackground,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final (i, group) in groups.indexed) row(i, group),
+              ],
+            ),
+          ),
+        ),
+        if (anyFinished) ...[
+          SizedBox(height: phone ? 10 : 8),
+          Semantics(
+            key: const ValueKey('import-finished'),
+            toggled: finished,
+            button: true,
+            label: 'Bring finished tasks too',
+            excludeSemantics: true,
+            child: InkWell(
+              onTap: () => onFinished(!finished),
+              borderRadius: BorderRadius.circular(AppRadii.control),
+              child: Padding(
+                padding: phone
+                    ? const EdgeInsets.fromLTRB(16, 10, 16, 10)
+                    : const EdgeInsets.fromLTRB(10, 6, 12, 6),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text('Bring finished tasks too', style: name),
+                    ),
+                    const SizedBox(width: 10),
+                    SettingsSwitch(value: finished),
+                  ],
+                ),
+              ),
+            ),
+          ),
         ],
       ],
     );
@@ -1050,8 +1208,8 @@ class ImportAppWords {
         'Do the same for each notebook, then choose all the files here.',
       ],
       note:
-          'Each notebook becomes a folder inside From Evernote. Tags, '
-          'checklists, pictures and dates come too.',
+          'Each Evernote notebook becomes a notebook inside From Evernote. '
+          'Tags, checklists, pictures and dates come too.',
       which: 'Choose the files Evernote saved. Their names end in “.enex”.',
     ),
     ImportApp.appleNotes when AppPlatform.isMacOS => const ImportAppWords(
@@ -1063,8 +1221,8 @@ class ImportAppWords {
             'Allow it. Kapy Notes only reads your notes.',
       ],
       note:
-          'Each folder becomes a folder inside From Apple Notes, and tags come '
-          'too. Pictures, PDFs, drawings and locked notes stay in Notes.',
+          'Each Apple Notes folder becomes a notebook inside From Apple Notes, '
+          'and tags come too. Pictures, PDFs, drawings and locked notes stay in Notes.',
       which: '',
       notAllowed: 'Kapy Notes can’t open Notes',
       allowIt:
@@ -1098,7 +1256,7 @@ class ImportAppWords {
             'whether Kapy Notes may see your reminders. Allow it.',
       ],
       note:
-          'Each list becomes a folder inside From Reminders. Tags and '
+          'Each list becomes a notebook inside From Reminders. Tags and '
           'pictures in Reminders stay behind.',
       which: '',
       notAllowed: 'Kapy Notes can’t see your reminders',
@@ -1107,6 +1265,29 @@ class ImportAppWords {
                 'Reminders.'
           : 'Allow it in Settings, under Apps, then Kapy Notes. Your '
                 'reminders stay as they are.',
+    ),
+    ImportApp.microsoftTodo => const ImportAppWords(
+      subtitle: 'Lists, steps and due dates',
+      short: 'Microsoft To Do',
+      steps: [
+        'Choose Sign in with Microsoft, and sign in with the account your '
+            'lists are in.',
+        'Microsoft asks whether Kapy Notes may read your tasks. Kapy Notes '
+            'only reads them, this once, and forgets the sign-in after. '
+            'Nothing in To Do changes.',
+        'Pick the lists to bring.',
+      ],
+      note:
+          'Each list becomes a note in From Microsoft To Do. Its tasks come '
+          'word for word, with their steps, notes, files, dates, reminders '
+          'and repeats. List groups, My Day, sharing and links to emails '
+          'don’t come across, and flagged emails stay in Outlook. Anything '
+          'else that can’t come is listed before you import.',
+      which: '',
+      notAllowed: 'Your work or school account needs permission first',
+      allowIt:
+          'Ask whoever looks after that account to allow Kapy Notes, or sign '
+          'in with a personal Microsoft account instead.',
     ),
     ImportApp.keep => ImportAppWords(
       subtitle: 'Notes, lists and labels',
@@ -1143,7 +1324,7 @@ class ImportAppWords {
       note:
           'On the free plan, open each project’s menu, choose Import & '
           'export, then Export as CSV, and choose those files instead. Each '
-          'project becomes a folder inside From Todoist.',
+          'project becomes a notebook inside From Todoist.',
       which: 'Choose the backup Todoist saved, or a project’s CSV file.',
     ),
     ImportApp.ticktick => const ImportAppWords(
@@ -1154,7 +1335,7 @@ class ImportAppWords {
         'Under Backup, choose Generate backup and save the file.',
         'Choose the file here.',
       ],
-      note: 'Each list becomes a folder inside From TickTick.',
+      note: 'Each list becomes a notebook inside From TickTick.',
       which: 'Choose the backup TickTick saved. Its name ends in “.csv”.',
     ),
     ImportApp.other => const ImportAppWords(
@@ -1166,7 +1347,7 @@ class ImportAppWords {
       ],
       note:
           'Bear, Obsidian, Notion, Simplenote and Joplin can all do this. '
-          'Folders, tags and pictures come too.',
+          'Their folders come in as notebooks. Tags and pictures come too.',
       which: 'Choose Markdown or text files, or a folder of them.',
     ),
     ImportApp.kapyBackup => const ImportAppWords(
@@ -1185,7 +1366,7 @@ class ImportAppWords {
   /// Why notes past the account's cap on folders and filed notes stay in
   /// My notes.
   static final _noRoom =
-      'because your folders already hold as many notes as an account can '
+      'because your notebooks already hold as many notes as an account can '
       '(${folderRecordsMax.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+$)'), (_) => ',')})';
 
   static String _notes(int count) => count == 1 ? '1 note' : '$count notes';
@@ -1193,23 +1374,28 @@ class ImportAppWords {
   /// Where an import will go, for its preview.
   String goes(ImportPlan plan) {
     final unfiled = plan.unfiled;
-    final dates = plan.datedTaskTotal == 0
+    final morning = minuteTime(importedTaskMinute);
+    final dates = plan.timedTaskTotal == 0
         ? ''
-        : ' Tasks with a date go in a note for that day, so they show on the '
-              'Tasks page then.';
+        : plan.dayOnlyTotal == 0
+        ? ' Tasks with a date show on their day in Tasks.'
+        : ' Tasks with a date show on their day in Tasks, at $morning '
+              'with no reminder when they had no time.';
     if (unfiled >= plan.noteTotal && unfiled > 0) {
       return 'They’ll go in My notes, $_noRoom.$dates';
     }
     final into = 'They’ll go in ${plan.rootFolder}';
     final where = switch (plan.read.app) {
-      ImportApp.evernote => '$into, with a folder for each notebook.',
+      ImportApp.evernote =>
+        '$into, with a notebook for each Evernote notebook.',
       ImportApp.keep => '$into. Labels become tags.',
-      ImportApp.todoist => '$into, with a folder for each project.',
+      ImportApp.todoist => '$into, with a notebook for each project.',
       ImportApp.ticktick ||
-      ImportApp.reminders => '$into, with a folder for each list.',
+      ImportApp.reminders => '$into, with a notebook for each list.',
+      ImportApp.microsoftTodo => '$into, a note for each list.',
       ImportApp.appleNotes when AppPlatform.isMacOS =>
-        '$into, with their folders.',
-      ImportApp.other => '$into, with their folders.',
+        '$into, with a notebook for each folder.',
+      ImportApp.other => '$into, with a notebook for each folder.',
       _ => '$into.',
     };
     final rest = unfiled == 0
@@ -1225,23 +1411,21 @@ class ImportAppWords {
       ImportApp.keep => 'labels, pictures and dates',
       ImportApp.todoist ||
       ImportApp.ticktick ||
-      ImportApp.reminders => 'tasks and dates',
+      ImportApp.reminders => 'tasks, dates and repeats',
+      ImportApp.microsoftTodo => 'steps, dates, reminders and repeats',
       ImportApp.appleNotes when AppPlatform.isMacOS => 'dates and tags',
       _ => 'dates, tags and pictures',
     };
-    final dated = plan.datedTaskTotal;
-    final days = dated == 0
-        ? ''
-        : dated == 1
-        ? ' The task with a date is in a note for its day.'
-        : ' The $dated tasks with a date are in notes for their days.';
+    final untouched = plan.read.app == ImportApp.microsoftTodo
+        ? ' Your lists in To Do are just as they were.'
+        : '';
     if (unfiled >= notes && unfiled > 0) {
-      return 'They’re in My notes with their $what, $_noRoom.$days';
+      return 'They’re in My notes with their $what, $_noRoom.$untouched';
     }
     final rest = unfiled == 0
         ? ''
         : ' ${_notes(unfiled)} ${unfiled == 1 ? 'is' : 'are'} in My notes, '
               '$_noRoom.';
-    return 'They’re in ${plan.rootFolder}, with their $what.$rest$days';
+    return 'They’re in ${plan.rootFolder}, with their $what.$rest$untouched';
   }
 }

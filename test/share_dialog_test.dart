@@ -670,10 +670,7 @@ void main() {
               final button = find.byKey(ValueKey('member-menu-${bob.userId}'));
               await tester.tap(button);
               await tester.pumpAndSettle();
-              final menu = find.byWidgetPredicate(
-                (widget) =>
-                    widget.runtimeType.toString().startsWith('_PopupMenu<'),
-              );
+              final menu = find.byType(KapyContextMenuSurface);
               expect(tester.getRect(menu).top, tester.getRect(button).bottom);
               await tester.tapAt(const Offset(4, 4));
               await tester.pumpAndSettle();
@@ -2318,6 +2315,89 @@ void main() {
     },
   );
 
+  test("a private copy keeps a meeting's words and what it came to, though "
+      'its sound never left the computer that recorded it', () async {
+    final root = await Directory.systemTemp.createTemp('kapy-copy-');
+    addTearDown(() => root.delete(recursive: true));
+    Device on(String user, String name) {
+      final device = Device(
+        server,
+        userId: user,
+        device: name,
+        media: Directory('${root.path}/$name')..createSync(),
+      );
+      addTearDown(device.dispose);
+      return device;
+    }
+
+    Future<void> settle(Device device) async {
+      for (var pass = 0; pass < 5; pass++) {
+        await device.sync.syncNow();
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+    }
+
+    final owner = on('user-4', 'owner');
+    final laptop = on('user-5', 'laptop');
+    await owner.boot();
+    await laptop.boot();
+    final note = owner.notes.create(body: 'Weekly sync');
+    owner.notes.updateDocument(
+      note.id,
+      'Weekly sync\n${NoteAttachmentRef.placeholder}',
+      const [],
+      [
+        NoteMeetingRef(
+          offset: 12,
+          hash: '${NoteMeetingRef.hashPrefix}2027-01-08-1015',
+          key: Uint8List(32)..fillRange(0, 32, 7),
+          startedAt: DateTime.utc(2027, 1, 8, 10, 15).millisecondsSinceEpoch,
+          durationMs: 4000,
+          stage: MeetingNoteStage.done,
+          transcript: VoiceTranscript(
+            lang: 'en',
+            engine: 'on-device',
+            at: 1799400000000,
+            segments: const [
+              TranscriptSegment(
+                s: 0,
+                e: 2000,
+                t: 'Launch moves to the 22nd',
+                speaker: 1,
+              ),
+            ],
+          ),
+          outline: MeetingOutline(
+            engine: 'cloud',
+            at: 1799400001000,
+            summary: 'The launch moves to the 22nd.',
+          ),
+        ),
+      ],
+    );
+    await settle(owner);
+    await owner.sharing.shareNoteWith(note.id, email: laptop.email);
+    await laptop.sharing.acceptInvite(server.outbox.single.token);
+    await settle(owner);
+    await settle(laptop);
+    final theirs = laptop.notes.notes.single;
+    expect(theirs.attachments.single, isA<NoteMeetingRef>());
+
+    await laptop.sharing.makePrivateCopy(theirs.id);
+    await laptop.sharing.leave(theirs.spaceId!, keepCopies: false);
+    await settle(laptop);
+
+    final phone = on('user-5', 'phone');
+    await phone.boot();
+    await settle(phone);
+    final copy = phone.notes.notes.single;
+    expect(copy.isShared, isFalse);
+    final meeting = copy.attachments.single as NoteMeetingRef;
+    expect(meeting.transcript!.segments.single.t, 'Launch moves to the 22nd');
+    expect(meeting.outline!.summary, 'The launch moves to the 22nd.');
+    expect(meeting.stage, MeetingNoteStage.done);
+  });
+
   testWidgets('Stop sharing brings the note home and Undo shares it again, '
       'and the ask, the toast and Undo agree', (tester) async {
     late Note note;
@@ -3630,7 +3710,10 @@ void main() {
     // looking; your own are where you left them.
     double top(String label) => tester.getTopLeft(find.text(label)).dy;
     final ownDay = tester.getTopLeft(today).dy;
-    expect(top('Pinned'), lessThan(top('Waiting for user-2')));
+    final pins = tester
+        .getTopLeft(find.byKey(const ValueKey('sidebar-pins')))
+        .dy;
+    expect(pins, lessThan(top('Waiting for user-2')));
     expect(top('Waiting for user-2'), lessThan(ownDay));
 
     // And a pinned note is lifted out of the section it came from rather
@@ -4453,7 +4536,53 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
     });
 
-    testWidgets('an invitation waits under the search field until answered', (
+    testWidgets('on a computer an invitation is a row under Waiting for '
+        "you, from its sender, with their address and what they let you do; "
+        'Decline declines it', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      server.user(alice.userId).name = 'Alice Moreau';
+      await tester.runAsync(() async {
+        await alice.boot();
+        await bob.boot();
+        final note = alice.notes.create(body: 'Plans');
+        await alice.sync.syncNow();
+        await alice.sharing.shareNoteWith(note.id, email: bob.email);
+        await bob.sharing.refresh();
+      });
+      final token = server.outbox.single.token;
+      await tester.pumpWidget(tabbed(bob, tab: SidebarTab.shared));
+      await tester.pumpAndSettle();
+
+      final row = find.byKey(ValueKey('sidebar-invite-$token'));
+      expect(find.text('Waiting for you'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('Waiting for you')).dy,
+        lessThan(tester.getTopLeft(row).dy),
+      );
+      expect(
+        find.descendant(of: row, matching: find.text('from Alice Moreau')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: row, matching: find.textContaining(alice.email)),
+        findsOneWidget,
+        reason: 'a name is only what a sender calls themselves',
+      );
+
+      await tester.runAsync(() async {
+        await tester.tap(find.byKey(ValueKey('sidebar-invite-decline-$token')));
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      });
+      await tester.pumpAndSettle();
+      expect(bob.sharing.invites, isEmpty);
+      expect(bob.sharing.teams, isEmpty);
+      expect(row, findsNothing);
+      bob.dispose();
+      await tester.pump(const Duration(seconds: 3));
+    });
+
+    testWidgets('an invitation waits at the top of the list until answered', (
       tester,
     ) async {
       await tester.runAsync(() async {
@@ -4480,8 +4609,9 @@ void main() {
       expect(card, findsOneWidget);
       double top(Finder finder) => tester.getTopLeft(finder).dy;
       expect(
-        top(card),
-        greaterThan(top(find.byKey(const ValueKey('sidebar-search-field')))),
+        top(card) - top(find.byType(Sidebar)),
+        lessThan(48),
+        reason: 'with no search field over it beside the rail',
       );
 
       await tester.runAsync(() async {
@@ -4495,6 +4625,69 @@ void main() {
       expect(switchedTo, SidebarTab.shared);
       expect(card, findsNothing);
       // Joining asks for a sync soon; the timer must not outlive the test.
+      bob.dispose();
+      await tester.pump(const Duration(seconds: 3));
+    });
+
+    testWidgets('on a computer an invitation is a row under Waiting for you: '
+        "the sender's initial, what they share and from whom at the row's "
+        'end, then their address, Accept, Decline and the menu (KAP-1008)', (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      await tester.runAsync(() async {
+        await alice.boot();
+        await bob.boot();
+        final note = alice.notes.create(body: 'Plans');
+        await alice.sync.syncNow();
+        await alice.sharing.shareNoteWith(note.id, email: bob.email);
+        await bob.sharing.refresh();
+      });
+      final token = server.outbox.single.token;
+      await tester.pumpWidget(tabbed(bob, tab: SidebarTab.shared));
+      await tester.pumpAndSettle();
+
+      final heading = tester.widget<Text>(find.text('Waiting for you'));
+      final palette = tester.element(find.byType(Sidebar)).palette;
+      expect(heading.style!.fontSize, 12);
+      expect(heading.style!.color, palette.textTertiary);
+      final row = find.byKey(ValueKey('sidebar-invite-$token'));
+      final from = find.descendant(
+        of: row,
+        matching: find.textContaining(RegExp(r'^from ')),
+      );
+      expect(from, findsOneWidget);
+      expect(
+        find.descendant(of: row, matching: find.textContaining('Can edit')),
+        findsOneWidget,
+        reason: 'who sent it stays on the invitation',
+      );
+      final more = tester.getRect(
+        find.descendant(
+          of: find.byKey(ValueKey('sidebar-invite-more-$token')),
+          matching: find.byType(KapyIcon),
+        ),
+      );
+      expect(
+        tester.getRect(from).right,
+        moreOrLessEquals(more.right, epsilon: 1),
+      );
+      final accept = tester.getRect(
+        find.byKey(ValueKey('sidebar-invite-accept-$token')),
+      );
+      expect(accept.height, 28);
+      expect(
+        accept.left - tester.getRect(row).left,
+        8 + 16 + 8,
+        reason: "under the row's name",
+      );
+      expect(
+        tester
+            .getTopLeft(find.byKey(ValueKey('sidebar-invite-decline-$token')))
+            .dy,
+        accept.top,
+      );
       bob.dispose();
       await tester.pump(const Duration(seconds: 3));
     });

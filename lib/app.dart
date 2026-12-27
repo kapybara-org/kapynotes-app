@@ -7,15 +7,19 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'ai/answer_engine.dart';
 import 'ai/device_model.dart';
 import 'ai/kapy_ai.dart';
 import 'ai/kapy_ai_controller.dart';
 import 'ai/kapy_chat_book.dart';
 import 'ai/kapy_memory.dart';
 import 'ai/note_media.dart';
+import 'billing/note_limit.dart';
 import 'calendar/calendar_model.dart';
+import 'calendar/calendar_region.dart';
 import 'calendar/calendar_source.dart';
 import 'calendar/calendar_times.dart';
+import 'calendar/meeting_notes.dart';
 import 'calendar/upcoming_meetings.dart';
 import 'core/app_zoom.dart';
 import 'core/keyring.dart';
@@ -34,6 +38,10 @@ import 'data/voice_prefs.dart';
 import 'meetings/meeting_audio.dart';
 import 'meetings/meeting_control.dart';
 import 'meetings/meeting_folder.dart';
+import 'meetings/meeting_notes.dart';
+import 'meetings/meeting_placement.dart';
+import 'meetings/meeting_outline.dart';
+import 'sync/device_name.dart';
 import 'meetings/meeting_prefs.dart';
 import 'meetings/meeting_recorder.dart';
 import 'meetings/meeting_rules.dart';
@@ -352,7 +360,19 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   MeetingRecorder? _meetingRecorder;
   MeetingControl? _meetingControl;
   MeetingControlPanel? _meetingPanel;
+
+  /// Writes each kept recording up into its meeting's note.
+  MeetingNotes? _meetingNotes;
+
+  /// What this computer is called, said in a meeting's note where its sound
+  /// is kept.
+  String _meetingDevice = '';
+
+  /// The calendar's meeting the recording under way is of, as the live
+  /// control last found it.
+  CalendarEvent? _recordedMeeting;
   final _meetingLineEdits = StreamController<void>.broadcast();
+  final _meetingNotesToRead = StreamController<String>.broadcast();
 
   /// Kapy AI, built only in builds that carry it. Held here for the reason
   /// [_localModels] is: closing the panel must not drop a chat mid-answer.
@@ -1053,18 +1073,248 @@ class _KapyNotesAppState extends State<KapyNotesApp>
         );
       },
     );
+    control.hasRoom = recorder.hasRoom = _meetingHasRoom;
     setState(() {
       _meetingPanel = MeetingControlPanel(control: control, prefs: prefs);
     });
+    _meetingDevice = await thisDeviceName() ?? '';
+    if (!mounted) return;
+    final writer = _meetingNotes = MeetingNotes(
+      store: LocalStore(fileName: 'meeting-notes.json'),
+      notes: widget.notes,
+      transcriber: () => _deviceTranscriber,
+      ai: _meetingAi,
+      device: () => _meetingDevice,
+      folders: _meetingsFolder,
+    );
+    control.addListener(
+      () => _recordedMeeting = switch (control.face) {
+        ControlStarted(:final meeting?) ||
+        ControlLive(:final meeting?) => meeting,
+        _ => _recordedMeeting,
+      },
+    );
+    writer
+      ..placer = _placeMeeting
+      ..onNews = _onMeetingNews;
+    widget.desktopIntegration?.summonInstead = _openReadyMeeting;
+    recorder.addListener(() => _onMeetingRecorder(recorder, writer));
+    _localModels?.addListener(() => unawaited(writer.drain()));
+    _followMeetingLimit();
+    widget.account?.addListener(_followMeetingLimit);
+    setState(() {});
     await recorder.init();
     if (!mounted) return;
     final folder = await _meetingsFolder();
-    await recorder.recover();
+    for (final tracks in await recorder.recover()) {
+      unawaited(
+        writer.add(
+          tracks,
+          _meetingAbout(tracks.startedAt, null),
+          announce: false,
+        ),
+      );
+    }
+    unawaited(writer.placerReady());
     await MeetingFolder.sweepSound(
       folder,
       prefs.keepSound,
       now: DateTime.now(),
     );
+  }
+
+  /// A recording that was kept goes to its meeting's note; one split goes
+  /// on being the same meeting's.
+  void _onMeetingRecorder(MeetingRecorder recorder, MeetingNotes writer) {
+    final state = recorder.value;
+    if (state is! Ended) return;
+    final event = _recordedMeeting;
+    if (state.reason != EndReason.split) _recordedMeeting = null;
+    final tracks = state.tracks;
+    if (tracks == null) return;
+    unawaited(
+      writer.add(tracks, _meetingAbout(tracks.startedAt, event), event: event),
+    );
+  }
+
+  /// Puts a kept meeting recording into its note: [event]'s, made now on
+  /// its day and linked to it when it has none, or for a call no meeting
+  /// was on, a note of its own. Here rather than in the window, so the note
+  /// is made the moment the recording ends whatever the window is doing; a
+  /// note open in the window's editor takes it there. Opens nothing: the
+  /// person may be in another note, and the meeting's note says what it
+  /// holds once they look.
+  Future<String?> _placeMeeting(
+    NoteMeetingRef ref,
+    MeetingAbout about,
+    CalendarEvent? event,
+  ) async {
+    final notes = widget.notes;
+    final days = widget.days;
+    var noteId = event == null ? null : _meetingNoteOf(event);
+    final note = noteId == null ? null : notes.byId(noteId);
+    if (note == null || !_canWriteMeetingInto(note) || note.isDrawing) {
+      // Kept, and placed once there's room: [_meetingRoomChanged].
+      if (!(_meetingLimit?.canCreate ?? true)) return null;
+      final made = notes.create(
+        body: event == null
+            ? '${about.title}\n'
+            : meetingNoteBody(
+                event,
+                details: _calendars.prefs.meetingDetails,
+                region:
+                    CalendarRegion.debugOverride ??
+                    CalendarRegion(
+                      firstWeekday: _weekStart,
+                      use24Hour: RegionTime.clock24,
+                    ),
+              ),
+        authored: false,
+      );
+      noteId = made.id;
+      if (event != null) {
+        days?.setDay(made.id, meetingDay(event));
+        if (meetingCopyOf(event) case final link?) {
+          days?.setMeeting(made.id, link);
+        }
+      }
+    }
+    if (_meetingNotes?.intoEditor?.call(noteId!, ref) ?? false) return noteId;
+    final current = notes.byId(noteId!);
+    if (current == null) return null;
+    final placed = placeMeetingInBody(
+      body: current.body,
+      existing: current.attachments,
+      ref: ref,
+      formats: current.formats,
+    );
+    notes.updateDocument(
+      noteId,
+      placed.body,
+      placed.formats,
+      placed.attachments,
+    );
+    return noteId;
+  }
+
+  /// What the live control says as a recording that just ended is
+  /// written up: nothing about a note the person has in front of them, or
+  /// keeps in Hidden Notes.
+  void _onMeetingNews(MeetingNoteNews news) {
+    final control = _meetingControl;
+    if (control == null) return;
+    final note = widget.notes.byId(news.noteId);
+    final quiet =
+        note == null ||
+        note.isHidden ||
+        (_meetingNotes?.inFront?.call(news.noteId) ?? false);
+    switch (news) {
+      case MeetingNoteWriting(:final about, :final left, :final notes):
+        if (!quiet) control.writing(about.title, left, notes: notes);
+      case MeetingNoteSettled(:final noteId, :final about, :final ref):
+        control.ready(
+          quiet
+              ? null
+              : NotesReady(
+                  noteId: noteId,
+                  title: about.title,
+                  length: Duration(milliseconds: ref.durationMs),
+                  todos: ref.outline?.todos.length ?? 0,
+                  holds: ref.outline != null
+                      ? NotesHold.notes
+                      : ref.transcript != null
+                      ? NotesHold.words
+                      : NotesHold.recording,
+                ),
+        );
+    }
+  }
+
+  /// Brings the window forward with [noteId] in it, from the menu bar icon
+  /// alone too, there to be read.
+  void _openMeetingNote(String noteId) {
+    final integration = widget.desktopIntegration;
+    if (integration == null) return;
+    unawaited(integration.openInWindow((_) => _meetingNotesToRead.add(noteId)));
+  }
+
+  /// The summon shortcut while Notes are ready shows: its Open, so it can
+  /// be reached without a mouse.
+  bool _openReadyMeeting() {
+    final control = _meetingControl;
+    if (control?.face case ControlReady(:final notes)) {
+      control!.closeReady();
+      _openMeetingNote(notes.noteId);
+      return true;
+    }
+    return false;
+  }
+
+  /// [event]'s note, while the notes have days to find it by.
+  String? _meetingNoteOf(CalendarEvent event) => switch (widget.days) {
+    final days? => meetingNoteOf(event, days, widget.notes.byId),
+    null => null,
+  };
+
+  /// Whether a recording may go into [note]: one this account can change,
+  /// not deleted, and not locked by the free note limit.
+  bool _canWriteMeetingInto(Note note) =>
+      (!note.isShared || (widget.account?.sharing?.canEdit(note) ?? false)) &&
+      !note.isTrashed &&
+      !(_meetingLimit?.isLocked(note) ?? false);
+
+  /// Whether what would be recorded now can have a note: a new one, or the
+  /// note of the meeting on now.
+  Future<bool> _meetingHasRoom() async {
+    if (_meetingLimit?.canCreate ?? true) return true;
+    final event = await _meetingControl?.meetingNow?.call();
+    return event != null && _meetingNoteOf(event) != null;
+  }
+
+  /// The free note limit a recording's note waits on, followed across
+  /// sign-ins.
+  NoteLimit? _meetingLimit;
+
+  void _followMeetingLimit() {
+    final limit = widget.account?.noteLimit;
+    if (identical(limit, _meetingLimit)) return;
+    _meetingLimit?.removeListener(_meetingRoomChanged);
+    _meetingLimit = limit?..addListener(_meetingRoomChanged);
+    _meetingRoomChanged();
+  }
+
+  /// Room for a note again, or Pro: a recording that waited gets its note.
+  void _meetingRoomChanged() {
+    if (_meetingLimit?.canCreate ?? true) {
+      unawaited(_meetingNotes?.placerReady());
+    }
+  }
+
+  /// What a recording is of: [event], or a call at [startedAt].
+  MeetingAbout _meetingAbout(DateTime startedAt, CalendarEvent? event) {
+    final title = event?.title.trim() ?? '';
+    return MeetingAbout(
+      title: title.isNotEmpty
+          ? title
+          : 'Call at ${clockTime(widget.prefs.displayTime(startedAt))}',
+      startedAt: startedAt,
+      people: [
+        for (final person in event?.attendees ?? const <CalendarPerson>[])
+          if (!person.self && (person.name?.trim() ?? '').isNotEmpty)
+            person.name!.trim(),
+      ],
+    );
+  }
+
+  /// The Kapy AI a meeting's summary is written with: the one the person
+  /// uses, while it can answer.
+  ({AnswerEngine engine, KapyModel model})? _meetingAi() {
+    final ai = _kapyAi;
+    if (ai == null) return null;
+    final model = ai.defaultModel;
+    if (ai.recapHold(model) != null) return null;
+    final engine = ai.recapEngine(model);
+    return engine == null ? null : (engine: engine, model: model);
   }
 
   static Future<Directory> _meetingsFolder() async =>
@@ -1223,10 +1473,17 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     widget.notes.cleanCopies.onSweep = null;
     _voicePrefs?.dispose();
     unawaited(_meetingCalls?.cancel());
+    widget.account?.removeListener(_followMeetingLimit);
+    if (widget.desktopIntegration?.summonInstead == _openReadyMeeting) {
+      widget.desktopIntegration?.summonInstead = null;
+    }
+    _meetingLimit?.removeListener(_meetingRoomChanged);
     _meetingPanel?.dispose();
+    _meetingNotes?.dispose();
     _meetingControl?.dispose();
     _meetingRecorder?.dispose();
     unawaited(_meetingLineEdits.close());
+    unawaited(_meetingNotesToRead.close());
     _meetingPrefs?.dispose();
     // Not the injected one: whoever passed it in owns it.
     _recaps?.dispose();
@@ -1471,7 +1728,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
                   notes: widget.notes,
                   folders: widget.folders,
                   tags: widget.tags,
-                  days: widget.days,
+                  tasks: widget.tasks,
                   account: widget.account,
                   kapyAi: _kapyAi,
                   held: _launchedWriting,
@@ -1501,7 +1758,10 @@ class _KapyNotesAppState extends State<KapyNotesApp>
                     meetingPrefs: _meetingPrefs,
                     meetingAppIcon: _meetingAudio?.appIcon,
                     meetingLineEdits: _meetingLineEdits.stream,
+                    meetingNotesToRead: _meetingNotesToRead.stream,
                     meetingControl: _meetingControl,
+                    meetingNotes: _meetingNotes,
+                    meetingKeptDays: () => _meetingPrefs?.keepSound?.inDays,
                     cloudAccess: _cloudAccess,
                     localModels: _localModels,
                     deviceSummarizer: _deviceSummarizer,
@@ -1551,6 +1811,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
               onEditLine: _editMeetingLine,
               onOpenNotes: _openMeetingNotes,
               onMicrophoneSettings: _openMicrophoneSettings,
+              onOpenNote: _openMeetingNote,
             ),
       child: withMcp,
     );

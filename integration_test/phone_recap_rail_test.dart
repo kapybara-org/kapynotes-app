@@ -217,9 +217,23 @@ void main() {
       expect(find.textContaining(named(earlier)), findsWidgets);
       await screenshot('recap-drawer-month-${appearance.name}');
 
+      // A phone asks about the month from the ask bar's box, the month
+      // chosen (KAP-1000 B9); the answer rises once a question is sent.
       await tester.tap(find.byKey(const ValueKey('recap-ask')));
       await tester.pumpAndSettle();
       expect(drawer, findsNothing);
+      expect(find.byKey(const ValueKey('kapy-ask-period')), findsOneWidget);
+      expect(
+        ai.calls.where((call) => call.startsWith('ask')),
+        isEmpty,
+        reason: 'nothing is asked until it is sent',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('kapy-ask-field')),
+        'What did I finish?',
+      );
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      await tester.pumpAndSettle();
       expect(ai.calls, contains('newChat'));
       expect(find.byKey(const ValueKey('kapy-ai-sheet')), findsOneWidget);
     });

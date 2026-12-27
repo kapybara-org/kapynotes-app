@@ -154,18 +154,26 @@ class KapyContextMenuSurface extends StatelessWidget {
         maxWidth: AppPlatform.hasPointer ? 320 : 256,
       ),
       child: IntrinsicWidth(
-        child: Material(
-          color: palette.menuBackground,
-          elevation: 0,
-          shadowColor: Colors.transparent,
-          shape: RoundedRectangleBorder(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(AppRadii.menu),
-            side: palette.menuEdge,
+            boxShadow: palette.menuShadow,
           ),
-          clipBehavior: Clip.antiAlias,
-          child: Theme(
-            data: Theme.of(context).copyWith(hoverColor: palette.menuHighlight),
-            child: Padding(padding: padding, child: child),
+          child: Material(
+            color: palette.menuBackground,
+            elevation: 0,
+            shadowColor: Colors.transparent,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppRadii.menu),
+              side: palette.menuEdge,
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Theme(
+              data: Theme.of(
+                context,
+              ).copyWith(hoverColor: palette.menuHighlight),
+              child: Padding(padding: padding, child: child),
+            ),
           ),
         ),
       ),
@@ -757,12 +765,12 @@ typedef KapyMenu = ({String? heading, List<List<KapyMenuAction>> groups});
 
 /// [menu]'s lines for [showKapyContextMenu]: its heading, then its groups
 /// with a hairline between each, 4 above and below it. [key] names a line by
-/// its action's value, and [height] is each line's: 32 with a pointer
-/// (1SUW-0), and taller on a phone to tap.
+/// its action's value, and [height] is each line's: 28 with a pointer
+/// (KAP-1008), and taller on a phone to tap.
 List<PopupMenuEntry<String>> kapyMenuItems(
   KapyMenu menu, {
   required String Function(String value) key,
-  double height = 32,
+  double? height,
 }) {
   final groups = [
     for (final group in menu.groups)
@@ -776,7 +784,7 @@ List<PopupMenuEntry<String>> kapyMenuItems(
         PopupMenuItem(
           key: ValueKey(key(action.value)),
           value: action.value,
-          height: height,
+          height: height ?? AppControlMetrics.menuRow(touch: 32),
           padding: KapyMenuActionRow.inset,
           child: KapyMenuActionRow(action, touch: false),
         ),

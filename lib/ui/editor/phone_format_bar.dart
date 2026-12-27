@@ -19,6 +19,7 @@ class FormatBarAction {
     this.glyph,
     required this.onPressed,
     this.active = false,
+    this.lead = false,
   }) : assert((icon == null) != (glyph == null));
 
   final String key;
@@ -31,6 +32,10 @@ class FormatBarAction {
 
   /// The caret or selection is already in what this button makes.
   final bool active;
+
+  /// The bar's first button, Ask Kapy, on a round warm tile with a rule
+  /// after it.
+  final bool lead;
 }
 
 /// The row above a phone's software keyboard while a note is being written:
@@ -121,8 +126,16 @@ class _PhoneFormatBarState extends State<PhoneFormatBar> {
                   physics: const ClampingScrollPhysics(),
                   child: Row(
                     children: [
-                      for (final action in widget.actions)
+                      for (final action in widget.actions) ...[
                         _BarButton(key: ValueKey(action.key), action: action),
+                        if (action.lead)
+                          Container(
+                            width: 1,
+                            height: 22,
+                            margin: const EdgeInsets.symmetric(horizontal: 2),
+                            color: palette.separator,
+                          ),
+                      ],
                     ],
                   ),
                 ),
@@ -155,7 +168,7 @@ class _BarButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final foreground = action.active
+    final foreground = action.active || action.lead
         ? palette.tonalForeground
         : palette.textSecondary;
     final color = action.onPressed == null
@@ -180,10 +193,12 @@ class _BarButton extends StatelessWidget {
               height: PhoneFormatBar._tile,
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: action.active
+                color: action.active || action.lead
                     ? palette.tonalBackground
                     : Colors.transparent,
-                borderRadius: BorderRadius.circular(AppRadii.control),
+                borderRadius: BorderRadius.circular(
+                  action.lead ? PhoneFormatBar._tile / 2 : AppRadii.control,
+                ),
               ),
               child: action.icon == null
                   ? Text(

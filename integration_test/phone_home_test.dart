@@ -42,6 +42,7 @@ import '../test/support/store_updates.dart';
 import 'offline_binding.dart';
 import 'rates_support.dart';
 import 'screenshot.dart';
+import '../test/support/ask_bar.dart';
 import 'sharing_support.dart' show pumpUntil, shown;
 
 class _MemoryStore extends LocalStore {
@@ -371,7 +372,7 @@ void main() {
     for (final name in ['Work', 'Clients', 'Acme', 'Product', 'Personal']) {
       expect(find.text(name), findsOneWidget, reason: name);
     }
-    expect(find.text('Not in a folder'), findsNothing);
+    expect(find.text('Not in a notebook'), findsNothing);
     expect(find.byKey(const ValueKey('folders-upcoming-tile')), findsNothing);
     await board('m02-folders');
 
@@ -423,7 +424,7 @@ void main() {
     for (final mode in [AppearanceMode.dark, AppearanceMode.light]) {
       prefs.appearance = mode;
       await tap(find.byKey(const ValueKey('home-title-folders')));
-      expect(find.text('Not in a folder'), findsNothing);
+      expect(find.text('Not in a notebook'), findsNothing);
       expect(row('Groceries'), findsNothing);
       await board('folders-only-folders', mode);
 
@@ -488,8 +489,7 @@ void main() {
     final ways = ['edge swipe', if (AppPlatform.isAndroid) 'system back'];
     for (final way in ways) {
       if (find.byKey(const ValueKey('phone-filter-row')).evaluate().isEmpty) {
-        await tester.tap(find.byKey(const ValueKey('phone-filters')));
-        await tester.pumpAndSettle();
+        await openPageFilters(tester);
       }
       await tester.tap(find.byKey(const ValueKey('sidebar-notes-filter')));
       await tester.pumpAndSettle();

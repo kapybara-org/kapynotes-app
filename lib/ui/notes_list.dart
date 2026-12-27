@@ -22,6 +22,7 @@ import 'context_menu.dart';
 import 'draw/drawing_geometry.dart';
 import 'draw/drawing_painter.dart';
 import 'editor/editor_context_menu.dart';
+import 'busy_pie.dart';
 import 'hugged_text.dart';
 import 'note_hover_preview.dart' show NotePreviewQuiet;
 import 'notes_grouping.dart';
@@ -44,7 +45,7 @@ enum NoteMedia {
 
   static Set<NoteMedia> inNote(Note note) => {
     for (final ref in note.attachments)
-      if (ref is NoteVoiceRef)
+      if (ref is NoteVoiceRef || ref is NoteMeetingRef)
         voice
       else if (ref is NoteVideoRef)
         video
@@ -76,6 +77,7 @@ class NoteGlance {
     required this.done,
     required this.boxes,
     required this.media,
+    required this.writing,
   });
 
   /// The first line under the note's [Note.name], without a checkbox,
@@ -99,6 +101,10 @@ class NoteGlance {
   final int done;
   final int boxes;
   final Set<NoteMedia> media;
+
+  /// What is still being written into the note from a meeting, in the
+  /// words its pie says it with, or null.
+  final String? writing;
 
   static final _read = Expando<(CalcEngine?, NoteGlance)>();
 
@@ -185,6 +191,18 @@ class NoteGlance {
       done: tasks.where((task) => task.done).length,
       boxes: tasks.length,
       media: NoteMedia.inNote(note),
+      writing: note.attachments
+          .map(
+            (ref) => switch (ref) {
+              NoteMeetingRef(stage: MeetingNoteStage.words) =>
+                'Writing down what was said',
+              NoteMeetingRef(stage: MeetingNoteStage.outline) =>
+                'Writing the notes',
+              _ => null,
+            },
+          )
+          .nonNulls
+          .firstOrNull,
     );
     _read[note] = (engine, glance);
     return glance;
@@ -223,7 +241,8 @@ class NoteGlance {
   }
 }
 
-const _cardRadius = BorderRadius.all(Radius.circular(AppRadii.card));
+BorderRadius get _cardRadius =>
+    BorderRadius.all(Radius.circular(AppRadii.card));
 
 /// The edge of a card on a desktop list's canvas, as the boards draw it: a
 /// faint ring in dark, and in light a ring over a soft shadow.
@@ -238,46 +257,6 @@ List<BoxShadow> listCardEdge(CalcPalette palette) =>
         ),
         BoxShadow(color: Color(0x0F000000), spreadRadius: 0.5),
       ];
-
-/// The small icons a card or row carries before its date: the media in the
-/// note, then whether it is read-only or shared.
-List<KapyIconData> _marksOf(
-  Set<NoteMedia> media, {
-  required bool locked,
-  required bool shared,
-}) => [
-  for (final kind in NoteMedia.values.reversed)
-    if (media.contains(kind)) kind.icon,
-  if (locked) KapyIcons.lockRounded,
-  if (shared) KapyIcons.groupOutlined,
-];
-
-/// A card's one fill: the card colour, a step up while the pointer is on it,
-/// and while it is open or picked the selected fill in dark and, in light,
-/// the card a step darker, since the selected fill there is too close to the
-/// sidebar to read as a card. It never takes an outline for being open.
-Color _cardFill(
-  CalcPalette palette, {
-  required bool selected,
-  required bool hovering,
-}) => selected
-    ? palette.brightness == Brightness.dark
-          ? palette.selectedBackground
-          : Color.alphaBlend(
-              palette.textPrimary.withValues(alpha: 0.12),
-              palette.cardBackground,
-            )
-    : hovering
-    ? Color.alphaBlend(palette.fillRest, palette.cardBackground)
-    : palette.cardBackground;
-
-/// The ring round a card open in another pane.
-Border? _ringOf(CalcPalette palette, {required bool ringed}) => ringed
-    ? Border.all(
-        color: palette.selectedBorder.withValues(alpha: 0.5),
-        width: 1.5,
-      )
-    : null;
 
 /// A tick box: the media menu's, a note's while notes are being picked, and
 /// one in Add notes beside a folder.
@@ -309,175 +288,6 @@ class PickBox extends StatelessWidget {
               color: palette.sidebarBackground,
             )
           : null,
-    );
-  }
-}
-
-/// A note as a card of three fixed lines: its title, a line of it, and the
-/// meta row, on the list's quiet card fill.
-class NoteCardFace extends StatelessWidget {
-  const NoteCardFace({
-    super.key,
-    required this.note,
-    required this.glance,
-    required this.date,
-    required this.selected,
-    required this.hovering,
-    this.day,
-    this.snippet,
-    this.ringed = false,
-    this.locked = false,
-    this.shared = false,
-    this.pinned = false,
-    this.viewOnly = false,
-    this.small = false,
-    this.picking,
-  });
-
-  static const double height = 108;
-
-  /// A [small] card's height, two to a row in the Shared space's grid.
-  static const double smallHeight = 84;
-
-  final Note note;
-  final NoteGlance glance;
-
-  /// When it was changed, or who is in it right now.
-  final String date;
-
-  /// [date] without its time of day, for a meta row short of room.
-  final String? day;
-
-  /// The line a search matched, in place of the card's own text.
-  final String? snippet;
-  final bool selected;
-  final bool hovering;
-
-  /// Open in another pane.
-  final bool ringed;
-  final bool locked;
-  final bool shared;
-
-  /// Whether the card carries the pin, where the list shows its pinned notes
-  /// among the rest.
-  final bool pinned;
-
-  /// Somebody else's note this account may only read, which the meta row
-  /// says in words.
-  final bool viewOnly;
-
-  /// The Shared grid's card: tighter, its title on a 16 line, and its tag
-  /// named beside the dots.
-  final bool small;
-
-  /// Ticked or not while notes are being picked; null otherwise.
-  final bool? picking;
-
-  /// What a card with no line of text says instead, by what the note holds.
-  String get _noText {
-    final media = glance.media;
-    if (note.isEmpty) return 'No text yet';
-    if (note.isDrawing) return 'Drawing';
-    if (media.contains(NoteMedia.voice)) return 'Voice note';
-    if (media.contains(NoteMedia.image)) return 'Image';
-    if (media.contains(NoteMedia.video)) return 'Video';
-    return 'No text yet';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    final tags = TagMarks.of(context, note.id);
-    final marked = selected || this.picking == true;
-    final fill = _cardFill(palette, selected: marked, hovering: hovering);
-    final glance = this.glance;
-    final text = snippet ?? glance.carded;
-    final picking = this.picking;
-    final types = [
-      for (final kind in NoteMedia.values.reversed)
-        if (glance.media.contains(kind)) kind.icon,
-    ].take(2).toList();
-
-    return Container(
-      padding: EdgeInsets.all(small ? 12 : 14),
-      decoration: BoxDecoration(
-        color: fill,
-        borderRadius: _cardRadius,
-        border: _ringOf(palette, ringed: ringed),
-        boxShadow: listCardEdge(palette),
-      ),
-      child: Stack(
-        children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Anything a larger text size pushes past the card is cut at
-              // its edge, so the meta row always keeps its place at the foot.
-              Expanded(
-                child: ClipRect(
-                  child: OverflowBox(
-                    alignment: Alignment.topLeft,
-                    maxHeight: double.infinity,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Padding(
-                          padding: EdgeInsets.only(
-                            right: picking == null ? 0 : PickBox.size + 6,
-                          ),
-                          child: HuggedText(
-                            note.name,
-                            style: uiStyle(
-                              AppTypeScale.row,
-                              small ? 16 : 18,
-                              FontWeight.w500,
-                              palette.textPrimary,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        HuggedText(
-                          text ?? _noText,
-                          style:
-                              uiStyle(
-                                12,
-                                16,
-                                FontWeight.w400,
-                                palette.textSecondary,
-                                tabular: true,
-                              ).copyWith(
-                                fontStyle: text == null
-                                    ? FontStyle.italic
-                                    : null,
-                              ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              _MetaRow(
-                date: date,
-                day: day,
-                done: glance.done,
-                boxes: glance.boxes,
-                types: types,
-                locked: locked,
-                shared: shared,
-                pinned: pinned,
-                tags: tags,
-                ground: fill,
-                selected: marked,
-                viewOnly: viewOnly,
-                named: small,
-                dotGap: small ? null : 4,
-              ),
-            ],
-          ),
-          if (picking != null)
-            Positioned(top: 0, right: 0, child: PickBox(checked: picking)),
-        ],
-      ),
     );
   }
 }
@@ -621,26 +431,12 @@ class _MetaRow extends StatelessWidget {
     required this.tags,
     required this.ground,
     required this.selected,
-    this.pinned = false,
     this.done = 0,
     this.boxes = 0,
-    this.named = false,
-    this.dotGap,
-    this.viewOnly = false,
   });
 
   final String date;
   final String? day;
-
-  /// Says "View only" with its eye at the end.
-  final bool viewOnly;
-
-  /// Whether the first tag's name follows the dots, room allowing, as the
-  /// Shared grid's card gives it.
-  final bool named;
-
-  /// Between two tag dots, where the card spaces them wider.
-  final double? dotGap;
   final int done;
   final int boxes;
 
@@ -648,7 +444,6 @@ class _MetaRow extends StatelessWidget {
   final List<KapyIconData> types;
   final bool locked;
   final bool shared;
-  final bool pinned;
   final List<TagMark> tags;
   final Color ground;
 
@@ -657,7 +452,6 @@ class _MetaRow extends StatelessWidget {
   final bool selected;
 
   static const double _glyph = 14;
-  static const String _viewOnly = 'View only';
 
   @override
   Widget build(BuildContext context) {
@@ -668,9 +462,7 @@ class _MetaRow extends StatelessWidget {
     ).style.merge(uiStyle(12, 16, FontWeight.w400, ink, tabular: true));
     final direction = Directionality.of(context);
     final scaler = MediaQuery.textScalerOf(context);
-    final first = tags.firstOrNull;
     final flags = [
-      if (pinned) KapyIcons.pinOutlined,
       if (locked) KapyIcons.lockRounded,
       if (shared) KapyIcons.groupOutlined,
     ];
@@ -689,17 +481,13 @@ class _MetaRow extends StatelessWidget {
           return width;
         }
 
-        var named = this.named && first != null;
         var when = date;
         var shown = types;
         bool fits() {
           final glyphs = shown.length + flags.length;
           final parts = [
             if (glyphs > 0) glyphs * _glyph + (glyphs - 1) * 4,
-            if (viewOnly) _glyph + 4 + widthOf(_viewOnly),
-            if (first != null)
-              TagDots.widthFor(tags.length) +
-                  (named ? 4 + widthOf(first.name) : 0),
+            if (tags.isNotEmpty) TagDots.widthFor(tags.length),
           ];
           final right = parts.isEmpty
               ? 0
@@ -708,37 +496,13 @@ class _MetaRow extends StatelessWidget {
               constraints.maxWidth;
         }
 
-        if (named && !fits()) named = false;
         if (day != null && !fits()) when = day!;
         if (shown.length > 1 && !fits()) shown = shown.take(1).toList();
 
         final right = [
           for (final glyph in [...shown, ...flags])
             KapyIcon(glyph, size: _glyph, color: ink),
-          if (first != null)
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TagDots(tags: tags, spacing: dotGap),
-                if (named) ...[
-                  const SizedBox(width: 4),
-                  Text(first.name, maxLines: 1, style: style),
-                ],
-              ],
-            ),
-          if (viewOnly)
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                KapyIcon(
-                  KapyIcons.visibilityOutlined,
-                  size: _glyph,
-                  color: ink,
-                ),
-                const SizedBox(width: 4),
-                Text(_viewOnly, maxLines: 1, style: style),
-              ],
-            ),
+          if (tags.isNotEmpty) TagDots(tags: tags),
         ];
         return Row(
           children: [
@@ -796,7 +560,8 @@ class NoteListRowFace extends StatelessWidget {
     this.touch = false,
     this.onPage = false,
     this.changedElsewhere = false,
-    this.carded = false,
+    this.previews = false,
+    this.timeHidden = false,
     this.timeMark,
   });
 
@@ -850,18 +615,76 @@ class NoteListRowFace extends StatelessWidget {
   /// in the title's ink.
   final bool onPage;
 
-  /// Where the row's title starts from the card's edge, which is where the
-  /// hairline between two rows and a heading start too.
+  /// Where a phone row's title starts from its card's edge, which is where
+  /// the hairline between two rows and a heading start too.
   static const double textStart = 16;
 
-  /// How far a desktop's row sits in from its card's edges, so the open
-  /// row's fill is a rounded slip inside the card (E3, p-H-0).
-  static const double inset = 4;
+  /// Whether a desktop's row brings back its second line: where the note is
+  /// filed and its first words, from View › Show previews, on a day's or a
+  /// folder's page, and while a search shows the line that matched.
+  final bool previews;
 
-  /// Whether a desktop's row sits [inset] in from its card's edges in the
-  /// notes list, its fill a rounded slip; elsewhere, as on a day's page or a
-  /// folder's, it runs the width it is given.
-  final bool carded;
+  /// Whether the time keeps its room but shows nothing, while the row's ⋮
+  /// stands in its place under the pointer.
+  final bool timeHidden;
+
+  /// The height of a desktop's one-line row before the reader's text size:
+  /// 30 beside a pointer and 44 under a finger, on a tablet's list
+  /// (KAP-1008).
+  static double get rowHeight => AppPlatform.hasPointer ? 30 : 44;
+
+  /// How far a desktop row's words sit in from its edges, and the room
+  /// between its parts.
+  static double get padding => AppPlatform.hasPointer ? AppSpace.s8 : 12;
+  static double get gap => AppPlatform.hasPointer ? AppSpace.s8 : 12;
+
+  /// The square a desktop row's mark sits in, at its start.
+  static double get markSlot => AppPlatform.hasPointer ? 16 : 20;
+
+  /// The name's and the time's type: 13/18 and 12/16 beside a pointer, and
+  /// on a tablet 15/20 and 13/18.
+  static TextStyle nameStyle(Color color, {bool open = false}) => chromeStyle(
+    size: AppPlatform.hasPointer ? 13 : 15,
+    line: AppPlatform.hasPointer ? 18 : 20,
+    weight: open ? AppWeight.medium : AppWeight.regular,
+    color: color,
+  );
+
+  static TextStyle timeStyle(Color color, {bool medium = false}) => chromeStyle(
+    size: AppPlatform.hasPointer ? 12 : 13,
+    line: AppPlatform.hasPointer ? 16 : 18,
+    weight: medium ? AppWeight.medium : AppWeight.regular,
+    color: color,
+    tabular: true,
+  );
+
+  /// A row's mark, [size] wide: the writing pie while a meeting's notes are
+  /// written into it, and otherwise [markOf].
+  static Widget markFor(
+    Note note,
+    NoteGlance glance, {
+    required double size,
+    required Color color,
+  }) => switch (glance.writing) {
+    final writing? => Tooltip(
+      key: const ValueKey('note-row-writing'),
+      message: writing,
+      excludeFromSemantics: true,
+      child: Semantics(
+        label: writing,
+        child: const BusyPie(least: 1 / 12),
+      ),
+    ),
+    null => KapyIcon(markOf(note, glance), size: size, color: color),
+  };
+
+  /// What a note's mark says it is, at a desktop row's start: a drawing, a
+  /// recording, or words.
+  static KapyIconData markOf(Note note, NoteGlance glance) => note.isDrawing
+      ? KapyIcons.drawingsOutlined
+      : glance.media.contains(NoteMedia.voice)
+      ? KapyIcons.audioWaveOutlined
+      : KapyIcons.noteOutlined;
 
   /// [time] with [timeMark] before it, if any.
   Widget _marked(Widget time, {required double size, required Color color}) =>
@@ -882,31 +705,23 @@ class NoteListRowFace extends StatelessWidget {
   Widget build(BuildContext context) =>
       touch ? _phoneRow(context) : _desktopRow(context);
 
-  /// A desktop's row, 54 high in its group's card: the title with the tags'
-  /// dots, the checklist and the time at its end, then a line of the note.
+  /// A desktop's row, straight on the list's one surface (KAP-1008): the
+  /// note's mark, its name, its tags' dots, the small marks for what holds
+  /// it (pinned, read-only, view only, shared, a time to come) and its
+  /// time, on one line 30 tall. [previews] brings back a second line with
+  /// where it is filed and its first words. The open row takes the
+  /// selected fill and its time steps up to the secondary grey, which reads
+  /// at 4.5:1 there where the tertiary does not.
   Widget _desktopRow(BuildContext context) {
     final palette = context.palette;
+    final desk = palette.desk;
     final picking = this.picking;
     final marked = selected || picking == true;
     final tags = TagMarks.of(context, note.id);
-    // What the note holds, a picture or a voice note, and whether it is
-    // locked or shared go before the time, so every preview starts on the
-    // title's edge.
-    final media = _marksOf(glance.media, locked: locked, shared: shared);
     final summary = snippet ?? (note.isEmpty ? 'Empty' : glance.listed ?? '');
-    TextStyle meta(Color color, [FontWeight weight = FontWeight.w400]) =>
-        chromeStyle(
-          size: AppTypeScale.caption,
-          line: 14,
-          weight: AppWeight.axisOf(weight),
-          color: color,
-          tabular: true,
-          letterSpacing: 0.15,
-        );
-    // A finished checklist is a plain disc, a step brighter.
-    final pie = glance.boxes > 0 && glance.done == glance.boxes
-        ? palette.textSecondary
-        : palette.textTertiary;
+    final two = previews || snippet != null;
+    final quiet = marked ? palette.textSecondary : palette.textTertiary;
+    final glyph = AppPlatform.hasPointer ? 14.0 : 16.0;
     final changedNote = shared
         ? 'Changed on another device or by someone you share it with'
         : 'Changed on another device';
@@ -918,28 +733,110 @@ class NoteListRowFace extends StatelessWidget {
             ? '${changedNote.toLowerCase()}, $date'
             : null,
         style: changedElsewhere
-            ? meta(palette.textPrimary, FontWeight.w500)
-            : meta(palette.textTertiary),
+            ? timeStyle(palette.textPrimary, medium: true)
+            : timeStyle(quiet),
       ),
-      size: 11,
-      color: palette.textTertiary,
+      size: glyph,
+      color: quiet,
     );
-    // Concentric with the card round it: its radius less the inset.
-    final radius = carded ? BorderRadius.circular(AppRadii.card - inset) : null;
+    final shownTime = changedElsewhere
+        ? Tooltip(message: changedNote, excludeFromSemantics: true, child: time)
+        : time;
+    // A finished checklist is a plain disc, a step brighter.
+    final pie = glance.boxes > 0 && glance.done == glance.boxes
+        ? palette.textSecondary
+        : palette.textTertiary;
+    final marks = [
+      if (glance.boxes > 0)
+        NotePreviewQuiet(
+          child: Tooltip(
+            message: '${glance.done} of ${glance.boxes} done',
+            child: ChecklistPie(
+              done: glance.done,
+              total: glance.boxes,
+              fill: pie,
+              check: pie,
+              size: AppPlatform.hasPointer ? 12 : 14,
+            ),
+          ),
+        ),
+      if (pinned)
+        KapyIcon(
+          KapyIcons.pinOutlined,
+          key: const ValueKey('note-row-pin'),
+          size: glyph,
+          color: quiet,
+          semanticLabel: 'Pinned',
+        ),
+      // What the note holds (E3), but its recordings, which its mark says.
+      for (final kind in NoteMedia.values.reversed)
+        if (kind != NoteMedia.voice && glance.media.contains(kind))
+          KapyIcon(kind.icon, size: glyph, color: quiet),
+      if (locked)
+        KapyIcon(
+          KapyIcons.lockRounded,
+          key: const ValueKey('note-row-locked'),
+          size: glyph,
+          color: quiet,
+          semanticLabel: 'Read-only',
+        ),
+      if (viewOnly)
+        KapyIcon(
+          KapyIcons.visibilityOutlined,
+          key: const ValueKey('note-row-view-only'),
+          size: glyph,
+          color: quiet,
+          semanticLabel: 'View only',
+        ),
+      if (shared)
+        KapyIcon(
+          KapyIcons.groupOutlined,
+          key: const ValueKey('note-row-shared'),
+          size: glyph,
+          color: quiet,
+          semanticLabel: 'Shared',
+        ),
+    ];
+    final scale = MediaQuery.textScalerOf(context);
+    final radius = BorderRadius.circular(AppRadii.control);
+    final name = HuggedText(
+      note.name,
+      style: nameStyle(palette.textPrimary, open: marked),
+    );
+    final line = Row(
+      spacing: gap,
+      children: [
+        if (picking != null) PickBox(checked: picking),
+        SizedBox.square(
+          key: const ValueKey('note-row-mark'),
+          dimension: markSlot,
+          child: Center(
+            child: markFor(
+              note,
+              glance,
+              size: AppPlatform.hasPointer ? 16 : 18,
+              color: marked ? palette.textPrimary : palette.textSecondary,
+            ),
+          ),
+        ),
+        Expanded(child: name),
+        if (tags.isNotEmpty) TagDots(tags: tags, spacing: 4),
+        ...marks,
+        Visibility.maintain(visible: !timeHidden, child: shownTime),
+      ],
+    );
     return Container(
-      padding: carded
-          ? const EdgeInsets.fromLTRB(
-              textStart - inset,
-              10,
-              textStart - inset,
-              10,
-            )
-          : const EdgeInsets.fromLTRB(textStart, 10, 14, 10),
+      constraints: BoxConstraints(minHeight: scale.scale(rowHeight)),
+      padding: EdgeInsets.symmetric(
+        horizontal: padding,
+        vertical: two ? AppSpace.s8 : 0,
+      ),
+      alignment: AlignmentDirectional.centerStart,
       decoration: BoxDecoration(
         color: marked
-            ? palette.selectedBackground
+            ? desk.selected
             : hovering
-            ? (carded ? palette.cardRowHover : palette.hover)
+            ? desk.hover
             : null,
         borderRadius: radius,
       ),
@@ -952,89 +849,35 @@ class NoteListRowFace extends StatelessWidget {
               ),
             )
           : null,
-      child: Row(
-        children: [
-          if (picking != null) ...[
-            PickBox(checked: picking),
-            const SizedBox(width: 10),
-          ],
-          Expanded(
-            child: Column(
+      child: !two
+          ? line
+          : Column(
+              mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Row(
-                  spacing: 6,
-                  children: [
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.only(right: 2),
-                        child: HuggedText(
-                          note.name,
-                          style: uiStyle(
-                            AppTypeScale.row,
-                            16,
-                            FontWeight.w500,
-                            palette.textPrimary,
+                line,
+                const SizedBox(height: AppSpace.s2),
+                Padding(
+                  padding: EdgeInsetsDirectional.only(start: markSlot + gap),
+                  child: HuggedText.rich(
+                    TextSpan(
+                      children: [
+                        if (place case final place?)
+                          TextSpan(
+                            text: '$place · ',
+                            style: TextStyle(color: palette.textTertiary),
                           ),
-                        ),
-                      ),
+                        TextSpan(text: summary),
+                      ],
                     ),
-                    if (tags.isNotEmpty) TagDots(tags: tags, spacing: 6),
-                    if (glance.boxes > 0)
-                      NotePreviewQuiet(
-                        child: Tooltip(
-                          message: '${glance.done} of ${glance.boxes} done',
-                          child: ChecklistPie(
-                            done: glance.done,
-                            total: glance.boxes,
-                            fill: pie,
-                            check: pie,
-                            size: 12,
-                          ),
-                        ),
-                      ),
-                    if (pinned)
-                      KapyIcon(
-                        KapyIcons.pinOutlined,
-                        key: const ValueKey('note-row-pin'),
-                        size: 14,
-                        color: palette.textTertiary,
-                        semanticLabel: 'Pinned',
-                      ),
-                    for (final mark in media)
-                      KapyIcon(mark, size: 14, color: palette.textTertiary),
-                    if (changedElsewhere)
-                      Tooltip(
-                        message: changedNote,
-                        excludeFromSemantics: true,
-                        child: time,
-                      )
-                    else
-                      time,
-                  ],
-                ),
-                const SizedBox(height: 4),
-                HuggedText.rich(
-                  TextSpan(
-                    children: [
-                      if (place case final place?)
-                        TextSpan(
-                          text: '$place · ',
-                          style: TextStyle(color: palette.textTertiary),
-                        ),
-                      TextSpan(text: summary),
-                    ],
-                  ),
-                  style: meta(
-                    note.isEmpty ? palette.textTertiary : palette.textSecondary,
+                    key: const ValueKey('note-row-preview'),
+                    style: timeStyle(
+                      note.isEmpty ? quiet : palette.textSecondary,
+                    ),
                   ),
                 ),
               ],
             ),
-          ),
-        ],
-      ),
     );
   }
 
@@ -1230,6 +1073,8 @@ class NoteListRowFace extends StatelessWidget {
       switch (ref) {
         case NoteVoiceRef():
           voice += ref.duration;
+        case NoteMeetingRef():
+          voice += Duration(milliseconds: ref.durationMs);
         case NoteVideoRef():
           video += ref.duration;
         case NoteImageRef():
@@ -1309,6 +1154,94 @@ class NoteListRowFace extends StatelessWidget {
   }
 }
 
+/// A pinned note as a tile at the top of a desktop's list, two across
+/// (KAP-1008): its mark and its name on the control fill, the selected fill
+/// under the pointer and while it is open. 30 tall beside a pointer, and
+/// 44 on a tablet's list.
+class NotePinTile extends StatelessWidget {
+  const NotePinTile({
+    super.key,
+    required this.note,
+    required this.glance,
+    required this.selected,
+    required this.hovering,
+    this.ringed = false,
+    this.picking,
+  });
+
+  final Note note;
+  final NoteGlance glance;
+  final bool selected;
+  final bool hovering;
+  final bool ringed;
+  final bool? picking;
+
+  /// Room between two tiles, across and down.
+  static double get gap => AppPlatform.hasPointer ? AppSpace.s4 : AppSpace.s8;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final desk = palette.desk;
+    final picking = this.picking;
+    final marked = selected || picking == true;
+    final radius = BorderRadius.circular(
+      AppPlatform.hasPointer ? AppRadii.control : 10,
+    );
+    return Container(
+      constraints: BoxConstraints(
+        minHeight: MediaQuery.textScalerOf(
+          context,
+        ).scale(NoteListRowFace.rowHeight),
+      ),
+      padding: EdgeInsets.symmetric(horizontal: NoteListRowFace.padding),
+      alignment: AlignmentDirectional.centerStart,
+      decoration: BoxDecoration(
+        color: marked || hovering ? desk.selected : desk.control,
+        borderRadius: radius,
+      ),
+      foregroundDecoration: ringed
+          ? BoxDecoration(
+              borderRadius: radius,
+              border: Border.all(
+                color: palette.selectedBorder.withValues(alpha: 0.5),
+                width: 1.5,
+              ),
+            )
+          : null,
+      child: Row(
+        spacing: AppSpace.s8,
+        children: [
+          if (picking != null) PickBox(checked: picking),
+          SizedBox.square(
+            dimension: NoteListRowFace.markSlot,
+            child: Center(
+              child: NoteListRowFace.markFor(
+                note,
+                glance,
+                size: AppPlatform.hasPointer ? 14 : 18,
+                color: palette.textSecondary,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              note.name,
+              semanticsLabel: '${note.name}, pinned',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: NoteListRowFace.nameStyle(
+                palette.textPrimary,
+                open: marked,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// A drawing shrunk to fit a card or a row, centred, in the theme's ink.
 class DrawingThumbnail extends StatelessWidget {
   const DrawingThumbnail({super.key, required this.drawing});
@@ -1373,8 +1306,10 @@ class _ThumbnailPainter extends CustomPainter {
       old.textStyle != textStyle;
 }
 
-/// A drawing as a card in the Drawings space's grid: a thumbnail of it on
-/// the window's colour, then its title and the meta row with no type glyph.
+/// A drawing in a desktop's Drawings list, two across (KAP-1008): its
+/// thumbnail, 88 high on the page's colour inside a hairline, ringed in the
+/// title's ink while it is open, and under it its name with its marks and
+/// time.
 class DrawingCardFace extends StatelessWidget {
   const DrawingCardFace({
     super.key,
@@ -1382,20 +1317,20 @@ class DrawingCardFace extends StatelessWidget {
     required this.date,
     required this.selected,
     required this.hovering,
-    this.day,
     this.ringed = false,
     this.locked = false,
     this.shared = false,
     this.picking,
   });
 
-  static const double height = 140;
+  /// The thumbnail, the 4 under it and the name's line: 18 beside a
+  /// pointer, 20 under a finger.
+  static double get height =>
+      thumbnail + AppSpace.s4 + (AppPlatform.hasPointer ? 18 : 20);
+  static const double thumbnail = 88;
 
   final Note note;
   final String date;
-
-  /// [date] without its time of day, for a meta row short of room.
-  final String? day;
   final bool selected;
   final bool hovering;
   final bool ringed;
@@ -1409,65 +1344,90 @@ class DrawingCardFace extends StatelessWidget {
     final picking = this.picking;
     final tags = TagMarks.of(context, note.id);
     final marked = selected || picking == true;
-    final fill = _cardFill(palette, selected: marked, hovering: hovering);
-    return Container(
-      padding: const EdgeInsets.fromLTRB(8, 8, 8, 12),
-      decoration: BoxDecoration(
-        color: fill,
-        borderRadius: _cardRadius,
-        border: _ringOf(palette, ringed: ringed),
-      ),
-      child: Stack(
-        children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+    final radius = BorderRadius.circular(AppRadii.control);
+    final quiet = marked ? palette.textSecondary : palette.textTertiary;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: AppSpace.s4,
+      children: [
+        // The thumbnail takes what the name leaves, 88 at the card's height.
+        Expanded(
+          child: Container(
+            key: const ValueKey('drawing-card-thumbnail'),
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              color: palette.editorBackground,
+              borderRadius: radius,
+            ),
+            foregroundDecoration: BoxDecoration(
+              borderRadius: radius,
+              border: marked
+                  ? Border.all(
+                      color: palette.textPrimary,
+                      width: 2,
+                      strokeAlign: BorderSide.strokeAlignOutside,
+                    )
+                  : ringed
+                  ? Border.all(
+                      color: palette.selectedBorder.withValues(alpha: 0.5),
+                      width: 1.5,
+                    )
+                  : Border.all(
+                      color: hovering
+                          ? palette.textTertiary
+                          : palette.desk.line,
+                    ),
+            ),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                DrawingThumbnail(drawing: note.drawing),
+                if (picking != null)
+                  Positioned(
+                    top: 4,
+                    right: 4,
+                    child: PickBox(checked: picking),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AppSpace.s2),
+          child: Row(
+            spacing: AppSpace.s4,
             children: [
               Expanded(
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(AppRadii.small),
-                  child: ColoredBox(
-                    color: palette.sidebarBackground,
-                    child: DrawingThumbnail(drawing: note.drawing),
+                child: Text(
+                  note.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: NoteListRowFace.nameStyle(
+                    palette.textPrimary,
+                    open: marked,
                   ),
                 ),
               ),
-              const SizedBox(height: 8),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      note.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: uiStyle(
-                        13,
-                        18,
-                        FontWeight.w400,
-                        palette.textPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    _MetaRow(
-                      date: date,
-                      day: day,
-                      types: const [],
-                      locked: locked,
-                      shared: shared,
-                      tags: tags,
-                      ground: fill,
-                      selected: marked,
-                    ),
-                  ],
+              if (tags.isNotEmpty) TagDots(tags: tags, spacing: 4),
+              if (locked)
+                KapyIcon(
+                  KapyIcons.lockRounded,
+                  size: 14,
+                  color: quiet,
+                  semanticLabel: 'Locked',
                 ),
-              ),
+              if (shared)
+                KapyIcon(
+                  KapyIcons.groupOutlined,
+                  size: 14,
+                  color: quiet,
+                  semanticLabel: 'Shared',
+                ),
+              Text(date, maxLines: 1, style: NoteListRowFace.timeStyle(quiet)),
             ],
           ),
-          if (picking != null)
-            Positioned(top: 4, right: 4, child: PickBox(checked: picking)),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
@@ -1546,73 +1506,6 @@ class PhoneDrawingRowFace extends StatelessWidget {
               ],
             ),
           ),
-        ],
-      ),
-    );
-  }
-}
-
-/// The heading over a group of notes: Pinned or Notes, with how many there
-/// are, and whatever the group offers at its far end.
-class NotesListHeading extends StatelessWidget {
-  const NotesListHeading({
-    super.key,
-    required this.label,
-    this.count,
-    this.noun = 'note',
-    this.height = 24,
-    this.leading,
-    this.leadingGap = 8,
-    this.trailing,
-  });
-
-  final String label;
-
-  /// Left out where something else says it, as Pinned's View all does.
-  final int? count;
-
-  /// What the list holds, for the count's spoken form: "3 drawings".
-  final String noun;
-  final double height;
-  final Widget? leading;
-  final double leadingGap;
-  final Widget? trailing;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    return SizedBox(
-      height: height,
-      child: Row(
-        children: [
-          if (leading case final leading?) ...[
-            leading,
-            SizedBox(width: leadingGap),
-          ],
-          Expanded(
-            child: Align(
-              alignment: AlignmentDirectional.centerStart,
-              // The count waits in the tooltip, which is also what a screen
-              // reader hears after the label.
-              child: Tooltip(
-                message: switch (count) {
-                  null => label,
-                  1 => '1 $noun',
-                  final count => '$count ${noun}s',
-                },
-                child: Semantics(
-                  header: true,
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: _sectionLabel(palette),
-                  ),
-                ),
-              ),
-            ),
-          ),
-          ?trailing,
         ],
       ),
     );
@@ -1735,237 +1628,131 @@ class CountBadge extends StatelessWidget {
   }
 }
 
-/// The pin beside the notes filter. It swaps the list for the pinned notes
-/// alone, staying lit while it does, and pressed again brings every note
-/// back. While the list shows them all it says how many notes are pinned.
-class PinnedToggle extends StatelessWidget {
-  const PinnedToggle({
-    super.key,
-    required this.on,
-    required this.count,
-    required this.onChanged,
-  });
-
-  /// Whether the list shows only the pinned notes.
-  final bool on;
-  final int count;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final label = on ? 'Show all notes' : 'Show only pinned notes';
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        CompactIconButton(
-          key: const ValueKey('notes-pinned-toggle'),
-          tooltip: label,
-          semanticLabel: on || count == 0 ? label : '$label, $count pinned',
-          extent: 28,
-          radius: AppRadii.control,
-          selected: on,
-          onPressed: () => onChanged(!on),
-          icon: const KapyIcon(KapyIcons.pinOutlined, size: 16),
-        ),
-        if (!on && count > 0)
-          PositionedDirectional(
-            top: -5,
-            end: -2,
-            child: IgnorePointer(
-              child: ExcludeSemantics(child: CountBadge(count)),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-/// Over the list while it shows only the pinned notes: the pin, Pinned and
-/// how many, and at the far end All notes, which brings every note back.
-/// Too narrow for both on one line, All notes goes under Pinned.
-class PinnedBar extends StatelessWidget {
-  const PinnedBar({super.key, required this.count, required this.onAllNotes});
-
-  final int count;
-  final VoidCallback onAllNotes;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    return Wrap(
-      key: const ValueKey('notes-pinned-bar'),
-      alignment: WrapAlignment.spaceBetween,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      runSpacing: 6,
-      children: [
-        Semantics(
-          header: true,
-          label: count == 1 ? 'Pinned, 1 note' : 'Pinned, $count notes',
-          excludeSemantics: true,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              KapyIcon(
-                KapyIcons.pinOutlined,
-                size: 14,
-                color: palette.textPrimary,
-              ),
-              const SizedBox(width: 4),
-              Text(
-                'Pinned',
-                key: const ValueKey('notes-pinned-title'),
-                maxLines: 1,
-                style: _sectionLabel(palette),
-              ),
-              const SizedBox(width: 6),
-              CountBadge(count, key: const ValueKey('notes-pinned-count')),
-            ],
-          ),
-        ),
-        _AllNotesButton(onPressed: onAllNotes),
-      ],
-    );
-  }
-}
-
-/// All notes, on [PinnedBar]: a quiet outlined pill that lights on hover
-/// and focus, and takes Enter and Space.
-class _AllNotesButton extends StatefulWidget {
-  const _AllNotesButton({required this.onPressed});
-
-  final VoidCallback onPressed;
-
-  @override
-  State<_AllNotesButton> createState() => _AllNotesButtonState();
-}
-
-class _AllNotesButtonState extends State<_AllNotesButton> {
-  bool _lit = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    return Tooltip(
-      message: 'Show all notes',
-      excludeFromSemantics: true,
-      child: Semantics(
-        button: true,
-        label: 'All notes',
-        excludeSemantics: true,
-        onTap: widget.onPressed,
-        child: FocusableActionDetector(
-          mouseCursor: SystemMouseCursors.click,
-          onShowHoverHighlight: (lit) => setState(() => _lit = lit),
-          onShowFocusHighlight: (lit) => setState(() => _lit = lit),
-          actions: {
-            ActivateIntent: CallbackAction<ActivateIntent>(
-              onInvoke: (_) {
-                widget.onPressed();
-                return null;
-              },
-            ),
-          },
-          child: GestureDetector(
-            key: const ValueKey('notes-all-notes'),
-            onTap: widget.onPressed,
-            behavior: HitTestBehavior.opaque,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: BoxDecoration(
-                color: _lit ? palette.hoverWash : null,
-                border: Border.all(
-                  color: _lit ? palette.textTertiary : palette.controlBorder,
-                ),
-                borderRadius: BorderRadius.circular(AppRadii.control),
-              ),
-              child: Text(
-                'All notes',
-                maxLines: 1,
-                style: uiStyle(
-                  AppTypeScale.small,
-                  16,
-                  FontWeight.w500,
-                  _lit ? palette.textPrimary : palette.textSecondary,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// A section label over the notes list: small, quiet and in sentence case,
-/// set apart by the space round it rather than by size or a rule.
-TextStyle _sectionLabel(CalcPalette palette) => chromeStyle(
-  size: 13,
-  line: 16,
-  weight: AppWeight.semibold,
-  color: palette.textPrimary,
-  tabular: true,
-);
-
-/// A count or a date after a section label: the label's size, a grey
-/// quieter.
-TextStyle _sectionDetail(CalcPalette palette) => chromeStyle(
-  size: 12,
-  line: 16,
-  weight: AppWeight.regular,
-  color: palette.textQuiet,
-  tabular: true,
-);
-
-/// The heading over one group of the notes list: a day, a tag or a letter.
-/// A day's picks that day when clicked ([onTap]).
-class NotesGroupHeading extends StatelessWidget {
+/// The heading over one group of a desktop's notes list (KAP-1008): a day,
+/// a tag or a letter in the tertiary grey, 12/16 beside a pointer and 13/18
+/// on a tablet. [strong] is today's and the day the page shows, in the
+/// secondary grey at medium; [section] is a run of days or folded months
+/// ("Earlier this week", "Earlier this year"), at medium. A day's heading
+/// picks that day when clicked ([onTap]), with a row's fill under the
+/// pointer. [trailing] goes at the far end: a period's recap mark.
+class NotesGroupHeading extends StatefulWidget {
   const NotesGroupHeading({
     super.key,
     required this.label,
     this.detail,
     this.onTap,
+    this.strong = false,
+    this.section = false,
+    this.trailing,
+    this.spoken,
   });
 
   final String label;
   final String? detail;
   final VoidCallback? onTap;
+  final bool strong;
+  final bool section;
+  final Widget? trailing;
+
+  /// What a screen reader hears for a day's heading, in place of its words:
+  /// "Tuesday, 17 November, 1 note".
+  final String? spoken;
+
+  /// The heading's own height before the reader's text size, its words
+  /// centred in it.
+  static double get height => AppPlatform.hasPointer ? 24 : 28;
+
+  static TextStyle style(
+    CalcPalette palette, {
+    bool strong = false,
+    bool section = false,
+  }) => chromeStyle(
+    size: AppPlatform.hasPointer ? 12 : 13,
+    line: AppPlatform.hasPointer ? 16 : 18,
+    weight: strong || section ? AppWeight.medium : AppWeight.regular,
+    color: strong ? palette.textSecondary : palette.textTertiary,
+    tabular: true,
+  );
+
+  @override
+  State<NotesGroupHeading> createState() => _NotesGroupHeadingState();
+}
+
+class _NotesGroupHeadingState extends State<NotesGroupHeading> {
+  bool _hovering = false;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final detail = this.detail;
-    return PickDayHeading(
-      onTap: onTap,
-      child: SizedBox(
-        height: MediaQuery.textScalerOf(context).scale(16),
-        child: CustomMultiChildLayout(
-          delegate: _GroupHeadingLayout(),
-          children: [
-            LayoutId(
-              id: _GroupHeadingPart.label,
-              child: Semantics(
-                header: true,
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: _sectionLabel(palette),
-                ),
+    final detail = widget.detail;
+    final onTap = widget.onTap;
+    final words = Row(
+      spacing: AppSpace.s8,
+      children: [
+        Flexible(
+          child: Semantics(
+            header: true,
+            child: Text(
+              widget.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: NotesGroupHeading.style(
+                palette,
+                strong: widget.strong,
+                section: widget.section,
               ),
             ),
-            if (detail != null)
-              LayoutId(
-                id: _GroupHeadingPart.detail,
-                child: Text(
-                  detail,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: _sectionDetail(palette),
-                ),
-              ),
-          ],
+          ),
         ),
+        if (detail != null)
+          Flexible(
+            child: Text(
+              detail,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: NotesGroupHeading.style(palette),
+            ),
+          ),
+      ],
+    );
+    final heading = Container(
+      constraints: BoxConstraints(
+        minHeight: MediaQuery.textScalerOf(
+          context,
+        ).scale(NotesGroupHeading.height),
       ),
+      padding: EdgeInsets.symmetric(horizontal: NoteListRowFace.padding),
+      decoration: BoxDecoration(
+        color: _hovering && onTap != null ? palette.desk.hover : null,
+        borderRadius: BorderRadius.circular(AppRadii.control),
+      ),
+      child: Row(
+        children: [
+          Expanded(child: words),
+          if (widget.trailing case final trailing?) ...[
+            const SizedBox(width: AppSpace.s8),
+            trailing,
+          ],
+        ],
+      ),
+    );
+    final spoken = widget.spoken;
+    final shown = onTap == null
+        ? heading
+        : MouseRegion(
+            onEnter: (_) => setState(() => _hovering = true),
+            onExit: (_) => setState(() => _hovering = false),
+            child: PickDayHeading(onTap: onTap, child: heading),
+          );
+    if (spoken == null) return shown;
+    return Semantics(
+      container: true,
+      button: onTap != null,
+      label: spoken,
+      hint: onTap == null ? null : "Shows this day's notes.",
+      onTap: onTap,
+      excludeSemantics: true,
+      child: shown,
     );
   }
 }
@@ -1995,34 +1782,6 @@ class PickDayHeading extends StatelessWidget {
       ),
     );
   }
-}
-
-enum _GroupHeadingPart { label, detail }
-
-/// Lays a group heading out: the label takes up to 200 and the count what
-/// the label leaves, so a narrow list shortens the words.
-class _GroupHeadingLayout extends MultiChildLayoutDelegate {
-  @override
-  void performLayout(Size size) {
-    Offset centred(Size child, double x) =>
-        Offset(x, (size.height - child.height) / 2);
-    BoxConstraints upTo(double width) =>
-        BoxConstraints(maxWidth: math.max(0, width), maxHeight: size.height);
-    final end = size.width;
-    final label = layoutChild(
-      _GroupHeadingPart.label,
-      upTo(math.min(end, 200)),
-    );
-    positionChild(_GroupHeadingPart.label, centred(label, 0));
-    final start = label.width + 8;
-    if (hasChild(_GroupHeadingPart.detail)) {
-      final detail = layoutChild(_GroupHeadingPart.detail, upTo(end - start));
-      positionChild(_GroupHeadingPart.detail, centred(detail, start));
-    }
-  }
-
-  @override
-  bool shouldRelayout(_GroupHeadingLayout oldDelegate) => false;
 }
 
 /// The ground of the View menu and its submenus.
@@ -2086,6 +1845,8 @@ class NotesListControls extends StatelessWidget {
     required this.today,
     this.grouping,
     this.onGroupingChanged,
+    this.previews,
+    this.onPreviewsChanged,
     this.phone = false,
   });
 
@@ -2131,6 +1892,11 @@ class NotesListControls extends StatelessWidget {
   final NotesGrouping? grouping;
   final ValueChanged<NotesGrouping>? onGroupingChanged;
 
+  /// Whether a desktop's rows show their second line: Show previews, ticked.
+  /// Null leaves it out of the menu.
+  final bool? previews;
+  final ValueChanged<bool>? onPreviewsChanged;
+
   @override
   Widget build(BuildContext context) {
     final media = this.media;
@@ -2152,6 +1918,8 @@ class NotesListControls extends StatelessWidget {
       everything: media == null ? 'All drawings' : NotesShow.all.label,
       grouping: phone ? null : grouping,
       onGroupingChanged: phone ? null : onGroupingChanged,
+      previews: phone || onPreviewsChanged == null ? null : previews,
+      onPreviewsChanged: onPreviewsChanged,
       phone: phone,
     );
     if (!phone) return filter;
@@ -2198,6 +1966,7 @@ class NotesFilterChip extends StatefulWidget {
     required this.tags,
     required this.when,
     required this.onClear,
+    this.onOpen,
   });
 
   final NotesShow show;
@@ -2207,6 +1976,11 @@ class NotesFilterChip extends StatefulWidget {
   final TagFilter? tags;
   final NotesWhen when;
   final VoidCallback onClear;
+
+  /// On a phone, which has no filter button at rest (KAP-1000): the chip
+  /// reads "Filtered: …", a tap opens the filters and its × clears them.
+  /// Null beside the rail, where a tap anywhere clears them.
+  final VoidCallback? onOpen;
 
   /// The least it is however narrow its room: the border, the padding, the
   /// gap and the ×.
@@ -2251,6 +2025,14 @@ class _NotesFilterChipState extends State<NotesFilterChip> {
       if (widget.when != NotesWhen.anyTime) widget.when.label,
     ].join(' · ');
     final everything = media == null ? 'All drawings' : NotesShow.all.label;
+    if (widget.onOpen case final onOpen?) {
+      return PhoneFilteredChip(
+        list: 'notes',
+        label: label,
+        onOpen: onOpen,
+        onClear: widget.onClear,
+      );
+    }
     return Tooltip(
       message: label,
       child: Semantics(
@@ -2315,6 +2097,93 @@ class _NotesFilterChipState extends State<NotesFilterChip> {
   }
 }
 
+/// A phone's chip under the title while a filter narrows its list, Notes'
+/// or Tasks': "Filtered: …", which opens the filters, and its own × that
+/// clears them (KAP-1000).
+class PhoneFilteredChip extends StatelessWidget {
+  const PhoneFilteredChip({
+    super.key,
+    required this.list,
+    required this.label,
+    required this.onOpen,
+    required this.onClear,
+  });
+
+  /// Whose filters, notes or tasks, for the chip's keys.
+  final String list;
+  final String label;
+  final VoidCallback onOpen;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Container(
+      key: ValueKey('$list-filter-chip'),
+      height: 32,
+      decoration: BoxDecoration(
+        color: palette.tonalBackground,
+        border: Border.all(color: palette.tonalKeyBackground),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(
+            child: Semantics(
+              button: true,
+              label: 'Filtered: $label',
+              excludeSemantics: true,
+              onTap: onOpen,
+              child: GestureDetector(
+                key: ValueKey('$list-filter-chip-open'),
+                behavior: HitTestBehavior.opaque,
+                onTap: onOpen,
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 12, right: 4),
+                  child: Text(
+                    'Filtered: $label',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: uiStyle(
+                      AppTypeScale.small,
+                      16,
+                      FontWeight.w400,
+                      palette.tonalForeground,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Semantics(
+            button: true,
+            label: 'Clear filter',
+            excludeSemantics: true,
+            onTap: onClear,
+            child: GestureDetector(
+              key: ValueKey('$list-filter-chip-clear'),
+              behavior: HitTestBehavior.opaque,
+              onTap: onClear,
+              child: SizedBox(
+                width: 32,
+                height: 32,
+                child: Center(
+                  child: KapyIcon(
+                    KapyIcons.closeRounded,
+                    size: 12,
+                    color: palette.tonalKeyText,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// [ticked] after [media] is ticked or unticked, or after All media (null)
 /// is; null when nothing changes. A kind is unticked only while another
 /// stays ticked: a list narrowed to nothing would look like a library that
@@ -2353,6 +2222,8 @@ class _NotesFilter extends StatefulWidget {
     required this.everything,
     required this.grouping,
     required this.onGroupingChanged,
+    this.previews,
+    this.onPreviewsChanged,
     this.phone = false,
   });
 
@@ -2376,6 +2247,8 @@ class _NotesFilter extends StatefulWidget {
   final String everything;
   final NotesGrouping? grouping;
   final ValueChanged<NotesGrouping>? onGroupingChanged;
+  final bool? previews;
+  final ValueChanged<bool>? onPreviewsChanged;
 
   @override
   State<_NotesFilter> createState() => _NotesFilterState();
@@ -2592,6 +2465,7 @@ class _NotesFilterState extends State<_NotesFilter> {
                   grouping: widget.grouping,
                   onGroupingChanged: widget.onGroupingChanged,
                   shelf: shelf,
+                  title: widget.phone ? 'View' : 'Filter',
                 ),
               ),
             ),
@@ -2753,6 +2627,8 @@ class _NotesFilterState extends State<_NotesFilter> {
       tags: widget.tags ?? const TagFilter(),
       grouping: widget.onGroupingChanged == null ? null : widget.grouping,
       onGrouping: _chooseGrouping,
+      previews: widget.previews,
+      onPreviews: () => widget.onPreviewsChanged?.call(!widget.previews!),
     );
 
     return TapRegion(
@@ -2927,6 +2803,8 @@ class _FilterMenu extends StatelessWidget {
     required this.tags,
     required this.grouping,
     required this.onGrouping,
+    this.previews,
+    required this.onPreviews,
   });
 
   final NotesShow show;
@@ -2960,10 +2838,15 @@ class _FilterMenu extends StatelessWidget {
   final NotesGrouping? grouping;
   final ValueChanged<NotesGrouping> onGrouping;
 
+  /// Whether the rows show their second line; null leaves Show previews out.
+  final bool? previews;
+  final VoidCallback onPreviews;
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final media = this.media;
+    final previews = this.previews;
     final hiddenShortcut = this.hiddenShortcut;
     final grouping = this.grouping;
     Widget choice(NotesShow choice, {Widget? trailing}) => _ShowMenuRow(
@@ -3117,6 +3000,15 @@ class _FilterMenu extends StatelessWidget {
               onTap: () => onGrouping(each),
             ),
           ],
+        ],
+      if (previews != null)
+        [
+          _MediaMenuRow(
+            key: const ValueKey('notes-show-previews'),
+            label: 'Show previews',
+            ticked: previews,
+            onTap: onPreviews,
+          ),
         ],
     ];
 
@@ -3747,9 +3639,14 @@ class _FilterPopover extends StatefulWidget {
     required this.grouping,
     required this.onGroupingChanged,
     required this.shelf,
+    required this.title,
   });
 
   static const double width = 262;
+
+  /// "View" on a phone, as the ask box's button that opens it says; else
+  /// "Filter".
+  final String title;
 
   final NotesShow show;
   final bool offersShow;
@@ -4180,13 +4077,15 @@ class _FilterPopoverState extends State<_FilterPopover> {
       FontWeight.w400,
       palette.accentText,
     );
-    return Material(
+    final pointer = AppPlatform.hasPointer;
+    final corners = BorderRadius.circular(pointer ? AppRadii.menu : 14);
+    final popover = Material(
       key: const ValueKey('notes-filter-popover'),
       color: palette.menuBackground,
-      elevation: 8,
-      shadowColor: palette.shadowAt(0x55),
+      elevation: pointer ? 0 : 8,
+      shadowColor: pointer ? null : palette.shadowAt(0x55),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: corners,
         side: palette.menuEdge,
       ),
       clipBehavior: Clip.antiAlias,
@@ -4199,7 +4098,7 @@ class _FilterPopoverState extends State<_FilterPopover> {
             child: Stack(
               alignment: Alignment.center,
               children: [
-                Text(_tagsPage ? 'Tags' : 'Filter', style: title),
+                Text(_tagsPage ? 'Tags' : widget.title, style: title),
                 if (_tagsPage)
                   Align(
                     alignment: Alignment.centerLeft,
@@ -4256,6 +4155,14 @@ class _FilterPopoverState extends State<_FilterPopover> {
           ),
         ],
       ),
+    );
+    if (!pointer) return popover;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: corners,
+        boxShadow: palette.menuShadow,
+      ),
+      child: popover,
     );
   }
 }

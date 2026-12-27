@@ -1,0 +1,432 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' show PointerDeviceKind;
+
+import 'package:clock/clock.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/audio/voice_player.dart';
+import 'package:kapy_notes/core/region_time.dart';
+import 'package:kapy_notes/core/theme.dart';
+import 'package:kapy_notes/data/note_attachment.dart';
+import 'package:kapy_notes/meetings/meeting_folder.dart';
+import 'package:kapy_notes/meetings/meeting_player.dart';
+import 'package:kapy_notes/ui/meetings/meeting_block.dart';
+import 'package:kapy_notes/ui/meetings/meeting_transcript.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../test_fonts.dart';
+
+const _device = 'Sanjay’s MacBook Air';
+
+NoteMeetingRef _ref({
+  MeetingNoteStage stage = MeetingNoteStage.done,
+  MeetingOutline? outline,
+  bool words = true,
+  String device = _device,
+}) => NoteMeetingRef(
+  offset: 0,
+  hash: 'meeting-20270108T101500-a9ee088e',
+  key: Uint8List(32),
+  startedAt: DateTime(2027, 1, 8, 10, 15).millisecondsSinceEpoch,
+  durationMs: 42 * 60000 + 10000,
+  stage: stage,
+  gaps: const [(20343, 8483)],
+  device: device,
+  transcript: words
+      ? VoiceTranscript(
+          lang: 'en',
+          engine: 'e',
+          at: 1,
+          segments: const [
+            TranscriptSegment(
+              s: 4500,
+              e: 7000,
+              t: 'Morning, can you hear me alright?',
+              speaker: 1,
+            ),
+            TranscriptSegment(
+              s: 8850,
+              e: 12000,
+              t: 'Yes, loud and clear.',
+              speaker: 0,
+            ),
+            TranscriptSegment(
+              s: 30110,
+              e: 33000,
+              t: 'Agreed. I’ll confirm with them on Monday.',
+              speaker: 1,
+            ),
+          ],
+        )
+      : null,
+  outline: outline,
+);
+
+final _outline = MeetingOutline(
+  engine: 'cloud',
+  at: 1,
+  summary:
+      'Launch moves a week, to Fri 22 Jan, so the store pictures can show '
+      'the new sidebar. The price stays as it is. Priya confirms the new date '
+      'with the store on Monday; Arjun redoes the pictures by Thursday.',
+  decisions: const [
+    MeetingMoment(16 * 60000, 'Launch on Fri 22 Jan, not the 15th'),
+    MeetingMoment(29 * 60000, 'Keep today’s price'),
+  ],
+  todos: const [
+    MeetingTodo(
+      'Confirm the launch date with the store',
+      who: 'Priya',
+      due: '2027-01-11',
+    ),
+    MeetingTodo('Redo the store pictures', who: 'Arjun', due: '2027-01-14'),
+    MeetingTodo('Send Priya the new screenshots', who: 'You', task: 't1'),
+  ],
+  timeline: const [
+    MeetingMoment(0, 'Where the launch stands'),
+    MeetingMoment(9 * 60000, 'The store pictures still show the old sidebar'),
+  ],
+);
+
+class _Opened {
+  final transcripts = <(String, int?)>[];
+  final todos = <List<int>>[];
+  var setUp = 0;
+}
+
+class _Backend implements VoicePlayerBackend {
+  final positionController = StreamController<Duration>.broadcast();
+  final completionController = StreamController<void>.broadcast();
+  final seeks = <Duration>[];
+  int plays = 0;
+  int disposals = 0;
+
+  @override
+  Future<Duration?> load(File file) async => const Duration(seconds: 50);
+  @override
+  Future<void> play() async => plays++;
+  @override
+  Future<void> pause() async {}
+  @override
+  Future<void> seek(Duration position) async => seeks.add(position);
+  @override
+  Future<void> setSpeed(double value) async {}
+  @override
+  Future<void> stop() async {}
+  @override
+  Stream<Duration> get positions => positionController.stream;
+  @override
+  Stream<void> get completions => completionController.stream;
+  @override
+  Future<void> dispose() async => disposals++;
+}
+
+void main() {
+  setUpAll(loadTestFonts);
+  setUp(() => RegionTime.current.value = const RegionTime(use24Hour: false));
+  tearDown(() => RegionTime.current.value = const RegionTime());
+
+  Future<_Opened> pump(
+    WidgetTester tester,
+    Widget child, {
+    String thisDevice = _device,
+  }) async {
+    final opened = _Opened();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KapyTheme.light(),
+        home: Scaffold(
+          body: MeetingNoteScope(
+            openTranscript: (noteId, ref, {atMs}) =>
+                opened.transcripts.add((noteId, atMs)),
+            addTodos: (noteId, ref, indices) async => opened.todos.add(indices),
+            thisDevice: () => thisDevice,
+            setUpSpeech: () => opened.setUp++,
+            child: Align(alignment: Alignment.topLeft, child: child),
+          ),
+        ),
+      ),
+    );
+    return opened;
+  }
+
+  Widget block(NoteMeetingRef ref, {double width = 560}) => SizedBox(
+    width: width,
+    child: MeetingBlock(ref: ref, noteId: 'n', width: width),
+  );
+
+  group('the block in the note', () {
+    testWidgets('takes the room it draws, in every state', (tester) async {
+      for (final ref in [
+        _ref(outline: _outline),
+        _ref(),
+        _ref(stage: MeetingNoteStage.words, words: false),
+        _ref(stage: MeetingNoteStage.outline),
+        _ref(stage: MeetingNoteStage.needsSpeech, words: false),
+        _ref(stage: MeetingNoteStage.nothingSaid, words: false),
+        _ref(stage: MeetingNoteStage.unwritten, words: false),
+      ]) {
+        for (final width in [320.0, 560.0]) {
+          await pump(tester, block(ref, width: width));
+          final palette = tester.element(find.byType(MeetingBlock)).palette;
+          expect(
+            tester.getSize(find.byType(MeetingBlock)).height,
+            MeetingBlock.heightOf(ref, width, palette),
+            reason: '${ref.stage} at $width',
+          );
+        }
+      }
+    });
+
+    testWidgets('a written-up meeting: summary, decisions, to-dos, timeline', (
+      tester,
+    ) async {
+      final opened = await withClock(
+        Clock.fixed(DateTime(2027, 1, 8, 11)),
+        () => pump(tester, block(_ref(outline: _outline))),
+      );
+      for (final heading in ['Summary', 'Decisions', 'To-dos', 'Timeline']) {
+        expect(find.text(heading), findsOneWidget);
+      }
+      expect(find.text('Launch on Fri 22 Jan, not the 15th'), findsOneWidget);
+      expect(find.text('10:31 AM'), findsOneWidget);
+      expect(find.text('Priya · Mon 11 Jan'), findsOneWidget);
+      expect(find.text('Not recorded · 8 sec'), findsOneWidget);
+
+      await tester.tap(find.text('Add 2 to Tasks'));
+      expect(opened.todos, [
+        [0, 1],
+      ]);
+
+      await tester.tap(find.text('Keep today’s price'));
+      await tester.tap(find.text('Where the launch stands'));
+      expect(opened.transcripts, [('n', 29 * 60000), ('n', 0)]);
+    });
+
+    testWidgets('every time follows the one clock and the notes’ time zone', (
+      tester,
+    ) async {
+      RegionTime.current.value = const RegionTime(use24Hour: true);
+      await pump(tester, block(_ref(outline: _outline)));
+      expect(find.text('10:31'), findsOneWidget);
+      expect(find.text('10:31 AM'), findsNothing);
+
+      // Notes dated an hour and a half east of this device.
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.light(),
+          home: Scaffold(
+            body: MeetingNoteScope(
+              openTranscript: (_, _, {atMs}) {},
+              addTodos: (_, _, _) async {},
+              thisDevice: () => _device,
+              displayTime: (at) =>
+                  at.toLocal().add(const Duration(minutes: 90)),
+              child: block(_ref(outline: _outline)),
+            ),
+          ),
+        ),
+      );
+      expect(find.text('12:01'), findsOneWidget);
+    });
+
+    testWidgets('one to-do at a time, from its row', (tester) async {
+      final opened = await pump(tester, block(_ref(outline: _outline)));
+      final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await gesture.addPointer(location: Offset.zero);
+      await gesture.moveTo(
+        tester.getCenter(find.text('Redo the store pictures')),
+      );
+      await tester.pump();
+      await tester.tap(find.text('Add to Tasks'));
+      expect(opened.todos, [
+        [1],
+      ]);
+      await gesture.removePointer();
+    });
+
+    testWidgets('without Kapy AI: the words make the timeline', (tester) async {
+      await pump(tester, block(_ref()));
+      expect(find.text('Summary'), findsNothing);
+      expect(find.text('Timeline'), findsOneWidget);
+      expect(find.text('Morning, can you hear me alright?'), findsOneWidget);
+      expect(
+        find.text('Agreed. I’ll confirm with them on Monday.'),
+        findsOneWidget,
+      );
+      expect(find.text('Not recorded · 8 sec'), findsOneWidget);
+    });
+
+    testWidgets('says how far it is, and where', (tester) async {
+      await pump(
+        tester,
+        block(_ref(stage: MeetingNoteStage.words, words: false)),
+      );
+      expect(find.text('Writing down what was said…'), findsOneWidget);
+      expect(
+        find.text('Timeline'),
+        findsNothing,
+        reason: 'not a timeline of only what wasn’t recorded',
+      );
+
+      await pump(
+        tester,
+        block(_ref(stage: MeetingNoteStage.words, words: false)),
+        thisDevice: 'Sanjay’s iPhone',
+      );
+      expect(
+        find.text('Writing down what was said on Sanjay’s MacBook Air…'),
+        findsOneWidget,
+      );
+
+      await pump(tester, block(_ref(stage: MeetingNoteStage.outline)));
+      expect(find.text('Writing the summary…'), findsOneWidget);
+      expect(find.text('Timeline'), findsOneWidget);
+
+      await pump(
+        tester,
+        block(_ref(stage: MeetingNoteStage.nothingSaid, words: false)),
+      );
+      expect(find.text('Nothing anyone said was heard'), findsOneWidget);
+
+      await pump(
+        tester,
+        block(_ref(stage: MeetingNoteStage.unwritten, words: false)),
+      );
+      expect(
+        find.text('What was said couldn’t be written down'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('waiting to write words down offers Set up here only', (
+      tester,
+    ) async {
+      final ref = _ref(stage: MeetingNoteStage.needsSpeech, words: false);
+      final opened = await pump(tester, block(ref));
+      await tester.tap(find.text('Set up'));
+      expect(opened.setUp, 1);
+
+      await pump(tester, block(ref), thisDevice: 'Sanjay’s iPhone');
+      expect(find.text('Set up'), findsNothing);
+      expect(
+        find.text(
+          'What was said gets written down once Sanjay’s MacBook Air is set up for it',
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Recording · 42 min opens what was said', (tester) async {
+      final opened = await pump(
+        tester,
+        MeetingRecordedChip(ref: _ref(), noteId: 'n', phone: false),
+      );
+      expect(find.text('Recording · 42 min'), findsOneWidget);
+      await tester.tap(find.text('Recording · 42 min'));
+      expect(opened.transcripts, [('n', null)]);
+    });
+
+    test('due days read as a person says them', () {
+      final today = DateTime(2027, 1, 8);
+      expect(meetingDue('2027-01-08', today), 'Today');
+      expect(meetingDue('2027-01-09', today), 'Tomorrow');
+      expect(meetingDue('2027-01-11', today), 'Mon 11 Jan');
+      expect(meetingDue('2028-01-11', today), 'Tue 11 Jan 2028');
+    });
+  });
+
+  group('the Transcript panel', () {
+    late _Backend backend;
+    setUp(() => backend = _Backend());
+
+    Widget panel(
+      NoteMeetingRef ref, {
+      int? atMs,
+      MeetingTracks? tracks,
+      int? keptDays = 30,
+    }) => SizedBox(
+      width: meetingTranscriptWidth,
+      height: 700,
+      child: MeetingTranscript(
+        ref: ref,
+        atMs: atMs,
+        thisDevice: _device,
+        sound: (_) async => tracks,
+        player: () => MeetingPlayer(backend: () => backend),
+        keptDays: keptDays,
+        onClose: () {},
+      ),
+    );
+
+    MeetingTracks tracks() => MeetingTracks(
+      folder: Directory('/nowhere'),
+      startedAt: DateTime(2027, 1, 8, 10, 15),
+      call: File('/nowhere/call.m4a'),
+      room: null,
+      callPieces: const [
+        MeetingPiece(
+          Duration(milliseconds: 247),
+          Duration(milliseconds: 20096),
+        ),
+        MeetingPiece(
+          Duration(milliseconds: 28826),
+          Duration(milliseconds: 29904),
+        ),
+      ],
+      roomPieces: const [],
+    );
+
+    testWidgets('who said what, and when, with what wasn’t recorded', (
+      tester,
+    ) async {
+      await pump(tester, panel(_ref()));
+      await tester.pumpAndSettle();
+      expect(find.text('You'), findsOneWidget);
+      expect(find.text('The others'), findsNWidgets(2));
+      expect(find.text('Yes, loud and clear.'), findsOneWidget);
+      expect(find.text('10:15 AM · Not recorded · 8 sec'), findsOneWidget);
+      expect(
+        find.text(
+          'The sound was kept 30 days and is gone now. The\u00A0words\u00A0stay.',
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('on another computer, says where the sound is', (tester) async {
+      await pump(tester, panel(_ref(device: 'Studio iMac')));
+      await tester.pumpAndSettle();
+      expect(find.text('The sound is kept on Studio iMac.'), findsOneWidget);
+      expect(backend.plays, 0);
+    });
+
+    testWidgets('plays from a line, in meeting time', (tester) async {
+      await pump(tester, panel(_ref(), tracks: tracks()));
+      await tester.pumpAndSettle();
+      expect(find.text('0:00 of 0:58'), findsOneWidget);
+      await tester.tap(find.text('Agreed. I’ll confirm with them on Monday.'));
+      await tester.pump();
+      expect(backend.plays, 1);
+      expect(
+        backend.seeks.last,
+        const Duration(milliseconds: 20096 + 30110 - 28826),
+      );
+      backend.positionController.add(
+        const Duration(milliseconds: 20096 + 2000),
+      );
+      await tester.pump();
+      expect(find.text('0:30 of 0:58'), findsOneWidget);
+    });
+
+    testWidgets('opened at a moment, it starts there', (tester) async {
+      await pump(tester, panel(_ref(), tracks: tracks(), atMs: 30110));
+      await tester.pumpAndSettle();
+      expect(
+        backend.seeks.single,
+        const Duration(milliseconds: 20096 + 30110 - 28826),
+      );
+    });
+  });
+}

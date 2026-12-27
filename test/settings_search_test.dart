@@ -188,6 +188,21 @@ void main() {
     shortcuts = ShortcutPrefs(store)..load();
   });
 
+  testWidgets('beside a pointer the dialog floats at 12 on the one shadow '
+      '(KAP-1008)', (tester) async {
+    await _open(tester, platform: TargetPlatform.macOS);
+    final content = tester.widget<Container>(
+      find.byKey(const ValueKey('settings-dialog-content')),
+    );
+    final decoration = content.decoration! as BoxDecoration;
+    final palette = tester
+        .element(find.byKey(const ValueKey('settings-dialog-content')))
+        .palette;
+    expect(decoration.borderRadius, BorderRadius.circular(AppRadii.surface));
+    expect(AppRadii.surface, 12);
+    expect(decoration.boxShadow, palette.desk.floating);
+  });
+
   for (final by in StepBy.values) {
     testWidgets('${by.name}: a swipe or the mouse buttons walk the pages '
         'seen, and Back leaves a search', (tester) async {
@@ -412,6 +427,32 @@ void main() {
     test('ignores case, punctuation and an empty query', () {
       expect(titles('  '), isEmpty);
       expect(titles('TIME-ZONE'), ['Time zone']);
+    });
+
+    test('"folder", the old word for a notebook, finds what says notebook', () {
+      final named = [
+        _entry('Show notebooks', group: 'Sidebar'),
+        _entry('Read anytime', description: 'The notebooks it may read'),
+        _entry('Show Hidden', keywords: ['folder']),
+        _entry('Note width'),
+      ];
+      List<String> found(String query) => [
+        for (final entry in searchSettings(named, query)) entry.title,
+      ];
+      for (final query in ['folder', 'Folder', 'fold']) {
+        expect(
+          found(query),
+          unorderedEquals(['Show notebooks', 'Read anytime', 'Show Hidden']),
+          reason: query,
+        );
+      }
+      expect(
+        found('folders'),
+        unorderedEquals(['Show notebooks', 'Read anytime']),
+      );
+      expect(found('notebook'), ['Show notebooks', 'Read anytime']);
+      expect(found('sidebar folder'), ['Show notebooks']);
+      expect(found('fo'), ['Show Hidden']);
     });
 
     test('says where a result lives, and what a category holds', () {

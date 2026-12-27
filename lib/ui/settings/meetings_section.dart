@@ -55,7 +55,11 @@ extension _MeetingsSection on _SettingsDialogState {
             'Only calls while a meeting on your calendar is on',
             subtitle: 'Off: any call in the apps below',
             value: prefs.calendarOnly,
-            onChanged: (value) => prefs.calendarOnly = value,
+            onChanged: (value) => value || prefs.start != MeetingStart.record
+                ? prefs.calendarOnly = value
+                : unawaited(
+                    _recordEveryCall(prefs, () => prefs.calendarOnly = false),
+                  ),
             byDefault: false,
           ),
           for (final app in prefs.apps) _meetingAppRow(prefs, app),
@@ -114,15 +118,6 @@ extension _MeetingsSection on _SettingsDialogState {
               ? null
               : () => _showSection(SettingsSection.voice),
         ),
-        _toggle(
-          'meeting-voices',
-          'Tell voices apart',
-          'Names who said what, online with Pro',
-          subtitle: 'Uses Kapy AI Cloud, with Pro. Off: You and The others',
-          value: prefs.tellVoicesApart,
-          onChanged: (value) => prefs.tellVoicesApart = value,
-          keywords: const ['speakers', 'who said what', 'names'],
-        ),
         _picker(
           'meeting-keep-sound',
           'Keep the sound',
@@ -179,9 +174,46 @@ extension _MeetingsSection on _SettingsDialogState {
         subtitle: subtitle,
         selected: selected,
         trailing: start == MeetingStart.ask ? 'Default' : null,
-        onTap: () => prefs.start = start,
+        onTap: () => start == MeetingStart.record && !prefs.calendarOnly
+            ? unawaited(_recordEveryCall(prefs, () => prefs.start = start))
+            : prefs.start = start,
       ),
     );
+  }
+
+  /// Record by itself with any call counting records every call without a
+  /// question, so the first choice that makes it so asks once.
+  Future<void> _recordEveryCall(
+    MeetingPrefs prefs,
+    void Function() choose,
+  ) async {
+    if (prefs.everyCallAsked) return choose();
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        key: const ValueKey('meeting-every-call-sheet'),
+        title: const Text('Record every call without asking?'),
+        content: const Text(
+          'Telling the others is up to you. The red dot stays at the top of '
+          'the screen while Kapy records, and if “Offer a line for the chat” '
+          'is on, the line is still copied for you at every call.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const ValueKey('meeting-every-call-yes'),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Record every call'),
+          ),
+        ],
+      ),
+    );
+    if (sure != true || !mounted) return;
+    prefs.everyCallAsked = true;
+    choose();
   }
 
   _Setting _meetingAppRow(MeetingPrefs prefs, MeetingApp app) => _Setting(

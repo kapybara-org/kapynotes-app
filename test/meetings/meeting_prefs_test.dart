@@ -22,7 +22,7 @@ void main() {
     expect(prefs.stopWhenCallEnds, isTrue);
     expect(prefs.offerChatLine, isTrue);
     expect(prefs.chatLine, meetingChatLineByDefault);
-    expect(prefs.tellVoicesApart, isFalse);
+    expect(prefs.everyCallAsked, isFalse);
     expect(prefs.keepSound, const Duration(days: 30));
     expect(prefs.apps, isEmpty);
   });
@@ -34,7 +34,7 @@ void main() {
       ..calendarOnly = true
       ..stopWhenCallEnds = false
       ..offerChatLine = false
-      ..tellVoicesApart = true
+      ..everyCallAsked = true
       ..keepSound = null;
     final again = MeetingPrefs(store);
     expect(again.start, MeetingStart.record);
@@ -42,7 +42,7 @@ void main() {
     expect(again.calendarOnly, isTrue);
     expect(again.stopWhenCallEnds, isFalse);
     expect(again.offerChatLine, isFalse);
-    expect(again.tellVoicesApart, isTrue);
+    expect(again.everyCallAsked, isTrue);
     expect(again.keepSound, isNull);
     expect(changes, 7);
   });

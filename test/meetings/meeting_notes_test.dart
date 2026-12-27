@@ -1,0 +1,680 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/ai/answer_engine.dart';
+import 'package:kapy_notes/ai/kapy_ai.dart';
+import 'package:kapy_notes/data/note_attachment.dart';
+import 'package:kapy_notes/data/notes_store.dart';
+import 'package:kapy_notes/meetings/meeting_folder.dart';
+import 'package:kapy_notes/meetings/meeting_notes.dart';
+import 'package:kapy_notes/meetings/meeting_outline.dart';
+import 'package:kapy_notes/meetings/meeting_words.dart';
+import 'package:kapy_notes/speech/transcriber.dart';
+
+import '../calendar/calendar_fakes.dart';
+import '../recaps/recap_fixtures.dart';
+
+/// Words for each track's file, by its name: what the computer's speech
+/// model would write down.
+class _Words implements Transcriber {
+  _Words(this.byTrack);
+
+  final Map<String, List<TranscriptSegment>> byTrack;
+  TranscriberReadiness ready = TranscriberReadiness.ready;
+  Object? fail;
+  final List<String> heard = [];
+
+  /// Runs while each track is written down: time passing, say.
+  void Function()? during;
+
+  @override
+  Future<TranscriberReadiness> readiness() async => ready;
+
+  @override
+  Future<TranscriptDraft> transcribe({
+    required File audio,
+    required String requestId,
+    String? language,
+  }) async {
+    final name = audio.uri.pathSegments.last;
+    heard.add(name);
+    during?.call();
+    if (fail case final error?) throw error;
+    return TranscriptDraft(
+      engine: 'sherpa/parakeet-tdt-0.6b-v3-int8',
+      lang: 'en',
+      segments: byTrack[name] ?? const [],
+    );
+  }
+}
+
+/// The film's made-up call: the others' lines on the computer's sound, the
+/// person's own on the microphone, and the two said between 0:20 and 0:28
+/// off the record, which no track holds.
+const _said = [
+  ('call', 4500, 'Morning, can you hear me alright?'),
+  ('room', 8850, 'Yes, loud and clear. Shall we start with the launch?'),
+  ('call', 13180, 'The store pictures still show the old sidebar.'),
+  ('room', 17350, 'Then let’s move the launch to the twenty-second.'),
+  ('off', 21600, 'This part is off the record, the budget is tight.'),
+  ('off', 25900, 'Nobody outside this call should hear that.'),
+  ('call', 30110, 'Agreed. I’ll confirm with them on Monday.'),
+  ('room', 34380, 'Great. I’ll send you the new screenshots today.'),
+];
+
+/// Two pieces, as the film's: 0:00.247 to 0:20.343, then 0:28.826 on.
+final _pieces = [
+  const MeetingPiece(
+    Duration(milliseconds: 247),
+    Duration(milliseconds: 20096),
+  ),
+  const MeetingPiece(
+    Duration(milliseconds: 28826),
+    Duration(milliseconds: 29760),
+  ),
+];
+
+/// Where a moment in the meeting is in a track made of [_pieces].
+int _trackTime(int meetingMs) {
+  var before = 0;
+  for (final piece in _pieces) {
+    final at = piece.at.inMilliseconds;
+    final length = piece.length.inMilliseconds;
+    if (meetingMs >= at && meetingMs < at + length) {
+      return before + meetingMs - at;
+    }
+    before += length;
+  }
+  throw StateError('$meetingMs was not recorded');
+}
+
+Map<String, List<TranscriptSegment>> _filmWords() => {
+  for (final track in ['call', 'room'])
+    '$track.m4a': [
+      for (final (on, at, line) in _said)
+        if (on == track)
+          TranscriptSegment(
+            s: _trackTime(at),
+            e: _trackTime(at) + 3000,
+            t: line,
+          ),
+    ],
+};
+
+Future<Directory> _finishedFolder(
+  Directory root, {
+  bool call = true,
+  bool room = true,
+  List<MeetingPiece>? pieces,
+  String name = '20270108T101500-a9ee088e',
+}) async {
+  final dir = Directory('${root.path}/$name')..createSync(recursive: true);
+  final list = [
+    for (final piece in pieces ?? _pieces)
+      [piece.at.inMilliseconds, piece.length.inMicroseconds],
+  ];
+  File('${dir.path}/meeting.json').writeAsStringSync(
+    jsonEncode({
+      'startedAt': DateTime(2027, 1, 8, 10, 15).toIso8601String(),
+      'pieces': {'1': 247, '2': 28826},
+      'finished': true,
+      'tracks': [if (call) 'call.m4a', if (room) 'room.m4a'],
+      'pieceList': {'call': call ? list : [], 'room': room ? list : []},
+    }),
+  );
+  if (call) File('${dir.path}/call.m4a').writeAsBytesSync([0]);
+  if (room) File('${dir.path}/room.m4a').writeAsBytesSync([0]);
+  return dir;
+}
+
+String _outline({String summary = 'Launch moves to the 22nd.'}) => jsonEncode({
+  'summary': summary,
+  'decisions': [
+    {'at': '0:17', 'text': 'Launch on the twenty-second'},
+  ],
+  'todos': [
+    {
+      'text': 'Confirm with the store',
+      'who': 'The others',
+      'due': '2027-01-11',
+    },
+    {'text': 'Send the new screenshots', 'who': 'You', 'due': '2027-01-08'},
+  ],
+  'timeline': [
+    {'at': '0:04', 'text': 'Where the launch stands'},
+  ],
+});
+
+void main() {
+  late Directory root;
+  late NotesStore notes;
+  late MemoryLocalStore store;
+  late _Words words;
+  late ScriptedEngine engine;
+  late DateTime now;
+  ({AnswerEngine engine, KapyModel model})? ai;
+
+  setUp(() async {
+    root = await Directory.systemTemp.createTemp('meeting_notes');
+    notes = NotesStore(MemoryLocalStore());
+    await notes.load();
+    store = MemoryLocalStore();
+    words = _Words(_filmWords());
+    engine = ScriptedEngine()..reply = (_) => _outline();
+    now = DateTime(2027, 1, 8, 11);
+    ai = (engine: engine, model: KapyModel.cloud);
+  });
+
+  tearDown(() async {
+    if (await root.exists()) await root.delete(recursive: true);
+  });
+
+  MeetingNotes writer() {
+    final made = MeetingNotes(
+      store: store,
+      notes: notes,
+      transcriber: () => words,
+      ai: () => ai,
+      device: () => 'Sanjay’s MacBook Air',
+      now: () => now,
+    );
+    made.placer = (ref, about, _) async {
+      final note = notes.create(
+        body: '${about.title}\n${NoteAttachmentRef.placeholder}\n',
+        authored: false,
+      );
+      notes.updateDocument(note.id, note.body, const [], [
+        ref.copyWith(offset: about.title.length + 1),
+      ]);
+      return note.id;
+    };
+    addTearDown(made.dispose);
+    return made;
+  }
+
+  final about = MeetingAbout(
+    title: 'Weekly design sync',
+    startedAt: DateTime(2027, 1, 8, 10, 15),
+    people: const ['Arjun Mehta'],
+  );
+
+  NoteMeetingRef only() => notes.notes
+      .expand((note) => note.attachments)
+      .whereType<NoteMeetingRef>()
+      .single;
+
+  Future<void> record(MeetingNotes writer, {Directory? folder}) async {
+    final tracks = await MeetingFolder(
+      folder ?? await _finishedFolder(root),
+    ).finish();
+    await writer.add(tracks!, about);
+  }
+
+  test(
+    'the film’s call: every word said on the record, nothing said off it',
+    () async {
+      final made = writer();
+      await record(made);
+      final ref = only();
+      expect(ref.stage, MeetingNoteStage.done);
+      expect(ref.durationMs, 28826 + 29760);
+      expect(ref.gaps, [(20343, 8483)]);
+      expect(ref.device, 'Sanjay’s MacBook Air');
+      final written = ref.transcript!.segments;
+      expect(
+        [for (final s in written) (s.speaker, s.s, s.t)],
+        [
+          for (final (on, at, line) in _said)
+            if (on != 'off')
+              (on == 'room' ? meetingYou : meetingOthers, at, line),
+        ],
+      );
+      final everything = jsonEncode(
+        notes.notes.map((n) => n.toJson()).toList(),
+      );
+      for (final (on, _, line) in _said) {
+        expect(everything.contains(line), on != 'off', reason: line);
+      }
+      expect(ref.outline!.summary, 'Launch moves to the 22nd.');
+      expect(ref.outline!.todos, hasLength(2));
+      expect(made.jobs, isEmpty);
+      expect(words.heard, ['room.m4a', 'call.m4a']);
+    },
+  );
+
+  test(
+    'no AI: the words, the gaps and the sound, and nothing waiting',
+    () async {
+      ai = null;
+      final made = writer();
+      await record(made);
+      final ref = only();
+      expect(ref.stage, MeetingNoteStage.done);
+      expect(ref.transcript!.segments, hasLength(6));
+      expect(ref.outline, isNull);
+      expect(made.jobs, isEmpty);
+    },
+  );
+
+  test('no internet: the words now, the outline once it is back', () async {
+    engine.script.add(const AnswerOffline());
+    final made = writer();
+    await record(made);
+    expect(only().stage, MeetingNoteStage.outline);
+    expect(only().transcript, isNotNull);
+    expect(made.jobs.single.attempts, 1);
+    expect(
+      made.jobs.single.nextAt,
+      now.add(MeetingNotes.firstWait).millisecondsSinceEpoch,
+    );
+
+    await made.drain();
+    expect(engine.asked, hasLength(1), reason: 'not due yet');
+
+    now = now.add(MeetingNotes.firstWait);
+    await made.drain();
+    expect(only().stage, MeetingNoteStage.done);
+    expect(only().outline, isNotNull);
+    expect(made.jobs, isEmpty);
+  });
+
+  test('a silent call is said to be one, with nothing to write up', () async {
+    words = _Words(const {});
+    final made = writer();
+    await record(made);
+    expect(only().stage, MeetingNoteStage.nothingSaid);
+    expect(only().transcript, isNull);
+    expect(engine.asked, isEmpty);
+    expect(made.jobs, isEmpty);
+  });
+
+  test(
+    'one voice only: a call heard on the microphone alone is all you',
+    () async {
+      final made = writer();
+      await record(made, folder: await _finishedFolder(root, call: false));
+      final ref = only();
+      expect(ref.transcript!.segments.map((s) => s.speaker).toSet(), {
+        meetingYou,
+      });
+      expect(words.heard, ['room.m4a']);
+    },
+  );
+
+  test('no speech model yet: it waits with its sound, then writes', () async {
+    words.ready = TranscriberReadiness.needsDownload;
+    final made = writer();
+    await record(made);
+    expect(only().stage, MeetingNoteStage.needsSpeech);
+    expect(made.jobs, hasLength(1));
+
+    words.ready = TranscriberReadiness.ready;
+    await made.drain();
+    expect(only().stage, MeetingNoteStage.done);
+    expect(made.jobs, isEmpty);
+  });
+
+  test('a computer that can never write words down stops waiting', () async {
+    words.ready = TranscriberReadiness.unsupported;
+    final made = writer();
+    await record(made);
+    expect(only().stage, MeetingNoteStage.needsSpeech);
+    expect(made.jobs, isEmpty);
+  });
+
+  test('quit in the middle: the next launch picks up where it was', () async {
+    engine.script.add(const AnswerOffline());
+    await record(writer());
+    expect(only().stage, MeetingNoteStage.outline);
+
+    // The next launch: the same files on disk, a new writer over them.
+    now = now.add(const Duration(hours: 1));
+    final next = writer();
+    await next.drain();
+    expect(only().stage, MeetingNoteStage.done);
+    expect(next.jobs, isEmpty);
+    expect(store.data['meetingNotes.v1'], isEmpty);
+  });
+
+  test('no room for a note: it waits, says so once, even after a quit, '
+      'and gets its note once there is room', () async {
+    var room = false;
+    var said = 0;
+    MeetingNotes limited() {
+      final made = writer();
+      final place = made.placer!;
+      made
+        ..placer = ((ref, about, event) async =>
+            room ? place(ref, about, event) : null)
+        ..noRoom = (() => said++);
+      return made;
+    }
+
+    final first = limited();
+    await record(first);
+    expect(notes.notes, isEmpty);
+    expect(first.waiting, hasLength(1));
+    expect(said, 1);
+    await first.placerReady();
+    expect(said, 1, reason: 'said once');
+
+    // The next launch: the same store, the recording still waiting.
+    final next = limited();
+    await next.placerReady();
+    await next.placerReady();
+    expect(next.waiting, hasLength(1));
+    expect(said, 1, reason: 'not again after a quit');
+
+    room = true;
+    await next.placerReady();
+    expect(next.waiting, isEmpty);
+    expect(only().stage, MeetingNoteStage.done);
+    expect(only().transcript!.segments, hasLength(6));
+  });
+
+  test('after a quit, the window being ready places what waited, now there '
+      'is room', () async {
+    var room = false;
+    MeetingNotes limited() {
+      final made = writer();
+      final place = made.placer!;
+      made.placer = ((ref, about, event) async =>
+          room ? place(ref, about, event) : null);
+      return made;
+    }
+
+    final first = limited();
+    await record(first);
+    expect(first.waiting, hasLength(1));
+
+    room = true;
+    final next = limited();
+    await next.placerReady();
+    expect(next.waiting, isEmpty);
+    expect(only().stage, MeetingNoteStage.done);
+  });
+
+  test('the sound is found only in a folder this computer named', () async {
+    final made = MeetingNotes(
+      store: store,
+      notes: notes,
+      transcriber: () => words,
+      ai: () => ai,
+      device: () => 'Sanjay’s MacBook Air',
+      now: () => now,
+      folders: () async => root,
+    );
+    addTearDown(made.dispose);
+    final folder = await _finishedFolder(root);
+    NoteMeetingRef named(String name) => NoteMeetingRef(
+      offset: 0,
+      hash: '${NoteMeetingRef.hashPrefix}$name',
+      key: Uint8List(32),
+      startedAt: 0,
+      durationMs: 0,
+      stage: MeetingNoteStage.done,
+    );
+
+    final name = folder.path.split('/').last;
+    expect(name, '20270108T101500-a9ee088e');
+    final found = await made.soundOf(named(name));
+    expect(found?.call, isNotNull);
+    for (final name in [
+      '..',
+      '../$name',
+      r'..\20270108T101500-a9ee088e',
+      '20270108T101500-a9ee088e/..',
+      '20270108T101500-A9EE088E',
+      '',
+    ]) {
+      expect(await made.soundOf(named(name)), isNull, reason: name);
+    }
+  });
+
+  test('a name that climbs out of the recordings folder finds nothing, even '
+      'where a recording sits above it', () async {
+    final folder = await _finishedFolder(root);
+    final inner = Directory('${folder.path}/inner')..createSync();
+    final made = MeetingNotes(
+      store: store,
+      notes: notes,
+      transcriber: () => words,
+      ai: () => ai,
+      device: () => 'Sanjay’s MacBook Air',
+      now: () => now,
+      folders: () async => inner,
+    );
+    addTearDown(made.dispose);
+    final ref = NoteMeetingRef(
+      offset: 0,
+      hash: '${NoteMeetingRef.hashPrefix}..',
+      key: Uint8List(32),
+      startedAt: 0,
+      durationMs: 0,
+      stage: MeetingNoteStage.done,
+    );
+    expect(await made.soundOf(ref), isNull);
+  });
+
+  test('a deleted note lets its meeting go', () async {
+    ai = null;
+    words.ready = TranscriberReadiness.needsDownload;
+    final made = writer();
+    await record(made);
+    notes.delete(notes.notes.single.id);
+    words.ready = TranscriberReadiness.ready;
+    await made.drain();
+    expect(made.jobs, isEmpty);
+    expect(words.heard, isEmpty);
+  });
+
+  test(
+    'a speech model that fails is asked again later, then given up',
+    () async {
+      words.fail = Exception('decoder fell over');
+      final made = writer();
+      await record(made);
+      expect(only().stage, MeetingNoteStage.words);
+      for (var i = 1; i < MeetingNotes.maxAttempts; i++) {
+        now = now.add(MeetingNotes.longestWait);
+        await made.drain();
+      }
+      expect(made.jobs, isEmpty);
+      // Given up, the block no longer says the words are being written.
+      expect(only().stage, isNot(MeetingNoteStage.words));
+    },
+  );
+
+  test('offline for longer than the retries: the outline still comes once '
+      'the computer is back', () async {
+    for (var i = 0; i < MeetingNotes.maxAttempts + 2; i++) {
+      engine.script.add(const AnswerOffline());
+    }
+    final made = writer();
+    await record(made);
+    expect(only().stage, MeetingNoteStage.outline);
+    for (var i = 0; i < MeetingNotes.maxAttempts + 2; i++) {
+      now = now.add(MeetingNotes.longestWait);
+      await made.drain();
+    }
+    expect(only().stage, MeetingNoteStage.done);
+    expect(only().outline, isNotNull);
+    expect(made.jobs, isEmpty);
+  });
+
+  test('two hours long: every word in place, the outline in parts', () async {
+    final pieces = [
+      const MeetingPiece(Duration.zero, Duration(minutes: 70)),
+      const MeetingPiece(Duration(minutes: 72), Duration(minutes: 48)),
+    ];
+    final long = [
+      for (var i = 0; i < 1800; i++)
+        TranscriptSegment(
+          s: i * 3900,
+          e: i * 3900 + 3000,
+          t: 'Line $i of a long meeting about the launch.',
+        ),
+    ];
+    words = _Words({'call.m4a': long});
+    final made = writer();
+    await record(
+      made,
+      folder: await _finishedFolder(root, room: false, pieces: pieces),
+    );
+    final ref = only();
+    expect(ref.durationMs, const Duration(hours: 2).inMilliseconds);
+    expect(ref.gaps, [(70 * 60000, 2 * 60000)]);
+    final written = ref.transcript!.segments;
+    expect(written, hasLength(1800));
+    expect(written.last.s, 1799 * 3900 + 2 * 60000);
+    expect(ref.outline, isNotNull);
+    expect(engine.asked.length, greaterThan(2));
+  });
+
+  group('what the live control is told', () {
+    List<MeetingNoteNews> told(MeetingNotes writer) {
+      final news = <MeetingNoteNews>[];
+      writer.onNews = news.add;
+      return news;
+    }
+
+    test('a recording that just ended: Writing, then ready once, with what '
+        'its note holds', () async {
+      final made = writer();
+      final news = told(made);
+      await record(made);
+      expect(news, hasLength(2));
+      final writing = news.first as MeetingNoteWriting;
+      expect(writing.about.title, 'Weekly design sync');
+      expect(writing.left, isNull, reason: 'nothing written here before');
+      expect(writing.notes, isTrue);
+      final settled = news.last as MeetingNoteSettled;
+      expect(settled.noteId, writing.noteId);
+      expect(settled.ref.outline!.todos, hasLength(2));
+      expect(settled.ref.durationMs, 28826 + 29760);
+    });
+
+    test('the next one says how long, from how long the last took', () async {
+      final made = writer();
+      final news = told(made);
+      words.during = () => now = now.add(const Duration(seconds: 6));
+      await record(made);
+      await record(
+        made,
+        folder: await _finishedFolder(root, name: '20270108T110000-b9ee088e'),
+      );
+      final timed = news.whereType<MeetingNoteWriting>().last;
+      expect(timed.left, const Duration(seconds: 12));
+    });
+
+    test('no internet: ready with the words, and nothing more once the '
+        'summary comes', () async {
+      engine.script.add(const AnswerOffline());
+      final made = writer();
+      final news = told(made);
+      await record(made);
+      final settled = news.whereType<MeetingNoteSettled>().single;
+      expect(settled.ref.transcript, isNotNull);
+      expect(settled.ref.outline, isNull);
+      now = now.add(MeetingNotes.firstWait);
+      await made.drain();
+      expect(only().outline, isNotNull);
+      expect(news.whereType<MeetingNoteSettled>(), hasLength(1));
+    });
+
+    test(
+      'no speech on this computer: ready, with only the recording',
+      () async {
+        words.ready = TranscriberReadiness.needsDownload;
+        final made = writer();
+        final news = told(made);
+        await record(made);
+        expect(news.whereType<MeetingNoteWriting>(), isEmpty);
+        final settled = news.whereType<MeetingNoteSettled>().single;
+        expect(settled.ref.transcript, isNull);
+        expect(settled.ref.stage, MeetingNoteStage.needsSpeech);
+      },
+    );
+
+    test('no Kapy AI: Writing says only the words are coming', () async {
+      ai = null;
+      final made = writer();
+      final news = told(made);
+      await record(made);
+      expect((news.first as MeetingNoteWriting).notes, isFalse);
+      final settled = news.whereType<MeetingNoteSettled>().single;
+      expect(settled.ref.transcript, isNotNull);
+      expect(settled.ref.outline, isNull);
+    });
+
+    test('given up on: ready once, with only the recording', () async {
+      words.fail = Exception('decoder fell over');
+      final made = writer();
+      final news = told(made);
+      await record(made);
+      expect(news.whereType<MeetingNoteSettled>(), isEmpty);
+      for (var i = 1; i < MeetingNotes.maxAttempts; i++) {
+        now = now.add(MeetingNotes.longestWait);
+        await made.drain();
+      }
+      expect(made.jobs, isEmpty);
+      final settled = news.whereType<MeetingNoteSettled>().single;
+      expect(settled.ref.stage, MeetingNoteStage.unwritten);
+    });
+
+    test('how long counts every track, and keeps the earlier times in '
+        'mind', () async {
+      final made = writer();
+      final news = told(made);
+      words.during = () => now = now.add(const Duration(seconds: 6));
+      await record(made);
+      words.during = () => now = now.add(const Duration(seconds: 18));
+      await record(
+        made,
+        folder: await _finishedFolder(root, name: '20270108T110000-b9ee088e'),
+      );
+      await record(
+        made,
+        folder: await _finishedFolder(
+          root,
+          room: false,
+          name: '20270108T120000-c9ee088e',
+        ),
+      );
+      final timed = news.whereType<MeetingNoteWriting>().last;
+      expect(timed.left, const Duration(seconds: 12));
+    });
+
+    test(
+      'a recording that waited for room is written up without a word',
+      () async {
+        final made = writer();
+        final place = made.placer!;
+        made.placer = (ref, about, event) async => null;
+        final news = told(made);
+        await record(made);
+        expect(made.waiting, hasLength(1));
+        made.placer = place;
+        await made.placerReady();
+        expect(only().stage, MeetingNoteStage.done);
+        expect(news, isEmpty);
+      },
+    );
+
+    test(
+      'a recording picked up after a quit is written up without a word',
+      () async {
+        final made = writer();
+        final news = told(made);
+        final tracks = await MeetingFolder(
+          await _finishedFolder(root),
+        ).finish();
+        await made.add(tracks!, about, announce: false);
+        expect(only().stage, MeetingNoteStage.done);
+        expect(news, isEmpty);
+      },
+    );
+  });
+}

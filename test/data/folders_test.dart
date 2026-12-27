@@ -78,6 +78,31 @@ void main() {
     folders = FolderStore(store, now: tick);
   });
 
+  test('a search word asks for notebooks when it is "notebook" or the old '
+      '"folder", or the start of either from four letters on', () {
+    for (final word in [
+      'notebook',
+      'Notebooks',
+      'noteb',
+      'folder',
+      'FOLDERS',
+    ]) {
+      expect(namesNotebooks(word), isTrue, reason: word);
+    }
+    expect(namesNotebooks(' fold '), isTrue);
+    for (final word in [
+      'note',
+      'notes',
+      'not',
+      'fol',
+      'work',
+      'folderish',
+      '',
+    ]) {
+      expect(namesNotebooks(word), isFalse, reason: word);
+    }
+  });
+
   group('the tree', () {
     test('folders nest, sort by name ignoring case, and know their path', () {
       final work = folders.create('Work')!;

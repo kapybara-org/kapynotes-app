@@ -397,7 +397,7 @@ Future<void> openEarlierCards(WidgetTester tester) async {
     final folded = find.byWidgetPredicate(
       (widget) =>
           widget is RecapPeriodCard && !widget.open ||
-          widget is SidebarPeriodRow && !widget.open,
+          widget is PeriodFoldRow && !widget.open,
     );
     if (folded.evaluate().isEmpty) return;
     await tester.tap(folded.first);
@@ -445,11 +445,26 @@ Future<void> openPhoneDrawings(WidgetTester tester) async {
 
 /// Rests the pointer on a note in the list, where the desktop list shows the
 /// note's actions button.
+/// [title]'s row in the list, rather than its pinned tile over it.
+Finder inDay(String title) => find.byWidgetPredicate(
+  (widget) =>
+      widget is NoteRow &&
+      widget.style != NoteRowStyle.tile &&
+      widget.note.title == title,
+);
+
 Future<TestGesture> hoverNote(WidgetTester tester, String noteId) async {
   final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
   await mouse.addPointer(
     location: tester.getCenter(
-      find.byWidgetPredicate((w) => w is NoteRow && w.note.id == noteId),
+      find
+          .byWidgetPredicate(
+            (w) =>
+                w is NoteRow &&
+                w.note.id == noteId &&
+                w.style != NoteRowStyle.tile,
+          )
+          .first,
     ),
   );
   await tester.pumpAndSettle();
@@ -464,17 +479,42 @@ Future<void> pickPageAction(WidgetTester tester, String value) async {
   await tester.pumpAndSettle();
 }
 
-/// Opens a phone's filter row, which starts put away behind its button. A
-/// wide layout has no button: its row is always there.
+/// Opens a phone's filter row, which starts put away until View in the ask
+/// bar's box asks for it (KAP-1000). A wide layout has no bar: its row is
+/// always there.
 Future<void> openPhoneFilters(WidgetTester tester) async {
-  final button = find.byKey(const ValueKey('phone-filters'));
-  if (button.evaluate().isEmpty) return;
   if (find.byKey(const ValueKey('phone-filter-row')).evaluate().isNotEmpty) {
     return;
   }
-  await tester.tap(button);
+  // A folder's page keeps its search well, with the filter button beside it.
+  final button = find.byKey(const ValueKey('phone-filters'));
+  if (button.evaluate().isNotEmpty) {
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    return;
+  }
+  final bar = find.byKey(const ValueKey('kapy-ask-bar'));
+  if (bar.evaluate().isEmpty) return;
+  await tester.tap(bar);
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const ValueKey('kapy-ask-view')));
   await tester.pumpAndSettle();
 }
+
+/// Puts a phone's filter row away again, through the ask box's View.
+Future<void> putPhoneFiltersAway(WidgetTester tester) async {
+  if (find.byKey(const ValueKey('phone-filter-row')).evaluate().isEmpty) {
+    return;
+  }
+  await tester.tap(find.byKey(const ValueKey('kapy-ask-bar')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const ValueKey('kapy-ask-view')));
+  await tester.pumpAndSettle();
+}
+
+/// The Filtered chip a phone's Notes shows under its title while a filter
+/// narrows the list and the row is put away (KAP-1000).
+Finder get phoneFilteredChip => find.byKey(const ValueKey('notes-filter-chip'));
 
 /// Chooses [show] in the View menu beside the rail, or a phone's filter.
 Future<void> showInFilter(WidgetTester tester, NotesShow show) async {
@@ -3012,6 +3052,15 @@ void main() {
       final popover = find.byKey(const ValueKey('notes-filter-popover'));
       expect(popover, findsOneWidget);
       expect(tester.getSize(popover).width, 262);
+      // Titled as the ask box's View that opens it (KAP-1000).
+      expect(
+        find.descendant(of: popover, matching: find.text('View')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: popover, matching: find.text('Filter')),
+        findsNothing,
+      );
       expect(find.byKey(const ValueKey('notes-filter-menu')), findsNothing);
       expect(find.text('Show'), findsOneWidget);
       expect(find.text('Media'), findsOneWidget);
@@ -3935,7 +3984,7 @@ void main() {
       tester.getSize(find.byKey(const ValueKey('page-more'))),
       const Size(32, 28),
     );
-    expect(tester.getSize(find.byType(NoteRow).first).height, 54);
+    expect(tester.getSize(find.byType(NoteRow).first).height, 30);
   });
 
   testWidgets('dragging resizes and clicking hides the desktop sidebar', (
@@ -7368,6 +7417,14 @@ void main() {
 
         expect(await startRecording(tester), blank);
         expect(notes.allNotes, hasLength(before));
+        expect(
+          tester.getRect(discardButton).bottom,
+          lessThan(
+            tester.getRect(find.byKey(const ValueKey('kapy-page-bar'))).top,
+          ),
+          reason: "the recording's bar stands above the bar at the page's "
+              'foot, never under it',
+        );
         await goSilent(tester);
         await discard(tester, discardSilent);
 
@@ -7432,11 +7489,10 @@ void main() {
       );
     }
 
-    testWidgets('a card works its money sum out again when the rates land '
+    testWidgets('a row works its money sum out again when the rates land '
         '(KAP-548)', (tester) async {
-      // A pinned card, as a phone on its side shows one over its list.
-      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
-      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      // The row's first words, with Show previews on.
+      store.data['notesPreviews.v1'] = true;
       rates = RatesRepository(
         store,
         client: MockClient(
@@ -7475,22 +7531,14 @@ void main() {
           ),
         ),
       );
-      final pinned = notes.create(body: 'Lisbon budget\n180 EUR + 232 EUR');
       notes.create(body: 'Trip budget\n180 EUR + 232 EUR');
-      notes.pinAll([pinned.id], pinned: true);
-      await pumpApp(tester, size: _sideways);
+      await pumpApp(tester);
       Finder reads(Type face, String text) =>
           find.descendant(of: find.byType(face), matching: find.text(text));
-      expect(
-        reads(NoteCardFace, '412'),
-        findsOneWidget,
-        reason: 'a card gives the answer alone',
-      );
       expect(reads(NoteListRowFace, '180 EUR + 232 EUR = 412'), findsOneWidget);
 
       await tester.runAsync(rates.refresh);
       await tester.pump();
-      expect(reads(NoteCardFace, '412.00 EUR'), findsOneWidget);
       expect(
         reads(NoteListRowFace, '180 EUR + 232 EUR = 412.00 EUR'),
         findsOneWidget,
@@ -7509,11 +7557,7 @@ void main() {
     List<String> headings(WidgetTester tester) => [
       for (final heading in tester.widgetList(
         find.byWidgetPredicate(
-          (widget) =>
-              widget is NotesGroupHeading ||
-              widget is SidebarDateBlock ||
-              widget is SidebarSectionLabel ||
-              widget is SidebarPeriodRow,
+          (widget) => widget is NotesGroupHeading || widget is PeriodFoldRow,
         ),
       ))
         switch (heading) {
@@ -7521,16 +7565,7 @@ void main() {
           RecapDayTitle() => [heading.label, ?heading.date].join(' '),
           RecapSectionTitle() => heading.label,
           RecapPeriodCard() => heading.period.label,
-          SidebarDateBlock() =>
-            heading.today
-                ? 'Today'
-                : '${SidebarTimestamp.shortWeekday(heading.day)} '
-                      '${heading.day.day}',
-          SidebarSectionLabel() =>
-            heading.row.thisWeek
-                ? 'Earlier this week'
-                : recapSectionLabel(heading.row.period),
-          SidebarPeriodRow() => heading.period.label,
+          PeriodFoldRow() => heading.period.label,
           _ => throw StateError('not a heading'),
         },
     ];
@@ -7545,7 +7580,7 @@ void main() {
       expect(headings(tester), [
         'Today',
         'November 2026',
-        'Wed 18',
+        'Yesterday',
         'Tue 17',
         'October 2026',
         'Tue 20',
@@ -7627,15 +7662,30 @@ void main() {
     Future<void> pick(WidgetTester tester, int date) =>
         pickDay(tester, DateTime(2026, 11, date));
     Finder dayDate(int date) =>
-        find.byKey(ValueKey('day-date-day-2026-11-$date'));
+        find.byKey(ValueKey('day-heading-2026-11-$date'));
 
-    /// The days whose date the list outlines: the one the page shows.
-    List<int> outlined(WidgetTester tester) => [
-      for (final block in tester.widgetList<SidebarDateBlock>(
-        find.byType(SidebarDateBlock),
-      ))
-        if (block.open) block.day.day,
-    ];
+    /// The day whose heading the list marks as the one the page shows: in
+    /// the secondary grey, as today's always is.
+    List<int> outlined(WidgetTester tester) {
+      final strong = [
+        for (final heading in tester.widgetList<NotesGroupHeading>(
+          find.byWidgetPredicate(
+            (widget) =>
+                widget is NotesGroupHeading &&
+                '${widget.key}'.contains('day-heading-2026-11-'),
+          ),
+        ))
+          if (heading.strong)
+            int.parse(
+              '${heading.key}'.split('-').last.replaceAll(RegExp(r'\D'), ''),
+            ),
+      ];
+      return [
+        for (final day in strong)
+          if (day != 19 || strong.length == 1) day,
+      ];
+    }
+
     Future<int> marked(WidgetTester tester, int date) =>
         notesMarked(tester, DateTime(2026, 11, date));
 
@@ -7916,7 +7966,14 @@ void main() {
       for (final grouping in [NotesGrouping.byTag, NotesGrouping.aToZ]) {
         prefs.notesGrouping = grouping;
         await tester.pumpAndSettle();
-        expect(find.byType(SidebarDateBlock), findsNothing);
+        expect(
+          find.byWidgetPredicate(
+            (widget) =>
+                widget is NotesGroupHeading &&
+                '${widget.key}'.contains('day-heading-'),
+          ),
+          findsNothing,
+        );
         expect(
           tester
               .widgetList<PickDayHeading>(find.byType(PickDayHeading))
@@ -7930,7 +7987,7 @@ void main() {
         'or as near as the list ends allow (KAPY-153)', (tester) async {
       store.data['notes.v1'] = [
         for (final date in [16, 17, 18, 19])
-          for (var index = 0; index < 6; index++)
+          for (var index = 0; index < 12; index++)
             {
               'id': 'd$date-$index',
               'body': 'Note $index of the $date',
@@ -7938,13 +7995,15 @@ void main() {
                 2026,
                 11,
                 date,
-                5 + index,
+                5 + index ~/ 2,
+                index % 2 * 30,
               ).millisecondsSinceEpoch,
               'updatedAt': DateTime(
                 2026,
                 11,
                 date,
-                5 + index,
+                5 + index ~/ 2,
+                index % 2 * 30,
               ).millisecondsSinceEpoch,
             },
       ];
@@ -7966,7 +8025,7 @@ void main() {
         find.descendant(of: heading, matching: dayDate(17)),
         findsOneWidget,
       );
-      expect(tester.getRect(heading).top, moreOrLessEquals(list().top + 3));
+      expect(tester.getRect(heading).top, moreOrLessEquals(list().top + 4));
 
       // At the list's foot, the heading stays whole as far up as it goes.
       await pick(tester, 16);
@@ -7977,7 +8036,7 @@ void main() {
       // At its top, the list rests where it starts.
       await pick(tester, 19);
       expect(position().pixels, 0);
-      expect(tester.getRect(heading).top, moreOrLessEquals(list().top + 3));
+      expect(tester.getRect(heading).top, moreOrLessEquals(list().top + 4));
     });
 
     testWidgets("a note on the day's page opens with one click, alone", (
@@ -8106,8 +8165,12 @@ void main() {
         ..setDay('Pricing ideas', DateTime(2026, 11, 18));
       notes.pinAll(['Pricing ideas'], pinned: true);
       await tester.pumpAndSettle();
-      final pricing = find.widgetWithText(NoteRow, 'Pricing ideas');
-      expect(pricing, findsOneWidget, reason: 'once, in its day');
+      final pricing = inDay('Pricing ideas');
+      expect(
+        pricing,
+        findsOneWidget,
+        reason: 'once in its day, as well as in its tile',
+      );
       expect(
         find.descendant(
           of: pricing,
@@ -8213,7 +8276,7 @@ void main() {
       notes.pinAll(['Pricing ideas'], pinned: true);
       await tester.pumpAndSettle();
 
-      await tap(tester, find.widgetWithText(NoteRow, 'Pricing ideas'));
+      await tap(tester, inDay('Pricing ideas'));
       expect(picked(tester), 18);
       await tap(tester, find.widgetWithText(NoteRow, 'Standup notes'));
       await tap(tester, find.widgetWithText(NoteRow, 'October plan'));
@@ -8289,7 +8352,7 @@ void main() {
       await pick(tester, 18);
       expect(tabTitles(tester), ['October plan', 'Standup notes']);
       expect(await marked(tester, 18), 3);
-      expect(find.widgetWithText(NoteRow, 'Pricing ideas'), findsOneWidget);
+      expect(inDay('Pricing ideas'), findsOneWidget);
     });
 
     testWidgets("a note opened from the list shows its own day's tabs and "
@@ -8920,7 +8983,7 @@ void main() {
         expect(headings(tester), [
           'Today',
           'November 2026',
-          'Wed 18',
+          'Yesterday',
           'Tue 17',
           'October 2026',
           'Tue 20',
@@ -8965,11 +9028,6 @@ void main() {
           findsOneWidget,
         );
 
-        // Under Pinned alone, each gives its day as well as its time.
-        final pin = find.byKey(const ValueKey('notes-pinned-toggle'));
-        await tap(tester, pin);
-        expect(rowDate('Call with Arjun'), '12:00');
-        expect(rowDate('Standup notes'), 'Yesterday');
         expect(
           find.descendant(
             of: row('Call with Arjun'),
@@ -8977,7 +9035,11 @@ void main() {
           ),
           findsOneWidget,
         );
-        await tap(tester, pin);
+        // And in its tile over the list.
+        expect(
+          find.widgetWithText(NotePinTile, 'Call with Arjun'),
+          findsOneWidget,
+        );
 
         prefs.notesGrouping = NotesGrouping.byTag;
         await tester.pumpAndSettle();
@@ -9063,7 +9125,7 @@ void main() {
           createdAt: DateTime(2026, 11, 1),
           updatedAt: DateTime(2026, 11, 19, 11, 32),
         );
-        for (final style in [NoteRowStyle.card, NoteRowStyle.row]) {
+        for (final style in [NoteRowStyle.row]) {
           for (final people in [
             const <Collaborator>[],
             const [Collaborator(userId: 'ana', name: 'Ana', fullName: 'Ana')],
@@ -9076,9 +9138,6 @@ void main() {
                     alignment: Alignment.topLeft,
                     child: SizedBox(
                       width: 300,
-                      height: style == NoteRowStyle.card
-                          ? NoteCardFace.height
-                          : null,
                       child: NoteRow(
                         note: note,
                         query: '',
@@ -9694,7 +9753,7 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('the field opens the menu, and the list is never narrowed', (
+    testWidgets('the bar opens the menu, and the list is never narrowed', (
       tester,
     ) async {
       await pumpApp(tester);
@@ -9702,7 +9761,7 @@ void main() {
       notes.create(body: 'Car\ntyres 240');
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('sidebar-search-field')));
+      await tester.tap(find.byKey(const ValueKey('kapy-page-bar')));
       await tester.pumpAndSettle();
       expect(
         find.descendant(
@@ -9742,7 +9801,7 @@ void main() {
       tester,
     ) async {
       await pumpApp(tester);
-      await tester.tap(find.byKey(const ValueKey('sidebar-search-field')));
+      await tester.tap(find.byKey(const ValueKey('kapy-page-bar')));
       await tester.pumpAndSettle();
       await tester.enterText(
         find.byKey(const ValueKey('command-menu-field')),
@@ -9761,7 +9820,7 @@ void main() {
       tester,
     ) async {
       await pumpApp(tester);
-      await tester.tap(find.byKey(const ValueKey('sidebar-search-field')));
+      await tester.tap(find.byKey(const ValueKey('kapy-page-bar')));
       await tester.pumpAndSettle();
       await search(tester, 'time zone');
       await tester.tap(menuRow('Time zone'));
@@ -9851,20 +9910,15 @@ void main() {
       );
       expect(
         find.descendant(
-          of: find.byKey(const ValueKey('sidebar-search-field')),
+          of: find.byKey(const ValueKey('sidebar-query')),
           matching: find.text('sintra'),
         ),
         findsOneWidget,
       );
       await tester.tap(find.byTooltip('Clear search'));
       await tester.pumpAndSettle();
-      expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('sidebar-search-field')),
-          matching: find.text('Search'),
-        ),
-        findsOneWidget,
-      );
+      expect(find.byKey(const ValueKey('sidebar-query')), findsNothing);
+      expect(find.byType(NoteRow), findsNWidgets(1));
 
       await pressShortcut(
         tester,
@@ -10071,16 +10125,11 @@ void main() {
     final rail = tester.getRect(find.byType(SpacesRail));
     final sidebar = tester.getRect(find.byType(Sidebar));
     final bar = tester.getRect(find.byType(SidebarWindowBar));
-    final search = tester.getRect(
-      find.byKey(const ValueKey('sidebar-search-field')),
-    );
 
     expect(sidebar.left, rail.right);
     expect(sidebar.width, LayoutPrefs.defaultSidebarWidth);
     expect(bar.top, sidebar.top);
-    expect(search.top, greaterThanOrEqualTo(bar.bottom));
-    expect(search.left - sidebar.left, greaterThanOrEqualTo(12));
-    expect(sidebar.right - search.right, greaterThanOrEqualTo(12));
+    expect(find.byKey(const ValueKey('sidebar-search-field')), findsNothing);
     // New note is the bar's +, as it is beside the page.
     expect(
       find.descendant(
@@ -10095,54 +10144,32 @@ void main() {
     );
   });
 
-  testWidgets(
-    'the search field is a card fill with no border, and under the pointer '
-    'its shortcut sits at its end, plain Geist in T3',
-    (tester) async {
-      await pumpApp(tester);
-      final searchKeycap = find.byKey(
-        const ValueKey('sidebar-search-shortcut'),
-      );
-      expect(searchKeycap, findsNothing);
-      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-      await mouse.addPointer(location: Offset.zero);
-      addTearDown(mouse.removePointer);
-      await mouse.moveTo(
-        tester.getCenter(find.byKey(const ValueKey('sidebar-search-box'))),
-      );
-      await tester.pumpAndSettle();
-
-      final binding = shortcuts.bindingFor(ShortcutAction.findNotes)!;
-      final search = find.byKey(const ValueKey('sidebar-search-box'));
-      final palette = tester.element(search).palette;
-      final box = tester.widget<Container>(search).decoration! as BoxDecoration;
-      expect(box.color, palette.cardBackground);
-      expect(box.border, isNull);
-      expect(
-        box.boxShadow,
-        palette.brightness == Brightness.dark ? isNull : listCardEdge(palette),
-      );
-      expect(box.borderRadius, BorderRadius.circular(AppRadii.group));
-      expect(
-        find.descendant(of: search, matching: find.byType(Keycap)),
-        findsNothing,
-      );
-      final field = tester.getRect(search);
-      final keycap = tester.getRect(searchKeycap);
-      final hint = tester.widget<Text>(searchKeycap);
-      expect(hint.data, binding.keycapLabel);
-      expect(hint.style!.fontFamily, AppFonts.ui);
-      expect(hint.style!.fontSize, 11);
-      expect(hint.style!.height, 14 / 11);
-      expect(hint.style!.fontWeight, FontWeight.w400);
-      expect(hint.style!.color, palette.textTertiary);
-      expect(keycap.right, lessThan(field.right));
-      expect(field.right - keycap.right, lessThanOrEqualTo(12));
-      expect(keycap.center.dy, closeTo(field.center.dy, 1));
-      // The hint used to fill the field and leave the placeholder no width.
-      expect(tester.getSize(find.text('Search')).width, greaterThan(40));
-    },
-  );
+  testWidgets("the bar at the page's foot prints Search's chord at its end, "
+      'plain Geist in T3, and the list has no field of its own', (
+    tester,
+  ) async {
+    await pumpApp(tester);
+    expect(find.byKey(const ValueKey('sidebar-search-box')), findsNothing);
+    final binding = shortcuts.bindingFor(ShortcutAction.findNotes)!;
+    final bar = tester.getRect(find.byKey(const ValueKey('kapy-page-bar')));
+    final keycap = find.byKey(const ValueKey('kapy-page-bar-keycap'));
+    expect(tester.widget<Keycap>(keycap).label, binding.keycapLabel);
+    expect(tester.widget<Keycap>(keycap).plain, isTrue);
+    final hint = find.descendant(
+      of: keycap,
+      matching: find.text(binding.keycapLabel),
+    );
+    final style = tester.widget<Text>(hint).style!;
+    final palette = tester.element(keycap).palette;
+    expect(style.fontFamily, AppFonts.ui);
+    expect(style.color, palette.textTertiary);
+    expect(bar.right - tester.getRect(keycap).right, lessThanOrEqualTo(16));
+    expect(tester.getCenter(keycap).dy, closeTo(bar.center.dy, 1));
+    expect(
+      tester.getRect(find.text('Search notes, tasks and events')).width,
+      greaterThan(40),
+    );
+  });
 
   group('drawings', () {
     Finder plus() => find.byKey(const ValueKey('sidebar-new-note'));
@@ -10223,12 +10250,11 @@ void main() {
         ),
         findsNothing,
       );
+      expect(find.byKey(const ValueKey('sidebar-search-field')), findsNothing);
       expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('sidebar-search-field')),
-          matching: find.text('Search'),
-        ),
-        findsOneWidget,
+        find.byKey(const ValueKey('kapy-page-bar')),
+        findsNothing,
+        reason: "the canvas keeps its foot free",
       );
     });
 
@@ -10367,7 +10393,7 @@ void main() {
       Finder row(String title) =>
           find.byKey(ValueKey('command-menu-row-$title'));
       Future<void> search(String text) async {
-        await tester.tap(find.byKey(const ValueKey('sidebar-search-field')));
+        await tester.tap(find.byKey(const ValueKey('kapy-page-bar')));
         await tester.pumpAndSettle();
         await tester.enterText(
           find.byKey(const ValueKey('command-menu-field')),
@@ -10386,8 +10412,24 @@ void main() {
       expect(spaceTitle(tester), 'Drawings');
       expect(titles(tester), ['Garden plan']);
       expect(find.byType(DrawingCanvas), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('kapy-page-bar')),
+        findsNothing,
+        reason: 'Drawings keeps its foot free',
+      );
 
-      await search('Garden');
+      // Drawings alone are a pill away in the menu ⌘K opens.
+      await pressShortcut(
+        tester,
+        shortcuts.bindingFor(ShortcutAction.findNotes)!,
+      );
+      await tester.tap(find.byKey(const ValueKey('command-scope-drawings')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('command-menu-field')),
+        'Garden',
+      );
+      await tester.pumpAndSettle();
       expect(row('Garden plan'), findsOneWidget);
       expect(row('Garden tools'), findsNothing);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
@@ -10788,8 +10830,10 @@ void main() {
         });
         await pumpWithWaiting(tester, size: const Size(393, 852));
         await showNotesList(tester);
+        // The ask bar sits over the tabs at rest (KAP-1000): the bar's top
+        // is its top.
         final barTop = tester
-            .getTopLeft(find.byKey(const ValueKey('phone-bar')))
+            .getTopLeft(find.byKey(const ValueKey('kapy-ask-bar')))
             .dy;
         Finder listIn(Type page) => find
             .descendant(
@@ -10919,9 +10963,17 @@ void main() {
             reason: 'beside "$shown" in a window $width wide',
           );
         }
+        // On a Mac at 1.0x the 56 rail leaves "0 of 6" its room even in the
+        // smallest window; Windows' caption buttons and larger text don't.
+        final roomy = scale == 1.0 && platform == TargetPlatform.macOS;
         expect(
           forms,
-          containsAll(['0 of 6 done today', '0 of 6 done', '0 of 6', 'gone']),
+          containsAll([
+            '0 of 6 done today',
+            '0 of 6 done',
+            '0 of 6',
+            if (!roomy) 'gone',
+          ]),
         );
       });
     }
@@ -11155,12 +11207,15 @@ void main() {
       }
 
       Future<void> search(WidgetTester tester, String words) async {
+        // A phone searches from the ask bar's box (KAP-1000).
+        final bar = find.byKey(const ValueKey('kapy-ask-bar'));
+        final phone = bar.evaluate().isNotEmpty;
         await tapAndSettle(
           tester,
-          find.byKey(const ValueKey('sidebar-search-field')),
+          phone ? bar : find.byKey(const ValueKey('kapy-page-bar')),
         );
         await tester.enterText(
-          find.byKey(const ValueKey('command-menu-field')),
+          find.byKey(ValueKey(phone ? 'kapy-ask-field' : 'command-menu-field')),
           words,
         );
         await tester.pumpAndSettle();
@@ -11360,7 +11415,7 @@ void main() {
           );
           await tester.pumpAndSettle();
           expect(
-            find.byKey(const ValueKey('command-menu-row-Move to folder…')),
+            find.byKey(const ValueKey('command-menu-row-Move to notebook…')),
             findsNothing,
           );
         }, variant: desktop);
@@ -11945,6 +12000,8 @@ void main() {
       },
     ];
     notes = NotesStore(store, now: () => editedAt);
+    // Each row's first words, with Show previews on.
+    store.data['notesPreviews.v1'] = true;
 
     await pumpApp(tester);
 
@@ -11977,8 +12034,9 @@ void main() {
     );
   });
 
-  testWidgets('pins a note to the head of its day, with its pin, and allows '
-      'unpinning', (tester) async {
+  testWidgets('pins a note as a tile over the days, and allows unpinning', (
+    tester,
+  ) async {
     await pumpApp(tester);
     final reference = notes.create(body: 'Reference');
     notes.create(body: 'Today');
@@ -11992,24 +12050,21 @@ void main() {
 
     List<String> rowTitles() => tester
         .widgetList<NoteRow>(find.byType(NoteRow))
+        .where((row) => row.style == NoteRowStyle.row)
         .map((row) => row.note.title)
         .toList();
-    final mark = find.byKey(const ValueKey('note-row-pin'));
+    final tile = find.byType(NotePinTile);
     expect(
-      find.descendant(
-        of: find.widgetWithText(NoteRow, 'Reference'),
-        matching: mark,
-      ),
-      findsOneWidget,
+      tester.widgetList<NotePinTile>(tile).map((tile) => tile.note.title),
+      ['Reference'],
     );
     expect(
-      find.descendant(
-        of: find.byType(SidebarDateBlock),
-        matching: find.text('Today'),
+      tester.getRect(tile).bottom,
+      lessThan(
+        tester.getRect(find.byKey(const ValueKey('sidebar-pins'))).bottom + 1,
       ),
-      findsOneWidget,
     );
-    expect(rowTitles(), ['Reference', 'Today']);
+    expect(rowTitles(), ['Reference', 'Today'], reason: 'in its day too');
     expect(notes.isPinned(reference.id), isTrue);
 
     await openNoteActions(tester, reference.id);
@@ -12017,7 +12072,7 @@ void main() {
     await tester.tap(find.byKey(ValueKey('pin-note-${reference.id}')));
     await tester.pumpAndSettle();
 
-    expect(mark, findsNothing);
+    expect(tile, findsNothing);
     // Back in the list, Reference takes its last-edited place again: opening
     // it does not lift it above Today.
     expect(rowTitles(), ['Today', 'Reference']);
@@ -12770,8 +12825,17 @@ void main() {
     expect(find.byKey(const ValueKey('home-title-notes')), findsNothing);
   });
 
-  testWidgets('a phone keeps its filter row out of the way until its button '
-      'asks for it, and the list takes the room', (tester) async {
+  /// View in the ask bar's box, which shows a phone's filter row or puts it
+  /// away (KAP-1000).
+  Future<void> tapView(WidgetTester tester) async {
+    await tester.tap(find.byKey(const ValueKey('kapy-ask-bar')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('kapy-ask-view')));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets("a phone keeps its filter row out of the way until the ask "
+      "box's View asks for it, and the list takes the room", (tester) async {
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
     await notes.load();
@@ -12781,15 +12845,13 @@ void main() {
 
     final row = find.byKey(const ValueKey('phone-filter-row'));
     expect(row, findsNothing);
-
-    final button = find.byKey(const ValueKey('phone-filters'));
-    expect(tester.getSize(button), const Size(44, 44));
+    expect(find.byKey(const ValueKey('phone-filters')), findsNothing);
     final listTop = tester
         .getRect(find.widgetWithText(NoteRow, 'A quiet list'))
         .top;
 
-    await tester.tap(button);
-    await tester.pumpAndSettle();
+    await tapView(tester);
+    expect(find.byKey(const ValueKey('kapy-ask-box')), findsNothing);
     expect(row, findsOneWidget);
     expect(find.byKey(const ValueKey('sidebar-notes-filter')), findsOneWidget);
     expect(
@@ -12798,15 +12860,13 @@ void main() {
       reason: 'the row moved the list down',
     );
 
-    await tester.tap(button);
-    await tester.pumpAndSettle();
+    await tapView(tester);
     expect(row, findsNothing);
   });
 
   testWidgets('a phone keeps its filter row open while a filter narrows the '
-      'list, and its button says so whether the row is open or shut', (
-    tester,
-  ) async {
+      'list, and with the row put away a Filtered chip says so, opens the '
+      'row again and clears the filter', (tester) async {
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
     final tags = TagStore(store);
@@ -12818,26 +12878,30 @@ void main() {
     await showNotesList(tester);
     await openPhoneFilters(tester);
 
-    final button = find.byKey(const ValueKey('phone-filters'));
-    final dot = find.byKey(const ValueKey('phone-filters-dot'));
-    expect(dot, findsNothing);
+    final rowShown = find.byKey(const ValueKey('phone-filter-row'));
+    final chip = find.byKey(const ValueKey('notes-filter-chip'));
+    expect(chip, findsNothing);
 
     await tester.tap(find.byKey(ValueKey('phone-tag-${travel.id}')));
     await tester.pumpAndSettle();
-    expect(dot, findsOneWidget, reason: 'a filter is on, shown or not');
+    expect(rowShown, findsOneWidget, reason: 'the row stays while it narrows');
+    expect(chip, findsNothing, reason: 'the open row says it itself');
 
-    await tester.tap(button);
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('phone-filter-row')), findsNothing);
-    expect(dot, findsOneWidget);
+    await tapView(tester);
+    expect(rowShown, findsNothing);
+    expect(chip, findsOneWidget);
+    expect(find.widgetWithText(NoteRow, 'Groceries'), findsNothing);
 
-    await tester.tap(button);
+    await tester.tap(find.byKey(const ValueKey('notes-filter-chip-open')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(ValueKey('phone-tag-${travel.id}')));
-    await tester.pumpAndSettle();
+    expect(rowShown, findsOneWidget);
+    expect(chip, findsNothing);
 
-    expect(find.byKey(const ValueKey('phone-filter-row')), findsOneWidget);
-    expect(dot, findsNothing);
+    await tapView(tester);
+    await tester.tap(find.byKey(const ValueKey('notes-filter-chip-clear')));
+    await tester.pumpAndSettle();
+    expect(chip, findsNothing);
+    expect(find.widgetWithText(NoteRow, 'Groceries'), findsOneWidget);
   });
 
   testWidgets('a phone says where to find a note after hiding it', (
@@ -13430,7 +13494,7 @@ void main() {
       await tester.tap(find.widgetWithText(NoteRow, 'Third'));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('sidebar-search-field')));
+      await tester.tap(find.byKey(const ValueKey('kapy-page-bar')));
       await tester.pumpAndSettle();
       await tester.enterText(
         find.byKey(const ValueKey('command-menu-field')),
@@ -14300,7 +14364,10 @@ void main() {
           await tester.pumpAndSettle();
         }
 
+        // The ask bar's box, which View is in, takes the keyboard itself.
         await openPhoneFilters(tester);
+        expect(tester.testTextInput.isVisible, isFalse);
+        tester.testTextInput.log.clear();
         await choose('archive');
         expect(find.widgetWithText(NoteRow, 'Archived note'), findsOneWidget);
         expect(find.byType(NoteEditor), findsNothing);
@@ -14840,12 +14907,13 @@ void main() {
         expect(find.byKey(const ValueKey('pinned-page')), findsNothing);
       });
 
-      testWidgets("the first heading keeps Pinned's gap under the search, "
-          'whether it is Pinned, Today, or Drawings\' first', (tester) async {
-        final search = find.byKey(const ValueKey('sidebar-search-field'));
+      testWidgets("the first heading keeps Pinned's gap under the header, "
+          'whether it is Pinned or Today', (tester) async {
+        // Notes has no search well under its header now (KAP-1000).
+        final header = find.byType(PhoneHomeHeader);
         final first = find.byKey(const ValueKey('phone-day-heading')).first;
         double under(Finder heading) =>
-            tester.getTopLeft(heading).dy - tester.getBottomLeft(search).dy;
+            tester.getTopLeft(heading).dy - tester.getBottomLeft(header).dy;
 
         await pumpPinned(tester, 1);
         expect(
@@ -14863,11 +14931,6 @@ void main() {
           findsOneWidget,
         );
         expect(under(today), pinnedGap, reason: 'Today sits where Pinned did');
-
-        final drawing = notes.create(drawing: true);
-        notes.updateDrawing(drawing.id, NoteDrawing.empty, title: 'Deck flow');
-        await openPhoneDrawings(tester);
-        expect(under(find.text('Recent')), pinnedGap, reason: 'Drawings');
       });
 
       testWidgets('nothing pinned draws no section', (tester) async {
@@ -15102,7 +15165,6 @@ void main() {
           PhoneTab.notes,
         );
         expect(find.byType(PhoneCardFace), findsNothing);
-        expect(find.byType(NoteCardFace), findsNothing);
         expect(heading, findsNothing, reason: 'no heading over the rows');
         final rows = tester.widgetList<NoteRow>(find.byType(NoteRow)).toList();
         expect(rows.every((row) => row.style == NoteRowStyle.touch), isTrue);
@@ -15273,7 +15335,7 @@ void main() {
           await pumpPinned(tester, 3, size: const Size(412, 915));
           expect(tester.takeException(), isNull);
           expect(find.byKey(const ValueKey('phone-filter-row')), findsNothing);
-          expect(find.byKey(const ValueKey('phone-filters')), findsOneWidget);
+          expect(find.byKey(const ValueKey('kapy-ask-bar')), findsOneWidget);
           void fits(Finder within, String where) {
             expect(tester.takeException(), isNull, reason: where);
             for (final text in tester.widgetList<Text>(
@@ -15338,8 +15400,7 @@ void main() {
             lessThanOrEqualTo(pillBox.bottom),
             reason: 'All notes is whole inside its pill',
           );
-          await tester.tap(find.byKey(const ValueKey('phone-filters')));
-          await tester.pumpAndSettle();
+          await putPhoneFiltersAway(tester);
           await tester.tap(viewAll);
           await tester.pumpAndSettle();
           fits(find.byKey(const ValueKey('pinned-page')), 'Pinned');
@@ -15470,13 +15531,14 @@ void main() {
         WidgetTester tester, {
         TagStore? tags,
         String? also,
+        Size size = const Size(393, 852),
       }) async {
         await notes.load();
         groceriesId = notes.create(body: 'Groceries\nOat milk').id;
         if (also != null) notes.create(body: also);
         await pumpApp(
           tester,
-          size: const Size(393, 852),
+          size: size,
           tags: tags,
           tasks: TaskLibrary(
             notes: notes,
@@ -15494,8 +15556,8 @@ void main() {
         ),
       );
 
-      testWidgets('the search field reads "Search notes and tasks" because '
-          'Quick find, which it opens, finds tasks too', (tester) async {
+      testWidgets('the ask bar names tasks and events, which its box finds '
+          'too, beside notes', (tester) async {
         notes.create(body: 'Lisbon trip\n☐ Renew passport before the trip');
         final tasks = TaskLibrary(
           notes: notes,
@@ -15507,18 +15569,18 @@ void main() {
         await pumpApp(tester, size: const Size(393, 852), tasks: tasks);
         await showNotesList(tester);
 
-        final field = find.byKey(const ValueKey('sidebar-search-field'));
+        final bar = find.byKey(const ValueKey('kapy-ask-bar'));
         expect(
           find.descendant(
-            of: field,
-            matching: find.text('Search notes and tasks'),
+            of: bar,
+            matching: find.text('Search notes, tasks and events'),
           ),
           findsOneWidget,
         );
-        await tester.tap(field);
+        await tester.tap(bar);
         await tester.pumpAndSettle();
         await tester.enterText(
-          find.byKey(const ValueKey('command-menu-field')),
+          find.byKey(const ValueKey('kapy-ask-field')),
           'passport',
         );
         await tester.pumpAndSettle();
@@ -15538,7 +15600,8 @@ void main() {
           'at 500, each a 44 pt target, with the count in the system face', (
         tester,
       ) async {
-        await pumpHome(tester);
+        // 430 wide, where Notes' count fits beside Notebooks and the streak.
+        await pumpHome(tester, size: const Size(430, 932));
         void expectHand(Finder title) {
           final words = tester
               .widgetList<Text>(
@@ -15856,10 +15919,11 @@ void main() {
         await openPhoneFilters(tester);
         await tester.tap(find.byKey(ValueKey('phone-tag-${travel.id}')));
         await tester.pumpAndSettle();
+        await putPhoneFiltersAway(tester);
         return trip.id;
       }
 
-      final dot = find.byKey(const ValueKey('phone-filters-dot'));
+      final dot = phoneFilteredChip;
       final trip = find.widgetWithText(NoteRow, 'Lisbon trip');
 
       void expectFiltered() {
@@ -16114,7 +16178,8 @@ void main() {
         await pumpHome(tester);
         expect(
           find.descendant(of: notesTitle, matching: find.text('2')),
-          findsOneWidget,
+          findsNothing,
+          reason: "at 393 with a streak, Notes' count gives Notebooks the room",
         );
 
         await tester.tap(barTasks);
@@ -16292,7 +16357,14 @@ void main() {
                 ),
               );
             }
-            await tester.tap(find.byKey(ValueKey(opener)));
+            if (opener == 'tasks-filters') {
+              // Filter in the ask bar's box opens it (KAP-1000).
+              await tester.tap(find.byKey(const ValueKey('kapy-ask-bar')));
+              await tester.pumpAndSettle();
+              await tester.tap(find.byKey(const ValueKey('kapy-ask-view')));
+            } else {
+              await tester.tap(find.byKey(ValueKey(opener)));
+            }
             await tester.pumpAndSettle();
             final items = find.byWidgetPredicate(
               (widget) => widget is PopupMenuItem,
@@ -16469,15 +16541,20 @@ void main() {
       }
 
       Future<void> openFolder(WidgetTester tester, Folder folder) async {
+        // At large text a row can sit below the list's foot, over the ask
+        // bar: scrolled up first, as a person would.
+        Future<void> reach(Finder finder) async {
+          await tester.ensureVisible(finder);
+          await tester.pumpAndSettle();
+          await tap(tester, finder);
+        }
+
         await showFolders(tester);
         if (find.byKey(ValueKey('folder-${folder.id}')).evaluate().isEmpty) {
-          await tap(tester, find.byKey(ValueKey('folder-chevron-${work.id}')));
-          await tap(
-            tester,
-            find.byKey(ValueKey('folder-chevron-${clients.id}')),
-          );
+          await reach(find.byKey(ValueKey('folder-chevron-${work.id}')));
+          await reach(find.byKey(ValueKey('folder-chevron-${clients.id}')));
         }
-        await tap(tester, find.byKey(ValueKey('folder-${folder.id}')));
+        await reach(find.byKey(ValueKey('folder-${folder.id}')));
       }
 
       testWidgets("after a visit to Tasks a folder's note still opens, and "
@@ -16644,7 +16721,7 @@ void main() {
         }
         expect(brief, findsOneWidget);
         expect(groceries, findsNothing);
-        expect(find.text('Not in a folder'), findsNothing);
+        expect(find.text('Not in a notebook'), findsNothing);
       });
 
       testWidgets('with no folders yet, Folders says so under its tiles', (
@@ -16657,10 +16734,10 @@ void main() {
         await pumpApp(tester, size: const Size(393, 852), folders: folders);
         await showNotesList(tester);
         await showFolders(tester);
-        final empty = find.text('No folders yet');
+        final empty = find.text('No notebooks yet');
         expect(empty, findsOneWidget);
         expect(
-          find.text('Make a folder, then pick the notes that go in it.'),
+          find.text('Make a notebook, then pick the notes that go in it.'),
           findsOneWidget,
         );
         expect(
@@ -16686,12 +16763,12 @@ void main() {
           moreOrLessEquals(tester.getRect(filters).right),
         );
         expect(tester.getRect(add).center.dy, moreOrLessEquals(well.center.dy));
-        expect(find.text('Nothing in this folder yet'), findsNothing);
+        expect(find.text('Nothing in this notebook yet'), findsNothing);
 
         final personal = folders.create('Personal')!;
         await tap(tester, find.byKey(const ValueKey('page-back')));
         await tap(tester, find.byKey(ValueKey('folder-${personal.id}')));
-        expect(find.text('Nothing in this folder yet'), findsOneWidget);
+        expect(find.text('Nothing in this notebook yet'), findsOneWidget);
         await tap(tester, find.byKey(const ValueKey('phone-folder-empty-add')));
         expect(
           find.descendant(
@@ -16709,7 +16786,7 @@ void main() {
         await openPhoneFilters(tester);
         await tap(tester, find.byKey(const ValueKey('sidebar-notes-filter')));
         await tap(tester, find.byKey(const ValueKey('media-filter-Voice')));
-        expect(find.text('Nothing in this folder yet'), findsNothing);
+        expect(find.text('Nothing in this notebook yet'), findsNothing);
         expect(
           find.byKey(const ValueKey('phone-folder-empty-add')),
           findsNothing,
@@ -16765,7 +16842,7 @@ void main() {
           await tester.enterText(field, 'zebra');
           await keyboard(tester, 260);
           final detail = find.text(
-            'Notes already in a folder aren’t listed here.',
+            'Notes already in a notebook aren’t listed here.',
           );
           await tester.ensureVisible(detail);
           await tester.pumpAndSettle();
@@ -16805,7 +16882,7 @@ void main() {
         Finder inSheet(String text) =>
             find.descendant(of: sheet, matching: find.text(text));
         expect(inSheet('Add notes to Clients'), findsOneWidget);
-        expect(inSheet('2 not in a folder'), findsOneWidget);
+        expect(inSheet('2 not in a notebook'), findsOneWidget);
         expect(inSheet('Fish market'), findsOneWidget);
         expect(inSheet('Groceries'), findsOneWidget);
         expect(inSheet('Acme brief'), findsNothing);
@@ -16888,7 +16965,7 @@ void main() {
         folders.file([groceriesId], work.id);
         await tester.pumpAndSettle();
         expect(row, findsNothing);
-        expect(find.text('Every note is in a folder'), findsOneWidget);
+        expect(find.text('Every note is in a notebook'), findsOneWidget);
         expect(find.byKey(const ValueKey('add-notes-add')), findsNothing);
       });
 
@@ -17022,7 +17099,7 @@ void main() {
         );
         expect(tester.getCenter(button).dy, closeTo(field.center.dy, 0.5));
         expect(tester.getRect(button).left, greaterThanOrEqualTo(field.right));
-        expect(find.bySemanticsLabel('New folder'), findsOneWidget);
+        expect(find.bySemanticsLabel('New notebook'), findsOneWidget);
         final glass = find.descendant(
           of: find.byKey(const ValueKey('sidebar-search-box')),
           matching: find.byType(KapyIcon),
@@ -17142,11 +17219,11 @@ void main() {
         expect(lit(tester), PhoneTab.notes);
         expect(tree, findsOneWidget);
         expect(
-          find.descendant(of: foldersTitle, matching: find.text('Folders')),
+          find.descendant(of: foldersTitle, matching: find.text('Notebooks')),
           findsOneWidget,
         );
         expect(find.byKey(const ValueKey('phone-account')), findsOneWidget);
-        expect(find.text('Search folders'), findsOneWidget);
+        expect(find.text('Search notebooks'), findsOneWidget);
         expect(
           find.descendant(of: tile, matching: find.text('Drawings')),
           findsOneWidget,
@@ -17164,7 +17241,7 @@ void main() {
             tester.getRect(find.byKey(ValueKey('folder-${work.id}'))).top,
           ),
         );
-        expect(find.text('Not in a folder'), findsNothing);
+        expect(find.text('Not in a notebook'), findsNothing);
 
         await tap(tester, find.byKey(const ValueKey('home-title-notes')));
         expect(lit(tester), PhoneTab.notes);
@@ -17273,7 +17350,6 @@ void main() {
             393 - 2 * 20,
             reason: 'a row across the list card',
           );
-          expect(find.byType(NoteCardFace), findsNothing);
           expect(find.byType(NoteListRowFace), findsOneWidget);
           expect(
             find.descendant(
@@ -17351,7 +17427,7 @@ void main() {
         await showNotesList(tester);
         await showFolders(tester);
         expect(
-          find.descendant(of: foldersTitle, matching: find.text('Folders')),
+          find.descendant(of: foldersTitle, matching: find.text('Notebooks')),
           findsOneWidget,
         );
         expect(
@@ -17459,24 +17535,24 @@ void main() {
           final order = [
             for (final node in tester.semantics.simulatedAccessibilityTraversal(
               startNode: find.semantics.byLabel(
-                'Work, folder, 1 note, expanded',
+                'Work, notebook, 1 note, expanded',
               ),
             ))
               node.label,
           ];
           expect(order.take(5), [
-            'Work, folder, 1 note, expanded',
+            'Work, notebook, 1 note, expanded',
             'Hide what is in Work',
-            'Clients, folder, 1 note, expanded',
+            'Clients, notebook, 1 note, expanded',
             'Hide what is in Clients',
-            'Acme, folder, 1 note, expanded',
+            'Acme, notebook, 1 note, expanded',
           ]);
           expect(
-            find.semantics.byLabel('Work, folder, 1 note, expanded'),
+            find.semantics.byLabel('Work, notebook, 1 note, expanded'),
             findsOne,
           );
           final folderNode = find.semantics
-              .byLabel('Work, folder, 1 note, expanded')
+              .byLabel('Work, notebook, 1 note, expanded')
               .evaluate()
               .single;
           expect(
@@ -17513,7 +17589,7 @@ void main() {
           tester.takeAnnouncements();
           await tap(tester, chevron(work));
           expect(
-            find.semantics.byLabel('Work, folder, 1 note, collapsed'),
+            find.semantics.byLabel('Work, notebook, 1 note, collapsed'),
             findsOne,
           );
           expect(
@@ -18161,7 +18237,7 @@ void main() {
           tester.widget<PhoneListTitle>(find.byType(PhoneListTitle)).count,
           0,
         );
-        expect(find.text('Nothing in this folder yet'), findsNothing);
+        expect(find.text('Nothing in this notebook yet'), findsNothing);
       });
 
       testWidgets("Home files a note under the day it was given, as the list "
@@ -18200,11 +18276,11 @@ void main() {
         );
       });
 
-      testWidgets('Quick find finds a note for a later day', (tester) async {
+      testWidgets('the ask bar finds a note for a later day', (tester) async {
         await pumpLater(tester);
-        await tap(tester, find.byKey(const ValueKey('sidebar-search-field')));
+        await tap(tester, find.byKey(const ValueKey('kapy-ask-bar')));
         await tester.enterText(
-          find.byKey(const ValueKey('command-menu-field')),
+          find.byKey(const ValueKey('kapy-ask-field')),
           'Board',
         );
         await tester.pumpAndSettle();
@@ -18218,7 +18294,7 @@ void main() {
       });
 
       testWidgets("one note for a later day, end to end on a phone: off Home's "
-          "days and out of the day groups even pinned, found by Quick find, "
+          "days and out of the day groups even pinned, found by the ask bar, "
           "on its day in the week, and filled on its day in the month sheet", (
         tester,
       ) async {
@@ -18246,9 +18322,9 @@ void main() {
         await tester.pumpAndSettle();
         expect(listed('Renewal notes'), findsNothing);
 
-        await tap(tester, find.byKey(const ValueKey('sidebar-search-field')));
+        await tap(tester, find.byKey(const ValueKey('kapy-ask-bar')));
         await tester.enterText(
-          find.byKey(const ValueKey('command-menu-field')),
+          find.byKey(const ValueKey('kapy-ask-field')),
           'Renewal',
         );
         await tester.pumpAndSettle();
@@ -18311,14 +18387,15 @@ void main() {
 
       await tester.tap(find.byKey(ValueKey('phone-tag-${travel.id}')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('phone-filters-dot')), findsOneWidget);
+      await putPhoneFiltersAway(tester);
+      expect(phoneFilteredChip, findsOneWidget);
       expect(
         find.descendant(of: heading, matching: find.text('1')),
         findsOneWidget,
       );
 
       await viewAllPinned(tester);
-      expect(find.byKey(const ValueKey('phone-filters-dot')), findsNothing);
+      expect(phoneFilteredChip, findsNothing);
       for (final title in ['Lisbon trip', 'Reading list']) {
         expect(find.widgetWithText(NoteRow, title), findsOneWidget);
       }
@@ -18344,6 +18421,7 @@ void main() {
         await openPhoneFilters(tester);
         await tester.tap(find.byKey(ValueKey('phone-tag-${travel.id}')));
         await tester.pumpAndSettle();
+        await putPhoneFiltersAway(tester);
 
         if (chevron) {
           await tester.tap(find.byKey(const ValueKey('page-back')));
@@ -18353,11 +18431,12 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byKey(const ValueKey('pinned-page')), findsNothing);
         ends.add([
-          find.byKey(const ValueKey('phone-filters-dot')).evaluate().length,
+          phoneFilteredChip.evaluate().length,
           for (final title in ['Lisbon trip', 'Reading list', 'Groceries'])
             find.widgetWithText(NoteRow, title).evaluate().length,
         ]);
 
+        await openPhoneFilters(tester);
         await tester.tap(find.byKey(ValueKey('phone-tag-${travel.id}')));
         await tester.pumpAndSettle();
       }
@@ -18785,27 +18864,20 @@ void main() {
       expect(find.byType(NoteEditor), findsOneWidget);
     });
 
-    testWidgets('the search field and a pull down both open Quick find', (
+    testWidgets('the ask bar and a pull down both open the ask box', (
       tester,
     ) async {
       notes.create(body: 'Groceries');
       await pumpApp(tester, size: const Size(393, 852));
       await showNotesList(tester);
 
-      expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('sidebar-search-field')),
-          matching: find.text('Search notes'),
-        ),
-        findsOneWidget,
-        reason: 'without Tasks there are only notes to find',
-      );
-      await tester.tap(find.byKey(const ValueKey('sidebar-search-field')));
+      final box = find.byKey(const ValueKey('kapy-ask-box'));
+      await tester.tap(find.byKey(const ValueKey('kapy-ask-bar')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('command-menu')), findsOneWidget);
+      expect(box, findsOneWidget);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('command-menu')), findsNothing);
+      expect(box, findsNothing);
 
       await tester.fling(
         find.widgetWithText(NoteRow, 'Groceries'),
@@ -18813,7 +18885,7 @@ void main() {
         1000,
       );
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('command-menu')), findsOneWidget);
+      expect(box, findsOneWidget);
     });
 
     testWidgets('Drawings is rows under Recent, each led by its thumbnail', (
@@ -18995,7 +19067,7 @@ void main() {
       );
     });
 
-    testWidgets('New note is the + in the bar over the search, its chord '
+    testWidgets('New note is the + in the bar over the list, its chord '
         'in its tooltip', (tester) async {
       await notes.load();
       notes.create(body: 'Something written');
@@ -19003,12 +19075,8 @@ void main() {
 
       final add = find.byKey(const ValueKey('sidebar-new-note'));
       final bar = tester.getRect(find.byType(SidebarWindowBar));
-      final search = tester.getRect(
-        find.byKey(const ValueKey('sidebar-search-field')),
-      );
       expect(add, findsOneWidget);
       expect(tester.getCenter(add).dy, closeTo(bar.center.dy, 0.5));
-      expect(tester.getRect(add).bottom, lessThanOrEqualTo(search.top));
       expect(
         find.text(shortcuts.bindingFor(ShortcutAction.newNote)!.keycapLabel),
         findsNothing,
@@ -19019,10 +19087,6 @@ void main() {
         ),
         findsOneWidget,
       );
-      // The search field under it keeps clear of the list's edges.
-      final sidebar = tester.getRect(find.byType(Sidebar));
-      expect(search.left - sidebar.left, greaterThanOrEqualTo(12));
-      expect(sidebar.right - search.right, greaterThanOrEqualTo(12));
 
       await tester.tap(add);
       await tester.pumpAndSettle();
@@ -19781,36 +19845,41 @@ void main() {
       },
     );
 
-    // Home's pinned row of cards is a phone's on its side, which has the
-    // desktop layout and no pin beside the filter.
+    // Home's pinned tiles on a phone on its side, which lays out as a
+    // tablet does (KAP-1008), with rows one line each so a short window
+    // still holds every pinned note's row.
     void onItsSide() {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
       addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      store.data['notesPreviews.v1'] = false;
     }
 
-    testWidgets('Pinned is one row of cards, and View all opens the rest', (
-      tester,
-    ) async {
+    final tiles = find.byType(NotePinTile);
+    List<String> tileTitles(WidgetTester tester) => [
+      for (final tile in tester.widgetList<NotePinTile>(tiles)) tile.note.title,
+    ];
+    List<String> listed(WidgetTester tester) => [
+      for (final row in tester.widgetList<NoteRow>(find.byType(NoteRow)))
+        if (row.style == NoteRowStyle.row) row.note.title,
+    ];
+
+    testWidgets('Pinned is tiles two across, and past six View all opens the '
+        'rest', (tester) async {
       onItsSide();
       final semantics = tester.ensureSemantics();
       await notes.load();
-      for (var i = 1; i <= 6; i++) {
+      for (var i = 1; i <= 8; i++) {
         notes.togglePinned(notes.create(body: 'Pinned $i').id);
       }
       await pumpApp(tester, size: _sideways);
 
-      // Two cards fit the list's default width, side by side in one row.
-      final row = find.byKey(const ValueKey('desktop-pinned-row'));
-      expect(row, findsOneWidget);
-      expect(rowTitles(tester), hasLength(2));
-      final cards = tester.widgetList<NoteRow>(find.byType(NoteRow)).toList();
-      expect(cards.map((card) => card.style).toSet(), {NoteRowStyle.card});
-      final first = tester.getRect(find.byType(NoteRow).first);
-      final second = tester.getRect(find.byType(NoteRow).last);
+      expect(tileTitles(tester), hasLength(6));
+      final first = tester.getRect(tiles.at(0));
+      final second = tester.getRect(tiles.at(1));
       expect(second.top, first.top);
       expect(second.left, greaterThan(first.right));
       expect(
-        tester.getRect(row).right,
+        second.right,
         lessThanOrEqualTo(tester.getRect(find.byType(Sidebar)).right),
       );
 
@@ -19822,11 +19891,11 @@ void main() {
       expect(
         find.descendant(
           of: find.descendant(of: viewAll, matching: find.byType(CountBadge)),
-          matching: find.text('6'),
+          matching: find.text('8'),
         ),
         findsOneWidget,
       );
-      expect(find.bySemanticsLabel('View all 6 pinned notes'), findsOneWidget);
+      expect(find.bySemanticsLabel('View all 8 pinned notes'), findsOneWidget);
       semantics.dispose();
       await tester.tap(viewAll);
       await tester.pumpAndSettle();
@@ -19841,7 +19910,7 @@ void main() {
       expect(
         find.descendant(
           of: find.descendant(of: bar, matching: find.byType(CountBadge)),
-          matching: find.text('6'),
+          matching: find.text('8'),
         ),
         findsOneWidget,
       );
@@ -19852,30 +19921,13 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(rowTitles(tester), hasLength(6));
-      expect(
-        tester.widgetList<NoteRow>(find.byType(NoteRow)).map((r) => r.style),
-        everyElement(NoteRowStyle.row),
-      );
-      expect(
-        find.descendant(
-          of: find.byType(Sidebar),
-          matching: find.byWidgetPredicate(
-            (widget) =>
-                widget is ColoredBox &&
-                widget.color == tester.element(bar).palette.controlBorder,
-          ),
-        ),
-        findsAtLeastNWidgets(3),
-        reason: 'a hairline over the top of each row after the first',
-      );
-      expect(row, findsNothing);
+      expect(listed(tester), hasLength(8));
+      expect(tiles, findsNothing);
       expect(viewAll, findsNothing);
 
       await tester.tap(find.byKey(const ValueKey('sidebar-pinned-back')));
       await tester.pumpAndSettle();
-      expect(rowTitles(tester), hasLength(2));
-      expect(row, findsOneWidget);
+      expect(tileTitles(tester), hasLength(6));
     });
 
     testWidgets('View all takes Enter, and Esc goes back to Home', (
@@ -19883,7 +19935,7 @@ void main() {
     ) async {
       onItsSide();
       await notes.load();
-      for (var i = 1; i <= 5; i++) {
+      for (var i = 1; i <= 7; i++) {
         notes.togglePinned(notes.create(body: 'Pinned $i').id);
       }
       await pumpApp(tester, size: _sideways);
@@ -19899,16 +19951,16 @@ void main() {
       await tester.pumpAndSettle();
       final back = find.byKey(const ValueKey('sidebar-pinned-back'));
       expect(back, findsOneWidget);
-      expect(rowTitles(tester), hasLength(5));
+      expect(listed(tester), hasLength(7));
 
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(back, findsNothing);
-      expect(rowTitles(tester), hasLength(2));
+      expect(tileTitles(tester), hasLength(6));
       expect(viewAll, findsOneWidget);
     });
 
-    testWidgets('a row with room for every pinned note has no View all', (
+    testWidgets('six or fewer pinned notes are all tiles, with no View all', (
       tester,
     ) async {
       onItsSide();
@@ -19919,22 +19971,16 @@ void main() {
       notes.create(body: 'Loose');
       await pumpApp(tester, size: _sideways);
 
-      expect(find.byKey(const ValueKey('desktop-pinned-row')), findsOneWidget);
-      expect(
-        tester
-            .widgetList<NoteRow>(find.byType(NoteRow))
-            .where((row) => row.style == NoteRowStyle.card),
-        hasLength(2),
-      );
-      expect(rowTitles(tester), contains('Loose'));
+      expect(tileTitles(tester), hasLength(2));
+      expect(listed(tester), contains('Loose'));
       expect(
         find.byKey(const ValueKey('sidebar-view-all-pinned')),
         findsNothing,
       );
     });
 
-    testWidgets('at 2× text the row takes one wide card and its title stays '
-        'whole', (tester) async {
+    testWidgets("at 2× text the tiles grow with it and each name keeps to "
+        'its line', (tester) async {
       onItsSide();
       await notes.load();
       for (final body in [
@@ -19949,51 +19995,48 @@ void main() {
         textScaler: const TextScaler.linear(2),
       );
       expect(tester.takeException(), isNull);
-
-      final row = find.byKey(const ValueKey('desktop-pinned-row'));
-      final cards = find.descendant(of: row, matching: find.byType(NoteRow));
-      expect(cards, findsOneWidget);
-      final title = tester.renderObject<RenderParagraph>(
-        find.descendant(of: row, matching: find.text('Reading list')),
-      );
-      expect(title.didExceedMaxLines, isFalse);
-      expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('sidebar-view-all-pinned')),
-          matching: find.text('2'),
-        ),
-        findsOneWidget,
-      );
+      expect(tileTitles(tester), hasLength(2));
+      for (final title in ['Lisbon budget', 'Reading list']) {
+        final tile = find.widgetWithText(NotePinTile, title);
+        expect(
+          tester.getSize(tile).height,
+          greaterThanOrEqualTo(44 * 2),
+          reason: title,
+        );
+        final words = tester.getSize(
+          find.descendant(of: tile, matching: find.text(title)),
+        );
+        expect(words.height, lessThan(2 * 2 * 20), reason: title);
+      }
     });
 
-    testWidgets('a narrow list shows one pinned card, with View all for the '
-        'rest', (tester) async {
+    testWidgets('a narrow list keeps its tiles inside it, with View all for '
+        'the rest', (tester) async {
       onItsSide();
       await notes.load();
-      for (var i = 1; i <= 3; i++) {
+      for (var i = 1; i <= 7; i++) {
         notes.togglePinned(notes.create(body: 'Pinned $i').id);
       }
       prefs.sidebarWidth = 220;
       await pumpApp(tester, size: _sideways);
 
-      final row = find.byKey(const ValueKey('desktop-pinned-row'));
-      expect(row, findsOneWidget);
-      final cards = find.descendant(of: row, matching: find.byType(NoteRow));
-      expect(cards, findsOneWidget);
-      expect(
-        tester.getRect(cards).right,
-        lessThanOrEqualTo(tester.getRect(find.byType(Sidebar)).right),
-      );
+      expect(tileTitles(tester), hasLength(6));
+      for (final tile in tiles.evaluate()) {
+        expect(
+          tester.getRect(find.byWidget(tile.widget)).right,
+          lessThanOrEqualTo(tester.getRect(find.byType(Sidebar)).right),
+        );
+      }
       final viewAll = find.byKey(const ValueKey('sidebar-view-all-pinned'));
       expect(
-        find.descendant(of: viewAll, matching: find.text('3')),
+        find.descendant(of: viewAll, matching: find.text('7')),
         findsOneWidget,
       );
       expect(tester.takeException(), isNull);
 
       await tester.tap(viewAll);
       await tester.pumpAndSettle();
-      expect(rowTitles(tester), hasLength(3));
+      expect(listed(tester), hasLength(7));
       expect(tester.takeException(), isNull);
     });
   });
@@ -20135,8 +20178,9 @@ void main() {
       // The list ends 150 past the rail, which stands 8 in.
       prefs.sidebarWidth = 150;
       await tester.pumpAndSettle();
-      expect(tester.getRect(find.byType(Sidebar)).right, 234);
-      expect(tester.getCenter(notice).dx, (234 + 700) / 2);
+      const listEnd = WindowPane.inset + SpacesRail.width + 150;
+      expect(tester.getRect(find.byType(Sidebar)).right, listEnd);
+      expect(tester.getCenter(notice).dx, (listEnd + 700) / 2);
     });
 
     // KAPY-35 on #358: a notice centred on the window over the list sat on
@@ -20167,8 +20211,8 @@ void main() {
       expect(tester.getRect(notice).bottom, low);
     });
 
-    testWidgets('a notice beside the list keeps low as the list slides open, '
-        'its Notes and Folders switch beside it', (tester) async {
+    testWidgets('a notice beside the list keeps its place as the list slides '
+        "open, just above the bar at the page's foot", (tester) async {
       await notes.load();
       notes.create(body: 'Narrow note');
       final folders = FolderStore(store);
@@ -20193,11 +20237,10 @@ void main() {
       expect(tester.getRect(notice).bottom, low);
       expect(
         low,
-        greaterThan(
-          tester
-              .getRect(find.byKey(const ValueKey('notes-folders-switch')))
-              .top,
+        lessThan(
+          tester.getRect(find.byKey(const ValueKey('kapy-page-bar'))).top,
         ),
+        reason: 'above the bar at the foot of the page, never under it',
       );
       expect(
         tester.getCenter(notice).dx,
@@ -20235,10 +20278,7 @@ void main() {
       expect(menu, findsNothing);
       expect(tester.getRect(notice), place);
 
-      await tester.tap(
-        find.widgetWithText(NoteRow, 'Narrow note'),
-        buttons: kSecondaryButton,
-      );
+      await tester.tap(inDay('Narrow note'), buttons: kSecondaryButton);
       await tester.pumpAndSettle();
       expect(menu, findsOneWidget);
       expect(tester.getRect(notice), place);
@@ -20329,10 +20369,6 @@ void main() {
       expect(bar.height, SpacesRail.titleBarHeight);
       expect(
         tester.getRect(find.byKey(const ValueKey('rail-notes'))).top,
-        greaterThanOrEqualTo(bar.bottom),
-      );
-      expect(
-        tester.getRect(find.byKey(const ValueKey('sidebar-search-field'))).top,
         greaterThanOrEqualTo(bar.bottom),
       );
       // The page runs flush to the window's top and right, under the row,
@@ -21116,22 +21152,17 @@ void main() {
       );
       expect(count(), before - 1, reason: 'the count is what the list shows');
 
+      // Pinned, its tile shows it over the list, still out of the days.
       notes.togglePinned(renewal.id);
       await tester.pumpAndSettle();
-      expect(
-        find.descendant(of: list, matching: find.text('Renewal notes')),
-        findsNothing,
-      );
-      expect(count(), before - 1);
-      final pin = find.byKey(const ValueKey('notes-pinned-toggle'));
-      await tester.tap(pin);
-      await tester.pumpAndSettle();
+      final tile = find.widgetWithText(NotePinTile, 'Renewal notes');
+      expect(tile, findsOneWidget);
       expect(
         find.descendant(of: list, matching: find.text('Renewal notes')),
         findsOneWidget,
+        reason: 'only its tile',
       );
-      await tester.tap(pin);
-      await tester.pumpAndSettle();
+      expect(count(), before - 1);
 
       notes.togglePinned(renewal.id);
       days.setDay(renewal.id, DateTime(now.year, now.month, now.day));
@@ -21210,8 +21241,8 @@ void main() {
       );
     });
 
-    testWidgets("a pinned note for a later day shows under Pinned, naming "
-        'its day', (tester) async {
+    testWidgets("a pinned note for a later day shows on the Pinned page, "
+        'naming its day', (tester) async {
       final days = NoteDayStore(store);
       await days.load();
       final renewal = notes.create(body: 'Renewal notes\nRead the contract');
@@ -21220,10 +21251,13 @@ void main() {
       final later = DateTime(now.year, now.month, now.day + 2);
       days.setDay(renewal.id, later);
       await pumpApp(tester, size: const Size(1600, 900), days: days);
-      final row = find.widgetWithText(NoteRow, 'Renewal notes');
-      expect(row, findsNothing);
-      await tester.tap(find.byKey(const ValueKey('notes-pinned-toggle')));
+      for (var i = 0; i < 6; i++) {
+        notes.togglePinned(notes.create(body: 'Pinned $i').id);
+      }
       await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('sidebar-view-all-pinned')));
+      await tester.pumpAndSettle();
+      final row = find.widgetWithText(NoteRow, 'Renewal notes');
       expect(row, findsOneWidget);
       expect(
         find.descendant(
@@ -21749,7 +21783,8 @@ void main() {
       await openPhoneFilters(tester);
       await tester.tap(find.byKey(ValueKey('phone-tag-${travel.id}')));
       await tester.pumpAndSettle();
-      final dot = find.byKey(const ValueKey('phone-filters-dot'));
+      await putPhoneFiltersAway(tester);
+      final dot = phoneFilteredChip;
       expect(dot, findsOneWidget);
       expect(find.widgetWithText(NoteRow, 'Groceries'), findsNothing);
 
@@ -21776,13 +21811,14 @@ void main() {
       await openPhoneFilters(tester);
       await tester.tap(find.byKey(ValueKey('phone-tag-${travel.id}')));
       await tester.pumpAndSettle();
+      await putPhoneFiltersAway(tester);
       final row = find.widgetWithText(NoteRow, 'Lisbon trip');
       await tester.dragFrom(
         Offset(5, tester.getCenter(row).dy),
         const Offset(200, 0),
       );
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('phone-filters-dot')), findsOneWidget);
+      expect(phoneFilteredChip, findsOneWidget);
       expect(find.byKey(const ValueKey('home-title-notes')), findsOneWidget);
     });
 
@@ -21803,16 +21839,18 @@ void main() {
       expect(find.byKey(ValueKey('swipe-pin-${trip.id}')), findsOneWidget);
       expect(find.byKey(const ValueKey('pinned-page')), findsOneWidget);
     });
-    testWidgets("after a note Quick find opened, the page's Back goes back "
-        'to Quick find as the phone\'s back does, and the next one starts '
+    testWidgets("after a note the ask box found, the page's Back goes back "
+        'to the box as the phone\'s back does, and the next one starts '
         'empty (KAP-488)', (tester) async {
       await notes.load();
       notes.create(body: 'Groceries\nOat milk');
       notes.create(body: 'Lisbon trip\nFour days in May');
       await pumpApp(tester, size: const Size(393, 852));
       await showNotesList(tester);
-      final menuField = find.byKey(const ValueKey('command-menu-field'));
-      await tester.tap(find.byKey(const ValueKey('sidebar-search-field')));
+      // The ask bar's box finds on a phone now (KAP-1000).
+      final menuField = find.byKey(const ValueKey('kapy-ask-field'));
+      final bar = find.byKey(const ValueKey('kapy-ask-bar'));
+      await tester.tap(bar);
       await tester.pumpAndSettle();
       await tester.enterText(menuField, 'Groc');
       await tester.pumpAndSettle();
@@ -21827,11 +21865,11 @@ void main() {
       expect(find.byType(NoteEditor), findsNothing);
       expect(menuField, findsOneWidget);
       expect(tester.widget<TextField>(menuField).controller!.text, 'Groc');
-      await tester.tap(find.byKey(const ValueKey('command-menu-cancel')));
+      await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(menuField, findsNothing);
 
-      await tester.tap(find.byKey(const ValueKey('sidebar-search-field')));
+      await tester.tap(bar);
       await tester.pumpAndSettle();
       expect(tester.widget<TextField>(menuField).controller!.text, isEmpty);
     });
@@ -22112,7 +22150,7 @@ void main() {
 
   final phones = ValueVariant({TargetPlatform.iOS, TargetPlatform.android});
   testWidgets('phones name no desktop keys or clicks on any surface: the '
-      "page, its slash menu and a task line's hint, Home, Quick find, the +, "
+      "page, its slash menu and a task line's hint, Home, the ask box, the +, "
       'Folders, Tasks and a task, and Settings (KAP-115)', (tester) async {
     AppPlatform.debugTargetPlatformOverride = phones.currentValue;
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
@@ -22194,9 +22232,9 @@ void main() {
     await tap(find.byKey(const ValueKey('note-back')));
     expectNoKeys('Home');
 
-    await tap(find.byKey(const ValueKey('sidebar-search-field')));
-    expect(find.byKey(const ValueKey('command-menu-field')), findsOneWidget);
-    expectNoKeys('Quick find');
+    await tap(find.byKey(const ValueKey('kapy-ask-bar')));
+    expect(find.byKey(const ValueKey('kapy-ask-field')), findsOneWidget);
+    expectNoKeys('the ask box');
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
 
@@ -22206,7 +22244,7 @@ void main() {
     await tap(find.byKey(const ValueKey('phone-new-close')));
 
     await tap(find.byKey(const ValueKey('home-title-folders')));
-    expectNoKeys('Folders');
+    expectNoKeys('Notebooks');
     await tap(find.byKey(const ValueKey('bar-notes')));
 
     await tap(find.byKey(const ValueKey('bar-tasks')));
@@ -22328,8 +22366,12 @@ void main() {
       );
       await showNotesList(tester);
 
-      void expectWhole(String page) {
-        final box = find.byKey(const ValueKey('sidebar-search-box'));
+      // Notes and Tasks have the ask bar's words in place of a well
+      // (KAP-1000).
+      void expectWhole(String page, {bool bar = false}) {
+        final box = find.byKey(
+          ValueKey(bar ? 'kapy-ask-bar' : 'sidebar-search-box'),
+        );
         expect(box, findsOneWidget, reason: page);
         final words = find.descendant(of: box, matching: find.byType(Text));
         final paragraph = tester.renderObject<RenderParagraph>(words.first);
@@ -22349,10 +22391,10 @@ void main() {
         );
       }
 
-      expectWhole('Notes');
+      expectWhole('Notes', bar: true);
       await tester.tap(find.byKey(const ValueKey('home-title-folders')));
       await tester.pumpAndSettle();
-      expectWhole('Folders');
+      expectWhole('Notebooks');
       await tester.tap(find.byKey(const ValueKey('folders-drawings-tile')));
       await tester.pumpAndSettle();
       expectWhole('Drawings');
@@ -22360,7 +22402,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('bar-tasks')));
       await tester.pumpAndSettle();
-      expectWhole('Tasks');
+      expectWhole('Tasks', bar: true);
       expect(tester.takeException(), isNull);
     });
   }

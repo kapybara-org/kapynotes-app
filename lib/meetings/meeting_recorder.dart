@@ -179,6 +179,7 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
     required MeetingAudio audio,
     required Future<Directory> Function() folders,
     this.callEndGrace = const Duration(seconds: 5),
+    this.longest = longestRecording,
     this.rule,
     this.stopWithCall,
     MeetingFileWriter? write,
@@ -196,6 +197,21 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
   /// microphone or rejoins.
   final Duration callEndGrace;
 
+  /// How long one recording goes before what follows is kept as the next,
+  /// as Split here would: each is written down whole, and a very long
+  /// meeting is no harder to write down than a long one.
+  final Duration longest;
+
+  /// Four hours: two hours of a call were written down on an 8-core
+  /// computer in under 8 minutes in 2.2 GB, the same memory as ten minutes
+  /// took, and the two tracks of four hours are about 100 MB.
+  static const Duration longestRecording = Duration(hours: 4);
+
+  Timer? _longest;
+
+  /// [longest] passed off the record: the next recording starts at Resume.
+  bool _overdue = false;
+
   /// What to do about a call that started while nothing is recorded or
   /// asked: null lets it be. Without one, every call is asked about. A rule
   /// that throws asks, since asking records nothing.
@@ -203,6 +219,11 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
 
   /// Whether a call ending ends its recording. Without one, it does.
   final bool Function()? stopWithCall;
+
+  /// Whether what is recorded now can have a note: false when no new note
+  /// can be made and the meeting on now has none. A call set to record by
+  /// itself is asked about instead, so the person hears why first.
+  Future<bool> Function()? hasRoom;
 
   MeetingHearing? _hearing;
 
@@ -275,6 +296,9 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
           rethrow;
         }
         final lost = _lostAtStart;
+        _overdue = false;
+        _longest?.cancel();
+        _longest = Timer(longest, _onLongest);
         _set(
           Recording(
             call: recorded,
@@ -306,8 +330,33 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
     if (now is Recording) _set(now.offTheRecord);
   });
 
-  /// Back on the record.
-  Future<void> resume() => _serial(() async {
+  void _onLongest() {
+    final state = value;
+    if (state is OffTheRecord) {
+      _overdue = true;
+    } else if (state is Recording) {
+      unawaited(_quietly(split));
+    }
+  }
+
+  static Future<void> _quietly(Future<void> Function() action) async {
+    try {
+      await action();
+    } on MeetingAudioException {
+      return;
+    }
+  }
+
+  /// Back on the record: in a new recording when [longest] passed off it.
+  Future<void> resume() async {
+    if (_overdue && value is OffTheRecord) {
+      _overdue = false;
+      return split();
+    }
+    return _resume();
+  }
+
+  Future<void> _resume() => _serial(() async {
     final state = value;
     if (state is! OffTheRecord) return;
     await _audio.resume();
@@ -356,6 +405,9 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
 
   Future<void> _end(EndReason reason, {bool stopAudio = true}) async {
     if (value is! InProgress) return;
+    _longest?.cancel();
+    _longest = null;
+    _overdue = false;
     if (stopAudio) await _audio.stop();
     await _events?.cancel();
     _events = null;
@@ -463,6 +515,13 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
     } catch (_) {
       start = MeetingStart.ask;
     }
+    if (start == MeetingStart.record && hasRoom != null) {
+      try {
+        if (!await hasRoom!()) start = MeetingStart.ask;
+      } catch (_) {
+        start = MeetingStart.ask;
+      }
+    }
     final state = value;
     if (_disposed ||
         !_live.contains(app) ||
@@ -514,6 +573,7 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
   @override
   void dispose() {
     _disposed = true;
+    _longest?.cancel();
     for (final timer in _ending.values) {
       timer.cancel();
     }
