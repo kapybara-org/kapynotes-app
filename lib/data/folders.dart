@@ -982,17 +982,17 @@ class FolderStore extends ChangeNotifier {
     _changed();
   }
 
-  /// Files [noteIds] in [folderId], or takes them out of every folder with
-  /// null: one write for each note that moves, and none at all when
-  /// [checkFile] refuses. A filing is stamped past all this device holds for
-  /// the note, the delete that took it out included, so it outranks what it
-  /// replaces on every device, however far ahead the clock that wrote that.
   /// The notebooks notes went into last, newest first, of those still here.
   List<String> get recent => [
     for (final id in _recent)
       if (tree.byId(id) != null) id,
   ];
 
+  /// Files [noteIds] in [folderId], or takes them out of every folder with
+  /// null: one write for each note that moves, and none at all when
+  /// [checkFile] refuses. A filing is stamped past all this device holds for
+  /// the note, the delete that took it out included, so it outranks what it
+  /// replaces on every device, however far ahead the clock that wrote that.
   FolderRefusal? file(Iterable<String> noteIds, String? folderId) {
     final ids = noteIds.toSet();
     final refusal = checkFile(ids, folderId);

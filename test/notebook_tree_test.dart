@@ -2,6 +2,7 @@ import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/core/toast.dart';
 import 'package:kapy_notes/data/folders.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
@@ -430,6 +431,116 @@ void main() {
       expect(names(home.id), ['Work']);
       expect(goldenFolders.tree.byId(reading.id)!.parentId, isNull);
     }, variant: TargetPlatformVariant.desktop());
+
+    testWidgets('a finger dragged across the tree carries nothing: only '
+        'the mouse carries a notebook', (tester) async {
+      await pumpWindow(tester);
+      final home = goldenFolders.create('Home')!;
+      final work = goldenFolders.create('Work')!;
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'rail-notebooks');
+      final drag = await tester.startGesture(
+        tester.getCenter(row(work)),
+        kind: PointerDeviceKind.touch,
+      );
+      await drag.moveBy(const Offset(0, -8));
+      await tester.pump();
+      await drag.moveTo(tester.getCenter(row(home)));
+      await tester.pump();
+      expect(said('Move into Home'), findsNothing);
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(goldenFolders.tree.byId(work.id)!.parentId, isNull);
+      expect(names(null), ['Home', 'Work']);
+      expect(find.textContaining('Moved'), findsNothing);
+    });
+
+    testWidgets('a carried notebook let go where it already is moves '
+        'nothing and says nothing; the middle half of a row takes it '
+        'inside', (tester) async {
+      await pumpWindow(tester);
+      final home = goldenFolders.create('Home')!;
+      goldenFolders.create('Reading');
+      final work = goldenFolders.create('Work')!;
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'rail-notebooks');
+
+      final workRect = tester.getRect(row(work));
+      var drag = await carry(
+        tester,
+        work,
+        Offset(workRect.left + 2, workRect.top + 2),
+      );
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(names(null), ['Home', 'Reading', 'Work']);
+      expect(find.textContaining('Moved'), findsNothing);
+
+      final homeRect = tester.getRect(row(home));
+      drag = await carry(
+        tester,
+        work,
+        Offset(homeRect.center.dx, homeRect.top + homeRect.height * 0.3),
+      );
+      expect(said('Move into Home'), findsOneWidget);
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(names(home.id), ['Work']);
+    });
+
+    testWidgets('held over a folded notebook a moment, a carried one '
+        'unfolds it before it is let go; the move is announced', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      await pumpWindow(tester);
+      final trips = goldenFolders.create('Trips')!;
+      goldenFolders.create('Lisbon', parentId: trips.id);
+      final work = goldenFolders.create('Work')!;
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'rail-notebooks');
+      expect(goldenPrefs.openFolders, isNot(contains(trips.id)));
+
+      final drag = await carry(tester, work, tester.getCenter(row(trips)));
+      await tester.pump(NotebookTree.unfoldAfter);
+      await tester.pump();
+      expect(goldenPrefs.openFolders, contains(trips.id));
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(names(trips.id), ['Lisbon', 'Work']);
+      expect(
+        tester.takeAnnouncements(),
+        contains(isAccessibilityAnnouncement('Moved “Work” into “Trips”')),
+      );
+      semantics.dispose();
+    });
+
+    testWidgets('⌘Z takes a move back only while its toast shows', (
+      tester,
+    ) async {
+      await pumpWindow(tester);
+      final home = goldenFolders.create('Home')!;
+      final work = goldenFolders.create('Work')!;
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'rail-notebooks');
+      final drag = await carry(tester, work, tester.getCenter(row(home)));
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(names(home.id), ['Work']);
+      Toast.debugTimeUp();
+      await tester.pumpAndSettle();
+
+      await tester.tap(row(home));
+      await tester.pumpAndSettle();
+      final mod = AppPlatform.isMacOS
+          ? LogicalKeyboardKey.metaLeft
+          : LogicalKeyboardKey.controlLeft;
+      await tester.sendKeyDownEvent(mod);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+      await tester.sendKeyUpEvent(mod);
+      await tester.pumpAndSettle();
+      expect(names(home.id), ['Work'], reason: 'the toast had gone');
+    });
 
     testWidgets('a name that will not do says why under its field, which '
         'stays till a click away leaves it; a name stops at 64 characters', (
