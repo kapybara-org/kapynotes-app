@@ -145,15 +145,15 @@ void main() {
   Finder line() => find.byKey(const ValueKey('talk-line'));
 
   group('choosing', () {
-    testWidgets('opens on 2 h 30 min, with the store’s price on the button', (
+    testWidgets('opens on 5 h, with the store’s price on the button', (
       tester,
     ) async {
       await pumpPage(tester);
 
       expect(find.text('Add talk time'), findsOneWidget);
       expect(find.text('0 min left'), findsOneWidget);
-      expect(length(tester), '2 h 30 min');
-      expect(mainLabel(tester), r'Buy for $7.49');
+      expect(length(tester), '5 h');
+      expect(mainLabel(tester), r'Buy for $14.99');
       expect(mainButton(tester).onPressed, isNotNull);
       expect(find.byKey(const ValueKey('talk-in-all')), findsNothing);
       expect(
@@ -175,7 +175,7 @@ void main() {
 
       expect(find.text('1 h 12 min left'), findsOneWidget);
       expect(find.textContaining('bought'), findsNothing);
-      expect(find.text('3 h 42 min in all'), findsOneWidget);
+      expect(find.text('6 h 12 min in all'), findsOneWidget);
     }, variant: _phone);
 
     testWidgets('getting the prices: the ruler already works', (tester) async {
@@ -188,7 +188,7 @@ void main() {
 
       store.offersGate!.complete();
       await tester.pumpAndSettle();
-      expect(mainLabel(tester), r'Buy for $7.49');
+      expect(mainLabel(tester), r'Buy for $14.99');
     }, variant: _phone);
 
     testWidgets('offline: says so, and Buy waits for the connection', (
@@ -216,7 +216,7 @@ void main() {
       store.offersFailure = null;
       await tester.tap(main());
       await tester.pumpAndSettle();
-      expect(mainLabel(tester), r'Buy for $7.49');
+      expect(mainLabel(tester), r'Buy for $14.99');
       expect(line(), findsNothing);
     }, variant: _phone);
 
@@ -259,14 +259,13 @@ void main() {
       tester,
     ) async {
       store.onBuy = () =>
-          api.answer = () =>
-              proWithTalk(balance: const Duration(hours: 2, minutes: 30));
+          api.answer = () => proWithTalk(balance: const Duration(hours: 5));
       await pumpPage(tester);
       await tester.tap(main());
       await tester.pumpAndSettle();
 
-      expect(find.text('2 h 30 min added'), findsOneWidget);
-      expect(length(tester), '2 h 30 min');
+      expect(find.text('5 h added'), findsOneWidget);
+      expect(length(tester), '5 h');
       expect(find.text('of talk time ready'), findsOneWidget);
       expect(find.text('Kept until you use it.'), findsOneWidget);
       expect(find.textContaining('month'), findsNothing);
@@ -276,19 +275,19 @@ void main() {
       await tester.tap(main());
       await tester.pumpAndSettle();
       expect(find.byType(TalkTimeSheet), findsNothing);
-      expect(results.single?.creditSeconds, 9000);
+      expect(results.single?.creditSeconds, 18000);
     }, variant: _phone);
 
     testWidgets('bought from voice mode, it starts the talk', (tester) async {
       store.onBuy = () =>
           api.answer = () =>
-              proWithTalk(balance: const Duration(hours: 1, minutes: 12));
+              proWithTalk(balance: const Duration(hours: 5, minutes: 12));
       api.answer = () => proWithTalk(balance: const Duration(minutes: 12));
       await pumpPage(tester, from: TalkTimeFrom.usedUp);
       await tester.tap(main());
       await tester.pumpAndSettle();
 
-      expect(length(tester), '1 h 12 min');
+      expect(length(tester), '5 h 12 min');
       expect(mainLabel(tester), 'Start talking');
     }, variant: _phone);
 
@@ -296,15 +295,14 @@ void main() {
       tester,
     ) async {
       store.onBuy = () =>
-          api.answer = () =>
-              proWithTalk(balance: const Duration(hours: 2, minutes: 30));
+          api.answer = () => proWithTalk(balance: const Duration(hours: 5));
       await pumpPage(tester);
       await tester.tap(main());
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('talk-close')));
       await tester.pumpAndSettle();
 
-      expect(results.single?.creditSeconds, 9000);
+      expect(results.single?.creditSeconds, 18000);
     }, variant: _phone);
 
     testWidgets(
@@ -316,20 +314,19 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text(TalkTimeSheet.didntGoThrough), findsOneWidget);
-        expect(mainLabel(tester), r'Buy for $7.49');
+        expect(mainLabel(tester), r'Buy for $14.99');
         expect(ruler(tester).enabled, isTrue);
 
         store.next = const PurchaseCompleted();
         store.onBuy = () =>
-            api.answer = () =>
-                proWithTalk(balance: const Duration(hours: 2, minutes: 30));
+            api.answer = () => proWithTalk(balance: const Duration(hours: 5));
         await tester.tap(main());
         await tester.pumpAndSettle();
         expect(
-          store.log.where((entry) => entry == 'buy talk_150 as user-1'),
+          store.log.where((entry) => entry == 'buy talk_300 as user-1'),
           hasLength(2),
         );
-        expect(find.text('2 h 30 min added'), findsOneWidget);
+        expect(find.text('5 h added'), findsOneWidget);
       },
       variant: _phone,
     );
@@ -358,11 +355,10 @@ void main() {
       expect(find.textContaining('payment has gone through'), findsOneWidget);
       expect(mainLabel(tester), 'Done');
 
-      api.answer = () =>
-          proWithTalk(balance: const Duration(hours: 2, minutes: 30));
+      api.answer = () => proWithTalk(balance: const Duration(hours: 5));
       await billing.refresh();
       await tester.pumpAndSettle();
-      expect(find.text('2 h 30 min added'), findsOneWidget);
+      expect(find.text('5 h added'), findsOneWidget);
     }, variant: _phone);
 
     testWidgets('cancelled says nothing', (tester) async {
@@ -372,24 +368,24 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(line(), findsNothing);
-      expect(mainLabel(tester), r'Buy for $7.49');
+      expect(mainLabel(tester), r'Buy for $14.99');
       expect(ruler(tester).enabled, isTrue);
     }, variant: _phone);
 
     testWidgets('it opens on the last length bought', (tester) async {
       store.onBuy = () =>
-          api.answer = () => proWithTalk(balance: const Duration(hours: 1));
+          api.answer = () => proWithTalk(balance: const Duration(hours: 15));
       await pumpPage(tester);
-      await tester.drag(find.byType(TalkTimeRuler), const Offset(90, 0));
+      await tester.drag(find.byType(TalkTimeRuler), const Offset(-112, 0));
       await tester.pumpAndSettle();
-      expect(length(tester), '1 h');
+      expect(length(tester), '15 h');
       await tester.tap(main());
       await tester.pumpAndSettle();
       await tester.tap(main());
       await tester.pumpAndSettle();
 
       await openSheet(tester);
-      expect(length(tester), '1 h');
+      expect(length(tester), '15 h');
     }, variant: _phone);
   });
 
@@ -472,6 +468,7 @@ void main() {
       expect(length(tester), '1 h 30 min');
       expect(find.text('with Pro'), findsOneWidget);
       expect(mainLabel(tester), 'See Pro');
+      expect(tester.getSize(find.byType(TalkTimeSheet)).height, 584);
     }, variant: _phone);
 
     testWidgets('on Free, with no amount set, none is named', (tester) async {
@@ -484,6 +481,7 @@ void main() {
       expect(find.text('Talk time comes with Pro'), findsOneWidget);
       expect(find.textContaining('min'), findsNothing);
       expect(mainLabel(tester), 'See Pro');
+      expect(tester.getSize(find.byType(TalkTimeSheet)).height, lessThan(400));
     }, variant: _phone);
 
     testWidgets('once Pro arrives, the lengths come back', (tester) async {
@@ -497,7 +495,7 @@ void main() {
       await billing.refresh();
       await tester.pumpAndSettle();
       expect(find.byType(TalkTimeRuler), findsOneWidget);
-      expect(mainLabel(tester), r'Buy for $7.49');
+      expect(mainLabel(tester), r'Buy for $14.99');
     }, variant: _phone);
   });
 
@@ -507,19 +505,19 @@ void main() {
     ) async {
       await pumpPage(tester, size: const Size(1200, 900));
 
-      expect(mainLabel(tester), r'Buy for US$7.49');
+      expect(mainLabel(tester), r'Buy for US$14.99');
       expect(find.text('Opens checkout in your browser.'), findsOneWidget);
       expect(find.text('Drag, scroll, or use the arrow keys'), findsOneWidget);
       expect(find.byType(Dialog), findsOneWidget);
 
       await tester.tap(main());
       await tester.pumpAndSettle();
-      expect(api.checkoutSkus, [Sku.talk150]);
+      expect(api.checkoutSkus, [Sku.talk300]);
       expect(opened, [api.checkoutUrl]);
       expect(find.text('Finish in your browser'), findsOneWidget);
       expect(
         find.text(
-          'Checkout for 2 h 30 min of talk time opened in your browser. It’s '
+          'Checkout for 5 h of talk time opened in your browser. It’s '
           'added here as soon as the payment goes through. If you close '
           'this, it’s still added once you pay.',
         ),
@@ -528,19 +526,18 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('talk-checkout-again')));
       await tester.pumpAndSettle();
-      expect(api.checkoutSkus, [Sku.talk150, Sku.talk150]);
+      expect(api.checkoutSkus, [Sku.talk300, Sku.talk300]);
       expect(find.text('Finish in your browser'), findsOneWidget);
 
       // Coming back from the browser, the time has arrived.
-      api.answer = () =>
-          proWithTalk(balance: const Duration(hours: 2, minutes: 30));
+      api.answer = () => proWithTalk(balance: const Duration(hours: 5));
       await billing.refreshIfStale();
       await tester.pumpAndSettle();
-      expect(find.text('2 h 30 min added'), findsOneWidget);
+      expect(find.text('5 h added'), findsOneWidget);
       expect(mainLabel(tester), 'Done');
       await tester.tap(main());
       await tester.pumpAndSettle();
-      expect(results.single?.creditSeconds, 9000);
+      expect(results.single?.creditSeconds, 18000);
     }, variant: _computer);
 
     testWidgets('the account answering without the time keeps the browser '
@@ -553,7 +550,7 @@ void main() {
       await billing.refresh();
       await tester.pumpAndSettle();
       expect(find.text('Finish in your browser'), findsOneWidget);
-      expect(find.text('2 h 30 min added'), findsNothing);
+      expect(find.text('5 h added'), findsNothing);
     }, variant: _computer);
 
     testWidgets('closing the browser’s page returns nothing yet', (
@@ -590,7 +587,7 @@ void main() {
   });
 
   group('the ruler', () {
-    testWidgets('a drag snaps to the half hour, with a click at each', (
+    testWidgets('a drag snaps to a length, with a click at each', (
       tester,
     ) async {
       final haptics = <String>[];
@@ -605,32 +602,32 @@ void main() {
       );
       await pumpPage(tester);
 
-      // 30 points a half hour: 70 to the left is two and a bit.
+      // 56 points a length: 130 to the left is two and a bit.
       final gesture = await tester.startGesture(
         tester.getCenter(find.byType(TalkTimeRuler)),
       );
-      for (var moved = 0; moved < 70; moved += 10) {
+      for (var moved = 0; moved < 130; moved += 10) {
         await gesture.moveBy(const Offset(-10, 0));
         await tester.pump();
       }
       await gesture.up();
       await tester.pumpAndSettle();
-      expect(length(tester), '3 h 30 min');
-      expect(mainLabel(tester), r'Buy for $10.49');
+      expect(length(tester), '15 h');
+      expect(mainLabel(tester), r'Buy for $44.99');
       expect(
         haptics.where((kind) => kind == 'HapticFeedbackType.selectionClick'),
         hasLength(2),
       );
 
-      // Far past the end: it stops at 10 h, with a firmer bump.
+      // Far past the end: it stops at 50 h, with a firmer bump.
       await tester.drag(find.byType(TalkTimeRuler), const Offset(-1200, 0));
       await tester.pumpAndSettle();
-      expect(length(tester), '10 h');
+      expect(length(tester), '50 h');
       expect(haptics.last, 'HapticFeedbackType.mediumImpact');
 
       await tester.drag(find.byType(TalkTimeRuler), const Offset(2000, 0));
       await tester.pumpAndSettle();
-      expect(length(tester), '30 min');
+      expect(length(tester), '5 h');
       expect(haptics.last, 'HapticFeedbackType.mediumImpact');
     }, variant: _phone);
 
@@ -643,8 +640,8 @@ void main() {
       );
       await tester.pumpAndSettle();
       final minutes = ruler(tester).minutes;
-      expect(minutes % 30, 0);
-      expect(minutes, greaterThan(210));
+      expect(minutes % 300, 0);
+      expect(minutes, greaterThan(900));
     }, variant: _phone);
 
     testWidgets('the arrow keys and the scroll wheel move it on a computer', (
@@ -659,18 +656,25 @@ void main() {
 
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
       await tester.pumpAndSettle();
-      expect(length(tester), '3 h');
+      expect(length(tester), '10 h');
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
       await tester.pumpAndSettle();
-      expect(length(tester), '2 h');
+      expect(length(tester), '5 h');
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pumpAndSettle();
+      expect(length(tester), '5 h', reason: '5 h is the shortest');
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      expect(length(tester), '10 h');
 
       final pointer = TestPointer(1, PointerDeviceKind.mouse);
       await tester.sendEventToBinding(pointer.hover(rulerCentre));
       await tester.sendEventToBinding(pointer.scroll(const Offset(0, 60)));
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pumpAndSettle();
-      expect(length(tester), '3 h');
+      expect(length(tester), '15 h');
     }, variant: _computer);
 
     testWidgets('a screen reader meets one adjustable control', (tester) async {
@@ -681,22 +685,60 @@ void main() {
         tester.getSemantics(find.byType(TalkTimeRuler)),
         matchesSemantics(
           label: 'Talk time',
-          value: r'2 hours 30 minutes, $7.49',
-          increasedValue: r'3 hours, $8.99',
-          decreasedValue: r'2 hours, $5.99',
+          value: r'5 hours, $14.99',
+          increasedValue: r'10 hours, $29.99',
           isSlider: true,
           isEnabled: true,
           hasEnabledState: true,
           hasIncreaseAction: true,
-          hasDecreaseAction: true,
         ),
       );
-      expect(find.bySemanticsLabel('2 hours 30 minutes'), findsOneWidget);
+      expect(find.bySemanticsLabel('5 hours'), findsOneWidget);
 
       final node = tester.getSemantics(find.byType(TalkTimeRuler));
       node.owner!.performAction(node.id, SemanticsAction.increase);
       await tester.pumpAndSettle();
-      expect(length(tester), '3 h');
+      expect(length(tester), '10 h');
+      final stepped = tester.getSemantics(find.byType(TalkTimeRuler));
+      expect(stepped.increasedValue, r'15 hours, $44.99');
+      expect(stepped.decreasedValue, r'5 hours, $14.99');
+      semantics.dispose();
+    }, variant: _phone);
+  });
+
+  group('5-hour steps', () {
+    testWidgets('only 5 h to 50 h is offered, and a half-hour length kept '
+        'from before opens on 5 h and buys 5 h', (tester) async {
+      cache.put('billing.talk.v1', {'minutes': 150});
+      await pumpPage(tester);
+
+      expect(ruler(tester).lengths, [for (var m = 300; m <= 3000; m += 300) m]);
+      expect(length(tester), '5 h');
+      await tester.tap(main());
+      await tester.pumpAndSettle();
+      expect(store.log, contains('buy talk_300 as user-1'));
+      expect(store.log.where((line) => line.startsWith('buy')), hasLength(1));
+    }, variant: _phone);
+
+    testWidgets('at 50 h it goes no further, and a step back is 45 h', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      cache.put('billing.talk.v1', {'minutes': 3000});
+      await pumpPage(tester);
+      expect(length(tester), '50 h');
+      expect(mainLabel(tester), r'Buy for $149.99');
+
+      final node = tester.getSemantics(find.byType(TalkTimeRuler));
+      expect(node.increasedValue, isEmpty);
+      expect(node.decreasedValue, r'45 hours, $134.99');
+      expect(
+        node.getSemanticsData().hasAction(SemanticsAction.increase),
+        isFalse,
+      );
+      node.owner!.performAction(node.id, SemanticsAction.decrease);
+      await tester.pumpAndSettle();
+      expect(length(tester), '45 h');
       semantics.dispose();
     }, variant: _phone);
   });
@@ -705,18 +747,18 @@ void main() {
     testWidgets('are left off the ruler, and the one chosen moves on to the '
         'next longer', (tester) async {
       store.offerList = unevenTalkOffers();
-      cache.put('billing.talk.v1', {'minutes': 540});
+      cache.put('billing.talk.v1', {'minutes': 2400});
       await pumpPage(tester);
 
-      expect(length(tester), '10 h');
-      expect(mainLabel(tester), 'Buy for £23.99');
-      expect(ruler(tester).lengths, isNot(contains(270)));
-      expect(ruler(tester).lengths, isNot(contains(540)));
-      expect(ruler(tester).lengths, isNot(contains(570)));
+      expect(length(tester), '50 h');
+      expect(mainLabel(tester), 'Buy for £119.99');
+      expect(ruler(tester).lengths, isNot(contains(1200)));
+      expect(ruler(tester).lengths, isNot(contains(2400)));
+      expect(ruler(tester).lengths, isNot(contains(2700)));
 
       await tester.tap(main());
       await tester.pumpAndSettle();
-      expect(store.log, contains('buy talk_600 as user-1'));
+      expect(store.log, contains('buy talk_3000 as user-1'));
     }, variant: _phone);
 
     testWidgets('a length that costs more than a longer one moves on too', (
@@ -724,31 +766,31 @@ void main() {
     ) async {
       store.offerList = [
         for (final offer in talkOffers())
-          if (offer.sku == Sku.talk210)
-            unevenTalkOffer(Sku.talk210, 600)
+          if (offer.sku == Sku.talk900)
+            unevenTalkOffer(Sku.talk900, 3000)
           else
             offer,
       ];
-      cache.put('billing.talk.v1', {'minutes': 210});
+      cache.put('billing.talk.v1', {'minutes': 900});
       await pumpPage(tester);
-      expect(length(tester), '4 h');
-      expect(mainLabel(tester), r'Buy for $11.99');
+      expect(length(tester), '20 h');
+      expect(mainLabel(tester), r'Buy for $59.99');
     }, variant: _phone);
 
     testWidgets('a step or a drag goes past them', (tester) async {
       final semantics = tester.ensureSemantics();
       store.offerList = unevenTalkOffers();
-      cache.put('billing.talk.v1', {'minutes': 240});
+      cache.put('billing.talk.v1', {'minutes': 900});
       await pumpPage(tester);
-      expect(length(tester), '4 h');
+      expect(length(tester), '15 h');
 
       expect(
         tester.getSemantics(find.byType(TalkTimeRuler)),
         matchesSemantics(
           label: 'Talk time',
-          value: '4 hours, £9.59',
-          increasedValue: '5 hours, £11.99',
-          decreasedValue: '3 hours 30 minutes, £8.39',
+          value: '15 hours, £35.99',
+          increasedValue: '25 hours, £59.99',
+          decreasedValue: '10 hours, £23.99',
           isSlider: true,
           isEnabled: true,
           hasEnabledState: true,
@@ -759,30 +801,30 @@ void main() {
       final node = tester.getSemantics(find.byType(TalkTimeRuler));
       node.owner!.performAction(node.id, SemanticsAction.increase);
       await tester.pumpAndSettle();
-      expect(length(tester), '5 h');
+      expect(length(tester), '25 h');
 
-      // One half hour back lands on 4 h 30 min, which goes on to 5 h.
-      await tester.drag(find.byType(TalkTimeRuler), const Offset(30, 0));
+      // One length back lands on 20 h, which goes on to 25 h.
+      await tester.drag(find.byType(TalkTimeRuler), const Offset(56, 0));
       await tester.pumpAndSettle();
-      expect(length(tester), '5 h');
-      await tester.drag(find.byType(TalkTimeRuler), const Offset(60, 0));
+      expect(length(tester), '25 h');
+      await tester.drag(find.byType(TalkTimeRuler), const Offset(112, 0));
       await tester.pumpAndSettle();
-      expect(length(tester), '4 h');
+      expect(length(tester), '15 h');
       semantics.dispose();
     }, variant: _phone);
 
     testWidgets('a step back goes past them too', (tester) async {
       final semantics = tester.ensureSemantics();
       store.offerList = unevenTalkOffers();
-      cache.put('billing.talk.v1', {'minutes': 300});
+      cache.put('billing.talk.v1', {'minutes': 1500});
       await pumpPage(tester);
-      expect(length(tester), '5 h');
+      expect(length(tester), '25 h');
 
       final node = tester.getSemantics(find.byType(TalkTimeRuler));
-      expect(node.decreasedValue, '4 hours, £9.59');
+      expect(node.decreasedValue, '15 hours, £35.99');
       node.owner!.performAction(node.id, SemanticsAction.decrease);
       await tester.pumpAndSettle();
-      expect(length(tester), '4 h');
+      expect(length(tester), '15 h');
       semantics.dispose();
     }, variant: _phone);
   });
@@ -818,7 +860,7 @@ void main() {
 
       store.offersGate!.complete();
       await tester.pumpAndSettle();
-      expect(mainLabel(tester), r'Buy for $7.49');
+      expect(mainLabel(tester), r'Buy for $14.99');
       expect(find.byType(TurningWhileWaiting), findsNothing);
     }, variant: _phone);
 
@@ -964,8 +1006,7 @@ void main() {
 
     testWidgets('bought, at the largest text', (tester) async {
       store.onBuy = () =>
-          api.answer = () =>
-              proWithTalk(balance: const Duration(hours: 2, minutes: 30));
+          api.answer = () => proWithTalk(balance: const Duration(hours: 5));
       await pumpPage(tester, textScale: 3.1, from: TalkTimeFrom.usedUp);
       await tester.tap(main());
       await tester.pumpAndSettle();

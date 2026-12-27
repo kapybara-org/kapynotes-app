@@ -269,28 +269,18 @@ enum Sku {
   storage5gb('storage_5gb', 'com.kapybara.kapynotes.storage_5gb'),
   voice1000('voice_1000', 'com.kapybara.kapynotes.voice_1000'),
 
-  /// Talk time with Kapy AI, one per length: half an hour to ten hours in
-  /// half-hour steps, the contract's `TALK_MINUTES`.
-  talk30('talk_30', 'com.kapybara.kapynotes.talk_30'),
-  talk60('talk_60', 'com.kapybara.kapynotes.talk_60'),
-  talk90('talk_90', 'com.kapybara.kapynotes.talk_90'),
-  talk120('talk_120', 'com.kapybara.kapynotes.talk_120'),
-  talk150('talk_150', 'com.kapybara.kapynotes.talk_150'),
-  talk180('talk_180', 'com.kapybara.kapynotes.talk_180'),
-  talk210('talk_210', 'com.kapybara.kapynotes.talk_210'),
-  talk240('talk_240', 'com.kapybara.kapynotes.talk_240'),
-  talk270('talk_270', 'com.kapybara.kapynotes.talk_270'),
+  /// Talk time with Kapy AI, one per length: 5 to 50 hours in 5-hour
+  /// steps, the contract's `TALK_MINUTES`.
   talk300('talk_300', 'com.kapybara.kapynotes.talk_300'),
-  talk330('talk_330', 'com.kapybara.kapynotes.talk_330'),
-  talk360('talk_360', 'com.kapybara.kapynotes.talk_360'),
-  talk390('talk_390', 'com.kapybara.kapynotes.talk_390'),
-  talk420('talk_420', 'com.kapybara.kapynotes.talk_420'),
-  talk450('talk_450', 'com.kapybara.kapynotes.talk_450'),
-  talk480('talk_480', 'com.kapybara.kapynotes.talk_480'),
-  talk510('talk_510', 'com.kapybara.kapynotes.talk_510'),
-  talk540('talk_540', 'com.kapybara.kapynotes.talk_540'),
-  talk570('talk_570', 'com.kapybara.kapynotes.talk_570'),
-  talk600('talk_600', 'com.kapybara.kapynotes.talk_600');
+  talk600('talk_600', 'com.kapybara.kapynotes.talk_600'),
+  talk900('talk_900', 'com.kapybara.kapynotes.talk_900'),
+  talk1200('talk_1200', 'com.kapybara.kapynotes.talk_1200'),
+  talk1500('talk_1500', 'com.kapybara.kapynotes.talk_1500'),
+  talk1800('talk_1800', 'com.kapybara.kapynotes.talk_1800'),
+  talk2100('talk_2100', 'com.kapybara.kapynotes.talk_2100'),
+  talk2400('talk_2400', 'com.kapybara.kapynotes.talk_2400'),
+  talk2700('talk_2700', 'com.kapybara.kapynotes.talk_2700'),
+  talk3000('talk_3000', 'com.kapybara.kapynotes.talk_3000');
 
   const Sku(this.id, this.storeProductId);
 

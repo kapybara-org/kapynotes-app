@@ -76,13 +76,13 @@ List<StoreOffer> talkOffers() => [
     ),
 ];
 
-/// A store whose own conversion, in pounds, prices 4 h 30 min the same as
-/// 5 h, and 9 h and 9 h 30 min the same as 10 h.
+/// A store whose own conversion, in pounds, prices 20 h the same as 25 h,
+/// and 40 h and 45 h the same as 50 h.
 List<StoreOffer> unevenTalkOffers() => [
   for (final sku in Sku.talkLengths)
     unevenTalkOffer(sku, switch (sku.talkMinutes!) {
-      270 => 300,
-      540 || 570 => 600,
+      1200 => 1500,
+      2400 || 2700 => 3000,
       final minutes => minutes,
     }),
 ];

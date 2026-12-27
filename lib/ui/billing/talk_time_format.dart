@@ -30,5 +30,5 @@ String talkTimeSpoken(Duration length) {
 /// What talk time is, where it is sold beside the packs: on the Pro page and
 /// in Settings › Add-ons.
 const String talkTimeAddOnDetail =
-    'Any length, 30 min to 10 h. Added to the time you have, and kept until '
-    'you use it.';
+    '5 to 50 hours, in steps of 5. Added to the time you have, and kept '
+    'until you use it.';

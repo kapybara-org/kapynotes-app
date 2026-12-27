@@ -7,22 +7,23 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme.dart';
 
-/// The shortest and longest talk time sold, and the step between lengths.
-const int talkMinMinutes = 30;
-const int talkMaxMinutes = 600;
-const int talkStepMinutes = 30;
+/// The shortest and longest talk time sold, and the step between lengths:
+/// 5 to 50 hours, 5 hours apart.
+const int talkMinMinutes = 300;
+const int talkMaxMinutes = 3000;
+const int talkStepMinutes = 300;
 
 /// Picks a length of talk time by sliding a ruler under a fixed mark: a tick
-/// each half hour, a taller one with its label each hour, snapping to the
-/// half hour nearest the mark.
+/// with its label for each length, "5 h" to "50 h", snapping to the length
+/// nearest the mark.
 ///
 /// A soft click at each step and a firmer one at either end. A finger drags
 /// and flings it; on a computer it takes a drag, the scroll wheel and the
-/// arrow keys. A screen reader meets one adjustable control that moves half
-/// an hour a swipe, and reads [describe] of the length.
+/// arrow keys. A screen reader meets one adjustable control that moves one
+/// length a swipe, and reads [describe] of the length.
 ///
 /// Its labels grow with the text size up to twice their size, and the ticks
-/// spread with them, so each half hour stays as easy to land on.
+/// spread with them, so each length stays as easy to land on.
 ///
 /// Only [lengths] can be chosen: the others leave a gap where their tick
 /// would be, and the ruler goes on past them to the next longer length.
@@ -43,15 +44,16 @@ class TalkTimeRuler extends StatefulWidget {
   final List<int> lengths;
   final ValueChanged<int> onChanged;
 
-  /// What a screen reader says for a length: "2 hours 30 minutes, $7.49".
+  /// What a screen reader says for a length: "5 hours, $14.99".
   final String Function(int minutes) describe;
 
   /// Locked while a payment is under way, so the length shown is the one
   /// being paid for.
   final bool enabled;
 
-  /// The room between two half hours at the usual text size.
-  static const double baseSpacing = 30;
+  /// The room between two lengths at the usual text size: enough for each
+  /// to carry its label without crowding the next.
+  static const double baseSpacing = 56;
 
   /// How far the labels and the spacing grow with the text size.
   static double scaleOf(BuildContext context) =>
@@ -201,7 +203,7 @@ class _TalkTimeRulerState extends State<TalkTimeRuler>
       _moveBy(-details.delta.dx / _spacing);
 
   void _onDragEnd(DragEndDetails details) {
-    // Where a fling would coast to, then the half hour nearest that.
+    // Where a fling would coast to, then the length nearest that.
     final velocity = details.velocity.pixelsPerSecond.dx;
     final coast = -velocity * 0.22 / _spacing;
     _snap((_position + coast).round());
@@ -239,8 +241,7 @@ class _TalkTimeRulerState extends State<TalkTimeRuler>
           position: _position,
           spacing: _spacing,
           scale: scale,
-          hourTick: palette.textTertiary,
-          halfTick: palette.textTertiary.withValues(alpha: 0.45),
+          tick: palette.textTertiary,
           label: palette.textSecondary,
           mark: enabled
               ? Theme.of(context).colorScheme.primary
@@ -290,7 +291,7 @@ class _TalkTimeRulerState extends State<TalkTimeRuler>
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               // The ruler moves with the finger from the moment it lands,
-              // so a drag of three half hours is three half hours.
+              // so a drag of three lengths is three lengths.
               dragStartBehavior: DragStartBehavior.down,
               onHorizontalDragStart: enabled ? _onDragStart : null,
               onHorizontalDragUpdate: enabled ? _onDragUpdate : null,
@@ -309,8 +310,7 @@ class _RulerPainter extends CustomPainter {
     required this.position,
     required this.spacing,
     required this.scale,
-    required this.hourTick,
-    required this.halfTick,
+    required this.tick,
     required this.label,
     required this.mark,
     required this.focus,
@@ -321,8 +321,7 @@ class _RulerPainter extends CustomPainter {
   final double position;
   final double spacing;
   final double scale;
-  final Color hourTick;
-  final Color halfTick;
+  final Color tick;
   final Color label;
   final Color mark;
   final Color? focus;
@@ -346,20 +345,14 @@ class _RulerPainter extends CustomPainter {
       if (opacity == 0) continue;
       final minutes = talkMinMinutes + index * talkStepMinutes;
       if (!lengths.contains(minutes)) continue;
-      final hour = minutes % 60 == 0;
-      final top = hour ? 16.0 : 34.0;
       final rect = RRect.fromRectAndRadius(
-        Rect.fromLTWH(x - 1, top, 2, 52 - top),
+        Rect.fromLTWH(x - 1, 16, 2, 36),
         const Radius.circular(1),
       );
       canvas.drawRRect(
         rect,
-        Paint()
-          ..color = (hour ? hourTick : halfTick).withValues(
-            alpha: (hour ? hourTick : halfTick).a * opacity,
-          ),
+        Paint()..color = tick.withValues(alpha: tick.a * opacity),
       );
-      if (!hour) continue;
       final text = TextPainter(
         text: TextSpan(
           text: '${minutes ~/ 60} h',
@@ -404,8 +397,7 @@ class _RulerPainter extends CustomPainter {
       old.position != position ||
       old.spacing != spacing ||
       old.scale != scale ||
-      old.hourTick != hourTick ||
-      old.halfTick != halfTick ||
+      old.tick != tick ||
       old.label != label ||
       old.mark != mark ||
       old.focus != focus ||

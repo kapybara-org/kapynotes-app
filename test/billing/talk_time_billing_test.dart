@@ -22,23 +22,34 @@ Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 5));
 
 void main() {
   group('skus', () {
-    test('there is one for each half hour from 30 min to 10 h', () {
-      expect(Sku.talkLengths, hasLength(20));
-      expect(Sku.talkLengths.first.talkMinutes, 30);
-      expect(Sku.talkLengths.last.talkMinutes, 600);
-      expect(Sku.talk(150), Sku.talk150);
-      expect(Sku.talk150.id, 'talk_150');
-      expect(Sku.talk150.storeProductId, 'com.kapybara.kapynotes.talk_150');
+    test('there is one for each 5 hours from 5 h to 50 h', () {
+      expect(Sku.talkLengths.map((sku) => sku.talkMinutes), [
+        for (var m = 300; m <= 3000; m += 300) m,
+      ]);
+      expect(Sku.talk(1500), Sku.talk1500);
+      expect(Sku.talk1500.id, 'talk_1500');
+      expect(Sku.talk1500.storeProductId, 'com.kapybara.kapynotes.talk_1500');
       expect(
-        Sku.forStoreProduct('com.kapybara.kapynotes.talk_600'),
-        Sku.talk600,
+        Sku.forStoreProduct('com.kapybara.kapynotes.talk_3000'),
+        Sku.talk3000,
       );
+    });
+
+    test('no half-hour length is sold any more', () {
+      for (final minutes in [30, 60, 90, 150, 270, 330, 570]) {
+        expect(Sku.talk(minutes), isNull, reason: '$minutes');
+        expect(
+          Sku.forStoreProduct('com.kapybara.kapynotes.talk_$minutes'),
+          isNull,
+          reason: '$minutes',
+        );
+      }
     });
 
     test('a length not sold and every other sku have no talk minutes', () {
       expect(Sku.talk(45), isNull);
       expect(Sku.talk(0), isNull);
-      expect(Sku.talk(630), isNull);
+      expect(Sku.talk(3300), isNull);
       expect(Sku.proLifetime.talkMinutes, isNull);
       expect(Sku.storage5gb.talkMinutes, isNull);
       expect(Sku.voice1000.talkMinutes, isNull);
@@ -179,15 +190,15 @@ void main() {
                 'freeNoteLimit': 20,
                 'talkWebPrices': [
                   {
-                    'minutes': 30,
-                    'price': {'amount': 149, 'currency': 'USD'},
+                    'minutes': 300,
+                    'price': {'amount': 1499, 'currency': 'USD'},
                   },
                   {
-                    'minutes': 150,
-                    'price': {'amount': 749, 'currency': 'USD'},
+                    'minutes': 1500,
+                    'price': {'amount': 7499, 'currency': 'USD'},
                   },
                   {
-                    'minutes': 60,
+                    'minutes': 600,
                     'price': {'amount': -1, 'currency': 'USD'},
                   },
                   {'minutes': 'x'},
@@ -198,8 +209,8 @@ void main() {
           ),
         );
         final answer = await api.fetch();
-        expect(answer.talkWebPrices.keys, [30, 150]);
-        expect(answer.talkWebPrices[150]!.label, r'US$7.49');
+        expect(answer.talkWebPrices.keys, [300, 1500]);
+        expect(answer.talkWebPrices[1500]!.label, r'US$74.99');
       },
     );
 
@@ -219,12 +230,12 @@ void main() {
       final api = FakePlanTermsApi(talkPrices: talkWebPrices());
       final terms = PlanTerms(store: store, api: api, now: () => clock);
       await terms.refreshIfStale();
-      expect(terms.talkWebPrices[150]!.label, r'US$7.49');
+      expect(terms.talkWebPrices[300]!.label, r'US$14.99');
 
       // A later launch reads them from the cache without asking.
       final later = PlanTerms(store: store, api: api, now: () => clock);
       later.loadCache();
-      expect(later.talkWebPrices, hasLength(20));
+      expect(later.talkWebPrices, hasLength(10));
 
       clock = clock.add(PlanTerms.priceKeptFor);
       expect(later.talkWebPrices, isEmpty);
@@ -243,7 +254,7 @@ void main() {
         api.talkPrices = talkWebPrices();
         await terms.refreshForTalkPrices();
         expect(api.calls, 2);
-        expect(terms.talkWebPrices, hasLength(20));
+        expect(terms.talkWebPrices, hasLength(10));
 
         // With prices in hand it keeps to once a day.
         await terms.refreshForTalkPrices();
@@ -305,9 +316,9 @@ void main() {
     });
 
     test('a length of talk time names its sku', () async {
-      await api.webCheckout(sku: Sku.talk150);
+      await api.webCheckout(sku: Sku.talk1500);
       expect(sent.single.url.path, '/billing/web-checkout');
-      expect(jsonDecode(sent.single.body), {'sku': 'talk_150'});
+      expect(jsonDecode(sent.single.body), {'sku': 'talk_1500'});
       expect(
         sent.single.headers['content-type'],
         startsWith('application/json'),
@@ -328,7 +339,7 @@ void main() {
         ),
       );
       await expectLater(
-        refusing.webCheckout(sku: Sku.talk30),
+        refusing.webCheckout(sku: Sku.talk300),
         throwsA(
           isA<SyncRefusedException>()
               .having((e) => e.status, 'status', 409)
@@ -415,7 +426,7 @@ void main() {
               await signIn();
               expect(billing.canBuyTalkTime, isFalse);
 
-              final outcome = await billing.buy(Sku.talk60);
+              final outcome = await billing.buy(Sku.talk600);
 
               expect((outcome as PurchaseFailed).message, Billing.talkNeedsPro);
               expect(
@@ -431,12 +442,12 @@ void main() {
             await signIn();
             expect(billing.canBuyTalkTime, isTrue);
 
-            await billing.buy(Sku.talk60);
+            await billing.buy(Sku.talk600);
 
             if (platform == TargetPlatform.iOS) {
-              expect(store.log, contains('buy talk_60 as user-1'));
+              expect(store.log, contains('buy talk_600 as user-1'));
             } else {
-              expect(api.checkoutSkus, [Sku.talk60]);
+              expect(api.checkoutSkus, [Sku.talk600]);
             }
           });
 
@@ -445,7 +456,7 @@ void main() {
                 entitlementsFor(talkTime: talkTimeFor(canBuy: false));
             session.signIn('user-1');
 
-            final outcome = await billing.buy(Sku.talk60);
+            final outcome = await billing.buy(Sku.talk600);
 
             expect((outcome as PurchaseFailed).message, Billing.talkNeedsPro);
             expect(store.log.where((line) => line.startsWith('buy')), isEmpty);
@@ -464,32 +475,31 @@ void main() {
           await signIn();
           expect(billing.lastTalkMinutes, isNull);
           store.onBuy = () =>
-              api.answer = () =>
-                  proWithTalk(balance: const Duration(hours: 2, minutes: 30));
+              api.answer = () => proWithTalk(balance: const Duration(hours: 5));
 
-          final outcome = await billing.buy(Sku.talk150);
+          final outcome = await billing.buy(Sku.talk300);
 
           expect(outcome, isA<PurchaseCompleted>());
-          expect(store.log, contains('buy talk_150 as user-1'));
+          expect(store.log, contains('buy talk_300 as user-1'));
           expect(billing.notice, isNull);
-          expect(billing.entitlements!.talkCreditSeconds, 9000);
-          expect(billing.lastTalkMinutes, 150);
+          expect(billing.entitlements!.talkCreditSeconds, 18000);
+          expect(billing.lastTalkMinutes, 300);
           expect(billing.activity, BillingActivity.idle);
         },
       );
 
       test('paid but not arrived yet: says it is on its way', () async {
         await signIn();
-        final outcome = await billing.buy(Sku.talk60);
+        final outcome = await billing.buy(Sku.talk600);
         expect(outcome, isA<PurchaseCompleted>());
         expect(billing.notice, contains('payment has gone through'));
-        expect(billing.lastTalkMinutes, 60);
+        expect(billing.lastTalkMinutes, 600);
       });
 
       test('waiting for approval says so', () async {
         await signIn();
         store.next = const PurchasePending();
-        final outcome = await billing.buy(Sku.talk90);
+        final outcome = await billing.buy(Sku.talk900);
         expect(outcome, isA<PurchasePending>());
         expect(billing.notice, contains('waiting for approval'));
         expect(billing.lastTalkMinutes, isNull);
@@ -498,7 +508,7 @@ void main() {
       test('a failure is passed on, and remembers no length', () async {
         await signIn();
         store.next = const PurchaseFailed('Something went wrong.');
-        final outcome = await billing.buy(Sku.talk90);
+        final outcome = await billing.buy(Sku.talk900);
         expect(outcome, isA<PurchaseFailed>());
         expect(billing.lastTalkMinutes, isNull);
         expect(billing.notice, isNull);
@@ -507,14 +517,14 @@ void main() {
       test('a cancel is nothing at all', () async {
         await signIn();
         store.next = const PurchaseCancelled();
-        final outcome = await billing.buy(Sku.talk90);
+        final outcome = await billing.buy(Sku.talk900);
         expect(outcome, isA<PurchaseCancelled>());
         expect(billing.notice, isNull);
         expect(billing.lastTalkMinutes, isNull);
       });
 
       test('signed out, nothing is sold', () async {
-        final outcome = await billing.buy(Sku.talk150);
+        final outcome = await billing.buy(Sku.talk1500);
         expect(outcome, isA<PurchaseFailed>());
         expect(store.log.where((line) => line.startsWith('buy')), isEmpty);
       });
@@ -522,10 +532,11 @@ void main() {
       test('the store’s prices are the talk prices', () async {
         await signIn();
         await billing.loadTalkPrices();
-        expect(billing.talkPrice(Sku.talk150), r'$7.49');
+        expect(billing.talkPrice(Sku.talk300), r'$14.99');
+        expect(billing.talkPrice(Sku.talk3000), r'$149.99');
         expect(billing.talkPricesOffline, isFalse);
         expect(billing.canBuyTalkTime, isTrue);
-        expect(billing.talkLengths, [for (var m = 30; m <= 600; m += 30) m]);
+        expect(billing.talkLengths, [for (var m = 300; m <= 3000; m += 300) m]);
       });
 
       test(
@@ -535,8 +546,8 @@ void main() {
           await signIn();
           await billing.loadTalkPrices();
           expect(billing.talkLengths, [
-            for (var m = 30; m <= 600; m += 30)
-              if (m != 270 && m != 540 && m != 570) m,
+            for (var m = 300; m <= 3000; m += 300)
+              if (m != 1200 && m != 2400 && m != 2700) m,
           ]);
         },
       );
@@ -544,46 +555,46 @@ void main() {
       test('nor one that costs more than a longer one', () async {
         store.offerList = [
           for (final offer in talkOffers())
-            if (offer.sku == Sku.talk210)
-              unevenTalkOffer(Sku.talk210, 600)
+            if (offer.sku == Sku.talk900)
+              unevenTalkOffer(Sku.talk900, 3000)
             else
               offer,
         ];
         await signIn();
         await billing.loadTalkPrices();
-        expect(billing.talkLengths, isNot(contains(210)));
-        expect(billing.talkLengths, hasLength(19));
+        expect(billing.talkLengths, isNot(contains(900)));
+        expect(billing.talkLengths, hasLength(9));
       });
 
       test('a length the store gave no price for stays', () async {
         store.offerList = [
           for (final offer in unevenTalkOffers())
-            if (offer.sku == Sku.talk540)
+            if (offer.sku == Sku.talk2400)
               StoreOffer(sku: offer.sku, price: offer.price)
             else
               offer,
         ];
         await signIn();
         await billing.loadTalkPrices();
-        expect(billing.talkLengths, contains(540));
-        expect(billing.talkLengths, isNot(contains(570)));
+        expect(billing.talkLengths, contains(2400));
+        expect(billing.talkLengths, isNot(contains(2700)));
       });
 
       test('a length with no price is no gap for the ones below it', () async {
         store.offerList = [
           for (final offer in unevenTalkOffers())
-            if (offer.sku == Sku.talk570)
+            if (offer.sku == Sku.talk2700)
               StoreOffer(sku: offer.sku, price: offer.price)
             else
               offer,
         ];
         await signIn();
         await billing.loadTalkPrices();
-        expect(billing.talkLengths, contains(570));
+        expect(billing.talkLengths, contains(2700));
         expect(
           billing.talkLengths,
-          isNot(contains(540)),
-          reason: '9 h still costs what 10 h does',
+          isNot(contains(2400)),
+          reason: '40 h still costs what 50 h does',
         );
       });
 
@@ -593,7 +604,7 @@ void main() {
           await signIn();
           store.offersFailure = const StoreOfflineException();
           await billing.loadTalkPrices();
-          expect(billing.talkPrice(Sku.talk150), isNull);
+          expect(billing.talkPrice(Sku.talk300), isNull);
           expect(billing.talkPricesOffline, isTrue);
 
           store.offersFailure = Exception('the store said no');
@@ -606,11 +617,11 @@ void main() {
       test('the last length is kept on the device across launches', () async {
         await signIn();
         store.onBuy = () =>
-            api.answer = () => proWithTalk(balance: const Duration(hours: 4));
-        await billing.buy(Sku.talk240);
+            api.answer = () => proWithTalk(balance: const Duration(hours: 20));
+        await billing.buy(Sku.talk1200);
         billing.dispose();
         billing = build();
-        expect(billing.lastTalkMinutes, 240);
+        expect(billing.lastTalkMinutes, 1200);
       });
 
       test('a trial can’t buy; the account says so', () async {
@@ -638,17 +649,17 @@ void main() {
       test('the server’s prices are the talk prices', () async {
         await signIn();
         await billing.loadTalkPrices();
-        expect(billing.talkPrice(Sku.talk150), r'US$7.49');
-        expect(billing.talkPrice(Sku.talk600), r'US$29.99');
+        expect(billing.talkPrice(Sku.talk300), r'US$14.99');
+        expect(billing.talkPrice(Sku.talk3000), r'US$149.99');
         expect(billing.canBuyTalkTime, isTrue);
-        expect(billing.talkLengths, hasLength(20));
+        expect(billing.talkLengths, [for (var m = 300; m <= 3000; m += 300) m]);
       });
 
       test('no connection to the server is offline', () async {
         termsApi.failure = http.ClientException('Connection refused');
         await signIn();
         await billing.loadTalkPrices();
-        expect(billing.talkPrice(Sku.talk150), isNull);
+        expect(billing.talkPrice(Sku.talk300), isNull);
         expect(billing.talkPricesOffline, isTrue);
       });
 
@@ -705,7 +716,7 @@ void main() {
           'talk-needs-pro',
           {'error': 'talk-needs-pro'},
         );
-        final outcome = await billing.buy(Sku.talk150);
+        final outcome = await billing.buy(Sku.talk1500);
         expect(outcome, isA<PurchaseFailed>());
         expect((outcome as PurchaseFailed).message, Billing.talkNeedsPro);
         expect(opened, isEmpty);
@@ -716,14 +727,14 @@ void main() {
         api.checkoutFailure = const SyncRefusedException(404, 'talk-time-off', {
           'error': 'talk-time-off',
         });
-        final outcome = await billing.buy(Sku.talk150);
+        final outcome = await billing.buy(Sku.talk1500);
         expect((outcome as PurchaseFailed).message, Billing.talkTimeOff);
       });
 
       test('any other refusal is the plain checkout failure', () async {
         await signIn();
         api.checkoutFailure = const SyncRefusedException(400, 'bad-sku', {});
-        final outcome = await billing.buy(Sku.talk150);
+        final outcome = await billing.buy(Sku.talk1500);
         expect(
           (outcome as PurchaseFailed).message,
           contains('Secure checkout is not available'),
@@ -813,7 +824,7 @@ void main() {
       });
 
       test('signed out, a computer asks for an account first', () async {
-        final outcome = await billing.buy(Sku.talk150);
+        final outcome = await billing.buy(Sku.talk1500);
         expect(
           (outcome as PurchaseFailed).message,
           contains('Talk time is added to your Kapy Notes account'),

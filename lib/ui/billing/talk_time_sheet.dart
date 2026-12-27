@@ -19,7 +19,7 @@ import 'talk_time_ruler.dart';
 enum TalkTimeFrom { usedUp, settings, proPage }
 
 /// Opens the sheet that buys talk time: a sheet on a phone, a dialog on a
-/// computer. Any length from half an hour to ten hours, in half-hour steps.
+/// computer. 5 to 50 hours, in 5-hour steps.
 ///
 /// Returns the account's talk time once a purchase has arrived, and null
 /// otherwise: closed, cancelled, still waiting, or nothing on sale. Opens
@@ -74,8 +74,8 @@ class TalkTimeSheet extends StatefulWidget {
   /// sheet's opener has it however the sheet is closed.
   final ValueChanged<TalkTime>? onArrived;
 
-  /// The length the sheet opens on the first time.
-  static const int firstMinutes = 150;
+  /// The length the sheet opens on the first time: the shortest.
+  static const int firstMinutes = talkMinMinutes;
 
   /// The line a failed purchase leaves above the button.
   static const didntGoThrough =
@@ -490,6 +490,7 @@ class _TalkTimeSheetState extends State<TalkTimeSheet> {
   Widget _withPro(BuildContext context, TalkTime talk) {
     final palette = context.palette;
     final m = _m;
+    final fits = talk.proSeconds == 0;
     final String subtitle;
     if (talk.period == TalkPeriod.trial) {
       final left = talk.left;
@@ -510,7 +511,7 @@ class _TalkTimeSheetState extends State<TalkTimeSheet> {
         subtitle: subtitle,
         onClose: _close,
       ),
-      gapAbove: _phone ? 16 : 36,
+      gapAbove: _phone ? (fits ? 32 : 16) : 36,
       body: [
         if (talk.proSeconds > 0) ...[
           _Hero(length: talk.pro, metrics: m),
@@ -543,7 +544,8 @@ class _TalkTimeSheetState extends State<TalkTimeSheet> {
           ),
         ),
       ],
-      gapBelow: _phone ? 16 : 28,
+      gapBelow: _phone ? (fits ? 32 : 16) : 28,
+      fits: fits,
       button: _MainButton(
         key: const ValueKey('talk-see-pro'),
         label: 'See Pro',
@@ -790,6 +792,7 @@ class _Frame extends StatelessWidget {
     this.caption,
     this.line,
     this.below,
+    this.fits = false,
   }) : child = null;
 
   const _Frame.plain({required this.asSheet, required Widget this.child})
@@ -802,7 +805,8 @@ class _Frame extends StatelessWidget {
       button = null,
       caption = null,
       line = null,
-      below = null;
+      below = null,
+      fits = false;
 
   final bool asSheet;
   final ScrollController? scroll;
@@ -816,6 +820,10 @@ class _Frame extends StatelessWidget {
   final Widget? button;
   final Widget? below;
   final Widget? child;
+
+  /// A phone's sheet as tall as what it holds, rather than the height the
+  /// ruler's states share: for a few lines and a button.
+  final bool fits;
 
   bool get _phone => !AppPlatform.hasPointer;
 
@@ -861,7 +869,7 @@ class _Frame extends StatelessWidget {
           ],
         ),
       );
-      if (_phone && asSheet) {
+      if (_phone && asSheet && !fits) {
         // Spaced as the boards space it, and stretched to the sheet: the
         // gaps share what is left, and none closes below its least.
         content = Column(
@@ -933,41 +941,45 @@ class _Frame extends StatelessWidget {
       final height = scale >= TalkTimeSheet.largeTextScale
           ? room
           : (584 + (scale - 1).clamp(0, 1) * 220).clamp(0, room * 0.92);
-      return SizedBox(
-        height: height.toDouble(),
-        child: Container(
-          clipBehavior: Clip.antiAlias,
-          decoration: BoxDecoration(
-            color: palette.surfaceBackground,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Center(
-                  child: Container(
-                    width: 36,
-                    height: 5,
-                    decoration: BoxDecoration(
-                      color: palette.textTertiary.withValues(alpha: 0.28),
-                      borderRadius: BorderRadius.circular(3),
-                    ),
+      final fit = fits && scale < TalkTimeSheet.largeTextScale;
+      final safe = SafeArea(
+        top: false,
+        minimum: const EdgeInsets.only(bottom: 20),
+        child: content,
+      );
+      final sheet = Container(
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: palette.surfaceBackground,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
+        ),
+        child: Column(
+          mainAxisSize: fit ? MainAxisSize.min : MainAxisSize.max,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Center(
+                child: Container(
+                  width: 36,
+                  height: 5,
+                  decoration: BoxDecoration(
+                    color: palette.textTertiary.withValues(alpha: 0.28),
+                    borderRadius: BorderRadius.circular(3),
                   ),
                 ),
               ),
-              Expanded(
-                child: SafeArea(
-                  top: false,
-                  minimum: const EdgeInsets.only(bottom: 20),
-                  child: content,
-                ),
-              ),
-            ],
-          ),
+            ),
+            if (fit) Flexible(child: safe) else Expanded(child: safe),
+          ],
         ),
       );
+      return fit
+          ? ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: height.toDouble()),
+              child: sheet,
+            )
+          : SizedBox(height: height.toDouble(), child: sheet);
     }
     return Dialog(
       backgroundColor: palette.surfaceBackground,
