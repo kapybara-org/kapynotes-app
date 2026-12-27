@@ -688,7 +688,7 @@ class WaitingCard extends StatelessWidget {
     final icon = KapyIcon(
       KapyIcons.cloudOffRounded,
       size: touch ? 18 : 15,
-      color: palette.textSecondary,
+      color: palette.accentText,
     );
     final text = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
