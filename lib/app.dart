@@ -31,6 +31,7 @@ import 'audio/noise_removals.dart';
 import 'audio/recording_file.dart';
 import 'audio/voice_player.dart';
 import 'data/voice_prefs.dart';
+import 'meetings/call_sense.dart';
 import 'meetings/mac_meeting_audio.dart';
 import 'meetings/meeting_audio.dart';
 import 'meetings/meeting_control.dart';
@@ -344,6 +345,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   MeetingPrefs? _meetingPrefs;
   MacMeetingAudio? _meetingAudio;
   StreamSubscription<CallChange>? _meetingCalls;
+  CallSense? _meetingSense;
 
   /// Recording meetings, with the live control that shows it: only where
   /// the control can be shown, since nothing asks or records unseen.
@@ -1016,7 +1018,9 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   Future<void> _startMeetings(MeetingPrefs prefs, MacMeetingAudio audio) async {
     if (!await MeetingControlPanel.supported()) {
       if (!mounted) return;
-      _meetingCalls = audio.calls.listen((change) {
+      final sense = _meetingSense = CallSense();
+      _meetingCalls = audio.calls.listen(sense.add);
+      sense.calls.listen((change) {
         if (change is CallStarted) {
           prefs.sawApp(change.app.bundleId, change.app.name, DateTime.now());
         }
@@ -1217,6 +1221,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     widget.notes.cleanCopies.onSweep = null;
     _voicePrefs?.dispose();
     unawaited(_meetingCalls?.cancel());
+    _meetingSense?.dispose();
     _meetingPanel?.dispose();
     _meetingControl?.dispose();
     _meetingRecorder?.dispose();

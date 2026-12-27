@@ -26,14 +26,6 @@ class ControlAsking extends ControlFace {
   final CalendarEvent? meeting;
 }
 
-/// Before the person's first recording: record with the chat line or
-/// without it. Shown once.
-class ControlFirstTime extends ControlFace {
-  const ControlFirstTime(this.call, this.meeting);
-  final CallApp? call;
-  final CalendarEvent? meeting;
-}
-
 /// A recording just started: open for [MeetingControl.startedFor], longer while
 /// pointed at, then it shrinks to [ControlLive].
 class ControlStarted extends ControlFace {
@@ -158,7 +150,6 @@ class MeetingControl extends ChangeNotifier {
   CalendarEvent? _meeting;
   int _lookup = 0;
 
-  bool _firstTime = false;
   bool _started = false;
   bool _byItself = false;
   String? _line;
@@ -187,47 +178,16 @@ class MeetingControl extends ChangeNotifier {
   // ---------------------------------------------------------------------------
   // Buttons
 
-  /// Record, from the question. The first recording ever asks about the
-  /// chat line first.
+  /// Record, from the question: it starts at once. With "Offer a line for
+  /// the chat" on in Settings, the line is copied as it starts.
   Future<void> record() async {
     final state = recorder.value;
     if (state is! Asked && state is! NotRecording && state is! Ended) return;
-    if (!prefs.chatLineAsked) {
-      _firstTime = true;
-      _rebuild();
-      return;
-    }
     await _record(state is Asked ? state.call : null);
   }
 
   /// Not now: quiet until the next call.
-  void notNow() {
-    _firstTime = false;
-    recorder.decline();
-  }
-
-  /// From the first-time sheet: record, offering the line from now on.
-  Future<void> copyLineAndRecord() async {
-    prefs
-      ..offerChatLine = true
-      ..chatLineAsked = true;
-    _firstTime = false;
-    await _record(_call);
-  }
-
-  /// From the first-time sheet: record, and offer no line from now on.
-  Future<void> recordWithoutLine() async {
-    prefs
-      ..offerChatLine = false
-      ..chatLineAsked = true;
-    _firstTime = false;
-    await _record(_call);
-  }
-
-  CallApp? get _call => switch (recorder.value) {
-    Asked(:final call) => call,
-    _ => null,
-  };
+  void notNow() => recorder.decline();
 
   Future<void> _record(CallApp? call) async {
     try {
@@ -387,7 +347,6 @@ class MeetingControl extends ChangeNotifier {
     final now = clock.now();
     switch (state) {
       case NotRecording():
-        _firstTime = false;
         _unhover();
         _stopTicking();
       case Asked():
@@ -492,9 +451,6 @@ class MeetingControl extends ChangeNotifier {
         splitKept: failure.splitKept,
       ),
       _ when _deleted && state is! InProgress => const ControlDeleted(),
-      Asked(:final call) when _firstTime => ControlFirstTime(call, _meeting),
-      NotRecording() ||
-      Ended() when _firstTime => ControlFirstTime(null, _meeting),
       Asked(:final call) => ControlAsking(call, _meeting),
       Recording() when _started => ControlStarted(
         byItself: _byItself,

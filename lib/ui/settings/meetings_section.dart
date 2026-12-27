@@ -65,46 +65,50 @@ extension _MeetingsSection on _SettingsDialogState {
           for (final app in prefs.apps) _meetingAppRow(prefs, app),
         ],
         note:
-            'An app shows up here the first time it uses the microphone. '
+            'An app shows up here the first time Kapy notices a call in it. '
             'Calls in a browser count only when a meeting on your calendar is '
             'on.',
       ),
-      _Group('While recording', [
-        _toggle(
-          'meeting-stop-with-call',
-          'Stop when the call ends',
-          null,
-          value: prefs.stopWhenCallEnds,
-          onChanged: (value) => prefs.stopWhenCallEnds = value,
-          byDefault: true,
-        ),
-        _toggle(
-          'meeting-chat-line',
-          'Offer a line for the chat',
-          'A line to paste in the call’s chat when recording starts. It is '
-              'never posted for you.',
-          subtitle: '“${prefs.chatLine}”',
-          value: prefs.offerChatLine,
-          onChanged: (value) => prefs.offerChatLine = value,
-          byDefault: true,
-          keywords: const ['tell the others', 'consent', 'message'],
-        ),
-        _Setting(
-          'meeting-edit-line',
-          'Edit the line',
-          about: 'Write the chat line in your own words',
-          value: prefs.chatLine == meetingChatLineByDefault
-              ? 'Default'
-              : 'Your own',
-          reset: _resetTo(
-            prefs.chatLine,
-            meetingChatLineByDefault,
-            (line) => prefs.chatLine = line,
+      _Group(
+        'While recording',
+        [
+          _toggle(
+            'meeting-stop-with-call',
+            'Stop when the call ends',
+            null,
+            value: prefs.stopWhenCallEnds,
+            onChanged: (value) => prefs.stopWhenCallEnds = value,
+            byDefault: true,
           ),
-          control: const SettingsValue(''),
-          onTap: () => unawaited(_editChatLine(prefs)),
-        ),
-      ]),
+          _toggle(
+            'meeting-chat-line',
+            'Offer a line for the chat',
+            'A line to paste in the call’s chat when recording starts. It is '
+                'never posted for you.',
+            subtitle: '“${prefs.chatLine}”',
+            value: prefs.offerChatLine,
+            onChanged: (value) => prefs.offerChatLine = value,
+            byDefault: false,
+            keywords: const ['tell the others', 'consent', 'message'],
+          ),
+          _Setting(
+            'meeting-edit-line',
+            'Edit the line',
+            about: 'Write the chat line in your own words',
+            value: prefs.chatLine == meetingChatLineByDefault
+                ? 'Default'
+                : 'Your own',
+            reset: _resetTo(
+              prefs.chatLine,
+              meetingChatLineByDefault,
+              (line) => prefs.chatLine = line,
+            ),
+            control: const SettingsValue(''),
+            onTap: () => unawaited(_editChatLine(prefs)),
+          ),
+        ],
+        note: 'In many places everyone on a call has to agree to be recorded.',
+      ),
       _Group('Afterwards', [
         _Setting(
           'meeting-write-down',

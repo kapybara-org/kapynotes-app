@@ -10,6 +10,7 @@ import '../calendar/calendar_model.dart';
 import '../core/meeting_control_panel.dart';
 import '../core/platform.dart';
 import '../core/theme.dart';
+import '../meetings/call_sense.dart';
 import '../meetings/meeting_audio.dart';
 import '../meetings/meeting_control.dart';
 import '../meetings/meeting_prefs.dart';
@@ -369,8 +370,10 @@ class MeetingControlFace extends StatelessWidget {
   );
 
   Widget _body(BuildContext context) => switch (face) {
-    ControlAsking(:final call, :final meeting) => _asking(call.name, meeting),
-    ControlFirstTime() => _firstTime(),
+    ControlAsking(:final call, :final meeting) => _asking(
+      callAppName(call) ?? '',
+      meeting,
+    ),
     ControlStarted(byItself: true, :final meeting, :final line) => _byItself(
       meeting,
       line,
@@ -410,49 +413,6 @@ class MeetingControlFace extends StatelessWidget {
       ],
     );
   }
-
-  Widget _firstTime() => Column(
-    mainAxisSize: MainAxisSize.min,
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      const Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          AppLogo(size: _logoSize),
-          SizedBox(width: 12),
-          Expanded(
-            child: _Words(
-              title: 'Before your first recording',
-              sub:
-                  'In many places everyone on a call has to agree to be '
-                  'recorded. Kapy can copy a short line for you to paste in '
-                  'the chat, each time.',
-              wraps: true,
-            ),
-          ),
-        ],
-      ),
-      const SizedBox(height: 14),
-      Row(
-        mainAxisAlignment: MainAxisAlignment.end,
-        children: [
-          _Button(
-            'Record without it',
-            key: const ValueKey('meeting-record-without-line'),
-            onPressed: () => unawaited(_quietly(control.recordWithoutLine)),
-          ),
-          const SizedBox(width: 8),
-          _Button(
-            'Copy the line and record',
-            key: const ValueKey('meeting-copy-and-record'),
-            icon: KapyIcons.copyRounded,
-            primary: true,
-            onPressed: () => unawaited(_quietly(control.copyLineAndRecord)),
-          ),
-        ],
-      ),
-    ],
-  );
 
   Widget _byItself(CalendarEvent? meeting, String? line) {
     final title = meeting?.title.trim().isNotEmpty ?? false

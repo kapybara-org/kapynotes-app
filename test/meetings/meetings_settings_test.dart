@@ -194,7 +194,7 @@ void main() {
     await tapShown(tester, find.text('Offer a line for the chat'));
     expect(prefs.calendarOnly, isTrue);
     expect(prefs.stopWhenCallEnds, isFalse);
-    expect(prefs.offerChatLine, isFalse);
+    expect(prefs.offerChatLine, isTrue);
     expect(
       find.text('Tell voices apart'),
       findsNothing,

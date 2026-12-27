@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 
+import 'call_sense.dart';
 import 'meeting_audio.dart';
 import 'meeting_folder.dart';
 import 'meeting_prefs.dart';
@@ -182,14 +183,19 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
     this.rule,
     this.stopWithCall,
     MeetingFileWriter? write,
+    CallSense? sense,
   }) : _audio = audio,
        _folders = folders,
        _write = write,
+       _sense = sense ?? CallSense(),
        super(const NotRecording());
 
   final MeetingAudio _audio;
   final Future<Directory> Function() _folders;
   final MeetingFileWriter? _write;
+
+  /// Tells calls from the rest of what the platform says uses sound.
+  final CallSense _sense;
 
   /// How long an app must have let go of the microphone before its call
   /// counts as over. Some let go for a moment when the person changes
@@ -213,6 +219,7 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
   /// What this computer can hear, once [init] has asked.
   MeetingHearing? get hearing => _hearing;
 
+  StreamSubscription<CallChange>? _sounds;
   StreamSubscription<CallChange>? _calls;
   StreamSubscription<MeetingAudioEvent>? _events;
   MeetingFolder? _folder;
@@ -241,7 +248,8 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
   /// person nothing.
   Future<void> init() async {
     _hearing = await _audio.hearing();
-    _calls ??= _audio.calls.listen(_onCall);
+    _calls ??= _sense.calls.listen(_onCall);
+    _sounds ??= _audio.calls.listen(_sense.add);
   }
 
   /// Starts recording, [call] being the one it records, if any. When Kapy
@@ -295,6 +303,7 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
     if (state is! Asked) return;
     _declined.add(state.call);
     _set(const NotRecording());
+    _askNext();
   }
 
   /// Off the record.
@@ -438,19 +447,47 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
           if (state is Asked) _set(Asked(app));
           return;
         }
-        if (state is NotRecording || state is Ended) {
-          if (rule == null) {
-            _set(Asked(app));
-          } else {
-            unawaited(_judge(app));
-          }
+        // Asked about an app that has let go of the microphone, the call
+        // that has started takes its place; asked about one still in a
+        // call, it is asked about next.
+        if (state is Asked && _ending.containsKey(state.call)) {
+          _ending.remove(state.call)?.cancel();
+          _live.remove(state.call);
+          _set(const NotRecording());
         }
+        _consider(app);
       case CallEnded():
         _ending[app]?.cancel();
         _ending[app] = Timer(callEndGrace, () {
           _ending.remove(app);
           _callGone(app);
         });
+      case CallPlaying():
+        // Only the platform says who plays; the sense keeps it.
+        break;
+    }
+  }
+
+  /// Asks about [app], or does what [rule] says of it, while nothing is
+  /// recorded or asked.
+  void _consider(CallApp app) {
+    final state = value;
+    if (state is! NotRecording && state is! Ended) return;
+    if (rule == null) {
+      _set(Asked(app));
+    } else {
+      unawaited(_judge(app));
+    }
+  }
+
+  /// Once nothing is asked, the next call still on that wasn't said no to.
+  void _askNext() {
+    for (final app in _live) {
+      if (_ending.containsKey(app) ||
+          _declined.any((no) => no == app || _sameApp(no, app))) {
+        continue;
+      }
+      return _consider(app);
     }
   }
 
@@ -492,10 +529,15 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
     final state = value;
     if (state is Asked && state.call == app) {
       _set(const NotRecording());
-    } else if (state is InProgress &&
-        state.call == app &&
-        (stopWithCall?.call() ?? true)) {
-      unawaited(_serial(() => _end(EndReason.callEnded)));
+      _askNext();
+    } else if (state is InProgress && state.call == app) {
+      // Another call still on keeps the recording going, as its call.
+      final other = _live.where((call) => !_ending.containsKey(call));
+      if (other.isNotEmpty) {
+        _set(state.copyWith(call: other.first));
+      } else if (stopWithCall?.call() ?? true) {
+        unawaited(_serial(() => _end(EndReason.callEnded)));
+      }
     }
   }
 
@@ -514,6 +556,8 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
   @override
   void dispose() {
     _disposed = true;
+    unawaited(_sounds?.cancel());
+    _sense.dispose();
     for (final timer in _ending.values) {
       timer.cancel();
     }
