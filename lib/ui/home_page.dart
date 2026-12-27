@@ -8711,6 +8711,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               account.syncStatus,
               paused: account.sync?.personalNeedsPro ?? false,
               waitingForPlace: _deviceWaiting,
+              canAddThisDevice: switch (account.billing) {
+                final billing? => devicePlaceWords(billing)?.addLabel != null,
+                null => false,
+              },
               signInAgain:
                   account.state == AccountState.signedOut &&
                   account.signedOutReason != null,

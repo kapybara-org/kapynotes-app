@@ -7,6 +7,7 @@ import 'package:kapy_notes/billing/plan_terms.dart';
 import 'package:kapy_notes/billing/purchase_store.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/sync/sync_api.dart';
+import 'package:kapy_notes/ui/save_status.dart';
 
 import 'billing_fakes.dart';
 
@@ -103,6 +104,27 @@ void main() {
     await pumpEventQueue();
     expect(billing.deviceWaiting, isFalse);
     expect(api.calls, 3);
+  });
+
+  test('the save status says why a waiting device is not syncing, and '
+      'offers adding it only where it can be added', () {
+    final sold = syncProblem(
+      null,
+      waitingForPlace: true,
+      canAddThisDevice: true,
+    )!;
+    expect(sold.label, 'Not syncing yet');
+    expect(
+      sold.tooltip,
+      'Saved on this device. It syncs once you sign out one of your other '
+      'devices or add this one.',
+    );
+    expect(
+      syncProblem(null, waitingForPlace: true)!.tooltip,
+      'Saved on this device. It syncs once you sign out one of your other '
+      'devices.',
+    );
+    expect(syncProblem(null), isNull);
   });
 
   group('the answer', () {

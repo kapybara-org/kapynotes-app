@@ -197,8 +197,7 @@ class Billing extends ChangeNotifier {
 
   /// What a refusal of one more device at web checkout means, in words.
   static const deviceNeedsPro =
-      'One more device comes with Pro Lifetime, and this account doesn’t '
-      'have it.';
+      'Adding a device needs Pro Lifetime, and this account doesn’t have it.';
   static const deviceNoLimit =
       'Your Pro has no device limit, so there’s nothing to add.';
 

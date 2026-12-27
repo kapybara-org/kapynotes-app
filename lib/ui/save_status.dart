@@ -141,6 +141,7 @@ SaveNotice? syncProblem(
   bool paused = false,
   bool signInAgain = false,
   bool waitingForPlace = false,
+  bool canAddThisDevice = false,
 }) {
   SaveNotice notSyncing(String label, String waits) => (
     icon: KapyIcons.cloudOffRounded,
@@ -179,7 +180,10 @@ SaveNotice? syncProblem(
     _ when paused => syncPaused,
     _ when waitingForPlace => notSyncing(
       'Not syncing yet',
-      'It syncs once you sign out one of your other devices.',
+      canAddThisDevice
+          ? 'It syncs once you sign out one of your other devices or add '
+                'this one.'
+          : 'It syncs once you sign out one of your other devices.',
     ),
     _ => null,
   };
