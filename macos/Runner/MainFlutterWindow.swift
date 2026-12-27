@@ -211,11 +211,13 @@ final class WindowRootView: NSVisualEffectView {
   }
 }
 
-/// Puts the close, minimise and zoom buttons inside the sidebar's pane, as
-/// Liquid Glass Final M1 draws them: the first 26 in from the window's left,
-/// and all three centred on the toolbar row's middle line, 32 down. AppKit
-/// lays the title bar out again on a resize, a full-screen change or a style
-/// change, so they are placed again after each.
+/// Puts the close, minimise and zoom buttons at the start of the window's
+/// row, which runs across the whole window (KAP-1008): the first 25 in from
+/// the window's left, and all three centred on the row's middle line, 32
+/// down, lower while the row grows with larger text, as Flutter says on the
+/// `kapynotes/window_buttons` channel. AppKit lays the title bar out again on
+/// a resize, a full-screen change or a style change, so they are placed again
+/// after each.
 ///
 /// While only the note shows, they go with the row over it and come back
 /// with it, on the `kapynotes/window_buttons` channel. In full screen they
@@ -229,10 +231,15 @@ final class WindowButtons {
   private var shown = true
 
   /// From the window's left edge to the close button's.
-  static let left: CGFloat = 26
+  static let left: CGFloat = 25
 
-  /// From the window's top edge to the buttons' middle line.
-  static let middle: CGFloat = 32
+  /// From the window's top edge to the buttons' middle line: the row's.
+  private var middle: CGFloat = 32
+
+  /// From one button's left to the next's, as AppKit first lays them out,
+  /// before they are moved: it differs between macOS versions, and read
+  /// later it could catch one moved and the next not yet.
+  private var pitch: CGFloat?
 
   /// How long they take to fade, as the row does.
   static let fade: TimeInterval = 0.18
@@ -261,13 +268,35 @@ final class WindowButtons {
         forName: NSWindow.willEnterFullScreenNotification, object: window, queue: .main
       ) { [weak self] _ in self?.show(animated: false, always: true) })
     channel.setMethodCallHandler { [weak self] call, result in
-      guard call.method == "setShown", let shown = call.arguments as? Bool else {
+      switch call.method {
+      case "setShown":
+        guard let shown = call.arguments as? Bool else {
+          result(FlutterMethodNotImplemented)
+          return
+        }
+        self?.shown = shown
+        self?.show(animated: true)
+        self?.place()
+        DispatchQueue.main.async { self?.place() }
+        result(nil)
+      case "setMiddle":
+        guard let middle = call.arguments as? Double, middle > 0 else {
+          result(FlutterMethodNotImplemented)
+          return
+        }
+        self?.middle = CGFloat(middle)
+        self?.place()
+        result(nil)
+      #if DEBUG
+        // For integration_test/window_buttons_test.dart: where each button
+        // is, from the content's top left, whether it shows, and the
+        // window's own corner radius where AppKit says (-1 where it won't).
+        case "debugFrames":
+          result(self?.debugFrames())
+      #endif
+      default:
         result(FlutterMethodNotImplemented)
-        return
       }
-      self?.shown = shown
-      self?.show(animated: true)
-      result(nil)
     }
   }
 
@@ -277,6 +306,35 @@ final class WindowButtons {
       NotificationCenter.default.removeObserver(observer)
     }
   }
+
+  #if DEBUG
+    private func debugFrames() -> [String: Any] {
+      guard let window, let content = window.contentView else { return [:] }
+      let height = content.bounds.height
+      let frames: [[Double]] = buttons.map { button in
+        let frame = button.convert(button.bounds, to: content)
+        let top = content.isFlipped ? frame.minY : height - frame.maxY
+        return [
+          Double(frame.minX), Double(top), Double(frame.width), Double(frame.height),
+          button.isHidden || button.alphaValue < 0.5 ? 0 : 1,
+          Double(button.alphaValue),
+          Double(button.layer?.presentation()?.opacity ?? button.layer?.opacity ?? -1),
+        ]
+      }
+      var corner = -1.0
+      let key = NSSelectorFromString("_cornerRadius")
+      if window.responds(to: key), let radius = window.value(forKey: "_cornerRadius") as? NSNumber {
+        corner = radius.doubleValue
+      }
+      return [
+        "buttons": frames,
+        "corner": corner,
+        "fullScreen": window.styleMask.contains(.fullScreen),
+        "size": [Double(content.bounds.width), Double(height)],
+        "toolbar": window.toolbar != nil,
+      ]
+    }
+  #endif
 
   private var buttons: [NSButton] {
     guard let window else { return [] }
@@ -291,11 +349,19 @@ final class WindowButtons {
     guard let window else { return }
     let visible = always || shown || window.styleMask.contains(.fullScreen)
     let buttons = self.buttons
+    var unhidden = false
     if visible {
       for button in buttons where button.isHidden {
         button.alphaValue = 0
         button.isHidden = false
+        unhidden = true
       }
+    }
+    // Shown again, AppKit lays them out at its own place: have it do that
+    // now, while they are still clear, and move them before they fade in.
+    if unhidden, shown {
+      buttons.first?.superview?.superview?.layoutSubtreeIfNeeded()
+      place()
     }
     NSAnimationContext.runAnimationGroup(
       { context in
@@ -303,7 +369,10 @@ final class WindowButtons {
         for button in buttons { button.animator().alphaValue = visible ? 1 : 0 }
       },
       completionHandler: { [weak self] in
-        guard let self, !visible, !self.shown else { return }
+        guard let self else { return }
+        // Shown again, AppKit has laid them out at its own place.
+        if visible, self.shown { self.place() }
+        guard !visible, !self.shown else { return }
         for button in buttons { button.isHidden = true }
       })
   }
@@ -316,14 +385,18 @@ final class WindowButtons {
       let zoom = window.standardWindowButton(.zoomButton),
       let container = close.superview?.superview
     else { return }
-    let height = WindowButtons.middle * 2
+    if pitch == nil {
+      let first = minimise.frame.origin.x - close.frame.origin.x
+      if first > close.frame.width { pitch = first }
+    }
+    guard let pitch = self.pitch else { return }
+    let height = middle * 2
     var bar = container.frame
     if bar.size.height != height || bar.origin.y != window.frame.height - height {
       bar.size.height = height
       bar.origin.y = window.frame.height - height
       container.frame = bar
     }
-    let pitch = minimise.frame.origin.x - close.frame.origin.x
     for (index, button) in [close, minimise, zoom].enumerated() {
       let origin = NSPoint(
         x: WindowButtons.left + CGFloat(index) * pitch,

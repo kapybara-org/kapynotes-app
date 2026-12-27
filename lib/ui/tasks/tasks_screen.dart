@@ -36,6 +36,7 @@ import '../reminders/reminder_time.dart';
 import '../reminders/when_picker.dart' show WhenFor;
 import '../reminders/when_route.dart';
 import '../side_panel.dart';
+import '../split_view.dart' show PageStart, PastPane;
 import '../tag_colours.dart' show TagMarks;
 import '../sidebar_timestamp.dart';
 import '../touch_sheet.dart';
@@ -940,6 +941,10 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
       final note = _panelNote(board);
       return LayoutBuilder(
         builder: (context, box) {
+          // Under a Mac's row across the window, the body starts under the
+          // list's pane too, and the page past it ([PageStart]).
+          final start = PageStart.of(context);
+          final room = box.maxWidth - start;
           final noteAsked =
               panel != null &&
               note != null &&
@@ -948,7 +953,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
           final noteBeside =
               panel != null &&
               noteAsked &&
-              box.maxWidth - panel.width >= _listBesideNote;
+              room - panel.width >= _listBesideNote;
           // One panel holds the right edge at a time. A task's Details or Kapy
           // AI, opened over the note, take it while they are open, and the
           // note comes back as they close.
@@ -961,7 +966,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
           final inNotesPlace = details != null && noteBeside;
           final column =
               inNotesPlace ||
-              details != null && _pageRoomBeside(box.maxWidth, _detailsWidth);
+              details != null && _pageRoomBeside(room, _detailsWidth);
           final columnWidth = panel != null && inNotesPlace
               ? panel.width
               : _detailsWidth;
@@ -974,7 +979,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
               onShow: () => _showNote(),
               onToggle: noteShown ? _hideNote : () => _showNote(),
               child: toolbar == null
-                  ? page
+                  ? PastPane(child: page)
                   : Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
@@ -984,7 +989,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
                           ),
                           child: toolbar,
                         ),
-                        Expanded(child: page),
+                        Expanded(child: PastPane(child: page)),
                       ],
                     ),
             ),
@@ -1038,12 +1043,11 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
             return listed;
           }
           final fill =
-              box.maxWidth - _detailsWidth - 2 * WindowPane.inset <
-              _leastBesideDetails;
+              room - _detailsWidth - 2 * WindowPane.inset < _leastBesideDetails;
           _detailsFill = details != null && !column && fill;
           final body = SidePanelDock(
             beside: false,
-            width: fill ? box.maxWidth : _detailsWidth + WindowPane.inset,
+            width: fill ? room : _detailsWidth + WindowPane.inset,
             overlayKey: const ValueKey('task-panel-overlay'),
             hidesUnder: true,
             panel: column ? null : _takesSecondClick(editor),

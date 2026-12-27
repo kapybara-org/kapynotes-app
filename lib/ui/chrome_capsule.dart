@@ -1255,6 +1255,10 @@ class RenderFirstFit extends RenderBox
       transform.translateByDouble(size.width - child.size.width, 0, 0, 1);
 
   @override
+  Rect? describeApproximatePaintClip(RenderObject child) =>
+      _clips ? Offset.zero & size : null;
+
+  @override
   bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
     final child = this.child;
     if (child == null) return false;
@@ -1324,6 +1328,33 @@ class RowStart extends StatelessWidget {
     return box.localToGlobal(Offset(box.size.width, 0), ancestor: start).dx;
   }
 
+  /// How far [box]'s left edge is from the end of the row [context] is in,
+  /// or from its [RowEnd] where it has one, less a gap, for what grows open
+  /// rightwards from the row's start; null outside one.
+  static double? toEndFrom(BuildContext context, RenderBox box) {
+    final scope = context.getInheritedWidgetOfExactType<_RowStartScope>();
+    final start = scope?.start.findRenderObject();
+    if (start is! RenderBox || !start.attached || !start.hasSize) return null;
+    if (!box.attached || !box.hasSize) return null;
+    var end = start.size.width;
+    void look(Element element) {
+      if (element.widget is RowEnd) {
+        final at = element.findRenderObject();
+        if (at is RenderBox && at.attached && at.hasSize) {
+          end = math.min(
+            end,
+            at.localToGlobal(Offset.zero, ancestor: start).dx - 8,
+          );
+        }
+        return;
+      }
+      element.visitChildElements(look);
+    }
+
+    (scope!.start as Element).visitChildElements(look);
+    return end - box.localToGlobal(Offset.zero, ancestor: start).dx;
+  }
+
   /// The width of the row [context] is in, to its end; null outside one.
   static double? widthOf(BuildContext context) {
     final start = context
@@ -1338,6 +1369,17 @@ class RowStart extends StatelessWidget {
   @override
   Widget build(BuildContext context) =>
       _RowStartScope(start: context, child: child);
+}
+
+/// The row's right end, which what grows open rightwards from the row's
+/// start stops short of, as it would otherwise lie under its capsule.
+class RowEnd extends StatelessWidget {
+  const RowEnd({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => child;
 }
 
 class _RowStartScope extends InheritedWidget {

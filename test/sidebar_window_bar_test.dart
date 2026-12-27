@@ -15,7 +15,7 @@ void main() {
 
   for (final (platform, keycap, chord) in [
     (TargetPlatform.windows, 'Ctrl+N', 'Ctrl+N'),
-    (TargetPlatform.macOS, '⌘N', '⌘N'),
+    (TargetPlatform.linux, 'Ctrl+N', 'Ctrl+N'),
   ]) {
     testWidgets('${platform.name}: the bar is the title, then View, a '
         '+ and the toggle as icons, with New note, its chord and the count '
@@ -90,10 +90,56 @@ void main() {
     });
   }
 
-  testWidgets('pressing + makes a note, and Tasks says its count in the '
-      "title's tooltip", (tester) async {
+  testWidgets('macOS: the bar is the title, then View, from 200 to 440 px '
+      "and at 2x text: New and hiding the list are in the window's row, in "
+      'the same place whether the list shows or not', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+    for (final scale in [1.0, 2.0]) {
+      for (var width = 200.0; width <= 440; width += 40) {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: KapyTheme.dark(),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: TextScaler.linear(scale)),
+              child: child!,
+            ),
+            home: Material(
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: width,
+                  child: SidebarWindowBar(
+                    title: 'My notes',
+                    count: 37,
+                    onCreate: () {},
+                    onHide: () {},
+                    view: const _View(),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        expect(tester.takeException(), isNull, reason: 'at $width px');
+        expect(find.byTooltip('37 notes'), findsOneWidget);
+        expect(find.byKey(const ValueKey('sidebar-new-note')), findsNothing);
+        expect(find.byKey(const ValueKey('sidebar-hide')), findsNothing);
+        expect(
+          tester.getRect(find.byKey(const ValueKey('view'))).right,
+          width - 5,
+        );
+      }
+    }
+    debugDefaultTargetPlatformOverride = null;
+  });
+
+  testWidgets('pressing + makes a note, and Tasks says its count in the '
+      "title's tooltip", (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
     var made = 0;
     await tester.pumpWidget(
       MaterialApp(

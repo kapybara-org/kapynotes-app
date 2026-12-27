@@ -5280,7 +5280,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// while only the note shows, brings back everything.
   VoidCallback get _rowListAction =>
       _justTheNote ? _toggleJustTheNote : _toggleList;
-  String get _rowListLabel => _justTheNote ? 'Show everything' : 'Show notes';
+  String get _rowListLabel => _justTheNote
+      ? 'Show everything'
+      : WindowChrome.rowAcross && _listShown
+      ? 'Hide notes'
+      : 'Show notes';
   String? get _rowListShortcut => _justTheNote
       ? widget.shortcuts.hintFor(ShortcutAction.justTheNote)?.keycapLabel
       : _sidebarShortcut;
@@ -5294,8 +5298,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     child: row,
   );
 
-  /// How far [_clearOfWindowButtons] moves a page's row in.
+  /// How far [_clearOfWindowButtons] moves a page's row in. On a Mac the
+  /// row runs across the whole window, so the same in every state.
   double get _pastWindowButtons {
+    if (WindowChrome.rowAcross) return PageToolbar.lead;
     final pageStart = _justTheNote ? 0.0 : WindowPane.inset + SpacesRail.width;
     final under =
         WindowChrome.overlaysContent &&
@@ -6105,12 +6111,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         listenable: Listenable.merge([_kapyPanel, _barAsides]),
         builder: (context, _) {
           final aside = _barAsides.width;
+          final start = PageStart.of(context);
           final shown =
               _space != LibrarySpace.drawings &&
               !_justTheNote &&
               !cramped &&
               !_kapyPanel.isOpen &&
-              box.maxWidth - aside >= KapyPageBar.leastWidth;
+              box.maxWidth - start - aside >= KapyPageBar.leastWidth;
           return Stack(
             children: [
               Positioned.fill(
@@ -6124,7 +6131,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               ),
               if (shown)
                 Positioned(
-                  left: KapyPageBar.margin,
+                  left: start + KapyPageBar.margin,
                   right: KapyPageBar.margin + aside,
                   bottom:
                       KapyPageBar.margin + MediaQuery.paddingOf(context).bottom,
@@ -8119,10 +8126,18 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                               ),
                       ),
                     );
+                    final rowHeight = AppControlMetrics.scaleBar(
+                      context,
+                      PageToolbar.height,
+                    );
+                    WidgetsBinding.instance.addPostFrameCallback(
+                      (_) => WindowChrome.placeButtons(rowHeight / 2),
+                    );
                     return CalendarKeys(
                       memory: _calendarMemory,
                       enabled: _calendarMode,
                       child: SplitView(
+                        rowHeight: WindowChrome.rowAcross ? rowHeight : null,
                         rail: SpacesRail(
                           space: space,
                           onSelected: _showSpaceFromRail,
@@ -8340,13 +8355,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                           ),
                                         ),
                                       Expanded(
-                                        child: CalendarPageBody(
-                                          memory: _calendarMemory,
-                                          source: _calendars,
-                                          agenda: agenda,
-                                          times: _calendarTimes,
-                                          actions: _calendarActions,
-                                          now: widget.notes.now,
+                                        child: PastPane(
+                                          child: CalendarPageBody(
+                                            memory: _calendarMemory,
+                                            source: _calendars,
+                                            agenda: agenda,
+                                            times: _calendarTimes,
+                                            actions: _calendarActions,
+                                            now: widget.notes.now,
+                                          ),
                                         ),
                                       ),
                                     ] else if (tasks != null)
@@ -8370,25 +8387,37 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                                     cramped
                                                         ? null
                                                         : toolbarLayout,
-                                                    child: BackForwardSlide(
-                                                      child: LayoutBuilder(
-                                                        builder: (context, page) => DateLineSaved(
-                                                          save:
-                                                              selected ==
-                                                                      null ||
-                                                                  _folderInFront !=
-                                                                      null
-                                                              ? null
-                                                              : _save,
-                                                          child: switch (widget
-                                                              .folders) {
-                                                            final folders? =>
-                                                              NoteFolders(
-                                                                tree: folders
-                                                                    .tree,
-                                                                onOpenFolder:
-                                                                    _openFolder,
-                                                                child: _buildWideWorkspace(
+                                                    child: PastPane(
+                                                      child: BackForwardSlide(
+                                                        child: LayoutBuilder(
+                                                          builder: (context, page) => DateLineSaved(
+                                                            save:
+                                                                selected ==
+                                                                        null ||
+                                                                    _folderInFront !=
+                                                                        null
+                                                                ? null
+                                                                : _save,
+                                                            child: switch (widget
+                                                                .folders) {
+                                                              final folders? =>
+                                                                NoteFolders(
+                                                                  tree: folders
+                                                                      .tree,
+                                                                  onOpenFolder:
+                                                                      _openFolder,
+                                                                  child: _buildWideWorkspace(
+                                                                    sidebar(
+                                                                      widget
+                                                                          .prefs
+                                                                          .sidebarWidth,
+                                                                    ),
+                                                                    cramped:
+                                                                        cramped,
+                                                                  ),
+                                                                ),
+                                                              _ =>
+                                                                _buildWideWorkspace(
                                                                   sidebar(
                                                                     widget
                                                                         .prefs
@@ -8397,18 +8426,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                                                   cramped:
                                                                       cramped,
                                                                 ),
-                                                              ),
-                                                            _ =>
-                                                              _buildWideWorkspace(
-                                                                sidebar(
-                                                                  widget
-                                                                      .prefs
-                                                                      .sidebarWidth,
-                                                                ),
-                                                                cramped:
-                                                                    cramped,
-                                                              ),
-                                                          },
+                                                            },
+                                                          ),
                                                         ),
                                                       ),
                                                     ),
