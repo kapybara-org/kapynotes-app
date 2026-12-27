@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart' show kMiddleMouseButton;
+import 'package:flutter/rendering.dart' show RenderPositionedBox;
+import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/platform.dart';
@@ -533,7 +535,7 @@ class PageToolbar extends StatelessWidget {
         ? this.create
         : null;
     final overList = _overList(context, listVisible: listVisible);
-    if (overList == 0) return _toolbar(context, create);
+    if (overList == 0) return _TabsBesideDay(child: _toolbar(context, create));
     final rowHeight = AppControlMetrics.scaleBar(context, height);
     // The day fills the pane's part of the row after the way to the list
     // and New, short of the note's edge, in the first form that fits there.
@@ -548,53 +550,55 @@ class PageToolbar extends StatelessWidget {
     // as well as the page; what grows open in it fades what it covers.
     // The way to the list, New and the day lie over the row across its
     // whole width, so the day open past the pane still takes its clicks.
-    return FadesUnderCover(
-      child: Stack(
-        key: const ValueKey('page-toolbar'),
-        children: [
-          const Positioned.fill(
-            child: WindowDragArea(child: SizedBox.expand()),
-          ),
-          Padding(
-            padding: const EdgeInsets.only(left: inset),
-            child: RowStart(
-              child: Stack(
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SizedBox(width: overList - inset, height: rowHeight),
-                      Expanded(
-                        child: _toolbar(
-                          context,
-                          null,
-                          ownRow: false,
-                          dayPlaced: dayOver != null,
-                        ),
-                      ),
-                    ],
-                  ),
-                  Positioned(
-                    left: 0,
-                    top: 0,
-                    right: 0,
-                    height: rowHeight,
-                    child: Row(
+    return _TabsBesideDay(
+      child: FadesUnderCover(
+        child: Stack(
+          key: const ValueKey('page-toolbar'),
+          children: [
+            const Positioned.fill(
+              child: WindowDragArea(child: SizedBox.expand()),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(left: inset),
+              child: RowStart(
+                child: Stack(
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        _listButtons(context, create),
-                        if (date != null && dayOver != null) ...[
-                          const SizedBox(width: 8),
-                          _LeadingDay(rest: dayOver, child: date),
-                        ],
-                        const Spacer(),
+                        SizedBox(width: overList - inset, height: rowHeight),
+                        Expanded(
+                          child: _toolbar(
+                            context,
+                            null,
+                            ownRow: false,
+                            dayPlaced: dayOver != null,
+                          ),
+                        ),
                       ],
                     ),
-                  ),
-                ],
+                    Positioned(
+                      left: 0,
+                      top: 0,
+                      right: 0,
+                      height: rowHeight,
+                      child: Row(
+                        children: [
+                          _listButtons(context, create),
+                          if (date != null && dayOver != null) ...[
+                            const SizedBox(width: 8),
+                            _LeadingDay(rest: dayOver, child: date),
+                          ],
+                          const Spacer(),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -818,7 +822,9 @@ class PageToolbar extends StatelessWidget {
                   // The tabs fade their capsule alone.
                   child: below
                       ? const SizedBox.shrink()
-                      : tabs ?? FadesUnder(child: crumb ?? _pathOf(pathWidth)),
+                      : tabs != null
+                      ? _BesideDay(child: tabs)
+                      : FadesUnder(child: crumb ?? _pathOf(pathWidth)),
                 ),
               ),
             ),
@@ -1847,4 +1853,167 @@ class ToolbarActionsRoom extends InheritedWidget {
   @override
   bool updateShouldNotify(ToolbarActionsRoom oldWidget) =>
       room != oldWidget.room;
+}
+
+/// Tells the tabs where the day at the row's start covers while it is open
+/// ([_BesideDay]).
+class _TabsBesideDay extends StatefulWidget {
+  const _TabsBesideDay({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_TabsBesideDay> createState() => _TabsBesideDayState();
+}
+
+class _TabsBesideDayState extends State<_TabsBesideDay> {
+  RenderObject? Function()? _cover;
+
+  @override
+  Widget build(BuildContext context) => NotificationListener<GrowsOpen>(
+    onNotification: (note) {
+      if (note.rightwards) {
+        final cover = note.open ? note.cover : null;
+        if (cover != _cover) setState(() => _cover = cover);
+      }
+      return false;
+    },
+    child: _DayCover(cover: _cover, child: widget.child),
+  );
+}
+
+class _DayCover extends InheritedWidget {
+  const _DayCover({required this.cover, required super.child});
+
+  final RenderObject? Function()? cover;
+
+  static RenderObject? Function()? of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_DayCover>()?.cover;
+
+  @override
+  bool updateShouldNotify(_DayCover oldWidget) => cover != oldWidget.cover;
+}
+
+/// The tabs, which, while the day at the row's start is open over them,
+/// fold to the open note's chip ("Lisbon trip budget 2 ⌄") and stand the
+/// row's gap past it, so they stay where they were and one click away
+/// rather than fade beneath it (Tab bars: never hide the tab bar). Where
+/// even the chip has no room before the row's right end, they fade as
+/// before.
+class _BesideDay extends StatefulWidget {
+  const _BesideDay({required this.child});
+
+  final Widget child;
+
+  /// The row's gap between capsules.
+  static const double gap = 8;
+
+  @override
+  State<_BesideDay> createState() => _BesideDayState();
+}
+
+class _BesideDayState extends State<_BesideDay> {
+  RenderObject? Function()? _cover;
+
+  /// How far right they stand, once measured, and whether they fit there.
+  double? _shift;
+  bool _fits = false;
+  bool _watching = false;
+
+  static Rect? _rect(RenderObject? box) =>
+      box is RenderBox && box.attached && box.hasSize
+      ? MatrixUtils.transformRect(
+          box.getTransformTo(null),
+          Offset.zero & box.size,
+        )
+      : null;
+
+  void _measure() {
+    final cover = GrowsOpen.shown(_cover?.call());
+    final mine = _rect(context.findRenderObject());
+    final room = _rect(
+      context.findAncestorRenderObjectOfType<RenderPositionedBox>(),
+    );
+    if (cover == null || mine == null || room == null) return;
+    // What they hold past the room they stand off the open day.
+    final width = mine.width - (_shift ?? 0);
+    final beside = cover.top < mine.bottom && mine.top < cover.bottom;
+    final shift = beside
+        ? math.max(0.0, cover.right + _BesideDay.gap - mine.left)
+        : 0.0;
+    final fits = mine.left + shift + width <= room.right;
+    if (shift != _shift || fits != _fits) {
+      setState(() {
+        _shift = shift;
+        _fits = fits;
+      });
+    }
+  }
+
+  void _watch() {
+    if (_watching) return;
+    _watching = true;
+    void frame(Duration _) {
+      if (!mounted || _cover == null) {
+        _watching = false;
+        return;
+      }
+      _measure();
+      SchedulerBinding.instance.addPostFrameCallback(frame);
+    }
+
+    SchedulerBinding.instance.addPostFrameCallback(frame);
+  }
+
+  /// Holds the keyboard's place while it is in the folded chip, which goes
+  /// as the day shuts.
+  final _focus = FocusNode(skipTraversal: true, canRequestFocus: false);
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final wasFolded = _cover != null;
+    _cover = _DayCover.of(context);
+    final folded = _cover != null;
+    if (folded) {
+      _watch();
+    } else {
+      _shift = null;
+      _fits = false;
+      // Tab from the open day into the chip shuts the day: the keyboard
+      // goes on to the open tab rather than back to the day.
+      if (wasFolded && _focus.hasFocus) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          _focus.traversalDescendants.firstOrNull?.requestFocus();
+        });
+      }
+    }
+    final hidden = folded && !(_shift != null && _fits);
+    // One shape open or shut, so the tabs keep their state.
+    return IgnorePointer(
+      ignoring: hidden,
+      child: ExcludeSemantics(
+        excluding: hidden,
+        child: Opacity(
+          opacity: hidden ? 0 : 1,
+          child: Padding(
+            padding: EdgeInsets.only(left: folded ? _shift ?? 0 : 0),
+            child: Focus(
+              focusNode: _focus,
+              child: RowFold.asFolded(
+                folded: folded || RowFold.of(context),
+                child: widget.child,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

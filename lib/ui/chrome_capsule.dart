@@ -888,9 +888,10 @@ class RowFold extends StatefulWidget {
   static CapsuleSplit? split(BuildContext context) =>
       context.getInheritedWidgetOfExactType<_RowFolded>()?.split;
 
-  /// [child] drawn as in a folded row, whatever the page's scrolling.
-  static Widget asFolded({required Widget child}) =>
-      _RowFolded(folded: true, child: child);
+  /// [child] drawn as in a folded row, whatever the page's scrolling, or,
+  /// with [folded] false, as the row is.
+  static Widget asFolded({bool folded = true, required Widget child}) =>
+      _RowFolded(folded: folded, child: child);
 
   /// The row tells it a pointer came onto it.
   static void pointed(BuildContext context) =>
@@ -1394,12 +1395,21 @@ class _RowStartScope extends InheritedWidget {
 /// Sent up as something in the row grows open or shuts: the day
 /// navigator, which hangs out over what sits before it.
 class GrowsOpen extends Notification {
-  const GrowsOpen(this.open, {this.cover});
+  const GrowsOpen(this.open, {this.cover, this.rightwards = false});
 
   final bool open;
 
   /// What it covers now, read each frame while it is open.
   final RenderObject? Function()? cover;
+
+  /// Whether it grows rightwards from the row's start, over what follows
+  /// it, rather than leftwards from its right edge.
+  final bool rightwards;
+
+  /// Where [cover] shows on screen: the whole capsule holding it, less what
+  /// a clipped row cuts away.
+  static Rect? shown(RenderObject? cover) =>
+      _FadesUnderCoverState._shown(cover);
 }
 
 /// A capsule the day navigator in it can take, open and short of room
