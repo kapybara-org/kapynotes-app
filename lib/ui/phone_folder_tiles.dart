@@ -3,10 +3,11 @@ import 'package:material_ui/material_ui.dart';
 import '../core/theme.dart';
 import '../data/note.dart';
 
-/// The tiles over a phone's folder tree (M02): Drawings, which counts the
-/// drawings and names the newest with its day, and Shared, which counts the
-/// shared notes, names the latest with its day and marks the invitations
-/// waiting there.
+/// The tiles over the folder tree in the regular layout's list column
+/// (p-E-0), a row each: Drawings, which counts the drawings and names the
+/// newest with its day, and Shared, which counts the shared notes, names the
+/// latest with its day and marks the invitations waiting there. A phone has
+/// these places in its Notebooks sidebar instead.
 class PhoneFolderTiles extends StatelessWidget {
   const PhoneFolderTiles({
     super.key,
@@ -17,14 +18,9 @@ class PhoneFolderTiles extends StatelessWidget {
     this.latest,
     this.invitations = 0,
     this.onOpenShared,
-    this.rows = false,
   });
 
   final List<Note> drawings;
-
-  /// Each tile as its own row, as the regular layout's list column draws
-  /// them over the tree: too narrow for two tiles side by side (p-E-0).
-  final bool rows;
 
   /// The newest drawing's title and day, such as "Deck flow · Today".
   final String? newest;
@@ -50,7 +46,6 @@ class PhoneFolderTiles extends StatelessWidget {
       notes: drawings,
       line: newest ?? 'No drawings yet',
       onPressed: onOpenDrawings,
-      row: rows,
     );
     final sharedTile = switch (shared) {
       final shared? => _FolderTile(
@@ -61,34 +56,17 @@ class PhoneFolderTiles extends StatelessWidget {
         line: latest ?? 'Nothing shared yet',
         invitations: invitations,
         onPressed: onOpenShared,
-        row: rows,
       ),
       null => null,
     };
-    if (rows || MediaQuery.textScalerOf(context).scale(13) > 13 * _stackAbove) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          drawingsTile,
-          if (sharedTile != null) ...[const SizedBox(height: 8), sharedTile],
-        ],
-      );
-    }
-    return IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Expanded(child: drawingsTile),
-          const SizedBox(width: 8),
-          Expanded(child: sharedTile ?? const SizedBox()),
-        ],
-      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        drawingsTile,
+        if (sharedTile != null) ...[const SizedBox(height: 8), sharedTile],
+      ],
     );
   }
-
-  /// The text size past which a tile has half a row too little for its words,
-  /// so the two take a row each.
-  static const double _stackAbove = 1.5;
 }
 
 class _FolderTile extends StatelessWidget {
@@ -100,11 +78,7 @@ class _FolderTile extends StatelessWidget {
     required this.line,
     required this.onPressed,
     this.invitations = 0,
-    this.row = false,
   });
-
-  /// The icon, the name over its line, and the count, along one row.
-  final bool row;
 
   final KapyIconData icon;
   final String name;
@@ -214,34 +188,19 @@ class _FolderTile extends StatelessWidget {
               color: palette.cardBackground,
               borderRadius: BorderRadius.circular(AppRadii.card),
             ),
-            child: row
-                ? Row(
-                    children: [
-                      iconBox,
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            nameText,
-                            const SizedBox(height: 2),
-                            lineText,
-                          ],
-                        ),
-                      ),
-                      if (count > 0) ...[const SizedBox(width: 12), countText],
-                    ],
-                  )
-                : Column(
+            child: Row(
+              children: [
+                iconBox,
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(children: [iconBox, const Spacer(), countText]),
-                      const SizedBox(height: 12),
-                      nameText,
-                      const SizedBox(height: 2),
-                      lineText,
-                    ],
+                    children: [nameText, const SizedBox(height: 2), lineText],
                   ),
+                ),
+                if (count > 0) ...[const SizedBox(width: 12), countText],
+              ],
+            ),
           ),
         ),
       ),

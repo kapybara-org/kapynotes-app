@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:math' show max;
 
 import 'package:file_selector/file_selector.dart' show XFile;
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/page_suggestions.dart';
+import 'package:kapy_notes/audio/dictation.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/recaps/recap_period.dart';
@@ -12,6 +14,7 @@ import 'package:kapy_notes/ui/kapy_ai/kapy_ai_attach.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ask_bar.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'audio/dictation_test.dart' show FakeMicrophone, FakeTranscriber;
 import 'fake_kapy_ai.dart';
 import 'test_fonts.dart';
 
@@ -61,9 +64,11 @@ Future<Future<KapyAskOutcome?>> _open(
   _Matches? seen,
   Future<void> Function()? onUpgrade,
   bool still = false,
+  bool talks = false,
   double textScale = 1,
   double keyboard = 0,
   Size size = const Size(393, 852),
+  DictationController? dictation,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -100,11 +105,13 @@ Future<Future<KapyAskOutcome?>> _open(
     kapyAi: ai,
     suggestions: suggestions,
     viewLabel: viewLabel,
+    dictation: dictation,
     note: note,
     period: period,
     words: words,
     isOffline: () async => offline,
     onUpgrade: onUpgrade,
+    talks: talks,
     matches: (context, field, matches, pick) {
       seen?.field = field;
       seen?.matches = matches;
@@ -693,6 +700,46 @@ void main() {
     }
   });
 
+  group('talk', () {
+    testWidgets('Talk takes Ask’s slot while nothing is typed, and closes '
+        'the box with the note it is about', (tester) async {
+      final outcome = await _open(
+        tester,
+        ai: _ai(),
+        talks: true,
+        note: (id: 'lisbon', title: 'Lisbon trip'),
+      );
+      final talk = find.byKey(const ValueKey('kapy-talk'));
+      expect(talk, findsOneWidget);
+      expect(find.byKey(const ValueKey('kapy-ask-send')), findsNothing);
+
+      await tester.enterText(_field, 'flights');
+      await tester.pump();
+      expect(talk, findsNothing);
+      expect(find.byKey(const ValueKey('kapy-ask-send')), findsOneWidget);
+
+      await tester.enterText(_field, '');
+      await tester.pump();
+      await tester.tap(talk);
+      await tester.pumpAndSettle();
+      final closed = await outcome;
+      expect(closed, isA<KapyAskTalk>());
+      expect((closed! as KapyAskTalk).noteId, 'lisbon');
+    });
+
+    testWidgets('a device that can’t talk keeps Ask in the slot', (
+      tester,
+    ) async {
+      await _open(tester, ai: _ai());
+      expect(find.byKey(const ValueKey('kapy-talk')), findsNothing);
+    });
+
+    testWidgets('with Kapy AI off there is no Talk', (tester) async {
+      await _open(tester, talks: true);
+      expect(find.byKey(const ValueKey('kapy-talk')), findsNothing);
+    });
+  });
+
   // KAP-1000 on an iPhone SE at 2× text, with the keyboard up: the suggestions
   // scroll in the room left above the box rather than overflow it.
   testWidgets('at 2× text with the keyboard up, the suggestions scroll', (
@@ -716,7 +763,58 @@ void main() {
     final last = find.byKey(
       ValueKey('kapy-ask-suggestion-${_suggestions.last.text}'),
     );
-    expect(last.hitTestable(), findsOneWidget, reason: 'nearest the box');
+    await tester.ensureVisible(last);
+    await tester.pumpAndSettle();
+    expect(last.hitTestable(), findsOneWidget, reason: 'the end is reachable');
+  });
+
+  // KAP-1018: on an iPhone with 2× text and the keyboard up the card opened
+  // scrolled to its end, the first suggestion cut through its first line.
+  group('the suggestions', () {
+    final fade = find.byKey(const ValueKey('kapy-ask-suggestions-fade'));
+    final first = find.byKey(
+      ValueKey('kapy-ask-suggestion-${_suggestions.first.text}'),
+    );
+    final last = find.byKey(
+      ValueKey('kapy-ask-suggestion-${_suggestions.last.text}'),
+    );
+
+    Future<void> openCramped(WidgetTester tester) => _open(
+      tester,
+      ai: _ai(),
+      textScale: 2,
+      keyboard: 291,
+      size: const Size(375, 667),
+    );
+
+    testWidgets('open at the first one, whole, where they do not all fit', (
+      tester,
+    ) async {
+      await openCramped(tester);
+      expect(tester.takeException(), isNull);
+      final card = tester.getRect(
+        find.byKey(const ValueKey('kapy-ask-suggestions')),
+      );
+      expect(tester.getRect(first).top, greaterThanOrEqualTo(card.top));
+      expect(first.hitTestable(), findsOneWidget);
+      expect(last.hitTestable(), findsNothing, reason: 'the card is cut');
+    });
+
+    testWidgets('fade where more follows, and only where they do not fit', (
+      tester,
+    ) async {
+      await openCramped(tester);
+      expect(fade, findsOneWidget);
+      await tester.ensureVisible(last);
+      await tester.pumpAndSettle();
+      expect(last.hitTestable(), findsOneWidget);
+      expect(fade, findsOneWidget, reason: 'the first now follows above');
+
+      await _open(tester, ai: _ai());
+      expect(fade, findsNothing);
+      expect(first.hitTestable(), findsOneWidget);
+      expect(last.hitTestable(), findsOneWidget);
+    });
   });
 
   // What a screen reader and phone_v2's check find: each button's own node,
@@ -840,5 +938,182 @@ void main() {
       await tester.pump();
       expect(asides.width, 0);
     });
+  });
+  testWidgets('at 320 wide and 3× text, Chats and View wrap rather than '
+      'run over the box', (tester) async {
+    await _open(tester, ai: _ai(), textScale: 3, size: const Size(320, 852));
+    expect(tester.takeException(), isNull);
+    final chats = tester.getRect(find.byKey(const ValueKey('kapy-ask-chats')));
+    final view = tester.getRect(find.byKey(const ValueKey('kapy-ask-view')));
+    expect(view.top, greaterThanOrEqualTo(chats.bottom));
+    expect(chats.left, greaterThanOrEqualTo(12));
+    expect(view.right, lessThanOrEqualTo(320 - 12));
+  });
+
+  testWidgets('at the usual size, Chats and View share a line', (tester) async {
+    await _open(tester, ai: _ai());
+    final chats = tester.getRect(find.byKey(const ValueKey('kapy-ask-chats')));
+    final view = tester.getRect(find.byKey(const ValueKey('kapy-ask-view')));
+    expect(view.top, chats.top);
+    expect(view.left, chats.right + 8);
+  });
+
+  // KAP-1010: the model's name is the one thing in the box's last row that
+  // never gives way to the buttons beside it. Where it cannot fit with its
+  // icon and arrow it drops them, and where even the bare name cannot fit it
+  // takes a line of its own, wrapping before it cuts.
+  group('the model button', () {
+    const opus = KapyModel(
+      kind: KapyModelKind.claudeCode,
+      id: 'opus',
+      label: 'Claude Opus 5.5',
+    );
+    final models = <(String, FakeKapyAi Function())>[
+      (
+        'Apple Intelligence',
+        () => FakeKapyAi(pro: true)..set(model: FakeKapyAi.appleIntelligence),
+      ),
+      ('Claude Code, deeper', () => FakeKapyAi(pro: true)..set(model: opus)),
+      (
+        'Kapy AI Cloud · 0 left',
+        () => FakeKapyAi(
+          pro: true,
+          usage: CloudUsage(
+            remaining: 0,
+            limit: 500,
+            resetsAt: DateTime(2027, 1),
+          ),
+        )..set(model: KapyModel.cloud),
+      ),
+    ];
+
+    for (final width in [320.0, 375.0, 390.0, 430.0]) {
+      for (final scale in [1.0, 1.3, 2.0, 3.0]) {
+        for (final (name, make) in models) {
+          testWidgets(
+            'shows ${name.split(' · ').first} whole at ${width.round()} wide, '
+            '$scale× text',
+            (tester) async {
+              final dictation = DictationController(
+                recorder: FakeMicrophone.new,
+                device: FakeTranscriber('device'),
+              );
+              addTearDown(dictation.dispose);
+              await _open(
+                tester,
+                ai: make(),
+                dictation: dictation,
+                textScale: scale,
+                size: Size(width, 852),
+              );
+              await tester.enterText(_field, 'What is on my list?');
+              await tester.pumpAndSettle();
+              expect(tester.takeException(), isNull);
+
+              final button = find.byKey(const ValueKey('kapy-ai-model-button'));
+              final words = find.descendant(
+                of: button,
+                matching: find.byType(Text),
+              );
+              expect(tester.widget<Text>(words).data, name);
+              final paragraph = tester.renderObject<RenderParagraph>(words);
+              expect(paragraph.didExceedMaxLines, isFalse);
+              final lines = paragraph.getBoxesForSelection(
+                TextSelection(baseOffset: 0, extentOffset: name.length),
+              );
+              expect(
+                lines.map((line) => line.bottom).reduce(max),
+                lessThanOrEqualTo(paragraph.size.height + scale),
+                reason: 'every line of the name is inside its box',
+              );
+
+              final composer = tester.getRect(
+                find.byKey(const ValueKey('kapy-ask-composer')),
+              );
+              final box = tester.getRect(button);
+              expect(box.left, greaterThanOrEqualTo(composer.left));
+              expect(box.right, lessThanOrEqualTo(composer.right));
+              for (final other in [
+                find.byKey(const ValueKey('dictation-mic')),
+                find.byKey(const ValueKey('kapy-ask-send')),
+              ]) {
+                expect(
+                  box.overlaps(tester.getRect(other)),
+                  isFalse,
+                  reason: 'the name keeps clear of the mic and Send',
+                );
+              }
+            },
+          );
+        }
+      }
+    }
+
+    // With nothing typed on a device that talks, the call button takes
+    // Send's place beside the mic, and the name still fits whole.
+    for (var width = 250.0; width <= 450; width += 10) {
+      for (final scale in [1.0, 1.3, 1.6, 2.0]) {
+        for (final (name, make) in models) {
+          testWidgets(
+            'shows ${name.split(' · ').first} whole beside the call button '
+            'at ${width.round()} wide, $scale× text',
+            (tester) async {
+              final dictation = DictationController(
+                recorder: FakeMicrophone.new,
+                device: FakeTranscriber('device'),
+              );
+              addTearDown(dictation.dispose);
+              await _open(
+                tester,
+                ai: make(),
+                dictation: dictation,
+                talks: true,
+                textScale: scale,
+                size: Size(width, 852),
+              );
+              expect(tester.takeException(), isNull);
+              expect(find.byKey(const ValueKey('kapy-talk')), findsOneWidget);
+
+              final button = find.byKey(const ValueKey('kapy-ai-model-button'));
+              final words = find.descendant(
+                of: button,
+                matching: find.byType(Text),
+              );
+              expect(tester.widget<Text>(words).data, name);
+              final paragraph = tester.renderObject<RenderParagraph>(words);
+              expect(paragraph.didExceedMaxLines, isFalse);
+              // Beside the mic and the call it keeps to one line; where it
+              // can't, it takes a line of its own above them.
+              final talk = tester.getRect(
+                find.byKey(const ValueKey('kapy-talk')),
+              );
+              final shown = tester.getRect(button);
+              final lines = paragraph
+                  .getBoxesForSelection(
+                    TextSelection(baseOffset: 0, extentOffset: name.length),
+                  )
+                  .map((line) => line.top.round())
+                  .toSet();
+              expect(
+                lines.length == 1 || shown.bottom <= talk.top,
+                isTrue,
+                reason: 'the name wraps beside the call button: $shown, $talk',
+              );
+              final box = tester.getRect(button);
+              for (final other in [
+                find.byKey(const ValueKey('dictation-mic')),
+                find.byKey(const ValueKey('kapy-talk')),
+              ]) {
+                expect(
+                  box.overlaps(tester.getRect(other)),
+                  isFalse,
+                  reason: 'the name keeps clear of the mic and the call',
+                );
+              }
+            },
+          );
+        }
+      }
+    }
   });
 }

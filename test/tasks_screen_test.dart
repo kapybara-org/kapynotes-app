@@ -2451,6 +2451,63 @@ void main() {
       await settle(tester);
     });
 
+    testWidgets('with less room than it needs whole, the date gives way, and '
+        "a note's name shortens no further than Today", (tester) async {
+      final now = DateTime(2026, 11, 17, 9);
+      late BuildContext context;
+      var shortest = 0.0;
+      Future<void> band(TasksTodayCrumb crumb, double less) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: KapyTheme.dark(),
+            home: Scaffold(
+              body: Builder(
+                builder: (inside) {
+                  context = inside;
+                  return const SizedBox();
+                },
+              ),
+            ),
+          ),
+        );
+        final width = crumb.leastWidth(context) - less;
+        shortest = crumb.shortestWidth(context);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: KapyTheme.dark(),
+            home: Scaffold(
+              body: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(width: width, child: crumb),
+              ),
+            ),
+          ),
+        );
+      }
+
+      final today = TasksTodayCrumb(title: 'Today', now: now);
+      await band(today, 0);
+      expect(find.text('Tue 17'), findsOneWidget);
+      await band(today, 1);
+      expect(find.text('Tue 17'), findsNothing);
+      expect(find.text('Today'), findsOneWidget);
+      expect(
+        tester.getSize(find.text('Today')).width,
+        greaterThanOrEqualTo(shortest - 1),
+      );
+
+      const name = 'Quarterly planning with the whole team';
+      final named = TasksTodayCrumb(title: name, now: now);
+      for (final less in [0.0, 1.0]) {
+        await band(named, less);
+        expect(find.text('Tue 17'), less == 0 ? findsOneWidget : findsNothing);
+        expect(
+          tester.getSize(find.text(name)).width,
+          greaterThanOrEqualTo(shortest - 1),
+        );
+      }
+    });
+
     for (final theme in [KapyTheme.dark(), KapyTheme.light()]) {
       testWidgets("${theme.brightness.name}: the pie's ring is the board's, "
           '1.5 wide, the off track on dark and the secondary ink on light '

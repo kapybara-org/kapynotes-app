@@ -14,6 +14,9 @@ import 'kapy_attachment.dart';
 import 'kapy_actions.dart';
 import 'kapy_memory.dart';
 import 'period_scope.dart';
+import 'talk/kapy_talk.dart';
+import 'talk/talk_audio.dart';
+import 'talk/talk_socket.dart';
 import 'task_note.dart';
 
 export 'kapy_attachment.dart'
@@ -825,24 +828,30 @@ class KapyMessage {
   /// nothing of it could show.
   String get shown => end == null ? text : finishedAnswer(text);
 
-  KapyMessage withAct(KapyAct act) => KapyMessage(
-    id: id,
-    role: role,
-    text: text,
-    at: at,
-    read: read,
-    matching: matching,
-    latest: latest,
-    model: model,
-    readTo: readTo,
-    leftOut: leftOut,
-    credits: credits,
-    act: act,
-    web: web,
-    mentions: mentions,
-    attached: attached,
-    end: end,
-  );
+  KapyMessage withAct(KapyAct act) => _with(text: text, act: act);
+
+  /// The same answer with only [text] of its words, its changes kept.
+  KapyMessage withText(String text) => _with(text: text, act: act);
+
+  KapyMessage _with({required String text, required KapyAct? act}) =>
+      KapyMessage(
+        id: id,
+        role: role,
+        text: text,
+        at: at,
+        read: read,
+        matching: matching,
+        latest: latest,
+        model: model,
+        readTo: readTo,
+        leftOut: leftOut,
+        credits: credits,
+        act: act,
+        web: web,
+        mentions: mentions,
+        attached: attached,
+        end: end,
+      );
 }
 
 /// Why an answer stopped short: the person stopped it, or the connection or
@@ -863,6 +872,7 @@ class KapyChat {
     this.recording,
     this.recap,
     this.scope,
+    this.talk,
   }) : titleAt = titleAt ?? createdAt,
        modelAt = modelAt ?? createdAt;
 
@@ -895,6 +905,19 @@ class KapyChat {
   /// chat about all the notes. Kept in the chat's sealed record, which
   /// builds that do not know it keep as is.
   final RecapPeriod? scope;
+
+  /// When the talk with Kapy AI this chat holds began: its questions were
+  /// heard and its answers spoken. Null for a typed chat. Kept in the chat's
+  /// sealed record, which builds that do not know it keep as is.
+  final DateTime? talk;
+
+  /// How long the talk went on, to its last answer; null for a typed chat.
+  Duration? get talked {
+    final began = talk;
+    if (began == null) return null;
+    final last = messages.isEmpty ? began : messages.last.at;
+    return last.isAfter(began) ? last.difference(began) : Duration.zero;
+  }
 }
 
 /// What holds up the last question, drawn inline under it (kapy-ai-7/8).
@@ -1068,6 +1091,31 @@ class KapyMemoryNote {
 }
 
 abstract class KapyAi extends ChangeNotifier {
+  /// The talk with Kapy AI going on, or ended and still shown.
+  KapyTalk? get talk => null;
+
+  /// The note the talk is about; null for all the notes.
+  String? get talkNoteId => null;
+
+  /// Whether this account may talk with Kapy, as the server last said: the
+  /// Talk button shows only then.
+  bool get talkOffered => false;
+
+  /// Asks the server again whether this account may talk, unless it said
+  /// within the last few hours: at launch and each time the app comes back.
+  void checkTalk() {}
+
+  /// Starts a talk, about the note [noteId] when the person is in one.
+  KapyTalk? startTalk(
+    TalkAudio audio, {
+    String? noteId,
+    TalkConnector? connect,
+  }) => null;
+
+  /// Puts the talk away, ending it if it still goes on, and opens the chat
+  /// that keeps its words.
+  void closeTalk() {}
+
   /// The Settings switch. Off hides the toolbar button, ⌘J does nothing and
   /// ⌘K reads "Search". Chats are kept.
   bool get enabled;

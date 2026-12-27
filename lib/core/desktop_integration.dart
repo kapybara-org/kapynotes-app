@@ -4,8 +4,13 @@ import 'dart:ui' show Offset, Rect, Size;
 
 import 'package:flutter/foundation.dart';
 import 'package:hotkey_manager/hotkey_manager.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:window_manager/window_manager.dart';
 
+import '../calendar/calendar_model.dart';
+import '../calendar/calendar_prefs.dart';
+import '../calendar/calendar_region.dart';
+import '../calendar/next_meetings.dart';
 import '../data/layout_prefs.dart';
 import '../data/shortcut_prefs.dart';
 import 'app_tray.dart';
@@ -14,7 +19,9 @@ import 'linux_desktop.dart';
 import 'login_item.dart';
 import 'menu_bar_panel.dart';
 import 'platform.dart';
+import 'region_time.dart';
 import 'system_shutdown.dart';
+import 'window_chrome.dart';
 import 'window_pin.dart';
 import 'window_placement.dart';
 
@@ -24,8 +31,12 @@ import 'window_placement.dart';
 /// note; and, for those who ask for it, staying alive in the tray once the
 /// window is closed.
 class DesktopIntegration extends ChangeNotifier with WindowListener {
-  DesktopIntegration({required this.layoutPrefs, MenuBarPanelController? panel})
-    : panel = panel ?? MenuBarPanelController() {
+  DesktopIntegration({
+    required this.layoutPrefs,
+    MenuBarPanelController? panel,
+    Future<bool> Function(Uri link)? openLink,
+  }) : panel = panel ?? MenuBarPanelController(),
+       _openLink = openLink ?? _launch {
     _tray = AppTray(
       onOpen: () => unawaited(_summon()),
       onNewNote: () => unawaited(_summonForNewNote()),
@@ -34,6 +45,11 @@ class DesktopIntegration extends ChangeNotifier with WindowListener {
           unawaited(openInWindow((window) => window.openSettings())),
       onQuit: () => unawaited(quit()),
       onClick: this.panel.click,
+      onMeeting: _openMeetingRow,
+      onJoin: _joinFromMenu,
+      onChooseMeetings: () =>
+          unawaited(openInWindow((window) => window.openMenuBarSettings())),
+      onTimeChanged: () => unawaited(_meetings?.refresh()),
     );
     // Whoever changes the preference — the settings pane today, anything
     // else later — the OS follows from here, rather than every caller having
@@ -53,7 +69,12 @@ class DesktopIntegration extends ChangeNotifier with WindowListener {
   MenuBarWindowActions? window;
 
   late final AppTray _tray;
+  final Future<bool> Function(Uri link) _openLink;
   ShortcutPrefs? _shortcuts;
+  NextMeetings? _meetings;
+  CalendarPrefs? _calendarPrefs;
+  List<CalendarEvent> _menuMeetings = const [];
+  Uri? _menuJoin;
   final Set<ShortcutAction> _taken = {};
   bool _disposed = false;
 
@@ -99,6 +120,81 @@ class DesktopIntegration extends ChangeNotifier with WindowListener {
 
   String? get registrationError => _registrationError;
 
+  /// Whether Kapy's icon is in the menu bar or tray, where the meetings show.
+  bool get showsTrayIcon => _tray.isVisible;
+
+  /// The meetings on now and in the next 24 hours, once [showMeetings] has
+  /// been given them: what the panel lists.
+  NextMeetings? get meetings => _meetings;
+
+  /// How many meetings head the tray's menu on Windows and Linux.
+  static const int menuMeetings = 3;
+
+  /// Shows [meetings] on the icon from now on: the countdown beside it,
+  /// and on Windows and Linux the next ones at the top of its menu. [prefs]
+  /// says whether the countdown names the meeting.
+  void showMeetings(NextMeetings meetings, CalendarPrefs prefs) {
+    _meetings?.removeListener(_meetingsChanged);
+    _calendarPrefs?.removeListener(_meetingsChanged);
+    _meetings = meetings..addListener(_meetingsChanged);
+    _calendarPrefs = prefs..addListener(_meetingsChanged);
+    _meetingsChanged();
+  }
+
+  void _meetingsChanged() {
+    final meetings = _meetings;
+    if (meetings == null || _disposed) return;
+    final now = meetings.now;
+    final region = CalendarRegion(
+      firstWeekday: DateTime.monday,
+      use24Hour: RegionTime.clock24,
+    );
+    final countdown = meetings.countdown;
+    final timeLeft = _calendarPrefs?.menuBarTimeLeft ?? true;
+    final rows = meetings.meetings.take(menuMeetings).toList();
+    final join = rows
+        .where(
+          (event) =>
+              event.videoLink != null &&
+              event.start.difference(now) < NextMeetings.countdownFrom,
+        )
+        .firstOrNull;
+    _menuMeetings = rows;
+    _menuJoin = join?.videoLink;
+    unawaited(
+      _tray.setMeetings((
+        countdown:
+            countdown == null ||
+                _calendarPrefs?.menuBarMeetings != MenuBarMeetings.timeOnly
+            ? countdown
+            : countdownNaming(countdown, null),
+        rows: [
+          for (final event in rows)
+            '${cutName(meetingTitle(event), AppTray.rowName)} · '
+                '${meetingRowWhen(event, now, region, timeLeft: timeLeft)}',
+        ],
+        join: switch (join) {
+          final join? => 'Join ${cutName(meetingTitle(join), AppTray.rowName)}',
+          null => null,
+        },
+      )),
+    );
+  }
+
+  void _openMeetingRow(int index) {
+    if (index >= _menuMeetings.length) return;
+    final event = _menuMeetings[index];
+    unawaited(openInWindow((window) => window.showMeeting(event)));
+  }
+
+  void _joinFromMenu() {
+    final link = _menuJoin;
+    if (link != null) unawaited(_openLink(link));
+  }
+
+  static Future<bool> _launch(Uri link) =>
+      launchUrl(link, mode: LaunchMode.externalApplication);
+
   /// Whether the OS refused [action]'s chord, because another app holds it.
   bool isTaken(ShortcutAction action) => _taken.contains(action);
 
@@ -127,6 +223,11 @@ class DesktopIntegration extends ChangeNotifier with WindowListener {
   Future<void> initialize(ShortcutPrefs shortcuts) async {
     _shortcuts = shortcuts;
     windowManager.addListener(this);
+    if (WindowChrome.overlaysContent) {
+      try {
+        WindowChrome.fullScreen.value = await windowManager.isFullScreen();
+      } catch (_) {}
+    }
     // An installer, or a logoff, asking the app to end. It arrives as its own
     // message rather than as a close because the two want opposite things:
     // this one is not allowed to become a hide. A Linux logout asks first,
@@ -617,6 +718,12 @@ class DesktopIntegration extends ChangeNotifier with WindowListener {
   }
 
   @override
+  void onWindowEnterFullScreen() => WindowChrome.fullScreen.value = true;
+
+  @override
+  void onWindowLeaveFullScreen() => WindowChrome.fullScreen.value = false;
+
+  @override
   void onWindowFocus() {
     onOpenRequested?.call();
   }
@@ -702,6 +809,8 @@ class DesktopIntegration extends ChangeNotifier with WindowListener {
     LinuxDesktop.stopListening();
     layoutPrefs.removeListener(_onPrefsChanged);
     layoutPrefs.zoomListenable.removeListener(_onZoomChanged);
+    _meetings?.removeListener(_meetingsChanged);
+    _calendarPrefs?.removeListener(_meetingsChanged);
     unawaited(_tray.dispose());
     panel.dispose();
     window = null;

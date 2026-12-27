@@ -477,6 +477,94 @@ void main() {
       );
     });
 
+    group('from an AppImage it can replace', () {
+      setUp(() => AppPlatform.debugIsReplaceableAppImageOverride = true);
+      tearDown(() => AppPlatform.debugIsReplaceableAppImageOverride = null);
+
+      testWidgets('downloads in the background and restarts into the '
+          'release, with the same words and switch as Windows', (tester) async {
+        final store = UpdateRowStore()..seedCheck(linux: true, appImage: true);
+        final launched = mockLaunches();
+        final installer = FakeUpdateInstaller();
+        AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
+        addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+        final updates = updateRowChecker(store, installer: installer);
+        await updates.checkIfDue();
+        await pumpUpdateRow(
+          tester,
+          store,
+          updates,
+          platform: TargetPlatform.linux,
+        );
+
+        expectRow(
+          tester,
+          title: 'Downloading version 1.0.1',
+          status: '50% · Current 1.0.0',
+        );
+        expect(find.byKey(const ValueKey('update-auto-download')), findsOne);
+        expect(
+          find.text(
+            'Checks for updates daily and downloads them in the background. '
+            'A downloaded update installs when you choose Update and restart.',
+          ),
+          findsOne,
+        );
+
+        installer.finish();
+        await tester.pumpAndSettle();
+        expectRow(
+          tester,
+          title: 'Version 1.0.1 is ready',
+          button: 'Update and restart',
+        );
+        await tester.tap(action());
+        await tester.pump();
+        expect(installer.installs, 1);
+        expectRow(tester, title: 'Restarting to update');
+        expect(launched, isEmpty, reason: 'no browser');
+      });
+
+      testWidgets('with automatic downloads off, Download fetches it in the '
+          'app rather than opening the page', (tester) async {
+        final store = UpdateRowStore()
+          ..put('updates.autoDownload.v1', false)
+          ..seedCheck(linux: true, appImage: true);
+        final launched = mockLaunches();
+        final installer = FakeUpdateInstaller();
+        await pumpUpdateRow(
+          tester,
+          store,
+          updateRowChecker(store, installer: installer),
+          platform: TargetPlatform.linux,
+        );
+
+        expectRow(
+          tester,
+          title: 'Version 1.0.1 available',
+          status: 'Current 1.0.0',
+          button: 'Download',
+        );
+        expect(
+          find.text(
+            'Checks for updates daily. Nothing downloads until you choose '
+            'Download.',
+          ),
+          findsOne,
+        );
+
+        await tester.tap(action());
+        await tester.pump();
+        expect(installer.downloads.single.appImages.keys, ['x86_64']);
+        expect(launched, isEmpty);
+        expectRow(
+          tester,
+          title: 'Downloading version 1.0.1',
+          status: '50% · Current 1.0.0',
+        );
+      });
+    });
+
     testWidgets('a Flatpak has no row, because Flatpak does the updating', (
       tester,
     ) async {

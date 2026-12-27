@@ -686,9 +686,9 @@ void main() {
       final work = folders.create('Work')!;
       folders.file(['offsite', 'budget'], work.id);
       await pump(tester);
-      await tester.tap(find.byKey(const ValueKey('home-title-folders')));
+      await tester.tap(find.byKey(const ValueKey('sidebar-menu')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(ValueKey('folder-${work.id}')));
+      await tester.tap(find.byKey(ValueKey('sidebar-notebook-${work.id}')));
       await tester.pumpAndSettle();
       return 'phone-folder-${work.id}';
     }
@@ -710,7 +710,7 @@ void main() {
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(page, findsNothing);
-      expect(find.byKey(const ValueKey('phone-folders')), findsOneWidget);
+      expect(find.byKey(const ValueKey('home-title-notes')), findsOneWidget);
     });
 
     testWidgets('a row that goes while open leaves Back as it was', (
@@ -727,16 +727,15 @@ void main() {
       expect(page, findsNothing);
       expect(BackEntry.anyOpen, isFalse);
 
-      await tester.tap(find.byKey(const ValueKey('home-title-folders')));
+      await tester.tap(find.byKey(const ValueKey('sidebar-menu')));
       await tester.pumpAndSettle();
       if (page.evaluate().isEmpty) {
         await tester.tap(
           find.byWidgetPredicate(
             (widget) =>
                 widget.key is ValueKey<String> &&
-                (widget.key! as ValueKey<String>).value.startsWith('folder-') &&
-                !(widget.key! as ValueKey<String>).value.startsWith(
-                  'folder-chevron-',
+                (widget.key! as ValueKey<String>).value.startsWith(
+                  'sidebar-notebook-',
                 ),
           ),
         );
@@ -787,7 +786,7 @@ void main() {
       await tester.dragFrom(Offset(10, y), const Offset(300, 0));
       await tester.pumpAndSettle();
       expect(page, findsNothing);
-      expect(find.byKey(const ValueKey('phone-folders')), findsOneWidget);
+      expect(find.byKey(const ValueKey('home-title-notes')), findsOneWidget);
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
     testWidgets('on an iPhone, a row swipe from 24 pt in opens the row on '
@@ -805,7 +804,7 @@ void main() {
 
   group("Home's page swipe", () {
     final tasksPage = find.byType(TasksScreen);
-    final foldersPage = find.byKey(const ValueKey('folders-drawings-tile'));
+    final sidebar = find.byKey(const ValueKey('sidebar-panel'));
 
     testWidgets('a drag on a row opens the row and stays on Notes', (
       tester,
@@ -838,7 +837,7 @@ void main() {
       await pump(tester);
       await _drag(tester, find.byKey(const ValueKey('home-title-notes')), -200);
       expect(tasksPage, findsOneWidget);
-      expect(foldersPage, findsNothing);
+      expect(sidebar, findsNothing);
     });
 
     testWidgets('a drag on the empty space under the rows turns to Tasks', (
@@ -904,10 +903,10 @@ void main() {
       folders.file(['budget'], clients.id);
       prefs.setFolderOpen(work.id, true);
       await pump(tester);
-      await tester.tap(find.byKey(const ValueKey('home-title-folders')));
+      await tester.tap(find.byKey(const ValueKey('sidebar-menu')));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(ValueKey('folder-${clients.id}')));
+      await tester.tap(find.byKey(ValueKey('sidebar-notebook-${clients.id}')));
       await tester.pumpAndSettle();
       expect(
         find.byKey(ValueKey('phone-folder-${clients.id}')),
@@ -915,9 +914,8 @@ void main() {
       );
       await expectSwipes(tester, 'Budget', 'budget');
 
+      // Back goes up to the notebook it sits in.
       await tester.tap(find.byKey(const ValueKey('page-back')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(ValueKey('folder-${work.id}')));
       await tester.pumpAndSettle();
       expect(find.byKey(ValueKey('phone-folder-${work.id}')), findsOneWidget);
       await expectSwipes(tester, 'Team offsite', 'offsite');
@@ -928,9 +926,9 @@ void main() {
       await notes.load();
       final drawing = notes.create(drawing: true);
       await pump(tester);
-      await tester.tap(find.byKey(const ValueKey('home-title-folders')));
+      await tester.tap(find.byKey(const ValueKey('sidebar-menu')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('folders-drawings-tile')));
+      await tester.tap(find.byKey(const ValueKey('sidebar-place-drawings')));
       await tester.pumpAndSettle();
       final row = find.byWidgetPredicate(
         (widget) => widget is NoteRow && widget.note.id == drawing.id,

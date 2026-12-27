@@ -148,8 +148,8 @@ Future<void> _opensAndBacks(
     );
   }
 
-  await tap(find.byKey(const ValueKey('home-title-folders')));
-  await tap(find.byKey(ValueKey('folder-${work.id}')));
+  await tap(find.byKey(const ValueKey('sidebar-menu')));
+  await tap(find.byKey(ValueKey('sidebar-notebook-${work.id}')));
   await open(find.widgetWithText(NoteRow, 'Acme brief'));
   await leave(
     "the phone's back from a note in a folder",

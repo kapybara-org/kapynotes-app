@@ -131,6 +131,7 @@ class LayoutPrefs extends ChangeNotifier {
   static const String _openFoldersKey = 'openFolders.v1';
   static const String _addNotesShownKey = 'addNotesShown.v1';
   static const String _signedOutHintShownKey = 'signedOutHintShown.v1';
+  static const String _talkIntroShownKey = 'talkIntroShown.v1';
   static const String _wasSignedInKey = 'wasSignedIn.v1';
   static const String _windowWidthKey = 'windowWidth.v1';
   static const String _windowHeightKey = 'windowHeight.v1';
@@ -156,6 +157,7 @@ class LayoutPrefs extends ChangeNotifier {
   static const String _cameraVideoKey = 'cameraVideo.v1';
   static const String _phoneNoteOpenKey = 'phoneNoteOpen.v1';
   static const String _phoneFoldersKey = 'phoneFoldersHeading.v1';
+  static const String _notebooksGridKey = 'notebooksGrid.v1';
   static const String _cameraDeviceKey = 'cameraDevice.v1';
 
   /// The version whose "What's new" notice was closed. A later version shows
@@ -210,6 +212,7 @@ class LayoutPrefs extends ChangeNotifier {
   Set<String> _openFolders = const {};
   bool _addNotesShown = true;
   bool _signedOutHintShown = false;
+  bool _talkIntroShown = false;
   bool _wasSignedIn = false;
   Size _windowSize = defaultWindowSize;
   Offset? _windowPosition;
@@ -248,6 +251,7 @@ class LayoutPrefs extends ChangeNotifier {
   bool _cameraVideo = false;
   bool _phoneNoteOpen = true;
   bool _phoneFoldersHeading = false;
+  bool _notebooksGrid = false;
   String? _cameraDevice;
   String? _dismissedWhatsNewVersion;
   bool _alwaysOnTop = false;
@@ -334,6 +338,10 @@ class LayoutPrefs extends ChangeNotifier {
   /// Whether the one hint that notes are only on this device, while nobody
   /// is signed in, has been shown. It shows once on an install, never again.
   bool get signedOutHintShown => _signedOutHintShown;
+
+  /// Whether a talk with Kapy has been started here after what talking does
+  /// was said, which is said before the first.
+  bool get talkIntroShown => _talkIntroShown;
 
   /// Whether this install has ever been signed in, so its notes have been in
   /// an account and signing out leaves them there as well as here.
@@ -607,6 +615,7 @@ class LayoutPrefs extends ChangeNotifier {
         _store.read<bool>(_notesPreviewsKey) ?? !AppPlatform.hasPointer;
     _addNotesShown = _store.read<bool>(_addNotesShownKey) ?? true;
     _signedOutHintShown = _store.read<bool>(_signedOutHintShownKey) ?? false;
+    _talkIntroShown = _store.read<bool>(_talkIntroShownKey) ?? false;
     _wasSignedIn = _store.read<bool>(_wasSignedInKey) ?? false;
     final open = _store.data[_openFoldersKey];
     _openFolders = Set.unmodifiable({
@@ -670,6 +679,7 @@ class LayoutPrefs extends ChangeNotifier {
     _cameraVideo = _store.read<bool>(_cameraVideoKey) ?? false;
     _phoneNoteOpen = _store.read<bool>(_phoneNoteOpenKey) ?? true;
     _phoneFoldersHeading = _store.read<bool>(_phoneFoldersKey) ?? false;
+    _notebooksGrid = _store.read<bool>(_notebooksGridKey) ?? false;
     _cameraDevice = _store.read<String>(_cameraDeviceKey);
     final dismissed = _store.read<String>(_whatsNewDismissedKey)?.trim();
     _dismissedWhatsNewVersion = dismissed == null || dismissed.isEmpty
@@ -1173,6 +1183,17 @@ class LayoutPrefs extends ChangeNotifier {
     _store.put(_phoneFoldersKey, value);
   }
 
+  /// Whether a phone's sidebar shows the notebooks as a grid of covers
+  /// rather than a list, as it was last switched.
+  bool get notebooksGrid => _notebooksGrid;
+
+  set notebooksGrid(bool value) {
+    if (value == _notebooksGrid) return;
+    _notebooksGrid = value;
+    _store.put(_notebooksGridKey, value);
+    notifyListeners();
+  }
+
   /// Whether the camera was last left in Video, which it opens in next time.
   bool get cameraVideo => _cameraVideo;
 
@@ -1271,6 +1292,12 @@ class LayoutPrefs extends ChangeNotifier {
     if (_signedOutHintShown) return;
     _signedOutHintShown = true;
     _store.putNow(_signedOutHintShownKey, true);
+  }
+
+  void markTalkIntroShown() {
+    if (_talkIntroShown) return;
+    _talkIntroShown = true;
+    _store.putNow(_talkIntroShownKey, true);
   }
 
   void markWasSignedIn() {

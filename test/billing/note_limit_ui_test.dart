@@ -274,7 +274,7 @@ void main() {
     await pumpOverTheLimit(tester);
     final before = notes.allNotes.length;
 
-    await tester.tap(find.byKey(const ValueKey('sidebar-new-note')));
+    await tester.tap(find.byKey(const ValueKey('page-new')));
     await tester.pumpAndSettle();
 
     expect(notes.allNotes, hasLength(before));
@@ -304,7 +304,7 @@ void main() {
         store: FakePurchaseStore(supported: false),
         launchWebCheckout: (_) async => true,
       );
-      await tester.tap(find.byKey(const ValueKey('sidebar-new-note')));
+      await tester.tap(find.byKey(const ValueKey('page-new')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('note-limit-get-pro')));
       await tester.pumpAndSettle();

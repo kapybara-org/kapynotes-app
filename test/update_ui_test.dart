@@ -401,8 +401,9 @@ void main() {
     expect(tester.widget<CapsuleButton>(restart).onPressed, isNull);
   });
 
-  testWidgets('short of room the row gives way in turn: the date folds into '
-      'the capsule, then Update moves into More', (tester) async {
+  testWidgets('short of room the row gives way in turn: the date keeps its '
+      "place leading the row while the right end's own give way, then Update "
+      'moves into More', (tester) async {
     final store = _MemoryStore();
     final (checker, installer) = await _readyChecker(store);
     await _pump(tester, store, checker: checker);
@@ -431,9 +432,18 @@ void main() {
     expect(dayInCapsule, findsNothing);
     expect(dot, findsNothing);
 
+    final leading = tester.getRect(
+      find.byKey(const ValueKey('day-strip-date')),
+    );
+    expect(leading.right, lessThan(tester.getRect(actions).left));
+
     await width(880);
     expect(restart, findsOneWidget);
-    expect(dayInCapsule, findsOneWidget);
+    expect(dayInCapsule, findsNothing);
+    expect(
+      tester.getRect(find.byKey(const ValueKey('day-strip-date'))),
+      leading,
+    );
     expect(dot, findsNothing);
 
     await width(480);
@@ -524,10 +534,9 @@ void main() {
     expect(find.byKey(const ValueKey('day-month')), findsOneWidget);
   });
 
-  testWidgets('short of room the day navigator opens whole in its capsule, '
-      'hanging past the right end, and the row keeps its stage', (
-    tester,
-  ) async {
+  testWidgets('short of room the day navigator opens from its place leading '
+      'the row, over the tabs and short of the right end, and the row keeps '
+      'its stage', (tester) async {
     final store = _MemoryStore();
     final (checker, _) = await _readyChecker(store);
     await _pump(tester, store, checker: checker);
@@ -543,9 +552,9 @@ void main() {
         of: find.byKey(const ValueKey('page-actions')),
         matching: find.byKey(const ValueKey('day-navigator')),
       ),
-      findsOneWidget,
+      findsNothing,
     );
-    expect(navigator.left, lessThan(rightEnd(tester).left));
+    expect(navigator.right, lessThanOrEqualTo(rightEnd(tester).left));
     await tester.tapAt(Offset(navigator.left + 14, navigator.center.dy));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('day-month')), findsOneWidget);
