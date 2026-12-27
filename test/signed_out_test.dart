@@ -201,10 +201,12 @@ void main() {
       },
     );
 
-    testWidgets("signed out on a phone's Folders, the title row's S says so "
-        'too', (tester) async {
+    testWidgets("signed out on a phone's Drawings, the title row's S says "
+        'so too', (tester) async {
       await pumpPhone(tester);
-      await tester.tap(find.byKey(const ValueKey('home-title-folders')));
+      await tester.tap(find.byKey(const ValueKey('sidebar-menu')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('sidebar-place-drawings')));
       await tester.pumpAndSettle();
       expect(mark(phoneAccount), findsOneWidget);
     });

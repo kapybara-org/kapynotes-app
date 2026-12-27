@@ -6,7 +6,13 @@ import 'package:flutter/physics.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter/rendering.dart'
-    show BoxHitTestEntry, BoxHitTestResult, RenderStack;
+    show
+        BoxHitTestEntry,
+        BoxHitTestResult,
+        BoxParentData,
+        RenderProxyBox,
+        RenderShiftedBox,
+        RenderStack;
 import 'package:flutter/services.dart'
     show KeyDownEvent, KeyRepeatEvent, LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
@@ -126,8 +132,9 @@ Map<DateTime, int> _countsByDay(
   DateTime? Function(Note note)? ownDay,
 ) {
   final counts = <DateTime, int>{};
+  final dayOf = noteDays(displayTime);
   for (final note in notes) {
-    final day = noteDay(note, displayTime, ownDay: ownDay?.call(note));
+    final day = dayOf(note, ownDay: ownDay?.call(note));
     counts[day] = (counts[day] ?? 0) + 1;
   }
   return counts;
@@ -963,6 +970,36 @@ Future<DateTime?> showDayPicker(
   );
 }
 
+/// The forms the day takes at rest at the start of the toolbar row, the
+/// first that fits its room: "‹ Fri 21 Nov ›", then "‹ Fri 21 ›", then
+/// "Fri 21" alone, which still opens the navigator and steps with ← and →.
+/// ‹ and › never stand without the day between them.
+enum DayRest {
+  whole(arrows: true, month: true),
+  short(arrows: true, month: false),
+  day(arrows: false, month: false);
+
+  const DayRest({required this.arrows, required this.month});
+
+  final bool arrows;
+  final bool month;
+}
+
+/// Puts the [DayNavigator] under it at the start of the toolbar row, after
+/// the way to the list and New, in [rest] form: it grows open rightwards
+/// from its left edge, over what follows it, rather than leftwards.
+class DayLeads extends InheritedWidget {
+  const DayLeads({super.key, required this.rest, required super.child});
+
+  final DayRest rest;
+
+  static DayRest? of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<DayLeads>()?.rest;
+
+  @override
+  bool updateShouldNotify(DayLeads oldWidget) => rest != oldWidget.rest;
+}
+
 /// The page's day in the toolbar row (Liquid Glass, Final M1): "‹ Fri 21
 /// Nov ›" at rest, where ‹ and › step a day.
 ///
@@ -1002,6 +1039,38 @@ class DayNavigator extends StatefulWidget {
   static const Duration openDelay = Duration(milliseconds: 120);
   static const Duration closeDelay = Duration(milliseconds: 400);
 
+  /// How wide it stands at rest in [rest] form at the start of the row, in
+  /// its capsule, for the widest day and month at the reader's text size.
+  static double restWidth(BuildContext context, DayRest rest) {
+    var label = 0.0;
+    for (final text
+        in rest.month
+            ? const ['Wed 30 Sep', 'Wed 30 May', 'Wed 30 Mar', 'Wed 30 Nov']
+            : const ['Wed 30']) {
+      final painter = TextPainter(
+        text: TextSpan(
+          text: text,
+          style: _chrome(
+            13,
+            16,
+            FontWeight.w500,
+            const Color(0xFF000000),
+          ).copyWith(fontFeatures: _figures),
+        ),
+        textScaler: MediaQuery.textScalerOf(context),
+        textDirection: TextDirection.ltr,
+        maxLines: 1,
+      )..layout();
+      label = math.max(label, painter.width);
+      painter.dispose();
+    }
+    return (2 * ChromeCapsule.side +
+            20 +
+            label +
+            (rest.arrows ? 2 * CapsuleButton.width : 0))
+        .ceilToDouble();
+  }
+
   @override
   State<DayNavigator> createState() => _DayNavigatorState();
 }
@@ -1028,6 +1097,7 @@ class _DayNavigatorState extends State<DayNavigator> {
 
   @override
   void dispose() {
+    _giveBack?.call();
     _timer?.cancel();
     _focus
       ..removeListener(_onFocus)
@@ -1038,18 +1108,30 @@ class _DayNavigatorState extends State<DayNavigator> {
   void _onFocus() {
     if (_focus.hasFocus) {
       _setOpen(true);
-    } else {
+    } else if (_pointed || _monthOpen) {
       _closeSoon();
+    } else {
+      // The keyboard gone on, as Tab to the tabs it lies over, it shuts at
+      // once, so what it covered is there to take the keyboard.
+      _setOpen(false);
     }
   }
 
   void _setOpen(bool open) {
     _timer?.cancel();
     if (_open == open || !mounted) return;
+    final hangs = _hangs;
+    final rest = hangs != null && hangs.mounted
+        ? hangs.findRenderObject()
+        : null;
     setState(() {
       _open = open;
-      if (open) _room = _roomNow();
+      if (open) {
+        _room = _roomNow();
+        _restWidth = rest is RenderBox && rest.hasSize ? rest.size.width : null;
+      }
     });
+    if (!open) _take(false);
     if (open) _watchRoom();
     // For the actions' capsule, which holds its width while it is open,
     // and for what it comes to cover, which fades beneath it.
@@ -1065,8 +1147,82 @@ class _DayNavigatorState extends State<DayNavigator> {
   double? _room;
   bool _watchingRoom = false;
 
+  /// Whether, open in the actions' capsule with no form short enough for
+  /// the room before it, it takes the whole capsule instead: it keeps the
+  /// width it had at rest and hangs on from there over what else the
+  /// capsule holds, which steps out beneath it, so the capsule keeps its
+  /// edges (rc-log741 add.5).
+  bool _takes = false;
+
+  /// Its width at rest in the actions' capsule, as it opened.
+  double? _restWidth;
+
+  /// The room it has in the actions' capsule, from its place to the
+  /// capsule's end, where it takes the capsule; it is made smaller rather
+  /// than reach past it.
+  double? _capsuleRoom;
+
+  double? _capsuleRoomNow() {
+    final hangs = _hangs;
+    final box = hangs != null && hangs.mounted
+        ? hangs.findRenderObject()
+        : null;
+    if (box is! RenderBox) return null;
+    final right = RowStart.toRightOf(context, box);
+    final row = RowStart.widthOf(context);
+    if (right == null || row == null) return null;
+    return math.max(0.0, row - ChromeCapsule.side - right + box.size.width);
+  }
+
+  /// The open row it shows, to know whether its least form fits its room.
+  BuildContext? _openRow;
+
+  /// What it takes its room from in the actions' capsule: its place there.
+  BuildContext? _hangs;
+
+  VoidCallback? _giveBack;
+
+  void _take(bool takes) {
+    if (takes == _takes) return;
+    if (takes) {
+      _giveBack ??= GivesCapsule.take(context);
+    } else {
+      _giveBack?.call();
+      _giveBack = null;
+    }
+    setState(() => _takes = takes);
+  }
+
+  /// Its place at rest at the row's start, which it grows open from.
+  BuildContext? _spot;
+
+  /// Leading the row, how far it may reach rightwards from its place, to
+  /// the row's right end, and past that back leftwards over the way to the
+  /// list and New, to the row's start.
+  ({double left, double right})? _leadRoom;
+
+  ({double left, double right})? _leadRoomNow() {
+    final spot = _spot;
+    final box = spot != null && spot.mounted ? spot.findRenderObject() : null;
+    if (box is! RenderBox || !box.hasSize) return null;
+    final right = RowStart.toEndFrom(context, box);
+    final end = RowStart.toRightOf(context, box);
+    if (right == null || end == null) return null;
+    return (left: math.max(0.0, end - box.size.width), right: right);
+  }
+
   double? _roomNow() {
-    final faces = _faces;
+    if (DayLeads.of(context) != null) {
+      final room = _leadRoomNow();
+      _leadRoom = room;
+      return room == null
+          ? null
+          : math.max(0.0, room.left + room.right - 2 * ChromeCapsule.side);
+    }
+    final faces = switch (_hangs) {
+      final hangs? when hangs.mounted && RowFold.of(context) => hangs,
+      _ => _faces,
+    };
     final box = faces != null && faces.mounted
         ? faces.findRenderObject()
         : null;
@@ -1093,6 +1249,23 @@ class _DayNavigatorState extends State<DayNavigator> {
           : was == null || (room - was).abs() > 0.5) {
         setState(() => _room = room);
       }
+      final capsuleRoom = _capsuleRoomNow();
+      final wasCapsule = _capsuleRoom;
+      if (capsuleRoom == null
+          ? wasCapsule != null
+          : wasCapsule == null || (capsuleRoom - wasCapsule).abs() > 0.5) {
+        setState(() => _capsuleRoom = capsuleRoom);
+      }
+      final row = _openRow;
+      final shown = row != null && row.mounted ? row.findRenderObject() : null;
+      _take(
+        room != null &&
+            _restWidth != null &&
+            RowFold.of(context) &&
+            shown is RenderBox &&
+            shown.hasSize &&
+            shown.size.width > room + 0.5,
+      );
       WidgetsBinding.instance.addPostFrameCallback(frame);
     }
 
@@ -1197,9 +1370,12 @@ class _DayNavigatorState extends State<DayNavigator> {
       widget.ownDay,
     );
     final still = MediaQuery.disableAnimationsOf(context);
-    final label =
-        '${SidebarTimestamp.weekdayAndDay(shown)} '
-        '${SidebarTimestamp.shortMonth(shown)}';
+    final leads = DayLeads.of(context);
+    final rest = leads ?? DayRest.whole;
+    final label = rest.month
+        ? '${SidebarTimestamp.weekdayAndDay(shown)} '
+              '${SidebarTimestamp.shortMonth(shown)}'
+        : SidebarTimestamp.weekdayAndDay(shown);
 
     Widget arrow(String? key, String tooltip, KapyIconData icon, int by) =>
         CapsuleButton(
@@ -1214,12 +1390,13 @@ class _DayNavigatorState extends State<DayNavigator> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          arrow(
-            live ? 'day-strip-back' : null,
-            'The day before',
-            KapyIcons.chevronLeftRounded,
-            -1,
-          ),
+          if (rest.arrows)
+            arrow(
+              live ? 'day-strip-back' : null,
+              'The day before',
+              KapyIcons.chevronLeftRounded,
+              -1,
+            ),
           GestureDetector(
             key: live ? const ValueKey('day-strip-date') : null,
             behavior: HitTestBehavior.opaque,
@@ -1246,12 +1423,13 @@ class _DayNavigatorState extends State<DayNavigator> {
               ),
             ),
           ),
-          arrow(
-            live ? 'day-strip-forward' : null,
-            'The day after',
-            KapyIcons.chevronRightRounded,
-            1,
-          ),
+          if (rest.arrows)
+            arrow(
+              live ? 'day-strip-forward' : null,
+              'The day after',
+              KapyIcons.chevronRightRounded,
+              1,
+            ),
         ],
       ),
     );
@@ -1338,14 +1516,34 @@ class _DayNavigatorState extends State<DayNavigator> {
     // open the month, so Tab never lands on what closes behind it. Short of
     // room in the row it takes the first of its forms that fits.
     final room = _room;
+    Widget measured(Widget row) => Builder(
+      builder: (context) {
+        _openRow = context;
+        return row;
+      },
+    );
+    // Taking the whole capsule, it shows its least form, the day as near
+    // as it can be to where it was.
     final open = ExcludeFocus(
       child: room == null
           ? openRow(_OpenForm.whole)
+          : _takes
+          ? ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: _capsuleRoom ?? double.infinity,
+              ),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: measured(openRow(_OpenForm.dayAlone)),
+              ),
+            )
           : FirstFit(
               maxWidth: room,
               stages: _OpenForm.values.length,
               content: (shown, widget.picked),
-              builder: (context, stage) => openRow(_OpenForm.values[stage]),
+              builder: (context, stage) =>
+                  measured(openRow(_OpenForm.values[stage])),
             ),
     );
 
@@ -1353,7 +1551,7 @@ class _DayNavigatorState extends State<DayNavigator> {
     // capsule, and grows leftwards within it. Moving out, its own capsule
     // comes out of that one; moving in, the day fades in as the capsule
     // grows round it.
-    final inline = RowFold.of(context);
+    final inline = leads == null && RowFold.of(context);
     final moved = _wasInline != null && _wasInline != inline;
     _wasInline = inline;
     final face = _open
@@ -1371,11 +1569,15 @@ class _DayNavigatorState extends State<DayNavigator> {
         : AnimatedSwitcher(
             duration: GlassMotion.fade,
             layoutBuilder: (current, previous) => Stack(
-              alignment: Alignment.centerRight,
+              alignment: leads == null
+                  ? Alignment.centerRight
+                  : Alignment.centerLeft,
               clipBehavior: Clip.none,
               children: [
                 for (final face in previous)
-                  Positioned(top: 0, bottom: 0, right: 0, child: face),
+                  leads == null
+                      ? Positioned(top: 0, bottom: 0, right: 0, child: face)
+                      : Positioned(top: 0, bottom: 0, left: 0, child: face),
                 ?current,
               ],
             ),
@@ -1453,10 +1655,21 @@ class _DayNavigatorState extends State<DayNavigator> {
       },
     );
 
-    if (inline) return live(capsule);
+    if (inline) {
+      return Builder(
+        builder: (context) {
+          _hangs = context;
+          return _HangsOn(
+            width: _takes ? _restWidth : null,
+            child: live(capsule),
+          );
+        },
+      );
+    }
     // Outermost, so a click on the open week left of the date's place
     // still lands.
-    return _Overhang(
+    final overhang = _Overhang(
+      leads: leads != null,
       children: [
         // Holds the date's place at rest, so the row never moves.
         ExcludeSemantics(
@@ -1469,8 +1682,25 @@ class _DayNavigatorState extends State<DayNavigator> {
             ),
           ),
         ),
-        Positioned(top: 0, right: 0, child: live(capsule)),
+        if (leads == null)
+          Positioned(top: 0, right: 0, child: live(capsule))
+        else
+          Positioned(
+            top: 0,
+            left: 0,
+            child: _ReachesBack(
+              room: _open ? _leadRoom : null,
+              child: live(capsule),
+            ),
+          ),
       ],
+    );
+    if (leads == null) return overhang;
+    return Builder(
+      builder: (context) {
+        _spot = context;
+        return overhang;
+      },
     );
   }
 }
@@ -1618,12 +1848,123 @@ class _MonthButtonState extends State<_MonthButton> {
   }
 }
 
+/// As wide as [width] when given, its child laid out at its own width from
+/// its left edge and taking the pointer where it hangs on past the right:
+/// the open navigator taking the actions' capsule, over what else it holds.
+class _HangsOn extends SingleChildRenderObjectWidget {
+  const _HangsOn({required this.width, super.child});
+
+  final double? width;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderHangsOn(width);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderHangsOn renderObject) =>
+      renderObject.width = width;
+}
+
+class _RenderHangsOn extends RenderProxyBox {
+  _RenderHangsOn(this._width);
+
+  double? _width;
+  set width(double? value) {
+    if (value == _width) return;
+    _width = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void performLayout() {
+    final child = this.child;
+    if (child == null) {
+      size = constraints.smallest;
+      return;
+    }
+    child.layout(constraints, parentUsesSize: true);
+    final width = _width;
+    size = constraints.constrain(
+      Size(
+        width == null ? child.size.width : math.min(child.size.width, width),
+        child.size.height,
+      ),
+    );
+  }
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    if (!hitTestChildren(result, position: position)) return false;
+    result.add(BoxHitTestEntry(this, position));
+    return true;
+  }
+}
+
+/// Its child at its left edge, or as far back leftwards as it must to end
+/// within [right] of it: the navigator open at the row's start, short of
+/// room before the row's right end, over the way to the list and New.
+class _ReachesBack extends SingleChildRenderObjectWidget {
+  const _ReachesBack({required this.room, super.child});
+
+  /// How far it may reach left and right of its place; null where it stays.
+  final ({double left, double right})? room;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderReachesBack(room);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderReachesBack renderObject,
+  ) => renderObject.room = room;
+}
+
+class _RenderReachesBack extends RenderShiftedBox {
+  _RenderReachesBack(this._room) : super(null);
+
+  ({double left, double right})? _room;
+  set room(({double left, double right})? value) {
+    if (value == _room) return;
+    _room = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void performLayout() {
+    final child = this.child;
+    if (child == null) {
+      size = constraints.smallest;
+      return;
+    }
+    child.layout(constraints.loosen(), parentUsesSize: true);
+    size = constraints.constrain(child.size);
+    final room = _room;
+    (child.parentData! as BoxParentData).offset = Offset(
+      room == null
+          ? 0
+          : math.max(-room.left, math.min(0.0, room.right - child.size.width)),
+      0,
+    );
+  }
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    if (!hitTestChildren(result, position: position)) return false;
+    result.add(BoxHitTestEntry(this, position));
+    return true;
+  }
+}
+
 /// A stack as big as its first child that also takes the pointer over
 /// what its others hang out over: the navigator, grown leftwards past the
-/// date's own place.
+/// date's own place, or rightwards where it [leads] the row.
 class _Overhang extends Stack {
-  const _Overhang({required super.children})
-    : super(clipBehavior: Clip.none, alignment: Alignment.centerRight);
+  const _Overhang({required bool leads, required super.children})
+    : super(
+        clipBehavior: Clip.none,
+        alignment: leads ? Alignment.centerLeft : Alignment.centerRight,
+      );
 
   @override
   RenderStack createRenderObject(BuildContext context) => _RenderOverhang(

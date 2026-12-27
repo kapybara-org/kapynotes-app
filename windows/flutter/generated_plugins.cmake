@@ -8,10 +8,10 @@ list(APPEND FLUTTER_PLUGIN_LIST
   connectivity_plus
   desktop_drop
   file_selector_windows
-  flutter_gemma
   flutter_secure_storage_windows
   hotkey_manager_windows
   just_audio_windows
+  flutter_gemma
   local_auth_windows
   pasteboard
   printing

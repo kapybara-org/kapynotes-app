@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart' show Alignment;
+import 'package:flutter/widgets.dart' show Alignment, WidgetsBinding;
 import 'package:screen_retriever/screen_retriever.dart';
 import 'package:window_manager/window_manager.dart';
 
@@ -116,6 +116,73 @@ Future<bool> _canRestore(Rect savedBounds) async {
     // the user's exact saved position is a better fallback than discarding it.
     debugPrint('KapyNotes: could not validate the saved display: $error');
     return true;
+  }
+}
+
+/// screen_retriever, asked with the main window's pixel ratio.
+///
+/// The package's own calls take the ratio from `platformDispatcher.views
+/// .single`, which throws once the Mac's menu bar panel has opened and the app
+/// has a second view: the work area then went unread, and a zoomed window
+/// could grow past its screen (KAP-1015). window_manager's alignment asks
+/// screen_retriever too, so this stands in for the package everywhere.
+class MainWindowScreens extends ScreenRetrieverPlatform {
+  static const _channel = MethodChannel(
+    'dev.leanflutter.plugins/screen_retriever',
+  );
+  static const _events = EventChannel(
+    'dev.leanflutter.plugins/screen_retriever_event',
+  );
+
+  /// Puts this in the package's place, for every caller.
+  static void install() =>
+      ScreenRetrieverPlatform.instance = MainWindowScreens();
+
+  Map<String, Object?> get _arguments {
+    final dispatcher = WidgetsBinding.instance.platformDispatcher;
+    final window = dispatcher.implicitView ?? dispatcher.views.first;
+    return {'devicePixelRatio': window.devicePixelRatio};
+  }
+
+  @override
+  Stream<Map<Object?, Object?>> get onScreenEventReceiver =>
+      _events.receiveBroadcastStream().cast<Map<Object?, Object?>>();
+
+  @override
+  Future<Offset> getCursorScreenPoint() async {
+    final Map<Object?, Object?>? point = await _channel.invokeMethod(
+      'getCursorScreenPoint',
+      _arguments,
+    );
+    if (point == null) throw Exception('Unable to get cursor screen point.');
+    return Offset(
+      (point['dx']! as num).toDouble(),
+      (point['dy']! as num).toDouble(),
+    );
+  }
+
+  @override
+  Future<Display> getPrimaryDisplay() async {
+    final Map<Object?, Object?>? display = await _channel.invokeMethod(
+      'getPrimaryDisplay',
+      _arguments,
+    );
+    if (display == null) throw Exception('Unable to get primary display.');
+    return Display.fromJson(display.cast<String, dynamic>());
+  }
+
+  @override
+  Future<List<Display>> getAllDisplays() async {
+    final Map<Object?, Object?>? all = await _channel.invokeMethod(
+      'getAllDisplays',
+      _arguments,
+    );
+    final displays = [
+      for (final display in (all?['displays'] as List?) ?? const [])
+        Display.fromJson(Map<String, dynamic>.from(display as Map)),
+    ];
+    if (displays.isEmpty) throw Exception('Unable to get all displays.');
+    return displays;
   }
 }
 

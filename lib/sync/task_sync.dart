@@ -209,8 +209,13 @@ class TaskSync {
         await _pass();
         _refused(null);
       } on SyncRefusedException catch (error) {
-        // Not Pro, or a server from before tasks: nothing is wrong to show.
-        if (error.code == proRequiredCode || error.status == 404) return;
+        // Not Pro, a device waiting for a place, or a server from before
+        // tasks: nothing is wrong to show.
+        if (error.code == proRequiredCode ||
+            error.code == deviceWaitingCode ||
+            error.status == 404) {
+          return;
+        }
         _refused(
           error.code == 'too many tasks'
               ? 'Too many tasks to sync. Delete some to sync again.'

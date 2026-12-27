@@ -1,9 +1,13 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/calendar/calendar_model.dart';
+import 'package:kapy_notes/calendar/calendar_prefs.dart';
+import 'package:kapy_notes/calendar/next_meetings.dart';
 import 'package:kapy_notes/core/desktop_integration.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/system_shutdown.dart';
+import 'package:kapy_notes/core/window_chrome.dart';
 import 'package:kapy_notes/core/window_pin.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
@@ -498,6 +502,15 @@ void main() {
 
     integration.onWindowFocus();
     expect(opened, 2);
+  });
+
+  test('follows the window into full screen and out, for the bar that steps '
+      "past a Mac's window buttons only outside it", () {
+    addTearDown(() => WindowChrome.fullScreen.value = false);
+    integration.onWindowEnterFullScreen();
+    expect(WindowChrome.fullScreen.value, isTrue);
+    integration.onWindowLeaveFullScreen();
+    expect(WindowChrome.fullScreen.value, isFalse);
   });
 
   test('a tray that will not appear leaves the close button alone', () async {
@@ -1060,6 +1073,244 @@ void main() {
       panel.answers['isControlPressed'] = true;
       expect(await subject.panel.click(), isFalse);
       expect(panel.calls, isNot(contains('show')));
+    });
+  });
+
+  group('the meetings on the icon', () {
+    final now = DateTime(2027, 1, 8, 10, 18);
+    late CalendarPrefs calendarPrefs;
+    late List<CalendarEvent> calendar;
+    late List<String> asked;
+    late List<Uri> opened;
+
+    CalendarEvent meeting(
+      String title,
+      DateTime start, {
+      Uri? link,
+      Duration length = const Duration(minutes: 30),
+    }) => CalendarEvent(
+      kind: CalendarKind.google,
+      accountId: 'a',
+      calendarId: 'c',
+      eventId: title,
+      title: title,
+      start: start.toUtc(),
+      end: start.add(length).toUtc(),
+      videoLink: link,
+    );
+
+    final standup = meeting(
+      'Standup',
+      DateTime(2027, 1, 8, 10, 30),
+      link: Uri.parse('https://example.com/standup'),
+    );
+    final pricing = meeting(
+      'Pricing review with Arjun',
+      DateTime(2027, 1, 8, 14),
+      link: Uri.parse('https://example.com/pricing'),
+    );
+    final review = meeting('Design review', DateTime(2027, 1, 8, 16, 30));
+    final dinner = meeting('Dinner with Priya', DateTime(2027, 1, 8, 19, 30));
+
+    Future<(DesktopIntegration, NextMeetings)> start() async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
+      calendarPrefs = CalendarPrefs(_MemoryStore());
+      asked = [];
+      opened = [];
+      final subject = DesktopIntegration(
+        layoutPrefs: prefs,
+        openLink: (link) async {
+          opened.add(link);
+          return true;
+        },
+      );
+      addTearDown(subject.dispose);
+      subject.window = (
+        openNote: (_) {},
+        openNewNote: (_) {},
+        openTasks: () {},
+        openTask: (_) {},
+        openMeeting: (_) {},
+        showMeeting: (event) => asked.add(event.title),
+        find: () {},
+        newTask: () {},
+        openSettings: () {},
+        openKeepRunning: () {},
+        openMenuBarSettings: () => asked.add('menu bar settings'),
+        explainNoteLimit: () {},
+      );
+      prefs.keepRunningInBackground = false;
+      await settle();
+      prefs.keepRunningInBackground = true;
+      await settle();
+      final meetings = NextMeetings(
+        read: (from, to) async => calendar,
+        isOn: () =>
+            subject.showsTrayIcon &&
+            calendarPrefs.menuBarMeetings != MenuBarMeetings.off,
+        switchChanges: Listenable.merge([calendarPrefs, subject]),
+        now: () => now,
+      );
+      addTearDown(meetings.dispose);
+      subject.showMeetings(meetings, calendarPrefs);
+      tray.calls.clear();
+      await meetings.start();
+      await settle();
+      return (subject, meetings);
+    }
+
+    /// A click on the menu's item [key], as the tray's runner reports it.
+    Future<void> click(String key) async {
+      final items =
+          ((tray.lastArguments['setContextMenu'] as Map)['menu']
+                  as Map)['items']
+              as List;
+      final id =
+          (items.firstWhere((item) => (item as Map)['key'] == key)
+              as Map)['id'];
+      await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .handlePlatformMessage(
+            'tray_manager',
+            const StandardMethodCodec().encodeMethodCall(
+              MethodCall('onTrayMenuItemClick', {'id': id}),
+            ),
+            (_) {},
+          );
+    }
+
+    List<Object?> menuLabels() => [
+      for (final item
+          in ((tray.lastArguments['setContextMenu'] as Map)['menu']
+                  as Map)['items']
+              as List)
+        (item as Map)['type'] == 'separator' ? '—' : item['label'],
+    ];
+
+    test('Windows: the next three head the menu, with Join for the one about '
+        'to start, and the countdown is in the tooltip', () async {
+      calendar = [standup, pricing, review, dinner];
+      await start();
+
+      expect(menuLabels(), [
+        'Standup · in 12 min',
+        'Pricing review with Arjun · 14:00',
+        'Design review · 16:30',
+        '—',
+        'Join Standup',
+        '—',
+        'Choose what shows here…',
+        '—',
+        'Open Kapy Notes',
+        'New note',
+        '—',
+        'Quit Kapy Notes',
+      ]);
+      expect(tray.lastArguments['setToolTip'], {
+        'toolTip': 'Kapy Notes · Standup in 12 min',
+      });
+    });
+
+    test(
+      'Join waits until a meeting with a call is less than an hour away',
+      () async {
+        calendar = [review, pricing];
+        await start();
+        expect(menuLabels().take(3), [
+          'Pricing review with Arjun · 14:00',
+          'Design review · 16:30',
+          '—',
+        ]);
+      },
+    );
+
+    test('no Join for a call more than an hour away', () async {
+      calendar = [pricing, review];
+      await start();
+      expect(
+        menuLabels().where((label) => '$label'.startsWith('Join')),
+        isEmpty,
+      );
+    });
+
+    test(
+      'Only the time keeps the name out of the tooltip, not the menu',
+      () async {
+        calendar = [standup];
+        await start();
+        calendarPrefs.menuBarMeetings = MenuBarMeetings.timeOnly;
+        await settle();
+        expect(tray.lastArguments['setToolTip'], {
+          'toolTip': 'Kapy Notes · Event in 12 min',
+        });
+        expect(menuLabels().first, 'Standup · in 12 min');
+      },
+    );
+
+    test('Off takes everything away and stops reading', () async {
+      calendar = [standup];
+      final (_, meetings) = await start();
+      calendarPrefs.menuBarMeetings = MenuBarMeetings.off;
+      await settle();
+      expect(meetings.isOn, isFalse);
+      expect(tray.lastArguments['setToolTip'], {'toolTip': 'Kapy Notes'});
+      expect(menuLabels().first, 'Open Kapy Notes');
+    });
+
+    test('with no calendar, or nothing in the next 24 hours, the menu is as '
+        'it was', () async {
+      calendar = [];
+      await start();
+      expect(tray.calls, isNot(contains('setContextMenu')));
+      expect(tray.calls, isNot(contains('setToolTip')));
+    });
+
+    test('a row opens its meeting in the window, and Join its call', () async {
+      calendar = [standup, pricing];
+      final (subject, _) = await start();
+      expect(subject.showsTrayIcon, isTrue);
+      await click('meeting-1');
+      await settle();
+      await settle();
+      expect(asked, ['Pricing review with Arjun']);
+      await click('join');
+      expect(opened, [standup.videoLink]);
+    });
+
+    test("the menu's Choose what shows here opens Settings at the icon's "
+        'group', () async {
+      calendar = [standup];
+      await start();
+      await click('choose-meetings');
+      await settle();
+      await settle();
+      expect(asked, ['menu bar settings']);
+    });
+
+    test('a row says the time left of a meeting that is on, unless that is '
+        'turned off', () async {
+      calendar = [
+        meeting(
+          'Bengaluru sync',
+          now.subtract(const Duration(minutes: 37)),
+          length: const Duration(minutes: 90),
+        ),
+      ];
+      await start();
+      expect(menuLabels().first, 'Bengaluru sync · 53 min left');
+      calendarPrefs.menuBarTimeLeft = false;
+      await settle();
+      await settle();
+      expect(menuLabels().first, 'Bengaluru sync · now');
+    });
+
+    test('the icon leaving takes the reading with it', () async {
+      calendar = [standup];
+      final (_, meetings) = await start();
+      expect(meetings.isOn, isTrue);
+      prefs.keepRunningInBackground = false;
+      await settle();
+      expect(meetings.isOn, isFalse);
+      expect(meetings.meetings, isEmpty);
     });
   });
 }
