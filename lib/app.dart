@@ -1087,7 +1087,10 @@ class _KapyNotesAppState extends State<KapyNotesApp>
         _ => _recordedMeeting,
       },
     );
-    writer.placer = _placeMeeting;
+    writer
+      ..placer = _placeMeeting
+      ..onNews = _onMeetingNews;
+    widget.desktopIntegration?.summonInstead = _openReadyMeeting;
     recorder.addListener(() => _onMeetingRecorder(recorder, writer));
     _localModels?.addListener(() => unawaited(writer.drain()));
     _followMeetingLimit();
@@ -1179,6 +1182,59 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       placed.attachments,
     );
     return noteId;
+  }
+
+  /// What the live control says as a recording that just ended is
+  /// written up: nothing about a note the person has in front of them, or
+  /// keeps in Hidden Notes.
+  void _onMeetingNews(MeetingNoteNews news) {
+    final control = _meetingControl;
+    if (control == null) return;
+    final note = widget.notes.byId(news.noteId);
+    final quiet =
+        note == null ||
+        note.isHidden ||
+        (_meetingNotes?.inFront?.call(news.noteId) ?? false);
+    switch (news) {
+      case MeetingNoteWriting(:final about, :final left):
+        if (!quiet) control.writing(about.title, left);
+      case MeetingNoteSettled(:final noteId, :final about, :final ref):
+        control.ready(
+          quiet
+              ? null
+              : NotesReady(
+                  noteId: noteId,
+                  title: about.title,
+                  length: Duration(milliseconds: ref.durationMs),
+                  todos: ref.outline?.todos.length ?? 0,
+                  holds: ref.outline != null
+                      ? NotesHold.notes
+                      : ref.transcript != null
+                      ? NotesHold.words
+                      : NotesHold.recording,
+                ),
+        );
+    }
+  }
+
+  /// Brings the window forward with [noteId] in it, from the menu bar icon
+  /// alone too.
+  void _openMeetingNote(String noteId) {
+    final integration = widget.desktopIntegration;
+    if (integration == null) return;
+    unawaited(integration.openInWindow((window) => window.openNote(noteId)));
+  }
+
+  /// The summon shortcut while Notes are ready shows: its Open, so it can
+  /// be reached without a mouse.
+  bool _openReadyMeeting() {
+    final control = _meetingControl;
+    if (control?.face case ControlReady(:final notes)) {
+      control!.closeReady();
+      _openMeetingNote(notes.noteId);
+      return true;
+    }
+    return false;
   }
 
   /// [event]'s note, while the notes have days to find it by.
@@ -1405,6 +1461,9 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     _voicePrefs?.dispose();
     unawaited(_meetingCalls?.cancel());
     widget.account?.removeListener(_followMeetingLimit);
+    if (widget.desktopIntegration?.summonInstead == _openReadyMeeting) {
+      widget.desktopIntegration?.summonInstead = null;
+    }
     _meetingLimit?.removeListener(_meetingRoomChanged);
     _meetingPanel?.dispose();
     _meetingNotes?.dispose();
@@ -1737,6 +1796,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
               onEditLine: _editMeetingLine,
               onOpenNotes: _openMeetingNotes,
               onMicrophoneSettings: _openMicrophoneSettings,
+              onOpenNote: _openMeetingNote,
             ),
       child: withMcp,
     );

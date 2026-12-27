@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart' show SizedBox;
+import 'package:flutter/widgets.dart' show AppLifecycleState, SizedBox;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/billing/note_limit.dart';
@@ -22,6 +22,7 @@ import 'package:kapy_notes/data/rates.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/meetings/mac_meeting_audio.dart';
 import 'package:kapy_notes/meetings/meeting_audio.dart';
+import 'package:kapy_notes/meetings/meeting_control.dart';
 import 'package:kapy_notes/meetings/meeting_prefs.dart';
 import 'package:kapy_notes/meetings/meeting_recorder.dart' show Asked;
 import 'package:kapy_notes/ui/home_page.dart';
@@ -210,6 +211,47 @@ void main() {
       await call(tester, audio);
       await until(tester, () => meetingNotes().isNotEmpty);
       expect(meetingNotes(), hasLength(1));
+      await quit(tester);
+    });
+
+    testWidgets('and the control says Writing, then what the note holds', (
+      tester,
+    ) async {
+      final audio = await launch(tester);
+      await until(tester, () => audio.watching);
+      final control = home(tester).meetingControl!;
+      final faces = <ControlFace>[];
+      void seen() => faces.add(control.face);
+      control.addListener(seen);
+      await call(tester, audio);
+      await until(tester, () => control.face is ControlReady);
+      control.removeListener(seen);
+      final writing = faces.whereType<ControlWriting>().first;
+      expect(writing.title, startsWith('Call at '));
+      final ready = (control.face as ControlReady).notes;
+      expect(ready.noteId, meetingNotes().single);
+      expect(ready.title, writing.title);
+      expect(
+        ready.holds,
+        NotesHold.recording,
+        reason: 'no speech model on this computer',
+      );
+      control.closeReady();
+      await quit(tester);
+    });
+
+    testWidgets('the home page says which note is in front', (tester) async {
+      await notes.load();
+      final open = notes.create(body: 'Agenda\n').id;
+      final audio = await launch(tester);
+      await until(tester, () => audio.watching);
+      final writer = home(tester).meetingNotes!;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      expect(writer.inFront!(open), isTrue);
+      expect(writer.inFront!('not-a-note'), isFalse);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      expect(writer.inFront!(open), isFalse, reason: 'another app in front');
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await quit(tester);
     });
 

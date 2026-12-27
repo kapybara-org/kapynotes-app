@@ -46,6 +46,7 @@ void main() {
   late MeetingControl control;
   late List<String> copied;
   late List<CalendarEvent> opened;
+  late List<String> openedNotes;
   late int edits;
   var settings = 0;
   CalendarEvent? meetingNow;
@@ -58,6 +59,7 @@ void main() {
     );
     copied = [];
     opened = [];
+    openedNotes = [];
     edits = 0;
     settings = 0;
     meetingNow = null;
@@ -97,6 +99,7 @@ void main() {
                 onEditLine: () => edits++,
                 onOpenNotes: opened.add,
                 onMicrophoneSettings: () => settings++,
+                onOpenNote: openedNotes.add,
               ),
             ),
           ),
@@ -479,6 +482,142 @@ void main() {
     );
     await tester.pump(MeetingControl.deletedFor);
     expect(find.byType(Text), findsNothing);
+  });
+
+  group('after the call', () {
+    const ready = NotesReady(
+      noteId: 'n1',
+      title: 'Weekly design sync',
+      length: Duration(minutes: 42, seconds: 10),
+      todos: 3,
+      holds: NotesHold.notes,
+    );
+
+    testWidgets('Writing is small, says how long, and opens when pressed', (
+      tester,
+    ) async {
+      recorder.value = const Ended(EndReason.callEnded, null);
+      control.writing('Weekly design sync', const Duration(seconds: 50));
+      await pump(tester);
+      expect(find.text('Writing'), findsOneWidget);
+      expect(find.text('about 1 min'), findsOneWidget);
+      expect(find.text('Weekly design sync'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('meeting-writing-small')));
+      await tester.pump();
+      expect(find.text('Writing the notes'), findsOneWidget);
+      expect(find.text('Weekly design sync · about 1 min'), findsOneWidget);
+      control.ready(null);
+      await tester.pump();
+    });
+
+    testWidgets('Writing with no estimate says only that', (tester) async {
+      recorder.value = const Ended(EndReason.callEnded, null);
+      control.writing('Call at 10:15', null);
+      await pump(tester);
+      expect(find.text('Writing'), findsOneWidget);
+      expect(find.textContaining('min'), findsNothing);
+      control.ready(null);
+      await tester.pump();
+    });
+
+    testWidgets('around a notch Writing leaves the notch empty', (
+      tester,
+    ) async {
+      const screen = ControlScreen(notchWidth: 186, notchHeight: 37);
+      recorder.value = const Ended(EndReason.callEnded, null);
+      control.writing('Weekly design sync', const Duration(minutes: 3));
+      await pump(tester, screen: screen, aroundNotch: true);
+      final lead = tester.getRect(find.text('Writing'));
+      final trail = tester.getRect(find.text('about 3 min'));
+      expect(trail.left - lead.right, greaterThan(186));
+      expect(tester.getSize(find.byType(MeetingControlFace)).height, 37);
+      control.ready(null);
+      await tester.pump();
+    });
+
+    testWidgets('Notes are ready names the meeting, and Open opens it', (
+      tester,
+    ) async {
+      recorder.value = const Ended(EndReason.callEnded, null);
+      control.ready(ready);
+      await pump(tester);
+      expect(find.text('Notes are ready'), findsOneWidget);
+      expect(
+        find.text('Weekly design sync · 42 min · 3 to-dos'),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('meeting-ready-open')));
+      await tester.pump();
+      expect(openedNotes, ['n1']);
+      expect(control.face, isA<ControlHidden>());
+    });
+
+    testWidgets('its close puts it away and opens nothing', (tester) async {
+      recorder.value = const Ended(EndReason.callEnded, null);
+      control.ready(ready);
+      await pump(tester);
+      await tester.tap(find.byKey(const ValueKey('meeting-ready-close')));
+      await tester.pump();
+      expect(openedNotes, isEmpty);
+      expect(control.face, isA<ControlHidden>());
+    });
+
+    test('what it says stays true for what the note holds', () {
+      NotesReady holding(NotesHold holds, {int todos = 0}) => NotesReady(
+        noteId: 'n',
+        title: 'Standup',
+        length: const Duration(seconds: 20),
+        todos: todos,
+        holds: holds,
+      );
+      expect(readyWords(holding(NotesHold.notes, todos: 1)), (
+        title: 'Notes are ready',
+        sub: 'Standup · 1 min · 1 to-do',
+      ));
+      expect(readyWords(holding(NotesHold.notes)), (
+        title: 'Notes are ready',
+        sub: 'Standup · 1 min',
+      ));
+      expect(readyWords(holding(NotesHold.words, todos: 2)), (
+        title: 'What was said is written down',
+        sub: 'Standup · 1 min',
+      ));
+      expect(readyWords(holding(NotesHold.recording)), (
+        title: 'The recording is kept in a note',
+        sub: 'Standup · 1 min',
+      ));
+    });
+
+    testWidgets('a screen reader hears both, and can press Open and Close', (
+      tester,
+    ) async {
+      final reader = tester.ensureSemantics();
+      recorder.value = const Ended(EndReason.callEnded, null);
+      control.writing('Weekly design sync', const Duration(seconds: 90));
+      await pump(tester);
+      final writing = tester
+          .getSemantics(find.bySemanticsLabel('Writing the notes, about 2 min'))
+          .getSemanticsData();
+      expect(writing.flagsCollection.isLiveRegion, isTrue);
+      expect(writing.hasAction(SemanticsAction.tap), isTrue);
+
+      control.ready(ready);
+      await tester.pump();
+      final words = tester
+          .getSemantics(find.text('Notes are ready'))
+          .getSemanticsData();
+      expect(words.flagsCollection.isLiveRegion, isTrue);
+      tester.semantics.tap(find.semantics.byLabel('Open'));
+      await tester.pump();
+      expect(openedNotes, ['n1']);
+
+      control.ready(ready);
+      await tester.pump();
+      tester.semantics.tap(find.semantics.byLabel('Close'));
+      await tester.pump();
+      expect(control.face, isA<ControlHidden>());
+      reader.dispose();
+    });
   });
 
   test('times read the way clocks do', () {

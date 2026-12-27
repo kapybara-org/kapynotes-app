@@ -213,6 +213,7 @@ void main() {
         writtenOnDevice: () => true,
         onEditLine: () {},
         onOpenNotes: (_) {},
+        onOpenNote: (_) {},
         onMicrophoneSettings: () {},
       ),
     );
