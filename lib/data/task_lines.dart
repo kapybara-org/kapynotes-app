@@ -41,16 +41,19 @@ List<TaskLine> taskLines(String text) => readTaskLines(text).tasks;
 ({List<TaskLine> tasks, List<TaskLine> inCode}) readTaskLines(String text) {
   final lines = <TaskLine>[];
   var indented = false;
+  var fenceAbove = false;
   var fenced = false;
   var start = 0;
   while (start <= text.length) {
     var end = text.indexOf('\n', start);
     if (end < 0) end = text.length;
-    fenced = fenced || _opensWithFence(text, start, end);
     final match = _box.firstMatch(text.substring(start, end));
-    if (match != null) {
+    if (match == null) {
+      fenceAbove = fenceAbove || _opensWithFence(text, start, end);
+    } else {
       final glyph = match.group(1);
       indented = indented || _indentWidth(text, start) >= 4;
+      fenced = fenced || fenceAbove;
       lines.add(
         TaskLine(
           start: start,
@@ -63,8 +66,8 @@ List<TaskLine> taskLines(String text) => readTaskLines(text).tasks;
     start = end + 1;
   }
   // A line is code only below a fence or indented four columns past where
-  // its block's words start, so a note with neither, which is nearly every
-  // note, is never parsed.
+  // its block's words start, so a note with no task line below a fence or
+  // indented that far, which is nearly every note, is never parsed.
   if (lines.isEmpty || !(indented || fenced)) {
     return (tasks: lines, inCode: const []);
   }
