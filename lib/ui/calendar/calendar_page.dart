@@ -1193,7 +1193,8 @@ class _GridNote extends StatelessWidget {
 }
 
 /// Picks up a task or a note for dropping on the page's hours. The pointer
-/// becomes a hand over it.
+/// becomes a hand over it. A repeating task's date ahead or tick isn't
+/// picked up, as no drop could move it: the task moves from its own row.
 class CalendarDraggable extends StatelessWidget {
   const CalendarDraggable({
     super.key,
@@ -1208,6 +1209,9 @@ class CalendarDraggable extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (drag case TaskDrag(:final task) when task.kind != AgendaTaskKind.live) {
+      return child;
+    }
     final palette = context.palette;
     return MouseRegion(
       cursor: SystemMouseCursors.grab,
