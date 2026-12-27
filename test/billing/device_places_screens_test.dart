@@ -13,11 +13,14 @@ import 'package:kapy_notes/sync/account.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/sync/key_bundle.dart';
 import 'package:kapy_notes/sync/key_store.dart';
+import 'package:kapy_notes/sync/link_flow.dart';
 import 'package:kapy_notes/sync/sync_state.dart';
 import 'package:kapy_notes/ui/account/device_places.dart';
 import 'package:kapy_notes/ui/account/sync_pane.dart';
+import 'package:kapy_notes/ui/link/link_approve.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../link/fake_link_flows.dart';
 import '../sync/fake_server.dart';
 import '../test_fonts.dart';
 import 'billing_fakes.dart';
@@ -618,5 +621,85 @@ void main() {
       expect(find.text('Finish in your browser'), findsNothing);
       expect(find.text('4 of 4'), findsOneWidget);
     });
+  });
+
+  group('linking', () {
+    Future<void> prompt(WidgetTester tester, DevicePlaces? places) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final link = FakeApprovingLink()
+        ..value = const LinkView(
+          phase: LinkPhase.asking,
+          peer: samsMac,
+          via: LinkVia.scanned,
+        );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.light(),
+          home: Builder(
+            builder: (context) => Center(
+              child: TextButton(
+                onPressed: () => showLinkPrompt(
+                  context,
+                  link: link,
+                  authenticator: FakeUnlock(),
+                  places: places,
+                ),
+                child: const Text('ask'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('ask'));
+      await tester.pumpAndSettle();
+    }
+
+    const waitsLine =
+        'You’re using 3 of 3 devices. After linking, it waits to sync until '
+        'you sign one out or add it.';
+
+    testWidgets('a full account says the new device will wait, before Link', (
+      tester,
+    ) async {
+      await prompt(
+        tester,
+        const DevicePlaces(places: 3, used: 3, waiting: false, canAdd: true),
+      );
+      expect(find.text(waitsLine), findsOneWidget);
+      expect(find.byKey(const ValueKey('link-approve')), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text(waitsLine)).dy,
+        lessThan(
+          tester.getTopLeft(find.byKey(const ValueKey('link-approve'))).dy,
+        ),
+      );
+    });
+
+    for (final (name, places) in [
+      (
+        'with room',
+        const DevicePlaces(places: 3, used: 2, waiting: false, canAdd: true),
+      ),
+      (
+        'with no limit',
+        const DevicePlaces(
+          places: null,
+          used: 6,
+          waiting: false,
+          canAdd: false,
+        ),
+      ),
+      ('with the limit off', null),
+    ]) {
+      testWidgets('$name it asks as today', (tester) async {
+        await prompt(tester, places);
+        expect(find.textContaining('devices'), findsNothing);
+        expect(find.byKey(const ValueKey('link-approve')), findsOneWidget);
+      });
+    }
   });
 }
