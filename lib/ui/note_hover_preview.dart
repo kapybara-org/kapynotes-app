@@ -14,6 +14,7 @@ import '../data/note.dart';
 import '../data/note_attachment.dart';
 import '../data/note_format.dart';
 import '../images/note_image_provider.dart';
+import 'editor/markdown_syntax.dart' show markdownCodeBlocks;
 import 'floating_surface.dart';
 import 'notes_list.dart' show DrawingThumbnail, NoteMedia;
 import 'sidebar_timestamp.dart';
@@ -711,10 +712,13 @@ class NotePreviewContent {
       code = null;
     }
 
+    final codeBlocks = markdownCodeBlocks(source);
+    var codeBlock = 0;
     final lines = source.split('\n');
     for (var i = 0; i < lines.length; i++) {
       final line = lines[i];
       final lineStart = start;
+      final lineEnd = start + line.length;
       start += line.length + 1;
       if (blocks.length >= maxBlocks) {
         more = true;
@@ -734,11 +738,21 @@ class NotePreviewContent {
         if (words.trim().isNotEmpty) titled = true;
         continue;
       }
-      if (code != null) {
-        if (_fence.hasMatch(line)) {
-          endCode();
-        } else {
-          code!.add(words);
+      while (codeBlock < codeBlocks.length &&
+          codeBlocks[codeBlock].end <= lineStart) {
+        codeBlock++;
+        endCode();
+      }
+      if (codeBlock < codeBlocks.length &&
+          codeBlocks[codeBlock].start < math.max(lineEnd, lineStart + 1)) {
+        // Drawn as code in the note, so shown as code here: its fences left
+        // out, and nothing in it read as a task, a heading or a list.
+        endTable();
+        final block = codeBlocks[codeBlock];
+        final opens = block.start >= lineStart;
+        final closes = lineEnd >= block.end;
+        if (!((opens || closes) && _fence.hasMatch(line))) {
+          (code ??= []).add(words);
         }
         continue;
       }
@@ -749,10 +763,6 @@ class NotePreviewContent {
         continue;
       }
       endTable();
-      if (_fence.hasMatch(line)) {
-        code = [];
-        continue;
-      }
       final text = words.trimRight();
       if (text.trim().isNotEmpty) {
         final block = _lineBlock(text, note, lineStart);

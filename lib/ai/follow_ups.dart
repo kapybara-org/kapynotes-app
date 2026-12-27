@@ -1,3 +1,4 @@
+import '../ui/editor/markdown_syntax.dart' show markdownCodeBlocks;
 import 'kapy_ai.dart';
 
 /// A next step offered under the latest answer: what its button says, and
@@ -9,8 +10,8 @@ typedef KapyFollowUp = ({String label, String question});
 /// offers a shorter one, and a list offers its items as tasks, in the note
 /// asked about when [note] holds that note's text, or else in a new note.
 /// Items the note already holds don't count, so it never offers to add a
-/// note's own lines to it again. Nothing after a short answer, a change, or
-/// an answer stopped or cut.
+/// note's own lines to it again, and neither do lines of code. Nothing after
+/// a short answer, a change, or an answer stopped or cut.
 ///
 /// "Shorter" asks about the answer and never changes a note; only the tasks
 /// ask for one, the way a person would.
@@ -25,15 +26,16 @@ List<KapyFollowUp> followUpsFor(KapyMessage answer, {String? note}) {
   final held = note == null
       ? const <String>{}
       : {for (final line in note.split('\n')) _bare(line)};
-  final items = text
-      .split('\n')
-      .where(
-        (line) =>
-            _item.hasMatch(line) &&
-            !_task.hasMatch(line) &&
-            !held.contains(_bare(line)),
-      )
-      .length;
+  final code = markdownCodeBlocks(text);
+  var items = 0;
+  var start = 0;
+  for (final line in text.split('\n')) {
+    final end = start + line.length;
+    final inCode = code.any((block) => block.start < end && block.end > start);
+    start = end + 1;
+    if (inCode || !_item.hasMatch(line) || _task.hasMatch(line)) continue;
+    if (!held.contains(_bare(line))) items++;
+  }
   return [
     if (text.length >= _long)
       (label: 'Shorter', question: 'Say that in fewer words.'),

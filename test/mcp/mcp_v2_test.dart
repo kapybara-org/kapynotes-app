@@ -555,6 +555,19 @@ void main() {
     });
   });
 
+  test('list_tasks gives no line drawn as code', () async {
+    final setup = f.notes
+        .create(
+          body: 'Setup\n```\n- [ ] npm install\n```\n- [ ] Ship it',
+          authored: false,
+        )
+        .id;
+    final tasks =
+        (await ok('list_tasks', {'note_id': setup, 'status': 'all'}))['tasks']!
+            as List;
+    expect([for (final t in tasks) (t as Map)['text']], ['Ship it']);
+  });
+
   group('edit_task', () {
     Future<String> taskId(String noteId, String text) async => [
       for (final t

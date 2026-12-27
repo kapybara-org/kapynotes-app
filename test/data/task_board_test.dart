@@ -71,6 +71,17 @@ void main() {
 
   List<String> words(List<TaskItem> items) => [for (final i in items) i.words];
 
+  test('a task whose line is drawn as code is on neither list', () {
+    note('a', 'Trip\n☐ Book tickets\n☑ Pack bags\n☐ Call Ana');
+    note('a', 'Trip\n```\n☐ Book tickets\n☑ Pack bags\n☐ Call Ana');
+    note('a', 'Trip\n```\n☐ Book tickets\n☑ Pack bags\n```\n☐ Call Ana');
+    final board = read();
+    expect(words(board.open), ['Call Ana']);
+    expect(board.done, isEmpty);
+    note('a', 'Trip\n☐ Book tickets\n☑ Pack bags\n```\n☐ Call Ana');
+    expect(words(read().open), ['Book tickets']);
+  });
+
   test('the list keeps the order tasks were added in, across notes', () {
     note('a', 'Trip\n☐ Book flights\n☐ Learn phrases');
     clock = clock.add(const Duration(minutes: 1));

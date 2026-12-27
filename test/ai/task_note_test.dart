@@ -447,6 +447,16 @@ void main() {
       );
     });
 
+    test('leaves a box in code as it was written', () async {
+      final listed = await make({
+        'title': 'Setup',
+        'body': '☐ Pay the deposit\n```\n- [ ] keep this box\n```',
+      }, question: 'Make a note of this');
+      final body = f.notes.byId(listed.note.id)!.body;
+      expect(body, contains('- [ ] keep this box'));
+      expect(body, isNot(contains('☐ Pay the deposit')));
+    });
+
     test('follows the task and details when there are some', () async {
       final made = await make({...card(), 'body': '*Met at the expo*'});
       final note = f.notes.byId(made.note.id)!;

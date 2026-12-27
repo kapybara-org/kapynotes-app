@@ -187,6 +187,17 @@ void main() {
     expect(reminders.first.minute, 900);
   });
 
+  test('a timed task whose line is drawn as code reminds of nothing until '
+      'the line is out again', () {
+    note('a', 'Trip\n☐ Book tickets');
+    timeTasks('a', 9 * 60);
+    expect(read(), hasLength(1));
+    note('a', 'Trip\n```\n☐ Book tickets');
+    expect(read(), isEmpty);
+    note('a', 'Trip\n☐ Book tickets');
+    expect(read().single.title, 'Book tickets');
+  });
+
   test('a hidden note never shows its name or words', () {
     note('a', 'Diary\nSecret line\n☐ Secret task', hiddenAt: DateTime(2026));
     days.setTime('a', day, 600, alert: true);

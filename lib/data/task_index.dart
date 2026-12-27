@@ -565,6 +565,14 @@ class TaskIndex extends ChangeNotifier {
   /// line nobody has a record for joins the end of the list, in the order
   /// the lines read. A line ticked or unticked in the note stamps or clears
   /// when it was done.
+  ///
+  /// A record whose line is still in the note but drawn as code is left as
+  /// it is, date, reminder and all, and shows nowhere, since [taskLines]
+  /// does not read its line: it comes back when the line leaves the code,
+  /// as when a fence typed above a list is closed. Deleting it instead would
+  /// lose its details to a fence left open for a moment, and an older build,
+  /// which reads the line as a task, would only make it again. A line in
+  /// code gets no record of its own.
   void reconcileNote(
     String noteId,
     NoteDoc doc, {
@@ -572,7 +580,7 @@ class TaskIndex extends ChangeNotifier {
   }) {
     final now = _stamp();
     final text = doc.text;
-    final lines = taskLines(text);
+    final (tasks: lines, :inCode) = readTaskLines(text);
     final digests = [
       for (final line in lines)
         wordsDigest(text.substring(line.textStart, line.end)),
@@ -595,7 +603,7 @@ class TaskIndex extends ChangeNotifier {
       }
       final index = taskLineIndex(doc, lines, entry.anchor);
       if (index < 0) {
-        orphans.add(entry);
+        if (taskLineIndex(doc, inCode, entry.anchor) < 0) orphans.add(entry);
         continue;
       }
       final holder = claimed[index];
@@ -608,13 +616,21 @@ class TaskIndex extends ChangeNotifier {
       claimed[index] = entry;
     }
 
+    final codeDigests = {
+      for (final line in inCode)
+        wordsDigest(text.substring(line.textStart, line.end)),
+    };
     for (final orphan in orphans) {
-      _delete(orphan.id);
-      changed = true;
       final index = [for (var i = 0; i < lines.length; i++) i].firstWhere(
         (i) => !claimed.containsKey(i) && digests[i] == orphan.words.v,
         orElse: () => -1,
       );
+      // An edit that rewrote its line into code, such as a fence and the
+      // list under it pasted over the list in one go: it waits there too,
+      // and finds its line by its words once the line is out again.
+      if (index < 0 && codeDigests.contains(orphan.words.v)) continue;
+      _delete(orphan.id);
+      changed = true;
       if (index < 0) continue;
       final anchor = anchorKey(doc, lines[index]);
       claimed[index] = orphan.movedTo(

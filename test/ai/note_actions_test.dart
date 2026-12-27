@@ -414,6 +414,24 @@ void main() {
       expect(applied.undo.possible(), isFalse);
     });
 
+    test('lines of code it adds are not counted as tasks', () {
+      final id = note('Setup\nInstall it');
+      final outcome = apply(
+        reply([
+          {
+            'op': 'replace',
+            'quote': 'Install it',
+            'text': 'Install it:\n```\n- [ ] brew install kapy\n- [ ] run\n```',
+          },
+        ]),
+        question: 'Add the commands',
+        target: id,
+      );
+      final applied = outcome as ActApplied;
+      expect(body(id), contains('```\n- [ ] brew install kapy'));
+      expect(applied.counts.tasks, 0);
+    });
+
     test('a bare task mark put before each line marks the line itself', () {
       final id = note('Kal ka kaam\nbank jaana\nmummy ko call');
       final outcome = apply(
