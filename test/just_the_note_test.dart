@@ -13,8 +13,10 @@ import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/rates.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
+import 'package:kapy_notes/ui/command_menu.dart';
 import 'package:kapy_notes/ui/editor/note_field.dart';
 import 'package:kapy_notes/ui/just_the_note.dart';
+import 'package:kapy_notes/ui/kapy_ai/kapy_ask_bar.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
 import 'package:kapy_notes/ui/spaces_rail.dart';
 import 'package:material_ui/material_ui.dart';
@@ -56,6 +58,7 @@ void main() {
   final list = find.byType(Sidebar);
   final row = find.byKey(const ValueKey('page-toolbar'));
   final barrier = find.byKey(const ValueKey('sidebar-overlay-barrier'));
+  final bar = find.byType(KapyPageBar);
 
   setUp(() {
     store = _MemoryStore();
@@ -161,19 +164,21 @@ void main() {
   }
 
   testWidgets(
-    'its keys put away the rail, the list and the row, and bring back '
-    'exactly what was there',
+    'its keys put away the rail, the list, the row and the bar, and bring '
+    'back exactly what was there',
     (tester) async {
       await pump(tester);
       expect(rail, findsOneWidget);
       expect(listOnScreen(tester), isTrue);
       expect(rowShown(tester), isTrue);
+      expect(bar, findsOneWidget);
 
       await press(tester, ShortcutAction.justTheNote);
       expect(prefs.justTheNote, isTrue);
       expect(rail, findsNothing);
       expect(listOnScreen(tester), isFalse);
       expect(rowShown(tester), isFalse);
+      expect(bar, findsNothing);
       // The list beside the page is still the person's choice underneath.
       expect(prefs.sidebarVisible, isTrue);
 
@@ -182,6 +187,21 @@ void main() {
       expect(rail, findsOneWidget);
       expect(listOnScreen(tester), isTrue);
       expect(rowShown(tester), isTrue);
+      expect(bar, findsOneWidget);
+    },
+    variant: TargetPlatformVariant.desktop(),
+  );
+
+  testWidgets(
+    'with the bar put away, its keys still open search over just the note',
+    (tester) async {
+      await pump(tester);
+      await press(tester, ShortcutAction.justTheNote);
+      expect(bar, findsNothing);
+
+      await press(tester, ShortcutAction.findNotes);
+      expect(find.byType(CommandMenu), findsOneWidget);
+      expect(prefs.justTheNote, isTrue);
     },
     variant: TargetPlatformVariant.desktop(),
   );
