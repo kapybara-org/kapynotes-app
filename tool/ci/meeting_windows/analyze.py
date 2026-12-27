@@ -52,12 +52,17 @@ def windows(samples, hertz, ms):
     return [goertzel(samples, i, step, hertz) for i in range(0, len(samples) - step, step)]
 
 
-def onsets(levels, ms, threshold):
-    found, above = [], False
-    for i, level in enumerate(levels):
-        if level > threshold and not above:
-            found.append(i * ms / 1000)
-        above = level > threshold
+def onsets(levels, ms, threshold, shortest=60, longest=200):
+    """Where a beep starts: above the threshold for no longer than a beep
+    lasts, so a voice crossing it isn't one."""
+    found, start = [], None
+    for i, level in enumerate(levels + [0]):
+        if level > threshold and start is None:
+            start = i
+        elif level <= threshold and start is not None:
+            if shortest <= (i - start) * ms <= longest:
+                found.append(start * ms / 1000)
+            start = None
     return found
 
 
@@ -112,10 +117,22 @@ def main():
     say(len(beeps["call"]) == len(beeps["room"]) == 4, "four beeps on each track")
     if beeps["call"] and len(beeps["call"]) == len(beeps["room"]):
         apart = [round((c - r) * 1000) for c, r in zip(beeps["call"], beeps["room"])]
-        drift = max(apart) - min(apart)
         print(f"call minus room per beep, ms: {apart}")
-        say(max(abs(a) for a in apart) <= 40, "the tracks are in step, within 40 ms")
-        say(drift <= 20, f"no drift: {drift} ms from first beep to last")
+        # The room comes through the cable, which delays it by tens of ms
+        # that a real microphone doesn't: in step within 100 ms.
+        say(max(abs(a) for a in apart) <= 100, "the tracks are in step, within 100 ms")
+        # Each piece starts both tracks afresh: drift is within a piece.
+        ends, at = [], 0.0
+        for _, length in pieces["call"]:
+            at += length / 1e6
+            ends.append(at)
+        piece_of = [next(i for i, end in enumerate(ends) if b < end) for b in beeps["call"]]
+        drift = max(
+            (max(group) - min(group)
+             for group in ([a for a, p in zip(apart, piece_of) if p == i] for i in set(piece_of))
+             if group),
+            default=0)
+        say(drift <= 20, f"no drift within a piece: {drift} ms at most")
 
     # You alone at 8 s, a 3 kHz tone from another process. The room hears
     # it. The call's track is everything the PC plays but Kapy Notes, as on a
