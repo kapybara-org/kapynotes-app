@@ -5,9 +5,9 @@
 #   bash tool/ci/meeting_calls/setup.sh
 #
 # Builds StandIn.swift into four apps with names of their own (a listener,
-# Stand-in Call A and B, and a browser under a browser's bundle id), lets each use the microphone, and leaves driver.py
-# on 127.0.0.1:47392 opening and stopping them as the test asks, for as long
-# as the job runs. Like mac_tests.sh it refuses to run anywhere but CI.
+# Stand-in Call A and B, and a browser under a browser's bundle id), lets
+# each use the microphone, and leaves driver.py on 127.0.0.1:47392 opening
+# and stopping them as the test asks, for as long as the job runs. Like mac_tests.sh it refuses to run anywhere but CI.
 set -euo pipefail
 
 if [[ ${CI:-} != true ]]; then
