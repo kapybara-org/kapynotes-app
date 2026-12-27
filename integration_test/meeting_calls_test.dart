@@ -8,8 +8,10 @@
 //   gh workflow run mac.yml --ref <branch> \
 //     -f tests=integration_test/meeting_calls_test.dart
 //
-// While it records, the system's sound classifier must hear the voice the
-// runner's microphone plays as a voice.
+// A second test asks "Still in the meeting?" after a quiet stretch, judged
+// by the system's sound classifier: the voice the runner's microphone plays
+// counts, and a stand-in's tone, however loud, doesn't. It runs on short
+// times, not 10 and 2 minutes.
 //
 // The stand-ins are a listener, which holds the microphone and plays
 // nothing, and two calls, which hold it and play. The app is sandboxed and
@@ -53,17 +55,6 @@ void main() {
       final temp = await Directory.systemTemp.createTemp('kapy-meeting-calls');
       final audio = MacMeetingAudio();
       final heard = <String>[];
-      final voices = <String>[];
-      final events = audio.events.listen((event) {
-        final line = switch (event) {
-          VoicesWatched() => 'watching voices',
-          VoiceHeard(:final track) => 'voice on ${track.name}',
-          _ => null,
-        };
-        if (line == null) return;
-        voices.add(line);
-        debugPrint('${at()} the recorder says: $line');
-      });
       final reports = audio.calls.listen((change) {
         final line = switch (change) {
           CallStarted(:final app) => 'listens ${app.name} (${app.bundleId})',
@@ -93,7 +84,6 @@ void main() {
           await stand('stop', who);
         }
         await reports.cancel();
-        await events.cancel();
         if (recorder.value is InProgress) await recorder.stop();
         recorder.dispose();
         await temp.delete(recursive: true);
@@ -155,14 +145,7 @@ void main() {
       await recorder.record();
       expect(recorder.value, isA<Recording>());
       expect((recorder.value as Recording).call?.name, _callB);
-      // The runner's microphone hears a voice speaking (mac_microphone.sh):
-      // the system's classifier says so.
-      await until(
-        () => voices.contains('voice on room'),
-        'voice heard on the room',
-      );
-      expect(voices.first, 'watching voices');
-      debugPrint('${at()} PASS voices are told apart while recording');
+      await Future<void>.delayed(const Duration(seconds: 3));
       await stand('stop', 'b');
       final stopped = DateTime.now();
       await until(
@@ -182,4 +165,105 @@ void main() {
     },
     timeout: const Timeout(Duration(minutes: 4)),
   );
+
+  testWidgets('voices are told apart from a tone; with nobody heard it asks Still in '
+      'the meeting?, then stops by itself and keeps it', (tester) async {
+    const quietFor = Duration(seconds: 15);
+    const stillThereFor = Duration(seconds: 8);
+    final started = DateTime.now();
+    String at() =>
+        '${(DateTime.now().difference(started).inMilliseconds / 1000).toStringAsFixed(1)} s';
+    final temp = await Directory.systemTemp.createTemp('kapy-meeting-quiet');
+    final audio = MacMeetingAudio();
+    final voices = <String>[];
+    final events = audio.events.listen((event) {
+      final line = switch (event) {
+        VoicesWatched() => 'watching voices',
+        VoiceHeard(:final track) => 'voice on ${track.name}',
+        _ => null,
+      };
+      if (line == null) return;
+      voices.add(line);
+      debugPrint('${at()} the recorder says: $line');
+    });
+    final recorder = MeetingRecorder(
+      audio: audio,
+      folders: () async => temp,
+      quietFor: quietFor,
+      stillThereFor: stillThereFor,
+    );
+    var loudest = 0.0;
+    var quiet = false;
+    recorder.level.addListener(() {
+      if (quiet && recorder.level.value > loudest) {
+        loudest = recorder.level.value;
+      }
+    });
+    recorder.addListener(() {
+      final state = recorder.value;
+      debugPrint(
+        '${at()} recorder: ${switch (state) {
+          Recording(:final stillThere) => stillThere ? 'asks if anyone is still there' : 'records',
+          Ended(:final reason) => 'ended, ${reason.name}',
+          _ => state.runtimeType.toString(),
+        }}',
+      );
+    });
+    addTearDown(() async {
+      await stand('open', 'voice');
+      await stand('stop', 'a');
+      await events.cancel();
+      if (recorder.value is InProgress) await recorder.stop();
+      recorder.dispose();
+      await temp.delete(recursive: true);
+    });
+
+    Future<void> until(
+      bool Function() done,
+      String what, {
+      Duration within = const Duration(seconds: 30),
+    }) async {
+      final end = DateTime.now().add(within);
+      while (!done()) {
+        if (DateTime.now().isAfter(end)) {
+          fail('no $what within ${within.inSeconds} s; heard: $voices');
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+    }
+
+    bool asking() => switch (recorder.value) {
+      Recording(:final stillThere) => stillThere,
+      _ => false,
+    };
+
+    await recorder.init();
+    await stand('open', 'a');
+    await recorder.record();
+    await until(() => voices.isNotEmpty, 'word that voices are watched');
+    expect(voices.first, 'watching voices');
+    await until(() => voices.contains('voice on room'), 'voice on the room');
+    debugPrint('${at()} PASS the voice on the microphone was heard as one');
+
+    await stand('stop', 'voice');
+    quiet = true;
+    final hushed = DateTime.now();
+    await until(asking, 'Still in the meeting?');
+    final askedAfter = DateTime.now().difference(hushed);
+    expect(askedAfter, greaterThanOrEqualTo(quietFor));
+    expect(loudest, greaterThan(0.3), reason: 'the tone kept it loud');
+    debugPrint(
+      '${at()} PASS asked ${askedAfter.inMilliseconds} ms after the voice stopped, with the tone at ${loudest.toStringAsFixed(2)}',
+    );
+
+    await until(
+      () => recorder.value is Ended,
+      'the recording stopping by itself',
+      within: stillThereFor + const Duration(seconds: 5),
+    );
+    final end = recorder.value as Ended;
+    expect(end.reason, EndReason.quiet);
+    expect(end.tracks?.stoppedQuiet, isTrue);
+    debugPrint('${at()} PASS it stopped by itself and kept the recording');
+  }, timeout: const Timeout(Duration(minutes: 3)));
 }
