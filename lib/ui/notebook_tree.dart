@@ -2,7 +2,11 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart'
-    show kMiddleMouseButton, kPrimaryButton, kSecondaryButton;
+    show
+        PointerDeviceKind,
+        kMiddleMouseButton,
+        kPrimaryButton,
+        kSecondaryButton;
 import 'package:flutter/semantics.dart' show SemanticsService;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -844,7 +848,9 @@ class NotebookTreeState extends State<NotebookTree> {
     final at = _carriedAt;
     return Listener(
       onPointerDown: (event) {
-        if (event.buttons != kPrimaryButton ||
+        // The mouse carries; a finger across the tree scrolls it.
+        if (event.kind != PointerDeviceKind.mouse ||
+            event.buttons != kPrimaryButton ||
             widget.naming != null ||
             _finding) {
           return;
