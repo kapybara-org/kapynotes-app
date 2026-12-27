@@ -436,6 +436,7 @@ class SlashCommandMenuController extends ChangeNotifier {
         builder: (context) => _SlashCommandOverlay(controller: this),
       );
       overlay.insert(_entry!);
+      FocusManager.instance.addEarlyKeyEventHandler(_handleEarlyKeyEvent);
       // The note keeps its focus until the field is there to take it.
       if (_searching) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -460,7 +461,15 @@ class SlashCommandMenuController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Escape, ahead of the tooltip a highlighted icon shows, which would
+  /// otherwise take the first press for itself and leave the menu open.
+  KeyEventResult _handleEarlyKeyEvent(KeyEvent event) =>
+      event.logicalKey == LogicalKeyboardKey.escape && handleKeyEvent(event)
+      ? KeyEventResult.handled
+      : KeyEventResult.ignored;
+
   void _remove() {
+    FocusManager.instance.removeEarlyKeyEventHandler(_handleEarlyKeyEvent);
     _back.close();
     _entry?.remove();
     _entry = null;
