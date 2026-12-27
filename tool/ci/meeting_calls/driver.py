@@ -82,4 +82,4 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(b'ok' if done else b'failed')
 
 
-http.server.HTTPServer(('127.0.0.1', port), Handler).serve_forever()
+http.server.ThreadingHTTPServer(('127.0.0.1', port), Handler).serve_forever()

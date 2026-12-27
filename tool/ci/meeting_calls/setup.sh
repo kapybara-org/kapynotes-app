@@ -21,6 +21,7 @@ mkdir -p "$apps"
 xcrun swiftc -O -o "$apps/StandIn" "$here/StandIn.swift"
 
 user_db="$HOME/Library/Application Support/com.apple.TCC/TCC.db"
+system_db="/Library/Application Support/com.apple.TCC/TCC.db"
 standin() { # $1 name, $2 bundle id
   local dir="$apps/$1.app"
   mkdir -p "$dir/Contents/MacOS"
@@ -32,21 +33,47 @@ standin() { # $1 name, $2 bundle id
 <key>NSMicrophoneUsageDescription</key><string>Test only: holds the microphone, keeps nothing.</string></dict></plist>
 PLIST
   codesign --force -s - "$dir"
-  # The grant names the app's signature too, as tccd checks it.
-  local req hex
-  req="$(mktemp)"
-  codesign -d -r- "$dir" 2>/dev/null | sed -n 's/^.*designated => //p' | csreq -r- -b "$req"
-  hex="$(xxd -p "$req" | tr -d '\n')"
-  local grant="INSERT OR REPLACE INTO access
-    (service, client, client_type, auth_value, auth_reason, auth_version, csreq)
-    VALUES ('kTCCServiceMicrophone', '$2', 0, 2, 4, 1, X'$hex');"
-  sudo sqlite3 '/Library/Application Support/com.apple.TCC/TCC.db' "$grant"
-  if [[ -f $user_db ]]; then sqlite3 "$user_db" "$grant"; fi
 }
 standin 'Stand-in Listener' com.example.kapy292.listener
 standin 'Stand-in Call A' com.example.kapy292.calla
 standin 'Stand-in Call B' com.example.kapy292.callb
+
+# The grants go where the film's did on macos-15, the user's database, as
+# the app and the bundle's signature. That database exists only once
+# something has asked a question: a stand-in asking for the microphone
+# makes it.
+if [[ ! -f $user_db ]]; then
+  open -n "$apps/Stand-in Listener.app" --args listen
+  for _ in $(seq 20); do [[ -f $user_db ]] && break; sleep 0.5; done
+  pkill -f "Stand-in Listener.app/Contents/MacOS/" || true
+fi
+[[ -f $user_db ]] && echo "the user's TCC database is there" || echo "no user TCC database: system grants only"
+grant() { # $1 database, $2 service, $3 client, $4 client type, $5 csreq hex or NULL
+  sudo sqlite3 "$1" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, csreq, indirect_object_identifier_type, indirect_object_identifier, flags, last_modified) VALUES ('$2', '$3', $4, 2, 3, 1, $5, 0, 'UNUSED', 0, $(date +%s));"
+}
+for pair in 'Stand-in Listener|com.example.kapy292.listener' 'Stand-in Call A|com.example.kapy292.calla' 'Stand-in Call B|com.example.kapy292.callb'; do
+  IFS='|' read -r name id <<< "$pair"
+  req="$(mktemp)"
+  codesign -d -r- "$apps/$name.app" 2>/dev/null | sed -n 's/^.*designated => //p' | csreq -r- -b "$req"
+  hex="X'$(xxd -p "$req" | tr -d '\n')'"
+  for db in "$system_db" "$user_db"; do
+    if [[ -f $db ]]; then grant "$db" kTCCServiceMicrophone "$id" 0 "$hex"; fi
+  done
+done
+for db in "$system_db" "$user_db"; do
+  [[ -f $db ]] || continue
+  # Kapy Notes itself, as mac_microphone.sh grants it, now that the user's
+  # database is there too.
+  grant "$db" kTCCServiceMicrophone com.kapybara.kapynotes 0 NULL
+  for c in /bin/bash /opt/hca/hosted-compute-agent /usr/local/opt/runner/provisioner/provisioner; do
+    grant "$db" kTCCServiceMicrophone "$c" 1 NULL
+  done
+  echo "microphone grants in $db:"
+  sudo sqlite3 "$db" "SELECT client, auth_value FROM access WHERE service = 'kTCCServiceMicrophone';"
+done
+launchctl kickstart -k "gui/$(id -u)/com.apple.tccd" 2>/dev/null || true
 sudo killall tccd 2>/dev/null || true
+sleep 8
 
 nohup python3 "$here/driver.py" "$apps" 47392 > "$apps/driver.log" 2>&1 &
 disown

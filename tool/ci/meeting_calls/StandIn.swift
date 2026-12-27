@@ -14,6 +14,8 @@ var format = AudioStreamBasicDescription(
   mBytesPerPacket: 4, mFramesPerPacket: 1, mBytesPerFrame: 4, mChannelsPerFrame: 1,
   mBitsPerChannel: 32, mReserved: 0)
 var phase = 0.0
+/// Buffers the microphone has filled: more than none means this app has it.
+var heard = 0
 
 func fill(_ queue: AudioQueueRef, _ buffer: AudioQueueBufferRef) {
   let frames = Int(buffer.pointee.mAudioDataBytesCapacity) / 4
@@ -37,7 +39,11 @@ fflush(stdout)
 
 var input: AudioQueueRef?
 var status = AudioQueueNewInput(
-  &format, { _, queue, buffer, _, _, _ in AudioQueueEnqueueBuffer(queue, buffer, 0, nil) },
+  &format,
+  { _, queue, buffer, _, _, _ in
+    heard += 1
+    AudioQueueEnqueueBuffer(queue, buffer, 0, nil)
+  },
   nil, nil, nil, 0, &input)
 if status != noErr { fail("make the microphone queue", status) }
 for _ in 0..<3 {
@@ -62,4 +68,9 @@ if mode == "call" {
 }
 print("stand-in \(mode), pid \(getpid())")
 fflush(stdout)
+// Whether the microphone is really this app's: the buffers it has filled.
+Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
+  print("microphone buffers so far: \(heard)")
+  fflush(stdout)
+}
 RunLoop.main.run()

@@ -17,6 +17,7 @@
 // nothing, and two calls, which hold it and play. The app is sandboxed and
 // can't start them, so setup.sh's driver does, as asked over loopback.
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -61,6 +62,21 @@ void main() {
           .join();
       for (final line in text.split('\n')) {
         debugPrint('driver: $line');
+      }
+      // Each stand-in's own count of the microphone buffers it got tells a
+      // stand-in that never had the microphone from a watcher that missed it.
+      for (final section in text.split('== ').skip(1)) {
+        final name = section.split('\n').first;
+        if (!name.endsWith('.out')) continue;
+        final counts = RegExp(
+          r'microphone buffers so far: (\d+)',
+        ).allMatches(section).map((m) => int.parse(m.group(1)!));
+        final most = counts.isEmpty ? 0 : counts.reduce(math.max);
+        debugPrint(
+          most > 0
+              ? 'VERDICT $name: the stand-in had the microphone ($most buffers)'
+              : 'VERDICT $name: the stand-in never got the microphone',
+        );
       }
     } catch (error) {
       debugPrint('driver: no log ($error)');
