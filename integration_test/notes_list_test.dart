@@ -213,7 +213,14 @@ void main() {
     return pointer;
   }
 
-  Finder row(String title) => find.widgetWithText(NoteRow, title);
+  /// The note's row in the list. A pinned note is a tile over the list as
+  /// well, and stays a row in its day (KAP-1008); this is the row.
+  Finder row(String title) => find.ancestor(
+    of: find.text(title),
+    matching: find.byWidgetPredicate(
+      (widget) => widget is NoteRow && widget.style != NoteRowStyle.tile,
+    ),
+  );
 
   /// The row's day navigator, open on its week: a click on the date opens
   /// it.
@@ -558,14 +565,22 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     prefs.appearance = AppearanceMode.dark;
     await tester.pumpAndSettle();
-    expect(
-      find.descendant(
-        of: row('Lisbon budget'),
-        matching: find.text('180 EUR + 232 EUR = 412.00 EUR'),
-      ),
-      findsOneWidget,
-      reason: 'the row works its sum out in euros from the first frame',
+    // Beside a pointer a row is one line; its first words, the sum worked
+    // out in euros among them, wait for View › Show previews (KAP-1008).
+    final sum = find.descendant(
+      of: row('Lisbon budget'),
+      matching: find.text('180 EUR + 232 EUR = 412.00 EUR'),
     );
+    expect(sum, findsNothing);
+    prefs.notesPreviews = true;
+    await tester.pumpAndSettle();
+    expect(
+      sum,
+      findsOneWidget,
+      reason: 'the row works its sum out in euros as soon as it shows it',
+    );
+    prefs.notesPreviews = false;
+    await tester.pumpAndSettle();
   }
 
   /// A row under today's heading gives only its time, after its ring where
@@ -1461,6 +1476,9 @@ void main() {
       file: (folders) =>
           folders.file([id('Sprint notes')], folders.create('Work')!.id),
     );
+    // Snippets show with View › Show previews, which a pointer starts off.
+    prefs.notesPreviews = true;
+    await tester.pumpAndSettle();
     expect(find.textContaining('**'), findsNothing);
     expect(find.textContaining('Bold bullet item'), findsOneWidget);
     expect(find.textContaining('120 * 7'), findsOneWidget);
