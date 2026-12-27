@@ -20,6 +20,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/meeting_control_panel.dart';
+import 'package:kapy_notes/meetings/call_sense.dart';
 import 'package:kapy_notes/meetings/meeting_audio.dart';
 import 'package:kapy_notes/meetings/meeting_control.dart';
 import 'package:kapy_notes/meetings/meeting_prefs.dart';
@@ -94,6 +95,7 @@ void main() {
     final recorder = MeetingRecorder(
       audio: audio,
       folders: () async => folders,
+      sense: CallSense(hold: Duration.zero),
     );
     await recorder.init();
     final control = MeetingControl(
