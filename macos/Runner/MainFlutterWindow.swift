@@ -310,6 +310,12 @@ final class WindowButtons {
         // window's own corner radius where AppKit says (-1 where it won't).
         case "debugFrames":
           result(self?.debugFrames())
+        case "debugMoveKeptFrame":
+          let args = call.arguments as? [Double] ?? []
+          let size = args.count == 3 ? NSSize(width: args[1], height: args[2]) : nil
+          result(
+            FullScreenFrame.debugCurrent?.debugMoveKept(dx: CGFloat(args.first ?? 0), size: size)
+              ?? false)
       #endif
       default:
         result(FlutterMethodNotImplemented)
@@ -328,6 +334,15 @@ final class WindowButtons {
     private func debugFrames() -> [String: Any] {
       guard let window, let content = window.contentView else { return [:] }
       let height = content.bounds.height
+      // The visible part of the window's screen, from the top left of the
+      // first screen, as window_manager gives bounds.
+      var visible: [Double] = []
+      if let area = window.screen?.visibleFrame, let first = NSScreen.screens.first {
+        visible = [
+          Double(area.minX), Double(first.frame.maxY - area.maxY),
+          Double(area.width), Double(area.height),
+        ]
+      }
       let frames: [[Double]] = buttons.map { button in
         let frame = button.convert(button.bounds, to: content)
         let top = content.isFlipped ? frame.minY : height - frame.maxY
@@ -347,6 +362,7 @@ final class WindowButtons {
         "buttons": frames,
         "corner": corner,
         "fullScreenLog": FullScreenFrame.debugLog,
+        "visible": visible,
         "fullScreen": window.styleMask.contains(.fullScreen),
         "size": [Double(content.bounds.width), Double(height)],
         "toolbar": window.toolbar != nil,
@@ -439,7 +455,64 @@ final class FullScreenFrame {
   private var exits = 0
   private var observers: [NSObjectProtocol] = []
 
+  /// Where the window goes back to as full screen ends: the frame from
+  /// before, or, when the screen it was on has gone or shrunk meanwhile, its
+  /// size on the screen the window is on.
+  private func target(of window: NSWindow) -> NSRect? {
+    normal.map { FullScreenFrame.placed($0, fallback: window.screen) }
+  }
+
+  /// [frame] where its title area is still on a connected screen, the rule
+  /// lib/core/window_placement.dart has for a launch, and made to fit that
+  /// screen; otherwise its size, made to fit, in the middle of [fallback].
+  /// A screen unplugged, rearranged or made smaller during full screen
+  /// would otherwise have the window come back where nobody sees it.
+  static func placed(_ frame: NSRect, fallback: NSScreen?) -> NSRect {
+    let chromeHeight = min(frame.height, 48)
+    let chrome = NSRect(
+      x: frame.minX, y: frame.maxY - chromeHeight, width: frame.width, height: chromeHeight)
+    let home = NSScreen.screens.first { screen in
+      let shown = chrome.intersection(screen.visibleFrame)
+      return shown.width >= min(frame.width, 80) && shown.height >= min(chromeHeight, 24)
+    }
+    guard let screen = home ?? fallback ?? NSScreen.main else { return frame }
+    var area = screen.visibleFrame
+    // In full screen the menu bar hides, and the visible part can be the
+    // whole screen: the window's title bar should still clear it.
+    if area.maxY >= screen.frame.maxY {
+      area.size.height -= NSStatusBar.system.thickness
+    }
+    let size = NSSize(width: min(frame.width, area.width), height: min(frame.height, area.height))
+    if home != nil && size == frame.size { return frame }
+    var placed = NSRect(origin: frame.origin, size: size)
+    if home == nil {
+      placed.origin = NSPoint(x: area.midX - size.width / 2, y: area.midY - size.height / 2)
+    } else {
+      placed.origin.y = frame.maxY - size.height
+      placed.origin.x = min(max(placed.minX, area.minX), area.maxX - size.width)
+      placed.origin.y = min(max(placed.minY, area.minY), area.maxY - size.height)
+    }
+    return placed
+  }
+
   #if DEBUG
+    /// The window's, for the test's channel.
+    static weak var debugCurrent: FullScreenFrame?
+
+    /// Moves the frame kept from before full screen by [dx] and gives it
+    /// [size], as a screen unplugged or made smaller would leave it.
+    func debugMoveKept(dx: CGFloat, size: NSSize?) -> Bool {
+      guard var kept = normal else { return false }
+      kept.origin.x += dx
+      if let size {
+        kept.origin.y = kept.maxY - size.height
+        kept.size = size
+      }
+      normal = kept
+      note("kept moved to \(NSStringFromRect(kept))")
+      return true
+    }
+
     /// For integration_test/window_buttons_test.dart: each step of full
     /// screen and each frame set while it begins or ends, with who set it,
     /// the last 1000.
@@ -461,6 +534,9 @@ final class FullScreenFrame {
   }
 
   func watch(_ window: NSWindow) {
+    #if DEBUG
+      FullScreenFrame.debugCurrent = self
+    #endif
     func on(_ name: Notification.Name, _ body: @escaping (FullScreenFrame, NSWindow) -> Void) {
       observers.append(
         NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) {
@@ -493,7 +569,9 @@ final class FullScreenFrame {
       }
       #if DEBUG
         this.inside = true
-        this.note("will exit at \(NSStringFromRect(window.frame))")
+        this.note(
+          "will exit at \(NSStringFromRect(window.frame)) for "
+            + (this.target(of: window).map { NSStringFromRect($0) } ?? "nothing"))
       #endif
     }
     on(NSWindow.didExitFullScreenNotification) { this, window in
@@ -502,8 +580,9 @@ final class FullScreenFrame {
         this.inside = false
         this.note("did exit at \(NSStringFromRect(window.frame))")
       #endif
-      if let normal = this.normal, window.frame != normal {
-        window.setFrame(normal, display: true)
+      // Placed again, now the screen's visible part is its own again.
+      if let target = this.target(of: window), window.frame != target {
+        window.setFrame(target, display: true)
       }
       this.normal = nil
     }
@@ -513,7 +592,9 @@ final class FullScreenFrame {
   /// ends, short of the screen's own frame.
   func frame(for proposed: NSRect, of window: NSWindow) -> NSRect {
     var frame = proposed
-    if leaving, let normal, proposed != window.screen?.frame { frame = normal }
+    if leaving, let target = target(of: window), proposed != window.screen?.frame {
+      frame = target
+    }
     #if DEBUG
       if inside {
         let caller = Thread.callStackSymbols.dropFirst(2).prefix(4).map { line in

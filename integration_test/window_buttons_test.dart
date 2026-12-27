@@ -356,33 +356,91 @@ void main() {
     // open, and once hidden in another frame. Each step of it and each frame
     // set meanwhile is printed, with who set it.
     var logged = 0;
-    Future<void> fullScreenRound(String where, {Size? size}) async {
+    //
+    // GitHub's Macs have one screen: a screen unplugged, rearranged or made
+    // smaller under full screen is played by moving the kept frame off
+    // every screen, or making it larger than the screen. The window then
+    // comes back whole on the screen, at its own size where it fits.
+    Future<void> fullScreenRound(
+      String where, {
+      Size? size,
+      double movedBy = 0,
+      Size? keptAs,
+    }) async {
       if (size != null) await bounds(size, at: const Offset(120, 48));
       final before = await windowManager.getBounds();
       await windowManager.setFullScreen(true);
       await Future<void>.delayed(const Duration(seconds: 2));
       await check('full screen, $where');
+      final moved = movedBy != 0 || keptAs != null;
+      if (moved) {
+        final ok = await _buttons.invokeMethod<bool>('debugMoveKeptFrame', [
+          movedBy,
+          if (keptAs != null) ...[keptAs.width, keptAs.height],
+        ]);
+        await soft('moving the kept frame, $where', () async {
+          expect(ok, isTrue);
+        });
+      }
       await windowManager.setFullScreen(false);
       final leaving = await windowManager.getBounds();
       await Future<void>.delayed(const Duration(seconds: 2));
       await settle();
       final after = await windowManager.getBounds();
-      final log = (await frames())['fullScreenLog']! as List<Object?>;
+      final read = await frames();
+      final log = read['fullScreenLog']! as List<Object?>;
+      final visible = [
+        for (final edge in read['visible']! as List<Object?>)
+          (edge! as num).toDouble(),
+      ];
       // ignore: avoid_print
       print(
         'BUTTONS full screen, $where: before $before, leaving $leaving, '
-        'after $after\n  ${log.skip(logged).join('\n  ')}',
+        'after $after, the screen\'s visible part $visible\n  '
+        '${log.skip(logged).join('\n  ')}',
       );
       logged = log.length;
       await soft('back from full screen, $where', () async {
-        for (final (got, wanted) in [
-          (after.left, before.left),
-          (after.top, before.top),
-          (after.width, before.width),
-          (after.height, before.height),
-        ]) {
-          expect(got, moreOrLessEquals(wanted, epsilon: 1), reason: '$after');
+        if (!moved) {
+          for (final (got, wanted) in [
+            (after.left, before.left),
+            (after.top, before.top),
+            (after.width, before.width),
+            (after.height, before.height),
+          ]) {
+            expect(got, moreOrLessEquals(wanted, epsilon: 1), reason: '$after');
+          }
+          return;
         }
+        final area = Rect.fromLTWH(
+          visible[0],
+          visible[1],
+          visible[2],
+          visible[3],
+        );
+        final kept = keptAs ?? before.size;
+        expect(
+          after.width,
+          moreOrLessEquals(
+            kept.width < area.width ? kept.width : area.width,
+            epsilon: 1,
+          ),
+          reason: '$after in $area',
+        );
+        expect(
+          after.height,
+          moreOrLessEquals(
+            kept.height < area.height ? kept.height : area.height,
+            epsilon: 1,
+          ),
+          reason: '$after in $area',
+        );
+        expect(
+          area.inflate(1).contains(after.topLeft) &&
+              area.inflate(1).contains(after.bottomRight),
+          isTrue,
+          reason: '$after whole in $area',
+        );
       });
       await check('back from full screen, $where');
     }
@@ -392,6 +450,12 @@ void main() {
     await listShown(false);
     await fullScreenRound('list hidden', size: const Size(860, 600));
     await listShown(true);
+    await bounds(const Size(1000, 660));
+    await fullScreenRound('its screen gone', movedBy: 5000);
+    await fullScreenRound(
+      'kept larger than the screen',
+      keptAs: const Size(1400, 900),
+    );
     await bounds(const Size(1000, 660));
 
     // Just the note, with its keys, and back.
