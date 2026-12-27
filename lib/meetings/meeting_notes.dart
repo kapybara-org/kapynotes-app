@@ -162,10 +162,15 @@ class MeetingNotes extends ChangeNotifier {
     }
   }
 
-  /// Set by the window that can put a ref where the person sees it; while
-  /// none is, or while it has no room for one, a recording waits in its
-  /// folder, across launches, until [placerReady].
+  /// Puts a ref in its note, set as soon as there is somewhere to put it,
+  /// whatever the window is doing; while none is, or while there is no room
+  /// for a note, a recording waits in its folder, across launches, until
+  /// [placerReady].
   MeetingNotePlacer? placer;
+
+  /// Set by the window while it shows notes: puts a ref into its note's
+  /// editor when the note is open in one, and says whether it did.
+  bool Function(String noteId, NoteMeetingRef ref)? intoEditor;
 
   static const String _key = 'meetingNotes.v1';
   static const String _waitingKey = 'meetingNotes.waiting.v1';

@@ -4,20 +4,34 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show SizedBox;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/app.dart';
+import 'package:kapy_notes/billing/note_limit.dart';
+import 'package:kapy_notes/billing/plan_terms.dart';
+import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/data/tags.dart';
+import 'package:kapy_notes/data/task_library.dart';
+import 'package:kapy_notes/sync/account.dart';
+import 'package:kapy_notes/sync/doc_store.dart';
+import 'package:kapy_notes/sync/key_store.dart';
+import 'package:kapy_notes/sync/sync_state.dart';
 import 'package:kapy_notes/core/meeting_control_panel.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
+import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/rates.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/meetings/mac_meeting_audio.dart';
+import 'package:kapy_notes/meetings/meeting_audio.dart';
+import 'package:kapy_notes/meetings/meeting_prefs.dart';
 import 'package:kapy_notes/ui/home_page.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 
 import '../calendar/calendar_fakes.dart';
+import '../sync/fake_server.dart';
 import 'fake_meeting_audio.dart';
 
+const _zoom = CallApp(pid: 501, bundleId: 'us.zoom.xos', name: 'zoom.us');
 const _panel = MethodChannel('kapynotes/meeting_control');
 
 /// The Mac's meeting audio, as [FakeMeetingAudio] plays it.
@@ -27,6 +41,13 @@ class _MacAudio extends FakeMeetingAudio implements MacMeetingAudio {
 
   @override
   Future<Uint8List?> appIcon(String bundleId) async => null;
+}
+
+/// Terms with a limit of five notes once a trial is over.
+class _TermsApi implements PlanTermsApi {
+  @override
+  Future<PlanTermsAnswer> fetch() async =>
+      const PlanTermsAnswer(enforced: true, trialDays: 14, freeNoteLimit: 5);
 }
 
 /// Where the app keeps the meetings folder.
@@ -57,7 +78,13 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
           _panel,
-          (call) async => call.method == 'isSupported' ? true : null,
+          (call) async => switch (call.method) {
+            'isSupported' => true,
+            // A view that never comes: the control gives up on it only
+            // after [MeetingControlPanel.showTimeout], past a call's end.
+            'show' => 99,
+            _ => null,
+          },
         );
   });
 
@@ -67,13 +94,15 @@ void main() {
     if (await root.exists()) await root.delete(recursive: true);
   });
 
-  Future<_MacAudio> launch(WidgetTester tester) async {
+  Future<_MacAudio> launch(WidgetTester tester, {Account? account}) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(1100, 760);
     addTearDown(tester.view.reset);
     await notes.load();
     prefs.load();
     final audio = _MacAudio();
+    final calendars = fakeSource(keychain: MemorySecureStore(), store: store);
+    addTearDown(calendars.dispose);
     await tester.pumpWidget(
       KapyNotesApp(
         store: store,
@@ -81,26 +110,59 @@ void main() {
         rates: RatesRepository(store),
         prefs: prefs,
         shortcuts: ShortcutPrefs(store),
+        account: account,
+        calendars: calendars,
         meetingAudio: audio,
       ),
     );
     return audio;
   }
 
-  /// Real time passes, for the files the recorder reads, with a frame
-  /// drawn after each step.
-  Future<void> until(WidgetTester tester, bool Function() done) async {
+  /// Real time passes, for the files the recorder writes, and the app's
+  /// own in steps: with a frame drawn after each while the window [draws],
+  /// and none at all while it doesn't.
+  Future<void> until(
+    WidgetTester tester,
+    bool Function() done, {
+    bool draws = true,
+  }) async {
     final end = DateTime.now().add(const Duration(seconds: 20));
     while (!done()) {
       if (DateTime.now().isAfter(end)) fail('timed out');
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 20)),
       );
-      await tester.pump(const Duration(milliseconds: 200));
+      const step = Duration(milliseconds: 200);
+      if (draws) {
+        await tester.pump(step);
+      } else {
+        await tester.binding.delayed(step);
+      }
     }
   }
 
+  /// A call Settings says to record by itself, two seconds long.
+  Future<void> call(
+    WidgetTester tester,
+    _MacAudio audio, {
+    bool draws = true,
+  }) async {
+    await until(tester, () => audio.watching, draws: draws);
+    audio.startCall(_zoom);
+    await until(tester, () => audio.capturing, draws: draws);
+    audio.play(const Duration(seconds: 2));
+    audio.endCall(_zoom);
+    await until(tester, () => audio.calledLog.contains('stop'), draws: draws);
+  }
+
+  /// The notes a meeting's recording is in.
+  List<String> meetingNotes() => [
+    for (final note in notes.notes)
+      if (note.attachments.whereType<NoteMeetingRef>().isNotEmpty) note.id,
+  ];
+
   Future<void> quit(WidgetTester tester) async {
+    await tester.pump(MeetingControlPanel.showTimeout);
     await tester.pumpWidget(const SizedBox());
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 100)),
@@ -120,5 +182,141 @@ void main() {
     expect(home(tester).meetingControl, isNotNull);
     expect(tester.state(find.byType(HomePage)), same(page));
     await quit(tester);
+  });
+
+  group('a recording that ends gets its note at once', () {
+    setUp(() => MeetingPrefs(store).start = MeetingStart.record);
+
+    testWidgets('while the window draws', (tester) async {
+      final audio = await launch(tester);
+      await call(tester, audio);
+      await until(tester, () => meetingNotes().isNotEmpty);
+      expect(meetingNotes(), hasLength(1));
+      await quit(tester);
+    });
+
+    testWidgets('with no frame drawn since the app opened', (tester) async {
+      final audio = await launch(tester);
+      await call(tester, audio, draws: false);
+      await until(tester, () => meetingNotes().isNotEmpty, draws: false);
+      expect(meetingNotes(), hasLength(1));
+      await quit(tester);
+    });
+
+    testWidgets('under the first-run steps', (tester) async {
+      store.data[Onboarding.setupKey] = false;
+      final audio = await launch(tester);
+      await call(tester, audio);
+      await until(tester, () => meetingNotes().isNotEmpty);
+      expect(meetingNotes(), hasLength(1));
+      await quit(tester);
+    });
+
+    testWidgets('once, when the app quits as it ends', (tester) async {
+      final audio = await launch(tester);
+      await call(tester, audio);
+      await tester.pumpWidget(const SizedBox());
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 300)),
+      );
+      await tester.pump(MeetingControlPanel.showTimeout);
+      final again = await launch(tester);
+      await until(tester, () => again.watching);
+      await until(tester, () => meetingNotes().isNotEmpty);
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 300)),
+      );
+      await tester.pump(const Duration(seconds: 1));
+      expect(meetingNotes(), hasLength(1));
+      await quit(tester);
+    });
+  });
+
+  group('at the free note limit', () {
+    late Account account;
+
+    /// A signed-out Mac whose own trial ended a week ago, with [count] of
+    /// its five notes.
+    Future<_MacAudio> launchWith(WidgetTester tester, int count) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      final now = DateTime.now();
+      store.data['plans.v1'] = {
+        'enforced': true,
+        'enforcedSince': now
+            .subtract(const Duration(days: 21))
+            .millisecondsSinceEpoch,
+        'checkedAt': now.millisecondsSinceEpoch,
+        'trialDays': 14,
+        'freeNoteLimit': 5,
+      };
+      MeetingPrefs(store).start = MeetingStart.record;
+      await notes.load();
+      for (var i = 0; i < count; i++) {
+        notes.create(body: 'Note $i');
+      }
+      final syncState = SyncState(store);
+      account = Account(
+        auth: FakeAuth(),
+        syncApi: (_) => FakeApi(FakeServer()),
+        keys: KeyStore(InMemorySecureStore()),
+        notes: notes,
+        state: syncState,
+        store: store,
+        tags: TagStore(store),
+        tasks: TaskLibrary(
+          notes: notes,
+          store: store,
+          state: syncState,
+          storage: MemoryDocStorage(),
+        ),
+      );
+      final terms = PlanTerms(store: store, api: _TermsApi());
+      account
+        ..planTerms = terms
+        ..noteLimit = NoteLimit(notes: notes, account: account, terms: terms);
+      addTearDown(account.dispose);
+      return launch(tester, account: account);
+    }
+
+    testWidgets('a call isn’t recorded by itself, but asked about', (
+      tester,
+    ) async {
+      final audio = await launchWith(tester, 5);
+      await until(tester, () => !account.noteLimit!.canCreate);
+      await until(tester, () => audio.watching);
+      audio.startCall(_zoom);
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await tester.pump(const Duration(seconds: 1));
+      expect(audio.calledLog, isNot(contains('start')));
+      await quit(tester);
+    });
+
+    testWidgets('a recording kept with no room waits, and gets its note '
+        'once there is room', (tester) async {
+      final audio = await launchWith(tester, 4);
+      await until(tester, () => account.noteLimit!.limit != null);
+      expect(account.noteLimit!.canCreate, isTrue);
+      await until(tester, () => audio.watching);
+      audio.startCall(_zoom);
+      await until(tester, () => audio.capturing);
+      final fifth = notes.create(body: 'Written during the call');
+      expect(account.noteLimit!.canCreate, isFalse);
+      audio.play(const Duration(seconds: 2));
+      audio.endCall(_zoom);
+      await until(tester, () => audio.calledLog.contains('stop'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 300)),
+      );
+      await tester.pump(const Duration(seconds: 1));
+      expect(meetingNotes(), isEmpty);
+
+      notes.delete(fifth.id);
+      await until(tester, () => meetingNotes().isNotEmpty);
+      expect(meetingNotes(), hasLength(1));
+      await quit(tester);
+    });
   });
 }
