@@ -26,6 +26,7 @@ class _Notifications implements DesktopNotifications {
   int _next = 1;
   final _actions = StreamController<(int, String)>.broadcast(sync: true);
   final _closed = StreamController<(int, NoticeClosed)>.broadcast(sync: true);
+  final _tokens = StreamController<(int, String)>.broadcast(sync: true);
 
   /// What is on screen now, by number.
   final onScreen = <int, DesktopNotice>{};
@@ -54,10 +55,19 @@ class _Notifications implements DesktopNotifications {
   @override
   Stream<(int, NoticeClosed)> get closed => _closed.stream;
 
+  @override
+  Stream<(int, String)> get activationTokens => _tokens.stream;
+
   DesktopNotice? get current => onScreen.values.lastOrNull;
   int get currentId => onScreen.keys.last;
 
   void press(String key) => _actions.add((currentId, key));
+
+  /// A press as GNOME makes it: the token for the window first.
+  void pressWithToken(String key, String token) {
+    _tokens.add((currentId, token));
+    press(key);
+  }
 
   void dismiss() {
     final id = currentId;
@@ -127,8 +137,10 @@ void main() {
   late MeetingControl control;
   late _Notifications notifications;
   late MeetingNotification notification;
+  late List<String> opened;
 
   void make(FakeAsync time, {bool asked = true}) {
+    opened = [];
     prefs = MeetingPrefs(MemoryLocalStore())..chatLineAsked = asked;
     recorder = _Recorder();
     control = MeetingControl(
@@ -141,6 +153,8 @@ void main() {
       control: control,
       notifications: notifications,
       writtenOnDevice: () => true,
+      openNote: (id) => opened.add('open $id'),
+      activate: (token) async => opened.add('token $token'),
     );
     time.flushMicrotasks();
   }
@@ -451,6 +465,108 @@ void main() {
       time.flushMicrotasks();
       expect(control.face, isA<ControlHidden>());
       dispose(time);
+    });
+  });
+
+  group('after the call', () {
+    const ready = NotesReady(
+      noteId: 'n1',
+      title: 'Weekly design sync',
+      length: Duration(minutes: 31),
+      todos: 2,
+      holds: NotesHold.notes,
+    );
+
+    test('Writing, updated in place, then Notes are ready with Open, kept '
+        'up with its button showing', () {
+      fakeAsync((time) {
+        make(time);
+        control.writing('Weekly design sync', const Duration(minutes: 2));
+        time.flushMicrotasks();
+        var notice = notifications.current!;
+        final id = notifications.currentId;
+        expect(notice.title, 'Writing the notes');
+        expect(notice.body, 'Weekly design sync · about 2 min');
+        expect(notice.actions, isEmpty);
+        expect(notice.urgency, NoticeUrgency.normal);
+        control.ready(ready);
+        time.flushMicrotasks();
+        notice = notifications.current!;
+        expect(notifications.currentId, id, reason: 'replaces Writing');
+        expect(notice.title, 'Notes are ready');
+        expect(notice.body, 'Weekly design sync · 31 min · 2 to-dos');
+        expect(notice.actions, [('open', 'Open')]);
+        expect(notice.urgency, NoticeUrgency.critical);
+        dispose(time);
+      });
+    });
+
+    test('Open hands the window the desktop’s token, then brings the note '
+        'forward, and the notice goes', () {
+      fakeAsync((time) {
+        make(time);
+        control.ready(ready);
+        time.flushMicrotasks();
+        notifications.pressWithToken('open', 'gnome-token-1');
+        time.flushMicrotasks();
+        expect(opened, ['token gnome-token-1', 'open n1']);
+        expect(control.face, isA<ControlHidden>());
+        expect(notifications.onScreen, isEmpty);
+        dispose(time);
+      });
+    });
+
+    test('Open without a token still opens the note', () {
+      fakeAsync((time) {
+        make(time);
+        control.ready(ready);
+        time.flushMicrotasks();
+        notifications.press('open');
+        time.flushMicrotasks();
+        expect(opened, ['open n1']);
+        dispose(time);
+      });
+    });
+
+    test('closing Notes are ready closes it, opening nothing', () {
+      fakeAsync((time) {
+        make(time);
+        control.ready(ready);
+        time.flushMicrotasks();
+        notifications.dismiss();
+        time.flushMicrotasks();
+        expect(control.face, isA<ControlHidden>());
+        expect(opened, isEmpty);
+        dispose(time);
+      });
+    });
+
+    test('Notes are ready is taken back when the control’s time for it is '
+        'up', () {
+      fakeAsync((time) {
+        make(time);
+        control.ready(ready);
+        time.flushMicrotasks();
+        expect(notifications.onScreen, hasLength(1));
+        time.elapse(MeetingControl.readyFor + const Duration(seconds: 1));
+        expect(notifications.onScreen, isEmpty);
+        dispose(time);
+      });
+    });
+
+    test('Writing closed stays closed until Notes are ready', () {
+      fakeAsync((time) {
+        make(time);
+        control.writing('Weekly design sync', const Duration(minutes: 3));
+        time.flushMicrotasks();
+        notifications.dismiss();
+        time.elapse(const Duration(minutes: 1, seconds: 5));
+        expect(notifications.onScreen, isEmpty);
+        control.ready(ready);
+        time.flushMicrotasks();
+        expect(notifications.current!.title, 'Notes are ready');
+        dispose(time);
+      });
     });
   });
 }

@@ -1090,6 +1090,10 @@ class _KapyNotesAppState extends State<KapyNotesApp>
           control: control,
           notifications: _linuxNotifications()!,
           writtenOnDevice: _meetingsWrittenOnDevice,
+          openNote: _openMeetingNote,
+          activate: (token) => const MethodChannel(
+            'kapynotes/meeting_control',
+          ).invokeMethod<void>('activationToken', token),
         );
       }
     });

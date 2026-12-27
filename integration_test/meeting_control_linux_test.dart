@@ -117,6 +117,7 @@ void main() {
           writtenOnDevice: () => true,
           onEditLine: () {},
           onOpenNotes: (_) {},
+          onOpenNote: (_) {},
           onMicrophoneSettings: () {},
         ),
         child: const MaterialApp(home: SizedBox.expand()),

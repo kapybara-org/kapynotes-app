@@ -84,6 +84,10 @@ abstract class DesktopNotifications {
   /// A button pressed: the notice's number and the button's key.
   Stream<(int, String)> get actions;
 
+  /// What the desktop hands over just before a button's press, for the
+  /// window it brings forward: the notice's number and the token.
+  Stream<(int, String)> get activationTokens;
+
   Stream<(int, NoticeClosed)> get closed;
 }
 
@@ -173,6 +177,20 @@ class DbusNotifications implements DesktopNotifications {
           .asBroadcastStream();
 
   @override
+  late final Stream<(int, String)> activationTokens =
+      DBusRemoteObjectSignalStream(
+            object: _server,
+            interface: _interface,
+            name: 'ActivationToken',
+            signature: DBusSignature('us'),
+          )
+          .map(
+            (signal) =>
+                (signal.values[0].asUint32(), signal.values[1].asString()),
+          )
+          .asBroadcastStream();
+
+  @override
   late final Stream<(int, NoticeClosed)> closed =
       DBusRemoteObjectSignalStream(
             object: _server,
@@ -222,14 +240,21 @@ Future<MeetingSurface> meetingSurface({
 ///   and Off the record or Resume, and Stop. Dismissed, it comes straight
 ///   back. If it can't be shown, a recording that started by itself is
 ///   thrown away and one the person started is stopped and kept: nothing is
-///   recorded without something on screen saying so.
+///   recorded without something on screen saying so;
+/// - after the call, Writing, updated in place, then Notes are ready with
+///   Open as its button, kept up with it showing until the control's own
+///   time for it is up. Open brings the window forward with the note, with
+///   the token the desktop handed over for it.
 class MeetingNotification {
   MeetingNotification({
     required this.control,
     required this.notifications,
     required this.writtenOnDevice,
+    required this.openNote,
+    this.activate,
   }) {
     _actions = notifications.actions.listen(_onAction);
+    _tokens = notifications.activationTokens.listen(_onToken);
     _closed = notifications.closed.listen(_onClosed);
     control.addListener(_follow);
     _follow();
@@ -239,7 +264,21 @@ class MeetingNotification {
   final DesktopNotifications notifications;
   final bool Function() writtenOnDevice;
 
+  /// Brings the window forward with a note in it: Notes are ready's Open.
+  final ValueChanged<String> openNote;
+
+  /// Lets the window that comes forward next do so, by the desktop's token
+  /// (Wayland's xdg-activation).
+  final Future<void> Function(String token)? activate;
+
   late final StreamSubscription<(int, String)> _actions;
+  late final StreamSubscription<(int, String)> _tokens;
+
+  /// The token handed over for each notice's button, until it's pressed.
+  final _tokenFor = <int, String>{};
+
+  /// Writing closed by the person: not shown again until it's gone.
+  bool _writingClosed = false;
   late final StreamSubscription<(int, NoticeClosed)> _closed;
 
   /// What is on screen, and its number.
@@ -337,6 +376,21 @@ class MeetingNotification {
       body: 'Nothing from this call is kept: no sound, no words, no notes.',
       transient: true,
     ),
+    final ControlWriting writing => DesktopNotice(
+      title: writingTitle(writing),
+      body: [
+        writing.title,
+        if (writing.left case final left?) writingLeft(left),
+      ].join(' · '),
+    ),
+    ControlReady(:final notes) => switch (readyWords(notes)) {
+      (:final title, :final sub) => DesktopNotice(
+        title: title,
+        body: sub,
+        actions: const [('open', 'Open')],
+        urgency: NoticeUrgency.critical,
+      ),
+    },
   };
 
   void _follow() => _run(_update);
@@ -344,7 +398,10 @@ class MeetingNotification {
   Future<void> _update() async {
     if (_disposed) return;
     final face = control.face;
-    final notice = noticeFor(face);
+    if (face is! ControlWriting) _writingClosed = false;
+    final notice = face is ControlWriting && _writingClosed
+        ? null
+        : noticeFor(face);
     if (notice == _shown) return;
     if (notice == null) {
       final id = _id;
@@ -376,9 +433,16 @@ class MeetingNotification {
         await control.stop();
       case ControlFailed():
         control.dismiss();
-      case ControlHidden() || ControlDeleted():
+      case ControlReady():
+        control.closeReady();
+      case ControlHidden() || ControlDeleted() || ControlWriting():
         break;
     }
+  }
+
+  void _onToken((int, String) token) {
+    final (id, value) = token;
+    if (id == _id && _id != 0) _tokenFor[id] = value;
   }
 
   void _onAction((int, String) action) {
@@ -402,6 +466,20 @@ class MeetingNotification {
         unawaited(control.resume());
       case 'stop':
         unawaited(control.stop());
+      case 'open':
+        unawaited(_open(_tokenFor.remove(id)));
+    }
+  }
+
+  Future<void> _open(String? token) async {
+    if (control.face case ControlReady(:final notes)) {
+      if (token != null) {
+        try {
+          await activate?.call(token);
+        } catch (_) {}
+      }
+      control.closeReady();
+      openNote(notes.noteId);
     }
   }
 
@@ -423,6 +501,10 @@ class MeetingNotification {
         control.dismiss();
       case ControlStarted() || ControlLive():
         _run(_update);
+      case ControlReady():
+        control.closeReady();
+      case ControlWriting():
+        _writingClosed = true;
       case ControlHidden() || ControlDeleted():
         break;
     }
@@ -443,6 +525,7 @@ class MeetingNotification {
     _disposed = true;
     control.removeListener(_follow);
     unawaited(_actions.cancel());
+    unawaited(_tokens.cancel());
     unawaited(_closed.cancel());
     final id = _id;
     if (id != 0) unawaited(notifications.close(id));

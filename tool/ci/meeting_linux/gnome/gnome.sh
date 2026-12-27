@@ -19,9 +19,11 @@ export XDG_RUNTIME_DIR=/tmp/xdg HOME=/tmp/home WAYLAND_DISPLAY=wayland-0
 mkdir -p $XDG_RUNTIME_DIR $HOME && chmod 700 $XDG_RUNTIME_DIR
 dbus-daemon --session --address=unix:path=/tmp/system_bus --fork --print-pid >/dev/null
 export DBUS_SYSTEM_BUS_ADDRESS=unix:path=/tmp/system_bus
-gnome-shell --headless --wayland --unsafe-mode --virtual-monitor 1440x900 >/out/shell.log 2>&1 &
+MUTTER_DEBUG=focus,startup gnome-shell --headless --wayland --unsafe-mode --virtual-monitor 1440x900 >/out/shell.log 2>&1 &
 for _ in $(seq 30); do [[ -S $XDG_RUNTIME_DIR/wayland-0 ]] && break; sleep 1; done
 sleep 3
+# Every notification signal, for when a check fails.
+dbus-monitor --session "type='signal',interface='org.freedesktop.Notifications'" >/out/notifications.log 2>&1 &
 pipewire >/tmp/pw.log 2>&1 & sleep 1
 wireplumber >/tmp/wp.log 2>&1 & sleep 1
 pipewire-pulse >/tmp/pwp.log 2>&1 & sleep 2
@@ -53,6 +55,20 @@ press() { ev "(() => { for (const s of Main.messageTray.getSources()) for (const
 # Critical notifications: GNOME shows them unfolded, buttons and all, and
 # never lets them expire.
 urgent() { ev "Main.messageTray.getSources().flatMap(s => s.notifications).filter(n => n.urgency === 3).map(n => n.title).join(';')"; }
+# A real click on a banner's button, with a virtual pointer: the press then
+# carries an input event's time, which GNOME's activation token takes, as it
+# does from a person's click.
+click() {
+  local find="const {St, Clutter, GLib} = imports.gi; const b = Main.messageTray._banner; const find = a => { if (a instanceof St.Button && a.label === '$1') return a; for (const c of a.get_children()) { const f = find(c); if (f) return f; } return null; }; const btn = b && find(b);"
+  # A new pointer's first move can go astray: it moves once, then to the button.
+  ev "(() => { const {Clutter, GLib} = imports.gi; const seat = global.stage.context.get_backend().get_default_seat(); global._kapyPointer ??= seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE); global._kapyPointer.notify_absolute_motion(GLib.get_monotonic_time(), 300, 400); return ''; })()" >/dev/null
+  sleep 0.3
+  ev "(() => { $find if (!btn) return 'no $1'; const [x, y] = btn.get_transformed_position(); const [w, h] = btn.get_transformed_size(); global._kapyPointer.notify_absolute_motion(GLib.get_monotonic_time(), x + w / 2, y + h / 2); return ''; })()" >/dev/null
+  sleep 0.3
+  ev "(() => { $find const [x, y] = global.get_pointer(); const over = global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, x, y); if (!btn || !(over === btn || btn.contains(over))) return 'not over $1'; global._kapyPointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED); return 'pressing $1'; })()"
+  sleep 0.1
+  ev "(() => { const {Clutter, GLib} = imports.gi; global._kapyPointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED); return ''; })()" >/dev/null
+}
 dismiss() { ev "(() => { for (const s of Main.messageTray.getSources()) for (const n of s.notifications) if (n.resident) { n.destroy(2); return 'dismissed'; } return 'none'; })()"; }
 recording() { pgrep -x ffmpeg >/dev/null || pactl list source-outputs | grep -q 'application.name = "Kapy Notes"'; }
 written() { find $HOME/.local/share -path '*meetings*' -name '*.m4a' -size +0 2>/dev/null | grep -q .; }
@@ -94,6 +110,20 @@ check "a dismissed recording notification comes straight back" '[[ $n == *"Recor
 press Stop >/dev/null; sleep 4
 n=$(notes); echo "$n"; shot 5-stopped
 check "Stop stops, takes the notification away and keeps the recording" '[[ $n != *"Recording"* ]] && ! recording && written'
+# After the call: Writing, then what the note holds, with Open as the
+# notification's button. Open brings the app's window forward, minimised
+# first, with the token GNOME hands over for it.
+for _ in $(seq 40); do n=$(notes); [[ $n == *"[Open]"* ]] && break; sleep 0.5; done
+echo "$n"; shot 5a-ready
+u=$(urgent)
+check "after the call, the note's notification with Open, showing at once" '[[ $n == *"[Open]"* && ( $u == *"ready"* || $u == *"written down"* || $u == *"kept in a note"* ) ]]'
+ev "global.get_window_actors().map(a => a.meta_window).filter(w => w.get_pid() === $app).forEach(w => w.minimize()); ''" >/dev/null
+sleep 1
+click Open; sleep 3
+n=$(notes); echo "$n"; shot 5b-opened
+front=$(ev "(() => { const w = global.display.focus_window; return w ? w.get_pid() + ' ' + w.minimized + ' ' + w.get_title() : 'none'; })()")
+echo "focused after Open: $front"
+check "Open brings the app's window forward and the notification goes" '[[ $front == *"\"$app false"* && $n != *"[Open]"* ]]'
 kill $zoom; sleep 4
 /tmp/bin/zoom --record --raw --client-name='Zoom Meeting' /dev/null & zoom=$!
 sleep 5

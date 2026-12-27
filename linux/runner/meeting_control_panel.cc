@@ -242,6 +242,20 @@ static gboolean ensure(MeetingControlPanel* self) {
   return TRUE;
 }
 
+// Hands the window that is brought forward next the token a notification's
+// button press came with, so GNOME on Wayland raises it (xdg-activation)
+// rather than saying it's ready. Looked up, as an older GTK lacks the call.
+static void activation_token(const gchar* token) {
+#ifdef GDK_WINDOWING_WAYLAND
+  GdkDisplay* display = gdk_display_get_default();
+  if (!GDK_IS_WAYLAND_DISPLAY(display)) return;
+  using SetId = void (*)(GdkDisplay*, const char*);
+  static SetId set_id = reinterpret_cast<SetId>(
+      dlsym(RTLD_DEFAULT, "gdk_wayland_display_set_startup_notification_id"));
+  if (set_id != nullptr) set_id(display, token);
+#endif
+}
+
 static void respond_null(FlMethodCall* method_call) {
   fl_method_call_respond_success(method_call, nullptr, nullptr);
 }
@@ -286,6 +300,11 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* method_call,
         gtk_widget_get_visible(GTK_WIDGET(self->window))) {
       gtk_widget_set_opacity(GTK_WIDGET(self->window), 1);
       keep_above_cb(self);
+    }
+    respond_null(method_call);
+  } else if (g_strcmp0(method, "activationToken") == 0) {
+    if (fl_value_get_type(arguments) == FL_VALUE_TYPE_STRING) {
+      activation_token(fl_value_get_string(arguments));
     }
     respond_null(method_call);
   } else if (g_strcmp0(method, "hide") == 0) {

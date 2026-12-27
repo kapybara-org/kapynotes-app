@@ -18,6 +18,9 @@
 //   place {width, height, place}    -> null
 //   reveal                          -> null
 //   hide                            -> null
+//   activationToken token           -> null: the next window brought forward
+//                                      comes with the token (Wayland), as a
+//                                      notification's Open hands it over
 //
 // and calls `hover` (bool) as the pointer comes over the control and leaves.
 //

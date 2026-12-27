@@ -87,7 +87,9 @@ void main() {
     });
     final actions = <(int, String)>[];
     final closings = <(int, NoticeClosed)>[];
+    final tokens = <(int, String)>[];
     notifications.actions.listen(actions.add);
+    notifications.activationTokens.listen(tokens.add);
     notifications.closed.listen(closings.add);
     // Let the match rules reach the bus.
     await Future<void>.delayed(const Duration(milliseconds: 100));
@@ -123,6 +125,12 @@ void main() {
     await service.emitSignal(
       path: DBusObjectPath('/org/freedesktop/Notifications'),
       interface: 'org.freedesktop.Notifications',
+      name: 'ActivationToken',
+      values: [DBusUint32(id), const DBusString('token-1')],
+    );
+    await service.emitSignal(
+      path: DBusObjectPath('/org/freedesktop/Notifications'),
+      interface: 'org.freedesktop.Notifications',
       name: 'ActionInvoked',
       values: [DBusUint32(id), const DBusString('stop')],
     );
@@ -133,6 +141,7 @@ void main() {
       values: [DBusUint32(id), DBusUint32(2)],
     );
     await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(tokens, [(1, 'token-1')]);
     expect(actions, [(1, 'stop')]);
     expect(closings, [(1, NoticeClosed.dismissed)]);
 
