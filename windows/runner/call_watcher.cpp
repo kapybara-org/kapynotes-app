@@ -144,7 +144,7 @@ void ForEachActiveSession(IMMDeviceEnumerator* devices, EDataFlow flow,
   }
 }
 
-// A closed app's session can stay active for a while after it's gone.
+// Only an app that's still running counts, whatever its session says.
 bool Running(DWORD pid) {
   HANDLE process = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
   if (!process) return ::GetLastError() == ERROR_ACCESS_DENIED;
