@@ -17,7 +17,9 @@ import 'test_fonts.dart';
 
 void main() {
   setUpAll(loadTestFonts);
-  setUp(() => AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS);
+  // A tablet's row, whose date stands at the right end and folds into the
+  // actions' capsule; a computer's leads the row (Sanjay, 27 Dec).
+  setUp(() => AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS);
   tearDown(() => AppPlatform.debugTargetPlatformOverride = null);
 
   const tabs = [
@@ -134,6 +136,28 @@ void main() {
       findsOneWidget,
     );
     expect(find.byKey(const ValueKey('day-strip-back')), findsNothing);
+  });
+
+  testWidgets('on a computer the date leading the row stays where it is as '
+      'the row folds', (tester) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+    tester.view.physicalSize = const Size(1200, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(page());
+    final at = tester.getRect(date);
+    expect(
+      at.right,
+      lessThan(
+        tester.getRect(find.byKey(const ValueKey('note-tab-lisbon'))).left,
+      ),
+    );
+
+    await scrollBy(tester, 300);
+    expect(folded, findsOneWidget);
+    expect(find.descendant(of: actions, matching: date), findsNothing);
+    expect(tester.getRect(date), at);
+    expect(tester.getRect(date).right, lessThan(tester.getRect(folded).left));
   });
 
   testWidgets('scrolling up, or back to the top, unfolds it', (tester) async {
@@ -377,16 +401,21 @@ void main() {
     expect(glassOf(actions), actionsRest);
   });
 
-  testWidgets('a pane springing open beside the page folds the row once, '
-      'for the width the page settles at, never stepping back', (tester) async {
+  testWidgets('a pane springing open beside the page gives the row way once, '
+      'for the width the page settles at, never stepping back: on a computer '
+      'the date leading the row takes its shorter form', (tester) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
     tester.view.physicalSize = const Size(800, 700);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(page(pane: false));
     await tester.pumpAndSettle();
+    // The date leads the row after the way to the list (Sanjay, 27 Dec),
+    // without its arrows once the page is narrower.
     bool inside() =>
-        find.descendant(of: actions, matching: date).evaluate().isNotEmpty;
+        find.byKey(const ValueKey('day-strip-back')).evaluate().isEmpty;
     expect(inside(), isFalse);
+    expect(find.descendant(of: actions, matching: date), findsNothing);
     int stage() =>
         tester.renderObject<RenderFirstFit>(find.byType(FirstFit)).stage;
     await tester.pumpWidget(page(pane: true));
@@ -427,6 +456,7 @@ void main() {
     }
 
     final seen = [(stage(), inside(), title.evaluate().isNotEmpty)];
+
     for (var frame = 0; frame < 40; frame++) {
       await tester.pump(const Duration(microseconds: 16667));
       seen.add((stage(), inside(), title.evaluate().isNotEmpty));
@@ -439,8 +469,13 @@ void main() {
     for (var i = 1; i < seen.length; i++) {
       expect(seen[i].$1, greaterThanOrEqualTo(seen[i - 1].$1), reason: '$seen');
     }
-    expect(seen.last.$2, isTrue, reason: 'the day folds in for the page left');
-    expect(flips((s) => s.$2), 1, reason: 'the date moves once: $seen');
+    expect(seen.last.$2, isTrue, reason: 'the day shortens for the page left');
+    expect(
+      flips((s) => s.$2),
+      lessThanOrEqualTo(1),
+      reason: 'the date changes once: $seen',
+    );
+    expect(find.descendant(of: actions, matching: date), findsNothing);
     expect(flips((s) => s.$3), lessThanOrEqualTo(1), reason: '$seen');
     expect(
       seen.indexWhere((s) => s.$2),

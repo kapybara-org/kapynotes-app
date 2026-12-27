@@ -233,11 +233,15 @@ void main() {
           lessThanOrEqualTo(fit.size.width + 0.5),
           reason: 'the capsule is cut at $width',
         );
+        // The date leads the row (Sanjay, 27 Dec), or with no room there
+        // stands in the right end as before; it is never cut either way.
         final room = fit.localToGlobal(Offset.zero).dx;
+        final day = tester.getRect(key('day-strip-date'));
+        final page = tester.getRect(key('page-toolbar'));
         expect(
-          tester.getRect(key('day-strip-date')).left,
-          greaterThanOrEqualTo(room - 0.5),
-          reason: 'the date is cut at $width',
+          day.left >= room - 0.5 || day.left >= page.left && day.right <= room,
+          isTrue,
+          reason: 'the date is cut at $width: $day, the right end from $room',
         );
         expect(
           openName(tester),

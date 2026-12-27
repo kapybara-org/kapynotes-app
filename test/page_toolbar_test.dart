@@ -156,8 +156,9 @@ void main() {
 
   testWidgets(
     'is a 64 row from the page\'s top, every control on its middle line: the '
-    'path 16 in, the date, then 8 later the capsule of actions with More '
-    'last, behind a divider, 16 from the end (Liquid Glass M1)',
+    'date 16 in, then 8 later the path, and the capsule of actions with More '
+    'last, behind a divider, 16 from the end (Liquid Glass M1; the date '
+    'leading, Sanjay 27 Dec)',
     (tester) async {
       await tester.pumpWidget(
         harness(
@@ -173,7 +174,14 @@ void main() {
       expect(rect.top, card.top);
       expect(rect.height, PageToolbar.height);
       expect(showList, findsNothing);
-      expect(tester.getTopLeft(path).dx, rect.left + PageToolbar.inset);
+      expect(
+        tester.getTopLeft(find.byKey(date)).dx,
+        rect.left + PageToolbar.inset,
+      );
+      expect(
+        tester.getTopLeft(path).dx,
+        greaterThanOrEqualTo(tester.getTopRight(find.byKey(date)).dx + 8),
+      );
       for (final control in [path, more, find.byKey(ai), find.byKey(date)]) {
         expect(tester.getCenter(control).dy, rect.center.dy);
       }
@@ -181,7 +189,6 @@ void main() {
       final actions = tester.getRect(capsuleOf(more));
       expect(actions.height, ChromeCapsule.outer);
       expect(actions.right, rect.right - PageToolbar.inset);
-      expect(actions.left - tester.getTopRight(find.byKey(date)).dx, 8);
       expect(find.byType(CapsuleDivider), findsOneWidget);
       expect(
         tester.getCenter(find.byType(CapsuleDivider)).dx,
@@ -792,9 +799,8 @@ void main() {
     expect(find.byKey(const ValueKey('page-share')), findsNothing);
   });
 
-  testWidgets("the count of pictures that didn't load sits before the date", (
-    tester,
-  ) async {
+  testWidgets("the count of pictures that didn't load sits before the "
+      "actions' capsule, past the date that leads the row", (tester) async {
     await tester.pumpWidget(
       harness(
         PageToolbar(
@@ -811,7 +817,15 @@ void main() {
     expect(count, findsOneWidget);
     expect(
       tester.getTopRight(count).dx,
-      lessThanOrEqualTo(tester.getTopLeft(find.byKey(date)).dx),
+      lessThanOrEqualTo(
+        tester
+            .getTopLeft(capsuleOf(find.byKey(const ValueKey('page-more'))))
+            .dx,
+      ),
+    );
+    expect(
+      tester.getTopLeft(count).dx,
+      greaterThan(tester.getTopRight(find.byKey(date)).dx),
     );
     expect(tester.takeException(), isNull);
   });
