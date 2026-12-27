@@ -350,14 +350,14 @@ MS_STORE = ["1-calendar", "2-meeting-note", "3-notes", "4-tasks", "5-voice",
 
 def ms_store(key):
     """The window as Windows drew it at 150%, less DWM's frame bounds past
-    its sides, foot and top, at exactly 1920 x 1080."""
+    its side and top, cut to the 1920 x 1080 screen it fills."""
     name = key.removeprefix("ms-store-")
     window = Image.open(ROOT / "build" / "screenshots" / "windows" / f"windows-store-{name}-device.png")
-    window = window.convert("RGB").crop((2, 6, window.width - 2, window.height - 2))
-    if abs(window.width / window.height - 16 / 9) > 0.01:
-        raise SystemExit(f"{key}: the window is {window.width} x {window.height}, not 16:9")
-    if window.size != (1920, 1080):
-        window = window.resize((1920, 1080), Image.LANCZOS)
+    if window.width < 1924 or window.height < 1088:
+        raise SystemExit(f"{key}: the window is {window.width} x {window.height}, under 1924 x 1088")
+    # The screen's 1920 x 1080 from the window's top left corner, as the
+    # window filling the screen shows it.
+    window = window.convert("RGB").crop((2, 6, 2 + 1920, 6 + 1080))
     out = ROOT / "build" / "store-assets" / "microsoft-store" / f"{name}.png"
     out.parent.mkdir(parents=True, exist_ok=True)
     window.save(out, optimize=True)
