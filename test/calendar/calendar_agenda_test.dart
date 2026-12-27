@@ -164,6 +164,70 @@ void main() {
     );
   });
 
+  group('a task on a day with no hour (KAP-1031)', () {
+    final friday = DateTime(2026, 12, 11);
+
+    test('is in its day\'s All day wherever its note is, not To plan, and a '
+        'time wins over it', () {
+      final agenda = agendaOf(
+        open: [review, deck, train],
+        notes: [standup, call],
+        times: FakeCalendarTimes(
+          days: {'Book the train': friday, 'Send the deck': today},
+          tasks: {'Send the deck': (day: yesterday, minute: 600, alert: false)},
+        ),
+      );
+      final onFriday = agenda.anytimeOn(friday).single;
+      expect(onFriday.words, 'Book the train');
+      expect(onFriday.time, isNull);
+      expect(onFriday.day, friday);
+      expect(onFriday.placedDay, friday);
+      expect(agenda.anytimeOn(yesterday), isEmpty, reason: 'not its note\'s');
+      expect(agenda.toPlan(today), isEmpty);
+      expect(agenda.timedTasksOn(yesterday).single.words, 'Send the deck');
+      expect(
+        agenda.anytimeOn(today).map((t) => t.words),
+        ['Review KAP-598'],
+        reason: 'a time makes Send the deck timed, whatever its day says',
+      );
+    });
+
+    test('a repeating one shows ahead on each later day it falls on, in All '
+        'day, and struck on each day ticked', () {
+      final item = agendaItem(standup, 'Water the plants');
+      final daily = TaskItem(
+        entry: item.entry.copyWith(
+          day: Stamped(today, 1),
+          repeat: Stamped(
+            TaskRepeat(every: RepeatEvery.day, start: DateTime(2026, 12, 1)),
+            1,
+          ),
+          ticks: {
+            '2026-12-09': DateTime(2026, 12, 9, 9).millisecondsSinceEpoch,
+          },
+        ),
+        note: item.note,
+        words: item.words,
+        line: item.line,
+      );
+      final agenda = agendaOf(
+        open: [daily],
+        notes: [standup],
+        times: FakeCalendarTimes(days: {'Water the plants': today}),
+      );
+      final live = agenda.anytimeOn(today).single;
+      expect(live.kind, AgendaTaskKind.live);
+      final ahead = agenda.anytimeOn(friday).single;
+      expect(ahead.ahead, isTrue);
+      expect(ahead.day, friday);
+      expect(agenda.task(ahead.id)!.id, live.id);
+      final tick = agenda.anytimeOn(yesterday).single;
+      expect(tick.tick, isTrue);
+      expect(tick.done, isTrue);
+      expect(agenda.timedTasksOn(today), isEmpty);
+    });
+  });
+
   group('a repeating task', () {
     // Every day at 9:00, on 10 Dec, ticked on 8 and 9 Dec, the 8th undone.
     TaskItem daily({DateTime? endsOn}) {

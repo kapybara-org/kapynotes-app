@@ -8,6 +8,7 @@ import 'package:kapy_notes/ui/calendar/calendar_memory.dart';
 import 'package:kapy_notes/ui/calendar/calendar_page.dart';
 import 'package:kapy_notes/ui/calendar/calendar_when.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
+import 'package:kapy_notes/ui/tasks/task_place.dart' show TaskUndo;
 import 'package:material_ui/material_ui.dart';
 
 import '../calendar/agenda_fixtures.dart';
@@ -261,6 +262,32 @@ void main() {
       expect(times.taskWrites, [
         ('Review KAP-598', (day: calendarToday, minute: 810, alert: false)),
       ]);
+    }, variant: onMac);
+
+    test('a task with no hour of its own goes on the day it\'s dropped on '
+        'without one', () {
+      final times = FakeCalendarTimes();
+      final task = boardAgenda().agenda.anytimeOn(calendarToday).first;
+      expect(dropOnCalendar(times, TaskDrag(task), calendarToday), isTrue);
+      expect(times.dayWrites, [(task.words, calendarToday)]);
+      expect(times.taskWrites, isEmpty);
+    });
+
+    testWidgets('⌘Z on the page takes back the last change to a task\'s '
+        'place while its toast is up', (tester) async {
+      addTearDown(TaskUndo.debugReset);
+      await pumpCalendarPage(tester);
+      var undone = 0;
+      TaskUndo.offer(null, 'Time removed', () => undone++);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await tester.pumpAndSettle();
+      expect(undone, 1);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      expect(undone, 1, reason: 'once only');
     }, variant: onMac);
 
     test('a refused write changes nothing and says so', () {
