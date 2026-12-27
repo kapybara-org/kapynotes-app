@@ -239,12 +239,12 @@ class Sidebar extends StatelessWidget {
     this.searchField = true,
     this.pinnedOnly = false,
     this.onPinnedOnlyChanged,
-    this.pinnedInDays = false,
     this.pinnedNotebooks = const [],
     this.notebookPins = const [],
     this.notebookCards = const [],
     this.liftsNotes = false,
     this.holdsToDrag = false,
+    this.pinnedInDays = false,
     this.grouping = NotesGrouping.byDate,
     this.previews = false,
     this.ownDay,
@@ -492,12 +492,6 @@ class Sidebar extends StatelessWidget {
   final bool pinnedOnly;
   final ValueChanged<bool>? onPinnedOnlyChanged;
 
-  /// Whether each pinned note sits in its day too, with its pin, under the
-  /// tiles: a desktop's and a tablet's list, whose days count, pick and
-  /// open their pinned notes with the rest (KAP-820, KAP-947). A phone's,
-  /// either way up, keeps them apart.
-  final bool pinnedInDays;
-
   /// The pinned notebooks' cards, which lead a phone Home's Pinned.
   final List<Widget> pinnedNotebooks;
 
@@ -517,6 +511,12 @@ class Sidebar extends StatelessWidget {
   /// notebooks' tree, as a tablet does (KAP-1008); let go in place, the
   /// hold opens the row's menu.
   final bool holdsToDrag;
+
+  /// Whether each pinned note sits in its day too, with its pin, under the
+  /// tiles: a desktop's and a tablet's list, whose days count, pick and
+  /// open their pinned notes with the rest (KAP-820, KAP-947). A phone's,
+  /// either way up, keeps them apart.
+  final bool pinnedInDays;
 
   /// How the list beside the rail groups what Pinned leaves.
   final NotesGrouping grouping;

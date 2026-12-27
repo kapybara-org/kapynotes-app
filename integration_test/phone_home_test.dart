@@ -428,13 +428,17 @@ void main() {
       await screenshot('phone-$name-${mode.name}');
     }
 
-    // Clients sits in Work, which the sidebar unfolds to reach it.
+    // Clients sits in Work, which the sidebar unfolds to reach it. Work's
+    // page under the sidebar can show a card named Clients too, so the name
+    // is looked for in the sidebar.
     Future<void> openNotebook(String name) async {
       await tap(find.byKey(const ValueKey('sidebar-menu')));
-      if (find.text(name).evaluate().isEmpty) {
+      final panel = find.byKey(const ValueKey('sidebar-panel'));
+      Finder inPanel() => find.descendant(of: panel, matching: find.text(name));
+      if (inPanel().evaluate().isEmpty) {
         await tap(find.bySemanticsLabel('Unfold Work'));
       }
-      await tap(find.text(name));
+      await tap(inPanel());
     }
 
     final sheet = find.byKey(const ValueKey('add-notes'));
