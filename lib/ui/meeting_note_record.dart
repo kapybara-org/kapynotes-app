@@ -58,6 +58,7 @@ class MeetingNoteRecord extends StatelessWidget {
     final time = switch (control.face) {
       ControlStarted(:final recorded) => recorded,
       ControlLive(:final time) => time,
+      ControlStillThere(:final recorded) => recorded,
       _ => Duration.zero,
     };
     final words = controlTime(time);

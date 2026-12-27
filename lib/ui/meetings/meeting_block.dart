@@ -161,6 +161,7 @@ class MeetingBlock extends StatelessWidget {
     if (parts.timeline.isNotEmpty) {
       height += m.heading + parts.timeline.length * m.row + m.section;
     }
+    if (parts.stoppedQuiet) height += m.row + m.section;
     return height == 0 ? m.row + m.bottom : height - m.section + m.bottom;
   }
 
@@ -269,6 +270,23 @@ class MeetingBlock extends StatelessWidget {
           ),
       ]);
     }
+    if (parts.stoppedQuiet) {
+      section([
+        SizedBox(
+          height: m.row,
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Text(
+              meetingStoppedQuiet(timeOf(ref.durationMs)),
+              key: const ValueKey('meeting-stopped-quiet'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: _rowStyle(palette, color: palette.textTertiary),
+            ),
+          ),
+        ),
+      ]);
+    }
     if (children.isEmpty) {
       children.add(SizedBox(height: m.row));
     }
@@ -294,6 +312,7 @@ class _Parts {
     required this.decisions,
     required this.todos,
     required this.timeline,
+    required this.stoppedQuiet,
   });
 
   factory _Parts.of(NoteMeetingRef ref) {
@@ -309,6 +328,7 @@ class _Parts {
       decisions: outline?.decisions ?? const [],
       todos: outline?.todos ?? const [],
       timeline: said ? timeline : const [],
+      stoppedQuiet: ref.stoppedQuiet,
     );
   }
 
@@ -317,7 +337,12 @@ class _Parts {
   final List<MeetingMoment> decisions;
   final List<MeetingTodo> todos;
   final List<MeetingRow> timeline;
+  final bool stoppedQuiet;
 }
+
+/// Where a meeting's note says its recording stopped by itself, at [clock].
+String meetingStoppedQuiet(String clock) =>
+    'Stopped by itself at $clock, after 10 minutes with nobody heard';
 
 class _Heading extends StatelessWidget {
   const _Heading(this.text, {required this.height});

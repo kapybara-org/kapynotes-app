@@ -127,6 +127,12 @@ class MacMeetingAudio implements MeetingAudio {
         final num rms => SoundLevel(rms.toDouble()),
         _ => null,
       },
+      'voicesWatched' => const VoicesWatched(),
+      'voice' => switch (event['track']) {
+        'call' => const VoiceHeard(MeetingTrack.call),
+        'room' => const VoiceHeard(MeetingTrack.room),
+        _ => null,
+      },
       'diskFull' => const DiskFull(),
       'failed' => RecordingFailed(event['code'] as String? ?? ''),
       _ => null,

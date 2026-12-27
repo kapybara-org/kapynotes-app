@@ -44,6 +44,9 @@ class FakeMeetingAudio implements MeetingAudio {
 
   MeetingHearing hearingAnswer;
 
+  /// Tells voices apart, as a Mac does: each [start] says so first.
+  bool watchesVoices = false;
+
   /// Thrown by the next [start].
   MeetingAudioException? startError;
 
@@ -91,6 +94,7 @@ class FakeMeetingAudio implements MeetingAudio {
     elapsed = Duration.zero;
     callSound = hearingAnswer == MeetingHearing.callAndRoom;
     _open();
+    if (watchesVoices) _events.add(const VoicesWatched());
   }
 
   /// Held open by the next [pause] or [resume] until completed, the way a
@@ -127,6 +131,9 @@ class FakeMeetingAudio implements MeetingAudio {
     _append(MeetingTrack.room, 'ROOM', frames);
     if (callSound) _append(MeetingTrack.call, 'CALL', frames);
   }
+
+  /// Someone speaks on [track].
+  void voice(MeetingTrack track) => _events.add(VoiceHeard(track));
 
   /// The meeting's loudness, as the recorder would say it.
   void soundLevel(double rms) => _events.add(SoundLevel(rms));

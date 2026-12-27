@@ -287,6 +287,14 @@ void main() {
     },
   );
 
+  test('a recording that stopped by itself after a long quiet: its note '
+      'says so', () async {
+    final folder = await _finishedFolder(root);
+    await MeetingFolder(folder).noteStoppedQuiet();
+    await record(writer(), folder: folder);
+    expect(only().stoppedQuiet, isTrue);
+  });
+
   test(
     'no AI: the words, the gaps and the sound, and nothing waiting',
     () async {

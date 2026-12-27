@@ -3,6 +3,7 @@ import Accelerate
 import AppKit
 import CoreAudio
 import Foundation
+import SoundAnalysis
 
 /// What a meeting recording reports, on the recorder's own queue.
 enum MeetingRecorderEvent {
@@ -17,6 +18,13 @@ enum MeetingRecorderEvent {
   /// How loud the meeting is, the louder track's RMS since the last one, at
   /// most about eight times a second and only while on the record.
   case level(Float)
+  /// This recording tells voices from other sound and reports them by
+  /// `voice`. Not sent where the system's sound classifier can't be made.
+  case voicesWatched
+  /// Someone was heard speaking, on the call's track or the room's: a
+  /// voice, not a fan or a keyboard. At most every 5 seconds per track,
+  /// only while on the record.
+  case voice(onCall: Bool)
   /// The disk is all but full; the recording has stopped.
   case diskFull
   /// The recording stopped on its own for another reason.
@@ -143,6 +151,7 @@ final class MeetingRecorder {
   private var observers: [(NotificationCenter, NSObjectProtocol)] = []
   private var systemListeners: [(AudioObjectPropertySelector, AudioObjectPropertyListenerBlock)] = []
   private var pendingRoll: DispatchWorkItem?
+  private var voices: [Track: VoiceWatch] = [:]
 
   // MARK: - What the channel calls
 
@@ -171,6 +180,7 @@ final class MeetingRecorder {
             return done(error as? MeetingRecorderError ?? .failed("start"))
           }
           self.watch()
+          self.watchVoices()
           done(nil)
         }
       }
@@ -263,6 +273,8 @@ final class MeetingRecorder {
     guard folder != nil else { return }
     closePiece()
     unwatch()
+    for watch in voices.values { watch.stop() }
+    voices = [:]
     folder = nil
     if let event { onEvent(event) }
   }
@@ -293,10 +305,25 @@ final class MeetingRecorder {
       }
       try writer.write(buffer)
       noteLevel(buffer)
+      voices[track]?.feed(buffer)
     } catch {
       guard let folder else { return }
       end(with: Self.freeBytes(at: folder) < Self.reserveBytes ? .diskFull : .failed("writeFailed"))
     }
+  }
+
+  /// One watch per track, so a voice on either counts.
+  private func watchVoices() {
+    guard VoiceWatch.possible else { return }
+    for track in [Track.call, .room] {
+      voices[track] = VoiceWatch { [weak self] in
+        self?.queue.async {
+          guard let self, self.folder != nil, !self.paused, !self.asleep else { return }
+          self.onEvent(.voice(onCall: track == .call))
+        }
+      }
+    }
+    onEvent(.voicesWatched)
   }
 
   private var loudest: Float = 0
@@ -886,6 +913,114 @@ extension AVAudioPCMBuffer {
     for (from, to) in zip(source, target) {
       guard let data = from.mData, let into = to.mData else { continue }
       memcpy(into, data, Int(min(from.mDataByteSize, to.mDataByteSize)))
+    }
+    return copy
+  }
+}
+
+/// Tells voices from other sound on one track with the system's own sound
+/// classifier, so a fan, a keyboard or music is nobody speaking however loud
+/// it is. Fed the track's buffers on the recorder's queue; classifies each
+/// 1.5 s on a queue of its own, and calls [onVoice] from there.
+final class VoiceWatch: NSObject, SNResultsObserving {
+  /// Whether this Mac has the classifier (macOS 12 and later).
+  static let possible: Bool = (try? SNClassifySoundRequest(classifierIdentifier: .version1)) != nil
+
+  /// The classifier's labels that mean someone is there, by name.
+  static func isVoice(_ label: String) -> Bool {
+    label.contains("speech")
+      || ["conversation", "narration_monologue", "whispering", "laughter"].contains(label)
+  }
+
+  private let analysis = DispatchQueue(label: "com.kapybara.kapynotes.voices", qos: .utility)
+  private let onVoice: () -> Void
+  private var analyzer: SNAudioStreamAnalyzer?
+  private var format: AVAudioFormat?
+  private var position: AVAudioFramePosition = 0
+  private var labels: Set<String> = []
+  private var heardAt = Date.distantPast
+  private var stopped = false
+
+  init(onVoice: @escaping () -> Void) {
+    self.onVoice = onVoice
+  }
+
+  func feed(_ buffer: AVAudioPCMBuffer) {
+    guard let copy = Self.copy(buffer) else { return }
+    analysis.async { self.analyze(copy) }
+  }
+
+  func stop() {
+    analysis.async {
+      self.stopped = true
+      self.analyzer?.removeAllRequests()
+      self.analyzer = nil
+    }
+  }
+
+  private func analyze(_ buffer: AVAudioPCMBuffer) {
+    guard !stopped else { return }
+    if analyzer == nil || format != buffer.format {
+      analyzer?.removeAllRequests()
+      analyzer = nil
+      guard let request = try? SNClassifySoundRequest(classifierIdentifier: .version1) else { return }
+      request.windowDuration = Self.window(for: request)
+      request.overlapFactor = 0
+      labels = Set(request.knownClassifications.filter(Self.isVoice))
+      let made = SNAudioStreamAnalyzer(format: buffer.format)
+      do {
+        try made.add(request, withObserver: self)
+      } catch {
+        return
+      }
+      analyzer = made
+      format = buffer.format
+      position = 0
+    }
+    analyzer?.analyze(buffer, atAudioFramePosition: position)
+    position += AVAudioFramePosition(buffer.frameLength)
+  }
+
+  /// About 1.5 s, or the nearest the classifier allows.
+  private static func window(for request: SNClassifySoundRequest) -> CMTime {
+    let wanted = CMTime(seconds: 1.5, preferredTimescale: 1000)
+    let allowed = request.windowDurationConstraint
+    switch allowed.type {
+    case .enumeratedDurations:
+      return allowed.enumeratedDurations.map(\.timeValue)
+        .min { abs($0.seconds - 1.5) < abs($1.seconds - 1.5) } ?? request.windowDuration
+    case .durationRange:
+      return CMTimeClampToRange(wanted, range: allowed.durationRange)
+    @unknown default:
+      return request.windowDuration
+    }
+  }
+
+  func request(_ request: SNRequest, didProduce result: SNResult) {
+    guard let result = result as? SNClassificationResult,
+      result.classifications.contains(where: { labels.contains($0.identifier) && $0.confidence >= 0.5 })
+    else { return }
+    let now = Date()
+    guard now.timeIntervalSince(heardAt) >= 5 else { return }
+    heardAt = now
+    onVoice()
+  }
+
+  func request(_ request: SNRequest, didFailWithError error: Error) {}
+
+  /// The buffer's own copy: the source may reuse its memory once the
+  /// writer has it.
+  private static func copy(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+    guard buffer.frameLength > 0,
+      let copy = AVAudioPCMBuffer(pcmFormat: buffer.format, frameCapacity: buffer.frameLength)
+    else { return nil }
+    copy.frameLength = buffer.frameLength
+    let from = UnsafeMutableAudioBufferListPointer(buffer.mutableAudioBufferList)
+    let to = UnsafeMutableAudioBufferListPointer(copy.mutableAudioBufferList)
+    guard from.count == to.count else { return nil }
+    for (source, target) in zip(from, to) {
+      guard let data = source.mData, let into = target.mData else { return nil }
+      memcpy(into, data, Int(min(source.mDataByteSize, target.mDataByteSize)))
     }
     return copy
   }

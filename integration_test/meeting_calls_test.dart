@@ -8,6 +8,9 @@
 //   gh workflow run mac.yml --ref <branch> \
 //     -f tests=integration_test/meeting_calls_test.dart
 //
+// While it records, the system's sound classifier must hear the voice the
+// runner's microphone plays as a voice.
+//
 // The stand-ins are a listener, which holds the microphone and plays
 // nothing, and two calls, which hold it and play. The app is sandboxed and
 // can't start them, so setup.sh's driver does, as asked over loopback.
@@ -50,6 +53,17 @@ void main() {
       final temp = await Directory.systemTemp.createTemp('kapy-meeting-calls');
       final audio = MacMeetingAudio();
       final heard = <String>[];
+      final voices = <String>[];
+      final events = audio.events.listen((event) {
+        final line = switch (event) {
+          VoicesWatched() => 'watching voices',
+          VoiceHeard(:final track) => 'voice on ${track.name}',
+          _ => null,
+        };
+        if (line == null) return;
+        voices.add(line);
+        debugPrint('${at()} the recorder says: $line');
+      });
       final reports = audio.calls.listen((change) {
         final line = switch (change) {
           CallStarted(:final app) => 'listens ${app.name} (${app.bundleId})',
@@ -79,6 +93,7 @@ void main() {
           await stand('stop', who);
         }
         await reports.cancel();
+        await events.cancel();
         if (recorder.value is InProgress) await recorder.stop();
         recorder.dispose();
         await temp.delete(recursive: true);
@@ -140,7 +155,14 @@ void main() {
       await recorder.record();
       expect(recorder.value, isA<Recording>());
       expect((recorder.value as Recording).call?.name, _callB);
-      await Future<void>.delayed(const Duration(seconds: 3));
+      // The runner's microphone hears a voice speaking (mac_microphone.sh):
+      // the system's classifier says so.
+      await until(
+        () => voices.contains('voice on room'),
+        'voice heard on the room',
+      );
+      expect(voices.first, 'watching voices');
+      debugPrint('${at()} PASS voices are told apart while recording');
       await stand('stop', 'b');
       final stopped = DateTime.now();
       await until(

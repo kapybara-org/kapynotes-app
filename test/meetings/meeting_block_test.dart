@@ -25,7 +25,9 @@ NoteMeetingRef _ref({
   MeetingOutline? outline,
   bool words = true,
   String device = _device,
+  bool stoppedQuiet = false,
 }) => NoteMeetingRef(
+  stoppedQuiet: stoppedQuiet,
   offset: 0,
   hash: 'meeting-20270108T101500-a9ee088e',
   key: Uint8List(32),
@@ -174,6 +176,8 @@ void main() {
         _ref(stage: MeetingNoteStage.needsSpeech, words: false),
         _ref(stage: MeetingNoteStage.nothingSaid, words: false),
         _ref(stage: MeetingNoteStage.unwritten, words: false),
+        _ref(outline: _outline, stoppedQuiet: true),
+        _ref(stage: MeetingNoteStage.words, words: false, stoppedQuiet: true),
       ]) {
         for (final width in [320.0, 560.0]) {
           await pump(tester, block(ref, width: width));
@@ -210,6 +214,17 @@ void main() {
       await tester.tap(find.text('Keep today’s price'));
       await tester.tap(find.text('Where the launch stands'));
       expect(opened.transcripts, [('n', 29 * 60000), ('n', 0)]);
+    });
+
+    testWidgets('one that stopped by itself says when', (tester) async {
+      await pump(tester, block(_ref(outline: _outline, stoppedQuiet: true)));
+      expect(
+        find.text(meetingStoppedQuiet('10:57 AM')),
+        findsOneWidget,
+        reason: '42 min 10 s after 10:15',
+      );
+      await pump(tester, block(_ref(outline: _outline)));
+      expect(find.byKey(const ValueKey('meeting-stopped-quiet')), findsNothing);
     });
 
     testWidgets('every time follows the one clock and the notes’ time zone', (

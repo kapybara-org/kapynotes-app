@@ -714,6 +714,139 @@ void main() {
     );
   });
 
+  group('nobody heard for a while', () {
+    const quiet = Duration(milliseconds: 400);
+    const answer = Duration(milliseconds: 300);
+    late MeetingRecorder quietly;
+
+    setUp(() async {
+      audio.watchesVoices = true;
+      quietly = MeetingRecorder(
+        audio: audio,
+        folders: () async => root,
+        callEndGrace: _grace,
+        quietFor: quiet,
+        stillThereFor: answer,
+        sense: CallSense(hold: Duration.zero),
+      );
+      addTearDown(quietly.dispose);
+      await quietly.init();
+    });
+
+    bool asking() => switch (quietly.value) {
+      Recording(:final stillThere) => stillThere,
+      _ => false,
+    };
+
+    Future<Ended> ended() async {
+      final done = Completer<Ended>();
+      void check() {
+        if (quietly.value case final Ended state when !done.isCompleted) {
+          done.complete(state);
+        }
+      }
+
+      quietly.addListener(check);
+      check();
+      try {
+        return await done.future.timeout(const Duration(seconds: 10));
+      } finally {
+        quietly.removeListener(check);
+      }
+    }
+
+    test('asks "Still in the call?", then stops by itself and keeps what '
+        'it has, saying why', () async {
+      await quietly.record(call: _zoom);
+      audio.play(const Duration(seconds: 2));
+      await settle(quiet ~/ 2);
+      expect(asking(), isFalse);
+      await settle(quiet ~/ 2 + const Duration(milliseconds: 60));
+      expect(asking(), isTrue);
+      expect(quietly.value, isA<Recording>(), reason: 'still recording');
+
+      final end = await ended();
+      expect(end.reason, EndReason.quiet);
+      expect(end.tracks, isNotNull);
+      expect(end.tracks!.stoppedQuiet, isTrue);
+      expect(audio.calledLog.last, 'stop');
+    });
+
+    test('voices on either track keep it from asking; loudness alone '
+        'does not', () async {
+      await quietly.record(call: _zoom);
+      audio.play(const Duration(seconds: 2));
+      for (var i = 0; i < 6; i++) {
+        await settle(const Duration(milliseconds: 80));
+        audio.soundLevel(0.5);
+        audio.voice(i.isEven ? MeetingTrack.call : MeetingTrack.room);
+      }
+      expect(asking(), isFalse);
+      for (var i = 0; i < 8; i++) {
+        await settle(const Duration(milliseconds: 60));
+        audio.soundLevel(0.8);
+      }
+      expect(asking(), isTrue, reason: 'a fan is loud, and nobody');
+    });
+
+    test('someone speaking, or Keep recording, answers it and times the '
+        'quiet again', () async {
+      await quietly.record(call: _zoom);
+      audio.play(const Duration(seconds: 2));
+      await settle(quiet + const Duration(milliseconds: 60));
+      expect(asking(), isTrue);
+      audio.voice(MeetingTrack.room);
+      await settle();
+      expect(asking(), isFalse);
+
+      await settle(quiet + const Duration(milliseconds: 60));
+      expect(asking(), isTrue);
+      quietly.keepRecording();
+      expect(asking(), isFalse);
+      await settle(answer + const Duration(milliseconds: 20));
+      expect(quietly.value, isA<Recording>(), reason: 'not stopped');
+      expect(asking(), isFalse, reason: 'the quiet is timed from the answer');
+      await settle(quiet - answer + const Duration(milliseconds: 60));
+      expect(asking(), isTrue);
+    });
+
+    test('Stop while asked keeps it as stopped by the person', () async {
+      await quietly.record(call: _zoom);
+      audio.play(const Duration(seconds: 2));
+      await settle(quiet + const Duration(milliseconds: 60));
+      expect(asking(), isTrue);
+      await quietly.stop();
+      final end = quietly.value as Ended;
+      expect(end.reason, EndReason.stopped);
+      expect(end.tracks!.stoppedQuiet, isFalse);
+    });
+
+    test('off the record never counts as quiet; back on it, the quiet is '
+        'timed from then', () async {
+      await quietly.record(call: _zoom);
+      audio.play(const Duration(seconds: 1));
+      await settle(quiet ~/ 2);
+      await quietly.pause();
+      await settle(quiet + answer + const Duration(milliseconds: 50));
+      expect(quietly.value, isA<OffTheRecord>());
+      await quietly.resume();
+      audio.play(const Duration(seconds: 1));
+      await settle(quiet ~/ 2 + const Duration(milliseconds: 60));
+      expect(asking(), isFalse);
+      await settle(quiet ~/ 2 + const Duration(milliseconds: 60));
+      expect(asking(), isTrue);
+    });
+
+    test('where voices aren\'t told apart, it never asks', () async {
+      audio.watchesVoices = false;
+      await quietly.record(call: _zoom);
+      audio.play(const Duration(seconds: 2));
+      await settle(quiet + answer + const Duration(milliseconds: 80));
+      expect(quietly.value, isA<Recording>());
+      expect(asking(), isFalse);
+    });
+  });
+
   group('what was recorded is not lost', () {
     test('a full disk ends the recording and keeps it', () async {
       await recorder.record();

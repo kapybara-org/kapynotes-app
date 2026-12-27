@@ -81,6 +81,14 @@ class ControlLive extends ControlFace {
   final bool callSilent;
 }
 
+/// Nobody has been heard for a while: "Still in the call?", with Keep
+/// recording and Stop. The recording stops by itself, keeping what it has,
+/// if nobody answers or speaks.
+class ControlStillThere extends ControlFace {
+  const ControlStillThere({required this.recorded});
+  final Duration recorded;
+}
+
 /// A recording couldn't start, for [error]: nothing was recorded. After
 /// Split here, [splitKept]: the part before the split is kept. Shown for
 /// [MeetingControl.failedFor], or until closed.
@@ -340,6 +348,10 @@ class MeetingControl extends ChangeNotifier {
   Future<void> dontRecord() => recorder.stopAndDelete();
 
   Future<void> offTheRecord() => recorder.pause();
+
+  /// Keep recording: the answer to "Still in the call?".
+  void keepRecording() => recorder.keepRecording();
+
   Future<void> resume() => recorder.resume();
   Future<void> stop() async {
     _menu = false;
@@ -631,6 +643,7 @@ class MeetingControl extends ChangeNotifier {
       ),
       _ when _deleted && state is! InProgress => const ControlDeleted(),
       Asked(:final call) => ControlAsking(call, _meeting),
+      Recording(stillThere: true) => ControlStillThere(recorded: _recorded),
       Recording() when _started => ControlStarted(
         byItself: _byItself,
         line: _line,

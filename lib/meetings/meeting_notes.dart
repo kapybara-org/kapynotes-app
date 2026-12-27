@@ -394,6 +394,7 @@ class MeetingNotes extends ChangeNotifier {
         stage: MeetingNoteStage.words,
         gaps: meetingGapsOf(tracks),
         device: device(),
+        stoppedQuiet: tracks.stoppedQuiet,
       );
       final noteId = await placer(ref, about, event);
       // No room for a note yet: it waits for the next [placerReady].

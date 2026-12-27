@@ -107,6 +107,20 @@ class SoundLevel extends MeetingAudioEvent {
   final double rms;
 }
 
+/// The recorder can tell voices from other sound on this recording: from
+/// here on it says when it hears one, by [VoiceHeard]. A platform that
+/// can't never says this, and quiet stretches are never asked about there.
+class VoicesWatched extends MeetingAudioEvent {
+  const VoicesWatched();
+}
+
+/// Someone was heard speaking on [track] while on the record: a voice, not
+/// a fan or a keyboard. At most every few seconds per track.
+class VoiceHeard extends MeetingAudioEvent {
+  const VoiceHeard(this.track);
+  final MeetingTrack track;
+}
+
 /// The disk is all but full. The recording has stopped and every piece
 /// written so far is closed.
 class DiskFull extends MeetingAudioEvent {

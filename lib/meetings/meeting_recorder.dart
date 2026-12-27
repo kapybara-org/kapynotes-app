@@ -94,7 +94,14 @@ class Recording extends InProgress {
     super.roomOnly,
     super.callSilent = false,
     super.byItself = false,
+    this.stillThere = false,
   });
+
+  /// Nobody has been heard for [MeetingRecorder.quietFor]: the person is
+  /// asked whether they're still in the call, and the recording stops by
+  /// itself after [MeetingRecorder.stillThereFor] unless they say so or
+  /// someone speaks.
+  final bool stillThere;
 
   @override
   Recording copyWith({
@@ -102,6 +109,7 @@ class Recording extends InProgress {
     MeetingHearing? hearing,
     RoomOnlyReason? roomOnly,
     bool? callSilent,
+    bool? stillThere,
   }) => Recording(
     call: call ?? this.call,
     startedAt: startedAt,
@@ -109,6 +117,7 @@ class Recording extends InProgress {
     roomOnly: roomOnly ?? this.roomOnly,
     callSilent: callSilent ?? this.callSilent,
     byItself: byItself,
+    stillThere: stillThere ?? this.stillThere,
   );
 }
 
@@ -159,6 +168,10 @@ enum EndReason {
 
   /// The recorder stopped on its own. What was recorded is kept.
   failed,
+
+  /// Nobody was heard for [MeetingRecorder.quietFor] and nobody answered
+  /// "Still in the call?". What was recorded is kept.
+  quiet,
 }
 
 /// A recording is over. [tracks] is what it left, null when it was deleted
@@ -181,6 +194,8 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
     required Future<Directory> Function() folders,
     this.callEndGrace = const Duration(seconds: 5),
     this.longest = longestRecording,
+    this.quietFor = const Duration(minutes: 10),
+    this.stillThereFor = const Duration(minutes: 2),
     this.rule,
     this.stopWithCall,
     MeetingFileWriter? write,
@@ -214,6 +229,24 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
   static const Duration longestRecording = Duration(hours: 4);
 
   Timer? _longest;
+
+  /// How long nobody may be heard, on either track, before the person is
+  /// asked whether they're still in the call. Judged by voices, not by how
+  /// loud it is, and only where the platform tells voices apart.
+  final Duration quietFor;
+
+  /// How long "Still in the call?" waits for an answer before the recording
+  /// stops by itself, keeping what it has.
+  final Duration stillThereFor;
+
+  /// The platform said this recording reports voices: [VoicesWatched].
+  bool _voicesWatched = false;
+
+  /// Runs out after [quietFor] on the record with nobody heard.
+  Timer? _quiet;
+
+  /// Runs out after [stillThereFor] of an unanswered "Still in the call?".
+  Timer? _stillThere;
 
   /// [longest] passed off the record: the next recording starts at Resume.
   bool _overdue = false;
@@ -290,6 +323,7 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
           write: _write,
         );
         _folder = folder;
+        _voicesWatched = false;
         _lostAtStart = null;
         _silentAtStart = null;
         _events = _audio.events.listen(_onEvent);
@@ -338,6 +372,38 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
     final now = value;
     if (now is Recording) _set(now.offTheRecord);
   });
+
+  /// Still in the call: the answer to [Recording.stillThere]. The quiet is
+  /// timed again from now.
+  void keepRecording() {
+    final state = value;
+    if (state is! Recording) return;
+    if (state.stillThere) _set(state.copyWith(stillThere: false));
+    _timeQuiet();
+  }
+
+  /// Times [quietFor] again from now, while on the record and voices are
+  /// told apart; otherwise lets it be.
+  void _timeQuiet() {
+    _quiet?.cancel();
+    _quiet = null;
+    _stillThere?.cancel();
+    _stillThere = null;
+    if (!_voicesWatched || value is! Recording) return;
+    _quiet = Timer(quietFor, _onQuiet);
+  }
+
+  void _onQuiet() {
+    final state = value;
+    if (state is! Recording) return;
+    _set(state.copyWith(stillThere: true));
+    _stillThere = Timer(stillThereFor, () {
+      final now = value;
+      if (now is Recording && now.stillThere) {
+        unawaited(_serial(() => _end(EndReason.quiet)));
+      }
+    });
+  }
 
   void _onLongest() {
     final state = value;
@@ -417,6 +483,10 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
     _longest?.cancel();
     _longest = null;
     _overdue = false;
+    _quiet?.cancel();
+    _quiet = null;
+    _stillThere?.cancel();
+    _stillThere = null;
     if (stopAudio) await _audio.stop();
     await _events?.cancel();
     _events = null;
@@ -426,6 +496,7 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
     if (reason == EndReason.deleted) {
       await folder.delete();
     } else {
+      if (reason == EndReason.quiet) await folder.noteStoppedQuiet();
       try {
         tracks = await folder.finish();
       } catch (_) {
@@ -467,6 +538,11 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
         }
       case SoundLevel(:final rms):
         if (value is Recording) level.value = soundLevel(rms);
+      case VoicesWatched():
+        _voicesWatched = true;
+        _timeQuiet();
+      case VoiceHeard():
+        if (value is Recording) keepRecording();
       case DiskFull():
         unawaited(_serial(() => _end(EndReason.diskFull, stopAudio: false)));
       case RecordingFailed():
@@ -608,14 +684,25 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
 
   void _set(MeetingRecorderState state) {
     if (_disposed) return;
+    final was = value;
     if (state is! Recording) level.value = 0;
     value = state;
+    if (state is Recording) {
+      if (was is! Recording) _timeQuiet();
+    } else {
+      _quiet?.cancel();
+      _quiet = null;
+      _stillThere?.cancel();
+      _stillThere = null;
+    }
   }
 
   @override
   void dispose() {
     _disposed = true;
     _longest?.cancel();
+    _quiet?.cancel();
+    _stillThere?.cancel();
     unawaited(_sounds?.cancel());
     _sense.dispose();
     for (final timer in _ending.values) {

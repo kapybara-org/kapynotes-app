@@ -137,6 +137,15 @@ List<String> meetingPeople(CalendarEvent? meeting) {
   return [?named, if (count > 1) '$count people'];
 }
 
+/// What the control asks after a long quiet, and the line under it: the
+/// longest that fits.
+const String stillThereTitle = 'Still in the call?';
+const List<String> stillThereSubs = [
+  'Nobody has been heard for 10 minutes. Recording stops in 2 minutes.',
+  'Nobody heard for 10 minutes · stops in 2 min',
+  'Recording stops in 2 minutes',
+];
+
 /// The question's title: the meeting on, or the app holding the
 /// microphone. Linux's notification asks with the same words.
 String askingTitle(String app, CalendarEvent? meeting) =>
@@ -421,6 +430,7 @@ class MeetingControlFace extends StatelessWidget {
     ControlStarted(:final recorded, :final line) => _started(recorded, line),
     ControlLive(menu: true) => _menu(),
     final ControlLive live => _open(live),
+    ControlStillThere() => _stillThere(),
     ControlDeleted() => _deleted(),
     ControlFailed(:final error, :final splitKept) => _failed(error, splitKept),
     final ControlWriting writing => _writing(writing),
@@ -555,6 +565,36 @@ class MeetingControlFace extends StatelessWidget {
       ],
     );
   }
+
+  Widget _stillThere() => Row(
+    children: [
+      const AppLogo(size: _logoSize),
+      const SizedBox(width: 12),
+      Expanded(
+        child: Semantics(
+          liveRegion: true,
+          child: const _FittedWords(
+            title: stillThereTitle,
+            subs: stillThereSubs,
+          ),
+        ),
+      ),
+      const SizedBox(width: 12),
+      _Button(
+        'Stop',
+        key: const ValueKey('meeting-quiet-stop'),
+        onPressed: () => unawaited(control.stop()),
+      ),
+      const SizedBox(width: 8),
+      _Button(
+        'Keep recording',
+        key: const ValueKey('meeting-keep-recording'),
+        dot: _Ink.red,
+        primary: true,
+        onPressed: control.keepRecording,
+      ),
+    ],
+  );
 
   Widget _byItself(CalendarEvent? meeting, String? line) {
     final title = meeting?.title.trim().isNotEmpty ?? false

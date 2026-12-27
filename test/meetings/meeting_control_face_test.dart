@@ -31,6 +31,8 @@ CalendarEvent _meeting(String title, List<String> people) => CalendarEvent(
   ],
 );
 
+final _quietStart = DateTime(2026, 12, 26, 10);
+
 Recording _recording({bool byItself = false}) => Recording(
   call: _zoom,
   startedAt: clock.now(),
@@ -223,6 +225,30 @@ void main() {
     await tester.pump();
     expect(recorder.value, isA<NotRecording>());
     expect(find.byType(Text), findsNothing);
+  });
+
+  testWidgets('after a long quiet: Still in the call?, and Keep recording '
+      'goes back to recording', (tester) async {
+    recorder.value = Recording(
+      call: _zoom,
+      startedAt: _quietStart,
+      hearing: MeetingHearing.callAndRoom,
+      stillThere: true,
+    );
+    await pump(tester);
+    expect(find.text(stillThereTitle), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is Text && stillThereSubs.contains(w.data),
+      ),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('meeting-quiet-stop')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('meeting-keep-recording')));
+    await tester.pump();
+    expect((recorder.value as Recording).stillThere, isFalse);
+    expect(find.text(stillThereTitle), findsNothing);
+    await end(tester);
   });
 
   testWidgets('a started recording shows the line to paste', (tester) async {

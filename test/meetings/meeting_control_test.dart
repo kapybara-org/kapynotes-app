@@ -308,6 +308,28 @@ void main() {
       });
     });
 
+    test('after a long quiet it asks Still in the call?, and an answer '
+        'takes it back to the recording', () {
+      fakeAsync((time) {
+        make();
+        recorder.value = _recording();
+        time.elapse(MeetingControl.startedFor);
+        expect(control.face, isA<ControlLive>());
+        time.elapse(const Duration(seconds: 3));
+        recorder.value = (recorder.value as Recording).copyWith(
+          stillThere: true,
+        );
+        final asked = control.face as ControlStillThere;
+        expect(
+          asked.recorded,
+          MeetingControl.startedFor + Duration(seconds: 3),
+        );
+        control.keepRecording();
+        expect(control.face, isA<ControlLive>());
+        expect((recorder.value as Recording).stillThere, isFalse);
+      });
+    });
+
     test('a recording opens with the line copied, then shrinks', () {
       fakeAsync((time) {
         prefs.offerChatLine = true;
