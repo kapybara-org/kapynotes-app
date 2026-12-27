@@ -855,6 +855,34 @@ void main() {
       await it.end();
     });
 
+    test('unmuted while it rejoins, the talk tells the server once it has, '
+        'so what is said is heard again', () async {
+      final again = FakeConnection();
+      final rejoining = Completer<TalkConnection>();
+      var opened = 0;
+      final it = talk(
+        connect: () =>
+            opened++ == 0 ? Future.value(connection) : rejoining.future,
+      );
+      await it.start();
+      connection.say({'t': 'ready', 'usage': usage, 'talk': talkId, 'n': 1});
+      it.mute(true);
+      expect(connection.sent.last, {'t': 'mute', 'muted': true});
+      connection.drop();
+      await pumpEventQueue();
+      expect(it.reconnecting, isTrue);
+      it.mute(false);
+      rejoining.complete(again);
+      await pumpEventQueue();
+      expect(it.reconnecting, isFalse);
+      expect(again.sent.first['t'], 'rejoin');
+      // The server kept the talk muted: told nothing, it drops every frame.
+      expect(again.sent, contains(equals({'t': 'mute', 'muted': false})));
+      audio.mic.add(Uint8List(640));
+      expect(again.sound, hasLength(1));
+      await it.end();
+    });
+
     test('silence from the server for five seconds, or another network, '
         'rejoins at once', () {
       fakeAsync((async) {
@@ -955,6 +983,64 @@ void main() {
       await pumpEventQueue();
       expect(it.pausedForCall, isFalse);
       await it.end();
+    });
+
+    test(
+      'a microphone gone silent for two seconds has its sound started '
+      'again, paused after a quiet spell too, but never muted or in a call',
+      () {
+        fakeAsync((async) {
+          final it = talk();
+          unawaited(it.start());
+          async.flushMicrotasks();
+          connection.say({
+            't': 'ready',
+            'usage': usage,
+            'talk': talkId,
+            'n': 1,
+          });
+          async.elapse(const Duration(milliseconds: 2500));
+          expect(audio.carriedOn, 1);
+          connection.say({'t': 'state', 'state': 'paused', 'n': 2});
+          async.elapse(const Duration(seconds: 1));
+          audio.mic.add(Uint8List(640));
+          async.elapse(const Duration(milliseconds: 2500));
+          expect(audio.carriedOn, 2);
+          it.mute(true);
+          async.elapse(const Duration(seconds: 5));
+          expect(audio.carriedOn, 2);
+          it.mute(false);
+          it.pauseForCall();
+          async.elapse(const Duration(seconds: 5));
+          expect(audio.carriedOn, 2);
+          unawaited(it.end());
+          async.flushMicrotasks();
+        });
+      },
+    );
+
+    test('ending while reconnecting still tells the server, over a socket '
+        'of its own', () async {
+      final ender = FakeConnection();
+      var calls = 0;
+      var ending = false;
+      final it = talk(
+        connect: () async {
+          if (calls++ == 0) return connection;
+          if (ending) return ender;
+          throw const TalkOffline();
+        },
+      );
+      await it.start();
+      connection.say({'t': 'ready', 'usage': usage, 'talk': talkId, 'n': 1});
+      connection.drop();
+      await pumpEventQueue();
+      expect(it.reconnecting, isTrue);
+      ending = true;
+      await it.end();
+      await pumpEventQueue();
+      expect(ender.kinds, ['rejoin', 'end']);
+      expect(ender.closed, isTrue);
     });
 
     test('an aside is Kapy\'s voice only: no line of the talk', () async {

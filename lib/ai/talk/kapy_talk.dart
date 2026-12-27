@@ -173,6 +173,7 @@ class KapyTalk extends ChangeNotifier {
   /// Seconds in a row the microphone sent nothing, and that it sent only
   /// silence, for the log.
   int _secondsUnheard = 0;
+  int _secondsNoFrames = 0;
   int _secondsSilent = 0;
   int _frames = 0;
   bool _soundThisSecond = false;
@@ -342,6 +343,8 @@ class KapyTalk extends ChangeNotifier {
               ? null
               : {'turn': heard.turn, 'bytes': heard.bytes},
         });
+        // Muted or not may have changed while the socket was gone.
+        _send({'t': 'mute', 'muted': _muted});
         _reconnecting = false;
         _showOutside();
         notifyListeners();
@@ -701,8 +704,25 @@ class KapyTalk extends ChangeNotifier {
   /// Ends the talk from this side.
   Future<void> end([TalkStop why = TalkStop.ended]) async {
     if (_stopped != null) return;
+    if (_reconnecting && _talkId != null) {
+      // No socket to say it on: one is opened to end the talk the server
+      // still keeps, so another device needn't wait for it to give up.
+      unawaited(_endKept(_talkId!));
+    }
     _send({'t': 'end'});
     _finish(why);
+  }
+
+  Future<void> _endKept(String talkId) async {
+    try {
+      final connection = await _connect();
+      connection
+        ..send({'t': 'rejoin', 'talk': talkId, 'n': _lastNumber, 'heard': null})
+        ..send({'t': 'end'});
+      await connection.close();
+    } on Object {
+      // The server ends it on its own within a minute.
+    }
   }
 
   /// Once a second: whether the microphone sent anything since the last.
@@ -719,6 +739,17 @@ class KapyTalk extends ChangeNotifier {
     final soundCame = _soundThisSecond;
     _framesThisSecond = false;
     _soundThisSecond = false;
+    // The microphone went silent: the phone's sound may have stopped under
+    // the talk, which a locked phone then puts to sleep. It's started again
+    // before anyone has to notice, while paused after a quiet spell too,
+    // when the phone listens alone for the person to speak.
+    final soundWanted =
+        listening || (_phase == TalkPhase.paused && !_muted && !_pausedForCall);
+    _secondsNoFrames = soundWanted && !framesCame ? _secondsNoFrames + 1 : 0;
+    if (_secondsNoFrames == _restartAfter.inSeconds) {
+      debugPrint('KapyNotes: talk: no sound for 2 s; starting it again');
+      unawaited(_audio.carryOn().catchError((Object _) => false));
+    }
     if (!listening) {
       _secondsUnheard = 0;
       _secondsSilent = 0;
@@ -730,13 +761,6 @@ class KapyTalk extends ChangeNotifier {
     }
     _secondsUnheard = framesCame ? 0 : _secondsUnheard + 1;
     _secondsSilent = soundCame ? 0 : _secondsSilent + 1;
-    if (_secondsUnheard == _restartAfter.inSeconds) {
-      // The microphone went silent: the phone's sound may have stopped
-      // under the talk, which a locked phone then puts to sleep. Start it
-      // again before anyone has to notice.
-      debugPrint('KapyNotes: talk: no sound for 2 s; starting it again');
-      unawaited(_audio.carryOn().catchError((Object _) => false));
-    }
     final limit = unheardAfter.inSeconds;
     if (_secondsSilent == limit && framesCame) {
       debugPrint(
