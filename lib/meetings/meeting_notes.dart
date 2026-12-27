@@ -236,6 +236,10 @@ class MeetingNotes extends ChangeNotifier {
   bool _placing = false;
   bool _draining = false;
   bool _again = false;
+
+  /// Disposed with the app: a piece of work under way ends there, saving
+  /// and telling nothing; the next launch picks its job up again.
+  bool _disposed = false;
   Timer? _wakeup;
 
   List<MeetingNoteJob> get jobs => List.unmodifiable(_jobs);
@@ -282,6 +286,7 @@ class MeetingNotes extends ChangeNotifier {
   }
 
   void _save() {
+    if (_disposed) return;
     _store.put(_key, [for (final job in _jobs) job.toJson()]);
     _store.put(_waitingKey, [
       for (final held in _waiting)
@@ -374,7 +379,9 @@ class MeetingNotes extends ChangeNotifier {
       if (tracks.folder.path == fresh && !waited) {
         _announced.add(hash);
         // A drain that settled it meanwhile has said Ready already.
-        if (await _canWrite(tracks) && _announced.contains(hash)) {
+        if (await _canWrite(tracks) &&
+            _announced.contains(hash) &&
+            !_disposed) {
           onNews?.call(
             MeetingNoteWriting(
               noteId,
@@ -416,7 +423,7 @@ class MeetingNotes extends ChangeNotifier {
 
   /// Remembers how long writing [sound] milliseconds down took.
   void _paced(int sound, Duration took) {
-    if (sound <= 0) return;
+    if (sound <= 0 || _disposed) return;
     final now = took.inMilliseconds / sound;
     final before = _store.data[_paceKey];
     _store.put(
@@ -428,7 +435,7 @@ class MeetingNotes extends ChangeNotifier {
   /// Tells [onNews], once, that [job]'s note is as complete as it gets
   /// here for now.
   void _settled(MeetingNoteJob job) {
-    if (!_announced.remove(job.hash)) return;
+    if (!_announced.remove(job.hash) || _disposed) return;
     final ref = _ref(job);
     if (ref == null) return;
     onNews?.call(MeetingNoteSettled(job.noteId, job.about, ref));
@@ -453,6 +460,7 @@ class MeetingNotes extends ChangeNotifier {
       do {
         _again = false;
         for (final job in [..._jobs]) {
+          if (_disposed) return;
           if (job.nextAt > _now().millisecondsSinceEpoch) continue;
           await _work(job);
         }
@@ -465,7 +473,7 @@ class MeetingNotes extends ChangeNotifier {
 
   void _scheduleWakeup() {
     _wakeup?.cancel();
-    if (_jobs.isEmpty) return;
+    if (_jobs.isEmpty || _disposed) return;
     final next = _jobs.map((job) => job.nextAt).reduce((a, b) => a < b ? a : b);
     final wait = next - _now().millisecondsSinceEpoch;
     if (wait <= 0) return;
@@ -667,6 +675,7 @@ class MeetingNotes extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     _wakeup?.cancel();
     super.dispose();
   }
