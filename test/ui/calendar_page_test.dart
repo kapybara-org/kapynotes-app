@@ -6,6 +6,7 @@ import 'package:kapy_notes/core/permissions.dart';
 import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/ui/calendar/calendar_memory.dart';
 import 'package:kapy_notes/ui/calendar/calendar_page.dart';
+import 'package:kapy_notes/ui/calendar/calendar_parts.dart' show ReminderBell;
 import 'package:kapy_notes/ui/calendar/calendar_when.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
 import 'package:kapy_notes/ui/tasks/task_place.dart' show TaskUndo;
@@ -543,6 +544,11 @@ void main() {
     expect(memory.view, CalendarView.week);
     expect(memory.pagePick, const TaskPick('call:Send the deck'));
     expect(
+      tester.getRect(key('calendar-week-day-13')).right,
+      lessThanOrEqualTo(tester.getRect(key('calendar-pane')).left),
+      reason: 'beside a wide Week the pane takes its own room',
+    );
+    expect(
       find.descendant(
         of: key('calendar-pane'),
         matching: find.text('‹ Thu 10 Dec'),
@@ -567,6 +573,45 @@ void main() {
     );
     await rightClick(tester, line);
     expect(log.menus, ['Send the deck', 'Send the deck']);
+  }, variant: onMac);
+
+  testWidgets('beside a wide Week the pane takes its own room; in a '
+      'narrow window it lies over the days, and a narrow block keeps its '
+      'words without its bell and time', (
+    tester,
+  ) async {
+    final (:memory, log: _, times: _) = await pumpCalendarPage(
+      tester,
+      view: CalendarView.week,
+      size: const Size(1000, 800),
+      own: boardAgenda(
+        times: FakeCalendarTimes(
+          tasks: {
+            'Send the deck': (day: calendarToday, minute: 720, alert: true),
+          },
+        ),
+      ),
+    );
+    final block = key('calendar-task-call:Send the deck');
+    await tester.tap(block);
+    await tester.pumpAndSettle();
+    expect(memory.pagePick, const TaskPick('call:Send the deck'));
+    final pane = tester.getRect(key('calendar-pane'));
+    expect(pane.right, 1000);
+    expect(
+      tester.getRect(key('calendar-week-day-13')).right,
+      greaterThan(pane.left),
+      reason: 'Sunday keeps its width under the pane',
+    );
+    expect(tester.getSize(block).width, lessThan(120));
+    expect(
+      find.descendant(of: block, matching: find.text('Send the deck')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: block, matching: find.byType(ReminderBell)),
+      findsNothing,
+    );
   }, variant: onMac);
 
   testWidgets('Month shows each day\'s first four, then "+n more"; a day '

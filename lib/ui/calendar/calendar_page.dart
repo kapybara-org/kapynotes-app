@@ -472,54 +472,84 @@ class _ViewArgs {
 }
 
 /// Week or Month with the open item's pane beside it (KAP-1031), on the
-/// sidebar's surface, as Day has it right of its divider.
+/// sidebar's surface, as Day has it right of its divider. In a window too
+/// narrow to keep the view's days readable beside it, the pane lies over
+/// the view's right edge instead, as the side panel does over a note.
 class _WithPane extends StatelessWidget {
   const _WithPane(this.args, {required this.child});
 
   final _ViewArgs args;
   final Widget child;
 
+  static const double _width = CalendarDetails.width + 40;
+
+  /// The least room the view keeps beside the pane: seven days of 56 px
+  /// and the hours' labels.
+  static const double _viewRoom = 7 * 56 + _labels;
+
   @override
   Widget build(BuildContext context) {
     final pick = args.memory.pagePick;
     if (pick == null) return child;
     final palette = context.palette;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Expanded(child: child),
-        Container(
+    final hairline = AppHairline.of(context);
+    final pane = SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(
+        20,
+        18,
+        20,
+        math.max(24, KapyBarRoom.of(context)),
+      ),
+      child: CalendarDetails(
+        pick: pick,
+        agenda: args.agenda,
+        events: args.events,
+        source: args.source,
+        actions: args.actions,
+        now: args.now,
+        back: shortDate(args.memory.pickDay),
+        onBack: () => args.memory.pickOnPage(null),
+      ),
+    );
+    return LayoutBuilder(
+      builder: (context, box) {
+        final over = box.maxWidth - _width < _viewRoom;
+        final framed = Container(
           key: const ValueKey('calendar-pane'),
-          width: CalendarDetails.width + 40,
+          width: _width,
           decoration: BoxDecoration(
             color: palette.sidebarBackground,
             border: Border(
-              left: BorderSide(
-                color: palette.pageBorder,
-                width: AppHairline.of(context),
-              ),
+              left: BorderSide(color: palette.pageBorder, width: hairline),
             ),
+            boxShadow: over
+                ? [
+                    BoxShadow(
+                      color: palette.shadowAt(0x29),
+                      blurRadius: 24,
+                      offset: const Offset(-4, 0),
+                    ),
+                  ]
+                : null,
           ),
-          child: SingleChildScrollView(
-            padding: EdgeInsets.fromLTRB(
-              20,
-              18,
-              20,
-              math.max(24, KapyBarRoom.of(context)),
-            ),
-            child: CalendarDetails(
-              pick: pick,
-              agenda: args.agenda,
-              events: args.events,
-              source: args.source,
-              actions: args.actions,
-              now: args.now,
-              back: shortDate(args.memory.pickDay),
-              onBack: () => args.memory.pickOnPage(null),
-            ),
-          ),
-        ),
-      ],
+          child: pane,
+        );
+        if (over) {
+          return Stack(
+            children: [
+              Positioned.fill(child: child),
+              Positioned(top: 0, right: 0, bottom: 0, child: framed),
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(child: child),
+            framed,
+          ],
+        );
+      },
     );
   }
 }
@@ -914,10 +944,14 @@ class _GridMeeting extends StatelessWidget {
   }
 }
 
+/// Narrower than this, a task's block shows its words alone.
+const double _gridTaskRoomy = 120;
+
 /// A task on the grid or in All day (KAP-1031): a raised card, its box,
 /// its words and its time at the end, tinted orange with a ring while it's
 /// open in the pane. A time gone by with the task still open reads in the
-/// danger colour; a done task fades.
+/// danger colour; a done task fades. In a narrow column the words keep
+/// the room, and the hour reads from where the block sits.
 class _GridTask extends StatelessWidget {
   const _GridTask({
     required this.task,
@@ -979,45 +1013,49 @@ class _GridTask extends StatelessWidget {
                 ),
               ],
             ),
-            child: Row(
-              spacing: 2,
-              children: [
-                CalendarTick(task: task, onChanged: actions.setDone),
-                Expanded(
-                  child: Text(
-                    task.words,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: taskWordsStyle(
-                      palette,
-                      done: task.done,
-                      ahead: task.ahead,
-                      size: (size, size + 4),
-                      weight: AppWeight.medium,
+            child: LayoutBuilder(
+              builder: (context, box) => Row(
+                spacing: 2,
+                children: [
+                  CalendarTick(task: task, onChanged: actions.setDone),
+                  Expanded(
+                    child: Text(
+                      task.words,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: taskWordsStyle(
+                        palette,
+                        done: task.done,
+                        ahead: task.ahead,
+                        size: (size, size + 4),
+                        weight: AppWeight.medium,
+                      ),
                     ),
                   ),
-                ),
-                if (time != null) ...[
-                  if (time.alert)
-                    ReminderBell(
-                      size: size,
-                      color: late ? palette.dangerText : null,
+                  if (box.maxWidth < _gridTaskRoomy)
+                    ...[]
+                  else if (time != null) ...[
+                    if (time.alert)
+                      ReminderBell(
+                        size: size,
+                        color: late ? palette.dangerText : null,
+                      ),
+                    if (task.repeat case final rule?)
+                      RepeatMark(rule: rule, color: palette.textTertiary),
+                    Text(
+                      region.minute(time.minute),
+                      style: chromeStyle(
+                        size: size,
+                        line: size + 4,
+                        weight: AppWeight.regular,
+                        color: late ? palette.dangerText : palette.textTertiary,
+                        tabular: true,
+                      ),
                     ),
-                  if (task.repeat case final rule?)
+                  ] else if (task.repeat case final rule?)
                     RepeatMark(rule: rule, color: palette.textTertiary),
-                  Text(
-                    region.minute(time.minute),
-                    style: chromeStyle(
-                      size: size,
-                      line: size + 4,
-                      weight: AppWeight.regular,
-                      color: late ? palette.dangerText : palette.textTertiary,
-                      tabular: true,
-                    ),
-                  ),
-                ] else if (task.repeat case final rule?)
-                  RepeatMark(rule: rule, color: palette.textTertiary),
-              ],
+                ],
+              ),
             ),
           ),
         ),

@@ -345,6 +345,7 @@ pumpCalendarPage(
   CalendarRegion region = monday24,
   Brightness brightness = Brightness.dark,
   DateTime Function()? now,
+  Size size = const Size(1440, 900),
 }) async {
   final clock = now ?? () => calendarNow;
   final memory = CalendarMemory(now: clock);
@@ -356,6 +357,7 @@ pumpCalendarPage(
     tester,
     region: region,
     brightness: brightness,
+    size: size,
     CalendarKeys(
       memory: memory,
       enabled: true,
