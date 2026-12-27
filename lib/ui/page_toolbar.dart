@@ -514,6 +514,38 @@ class PageToolbar extends StatelessWidget {
   static double _listButtonsWidth({required bool offersNew}) =>
       12 + CapsuleButton.width + (offersNew ? CapsuleButton.width + 2 : 0);
 
+  /// [create], unless a pane lying over the page covers where New would
+  /// stand, its right edge [fromRight] short of the row's right end: New
+  /// then steps aside, and the way to the list stays whole beside the pane.
+  static ({String label, String tooltip, VoidCallback onPressed})?
+  _newClearOfPane(
+    BuildContext context,
+    ({String label, String tooltip, VoidCallback onPressed})? create, {
+    required double fromRight,
+  }) => create != null && fromRight < SidePanelDock.coveredOf(context)
+      ? null
+      : create;
+
+  /// The way to the list, and New where a pane over the page leaves it room
+  /// ([_newClearOfPane]). Stepped aside, New keeps its place empty, so what
+  /// follows stays where it was, under the pane, rather than move up to
+  /// its edge.
+  Widget _listButtonsClear(
+    BuildContext context,
+    ({String label, String tooltip, VoidCallback onPressed})? create, {
+    required double fromRight,
+  }) {
+    final shown = _newClearOfPane(context, create, fromRight: fromRight);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _listButtons(context, shown),
+        if (create != null && shown == null)
+          SizedBox(width: CapsuleButton.width + 2),
+      ],
+    );
+  }
+
   /// The calendar and More in their capsule: the least the right end keeps
   /// once the day has moved to the row's start.
   static double get _rightEndBare =>
@@ -622,15 +654,23 @@ class PageToolbar extends StatelessWidget {
                       top: 0,
                       right: 0,
                       height: rowHeight,
-                      child: Row(
-                        children: [
-                          _listButtons(context, create),
-                          if (date != null && dayOver != null) ...[
-                            const SizedBox(width: 8),
-                            _LeadingDay(rest: dayOver, child: date),
+                      child: LayoutBuilder(
+                        builder: (context, box) => Row(
+                          children: [
+                            _listButtonsClear(
+                              context,
+                              create,
+                              fromRight:
+                                  box.maxWidth -
+                                  _listButtonsWidth(offersNew: true),
+                            ),
+                            if (date != null && dayOver != null) ...[
+                              const SizedBox(width: 8),
+                              _LeadingDay(rest: dayOver, child: date),
+                            ],
+                            const Spacer(),
                           ],
-                          const Spacer(),
-                        ],
+                        ),
                       ),
                     ),
                   ],
@@ -767,6 +807,10 @@ class PageToolbar extends StatelessWidget {
                         below: below,
                         listStays: listStays,
                         create: create,
+                        newFromRight:
+                            constraints.maxWidth -
+                            (ownRow ? _left(context) : inset) -
+                            _listButtonsWidth(offersNew: true),
                         unfolds: unfolds,
                         date: date,
                         leads: leads,
@@ -791,7 +835,15 @@ class PageToolbar extends StatelessWidget {
                               // the path, here, so the toolbar's row keeps
                               // all its room for the right end.
                               if (!listVisible && !listStays) ...[
-                                _listButtons(context, create),
+                                _listButtonsClear(
+                                  context,
+                                  create,
+                                  fromRight:
+                                      constraints.maxWidth -
+                                      inset -
+                                      (ownRow ? _pastPane(context) : 0) -
+                                      _listButtonsWidth(offersNew: true),
+                                ),
                                 const SizedBox(width: 8),
                               ],
                               Expanded(
@@ -836,6 +888,7 @@ class PageToolbar extends StatelessWidget {
     required bool below,
     required bool listStays,
     required ({String label, String tooltip, VoidCallback onPressed})? create,
+    required double newFromRight,
     required Widget Function(Widget child) unfolds,
     required Widget? date,
     required DayRest? leads,
@@ -871,7 +924,7 @@ class PageToolbar extends StatelessWidget {
         child: Row(
           children: [
             if (!listVisible && (!below || listStays)) ...[
-              _listButtons(context, create),
+              _listButtonsClear(context, create, fromRight: newFromRight),
               const SizedBox(width: 8),
             ],
             // The day follows them, and the tabs or the path follow it.

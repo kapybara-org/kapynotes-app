@@ -37,6 +37,7 @@ class WindowPane extends StatelessWidget {
         ),
         child: KapyBarGround(
           color: palette.sidebarColor,
+          radius: radius,
           child: DecoratedBox(
             decoration: BoxDecoration(
               borderRadius: shape,

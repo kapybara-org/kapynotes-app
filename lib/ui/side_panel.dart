@@ -70,6 +70,11 @@ class SidePanelDock extends StatefulWidget {
   static double stillToGive(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_PaneComing>()?.width ?? 0;
 
+  /// How much of the right of the page that holds [context] a pane lying
+  /// over it covers, with its margin, as it stands now; 0 where none does.
+  static double coveredOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_PaneOver>()?.right ?? 0;
+
   /// Whether what [context] holds lies over the page, on the floating card's
   /// well, rather than in a column of its own.
   static bool floats(BuildContext context) =>
@@ -274,18 +279,18 @@ class _SidePanelDockState extends State<SidePanelDock>
         // Where the pane stands now, sliding in or out, from the right.
         final slid =
             (1 - math.max(0.0, _open.value)) * (paneWidth + WindowPane.inset);
+        final covered = math.max(0.0, paneWidth + WindowPane.inset - slid);
+        final page = _PaneOver(
+          right: math.max(covered, SidePanelDock.coveredOf(context)),
+          child: widget.child,
+        );
         return Stack(
           fit: StackFit.expand,
           children: [
             if (widget.hidesUnder)
-              ClipRect(
-                clipper: RightCut(
-                  math.max(0.0, paneWidth + WindowPane.inset - slid),
-                ),
-                child: widget.child,
-              )
+              ClipRect(clipper: RightCut(covered), child: page)
             else
-              widget.child,
+              page,
             if (onDismiss != null)
               Positioned.fill(
                 child: IgnorePointer(
@@ -355,6 +360,15 @@ class _PaneComing extends InheritedWidget {
 
   @override
   bool updateShouldNotify(_PaneComing oldWidget) => width != oldWidget.width;
+}
+
+class _PaneOver extends InheritedWidget {
+  const _PaneOver({required this.right, required super.child});
+
+  final double right;
+
+  @override
+  bool updateShouldNotify(_PaneOver oldWidget) => right != oldWidget.right;
 }
 
 class _Floating extends InheritedWidget {
