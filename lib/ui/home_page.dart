@@ -39,8 +39,6 @@ import '../film/kapy292_film.dart';
 import '../meetings/meeting_prefs.dart';
 import '../meetings/meeting_control.dart';
 import '../meetings/meeting_notes.dart';
-import '../meetings/meeting_outline.dart';
-import '../meetings/meeting_placement.dart';
 import '../meetings/meeting_player.dart';
 import '../audio/linux_voice_player.dart';
 import 'meetings/meeting_block.dart';
@@ -6018,121 +6016,41 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// A note's meeting line: the meeting's Details, in the panel on a
   /// computer and as a sheet on a phone, from the calendar where this device
   /// has it and from the note's copy where it doesn't.
-  /// Hands the meeting recorder what only the window knows: where a kept
-  /// recording goes, and whether there is room for its note.
+  /// Hands the meeting recorder what only the window knows: how to say
+  /// there is no room for a note, and the editor a note may be open in.
   void _wireMeetings() {
-    if (kapy292Film) {
-      filmLog(
-        'home: wiring, writer ${widget.meetingNotes != null}, '
-        'control ${widget.meetingControl != null}',
-      );
-    }
     if (widget.meetingNotes case final writer?) {
       writer
-        ..placer = _placeMeeting
-        ..noRoom = _explainMeetingLimit;
-      _noteLimit?.addListener(_meetingRoomChanged);
-      unawaited(writer.placerReady());
+        ..noRoom = _explainMeetingLimit
+        ..intoEditor = _meetingIntoEditor;
     }
     if (widget.meetingControl case final control?) {
-      control
-        ..hasRoom = _meetingHasRoom
-        ..noRoom = _explainMeetingLimit;
-      control.recorder.hasRoom = _meetingHasRoom;
+      control.noRoom = _explainMeetingLimit;
     }
   }
 
   void _unwireMeetings(HomePage old) {
     if (old.meetingNotes case final writer?
-        when writer.placer == _placeMeeting) {
+        when writer.intoEditor == _meetingIntoEditor) {
       writer
-        ..placer = null
-        ..noRoom = null;
+        ..noRoom = null
+        ..intoEditor = null;
     }
-    _noteLimit?.removeListener(_meetingRoomChanged);
     if (old.meetingControl case final control?
         when control.noRoom == _explainMeetingLimit) {
-      control
-        ..hasRoom = null
-        ..noRoom = null;
-      control.recorder.hasRoom = null;
+      control.noRoom = null;
     }
-  }
-
-  /// Room for a note again, or Pro: a recording that waited gets its note.
-  void _meetingRoomChanged() {
-    if (_noteLimit?.canCreate ?? true) {
-      unawaited(widget.meetingNotes?.placerReady());
-    }
-  }
-
-  /// Whether what would be recorded now can have a note: a new one, or the
-  /// note of the meeting on now.
-  Future<bool> _meetingHasRoom() async {
-    if (_noteLimit?.canCreate ?? true) return true;
-    final event = await widget.meetingControl?.meetingNow?.call();
-    return event != null && _meetingNoteOf(event) != null;
   }
 
   void _explainMeetingLimit() => unawaited(_explainNoteLimit(creating: true));
 
-  /// Puts a kept meeting recording into its note: [event]'s, made now on
-  /// its day and linked to it when it has none, or for a call no meeting
-  /// was on, a note of its own. Opens nothing: the person may be in another
-  /// note, and the meeting's note says what it holds once they look.
-  Future<String?> _placeMeeting(
-    NoteMeetingRef ref,
-    MeetingAbout about,
-    CalendarEvent? event,
-  ) async {
-    if (kapy292Film) {
-      filmLog('home: placing ${ref.hash}, room ${_noteLimit?.canCreate}');
-    }
-    var noteId = event == null ? null : _meetingNoteOf(event);
-    final note = noteId == null ? null : widget.notes.byId(noteId);
-    if (note == null || !_canWriteNote(note) || note.isDrawing) {
-      // Kept, and placed once there's room: [_meetingRoomChanged].
-      if (!(_noteLimit?.canCreate ?? true)) return null;
-      final days = widget.days;
-      final made = widget.notes.create(
-        body: event == null
-            ? '${about.title}\n'
-            : meetingNoteBody(
-                event,
-                details: _calendars?.prefs.meetingDetails ?? false,
-                region: CalendarRegion.of(context),
-              ),
-        authored: false,
-      );
-      noteId = made.id;
-      if (event != null) {
-        days?.setDay(made.id, meetingDay(event));
-        if (meetingCopyOf(event) case final link?) {
-          days?.setMeeting(made.id, link);
-        }
-      }
-    }
-    final editor = _mountedEditorFor(noteId!);
-    if (editor != null) {
-      editor.insertMeeting(ref);
-      return noteId;
-    }
-    final current = widget.notes.byId(noteId);
-    if (current == null) return null;
-    final placed = placeMeetingInBody(
-      body: current.body,
-      existing: current.attachments,
-      ref: ref,
-      formats: current.formats,
-    );
-    widget.notes.updateDocument(
-      noteId,
-      placed.body,
-      placed.formats,
-      placed.attachments,
-    );
-    if (kapy292Film) filmLog('home: placed in $noteId');
-    return noteId;
+  /// Puts a meeting's recording into [noteId]'s editor while it is open in
+  /// one, where the person may be typing; false when it isn't.
+  bool _meetingIntoEditor(String noteId, NoteMeetingRef ref) {
+    final editor = _mountedEditorFor(noteId);
+    if (editor == null) return false;
+    editor.insertMeeting(ref);
+    return true;
   }
 
   /// The meeting whose words the Transcript panel shows, and where.

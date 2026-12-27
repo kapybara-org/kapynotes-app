@@ -14,9 +14,12 @@ import 'ai/kapy_ai_controller.dart';
 import 'ai/kapy_chat_book.dart';
 import 'ai/kapy_memory.dart';
 import 'ai/note_media.dart';
+import 'billing/note_limit.dart';
 import 'calendar/calendar_model.dart';
+import 'calendar/calendar_region.dart';
 import 'calendar/calendar_source.dart';
 import 'calendar/calendar_times.dart';
+import 'calendar/meeting_notes.dart';
 import 'calendar/upcoming_meetings.dart';
 import 'core/app_zoom.dart';
 import 'core/keyring.dart';
@@ -37,6 +40,7 @@ import 'meetings/meeting_audio.dart';
 import 'meetings/meeting_control.dart';
 import 'meetings/meeting_folder.dart';
 import 'meetings/meeting_notes.dart';
+import 'meetings/meeting_placement.dart';
 import 'meetings/meeting_outline.dart';
 import 'sync/device_name.dart';
 import 'meetings/meeting_prefs.dart';
@@ -158,6 +162,7 @@ class KapyNotesApp extends StatefulWidget {
     this.usage,
     this.calendars,
     this.calendarTimes,
+    this.meetingAudio,
   });
 
   final LocalStore store;
@@ -243,6 +248,10 @@ class KapyNotesApp extends StatefulWidget {
   /// The times tasks and notes keep, for a test to hand over. Left out, the
   /// ones this build keeps.
   final CalendarTimes? calendarTimes;
+
+  /// What the computer says of calls and records them with, for a test to
+  /// hand over. Left out, a Mac's own; nothing elsewhere.
+  final MacMeetingAudio? meetingAudio;
 
   @override
   State<KapyNotesApp> createState() => _KapyNotesAppState();
@@ -578,9 +587,14 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     _recording.onFlush = _flushAfterHydration;
     _voicePrefs = VoicePrefs(widget.store);
     widget.notes.cleanCopies.onSweep = _voicePrefs!.keepNoiseOff;
-    if (AppPlatform.isMacOS && !AppPlatform.isFlutterTest) {
+    final meetingAudio =
+        widget.meetingAudio ??
+        (AppPlatform.isMacOS && !AppPlatform.isFlutterTest
+            ? MacMeetingAudio()
+            : null);
+    if (meetingAudio != null) {
       final prefs = _meetingPrefs = MeetingPrefs(widget.store);
-      final audio = _meetingAudio = MacMeetingAudio();
+      final audio = _meetingAudio = meetingAudio;
       unawaited(_startMeetings(prefs, audio));
     }
     // Only where the OS has its own engines. Nothing behind it is created
@@ -1054,6 +1068,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
         );
       },
     );
+    control.hasRoom = recorder.hasRoom = _meetingHasRoom;
     setState(() {
       _meetingPanel = MeetingControlPanel(control: control, prefs: prefs);
     });
@@ -1078,9 +1093,12 @@ class _KapyNotesAppState extends State<KapyNotesApp>
         _ => _recordedMeeting,
       },
     );
+    writer.placer = _placeMeeting;
     recorder.addListener(() => _onMeetingRecorder(recorder, writer));
     if (kapy292Film) filmLog('meetings: writer made, listening');
     _localModels?.addListener(() => unawaited(writer.drain()));
+    _followMeetingLimit();
+    widget.account?.addListener(_followMeetingLimit);
     setState(() {});
     await recorder.init();
     if (!mounted) return;
@@ -1088,7 +1106,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     for (final tracks in await recorder.recover()) {
       unawaited(writer.add(tracks, _meetingAbout(tracks.startedAt, null)));
     }
-    unawaited(writer.drain());
+    unawaited(writer.placerReady());
     await MeetingFolder.sweepSound(
       folder,
       prefs.keepSound,
@@ -1125,6 +1143,110 @@ class _KapyNotesAppState extends State<KapyNotesApp>
             },
           ),
     );
+  }
+
+  /// Puts a kept meeting recording into its note: [event]'s, made now on
+  /// its day and linked to it when it has none, or for a call no meeting
+  /// was on, a note of its own. Here rather than in the window, so the note
+  /// is made the moment the recording ends whatever the window is doing; a
+  /// note open in the window's editor takes it there. Opens nothing: the
+  /// person may be in another note, and the meeting's note says what it
+  /// holds once they look.
+  Future<String?> _placeMeeting(
+    NoteMeetingRef ref,
+    MeetingAbout about,
+    CalendarEvent? event,
+  ) async {
+    if (kapy292Film) {
+      filmLog('placing ${ref.hash}, room ${_meetingLimit?.canCreate}');
+    }
+    final notes = widget.notes;
+    final days = widget.days;
+    var noteId = event == null ? null : _meetingNoteOf(event);
+    final note = noteId == null ? null : notes.byId(noteId);
+    if (note == null || !_canWriteMeetingInto(note) || note.isDrawing) {
+      // Kept, and placed once there's room: [_meetingRoomChanged].
+      if (!(_meetingLimit?.canCreate ?? true)) return null;
+      final made = notes.create(
+        body: event == null
+            ? '${about.title}\n'
+            : meetingNoteBody(
+                event,
+                details: _calendars.prefs.meetingDetails,
+                region:
+                    CalendarRegion.debugOverride ??
+                    CalendarRegion(
+                      firstWeekday: _weekStart,
+                      use24Hour: RegionTime.clock24,
+                    ),
+              ),
+        authored: false,
+      );
+      noteId = made.id;
+      if (event != null) {
+        days?.setDay(made.id, meetingDay(event));
+        if (meetingCopyOf(event) case final link?) {
+          days?.setMeeting(made.id, link);
+        }
+      }
+    }
+    if (_meetingNotes?.intoEditor?.call(noteId!, ref) ?? false) return noteId;
+    final current = notes.byId(noteId!);
+    if (current == null) return null;
+    final placed = placeMeetingInBody(
+      body: current.body,
+      existing: current.attachments,
+      ref: ref,
+      formats: current.formats,
+    );
+    notes.updateDocument(
+      noteId,
+      placed.body,
+      placed.formats,
+      placed.attachments,
+    );
+    if (kapy292Film) filmLog('placed in $noteId');
+    return noteId;
+  }
+
+  /// [event]'s note, while the notes have days to find it by.
+  String? _meetingNoteOf(CalendarEvent event) => switch (widget.days) {
+    final days? => meetingNoteOf(event, days, widget.notes.byId),
+    null => null,
+  };
+
+  /// Whether a recording may go into [note]: one this account can change,
+  /// not deleted, and not locked by the free note limit.
+  bool _canWriteMeetingInto(Note note) =>
+      (!note.isShared || (widget.account?.sharing?.canEdit(note) ?? false)) &&
+      !note.isTrashed &&
+      !(_meetingLimit?.isLocked(note) ?? false);
+
+  /// Whether what would be recorded now can have a note: a new one, or the
+  /// note of the meeting on now.
+  Future<bool> _meetingHasRoom() async {
+    if (_meetingLimit?.canCreate ?? true) return true;
+    final event = await _meetingControl?.meetingNow?.call();
+    return event != null && _meetingNoteOf(event) != null;
+  }
+
+  /// The free note limit a recording's note waits on, followed across
+  /// sign-ins.
+  NoteLimit? _meetingLimit;
+
+  void _followMeetingLimit() {
+    final limit = widget.account?.noteLimit;
+    if (identical(limit, _meetingLimit)) return;
+    _meetingLimit?.removeListener(_meetingRoomChanged);
+    _meetingLimit = limit?..addListener(_meetingRoomChanged);
+    _meetingRoomChanged();
+  }
+
+  /// Room for a note again, or Pro: a recording that waited gets its note.
+  void _meetingRoomChanged() {
+    if (_meetingLimit?.canCreate ?? true) {
+      unawaited(_meetingNotes?.placerReady());
+    }
   }
 
   /// What a recording is of: [event], or a call at [startedAt].
@@ -1311,6 +1433,8 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     widget.notes.cleanCopies.onSweep = null;
     _voicePrefs?.dispose();
     unawaited(_meetingCalls?.cancel());
+    widget.account?.removeListener(_followMeetingLimit);
+    _meetingLimit?.removeListener(_meetingRoomChanged);
     _meetingPanel?.dispose();
     _meetingNotes?.dispose();
     _meetingControl?.dispose();
@@ -1625,13 +1749,16 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     final meetingPanel = _meetingPanel;
     final meetingControl = _meetingControl;
     final meetingRecorder = _meetingRecorder;
-    final scoped =
-        meetingPanel == null ||
-            meetingControl == null ||
-            meetingRecorder == null
-        ? withMcp
-        : ViewAnchor(
-            view: MeetingControlView(
+    // Always anchored, with no view until there is a control: a tree that
+    // changed shape when it came would build the app again from the top,
+    // and the home page would keep what it was first handed.
+    final scoped = ViewAnchor(
+      view:
+          meetingPanel == null ||
+              meetingControl == null ||
+              meetingRecorder == null
+          ? null
+          : MeetingControlView(
               panel: meetingPanel,
               control: meetingControl,
               level: meetingRecorder.level,
@@ -1640,8 +1767,8 @@ class _KapyNotesAppState extends State<KapyNotesApp>
               onOpenNotes: _openMeetingNotes,
               onMicrophoneSettings: _openMicrophoneSettings,
             ),
-            child: withMcp,
-          );
+      child: withMcp,
+    );
     if (integration == null || panelTasks == null) return scoped;
     return ViewAnchor(
       view: MenuBarPanelView(
