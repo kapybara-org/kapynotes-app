@@ -920,7 +920,9 @@ void main() {
   }, skip: _skip('phone-tasks'));
 
   testWidgets('phone 8: the trip budget adding up', (tester) async {
-    await open(tester, openNote: 'budget');
+    // Arjun's note too, so the day counts the six tasks it counts in the
+    // other pictures.
+    await open(tester, meetingNote: true, openNote: 'budget');
     await onTab(tester, 'notes');
     await tap(tester, find.text('Lisbon trip budget').first);
     FocusManager.instance.primaryFocus?.unfocus();
