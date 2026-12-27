@@ -196,7 +196,14 @@ MeetingAudio::~MeetingAudio() {
   if (channel_) channel_->SetMethodCallHandler(nullptr);
   if (events_) events_->SetStreamHandler(nullptr);
   if (calls_) calls_->SetStreamHandler(nullptr);
-  if (window_) ::DestroyWindow(window_);
+  if (window_) {
+    // Tasks posted and never run are freed, not run: what they'd reach is gone.
+    MSG message;
+    while (::PeekMessageW(&message, window_, kRunTask, kRunTask, PM_REMOVE)) {
+      delete reinterpret_cast<std::function<void()>*>(message.lParam);
+    }
+    ::DestroyWindow(window_);
+  }
 }
 
 MeetingRecorder& MeetingAudio::Recorder() {
