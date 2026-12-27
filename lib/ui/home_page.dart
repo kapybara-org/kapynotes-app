@@ -128,6 +128,7 @@ import 'desktop_camera_window.dart';
 import 'editor/note_editor.dart';
 import 'editor/note_field.dart' show NoteFieldState, ScrollSpot;
 import 'editor/note_header.dart' show DateLineSaved, NoteFolders;
+import 'editor/note_sliver.dart' show RenderNoteLine;
 import 'editor/image_insertion.dart';
 import 'editor/slash_commands.dart';
 import 'editor_panes.dart';
@@ -2563,7 +2564,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       context,
       keys == null
           ? 'Focus mode is on. Point at the left edge for your notes'
-          : 'Focus mode is on. $keys brings everything back',
+          : 'Focus mode is on. $keys turns it off',
       icon: KapyIcons.fullScreenRounded,
       action: 'Undo',
       onAction: _endFocusMode,
@@ -2584,6 +2585,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// The capsule holding the way to the list, which the tip points from.
   final LayerLink _listLink = LayerLink();
+
+  /// The tip, and how far left of the capsule it starts so that it never
+  /// starts right of the note's words, which would show beside it.
+  final GlobalKey _focusTipKey = GlobalKey();
+  double _focusTipShift = 0;
 
   /// Waits for the moment to show the tip.
   Timer? _focusTipWait;
@@ -2645,6 +2651,37 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
     _focusTip.markShown();
     setState(() => _focusTipShown = true);
+  }
+
+  /// Moves the tip left to where the open note's words start, when the
+  /// capsule it hangs from is right of them: in a narrow window, where the
+  /// note's column starts at the page's edge.
+  void _alignFocusTip() {
+    if (!mounted || !_focusTipShown) return;
+    final tip = _focusTipKey.currentContext?.findRenderObject();
+    final id = _selectedId;
+    final editor = id == null
+        ? null
+        : _paneEditorKeys[id]?.currentContext?.findRenderObject();
+    if (tip is! RenderBox || !tip.hasSize || editor == null) return;
+    RenderNoteLine? words;
+    void find(RenderObject child) {
+      if (words != null) return;
+      if (child is RenderNoteLine) {
+        words = child;
+      } else {
+        child.visitChildren(find);
+      }
+    }
+
+    editor.visitChildren(find);
+    final field = words;
+    if (field == null || !field.attached || !field.hasSize) return;
+    final hung = tip.localToGlobal(Offset.zero).dx - _focusTipShift;
+    final shift = math.min(0.0, field.localToGlobal(Offset.zero).dx - hung);
+    if ((shift - _focusTipShift).abs() > 0.5) {
+      setState(() => _focusTipShift = shift);
+    }
   }
 
   /// Nothing in the way of the tip: a desktop window past its first-run
@@ -8109,6 +8146,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   Widget _buildWide(BuildContext context) {
     final selected = _shownNote(_selectedId);
+    if (_focusTipShown) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _alignFocusTip());
+    }
     // A tablet reaches this layout too, and it has no Scaffold to resize
     // around the software keyboard. Desktop reports zero here.
     final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
@@ -8901,8 +8941,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   link: _listLink,
                   showWhenUnlinked: false,
                   targetAnchor: Alignment.bottomLeft,
-                  offset: const Offset(0, 8),
+                  offset: Offset(_focusTipShift, 8),
                   child: FocusTip(
+                    key: _focusTipKey,
                     keys: widget.shortcuts
                         .hintFor(ShortcutAction.focusMode)
                         ?.keycapLabel,

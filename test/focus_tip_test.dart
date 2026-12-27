@@ -14,6 +14,7 @@ import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/rates.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/update_checker.dart';
+import 'package:kapy_notes/ui/editor/note_sliver.dart' show RenderNoteLine;
 import 'package:kapy_notes/ui/focus_mode.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -70,6 +71,7 @@ void main() {
     int sessionsBefore = 1,
     bool setupDone = true,
     UpdateChecker? updates,
+    Size size = const Size(1100, 760),
   }) async {
     AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
@@ -77,7 +79,7 @@ void main() {
     store.data[Onboarding.setupKey] = setupDone;
     store.data['focusModeTipSessions.v1'] = sessionsBefore;
     tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(1100, 760);
+    tester.view.physicalSize = size;
     addTearDown(tester.view.reset);
     await notes.load();
     notes.create(body: 'Groceries\nMilk and bread');
@@ -325,4 +327,28 @@ void main() {
     expect(tip, findsNothing);
     expect(store.data['focusModeTip.v1'], isNot(isTrue));
   }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+  testWidgets(
+    'in a narrow window it starts no further right than the note\'s words',
+    (tester) async {
+      await pump(tester, size: const Size(400, 760));
+      for (var i = 0; i < 42; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+        await tester.pump(const Duration(seconds: 15));
+      }
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pumpAndSettle();
+      expect(tip, findsOneWidget);
+      final headline = tester.allRenderObjects
+          .whereType<RenderNoteLine>()
+          .first;
+      final words = headline.localToGlobal(Offset.zero);
+      expect(tester.getRect(tip).left, lessThanOrEqualTo(words.dx));
+      expect(
+        tester.getRect(tip).top,
+        greaterThan(tester.getRect(listButton).bottom),
+      );
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+  );
 }

@@ -561,7 +561,7 @@ void main() {
     await pump(tester);
     final keys = shortcuts.bindingFor(ShortcutAction.focusMode)!;
     final toast = find.text(
-      'Focus mode is on. ${keys.keycapLabel} brings everything back',
+      'Focus mode is on. ${keys.keycapLabel} turns it off',
     );
 
     await press(tester, ShortcutAction.focusMode);
