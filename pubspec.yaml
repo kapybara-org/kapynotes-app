@@ -61,6 +61,10 @@ dependencies:
   # user hand-edited from one it wrote itself. Already present transitively;
   # named here because this is a direct use.
   crypto: ^3.0.7
+  # The few C library calls an AppImage needs to replace itself safely (file
+  # identity, permissions, fsync), which dart:io has no word for. Already
+  # present transitively; named here because this is a direct use.
+  ffi: ^2.2.0
   # Reading the HTML other apps put on the clipboard, so a paste keeps its
   # headings, lists, tables, links and pictures. Already present
   # transitively; named here because this is a direct use.

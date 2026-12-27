@@ -95,8 +95,9 @@ Future<void> main([List<String> args = const []]) async {
   final prefs = LayoutPrefs(store);
   final shortcuts = ShortcutPrefs(store);
   final rates = RatesRepository(store);
-  // The desktops only: the phones update through their stores. Linux hears
-  // about a release and links to it; macOS and Windows also install it.
+  // The desktops only: the phones update through their stores. Linux's .deb
+  // and tarball hear about a release and link to it; macOS, Windows and an
+  // AppImage also install it.
   final updates = AppPlatform.isDesktop ? UpdateChecker(store) : null;
 
   // One object owns the session, the key and the sync loop; everything else
