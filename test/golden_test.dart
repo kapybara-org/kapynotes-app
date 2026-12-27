@@ -1665,6 +1665,17 @@ void main() {
           );
           expect(part.hitTestable(), findsOneWidget, reason: '$part presses');
         }
+        // The way to the list and New lead the row's first line, in the
+        // window's corner over the rail, as in a wide window.
+        if (scale == 1) {
+          expect(
+            tester.getCenter(find.byKey(const ValueKey('page-show-list'))).dy,
+            moreOrLessEquals(
+              tester.getCenter(find.byKey(const ValueKey('page-more'))).dy,
+              epsilon: 0.5,
+            ),
+          );
+        }
         expect(
           find.descendant(
             of: find.byKey(const ValueKey('day-strip-date')),

@@ -6489,7 +6489,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   left: start,
                   right: aside,
                   bottom: 0,
-                  child: const KapyBarEdge(),
+                  child: KapyBarEdge(grounds: _barAsides),
                 ),
               if (shown)
                 Positioned(
