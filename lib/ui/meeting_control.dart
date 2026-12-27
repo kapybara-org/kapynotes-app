@@ -207,6 +207,8 @@ class MeetingControlView extends StatelessWidget {
     required this.onOpenNotes,
     required this.onMicrophoneSettings,
     required this.onOpenNote,
+    required this.increaseContrast,
+    required this.contrastChanges,
   });
 
   final MeetingControlPanel panel;
@@ -222,9 +224,16 @@ class MeetingControlView extends StatelessWidget {
   /// Brings the window forward with a note in it.
   final ValueChanged<String> onOpenNote;
 
+  /// Whether the app is set to more contrast: Increase Contrast's clear
+  /// outline goes round the control too.
+  final bool Function() increaseContrast;
+
+  /// Whatever changes [increaseContrast].
+  final Listenable contrastChanges;
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: panel,
+    listenable: Listenable.merge([panel, contrastChanges]),
     builder: (context, _) {
       final view = panel.view;
       if (view == null) return const ViewCollection(views: []);
@@ -233,6 +242,12 @@ class MeetingControlView extends StatelessWidget {
         child: MaterialApp(
           debugShowCheckedModeBanner: false,
           theme: KapyTheme.dark(),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(highContrast: increaseContrast()),
+            child: child!,
+          ),
           home: Material(
             type: MaterialType.transparency,
             child: _LogoReady(
@@ -910,6 +925,29 @@ class MeetingControlFace extends StatelessWidget {
   }
 }
 
+/// The control's black shape, [radius] round. Away from the notch a faint
+/// edge parts it from what is behind; with Increase Contrast, a clear
+/// outline, which around the notch leaves the screen's top edge open.
+BoxDecoration _shell(
+  BuildContext context, {
+  required BorderRadius radius,
+  required bool aroundNotch,
+}) {
+  final outline = MediaQuery.highContrastOf(context)
+      ? const BorderSide(color: _Ink.text, width: 1.5)
+      : null;
+  return BoxDecoration(
+    color: _Ink.pill,
+    borderRadius: radius,
+    border: switch ((outline, aroundNotch)) {
+      (final side?, true) => Border(left: side, right: side, bottom: side),
+      (final side?, false) => Border.fromBorderSide(side),
+      (null, true) => null,
+      (null, false) => Border.all(color: _Ink.edge, width: 0.5),
+    },
+  );
+}
+
 class _Panel extends StatelessWidget {
   const _Panel({
     required this.aroundNotch,
@@ -930,12 +968,12 @@ class _Panel extends StatelessWidget {
       20,
       20,
     ),
-    decoration: BoxDecoration(
-      color: _Ink.pill,
-      borderRadius: aroundNotch
+    decoration: _shell(
+      context,
+      radius: aroundNotch
           ? const BorderRadius.vertical(bottom: Radius.circular(26))
           : BorderRadius.circular(24),
-      border: aroundNotch ? null : Border.all(color: _Ink.edge, width: 0.5),
+      aroundNotch: aroundNotch,
     ),
     child: Material(type: MaterialType.transparency, child: child),
   );
@@ -961,9 +999,10 @@ class _NotchWings extends StatelessWidget {
     final height = screen.notchHeight ?? 37;
     return Container(
       height: height,
-      decoration: const BoxDecoration(
-        color: _Ink.pill,
-        borderRadius: BorderRadius.vertical(bottom: Radius.circular(14)),
+      decoration: _shell(
+        context,
+        radius: const BorderRadius.vertical(bottom: Radius.circular(14)),
+        aroundNotch: true,
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -1001,10 +1040,10 @@ class _SmallPill extends StatelessWidget {
     return Container(
       height: 30,
       padding: const EdgeInsets.only(left: 12, right: 14),
-      decoration: BoxDecoration(
-        color: _Ink.pill,
-        borderRadius: BorderRadius.circular(15),
-        border: Border.all(color: _Ink.edge, width: 0.5),
+      decoration: _shell(
+        context,
+        radius: BorderRadius.circular(15),
+        aroundNotch: false,
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -1093,9 +1132,10 @@ class _SmallParts extends StatelessWidget {
     if (aroundNotch) {
       return Container(
         height: screen.notchHeight ?? 37,
-        decoration: const BoxDecoration(
-          color: _Ink.pill,
-          borderRadius: BorderRadius.vertical(bottom: Radius.circular(14)),
+        decoration: _shell(
+          context,
+          radius: const BorderRadius.vertical(bottom: Radius.circular(14)),
+          aroundNotch: true,
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -1120,10 +1160,10 @@ class _SmallParts extends StatelessWidget {
     return Container(
       height: 30,
       padding: const EdgeInsets.only(left: 12, right: 14),
-      decoration: BoxDecoration(
-        color: _Ink.pill,
-        borderRadius: BorderRadius.circular(15),
-        border: Border.all(color: _Ink.edge, width: 0.5),
+      decoration: _shell(
+        context,
+        radius: BorderRadius.circular(15),
+        aroundNotch: false,
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,

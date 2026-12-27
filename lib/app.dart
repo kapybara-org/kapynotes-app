@@ -1850,6 +1850,12 @@ class _KapyNotesAppState extends State<KapyNotesApp>
               onOpenNotes: _openMeetingNotes,
               onMicrophoneSettings: _openMicrophoneSettings,
               onOpenNote: _openMeetingNote,
+              increaseContrast: () =>
+                  widget.prefs.increaseContrast ?? _systemAsksForContrast,
+              contrastChanges: Listenable.merge([
+                widget.prefs.increaseContrastListenable,
+                _systemContrast,
+              ]),
             ),
       child: withMcp,
     );

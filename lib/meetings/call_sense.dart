@@ -84,8 +84,11 @@ String? personName(String name, String bundleId) {
 ///
 /// An app is in a call once it has listened for [hold] and played sound
 /// for as long: a call does both, while dictation, Siri's listener and
-/// voice recorders only listen. An app in [knownCallApps] needs only the
-/// listening. The system listening never counts, nor does Kapy Notes.
+/// voice recorders only listen. Sound counts only on a device it doesn't
+/// listen on: on a headset's own speaker it may be no more than the
+/// microphone running ([CallPlaying.onItsMicrophoneOnly]), so an app that
+/// isn't known heard through a headset alone isn't asked about. An app in
+/// [knownCallApps] needs only the listening. The system listening never counts, nor does Kapy Notes.
 /// The call lasts until the app has let go of the microphone; one that
 /// listens again within [comeBack] is the same call, counted at once.
 class CallSense {
@@ -151,8 +154,8 @@ class CallSense {
             ..add(CallStarted(next))
             ..add(CallEnded(app));
         }
-      case CallPlaying(:final playing):
-        if (playing) {
+      case CallPlaying(:final playing, :final onItsMicrophoneOnly):
+        if (playing && !onItsMicrophoneOnly) {
           state.playing.add(app.pid);
           state.playingSince ??= now;
         } else {

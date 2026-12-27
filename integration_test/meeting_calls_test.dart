@@ -16,6 +16,11 @@
 // The stand-ins are a listener, which holds the microphone and plays
 // nothing, and two calls, which hold it and play. The app is sandboxed and
 // can't start them, so setup.sh's driver does, as asked over loopback.
+//
+// The microphone, BlackHole, is a speaker too, as a headset or AirPods are,
+// and macOS shows an app that only listens on such a device as playing on
+// it. The calls play on another device, as a Mac's speakers are: setup.sh
+// makes that the output.
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -99,8 +104,9 @@ void main() {
         final line = switch (change) {
           CallStarted(:final app) => 'listens ${app.name} (${app.bundleId})',
           CallEnded(:final app) => 'lets go ${app.name}',
-          CallPlaying(:final app, :final playing) =>
-            '${playing ? 'plays' : 'stops playing'} ${app.name}',
+          CallPlaying(:final app, :final playing, :final onItsMicrophoneOnly) =>
+            '${playing ? 'plays' : 'stops playing'} ${app.name}'
+                '${playing && onItsMicrophoneOnly ? ' on its microphone only' : ''}',
         };
         heard.add(line);
         debugPrint('${at()} the Mac says: $line');
@@ -163,7 +169,10 @@ void main() {
       await Future<void>.delayed(const Duration(seconds: 8));
       expect(heard, isNot(contains('plays $_listener')));
       expect(recorder.value, isA<NotRecording>());
-      debugPrint('${at()} PASS the listener alone was never asked about');
+      debugPrint(
+        '${at()} PASS the listener alone was never asked about'
+        '${heard.contains('plays $_listener on its microphone only') ? ', though the Mac showed it playing on its microphone' : ''}',
+      );
 
       // 2. One that listens and plays is.
       await stand('open', 'a');

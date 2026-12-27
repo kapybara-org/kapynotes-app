@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/theme.dart';
+import 'package:kapy_notes/data/folders.dart' show NotebookLook;
 import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/ui/busy_pie.dart';
@@ -44,6 +45,7 @@ void main() {
     WidgetTester tester,
     Note note, {
     required bool touch,
+    NotebookLook? cover,
   }) async {
     tester.view.physicalSize = const Size(393, 400);
     tester.view.devicePixelRatio = 1;
@@ -61,6 +63,7 @@ void main() {
                 selected: false,
                 hovering: false,
                 touch: touch,
+                cover: cover,
               ),
             ],
           ),
@@ -117,6 +120,34 @@ void main() {
       semantics.dispose();
     });
   }
+
+  testWidgets("in a notebook, the writing pie stands in for the notebook's "
+      'cover until the notes are written, centred at its own size', (
+    tester,
+  ) async {
+    const sage = NotebookLook('sage');
+    final cover = find.byKey(const ValueKey('note-mark-cover'));
+    await pumpRow(
+      tester,
+      _meetingNote(MeetingNoteStage.outline),
+      touch: false,
+      cover: sage,
+    );
+    final pie = find.descendant(of: mark, matching: find.byType(BusyPie));
+    expect(pie, findsOneWidget);
+    expect(cover, findsNothing);
+    expect(tester.getSize(pie), const Size.square(14));
+    expect(tester.getCenter(pie), tester.getCenter(mark));
+
+    await pumpRow(
+      tester,
+      _meetingNote(MeetingNoteStage.done),
+      touch: false,
+      cover: sage,
+    );
+    expect(find.byType(BusyPie), findsNothing);
+    expect(find.descendant(of: mark, matching: cover), findsOneWidget);
+  });
 
   for (final stage in [
     MeetingNoteStage.needsSpeech,

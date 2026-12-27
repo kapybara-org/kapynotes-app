@@ -67,8 +67,18 @@ class CallEnded extends CallChange {
 
 /// An app started, or stopped, playing sound.
 class CallPlaying extends CallChange {
-  const CallPlaying(super.app, {required this.playing});
+  const CallPlaying(
+    super.app, {
+    required this.playing,
+    this.onItsMicrophoneOnly = false,
+  });
   final bool playing;
+
+  /// Whether every device it plays on is one it listens on. On a Mac, an
+  /// app that only listens, on a microphone that is also a speaker (a
+  /// headset, AirPods), can show as playing there: running the microphone
+  /// runs the whole device. So that is no proof of sound.
+  final bool onItsMicrophoneOnly;
 }
 
 /// What a recording in progress reports.
