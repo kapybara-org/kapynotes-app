@@ -8498,6 +8498,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                                     cramped
                                                         ? null
                                                         : toolbarLayout,
+                                                    focus: _rowHides,
                                                     child: PastPane(
                                                       child: BackForwardSlide(
                                                         child: LayoutBuilder(

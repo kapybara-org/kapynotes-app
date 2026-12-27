@@ -53,7 +53,7 @@ import '../../data/shortcut_prefs.dart';
 import '../compact_icon_button.dart';
 import '../focus_ring.dart';
 import '../notebook_paper.dart';
-import '../page_toolbar.dart' show NotePathLine, PagePlace, RowInset;
+import '../page_toolbar.dart' show NotePathLine, PagePlace, RowInset, TopEdge;
 import '../page_turn.dart' show HiddenWhileTurning, PageTurn;
 import '../celebrate.dart';
 import '../kapy_cursor_peek.dart';
@@ -563,7 +563,8 @@ class NoteEditor extends StatefulWidget {
   State<NoteEditor> createState() => NoteEditorState();
 }
 
-class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
+class NoteEditorState extends State<NoteEditor>
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   static const _pasteAsPlainTextLabel = 'Paste plain text';
 
   /// The first retry waits well past the 100 ms or so an IME that took the
@@ -1068,6 +1069,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _focusMove.dispose();
     _releaseCardDrag();
     ChangeWash.latest.removeListener(_onChangeWash);
     ChangeWash.sheetCover.removeListener(_onSheetCover);
@@ -1132,6 +1134,25 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
 
   /// How far the field's lines go on under the row and the bar.
   EdgeInsets _bleed = EdgeInsets.zero;
+
+  /// Whether Focus mode had put the row away, and where the words started,
+  /// when the note was last built.
+  bool? _focusWas;
+  double? _topWas;
+
+  /// Where turning Focus mode on stopped at the note's top, short of keeping
+  /// the words still, and by how much the words moved: turning it off again
+  /// from there puts the note back exactly where it was.
+  ({double at, double by})? _focusOwed;
+
+  /// The words' one short movement to their new place, when Focus mode
+  /// turns on or off at the note's top.
+  late final AnimationController _focusMove = AnimationController(
+    vsync: this,
+    duration: _focusMoveTime,
+  );
+  double _focusMoveFrom = 0;
+  static const _focusMoveTime = Duration(milliseconds: 220);
 
   void _onShortcutsChanged() {
     if (mounted) setState(() {});
@@ -8150,6 +8171,53 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// them, and over a table's grips and buttons, which sit above the field.
   /// Wherever a scroll view is under the pointer, the field's own or one
   /// inside the note, that one scrolls instead.
+  /// Focus mode turning on or off moves where the words start, by the
+  /// row's height. The words on screen stay where they are: turning it on
+  /// brings more lines into view above them, and turning it off lets those
+  /// go back under the row. At the note's top there is nothing above to
+  /// bring in, so the title moves to its new place in one short movement,
+  /// or at once with Reduce Motion, and turning it off again puts the note
+  /// back exactly where it was. The caret never ends up under the row.
+  void _followFocus(double top, bool focus) {
+    final was = _topWas;
+    final focusWas = _focusWas;
+    _topWas = top;
+    _focusWas = focus;
+    if (was == null || focusWas == focus || was == top) return;
+    if (!_scrollController.hasClients) return;
+    final position = _scrollController.position;
+    final at = position.pixels;
+    final change = top - was;
+    final owed = _focusOwed;
+    _focusOwed = null;
+    double to;
+    if (change < 0) {
+      to = math.max(0.0, at + change);
+    } else {
+      final back = owed != null && (owed.at - at).abs() < 0.5
+          ? owed.by
+          : at <= 0
+          ? change
+          : 0.0;
+      to = at + change - back;
+      final selection = _controller.selection;
+      final caret = selection.isValid && _focusNode.hasFocus
+          ? _field?.caretRectAt(selection.extent)
+          : null;
+      if (caret != null) to = math.min(to, caret.top + at);
+      to = math.max(0.0, to);
+    }
+    final moved = change - (to - at);
+    if (change < 0 && moved < 0) _focusOwed = (at: to, by: -moved);
+    if (to != at) position.correctPixels(to);
+    if (moved == 0 || (MediaQuery.maybeDisableAnimationsOf(context) ?? false)) {
+      _focusMove.value = 1;
+      return;
+    }
+    _focusMoveFrom = -moved;
+    _focusMove.forward(from: 0);
+  }
+
   Widget _scrollsThePage(Widget note) {
     final view = View.of(context).viewId;
     // Flung as the field's own scroll flings.
@@ -10449,13 +10517,20 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     // Under the window's toolbar row the headline stands its room below it
     // and the words slide under the row as the note scrolls; with the find
     // bar open, the bar and the note stand below the row.
+    // While Focus mode has put the row away, the headline stands the same
+    // room below the window's edge, and the words fade out at the window's
+    // top as they scroll.
     final underRow = widget.phone ? 0.0 : RowInset.of(context);
     final underTheRow = underRow > 0 && !_findOpen;
+    final focus = !widget.phone && RowInset.focusOf(context);
+    final focusTop = focus && !_findOpen && !widget.cramped;
+    final headRoom = EditorMetrics.headRoom(MediaQuery.sizeOf(context));
     if (underTheRow) {
-      basePadding = basePadding.copyWith(
-        top: underRow + EditorMetrics.headRoom(MediaQuery.sizeOf(context)),
-      );
+      basePadding = basePadding.copyWith(top: underRow + headRoom);
+    } else if (focusTop) {
+      basePadding = basePadding.copyWith(top: TopEdge.windowEdge + headRoom);
     }
+    _followFocus(basePadding.top, focus);
     final noteFolders = EditorMetrics.page || widget.phone
         ? NoteFolders.maybeOf(context)
         : null;
@@ -10466,7 +10541,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     ];
     // Under the row the folders take the room above the title; anywhere
     // else they make room for themselves.
-    if (folders.isNotEmpty && !underTheRow) {
+    if (folders.isNotEmpty && !underTheRow && !focusTop) {
       basePadding = basePadding.copyWith(
         top: basePadding.top + EditorMetrics.pathRow + EditorMetrics.pathGap,
       );
@@ -10497,10 +10572,19 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
               (tableName == null ? metaGap : 0)
         : 0.0;
     basePadding = basePadding.copyWith(top: basePadding.top + metaAbove);
+    // Where the first words stand at rest, the path or the title, which the
+    // window's top edge has faded out by in Focus mode.
+    final topEdge = focusTop
+        ? basePadding.top -
+              metaAbove -
+              (folders.isEmpty
+                  ? 0
+                  : EditorMetrics.pathRow + EditorMetrics.pathGap)
+        : 0.0;
     // The lines slide on under the row and the bar at the foot, where the
     // page fades them out, instead of stopping short of them.
     _bleed = EdgeInsets.only(
-      top: underTheRow ? basePadding.top : 0,
+      top: underTheRow || focusTop ? basePadding.top : 0,
       bottom: barRoom > 0 && !recordingShown && !widget.cramped
           ? basePadding.bottom
           : 0,
@@ -11110,6 +11194,10 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     if (_findOpen && underRow > 0) SizedBox(height: underRow),
+                    // Clear of the window's own buttons, which come back
+                    // with the row, while Focus mode has put it away.
+                    if (_findOpen && focus && !widget.cramped)
+                      const SizedBox(height: TopEdge.windowEdge),
                     if (_findOpen)
                       NoteFindBar(
                         find: _find!,
@@ -11118,7 +11206,41 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                         onPrevious: () => _stepFind(back: true),
                         onClose: _closeFind,
                       ),
-                    Expanded(child: _scrollsThePage(note)),
+                    Expanded(
+                      child: _scrollsThePage(
+                        Stack(
+                          children: [
+                            Positioned.fill(
+                              child: AnimatedBuilder(
+                                animation: _focusMove,
+                                builder: (context, note) => Transform.translate(
+                                  offset: Offset(
+                                    0,
+                                    _focusMoveFrom *
+                                        (1 -
+                                            Curves.easeOutCubic.transform(
+                                              _focusMove.value,
+                                            )),
+                                  ),
+                                  child: note,
+                                ),
+                                child: note,
+                              ),
+                            ),
+                            if (topEdge > 0)
+                              Positioned(
+                                left: 0,
+                                top: 0,
+                                right: 0,
+                                child: TopEdge(
+                                  height: topEdge,
+                                  color: _ground(palette),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
                   ],
                 );
               },

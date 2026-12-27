@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/core/theme.dart' show EditorMetrics;
 import 'package:kapy_notes/core/window_chrome.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
@@ -17,6 +18,7 @@ import 'package:kapy_notes/ui/command_menu.dart';
 import 'package:kapy_notes/ui/editor/note_field.dart';
 import 'package:kapy_notes/ui/just_the_note.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ask_bar.dart';
+import 'package:kapy_notes/ui/page_toolbar.dart' show RowEdge, TopEdge;
 import 'package:kapy_notes/ui/sidebar.dart';
 import 'package:kapy_notes/ui/spaces_rail.dart';
 import 'package:material_ui/material_ui.dart';
@@ -73,6 +75,7 @@ void main() {
     Size size = const Size(1100, 760),
     bool listShown = true,
     bool fresh = true,
+    String body = 'Groceries\nMilk and bread',
   }) async {
     AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
@@ -83,7 +86,7 @@ void main() {
     addTearDown(tester.view.reset);
     if (fresh) {
       await notes.load();
-      notes.create(body: 'Groceries\nMilk and bread');
+      notes.create(body: body);
     }
     prefs.load();
     if (fresh && prefs.sidebarVisible != listShown) prefs.toggleSidebar();
@@ -231,7 +234,7 @@ void main() {
       await press(tester, ShortcutAction.justTheNote);
       final alone = words(tester);
       expect(alone.left, lessThan(before.left));
-      expect(alone.top, before.top);
+      expect(alone.top, lessThan(before.top), reason: 'up where the row was');
       expect(noteHasKeyboard(), isTrue);
 
       await press(tester, ShortcutAction.justTheNote);
@@ -746,5 +749,194 @@ void main() {
       expect(item('justTheNote')['checked'], isFalse);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+  );
+
+  /// A note long enough to scroll well past the row.
+  final long = [
+    'Long note',
+    for (var i = 1; i <= 120; i++) 'Line $i of the long note',
+  ].join('\n');
+
+  NoteFieldState field(WidgetTester tester) =>
+      tester.state<NoteFieldState>(find.byType(NoteField).first);
+
+  /// Where [line] of the open note is drawn in the window.
+  double lineAt(WidgetTester tester, int line) =>
+      words(tester).top + field(tester).lineTop(line)!;
+
+  ScrollController scrollOf(WidgetTester tester) =>
+      tester.widget<NoteField>(find.byType(NoteField).first).scrollController;
+
+  for (final size in const [Size(1100, 760), Size(400, 760)]) {
+    testWidgets(
+      'at ${size.width.toInt()} wide the note starts at one margin from the '
+      "window's top, where its lines fade out instead of stopping short",
+      (tester) async {
+        await pump(tester, size: size);
+        await press(tester, ShortcutAction.justTheNote);
+        final top = TopEdge.windowEdge + EditorMetrics.headRoom(size);
+        expect(words(tester).top, top);
+        final edge = find.byType(TopEdge);
+        expect(edge, findsOneWidget);
+        expect(tester.getRect(edge).top, 0);
+        expect(tester.getRect(edge).height, top);
+        expect(
+          tester.widget<NoteField>(find.byType(NoteField).first).bleed.top,
+          top,
+          reason: 'the lines go on being drawn up to the window\'s edge',
+        );
+
+        await press(tester, ShortcutAction.justTheNote);
+        expect(edge, findsNothing);
+        expect(words(tester).top, greaterThan(top));
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+  }
+
+  testWidgets(
+    'in a scrolled note the words on screen stay where they are, both ways, '
+    'and many times over',
+    (tester) async {
+      await pump(tester, body: long);
+      scrollOf(tester).jumpTo(600);
+      await tester.pumpAndSettle();
+      final line = field(tester).layout.length ~/ 2;
+      final before = lineAt(tester, line);
+      final rowTop = words(tester).top;
+
+      await press(tester, ShortcutAction.justTheNote);
+      expect(lineAt(tester, line), before);
+      expect(words(tester).top, lessThan(rowTop), reason: 'more lines above');
+
+      for (var i = 0; i < 7; i++) {
+        await press(tester, ShortcutAction.justTheNote);
+        expect(lineAt(tester, line), before);
+      }
+      expect(prefs.justTheNote, isFalse);
+      expect(scrollOf(tester).offset, 600);
+    },
+    variant: TargetPlatformVariant.desktop(),
+  );
+
+  testWidgets('at the top of a note the title moves to its place in one short '
+      'movement, and comes back to exactly where it was', (tester) async {
+    await pump(tester, body: long);
+    scrollOf(tester).jumpTo(0);
+    await tester.pumpAndSettle();
+    final rest = lineAt(tester, 0);
+
+    await press(tester, ShortcutAction.justTheNote);
+    final place = lineAt(tester, 0);
+    expect(place, lessThan(rest));
+    expect(scrollOf(tester).offset, 0);
+
+    await press(tester, ShortcutAction.justTheNote);
+    expect(lineAt(tester, 0), rest);
+
+    // Partly scrolled under the row: as far as it can, the note moves
+    // up, and turning it off again puts it back where it was.
+    scrollOf(tester).jumpTo(20);
+    await tester.pumpAndSettle();
+    final partway = lineAt(tester, 3);
+    await press(tester, ShortcutAction.justTheNote);
+    expect(scrollOf(tester).offset, 0);
+    await press(tester, ShortcutAction.justTheNote);
+    expect(scrollOf(tester).offset, 20);
+    expect(lineAt(tester, 3), partway);
+  }, variant: TargetPlatformVariant.desktop());
+
+  testWidgets('the movement is short, and drawn at once with Reduce Motion', (
+    tester,
+  ) async {
+    await pump(tester, body: long);
+    scrollOf(tester).jumpTo(0);
+    await tester.pumpAndSettle();
+    final rest =
+        tester.getTopLeft(find.byType(NoteField).first).dy +
+        field(tester).lineTop(0)!;
+
+    Future<double> drawnAfter(Duration time) async {
+      final binding = shortcuts.bindingFor(ShortcutAction.justTheNote)!;
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyDownEvent(
+        binding.meta
+            ? LogicalKeyboardKey.metaLeft
+            : LogicalKeyboardKey.controlLeft,
+      );
+      await tester.sendKeyEvent(binding.logicalKey);
+      await tester.sendKeyUpEvent(
+        binding.meta
+            ? LogicalKeyboardKey.metaLeft
+            : LogicalKeyboardKey.controlLeft,
+      );
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pump();
+      await tester.pump(time);
+      final box = tester.renderObject<RenderBox>(find.byType(NoteField).first);
+      return box.localToGlobal(Offset(0, field(tester).lineTop(0)!)).dy;
+    }
+
+    final midway = await drawnAfter(const Duration(milliseconds: 60));
+    await tester.pumpAndSettle();
+    final place = lineAt(tester, 0);
+    expect(midway, lessThan(rest));
+    expect(midway, greaterThan(place));
+    await press(tester, ShortcutAction.justTheNote);
+
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await tester.pumpAndSettle();
+    expect(await drawnAfter(Duration.zero), place);
+  }, variant: TargetPlatformVariant.desktop());
+
+  testWidgets('the caret never ends up under the row as it comes back', (
+    tester,
+  ) async {
+    await pump(tester, body: long);
+    await press(tester, ShortcutAction.justTheNote);
+    scrollOf(tester).jumpTo(600);
+    await tester.pumpAndSettle();
+    // The caret on the first line in view, where the row is about to go.
+    final state = field(tester);
+    final first = List.generate(
+      state.layout.length,
+      (i) => i,
+    ).firstWhere((i) => state.lineTop(i)! >= 0);
+    final text = state.widget.controller.text;
+    var offset = 0;
+    for (var i = 0; i < first; i++) {
+      offset = text.indexOf('\n', offset) + 1;
+    }
+    state.widget.controller.selection = TextSelection.collapsed(offset: offset);
+    await tester.pumpAndSettle();
+
+    await press(tester, ShortcutAction.justTheNote);
+    final caret = field(tester).caretRectAt(TextPosition(offset: offset))!;
+    expect(caret.top, greaterThanOrEqualTo(0), reason: 'below the row');
+    expect(noteHasKeyboard(), isTrue);
+  }, variant: TargetPlatformVariant.desktop());
+
+  testWidgets(
+    'pointing at the top brings the row over the note with its own soft '
+    'edge, and the scrolled words stay put',
+    (tester) async {
+      await pump(tester, body: long);
+      await press(tester, ShortcutAction.justTheNote);
+      scrollOf(tester).jumpTo(600);
+      await tester.pumpAndSettle();
+      final line = field(tester).layout.length ~/ 2;
+      final before = lineAt(tester, line);
+
+      final mouse = await mouseAt(tester, const Offset(600, 400));
+      await mouse.moveTo(const Offset(600, 20));
+      await tester.pumpAndSettle();
+      expect(rowShown(tester), isTrue);
+      expect(find.byType(RowEdge), findsOneWidget);
+      expect(find.byType(TopEdge), findsOneWidget);
+      expect(lineAt(tester, line), before);
+    },
+    variant: TargetPlatformVariant.desktop(),
   );
 }
