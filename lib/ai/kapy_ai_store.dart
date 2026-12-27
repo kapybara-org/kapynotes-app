@@ -64,11 +64,14 @@ class KapyAiStore {
     final int ms => DateTime.fromMillisecondsSinceEpoch(ms),
     _ => null,
   };
-  void setTalkOffered(bool offered, DateTime at) =>
+
+  /// [offered] as the server said it at [at], or with no [at], not yet
+  /// asked for the account now signed in.
+  void setTalkOffered(bool offered, DateTime? at) =>
       _store.putNow(_settingsKey, {
         ..._settings,
         'talkOffered': offered,
-        'talkAskedAt': at.millisecondsSinceEpoch,
+        'talkAskedAt': at?.millisecondsSinceEpoch,
       });
 
   /// Looking things up, agreed to once per device.

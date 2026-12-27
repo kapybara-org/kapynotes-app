@@ -330,7 +330,7 @@ class KapyAiController extends KapyAi {
     if (isPro != _wasPro && _started != null) unawaited(_refreshUsage());
     if (_signedIn != _wasSignedIn) {
       // Another account may come next: it is asked about afresh.
-      if (!_signedIn) _store.setTalkOffered(false, _now());
+      if (!_signedIn) _store.setTalkOffered(false, null);
       unawaited(_askTalk());
     }
     _wasPro = isPro;
@@ -373,13 +373,18 @@ class KapyAiController extends KapyAi {
   }
 
   bool _askingTalk = false;
+  bool _askTalkAgain = false;
 
   /// `GET /voice/usage`: 404 is talking off for this account; any other
   /// answer from the server (talk time, sign in, Pro needed) means it is on.
   /// Offline or a server error leaves what it last said.
   Future<void> _askTalk() async {
     final token = _token();
-    if (token == null || _askingTalk) return;
+    if (token == null) return;
+    if (_askingTalk) {
+      _askTalkAgain = true;
+      return;
+    }
     _askingTalk = true;
     try {
       final response = await _web
@@ -392,7 +397,8 @@ class KapyAiController extends KapyAi {
           )
           .timeout(const Duration(seconds: 20));
       final status = response.statusCode;
-      if (status >= 500 || _disposed) return;
+      // An answer about an account no longer signed in is no answer.
+      if (status >= 500 || _disposed || _token() != token) return;
       final offered = status != 404;
       final changed = offered != _store.talkOffered;
       _store.setTalkOffered(offered, _now());
@@ -401,6 +407,10 @@ class KapyAiController extends KapyAi {
       // Offline: Talk stays as it was.
     } finally {
       _askingTalk = false;
+      if (_askTalkAgain && !_disposed) {
+        _askTalkAgain = false;
+        unawaited(_askTalk());
+      }
     }
   }
 

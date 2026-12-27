@@ -281,6 +281,28 @@ void main() {
     });
   });
 
+  test('a microphone that sends nothing is said to be unheard while Kapy '
+      'thinks or speaks too', () {
+    fakeAsync((async) {
+      final it = talk();
+      unawaited(it.start());
+      async.flushMicrotasks();
+      connection.say({'t': 'ready', 'usage': usage});
+      for (final state in ['thinking', 'speaking']) {
+        audio.mic.add(Uint8List(640));
+        async.elapse(const Duration(seconds: 1));
+        connection.say({'t': 'state', 'state': state});
+        async.flushMicrotasks();
+        expect(it.phase.name, state);
+        expect(it.cannotHear, isFalse);
+        async.elapse(const Duration(seconds: 6));
+        expect(it.cannotHear, isTrue, reason: state);
+      }
+      unawaited(it.end());
+      async.flushMicrotasks();
+    });
+  });
+
   group('a voice over Kapy', () {
     Uint8List mic(int ms, {bool voice = false}) {
       final samples = Int16List(ms * 16);

@@ -75,6 +75,12 @@ class FakeKapyAi extends KapyAi {
   @override
   bool get talkOffered => talkShows;
 
+  /// How many times the window asked whether this account may talk.
+  int talkChecks = 0;
+
+  @override
+  void checkTalk() => talkChecks++;
+
   @override
   String? get talkNoteId => talkAbout;
 
