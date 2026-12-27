@@ -268,40 +268,47 @@ void CallWatcher::Loop() {
     // By pid and when its process started, so a pid Windows gives to a new
     // process is a new app.
     using Running = std::pair<DWORD, uint64_t>;
-    std::map<Running, MicUser> users;
+    std::map<Running, MicUser> listening;
+    std::map<Running, MicUser> playing;
     HANDLE waits[2] = {stop_, rescan_};
     do {
       if (!devices) continue;
-      std::set<DWORD> pids;
+      std::set<DWORD> listeners;
+      std::set<DWORD> players;
       std::set<std::wstring> present;
-      ForEachActiveSession(
-          devices.Get(), eCapture, [&](IMMDevice* device, void*) {
-            LPWSTR id = nullptr;
-            if (FAILED(device->GetId(&id))) return;
-            const std::wstring key(id);
-            ::CoTaskMemFree(id);
-            present.insert(key);
-            auto found = watched.find(key);
-            if (found == watched.end()) {
-              Watched entry;
-              if (FAILED(device->Activate(__uuidof(IAudioSessionManager2),
-                                          CLSCTX_ALL, nullptr,
-                                          reinterpret_cast<void**>(
-                                              entry.manager.GetAddressOf())))) {
-                return;
+      const auto scan = [&](EDataFlow flow, std::set<DWORD>* pids) {
+        ForEachActiveSession(
+            devices.Get(), flow, [&](IMMDevice* device, void*) {
+              LPWSTR id = nullptr;
+              if (FAILED(device->GetId(&id))) return;
+              const std::wstring key =
+                  std::wstring(flow == eCapture ? L"in " : L"out ") + id;
+              ::CoTaskMemFree(id);
+              present.insert(key);
+              auto found = watched.find(key);
+              if (found == watched.end()) {
+                Watched entry;
+                if (FAILED(device->Activate(
+                        __uuidof(IAudioSessionManager2), CLSCTX_ALL, nullptr,
+                        reinterpret_cast<void**>(
+                            entry.manager.GetAddressOf())))) {
+                  return;
+                }
+                // Listing once first is what makes Windows send the notices.
+                ActivePids(entry.manager.Get(), pids);
+                entry.notification = new SessionCreated(rescan_);
+                if (FAILED(entry.manager->RegisterSessionNotification(
+                        entry.notification))) {
+                  entry.notification->Release();
+                  entry.notification = nullptr;
+                }
+                found = watched.emplace(key, std::move(entry)).first;
               }
-              // Listing once first is what makes Windows send the notices.
-              ActivePids(entry.manager.Get(), &pids);
-              entry.notification = new SessionCreated(rescan_);
-              if (FAILED(entry.manager->RegisterSessionNotification(
-                      entry.notification))) {
-                entry.notification->Release();
-                entry.notification = nullptr;
-              }
-              found = watched.emplace(key, std::move(entry)).first;
-            }
-            ActivePids(found->second.manager.Get(), &pids);
-          });
+              ActivePids(found->second.manager.Get(), pids);
+            });
+      };
+      scan(eCapture, &listeners);
+      scan(eRender, &players);
       for (auto it = watched.begin(); it != watched.end();) {
         if (present.count(it->first)) {
           ++it;
@@ -314,20 +321,26 @@ void CallWatcher::Loop() {
         }
         it = watched.erase(it);
       }
-      std::map<Running, MicUser> now;
-      for (DWORD pid : pids) {
-        if (ignored_.count(pid)) continue;
-        const Running running{pid, StartedAt(pid)};
-        auto known = users.find(running);
-        now[running] = known != users.end() ? known->second : Describe(pid);
-      }
-      for (const auto& [running, user] : users) {
-        if (!now.count(running)) on_change_(Change::kEnded, user);
-      }
-      for (const auto& [running, user] : now) {
-        if (!users.count(running)) on_change_(Change::kStarted, user);
-      }
-      users = std::move(now);
+      const auto update = [&](const std::set<DWORD>& pids,
+                              std::map<Running, MicUser>* known, Change began,
+                              Change ended) {
+        std::map<Running, MicUser> now;
+        for (DWORD pid : pids) {
+          if (ignored_.count(pid)) continue;
+          const Running running{pid, StartedAt(pid)};
+          auto seen = known->find(running);
+          now[running] = seen != known->end() ? seen->second : Describe(pid);
+        }
+        for (const auto& [running, user] : *known) {
+          if (!now.count(running)) on_change_(ended, user);
+        }
+        for (const auto& [running, user] : now) {
+          if (!known->count(running)) on_change_(began, user);
+        }
+        *known = std::move(now);
+      };
+      update(listeners, &listening, Change::kStarted, Change::kEnded);
+      update(players, &playing, Change::kPlaying, Change::kStoppedPlaying);
     } while (::WaitForMultipleObjects(2, waits, FALSE, 1000) != WAIT_OBJECT_0);
     for (auto& [key, entry] : watched) {
       if (entry.notification) {
