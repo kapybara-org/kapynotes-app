@@ -1,6 +1,6 @@
 Folders are now called notebooks. Everything in them is where you left it.
 
-- ☰ opens your notebooks over the page, as a list or a grid of covers.
+- The menu button at the top left opens your notebooks, as a list or a grid of covers.
 - Ask Kapy from the bar over Notes, Tasks and Calendar. It finds notes, to-dos and events too.
 - Bring your lists from Microsoft To Do, with steps, due dates, reminders and repeats.
 - Repeating to-dos from Todoist and TickTick now repeat here too.

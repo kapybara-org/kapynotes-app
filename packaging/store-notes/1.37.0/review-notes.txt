@@ -14,7 +14,7 @@ Nothing in this version asks for a new permission, and nothing new is sent to us
 
 NOTEBOOKS
 Folders are now called notebooks. Nothing moved, and nothing about how notes sync changed.
-- iPhone: tap ☰ at the top left of Notes, Tasks or Calendar, or swipe in from the left edge. Notebooks open on a sidebar over the page, as a list or a grid (the switch at its foot). Tap a notebook to open it; hold one for its menu: Open, New notebook inside, Rename, Change cover, Move to…, Pin, Add notes, Delete…. New notebook is at the foot of the sidebar.
+- iPhone: tap the menu button at the top left of Notes, Tasks or Calendar, or swipe in from the left edge. Notebooks open on a sidebar over the page, as a list or a grid (the switch at its foot). Tap a notebook to open it; hold one for its menu: Open, New notebook inside, Rename, Change cover, Move to…, Pin, Add notes, Delete…. New notebook is at the foot of the sidebar.
 - iPad: tap Notebooks on the side rail (under Notes) for the tree, and a notebook for its page. Drag a note onto a notebook to file it.
 
 ASK KAPY BAR (IPHONE)

@@ -1,7 +1,7 @@
 Kapy Notes 1.37.0
 
 - Folders are now called notebooks. Everything in them is where you left it.
-- On an iPhone, ☰ at the top of Notes, Tasks and Calendar opens your notebooks on a paper sidebar over the page, as a list or a grid of covers. A swipe in from the left edge opens it too.
+- On an iPhone, the menu button at the top left of Notes, Tasks and Calendar opens your notebooks on a paper sidebar over the page, as a list or a grid of covers. A swipe in from the left edge opens it too.
 - Give a notebook a cover, pin the ones you open most, and keep notebooks inside notebooks. Hold one for everything else you can do with it.
 - Ask Kapy from the bar over Notes, Tasks and Calendar. Type to find notes, to-dos and events, or ask Kapy AI. The Kapy AI tab now lives in the bar, with your chats under Chats.
 - In a note, ask Kapy about that note.
