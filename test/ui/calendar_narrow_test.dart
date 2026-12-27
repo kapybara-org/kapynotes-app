@@ -1,6 +1,7 @@
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ui/calendar/calendar_memory.dart';
+import 'package:kapy_notes/ui/page_toolbar.dart' show PageToolbar;
 import 'package:material_ui/material_ui.dart';
 
 import '../test_fonts.dart';
@@ -32,13 +33,14 @@ void main() {
     CalendarView view = CalendarView.day,
     Brightness brightness = Brightness.light,
     bool meetings = true,
+    double height = 760,
   }) async {
     final (:memory, log: _, times: _) = await pumpCalendarPage(
       tester,
       source: meetings ? await boardSource(tester) : null,
       view: view,
       brightness: brightness,
-      size: Size(width, 760),
+      size: Size(width, height),
       sidebar: false,
     );
     return memory;
@@ -53,7 +55,7 @@ void main() {
     testWidgets('400 wide never cuts it short', (tester) async {
       final semantics = tester.ensureSemantics();
       final memory = await narrow(tester, 400);
-      expect(['Thu 10 Dec', 'Thu 10'], contains(title(tester)));
+      expect(['Thu 10 Dec', 'Thu 10', '10'], contains(title(tester)));
       expect(whole(tester, key('calendar-page-title')), isTrue);
       expect(
         find.bySemanticsLabel(RegExp('Thursday 10 December')),
@@ -63,7 +65,7 @@ void main() {
       semantics.dispose();
       memory.setView(CalendarView.week);
       await tester.pumpAndSettle();
-      expect(['December 2026', 'Dec 2026'], contains(title(tester)));
+      expect(['December 2026', 'Dec 2026', 'Dec'], contains(title(tester)));
       expect(whole(tester, key('calendar-page-title')), isTrue);
     }, variant: onMac);
 
@@ -195,6 +197,81 @@ void main() {
       );
       expect(whole(tester, name), isTrue);
     }, variant: onMac);
+  });
+
+  group('on Linux and Windows, where the way to the list starts the row and '
+      'Windows\' own buttons end it', () {
+    final others = TargetPlatformVariant({
+      TargetPlatform.linux,
+      TargetPlatform.windows,
+    });
+
+    testWidgets('400 wide, every view shows its button whole, with the title '
+        'and the ways through time whole beside it', (tester) async {
+      for (final view in CalendarView.values) {
+        // Month's cells run out of height in a short window on main as well;
+        // that isn't this row's, so it is drawn taller.
+        await narrow(tester, 400, view: view, height: 1000);
+        final row = tester.getRect(find.byType(PageToolbar));
+        final button = key('calendar-view-menu');
+        expect(button, findsOneWidget, reason: '$view');
+        final label = find.descendant(
+          of: button,
+          matching: find.text(view.label),
+        );
+        expect(whole(tester, label), isTrue, reason: '$view');
+        expect(whole(tester, key('calendar-page-title')), isTrue);
+        final shown = [
+          key('page-show-list'),
+          key('calendar-page-title'),
+          button,
+          key('calendar-step--1'),
+          key('calendar-today'),
+          key('calendar-step-1'),
+          key('page-more'),
+        ].where((finder) => finder.evaluate().isNotEmpty).toList();
+        final rects = [for (final each in shown) tester.getRect(each)];
+        for (final rect in rects) {
+          expect(rect.left, greaterThanOrEqualTo(row.left), reason: '$view');
+          expect(rect.right, lessThanOrEqualTo(row.right), reason: '$view');
+        }
+        for (var i = 1; i < rects.length; i++) {
+          expect(
+            rects[i].left,
+            greaterThanOrEqualTo(rects[i - 1].right),
+            reason: '$view: ${shown[i]} overlaps ${shown[i - 1]}',
+          );
+        }
+        final label0 = tester.getRect(label);
+        final box = tester.getRect(button);
+        expect(label0.left, greaterThanOrEqualTo(box.left), reason: '$view');
+      }
+    }, variant: others);
+
+    testWidgets('where the ways through time have no room they are in the '
+        'button\'s menu', (tester) async {
+      final memory = await narrow(tester, 400);
+      if (key('calendar-today').evaluate().isNotEmpty) return;
+      await tester.tap(key('calendar-view-menu'));
+      await tester.pumpAndSettle();
+      expect(key('calendar-view-today'), findsOneWidget);
+      expect(key('calendar-view-previous'), findsOneWidget);
+      await tester.tap(key('calendar-view-next'));
+      await tester.pumpAndSettle();
+      expect(memory.day, DateTime(2026, 12, 11));
+    }, variant: others);
+
+    for (final platform in [TargetPlatform.linux, TargetPlatform.windows]) {
+      testWidgets('400_week golden on ${platform.name}', (tester) async {
+        await narrow(tester, 400, view: CalendarView.week);
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile(
+            'goldens/calendar_narrow_${platform.name}_400_week_light.png',
+          ),
+        );
+      }, variant: TargetPlatformVariant.only(platform));
+    }
   });
 
   group('goldens', () {

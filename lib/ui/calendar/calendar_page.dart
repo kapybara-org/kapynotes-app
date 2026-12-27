@@ -223,8 +223,10 @@ double _widthOf(BuildContext context, String text, TextStyle style) {
 }
 
 /// The page's title over its view, in the longest form that fits whole:
-/// "Thursday 10 December", "Thu 10 Dec" or "Thu 10" for a day, and
-/// "December 2026" or "Dec 2026" for a week or a month. Never cut short.
+/// "Thursday 10 December", "Thu 10 Dec", "Thu 10" or "10" for a day, and
+/// "December 2026", "Dec 2026" or, in the current year, "Dec" for a week or
+/// a month. Never cut short: with room for none, it shows none, and a
+/// screen reader still hears it whole.
 class CalendarPageTitle extends StatelessWidget implements ToolbarCrumb {
   const CalendarPageTitle({super.key, required this.memory});
 
@@ -236,13 +238,22 @@ class CalendarPageTitle extends StatelessWidget implements ToolbarCrumb {
       chromeStyle(size: 15, line: 20, weight: AppWeight.semibold, color: color);
 
   /// The title's forms, longest first.
-  static List<String> forms(CalendarView view, DateTime day) =>
-      view == CalendarView.day
-      ? [longDate(day), shortDate(day), '${shortWeekday(day)} ${day.day}']
-      : [
-          '${monthName(day)} ${day.year}',
-          '${dayAndMonth(day).split(' ').last} ${day.year}',
-        ];
+  static List<String> forms(CalendarView view, DateTime day, DateTime now) {
+    if (view == CalendarView.day) {
+      return [
+        longDate(day),
+        shortDate(day),
+        '${shortWeekday(day)} ${day.day}',
+        '${day.day}',
+      ];
+    }
+    final month = dayAndMonth(day).split(' ').last;
+    return [
+      '${monthName(day)} ${day.year}',
+      '$month ${day.year}',
+      if (day.year == now.year) month,
+    ];
+  }
 
   double _width(BuildContext context, String form) =>
       (_inset + _widthOf(context, form, _style(const Color(0xFF000000))))
@@ -250,21 +261,21 @@ class CalendarPageTitle extends StatelessWidget implements ToolbarCrumb {
 
   @override
   double leastWidth(BuildContext context) =>
-      _width(context, forms(memory.view, memory.day).first);
+      _width(context, forms(memory.view, memory.day, memory.now).first);
 
   @override
   double shortestWidth(BuildContext context) =>
-      _width(context, forms(memory.view, memory.day).last);
+      _width(context, forms(memory.view, memory.day, memory.now).last);
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: memory,
     builder: (context, _) => LayoutBuilder(
       builder: (context, box) {
-        final all = forms(memory.view, memory.day);
+        final all = forms(memory.view, memory.day, memory.now);
         final form = all.firstWhere(
           (form) => _width(context, form) <= box.maxWidth,
-          orElse: () => all.last,
+          orElse: () => '',
         );
         return Padding(
           padding: const EdgeInsets.only(left: _inset),
@@ -317,12 +328,17 @@ class CalendarViewControls extends StatelessWidget {
       );
       // Without room for the switch whole, one button names the view and
       // opens the three, as a segmented control does where it can't fit.
-      final whole = ToolbarActionsRoom.of(context) == ActionsRoom.whole;
+      // With less room the gaps narrow, and with the least the way back,
+      // Today and the way forward move into the view's button.
+      final room = ToolbarActionsRoom.of(context);
+      final whole = room == ActionsRoom.whole;
+      final least = room == ActionsRoom.least;
+      final tight = least || room == ActionsRoom.shorter;
       return Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (!whole)
-            _ViewMenuButton(memory: memory)
+            _ViewMenuButton(memory: memory, travel: least)
           else
             Container(
               padding: const EdgeInsets.all(2),
@@ -372,35 +388,40 @@ class CalendarViewControls extends StatelessWidget {
                 ],
               ),
             ),
-          const SizedBox(width: 16),
-          arrow(KapyIcons.chevronLeftRounded, 'Previous $unit', -1),
-          const SizedBox(width: 4),
-          CalendarTap(
-            key: const ValueKey('calendar-today'),
-            onTap: memory.showToday,
-            label: 'Today',
-            radius: AppRadii.control,
-            hover: false,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: BoxDecoration(
-                color: palette.selectedBackground,
-                borderRadius: BorderRadius.circular(AppRadii.control),
-              ),
-              child: Text(
-                'Today',
-                style: chromeStyle(
-                  size: 12,
-                  line: 16,
-                  weight: AppWeight.regular,
-                  color: palette.textPrimary,
+          if (!least) ...[
+            SizedBox(width: tight ? 8 : 16),
+            arrow(KapyIcons.chevronLeftRounded, 'Previous $unit', -1),
+            const SizedBox(width: 4),
+            CalendarTap(
+              key: const ValueKey('calendar-today'),
+              onTap: memory.showToday,
+              label: 'Today',
+              radius: AppRadii.control,
+              hover: false,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: palette.selectedBackground,
+                  borderRadius: BorderRadius.circular(AppRadii.control),
+                ),
+                child: Text(
+                  'Today',
+                  style: chromeStyle(
+                    size: 12,
+                    line: 16,
+                    weight: AppWeight.regular,
+                    color: palette.textPrimary,
+                  ),
                 ),
               ),
             ),
-          ),
-          const SizedBox(width: 4),
-          arrow(KapyIcons.chevronRightRounded, 'Next $unit', 1),
-          const SizedBox(width: 8),
+            const SizedBox(width: 4),
+            arrow(KapyIcons.chevronRightRounded, 'Next $unit', 1),
+          ],
+          if (!tight) const SizedBox(width: 8),
         ],
       );
     },
@@ -410,14 +431,20 @@ class CalendarViewControls extends StatelessWidget {
 /// The view as one button, "Day ⌄", opening Day, Week and Month with a tick
 /// by the one showing.
 class _ViewMenuButton extends StatelessWidget {
-  const _ViewMenuButton({required this.memory});
+  const _ViewMenuButton({required this.memory, this.travel = false});
 
   final CalendarMemory memory;
+
+  /// Whether the way back, Today and the way forward are in its menu too,
+  /// where the row has no room for them; then it is only as wide as the
+  /// view it names.
+  final bool travel;
 
   static TextStyle _style(Color color) =>
       chromeStyle(size: 12, line: 16, weight: AppWeight.medium, color: color);
 
   Future<void> _open(BuildContext context) async {
+    final unit = memory.view.label.toLowerCase();
     final box = context.findRenderObject()! as RenderBox;
     final bounds = box.localToGlobal(Offset.zero) & box.size;
     final picked = await showKapyContextMenu<String>(
@@ -435,18 +462,35 @@ class _ViewMenuButton extends StatelessWidget {
                 checked: view == memory.view,
               ),
           ],
+          if (travel)
+            [
+              KapyMenuAction(value: 'previous', label: 'Previous $unit'),
+              const KapyMenuAction(value: 'today', label: 'Today'),
+              KapyMenuAction(value: 'next', label: 'Next $unit'),
+            ],
         ],
       ), key: (value) => 'calendar-view-$value'),
     );
-    if (picked == null) return;
-    memory.setView(CalendarView.values.byName(picked));
+    switch (picked) {
+      case null:
+        return;
+      case 'previous':
+        memory.step(-1);
+      case 'today':
+        memory.showToday();
+      case 'next':
+        memory.step(1);
+      default:
+        memory.setView(CalendarView.values.byName(picked));
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    // As wide as its longest view, so it holds its place as the view changes.
-    final widest = CalendarView.values
+    // As wide as its longest view, so it holds its place as the view
+    // changes, unless the row has room for nothing more.
+    final widest = (travel ? [memory.view] : CalendarView.values)
         .map(
           (view) => _widthOf(context, view.label, _style(palette.textPrimary)),
         )

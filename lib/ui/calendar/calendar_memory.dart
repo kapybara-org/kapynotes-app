@@ -63,6 +63,9 @@ class CalendarMemory extends ChangeNotifier {
 
   final DateTime Function() _now;
 
+  /// The time now, as the page reads it.
+  DateTime get now => _now();
+
   /// How far across Day's divider sits, as a share of the page.
   static const double defaultDivider = 0.5;
   static const double minDivider = 0.3;

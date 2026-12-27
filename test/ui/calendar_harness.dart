@@ -15,6 +15,7 @@ import 'package:kapy_notes/ui/calendar/calendar_parts.dart';
 import 'package:kapy_notes/ui/calendar/calendar_when.dart';
 import 'package:kapy_notes/ui/calendar/phone_calendar.dart';
 import 'package:kapy_notes/ui/page_pane.dart';
+import 'package:kapy_notes/ui/context_menu.dart' show KapyMenuAction;
 import 'package:kapy_notes/ui/page_toolbar.dart';
 import 'package:kapy_notes/ui/sidebar.dart' show SidebarWindowBar;
 import 'package:kapy_notes/ui/tasks/task_sheet.dart' show TaskEditorBack;
@@ -388,11 +389,22 @@ pumpCalendarPage(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  // Without the sidebar, the row is the narrow window's: the
+                  // way to the list at its start, and More at its end.
                   PageToolbar(
                     crumb: CalendarPageTitle(memory: memory),
-                    listVisible: true,
+                    listVisible: sidebar,
                     onShowList: () {},
                     actions: [CalendarViewControls(memory: memory)],
+                    moreActions: sidebar
+                        ? const []
+                        : const [
+                            KapyMenuAction(
+                              value: 'calendar-settings',
+                              label: 'Calendar settings',
+                            ),
+                          ],
+                    onMore: sidebar ? null : (_, _) {},
                   ),
                   Expanded(
                     child: CalendarPageBody(
