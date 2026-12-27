@@ -50,12 +50,18 @@ function Install-Sound {
   # output, and only one of the two can be open at once. So the call plays
   # into the microphone too, as on a PC without headphones, and the speakers
   # change between the two inputs.
+  # Passed on by id: Device Manager's names aren't the ones the sound system
+  # gives ("Speakers" here is "CABLE Input" there).
+  $id = { param($e) $e.InstanceId -replace '^SWD\\MMDEVAPI\\', '' }
   $sixteen = { $_.FriendlyName -like '*16*Ch*' }
-  $a_in = ($inputs | Where-Object { -not (& $sixteen) } | Select-Object -First 1).FriendlyName
-  $a_out = ($outputs | Select-Object -First 1).FriendlyName
-  $alt = ($inputs | Where-Object $sixteen | Select-Object -First 1).FriendlyName
-  if (-not $a_in) { $a_in = $inputs[0].FriendlyName }
-  if (-not $alt) { $alt = $a_in }
+  $a = $inputs | Where-Object { -not (& $sixteen) } | Select-Object -First 1
+  $b = $inputs | Where-Object $sixteen | Select-Object -First 1
+  if (-not $a) { $a = $inputs[0] }
+  if (-not $b) { $b = $a }
+  $a_in = & $id $a
+  $a_out = & $id ($outputs | Select-Object -First 1)
+  $alt = & $id $b
+  Write-Host "the cable's input: $($a.FriendlyName); its other input: $($b.FriendlyName)"
   $b_in = $a_in
   $env:KAPY_ROOM_OUT = $a_in
   $env:KAPY_MICROPHONE = $a_out
