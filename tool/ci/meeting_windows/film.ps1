@@ -87,6 +87,11 @@ $script | Set-Content $scriptFile
 Get-Content $scriptFile | Out-Host
 
 # The app, started a while before the call, and filmed from just before it.
+# Past the first-run pages, as an everyday install is, so Open can show the
+# note itself.
+$support = Join-Path $env:APPDATA 'com.kapybara\Kapy Notes'
+New-Item -ItemType Directory -Force $support | Out-Null
+'{"onboarding.v1":1,"setup.v1":true}' | Set-Content -Encoding ascii (Join-Path $support 'kapy-notes.json')
 $app = Start-Process $Exe -PassThru
 Start-Sleep 25
 $ffmpeg = (Get-Command ffmpeg).Source
@@ -301,6 +306,11 @@ if ($readyAt) {
   if ($frontPid -eq $app.Id) { Note 'PASS Open brought the app forward' } else { Note 'FAIL Open left another app in front' }
   $h = Control
   if ($h -eq [IntPtr]::Zero -or -not [KapyScreen]::IsWindowVisible($h)) { Note 'PASS the control went with Open' } else { Note "FAIL the control stayed after Open: $(Control-Names)" }
+  $app.Refresh()
+  $shown = ''
+  try { $shown = (([KapyAccess]::List($app.MainWindowHandle) | ForEach-Object { $_.Name }) -join ' | ') } catch { }
+  Note "main window says: $shown"
+  if ($shown -match 'Call at') { Note 'PASS Open shows the call''s note' } else { Note 'FAIL the call''s note isn''t in the window' }
   [KapyScreen]::Shot((Join-Path $Out 'shot-10-opened.png'))
   Stop-Process -Id $other.Id -Force -ErrorAction SilentlyContinue
 } else {
