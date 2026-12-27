@@ -23,6 +23,7 @@ import 'tag_ui.dart' show TagPopover, notesCount;
 import 'tonal_button.dart';
 import 'touch_sheet.dart';
 import 'empty_state.dart';
+import 'kapy_ai/kapy_ask_bar.dart' show KapyBarAside, KapyBarRoom;
 
 TextStyle _chrome(
   double size,
@@ -87,14 +88,14 @@ Widget _onLine(double line, Widget child) => SizedBox(
 
 /// What a refused folder action says.
 String folderRefusalText(FolderRefusal refusal) => switch (refusal) {
-  FolderRefusal.emptyName => 'Give the folder a name',
+  FolderRefusal.emptyName => 'Give the notebook a name',
   FolderRefusal.longName => 'Use up to $folderNameMax characters',
-  FolderRefusal.nameTaken => 'A folder here already has that name',
-  FolderRefusal.tooDeep => 'Folders go at most $folderDepthMax levels deep',
-  FolderRefusal.intoItself => 'A folder can’t go inside itself',
-  FolderRefusal.gone => 'That folder was deleted',
+  FolderRefusal.nameTaken => 'A notebook here already has that name',
+  FolderRefusal.tooDeep => 'Notebooks go at most $folderDepthMax levels deep',
+  FolderRefusal.intoItself => 'A notebook can’t go inside itself',
+  FolderRefusal.gone => 'That notebook was deleted',
   FolderRefusal.full =>
-    'Folders are full. Take some notes out of folders to file more.',
+    'Notebooks are full. Take some notes out of notebooks to make room.',
 };
 
 /// One line of the folder tree.
@@ -254,7 +255,7 @@ class _NotesFoldersSwitchState extends State<NotesFoldersSwitch> {
                 // text size, then the word ends in an ellipsis.
                 child: LayoutBuilder(
                   builder: (context, box) {
-                    final label = forFolders ? 'Folders' : 'Notes';
+                    final label = forFolders ? 'Notebooks' : 'Notes';
                     final style = _chrome(13, 15, FontWeight.w400, colour);
                     final words = TextPainter(
                       text: TextSpan(text: label, style: style),
@@ -557,8 +558,8 @@ class _FoldersTabState extends State<FoldersTab> {
     final namingTop = _naming && _namingIn == null;
     if (tree.isEmpty && !namingTop) {
       const empty = EmptyState.list(
-        title: 'No folders yet',
-        detail: 'Make a folder, then pick the notes that go in it.',
+        title: 'No notebooks yet',
+        detail: 'Make a notebook, then pick the notes that go in it.',
       );
       if (!widget.phone) return empty;
       rows.add((_) => empty);
@@ -760,7 +761,7 @@ class _FolderRowState extends State<_FolderRow> {
                 selected: widget.selected,
                 label: [
                   folder.name,
-                  'folder',
+                  'notebook',
                   if (line.count > 0) notesCount(line.count),
                   if (!line.empty) line.open ? 'expanded' : 'collapsed',
                 ].join(', '),
@@ -955,7 +956,7 @@ class _FolderRowState extends State<_FolderRow> {
                   Builder(
                     builder: (button) => CompactIconButton(
                       key: ValueKey('folder-actions-${folder.id}'),
-                      tooltip: 'Folder actions',
+                      tooltip: 'Notebook actions',
                       foregroundColor: palette.textTertiary,
                       onPressed: () {
                         final box = button.findRenderObject() as RenderBox?;
@@ -1097,7 +1098,7 @@ class NewFolderButton extends StatelessWidget {
                 ),
                 const SizedBox(width: 8),
                 Text(
-                  'New folder',
+                  'New notebook',
                   style: _chrome(
                     13,
                     18,
@@ -1237,7 +1238,7 @@ class _FolderNameFieldState extends State<_FolderNameField> {
                           palette.textPrimary,
                         ),
                         decoration: InputDecoration.collapsed(
-                          hintText: 'Folder name',
+                          hintText: 'Notebook name',
                           hintStyle: _chrome(
                             13,
                             16,
@@ -1495,7 +1496,7 @@ List<List<KapyMenuAction>> folderActions({bool newInside = true}) => [
     if (newInside)
       const KapyMenuAction(
         value: 'new',
-        label: 'New folder inside',
+        label: 'New notebook inside',
         icon: KapyIcons.folderAddOutlined,
       ),
     const KapyMenuAction(
@@ -1508,7 +1509,7 @@ List<List<KapyMenuAction>> folderActions({bool newInside = true}) => [
   [
     const KapyMenuAction(
       value: 'delete',
-      label: 'Delete folder…',
+      label: 'Delete notebook…',
       icon: KapyIcons.deleteOutlined,
       destructive: true,
     ),
@@ -1641,7 +1642,7 @@ Future<void> _deleteFolder(
   final content = switch ((held, folders)) {
     (0, 0) => 'It’s empty.',
     (1, 0) => 'Its note moves to $into.',
-    (0, 1) => 'Its folder moves to $into.',
+    (0, 1) => 'Its notebook moves to $into.',
     _ => 'Its ${what.join(' and ')} move to $into.',
   };
   return showDialog<void>(
@@ -1735,7 +1736,7 @@ Future<({String? folderId, bool picked})?> _pickFolderAt(
   bool beside = false,
 }) => showKapyPopover<({String? folderId, bool picked})>(
   context: context,
-  barrierLabel: 'Close folders',
+  barrierLabel: 'Close notebooks',
   pageBuilder: (context, _, _) => CustomSingleChildLayout(
     delegate: PopoverAtSpot(
       spot,
@@ -2007,7 +2008,7 @@ class _FolderPickerState extends State<_FolderPicker> {
             places.length,
             key: const ValueKey('folder-pick-new'),
             icon: KapyIcons.folderAddOutlined,
-            label: 'New folder “$created”',
+            label: 'New notebook “$created”',
           ),
       ];
       final refusal = _refusal;
@@ -2070,8 +2071,8 @@ class _FolderPickerState extends State<_FolderPicker> {
                         ),
                         decoration: InputDecoration.collapsed(
                           hintText: widget.moving == null
-                              ? 'Find or create a folder'
-                              : 'Find a folder',
+                              ? 'Find or create a notebook'
+                              : 'Find a notebook',
                           hintStyle: _chrome(
                             13,
                             16,
@@ -2116,7 +2117,7 @@ class _FolderPickerState extends State<_FolderPicker> {
 /// has none of.
 List<String> _contents(int notes, int folders) => [
   if (notes > 0) notesCount(notes),
-  if (folders > 0) folders == 1 ? '1 folder' : '$folders folders',
+  if (folders > 0) folders == 1 ? '1 notebook' : '$folders notebooks',
 ];
 
 /// What a folder's page holds and where the folder sits: "6 notes and 1
@@ -2302,16 +2303,19 @@ class FolderPage extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Expanded(child: page(true, onAddNotes)),
-                ToastClearance.beside(
-                  child: Container(
-                    width: _panelWidth,
-                    decoration: BoxDecoration(
-                      color: palette.surfaceBackground,
-                      border: Border(
-                        left: BorderSide(color: palette.separator),
+                KapyBarAside(
+                  width: _panelWidth,
+                  child: ToastClearance.beside(
+                    child: Container(
+                      width: _panelWidth,
+                      decoration: BoxDecoration(
+                        color: palette.surfaceBackground,
+                        border: Border(
+                          left: BorderSide(color: palette.separator),
+                        ),
                       ),
+                      child: InkLayer(child: panel(onAddNotes)),
                     ),
-                    child: InkLayer(child: panel(onAddNotes)),
                   ),
                 ),
               ],
@@ -2328,30 +2332,34 @@ class FolderPage extends StatelessWidget {
                   right: 12,
                   bottom: 12,
                   width: math.min(_panelWidth, constraints.maxWidth - 24),
-                  child: ToastClearance.beside(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: palette.wellBackground,
-                        border: Border.all(color: palette.separator),
-                        borderRadius: radius,
-                        boxShadow: [
-                          BoxShadow(
-                            color: palette.shadowAt(0x99),
-                            offset: const Offset(0, 24),
-                            blurRadius: 48,
-                            spreadRadius: -16,
-                          ),
-                          BoxShadow(
-                            color: palette.shadowAt(0x59),
-                            offset: const Offset(0, 2),
-                            blurRadius: 8,
-                          ),
-                        ],
-                      ),
-                      child: InkLayer(
-                        child: ClipRRect(
+                  child: KapyBarAside(
+                    width:
+                        math.min(_panelWidth, constraints.maxWidth - 24) + 12,
+                    child: ToastClearance.beside(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: palette.wellBackground,
+                          border: Border.all(color: palette.separator),
                           borderRadius: radius,
-                          child: panel(onAdding),
+                          boxShadow: [
+                            BoxShadow(
+                              color: palette.shadowAt(0x99),
+                              offset: const Offset(0, 24),
+                              blurRadius: 48,
+                              spreadRadius: -16,
+                            ),
+                            BoxShadow(
+                              color: palette.shadowAt(0x59),
+                              offset: const Offset(0, 2),
+                              blurRadius: 8,
+                            ),
+                          ],
+                        ),
+                        child: InkLayer(
+                          child: ClipRRect(
+                            borderRadius: radius,
+                            child: panel(onAdding),
+                          ),
                         ),
                       ),
                     ),
@@ -2527,7 +2535,7 @@ class FolderPage extends StatelessWidget {
           gap(36);
           rows.add(
             (_) => Text(
-              'Nothing in this folder yet.',
+              'Nothing in this notebook yet.',
               key: const ValueKey('folder-page-empty'),
               style: _chrome(14, 20, FontWeight.w400, palette.textSecondary),
             ),
@@ -2536,7 +2544,7 @@ class FolderPage extends StatelessWidget {
           rows.add(
             (_) => Text(
               loose.isEmpty
-                  ? 'Drag notes here from another folder.'
+                  ? 'Drag notes here from another notebook.'
                   : adding
                   ? 'Tick notes on the right and add them, or drag notes here.'
                   : 'Use Add notes, or drag notes here.',
@@ -2590,7 +2598,12 @@ class FolderPage extends StatelessWidget {
           }
         }
         return ListView.builder(
-          padding: const EdgeInsets.fromLTRB(_edge, 26, _edge, 40),
+          padding: EdgeInsets.fromLTRB(
+            _edge,
+            26,
+            _edge,
+            math.max(40, KapyBarRoom.of(context)),
+          ),
           itemCount: rows.length,
           itemBuilder: (context, index) => rows[index](context),
         );
@@ -2859,7 +2872,7 @@ class _AddNotesPanelState extends State<_AddNotesPanel> {
         if (_ticked.contains(note.id)) note.id,
     ];
     final count = Text(
-      '${notes.length} not in a folder',
+      '${notes.length} not in a notebook',
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       style: _chrome(
@@ -2985,8 +2998,8 @@ class _AddNotesPanelState extends State<_AddNotesPanel> {
                 const SliverFillRemaining(
                   hasScrollBody: false,
                   child: EmptyState.list(
-                    title: 'Every note is in a folder',
-                    detail: 'Notes you write outside a folder show up here.',
+                    title: 'Every note is in a notebook',
+                    detail: 'Notes you write outside a notebook show up here.',
                   ),
                 )
               else ...[
@@ -3003,7 +3016,7 @@ class _AddNotesPanelState extends State<_AddNotesPanel> {
                     hasScrollBody: false,
                     child: EmptyState.list(
                       title: 'No notes match “$query”',
-                      detail: 'Notes already in a folder aren’t listed here.',
+                      detail: 'Notes already in a notebook aren’t listed here.',
                     ),
                   )
                 else ...[

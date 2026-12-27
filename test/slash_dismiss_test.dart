@@ -350,6 +350,7 @@ void main() {
         'leaves it as it was', (tester) async {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
       final note = notes.create(body: 'Groceries\nOat milk\n');
+      store.data['notesPreviews.v1'] = true;
       await pumpApp(tester);
       await showNotesList(tester);
       expect(listed('Oat milk'), findsOneWidget);

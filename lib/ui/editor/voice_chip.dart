@@ -768,16 +768,28 @@ class _NoteVoiceChipState extends State<NoteVoiceChip> {
       context: context,
       globalPosition: position,
       items: [
-        const PopupMenuItem(value: 'open', height: 36, child: Text('Open')),
+        PopupMenuItem(
+          value: 'open',
+          height: AppControlMetrics.menuRow(),
+          child: Text('Open'),
+        ),
         if (widget.moves?.up != null)
-          const PopupMenuItem(value: 'up', height: 36, child: Text('Move up')),
+          PopupMenuItem(
+            value: 'up',
+            height: AppControlMetrics.menuRow(),
+            child: Text('Move up'),
+          ),
         if (widget.moves?.down != null)
-          const PopupMenuItem(
+          PopupMenuItem(
             value: 'down',
-            height: 36,
+            height: AppControlMetrics.menuRow(),
             child: Text('Move down'),
           ),
-        const PopupMenuItem(value: 'remove', height: 36, child: Text('Remove')),
+        PopupMenuItem(
+          value: 'remove',
+          height: AppControlMetrics.menuRow(),
+          child: Text('Remove'),
+        ),
       ],
     );
     if (choice == 'open') widget.onOpen?.call();

@@ -5,9 +5,9 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/theme.dart';
 import '../../data/note.dart';
-import '../../data/shortcut_prefs.dart';
 import '../../data/task_board.dart';
-import '../sidebar.dart';
+import '../notes_list.dart' show NotesGroupHeading;
+import '../side_list_row.dart';
 import 'task_choice_cards.dart';
 import 'task_marks.dart';
 
@@ -118,9 +118,6 @@ class TasksSidebar extends StatelessWidget {
     required this.onFilter,
     required this.labelOf,
     required this.windowBar,
-    required this.onSearch,
-    this.searchShortcut,
-    this.searchPlaceholder = 'Search',
     this.onGotIt,
     this.onNoteMenu,
   });
@@ -133,11 +130,6 @@ class TasksSidebar extends StatelessWidget {
   final ValueChanged<TaskFilter> onFilter;
   final String Function(Note note) labelOf;
   final Widget windowBar;
-
-  /// Opens the ⌘K menu, from the field over the filters.
-  final VoidCallback onSearch;
-  final ShortcutBinding? searchShortcut;
-  final String searchPlaceholder;
 
   /// While set, "How Tasks works" sits at the foot until Got it, which
   /// calls this.
@@ -162,11 +154,6 @@ class TasksSidebar extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             windowBar,
-            SidebarSearchField(
-              onSearch: onSearch,
-              shortcut: searchShortcut,
-              placeholder: searchPlaceholder,
-            ),
             Expanded(
               // The rows' fill and hover are ink, which lands on the nearest
               // Material: this one, over the sidebar's colour, not the
@@ -178,18 +165,25 @@ class TasksSidebar extends StatelessWidget {
                   children: [
                     for (final (index, choice) in choices.indexed) ...[
                       if (index == 2)
-                        Container(
-                          height: 36,
-                          alignment: Alignment.bottomLeft,
-                          padding: const EdgeInsets.only(left: 10, bottom: 6),
-                          child: Text(
-                            'From notes',
-                            style: taskText(12, 16, palette.textTertiary),
+                        const Padding(
+                          padding: EdgeInsets.only(top: 16, bottom: 4),
+                          child: NotesGroupHeading(
+                            label: 'From notes',
+                            section: true,
                           ),
                         ),
-                      _FilterRow(
+                      SideListRow(
                         key: ValueKey('tasks-filter-${choice.key}'),
-                        choice: choice,
+                        mark: taskFilterMark(
+                          choice,
+                          SideListRow.markInk(
+                            palette,
+                            selected: filter == choice.filter,
+                          ),
+                          size: SideListRow.markSize,
+                        ),
+                        label: choice.label,
+                        meta: '${choice.count}',
                         selected: filter == choice.filter,
                         onPressed: () => onFilter(choice.filter),
                         onMenu: switch ((choice.note, onNoteMenu)) {
@@ -198,7 +192,6 @@ class TasksSidebar extends StatelessWidget {
                           _ => null,
                         },
                       ),
-                      const SizedBox(height: 2),
                     ],
                   ],
                 ),
@@ -211,89 +204,6 @@ class TasksSidebar extends StatelessWidget {
               ),
             const _MethodLine(),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _FilterRow extends StatelessWidget {
-  const _FilterRow({
-    super.key,
-    required this.choice,
-    required this.selected,
-    required this.onPressed,
-    this.onMenu,
-  });
-
-  final TaskFilterChoice choice;
-  final bool selected;
-  final VoidCallback onPressed;
-  final void Function(BuildContext context, Offset at)? onMenu;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    final onMenu = this.onMenu;
-    return Semantics(
-      selected: selected,
-      button: true,
-      child: InkWell(
-        onTap: onPressed,
-        onSecondaryTapUp: onMenu == null
-            ? null
-            : (details) => onMenu(context, details.globalPosition),
-        onLongPress: onMenu == null
-            ? null
-            : () {
-                final box = context.findRenderObject() as RenderBox?;
-                onMenu(
-                  context,
-                  box == null
-                      ? Offset.zero
-                      : box.localToGlobal(box.size.centerLeft(Offset.zero)),
-                );
-              },
-        borderRadius: BorderRadius.circular(6),
-        hoverColor: palette.hoverWash,
-        child: Ink(
-          height: 32,
-          padding: const EdgeInsets.only(left: 10, right: 14),
-          decoration: BoxDecoration(
-            color: selected ? palette.selectedBackground : null,
-            borderRadius: BorderRadius.circular(6),
-          ),
-          child: Row(
-            spacing: 10,
-            children: [
-              SizedBox.square(
-                dimension: 16,
-                child: Center(
-                  child: taskFilterMark(
-                    choice,
-                    selected ? palette.textPrimary : palette.textTertiary,
-                  ),
-                ),
-              ),
-              Expanded(
-                child: Text(
-                  choice.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: taskText(13, 18, palette.textPrimary),
-                ),
-              ),
-              Text(
-                '${choice.count}',
-                style: metaStyle(
-                  12,
-                  16,
-                  selected ? palette.textSecondary : palette.textTertiary,
-                  tabular: true,
-                ),
-              ),
-            ],
-          ),
         ),
       ),
     );
@@ -382,8 +292,7 @@ class _MethodLineState extends State<_MethodLine> {
               _update();
             },
             child: Container(
-              height: 44,
-              padding: const EdgeInsets.only(left: 20, right: 20, bottom: 8),
+              padding: const EdgeInsets.all(16),
               alignment: Alignment.centerLeft,
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -435,6 +344,7 @@ class HowTasksWorksCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ink = TaskInk.of(context);
+    final desk = context.palette.desk;
     final onGotIt = this.onGotIt;
     return Material(
       type: MaterialType.transparency,
@@ -443,19 +353,9 @@ class HowTasksWorksCard extends StatelessWidget {
         width: floating ? 316 : null,
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         decoration: BoxDecoration(
-          color: ink.raised,
-          border: Border.all(color: ink.edge),
+          color: floating ? desk.raised : desk.control,
           borderRadius: BorderRadius.circular(12),
-          boxShadow: floating
-              ? [
-                  BoxShadow(
-                    color: context.palette.shadow.withAlpha(0x80),
-                    offset: const Offset(0, 12),
-                    blurRadius: 28,
-                    spreadRadius: -14,
-                  ),
-                ]
-              : null,
+          boxShadow: floating ? desk.floating : null,
         ),
         child: InkLayer(
           child: Column(

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:file_selector/file_selector.dart' show XFile;
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/page_suggestions.dart';
@@ -770,5 +771,116 @@ void main() {
       expect(size.height, greaterThanOrEqualTo(44), reason: label);
     }
     semantics.dispose();
+  });
+
+  group("the bar at a computer's page foot (KAP-1008)", () {
+    Future<void> pumpPageBar(
+      WidgetTester tester, {
+      required double width,
+      bool asks = true,
+      String? shortcut = '⌘K',
+      VoidCallback? onOpen,
+      double scale = 1,
+    }) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.light(),
+          home: MediaQuery(
+            data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+            child: Scaffold(
+              body: Align(
+                alignment: Alignment.bottomCenter,
+                child: SizedBox(
+                  width: width,
+                  child: KapyPageBar(
+                    asks: asks,
+                    shortcut: shortcut,
+                    onOpen: onOpen ?? () {},
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final keycap = find.byKey(const ValueKey('kapy-page-bar-keycap'));
+
+    testWidgets('it reads Search or ask Kapy with its chord, and a click '
+        'anywhere on it opens', (tester) async {
+      var opened = 0;
+      await pumpPageBar(tester, width: 680, onOpen: () => opened++);
+      expect(find.text('Search or ask Kapy'), findsOneWidget);
+      expect(find.text('⌘K'), findsOneWidget);
+      expect(
+        tester.getSize(find.byKey(const ValueKey('kapy-page-bar'))).height,
+        40,
+      );
+      await tester.tap(find.text('⌘K'));
+      await tester.tapAt(
+        tester.getTopLeft(find.byKey(const ValueKey('kapy-page-bar'))) +
+            const Offset(6, 6),
+      );
+      expect(opened, 2);
+    });
+
+    testWidgets('with Kapy AI off it only searches, and says so', (
+      tester,
+    ) async {
+      await pumpPageBar(tester, width: 680, asks: false);
+      expect(find.text('Search notes, tasks and events'), findsOneWidget);
+      expect(find.textContaining('Kapy'), findsNothing);
+    });
+
+    testWidgets('narrow, the chord gives way first, then the words grow '
+        'shorter, and nothing overflows', (tester) async {
+      await pumpPageBar(tester, width: 680);
+      expect(keycap, findsOneWidget);
+      await pumpPageBar(tester, width: 150);
+      expect(keycap, findsNothing);
+      expect(find.text('Search or ask'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await pumpPageBar(tester, width: 680, shortcut: null);
+      expect(keycap, findsNothing, reason: 'a tablet without a keyboard');
+    });
+
+    testWidgets('at the largest text it grows rather than cutting its words, '
+        'and stops growing at 1.3x', (tester) async {
+      await pumpPageBar(tester, width: 680, scale: 3);
+      final bar = tester.getSize(find.byKey(const ValueKey('kapy-page-bar')));
+      expect(bar.height, greaterThanOrEqualTo(40));
+      final words = tester.renderObject<RenderParagraph>(
+        find.text('Search or ask Kapy'),
+      );
+      expect(words.didExceedMaxLines, isFalse);
+      expect(words.textScaler.scale(14), closeTo(14 * 1.3, 0.01));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets("a panel at the page's right says its width while it is "
+        'there, and takes it back as it goes', (tester) async {
+      final asides = KapyBarAsides();
+      addTearDown(asides.dispose);
+      Future<void> pumpAside(double? width) => tester.pumpWidget(
+        KapyBarScope(
+          asides: asides,
+          child: width == null
+              ? const SizedBox()
+              : KapyBarAside(width: width, child: const SizedBox()),
+        ),
+      );
+      await pumpAside(320);
+      await tester.pump();
+      expect(asides.width, 320);
+      await pumpAside(332);
+      await tester.pump();
+      expect(asides.width, 332);
+      await pumpAside(null);
+      await tester.pump();
+      expect(asides.width, 0);
+    });
   });
 }

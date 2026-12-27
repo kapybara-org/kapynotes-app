@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../ai/kapy_ai.dart';
 import '../../core/phone_keyboard.dart';
+import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../sync/device_name.dart';
 import '../billing/pro_sheet.dart';
@@ -156,14 +157,16 @@ class KapyAiPicker extends StatelessWidget {
           color: palette.menuBackground,
           border: Border.fromBorderSide(palette.menuEdge),
           borderRadius: BorderRadius.circular(AppRadii.surface),
-          boxShadow: [
-            BoxShadow(
-              color: palette.shadowAt(0x80),
-              offset: const Offset(0, 16),
-              blurRadius: 32,
-              spreadRadius: -16,
-            ),
-          ],
+          boxShadow: AppPlatform.hasPointer
+              ? palette.menuShadow
+              : [
+                  BoxShadow(
+                    color: palette.shadowAt(0x80),
+                    offset: const Offset(0, 16),
+                    blurRadius: 32,
+                    spreadRadius: -16,
+                  ),
+                ],
         ),
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(6),

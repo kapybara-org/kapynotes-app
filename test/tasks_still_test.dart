@@ -33,6 +33,7 @@ void main() {
     required Size size,
     required TargetPlatform platform,
     bool list = true,
+    bool clearOfBar = true,
   }) async {
     await pumpForGolden(
       tester,
@@ -51,6 +52,24 @@ void main() {
       () => Future<void>.delayed(const Duration(milliseconds: 300)),
     );
     await tester.pumpAndSettle();
+    // A row the bar at the page's foot covers is scrolled clear of it first,
+    // as a person would before clicking it.
+    final bar = find.byKey(const ValueKey('kapy-page-bar'));
+    final last = find.text(_rows.last).first;
+    if (clearOfBar &&
+        bar.evaluate().isNotEmpty &&
+        tester.getRect(last).bottom > tester.getRect(bar).top) {
+      final list = tester.state<ScrollableState>(
+        find.ancestor(of: last, matching: find.byType(Scrollable)).first,
+      );
+      list.position.jumpTo(list.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getRect(last).bottom,
+        lessThan(tester.getRect(bar).top),
+        reason: "the page's last row scrolls clear of the bar",
+      );
+    }
   }
 
   /// Where the page's tasks and the pair's question are.
@@ -197,8 +216,10 @@ void main() {
         tester,
         size: Size(width, 720),
         platform: TargetPlatform.macOS,
+        clearOfBar: false,
       );
-      await tester.tap(find.text('Water the plants').first);
+      // The first row, which the bar at the page's foot never covers.
+      await tester.tap(find.text('Call the bank').first);
       await tester.pumpAndSettle();
       final pane = tester.getRect(
         find.byKey(const ValueKey('task-panel-overlay')),

@@ -26,42 +26,44 @@ void main() {
   }
 
   for (final side in Brightness.values) {
-    testWidgets('a menu stands on the shared surface and lights a hovered '
-        'row a step above it, ${side.name}', (tester) async {
-      late BuildContext inside;
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: side == Brightness.dark ? KapyTheme.dark() : KapyTheme.light(),
-          home: KapyContextMenuSurface(
-            child: Builder(
-              builder: (context) {
-                inside = context;
-                return const SizedBox();
-              },
+    for (final pointer in [true, false]) {
+      final where = pointer ? 'with a pointer' : 'on touch';
+      testWidgets('a menu stands on the shared surface and lights a hovered '
+          'row, $where, ${side.name}', (tester) async {
+        AppPlatform.debugTargetPlatformOverride = pointer
+            ? TargetPlatform.macOS
+            : TargetPlatform.iOS;
+        addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+        late BuildContext inside;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: side == Brightness.dark
+                ? KapyTheme.dark()
+                : KapyTheme.light(),
+            home: KapyContextMenuSurface(
+              child: Builder(
+                builder: (context) {
+                  inside = context;
+                  return const SizedBox();
+                },
+              ),
             ),
           ),
-        ),
-      );
-      final palette = inside.palette;
-      final surface = tester.widget<Material>(
-        find
-            .descendant(
-              of: find.byType(KapyContextMenuSurface),
-              matching: find.byType(Material),
-            )
-            .first,
-      );
-      expect(surface.color, palette.menuBackground);
-      final shape = surface.shape! as RoundedRectangleBorder;
-      expect(shape.borderRadius, BorderRadius.circular(AppRadii.menu));
-      expect(
-        shape.side,
-        palette.menuEdge,
-        reason: 'a card-coloured menu keeps a hairline ring over the note',
-      );
-      expect(palette.menuEdge.width, 1);
-      expect(
-        find.descendant(
+        );
+        final palette = inside.palette;
+        final surface = tester.widget<Material>(
+          find
+              .descendant(
+                of: find.byType(KapyContextMenuSurface),
+                matching: find.byType(Material),
+              )
+              .first,
+        );
+        expect(surface.color, palette.menuBackground);
+        final shape = surface.shape! as RoundedRectangleBorder;
+        expect(shape.borderRadius, BorderRadius.circular(AppRadii.menu));
+        expect(shape.side, palette.menuEdge);
+        final shadows = find.descendant(
           of: find.byType(KapyContextMenuSurface),
           matching: find.byWidgetPredicate(
             (widget) =>
@@ -70,13 +72,57 @@ void main() {
                 ((widget.decoration as BoxDecoration).boxShadow?.isNotEmpty ??
                     false),
           ),
-        ),
-        findsNothing,
-        reason: 'menus are flat',
-      );
-      expect(Theme.of(inside).hoverColor, palette.menuHighlight);
-    });
+        );
+        if (pointer) {
+          expect(surface.color, palette.desk.raised);
+          expect(AppRadii.menu, 12);
+          expect(
+            shape.side,
+            BorderSide.none,
+            reason: "the shadow's edge rings it",
+          );
+          final shadow = tester.widget<DecoratedBox>(shadows);
+          expect(
+            (shadow.decoration as BoxDecoration).boxShadow,
+            palette.desk.floating,
+          );
+          expect(
+            (shadow.decoration as BoxDecoration).borderRadius,
+            BorderRadius.circular(12),
+          );
+        } else {
+          expect(surface.color, palette.cardBackground);
+          expect(
+            palette.menuEdge.width,
+            1,
+            reason: 'a card-coloured menu keeps a hairline ring over the note',
+          );
+          expect(shadows, findsNothing, reason: 'menus are flat on touch');
+        }
+        expect(Theme.of(inside).hoverColor, palette.menuHighlight);
+      });
+    }
   }
+
+  testWidgets("a note's menu lines are 28 tall with a pointer", (tester) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    final items = kapyMenuItems((
+      heading: null,
+      groups: [
+        [const KapyMenuAction(value: 'pin', label: 'Pin note')],
+      ],
+    ), key: (value) => 'menu-$value');
+    expect((items.single as PopupMenuItem<String>).height, 28);
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+    final touch = kapyMenuItems((
+      heading: null,
+      groups: [
+        [const KapyMenuAction(value: 'pin', label: 'Pin note')],
+      ],
+    ), key: (value) => 'menu-$value');
+    expect((touch.single as PopupMenuItem<String>).height, 32);
+  });
 
   test('in a 400 px window a click near the middle still leaves a menu room '
       'for its longest label, up to 280', () {

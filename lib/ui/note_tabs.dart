@@ -861,7 +861,7 @@ class _TabChipState extends State<_TabChip> {
             PopupMenuItem(
               key: ValueKey(_ownKey(action.value)),
               value: action.value,
-              height: 36,
+              height: AppControlMetrics.menuRow(),
               child: KapyMenuActionRow(action, touch: false),
             ),
         ],
@@ -1619,7 +1619,7 @@ Future<void> _showTabList(
         PopupMenuItem(
           key: ValueKey('more-tab-${tab.id}'),
           value: 'open:${tab.id}',
-          height: 36,
+          height: AppControlMetrics.menuRow(),
           child: _FoldedTabRow(tab: tab),
         ),
       const PopupMenuDivider(height: 9),
@@ -1627,7 +1627,7 @@ Future<void> _showTabList(
         key: const ValueKey('more-tab-close-others'),
         value: 'others',
         enabled: onCloseOthers != null,
-        height: 36,
+        height: AppControlMetrics.menuRow(),
         child: KapyMenuActionRow(
           KapyMenuAction(
             value: 'others',

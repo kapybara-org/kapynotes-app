@@ -641,6 +641,7 @@ void main() {
                   date: '11:15',
                   selected: selected,
                   hovering: hovering,
+                  previews: true,
                 ),
               ),
             ),
@@ -691,6 +692,7 @@ void main() {
                   selected: false,
                   hovering: false,
                   locked: true,
+                  previews: true,
                 ),
               ),
             ),
@@ -720,20 +722,5 @@ void main() {
       );
       debugDefaultTargetPlatformOverride = null;
     });
-  });
-
-  testWidgets("Pinned's count waits in its tooltip", (tester) async {
-    desktop(TargetPlatform.macOS);
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: KapyTheme.dark(),
-        home: const Material(
-          child: NotesListHeading(label: 'Pinned', count: 4),
-        ),
-      ),
-    );
-    expect(find.text('4'), findsNothing);
-    expect(find.byTooltip('4 notes'), findsOneWidget);
-    debugDefaultTargetPlatformOverride = null;
   });
 }
