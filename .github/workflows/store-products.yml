@@ -1,8 +1,8 @@
 name: Store products
 
-# Creates the 20 talk time in-app products (KAP-1007), talk_30 to talk_600, in
-# one store per run, with packaging/talk_products.py. It never sends anything
-# for review.
+# Creates the ten talk time in-app products (KAP-1007), talk_300 to talk_3000 in
+# 5-hour steps, in one store per run, with packaging/talk_products.py. It never
+# sends anything for review.
 #
 #   store     apple    packaging/talk_products.py apple: a Consumable per length
 #                      with its review note, en-US name and description, the
@@ -15,14 +15,24 @@ name: Store products
 #             google   packaging/talk_products.py google: a one-time product
 #                      per length with the purchase option "buy", US and India
 #                      at our prices, every other region at Play's conversion.
-#   only      one length, talk_30 to talk_600 in half-hour steps; empty for all 20.
+#             Both move a product that exists at another price to ours and
+#             say so.
+#             retire-apple, retire-google
+#                      packaging/talk_products.py retire apple|google: deletes
+#                      the 18 half-hour lengths that are no longer sold (a
+#                      fixed list in the script), which cannot be undone. It
+#                      stops before deleting any when one has been submitted
+#                      to App Review or has an active purchase option. Run it
+#                      as a dry run first.
+#   only      one length, talk_300 to talk_3000 in 5-hour steps; empty for all
+#             ten. Not for retire.
 #   activate  google only: activates the purchase options. Play shows the price
 #             range of active products on the app's page, so it stays off until
 #             purchases are tested or talk time goes on sale.
 #   dry_run   prints what would change and writes nothing. On by default.
 #
 # A second run changes nothing that is already right. Run each store first as
-# a dry run, then with only talk_30, check that product by eye, then the rest.
+# a dry run, then with only talk_300, check that product by eye, then the rest.
 #
 # It runs only from a release/* branch, which is also store-release's branch
 # policy, and the secrets are store-release's (see store-release.yml), so every
@@ -34,14 +44,16 @@ on:
   workflow_dispatch:
     inputs:
       store:
-        description: The store to create the products in
+        description: The store to create the products in, or retire-apple or retire-google to delete the 18 half-hour lengths no longer sold
         type: choice
         options:
           - apple
           - google
+          - retire-apple
+          - retire-google
         required: true
       only:
-        description: One length only, for example talk_30 (talk_30 to talk_600 in half-hour steps); empty for all 20
+        description: One length only, for example talk_300 (talk_300 to talk_3000 in 5-hour steps); empty for all ten
         type: string
         required: false
       activate:
@@ -88,10 +100,14 @@ jobs:
           fi
           if [ -n "$ONLY" ]; then
             minutes="${ONLY#talk_}"
-            if ! [[ "$ONLY" =~ ^talk_[1-9][0-9]*$ ]] || (( minutes < 30 || minutes > 600 || minutes % 30 != 0 )); then
-              echo "::error::only must be talk_30 to talk_600 in half-hour steps, or empty for all 20"
+            if ! [[ "$ONLY" =~ ^talk_[1-9][0-9]*$ ]] || (( minutes < 300 || minutes > 3000 || minutes % 300 != 0 )); then
+              echo "::error::only must be talk_300 to talk_3000 in 5-hour steps, or empty for all ten"
               exit 1
             fi
+          fi
+          if [[ "$STORE" == retire-* ]] && { [ -n "$ONLY" ] || [ -n "$ACTIVATE" ]; }; then
+            echo "::error::retire takes neither only nor activate"
+            exit 1
           fi
           if [ -n "$ACTIVATE" ] && [ "$STORE" != google ]; then
             echo "::error::activate is for google only"
@@ -124,7 +140,7 @@ jobs:
           persist-credentials: false
 
       - name: Write the Play service account key
-        if: ${{ inputs.store == 'google' }}
+        if: ${{ inputs.store == 'google' || inputs.store == 'retire-google' }}
         env:
           PLAY_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
         run: |
@@ -142,7 +158,7 @@ jobs:
           EOF
 
       - name: Write the App Store Connect API key
-        if: ${{ inputs.store == 'apple' }}
+        if: ${{ inputs.store == 'apple' || inputs.store == 'retire-apple' }}
         env:
           ASC_KEY_ID: ${{ secrets.ASC_APPSTORE_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_APPSTORE_ISSUER_ID }}
@@ -181,6 +197,19 @@ jobs:
         env:
           GOOGLE_PLAY_SERVICE_ACCOUNT: ${{ runner.temp }}/play-service-account.json
         run: python3 packaging/talk_products.py google ${ONLY:+--only "$ONLY"} ${ACTIVATE:+--activate} ${DRY_RUN:+--dry-run}
+
+      - name: Retire the half-hour products in App Store Connect
+        if: ${{ inputs.store == 'retire-apple' }}
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_APPSTORE_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_APPSTORE_ISSUER_ID }}
+        run: ASC_KEY_PATH="$RUNNER_TEMP/AuthKey.p8" python3 packaging/talk_products.py retire apple ${DRY_RUN:+--dry-run}
+
+      - name: Retire the half-hour products in Google Play
+        if: ${{ inputs.store == 'retire-google' }}
+        env:
+          GOOGLE_PLAY_SERVICE_ACCOUNT: ${{ runner.temp }}/play-service-account.json
+        run: python3 packaging/talk_products.py retire google ${DRY_RUN:+--dry-run}
 
       - name: Remove the keys
         if: always()

@@ -1,23 +1,26 @@
 #!/usr/bin/env python3
 #
-# Creates the 20 talk time products (KAP-1007), one for each length from 30 min
-# to 10 h in half-hour steps, in App Store Connect and Google Play.
+# Creates the ten talk time products (KAP-1007), one for each length from 5 h
+# to 50 h in 5-hour steps, in App Store Connect and Google Play.
 #
 #   packaging/talk_products.py plan     the ids, names and prices; no network
 #   packaging/talk_products.py apple    App Store Connect
 #   packaging/talk_products.py google   Google Play
+#   packaging/talk_products.py retire apple|google
+#                                       delete the 18 half-hour lengths that
+#                                       are no longer sold (see RETIRED)
 #
-#   --only talk_30   one length (talk_30, talk_60, ... talk_600)
+#   --only talk_300  one length (talk_300, talk_600, ... talk_3000); not retire
 #   --dry-run        read, print what would change, write nothing
 #   --activate       google only: activate the purchase options, which shows
 #                    their price range on the Play page; off until talk time
 #                    goes on sale
 #
-# Each length costs its hours at HOUR_CENTS, less a cent, so it ends in .49 or
-# .99: talk_30 is US$1.49, talk_120 US$5.99 and talk_600 US$29.99. India is set
-# by hand in both stores at HOUR_RUPEES an hour, less one: ₹149, ₹599 and
-# ₹2,999 (prices.md in the KAP-1007 handoff). Apple's own India prices give
-# several lengths the same price, so they are not used.
+# Each length costs its hours at HOUR_CENTS, less a cent, so it ends in .99:
+# talk_300 is US$9.99, talk_1200 US$39.99 and talk_3000 US$99.99. India is set
+# by hand in both stores at HOUR_RUPEES an hour, less one: ₹999, ₹3,999 and
+# ₹9,999. Apple's own India prices give several lengths the same price, so they
+# are not used.
 #
 # apple   for each length: a Consumable with the reference name "Talk time
 #         {length}" and the review note; the en-US display name and
@@ -28,7 +31,7 @@
 #         and the India point of our rupee price; and every territory, new ones
 #         too. Before anything is written it finds both points for every
 #         length and stops if Apple has no such point. It prints Apple's own
-#         India price beside ours, and, for all 20, the territories where at
+#         India price beside ours, and, for all ten, the territories where at
 #         Apple's own prices a longer length costs no more than a shorter one.
 #         The App Review screenshot is left to App Store Connect.
 # google  for each length: a one-time product with one purchase option, "buy"
@@ -39,7 +42,18 @@
 #         Play shows the price range of active products on the app's page.
 #
 # A second run changes nothing that is already right and says "already there"
-# for each such product. The first failure stops the run with a non-zero exit.
+# for each such product. A product that exists at another price is moved to
+# ours, and the run says so ("reprice from ... to ...") and lists it at the
+# end: talk_300 and talk_600 were first made at the old half-hour prices. The
+# first failure stops the run with a non-zero exit.
+#
+# retire  deletes the 18 half-hour lengths that are no longer sold, the ids in
+#         RETIRED and nothing else (never a list read from the store, never a
+#         length in MINUTES). Deleting cannot be undone, so it first reads all
+#         18 and stops before deleting any when one of them has been sent to
+#         App Review, is in review or has been on sale: on Apple, any state but
+#         MISSING_METADATA or READY_TO_SUBMIT; on Google, any purchase option
+#         that is ACTIVE. A product that is already gone says "already gone".
 #
 # Reads from the environment:
 #
@@ -74,20 +88,24 @@ from asc_submit import API as ASC_API, APP
 
 BUNDLE = upload_play.PACKAGE_NAME
 # US cents for an hour of talk time. Must equal the server's TALK_HOUR_PRICE_MINOR.
-HOUR_CENTS = 300
+HOUR_CENTS = 200
 # Rupees for an hour of talk time, set by hand in India on both stores.
-HOUR_RUPEES = 300
-MINUTES = tuple(range(30, 601, 30))
+HOUR_RUPEES = 200
+MINUTES = tuple(range(300, 3001, 300))
+# The half-hour lengths that are no longer sold, talk_30 to talk_570 less
+# talk_300, which is still sold: a fixed list, deleted by "retire".
+RETIRED = (30, 60, 90, 120, 150, 180, 210, 240, 270,
+           330, 360, 390, 420, 450, 480, 510, 540, 570)
 LOCALE = "en-US"
 PURCHASE_OPTION = "buy"
 PLAY_API = f"{upload_play.API}/applications/{BUNDLE}"
 
 APPLE_DESCRIPTION = "Talk with Kapy. Kept until you use it."
-GOOGLE_DESCRIPTION = ("Talk time with Kapy AI in Kapy Notes Pro. Used after your monthly talk time, "
+GOOGLE_DESCRIPTION = ("Talk time with Kapy AI in Kapy Notes Pro. Added to the talk time you have, "
                       "and kept until you use it.")
 REVIEW_NOTE = ("Talk time with Kapy AI for Kapy Notes Pro. Sign in with the review account, which owns Pro. "
                "Open Settings › Account & sync › Add-ons, tap Choose on Talk time, pick a length and tap Buy. "
-               "It is added to the account and used after the month's included talk time.")
+               "It is added to the account's talk time, which is kept until it is used.")
 
 # Apple: App Store Connect Help, In-App Purchase information. Google: OneTimeProductListing.
 LIMITS = {"apple reference name": 64, "apple display name": 30, "apple description": 45,
@@ -98,6 +116,12 @@ GOOGLE_RIGHT = ('The Play service account needs "Manage store presence" for the 
                 "(Play Console, Users and permissions).")
 # Versions whose localizations cannot change until App Review is done with them.
 IN_REVIEW = {"READY_FOR_REVIEW", "WAITING_FOR_REVIEW", "IN_REVIEW"}
+# InAppPurchaseV2 states (Apple's InAppPurchaseState) of a product that has never
+# been sent to App Review: the only ones "retire" deletes. Every other state
+# (WAITING_FOR_REVIEW, IN_REVIEW, APPROVED, REJECTED, DEVELOPER_ACTION_NEEDED,
+# PENDING_BINARY_APPROVAL, REMOVED_FROM_SALE, DEVELOPER_REMOVED_FROM_SALE, ...)
+# and a missing state stop the run.
+NEVER_SUBMITTED = {"MISSING_METADATA", "READY_TO_SUBMIT"}
 
 Product = collections.namedtuple("Product", "sku id length name reference cents rupees")
 
@@ -140,7 +164,7 @@ def select(only):
         return PRODUCTS
     found = [item for item in PRODUCTS if item.sku == only]
     if not found:
-        raise SystemExit(f"--only takes one of talk_30, talk_60, ... talk_600 (half-hour steps), not {only[:40]!r}")
+        raise SystemExit(f"--only takes one of talk_300, talk_600, ... talk_3000 (5-hour steps), not {only[:40]!r}")
     return found
 
 
@@ -280,6 +304,7 @@ class Run:
     def __init__(self, dry_run):
         self.dry_run = dry_run
         self.writes = 0
+        self.repriced = []
 
     def write(self, what, action):
         self.writes += 1
@@ -293,6 +318,8 @@ class Run:
 def finish(run, settled, total):
     say()
     say(f"{settled} of {total} already there")
+    if run.repriced:
+        say(f"{'Would reprice' if run.dry_run else 'Repriced'} {len(run.repriced)}: {', '.join(run.repriced)}")
     if run.dry_run:
         say("Dry run: nothing was written.")
 
@@ -430,7 +457,8 @@ def price_is(schedule_id, item):
 
 
 def apple_price(run, item, iap_id):
-    what = f"set the price to US{dollars_text(item.cents)} and {rupees_text(item.rupees)} in India, base territory USA"
+    target = f"US{dollars_text(item.cents)} and {rupees_text(item.rupees)}"
+    what = f"set the price to {target} in India, base territory USA"
 
     def set_price():
         prices = [(f"${{price-{territory.lower()}}}", price_point(iap_id, territory, amount))
@@ -459,8 +487,15 @@ def apple_price(run, item, iap_id):
         run.write(what, None)
         return
     schedule = asc("GET", f"/v2/inAppPurchases/{iap_id}/iapPriceSchedule", missing_ok=True)
-    if schedule and price_is(schedule["data"]["id"], item):
-        return
+    if schedule:
+        if price_is(schedule["data"]["id"], item):
+            return
+        have = {territory: manual_price(schedule["data"]["id"], territory) for territory in wanted_prices(item)}
+        was = " and ".join(price_text(territory, amount) for territory, amount in have.items()
+                           if amount is not None)
+        if was and was != target:
+            what = f"reprice from {was} to {target} (India set by hand, base territory USA)"
+            run.repriced.append(item.sku)
     run.write(what, set_price)
 
 
@@ -554,6 +589,24 @@ def buy_option(found):
                  if option.get("purchaseOptionId") == PURCHASE_OPTION), None)
 
 
+def money_text(price):
+    price = price or {}
+    units, nanos = int(price.get("units") or 0), int(price.get("nanos") or 0)
+    if price.get("currencyCode") == "USD":
+        return f"US{dollars_text(units * 100 + nanos // 10_000_000)}"
+    if price.get("currencyCode") == "INR":
+        return rupees_text(Decimal(units) + Decimal(nanos) / 10**9)
+    return None
+
+
+def play_now(found):
+    """The US and India prices a product has now, as text."""
+    configs = {config.get("regionCode"): config
+               for config in (buy_option(found) or {}).get("regionalPricingAndAvailabilityConfigs") or []}
+    return " and ".join(text for text in (money_text((configs.get(region) or {}).get("price"))
+                                          for region in ("US", "IN")) if text)
+
+
 def play_differences(found, item):
     if found is None:
         return ["missing"]
@@ -622,6 +675,9 @@ def google(selected, dry_run, activate=False):
         wrong = play_differences(found, item)
         if wrong:
             what = "create it" if found is None else f"update the {', '.join(wrong)}"
+            if found is not None and {"US price", "IN price"} & set(wrong):
+                what += f" (reprice from {play_now(found)})"
+                run.repriced.append(item.sku)
             written = run.write(f"{what}: US and IN at our prices, every other region at Play's conversion",
                                 lambda: play_upsert(item))
             found = written if written is not None else found
@@ -639,18 +695,91 @@ def google(selected, dry_run, activate=False):
     finish(run, settled, len(selected))
 
 
+# Retire ---------------------------------------------------------------------------
+
+
+def retired_ids():
+    if set(RETIRED) & set(MINUTES):
+        raise SystemExit("A length that is still sold is on the retire list; stopping")
+    return [(f"talk_{minutes}", f"{BUNDLE}.talk_{minutes}") for minutes in RETIRED]
+
+
+def retire_report(run, gone, deleted, total):
+    say()
+    say(f"{len(gone)} of {total} already gone")
+    say(f"{'Would delete' if run.dry_run else 'Deleted'} {deleted}")
+    if run.dry_run:
+        say("Dry run: nothing was written.")
+
+
+def retire_apple(dry_run):
+    ids = retired_ids()
+    iaps = {iap["attributes"]["productId"]: iap
+            for iap in asc_all(f"/v1/apps/{APP}/inAppPurchasesV2?limit=200")}
+    say(f"App Store Connect app {APP}: retiring {len(ids)} half-hour lengths")
+    found = [(sku, iaps[product_id]) for sku, product_id in ids if product_id in iaps]
+    gone = [sku for sku, product_id in ids if product_id not in iaps]
+    kept = [(sku, iap["attributes"].get("state")) for sku, iap in found
+            if iap["attributes"].get("state") not in NEVER_SUBMITTED]
+    if kept:
+        for sku, state in kept:
+            say(f"  {sku} is {state}")
+        raise SystemExit(f"{len(kept)} of them have been submitted to App Review or on sale, and only a product "
+                         f"that is {' or '.join(sorted(NEVER_SUBMITTED))} can be deleted. "
+                         "Nothing was deleted; stopping")
+    run = Run(dry_run)
+    for sku, product_id in ids:
+        if sku in gone:
+            say(f"  {sku}: already gone")
+    for sku, iap in found:
+        run.write(f"delete {sku}", lambda: asc("DELETE", f"/v2/inAppPurchases/{iap['id']}", missing_ok=True))
+    retire_report(run, gone, run.writes, len(ids))
+
+
+def retire_google(dry_run):
+    ids = retired_ids()
+    say(f"Google Play app {BUNDLE}: retiring {len(ids)} half-hour lengths")
+    found = {}
+    for sku, product_id in ids:
+        found[sku] = play("GET", f"/oneTimeProducts/{product_id}", missing_ok=True)
+    live = [sku for sku, product in found.items()
+            if any(option.get("state") == "ACTIVE" for option in (product or {}).get("purchaseOptions") or [])]
+    if live:
+        for sku in live:
+            say(f"  {sku} has an active purchase option")
+        raise SystemExit(f"{len(live)} of them have an active purchase option. Nothing was deleted; stopping")
+    run = Run(dry_run)
+    gone = [sku for sku, product in found.items() if product is None]
+    for sku, product_id in ids:
+        if found[sku] is None:
+            say(f"  {sku}: already gone")
+        else:
+            run.write(f"delete {sku}", lambda: play("DELETE", f"/oneTimeProducts/{product_id}", missing_ok=True))
+    retire_report(run, gone, run.writes, len(ids))
+
+
 MODES = {"plan": plan, "apple": apple, "google": google}
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="packaging/talk_products.py",
                                      description="Create the talk time products in the stores.")
-    parser.add_argument("mode", choices=sorted(MODES))
-    parser.add_argument("--only", metavar="talk_30", help="one length only")
+    parser.add_argument("mode", choices=sorted((*MODES, "retire")))
+    parser.add_argument("store", nargs="?", choices=("apple", "google"), help="retire only: the store")
+    parser.add_argument("--only", metavar="talk_300", help="one length only")
     parser.add_argument("--dry-run", action="store_true", help="print what would change, write nothing")
     parser.add_argument("--activate", action="store_true",
                         help="google only: activate the purchase options, which shows their price range on Play")
     args = parser.parse_args(argv)
+    if args.mode == "retire":
+        if args.store is None:
+            raise SystemExit("retire takes apple or google")
+        if args.only or args.activate:
+            raise SystemExit("retire takes neither --only nor --activate")
+        {"apple": retire_apple, "google": retire_google}[args.store](args.dry_run)
+        return
+    if args.store:
+        raise SystemExit(f"{args.mode} takes no store; only retire does")
     if args.activate and args.mode != "google":
         raise SystemExit("--activate is for google only")
     if args.activate:
