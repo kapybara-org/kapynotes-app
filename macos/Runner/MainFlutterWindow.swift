@@ -267,15 +267,6 @@ final class WindowButtons {
       NotificationCenter.default.addObserver(
         forName: NSWindow.willEnterFullScreenNotification, object: window, queue: .main
       ) { [weak self] _ in self?.show(animated: false, always: true) })
-    // AppKit puts them back at its own place whenever it lays the title bar
-    // out, as when they show again after only the note showed.
-    for button in buttons {
-      button.postsFrameChangedNotifications = true
-      observers.append(
-        NotificationCenter.default.addObserver(
-          forName: NSView.frameDidChangeNotification, object: button, queue: .main
-        ) { [weak self] _ in self?.place() })
-    }
     channel.setMethodCallHandler { [weak self] call, result in
       switch call.method {
       case "setShown":
@@ -368,7 +359,10 @@ final class WindowButtons {
         for button in buttons { button.animator().alphaValue = visible ? 1 : 0 }
       },
       completionHandler: { [weak self] in
-        guard let self, !visible, !self.shown else { return }
+        guard let self else { return }
+        // Shown again, AppKit has laid them out at its own place.
+        if visible, self.shown { self.place() }
+        guard !visible, !self.shown else { return }
         for button in buttons { button.isHidden = true }
       })
   }
