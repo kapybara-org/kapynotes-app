@@ -496,6 +496,17 @@ void main() {
       await tester.pump();
       expect(tester.takeException(), isNull, reason: way);
       expect(find.text('Type instead'), findsOneWidget, reason: way);
+      // The way on stays in sight; only what stopped the talk scrolls.
+      if (way != 'used-up') {
+        final wayOn = find.byWidgetPredicate(
+          (widget) =>
+              widget.key is ValueKey<String> &&
+              (widget.key! as ValueKey<String>).value.startsWith(
+                'kapy-talk-way-',
+              ),
+        );
+        expect(wayOn.hitTestable(), findsOneWidget, reason: way);
+      }
     }
   });
 
