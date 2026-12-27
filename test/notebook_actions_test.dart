@@ -573,7 +573,7 @@ void main() {
       await _tap(tester, _item('move', clients));
       await tester.tap(_moveRow(trips));
       await tester.pump();
-      expect(find.text('Moved to Trips'), findsOneWidget);
+      expect(find.text('Moved “Clients” into “Trips”'), findsOneWidget);
       await tester.pumpAndSettle();
       expect(folders.tree.byId(clients.id)!.parentId, trips.id);
 
@@ -586,9 +586,23 @@ void main() {
       await _tap(tester, _item('move', clients));
       await tester.tap(find.byKey(const ValueKey('notebook-move-top')));
       await tester.pump();
-      expect(find.text('Moved to Notebooks'), findsOneWidget);
+      expect(find.text('Moved “Clients” to Notebooks'), findsOneWidget);
       await tester.pumpAndSettle();
       expect(folders.tree.byId(clients.id)!.parentId, isNull);
+    });
+
+    testWidgets('Undo on the Move to toast takes it back', (tester) async {
+      await _pump(tester);
+      await _open(tester);
+      await _unfold(tester, work);
+      await _hold(tester, _row(clients));
+      await _tap(tester, _item('move', clients));
+      await tester.tap(_moveRow(trips));
+      await tester.pump();
+      expect(folders.tree.byId(clients.id)!.parentId, trips.id);
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(folders.tree.byId(clients.id)!.parentId, work.id);
     });
 
     testWidgets('past ten notebooks it has Find a notebook, which narrows at '
@@ -804,7 +818,7 @@ void main() {
       expect(folders.tree.top.map((f) => f.name), ['Work', 'Trips']);
       expect(folders.tree.byId(work.id)!.order, 1);
       expect(folders.tree.byId(trips.id)!.order, 2);
-      expect(find.textContaining('Moved to'), findsNothing);
+      expect(find.textContaining('Moved “'), findsNothing);
       expect(_panel, findsOneWidget);
     });
 
@@ -818,7 +832,7 @@ void main() {
       expect(find.byKey(const ValueKey('sidebar-drop-line')), findsNothing);
       await gesture.up();
       await tester.pump();
-      expect(find.text('Moved to Work'), findsOneWidget);
+      expect(find.text('Moved “Trips” into “Work”'), findsOneWidget);
       await tester.pumpAndSettle();
       expect(folders.tree.byId(trips.id)!.parentId, work.id);
       expect(folders.tree.childrenOf(work.id).map((f) => f.name), [
@@ -826,6 +840,24 @@ void main() {
         'Trips',
       ]);
       expect(prefs.openFolders, contains(work.id));
+    });
+
+    testWidgets('Undo on its toast puts it back where it was, in its old '
+        'place among its neighbours', (tester) async {
+      await _pump(tester);
+      await _open(tester);
+      final before = folders.tree.top.map((f) => f.name).toList();
+      final gesture = await _lift(tester, _row(work));
+      await gesture.moveTo(tester.getCenter(_row(trips)));
+      await tester.pump();
+      await gesture.up();
+      await tester.pump();
+      expect(find.text('Moved “Work” into “Trips”'), findsOneWidget);
+      expect(folders.tree.byId(work.id)!.parentId, trips.id);
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(folders.tree.byId(work.id)!.parentId, isNull);
+      expect(folders.tree.top.map((f) => f.name), before);
     });
 
     testWidgets('let go at the foot of a row it goes after it', (tester) async {
@@ -858,7 +890,7 @@ void main() {
       expect(folders.tree.byId(clients.id)!.parentId, work.id);
       await _carry(tester, _row(work), () => tester.getCenter(_row(work)));
       expect(folders.tree.byId(work.id)!.parentId, isNull);
-      expect(find.textContaining('Moved to'), findsNothing);
+      expect(find.textContaining('Moved “'), findsNothing);
     });
 
     testWidgets('one inside another, let go beside a top one, comes out to '
@@ -873,7 +905,7 @@ void main() {
       await tester.pump();
       await gesture.up();
       await tester.pump();
-      expect(find.text('Moved to Notebooks'), findsOneWidget);
+      expect(find.text('Moved “Clients” to Notebooks'), findsOneWidget);
       await tester.pumpAndSettle();
       expect(folders.tree.byId(clients.id)!.parentId, isNull);
       expect(folders.tree.top.map((f) => f.name), ['Trips', 'Clients', 'Work']);

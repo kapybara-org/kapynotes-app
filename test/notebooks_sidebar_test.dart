@@ -279,6 +279,21 @@ void main() {
       }
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
+    testWidgets('on an iPhone a finger drawn in from the edge, a step each '
+        'frame, brings the sidebar all the way in', (tester) async {
+      await _pump(tester);
+      const start = Offset(6, 400);
+      final finger = await tester.startGesture(start);
+      for (var step = 1; step <= 20; step++) {
+        await finger.moveTo(start + Offset(14.0 * step, 0));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await finger.up();
+      await tester.pumpAndSettle();
+      expect(_panel, findsOneWidget);
+      expect(tester.getRect(_panel).left, 0, reason: 'it opens whole');
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
     testWidgets("on an iPhone a notebook's page goes back from its edge "
         'rather than opening the sidebar', (tester) async {
       await _pump(tester);

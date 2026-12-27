@@ -11004,18 +11004,16 @@ void main() {
             reason: 'beside "$shown" in a window $width wide',
           );
         }
-        // On a Mac at 1.0x the 56 rail leaves "0 of 6" its room even in the
-        // smallest window; Windows' caption buttons and larger text don't.
-        final roomy = scale == 1.0 && platform == TargetPlatform.macOS;
-        expect(
-          forms,
-          containsAll([
-            '0 of 6 done today',
-            '0 of 6 done',
-            '0 of 6',
-            if (!roomy) 'gone',
-          ]),
-        );
+        // On a Mac the 56 rail leaves "0 of 6" its room even in the smallest
+        // window, at 1.5x text too, once Today's date has given way
+        // (rc-log741 add.8); Windows' caption buttons don't.
+        final roomy = platform == TargetPlatform.macOS;
+        expect(forms, {
+          '0 of 6 done today',
+          '0 of 6 done',
+          '0 of 6',
+          if (!roomy) 'gone',
+        });
       });
     }
 
@@ -19828,64 +19826,73 @@ void main() {
         );
       },
       skip: !WindowChrome.overlaysContent,
+      tags: 'mac',
     );
 
-    testWidgets('keeps toolbar content clear of the macOS window controls', (
-      tester,
-    ) async {
-      await pumpApp(tester);
-      notes.create();
-      await tester.pumpAndSettle();
+    testWidgets(
+      'keeps toolbar content clear of the macOS window controls',
+      (tester) async {
+        await pumpApp(tester);
+        notes.create();
+        await tester.pumpAndSettle();
 
-      final rail = tester.getRect(find.byType(SpacesRail));
+        final rail = tester.getRect(find.byType(SpacesRail));
 
-      // The rail runs down the sidebar's pane, and its spaces start below
-      // the strip the traffic lights are drawn in, which it keeps clear.
-      expect(rail.topLeft, const Offset(WindowPane.inset, WindowPane.inset));
-      expect(
-        tester.getRect(find.byKey(const ValueKey('rail-notes'))).top,
-        greaterThanOrEqualTo(WindowChrome.trafficLightsHeight),
-      );
-      // Everything else starts beside it, so the page's toolbar never steps
-      // aside for controls that are not over it.
-      expect(tester.getRect(find.byType(Sidebar)).left, rail.right);
-      expect(
-        tester.getRect(find.byType(PagePane)).left,
-        greaterThanOrEqualTo(rail.right),
-      );
+        // The rail runs down the sidebar's pane, and its spaces start below
+        // the strip the traffic lights are drawn in, which it keeps clear.
+        expect(rail.topLeft, const Offset(WindowPane.inset, WindowPane.inset));
+        expect(
+          tester.getRect(find.byKey(const ValueKey('rail-notes'))).top,
+          greaterThanOrEqualTo(WindowChrome.trafficLightsHeight),
+        );
+        // Everything else starts beside it, so the page's toolbar never steps
+        // aside for controls that are not over it.
+        expect(tester.getRect(find.byType(Sidebar)).left, rail.right);
+        expect(
+          tester.getRect(find.byType(PagePane)).left,
+          greaterThanOrEqualTo(rail.right),
+        );
 
-      prefs.toggleSidebar();
-      await tester.pumpAndSettle();
+        prefs.toggleSidebar();
+        await tester.pumpAndSettle();
 
-      expect(
-        tester.getTopLeft(find.byKey(const ValueKey('page-show-list'))).dx,
-        greaterThanOrEqualTo(WindowChrome.trafficLightsWidth),
-      );
-      expect(notesToggleWithLabel('Show notes'), findsOneWidget);
-    }, skip: !WindowChrome.overlaysContent);
+        expect(
+          tester.getTopLeft(find.byKey(const ValueKey('page-show-list'))).dx,
+          greaterThanOrEqualTo(WindowChrome.trafficLightsWidth),
+        );
+        expect(notesToggleWithLabel('Show notes'), findsOneWidget);
+      },
+      skip: !WindowChrome.overlaysContent,
+      tags: 'mac',
+    );
 
-    testWidgets('stands the rail and the list in one inset pane, with the '
-        'toolbar row across the top of the page beside it', (tester) async {
-      await pumpApp(tester);
-      notes.create();
-      await tester.pumpAndSettle();
+    testWidgets(
+      'stands the rail and the list in one inset pane, with the '
+      'toolbar row across the top of the page beside it',
+      (tester) async {
+        await pumpApp(tester);
+        notes.create();
+        await tester.pumpAndSettle();
 
-      final bar = tester.getRect(find.byType(SidebarWindowBar));
-      expect(bar.top, WindowPane.inset);
-      expect(bar.height, SpacesRail.titleBarHeight);
-      expect(
-        tester.getRect(find.byKey(const ValueKey('rail-notes'))).top,
-        greaterThanOrEqualTo(bar.bottom),
-      );
-      // The page runs flush to the window's top and right, under the row,
-      // whose middle line is the window buttons'.
-      final page = tester.getRect(find.byType(PagePane));
-      expect(page.top, 0);
-      expect(page.right, 1100);
-      final row = tester.getRect(find.byKey(const ValueKey('page-toolbar')));
-      expect(row.top, 0);
-      expect(row.center.dy, 32);
-    }, skip: !WindowChrome.overlaysContent);
+        final bar = tester.getRect(find.byType(SidebarWindowBar));
+        expect(bar.top, WindowPane.inset);
+        expect(bar.height, SpacesRail.titleBarHeight);
+        expect(
+          tester.getRect(find.byKey(const ValueKey('rail-notes'))).top,
+          greaterThanOrEqualTo(bar.bottom),
+        );
+        // The page runs flush to the window's top and right, under the row,
+        // whose middle line is the window buttons'.
+        final page = tester.getRect(find.byType(PagePane));
+        expect(page.top, 0);
+        expect(page.right, 1100);
+        final row = tester.getRect(find.byKey(const ValueKey('page-toolbar')));
+        expect(row.top, 0);
+        expect(row.center.dy, 32);
+      },
+      skip: !WindowChrome.overlaysContent,
+      tags: 'mac',
+    );
 
     testWidgets('keeps every pane inside the display safe area', (
       tester,

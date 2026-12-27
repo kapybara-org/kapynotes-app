@@ -6,7 +6,7 @@ import 'package:flutter/physics.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter/rendering.dart'
-    show BoxHitTestEntry, BoxHitTestResult, RenderStack;
+    show BoxHitTestEntry, BoxHitTestResult, RenderProxyBox, RenderStack;
 import 'package:flutter/services.dart'
     show KeyDownEvent, KeyRepeatEvent, LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
@@ -1029,6 +1029,7 @@ class _DayNavigatorState extends State<DayNavigator> {
 
   @override
   void dispose() {
+    _giveBack?.call();
     _timer?.cancel();
     _focus
       ..removeListener(_onFocus)
@@ -1047,10 +1048,18 @@ class _DayNavigatorState extends State<DayNavigator> {
   void _setOpen(bool open) {
     _timer?.cancel();
     if (_open == open || !mounted) return;
+    final hangs = _hangs;
+    final rest = hangs != null && hangs.mounted
+        ? hangs.findRenderObject()
+        : null;
     setState(() {
       _open = open;
-      if (open) _room = _roomNow();
+      if (open) {
+        _room = _roomNow();
+        _restWidth = rest is RenderBox && rest.hasSize ? rest.size.width : null;
+      }
     });
+    if (!open) _take(false);
     if (open) _watchRoom();
     // For the actions' capsule, which holds its width while it is open,
     // and for what it comes to cover, which fades beneath it.
@@ -1066,8 +1075,57 @@ class _DayNavigatorState extends State<DayNavigator> {
   double? _room;
   bool _watchingRoom = false;
 
+  /// Whether, open in the actions' capsule with no form short enough for
+  /// the room before it, it takes the whole capsule instead: it keeps the
+  /// width it had at rest and hangs on from there over what else the
+  /// capsule holds, which steps out beneath it, so the capsule keeps its
+  /// edges (rc-log741 add.5).
+  bool _takes = false;
+
+  /// Its width at rest in the actions' capsule, as it opened.
+  double? _restWidth;
+
+  /// The room it has in the actions' capsule, from its place to the
+  /// capsule's end, where it takes the capsule; it is made smaller rather
+  /// than reach past it.
+  double? _capsuleRoom;
+
+  double? _capsuleRoomNow() {
+    final hangs = _hangs;
+    final box = hangs != null && hangs.mounted
+        ? hangs.findRenderObject()
+        : null;
+    if (box is! RenderBox) return null;
+    final right = RowStart.toRightOf(context, box);
+    final row = RowStart.widthOf(context);
+    if (right == null || row == null) return null;
+    return math.max(0.0, row - ChromeCapsule.side - right + box.size.width);
+  }
+
+  /// The open row it shows, to know whether its least form fits its room.
+  BuildContext? _openRow;
+
+  /// What it takes its room from in the actions' capsule: its place there.
+  BuildContext? _hangs;
+
+  VoidCallback? _giveBack;
+
+  void _take(bool takes) {
+    if (takes == _takes) return;
+    if (takes) {
+      _giveBack ??= GivesCapsule.take(context);
+    } else {
+      _giveBack?.call();
+      _giveBack = null;
+    }
+    setState(() => _takes = takes);
+  }
+
   double? _roomNow() {
-    final faces = _faces;
+    final faces = switch (_hangs) {
+      final hangs? when hangs.mounted && RowFold.of(context) => hangs,
+      _ => _faces,
+    };
     final box = faces != null && faces.mounted
         ? faces.findRenderObject()
         : null;
@@ -1094,6 +1152,23 @@ class _DayNavigatorState extends State<DayNavigator> {
           : was == null || (room - was).abs() > 0.5) {
         setState(() => _room = room);
       }
+      final capsuleRoom = _capsuleRoomNow();
+      final wasCapsule = _capsuleRoom;
+      if (capsuleRoom == null
+          ? wasCapsule != null
+          : wasCapsule == null || (capsuleRoom - wasCapsule).abs() > 0.5) {
+        setState(() => _capsuleRoom = capsuleRoom);
+      }
+      final row = _openRow;
+      final shown = row != null && row.mounted ? row.findRenderObject() : null;
+      _take(
+        room != null &&
+            _restWidth != null &&
+            RowFold.of(context) &&
+            shown is RenderBox &&
+            shown.hasSize &&
+            shown.size.width > room + 0.5,
+      );
       WidgetsBinding.instance.addPostFrameCallback(frame);
     }
 
@@ -1339,14 +1414,34 @@ class _DayNavigatorState extends State<DayNavigator> {
     // open the month, so Tab never lands on what closes behind it. Short of
     // room in the row it takes the first of its forms that fits.
     final room = _room;
+    Widget measured(Widget row) => Builder(
+      builder: (context) {
+        _openRow = context;
+        return row;
+      },
+    );
+    // Taking the whole capsule, it shows its least form, the day as near
+    // as it can be to where it was.
     final open = ExcludeFocus(
       child: room == null
           ? openRow(_OpenForm.whole)
+          : _takes
+          ? ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: _capsuleRoom ?? double.infinity,
+              ),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: measured(openRow(_OpenForm.dayAlone)),
+              ),
+            )
           : FirstFit(
               maxWidth: room,
               stages: _OpenForm.values.length,
               content: (shown, widget.picked),
-              builder: (context, stage) => openRow(_OpenForm.values[stage]),
+              builder: (context, stage) =>
+                  measured(openRow(_OpenForm.values[stage])),
             ),
     );
 
@@ -1454,7 +1549,17 @@ class _DayNavigatorState extends State<DayNavigator> {
       },
     );
 
-    if (inline) return live(capsule);
+    if (inline) {
+      return Builder(
+        builder: (context) {
+          _hangs = context;
+          return _HangsOn(
+            width: _takes ? _restWidth : null,
+            child: live(capsule),
+          );
+        },
+      );
+    }
     // Outermost, so a click on the open week left of the date's place
     // still lands.
     return _Overhang(
@@ -1616,6 +1721,58 @@ class _MonthButtonState extends State<_MonthButton> {
         ),
       ),
     );
+  }
+}
+
+/// As wide as [width] when given, its child laid out at its own width from
+/// its left edge and taking the pointer where it hangs on past the right:
+/// the open navigator taking the actions' capsule, over what else it holds.
+class _HangsOn extends SingleChildRenderObjectWidget {
+  const _HangsOn({required this.width, super.child});
+
+  final double? width;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderHangsOn(width);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderHangsOn renderObject) =>
+      renderObject.width = width;
+}
+
+class _RenderHangsOn extends RenderProxyBox {
+  _RenderHangsOn(this._width);
+
+  double? _width;
+  set width(double? value) {
+    if (value == _width) return;
+    _width = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void performLayout() {
+    final child = this.child;
+    if (child == null) {
+      size = constraints.smallest;
+      return;
+    }
+    child.layout(constraints, parentUsesSize: true);
+    final width = _width;
+    size = constraints.constrain(
+      Size(
+        width == null ? child.size.width : math.min(child.size.width, width),
+        child.size.height,
+      ),
+    );
+  }
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    if (!hitTestChildren(result, position: position)) return false;
+    result.add(BoxHitTestEntry(this, position));
+    return true;
   }
 }
 

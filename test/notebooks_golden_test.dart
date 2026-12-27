@@ -55,7 +55,10 @@ void main() {
     );
     final folders = goldenFolders;
     final made = <String, Folder>{};
+    // Each step a moment after the last, so the notes and the pins always
+    // list in one order.
     Folder make(String key, String name, [String? parent]) {
+      goldenMomentLater();
       final folder = folders.create(name, parentId: made[parent]?.id)!;
       folders.setLook(folder.id, looks[name]!);
       return made[key] = folder;
@@ -83,11 +86,13 @@ void main() {
       ('Morning pages\nSlept badly, but the walk helped', null, false),
       ('Dentist\nThursday 4pm', null, false),
     ]) {
+      goldenMomentLater();
       final note = goldenNotes.create(body: body);
       if (key != null) folders.file([note.id], made[key]!.id);
       if (pinned) goldenNotes.togglePinned(note.id);
     }
     for (final key in ['trips', 'work', 'homeIdeas', 'workIdeas']) {
+      goldenMomentLater();
       folders.setPinned(made[key]!.id, pinned: true);
     }
     goldenPrefs

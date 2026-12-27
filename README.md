@@ -46,7 +46,7 @@ flutter run -d macos      # or: windows, linux, <ios device>, <android device>
 flutter test
 ```
 
-Built on Flutter 3.47.2 against the standalone **`material_ui`** package
+Built on Flutter 3.47.4 against the standalone **`material_ui`** package
 rather than `package:flutter/material.dart`. Material and Cupertino moved out
 of the SDK in 3.44 and the in-SDK libraries are formally deprecated in the
 November 2026 release, so this is where new code belongs; it also means design
@@ -54,7 +54,7 @@ fixes arrive on the package's own schedule instead of the quarterly SDK train.
 `cupertino_ui` comes in transitively and backs the `.adaptive` widgets — there
 is no direct import, so it is not listed as a dependency.
 
-Verified on Flutter 3.47.2. Android needs JDK 17+ (`flutter config --jdk-dir`)
+Verified on Flutter 3.47.4. Android needs JDK 17+ (`flutter config --jdk-dir`)
 and SDK platform 36; iOS needs Xcode's iOS platform installed
 (`xcodebuild -downloadPlatform iOS`). Goldens under `test/goldens/` render
 with macOS system fonts, so CI checks them on a macOS runner (the Goldens
