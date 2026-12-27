@@ -18,6 +18,10 @@ const String addOnceToCalendarLabel = 'Add once to calendar';
 String addToCalendarWords({required bool repeats}) =>
     repeats ? addOnceToCalendarLabel : addToCalendarLabel;
 
+/// A task's menu line that hands it to another calendar app: the task
+/// stays here, and that calendar gets a copy to save.
+const String copyToCalendarLabel = 'Copy to another calendar…';
+
 /// What a toast says when no calendar opened.
 const String addToCalendarFailed = "Couldn't open your calendar";
 

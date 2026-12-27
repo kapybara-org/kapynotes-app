@@ -4,31 +4,27 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../calendar/add_to_calendar.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../data/blob_store.dart';
 import '../../data/note_attachment.dart';
 import '../../data/task_board.dart';
 import '../../data/task_details.dart';
-import '../../data/task_index.dart';
 import '../../data/task_repeat.dart';
 import '../../images/note_image_provider.dart';
-import '../calendar/add_to_calendar.dart';
 import '../editor/editor_context_menu.dart';
 import '../page_toolbar.dart';
 import '../reminders/reminder_notices.dart';
 import '../reminders/reminder_scope.dart';
 import '../reminders/reminder_time.dart';
 import '../reminders/task_time_row.dart';
-import '../reminders/when_picker.dart' show WhenFor;
-import '../reminders/when_route.dart';
 import '../sheet_grabber.dart';
 import '../side_panel.dart';
 import '../window_drag_area.dart';
 import 'task_marks.dart';
 import 'tasks_controller.dart';
 import 'repeat_actions.dart';
+import 'task_place.dart';
 
 /// What a task's sheet or panel does beyond writing its own fields, which
 /// the page answers: it knows the list, the note picker and the toasts.
@@ -41,6 +37,7 @@ class TaskActions {
     this.onDoNow,
     this.onMoveToEnd,
     this.onShowInCalendar,
+    this.onMenu,
   });
 
   /// Done: the sheet closes, or the panel.
@@ -61,7 +58,14 @@ class TaskActions {
 
   /// Show in Calendar, under a task's time (V08).
   final ValueChanged<DateTime>? onShowInCalendar;
+
+  /// ⋯: the task's menu (KAP-1031), under the button it was opened from.
+  final ValueChanged<BuildContext>? onMenu;
 }
+
+/// The way back at the top of the Calendar's pane, in place of a panel's
+/// own header: "‹ Thu 10 Dec", which closes the task.
+typedef TaskEditorBack = ({String label, VoidCallback onBack});
 
 /// One task, to read and change in one place (Phone 1, Desktop 3): its box
 /// and Done, its words and description as fields written straight into its
@@ -77,6 +81,7 @@ class TaskEditor extends StatefulWidget {
     this.images,
     this.phone = false,
     this.onRenamed,
+    this.back,
   });
 
   final TaskItem item;
@@ -88,6 +93,10 @@ class TaskEditor extends StatefulWidget {
   /// The task's id once new words have been written, which a new first
   /// character can change.
   final ValueChanged<String>? onRenamed;
+
+  /// In the Calendar's pane: its way back leads, and ⋯ ends the row, in
+  /// place of the panel's header with Done; the pane draws its own edge.
+  final TaskEditorBack? back;
 
   @override
   State<TaskEditor> createState() => _TaskEditorState();
@@ -365,87 +374,64 @@ class _TaskEditorState extends State<TaskEditor> {
     return column;
   }
 
-  /// When: the task's time, opening When, with Add to calendar and Show in
-  /// Calendar for a time.
+  /// When: the task's time, or the day it sits on without one, opening
+  /// When. Its ✕ takes one step off: the time, keeping the day, or the day.
+  /// A task with no day offers Today, Tomorrow and Pick a day…. Show in
+  /// Calendar follows a time on the Tasks page.
   Widget _when() {
     final item = widget.item;
     final tasks = widget.tasks;
-    final time = item.entry.time.v;
-    final rule = item.entry.repeating;
-    final editable = _editable;
-    void restore() => tasks.setWhen(item, time, repeat: rule);
+    final entry = tasks.index.byId(item.id) ?? item.entry;
+    final time = entry.time.v;
+    final day = entry.onDay;
+    final editable = _editable && !item.line.done;
     return Builder(
       builder: (row) => TaskTimeRow(
         time: time,
+        day: day,
         today: dateOnly(tasks.now()),
         phone: widget.phone,
-        onShowInCalendar: switch ((time, widget.actions.onShowInCalendar)) {
-          (final time?, final show?) => () => show(time.day),
+        onShowInCalendar: switch ((entry.placedDay, widget.actions.onShowInCalendar)) {
+          (final day?, final show?) => () => show(day),
           _ => null,
-        },
-        repeats: rule != null,
-        onAddToCalendar: switch (_draft()) {
-          final draft? => (link) => unawaited(addToCalendar(link, draft)),
-          null => null,
         },
         off: ReminderScope.maybeOf(row)?.cantRemind ?? false,
         onTap: !editable ? null : () => _openWhen(row),
-        onClear: !editable || time == null
+        onPlan: !editable || time != null || day != null
             ? null
-            : () => removeTime(
-                Overlay.of(row, rootOverlay: true),
-                alert: time.alert,
-                repeats: rule != null,
-                clear: () => tasks.setTime(item, null),
-                restore: restore,
-              ),
+            : (day) => day == null
+                  ? unawaited(chooseTaskDay(row, tasks, item, sheet: widget.phone))
+                  : moveTaskToDay(row, tasks, item, day),
+        onClear: !editable
+            ? null
+            : time != null
+            ? () => removeTaskTime(row, tasks, item)
+            : day != null
+            ? () => removeTaskFromCalendar(row, tasks, item)
+            : null,
       ),
     );
   }
 
   /// Opens When for the task, at Repeat when [atRepeat].
-  void _openWhen(BuildContext row, {bool atRepeat = false}) {
-    final item = widget.item;
-    final tasks = widget.tasks;
-    final time = item.entry.time.v;
-    final rule = item.entry.repeating;
-    unawaited(
-      editTime(
-        row,
-        kind: WhenFor.task,
-        now: tasks.now,
-        current: time == null
-            ? null
-            : (day: time.day, minute: time.minute, alert: time.alert),
-        repeat: rule,
-        atRepeat: atRepeat,
-        set: (choice) {
-          tasks.setWhen(
-            item,
-            TaskTime(choice.day, choice.minute, alert: choice.alert),
-            repeat: choice.repeat,
-          );
-          return true;
-        },
-        clear: () => tasks.setTime(item, null),
-        restore: () => tasks.setWhen(item, time, repeat: rule),
-      ),
-    );
-  }
+  void _openWhen(BuildContext row, {bool atRepeat = false}) => unawaited(
+    editTaskWhen(row, widget.tasks, widget.item, atRepeat: atRepeat),
+  );
 
-  /// Repeat, under When, only for a task that repeats: the rule, "Last
-  /// done" under it once ticked, and Skip as a pill. The row opens When at
-  /// Repeat. A note shared to view only shows the rule alone.
-  Widget? _repeat() {
+  /// Repeat, under When: the rule, or Never, "Last done" under it once
+  /// ticked, and Skip as a pill. The row opens When at Repeat. A note
+  /// shared to view only shows the rule alone.
+  Widget _repeat() {
     final item = widget.item;
-    final rule = item.entry.repeating;
-    if (rule == null) return null;
+    final rule = (widget.tasks.index.byId(item.id) ?? item.entry).repeating;
     final palette = context.palette;
     final phone = widget.phone;
     final editable = _editable;
     final taken = takenDays(item.entry.ticks);
     final last = taken.isEmpty ? null : taken.last;
-    final canSkip = editable && item.entry.skipTo(widget.tasks.now()) != null;
+    final canSkip =
+        editable && rule != null && item.entry.skipTo(widget.tasks.now()) != null;
+    final opens = editable && !item.line.done;
     final words = _style(
       phone ? 15 : 13,
       phone ? 20 : 18,
@@ -455,11 +441,11 @@ class _TaskEditorState extends State<TaskEditor> {
       builder: (row) => Semantics(
         button: editable,
         label:
-            'Repeat, ${rule.short}${last == null ? '' : ', last done ${firstOnLabel(last)}'}',
-        hint: editable ? 'Changes how it repeats' : null,
+            'Repeat, ${rule?.short ?? 'Never'}${last == null ? '' : ', last done ${firstOnLabel(last)}'}',
+        hint: opens ? 'Changes how it repeats' : null,
         child: InkWell(
           key: const ValueKey('task-repeat-row'),
-          onTap: editable ? () => _openWhen(row, atRepeat: true) : null,
+          onTap: opens ? () => _openWhen(row, atRepeat: true) : null,
           child: Container(
             constraints: BoxConstraints(minHeight: phone ? 52 : 40),
             padding: const EdgeInsets.symmetric(vertical: 6),
@@ -488,15 +474,17 @@ class _TaskEditorState extends State<TaskEditor> {
                     Expanded(
                       child: ExcludeSemantics(
                         child: Text(
-                          rule.short,
+                          rule?.short ?? 'Never',
                           textAlign: TextAlign.right,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: _style(
                             phone ? 15 : 13,
                             phone ? 20 : 18,
-                            palette.textPrimary,
-                            FontWeight.w500,
+                            rule == null
+                                ? palette.textTertiary
+                                : palette.textPrimary,
+                            rule == null ? null : FontWeight.w500,
                           ),
                         ),
                       ),
@@ -510,7 +498,7 @@ class _TaskEditorState extends State<TaskEditor> {
                         onPressed: () => skipTask(row, widget.tasks, item),
                       ),
                     ],
-                    if (editable) ...[
+                    if (opens) ...[
                       SizedBox(width: phone ? 6 : 4),
                       KapyIcon(
                         KapyIcons.chevronRightRounded,
@@ -520,7 +508,7 @@ class _TaskEditorState extends State<TaskEditor> {
                     ],
                   ],
                 ),
-                if (last != null)
+                if (last != null && rule != null)
                   Padding(
                     padding: EdgeInsets.only(left: phone ? 32 : 26),
                     child: ExcludeSemantics(
@@ -594,7 +582,9 @@ class _TaskEditorState extends State<TaskEditor> {
                     style: _style(
                       phone ? 15 : 13,
                       phone ? 20 : 18,
-                      palette.textPrimary,
+                      widget.tasks.read().isHome(widget.item)
+                          ? palette.textPrimary
+                          : palette.accentText,
                       FontWeight.w500,
                     ),
                   ),
@@ -624,26 +614,12 @@ class _TaskEditorState extends State<TaskEditor> {
     );
   }
 
-  /// What Add to calendar hands over for an open task with a time.
-  CalendarDraft? _draft() {
-    final item = widget.item;
-    final time = item.entry.time.v;
-    if (time == null || item.line.done) return null;
-    return CalendarDraft(
-      title: item.words,
-      day: time.day,
-      minute: time.minute,
-      noteName: item.note.name,
-      sourceId: item.id,
-    );
-  }
-
   Widget _foot() {
     final phone = widget.phone;
     final actions = widget.actions;
     final error = context.palette.dangerText;
     final remove = TextButton.icon(
-      key: const ValueKey('task-remove'),
+      key: const ValueKey('task-delete'),
       onPressed: actions.onRemove,
       style: TextButton.styleFrom(
         foregroundColor: error,
@@ -657,7 +633,7 @@ class _TaskEditorState extends State<TaskEditor> {
         color: error,
       ),
       label: Text(
-        _editable ? 'Remove' : 'Remove from my list',
+        _editable ? 'Delete' : 'Remove from my list',
         style: _style(phone ? 15 : 13, phone ? 20 : 18, error),
       ),
     );
@@ -792,7 +768,9 @@ class _TaskEditorState extends State<TaskEditor> {
               const SheetPill(),
               Padding(
                 padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
-                child: Row(children: [_box(), const Spacer(), _doneButton()]),
+                child: Row(
+                  children: [_box(), const Spacer(), ?_menuButton(), _doneButton()],
+                ),
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(52, 0, 20, 12),
@@ -806,7 +784,7 @@ class _TaskEditorState extends State<TaskEditor> {
                 padding: const EdgeInsets.symmetric(horizontal: 20),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [_when(), ?_repeat(), _note()],
+                  children: [_when(), _repeat(), _note()],
                 ),
               ),
               Padding(
@@ -820,7 +798,122 @@ class _TaskEditorState extends State<TaskEditor> {
     );
   }
 
+  /// ⋯, opening the task's menu under it.
+  Widget? _menuButton() {
+    final onMenu = widget.actions.onMenu;
+    if (onMenu == null) return null;
+    final phone = widget.phone;
+    return Builder(
+      builder: (button) => IconButton(
+        key: const ValueKey('task-more'),
+        tooltip: 'More',
+        onPressed: () => onMenu(button),
+        style: IconButton.styleFrom(
+          minimumSize: Size.square(phone ? 44 : 28),
+          fixedSize: Size.square(phone ? 44 : 28),
+          padding: EdgeInsets.zero,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+        icon: KapyIcon(
+          KapyIcons.moreHorizontalRounded,
+          size: phone ? 20 : 16,
+          color: context.palette.textSecondary,
+        ),
+      ),
+    );
+  }
+
+  /// The Calendar's pane (KAP-1031): the way back and ⋯ over the task, the
+  /// rest as the panel has it, in the pane's own frame and scroll.
+  Widget _pane(BuildContext context, TaskEditorBack back) {
+    final palette = context.palette;
+    return Column(
+      key: const ValueKey('task-pane'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
+            InkWell(
+              key: const ValueKey('calendar-details-back'),
+              onTap: back.onBack,
+              borderRadius: BorderRadius.circular(AppRadii.small),
+              child: Semantics(
+                button: true,
+                label: 'Back to ${back.label}',
+                excludeSemantics: true,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 4,
+                    children: [
+                      KapyIcon(
+                        KapyIcons.chevronLeftRounded,
+                        size: 14,
+                        color: palette.textTertiary,
+                      ),
+                      Text(
+                        back.label,
+                        style: chromeStyle(
+                          size: AppTypeScale.body,
+                          line: AppTypeScale.body + 4,
+                          weight: AppWeight.regular,
+                          color: palette.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const Spacer(),
+            ?_menuButton(),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _box(),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.only(top: 3),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 6,
+                  children: [_titleField(), ..._description(), ?_viewOnly()],
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Padding(
+          padding: const EdgeInsets.only(left: 6),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _when(),
+              _repeat(),
+              _note(),
+              const SizedBox(height: 14),
+              _foot(),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _panel(BuildContext context) {
+    if (widget.back case final back?) {
+      return CallbackShortcuts(
+        bindings: {const SingleActivator(LogicalKeyboardKey.escape): back.onBack},
+        child: _pane(context, back),
+      );
+    }
     final palette = context.palette;
     final edge = BorderSide(color: palette.railBorder);
     // Over the page, in a pane of its own, its edge is the pane's.
@@ -840,6 +933,7 @@ class _TaskEditorState extends State<TaskEditor> {
               children: [
                 Text('Task', style: _style(13, 18, palette.textPrimary)),
                 const Expanded(child: WindowDragArea(child: SizedBox.expand())),
+                ?_menuButton(),
                 _doneButton(),
               ],
             ),
@@ -881,7 +975,7 @@ class _TaskEditorState extends State<TaskEditor> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         _when(),
-                        ?_repeat(),
+                        _repeat(),
                         _note(),
                         const SizedBox(height: 14),
                         _foot(),
