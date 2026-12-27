@@ -259,9 +259,11 @@ Future<CommandChoice?> showCommandMenu(
   }
   // It grows out of the bar at the page's foot, over the page left in view:
   // no scrim (Liquid Glass check, item 2).
+  // The whole window, as [from] is measured in it.
   return showDialog<CommandChoice>(
     context: context,
     barrierColor: Colors.transparent,
+    useSafeArea: false,
     routeSettings: const TypingPopupSettings(),
     builder: build,
   );
@@ -1120,6 +1122,10 @@ class _CommandMenuState extends State<CommandMenu> {
   /// The narrowest it grows, so a result's title and its date both show.
   static const double _leastWidth = 480;
 
+  /// The least it keeps between its top and a keyboard: the field and the
+  /// scopes.
+  static const double _leastHeight = 96;
+
   /// The lines in the order they are drawn from the top over the bar: the
   /// sections last first, each under its heading with its best row at the
   /// bottom, so the best result of all sits just above the field.
@@ -1249,6 +1255,15 @@ class _CommandMenuState extends State<CommandMenu> {
                 margin,
                 window.width - margin - width,
               );
+        // Never under an on-screen keyboard or the home indicator: the
+        // results shrink above them instead.
+        final media = MediaQuery.of(context);
+        final floor =
+            math.max(media.viewInsets.bottom, media.padding.bottom) + margin;
+        final bottom = math.min(
+          from == null ? floor : math.max(window.height - from.bottom, floor),
+          math.max(0.0, window.height - top - _leastHeight),
+        );
         final picker = _picker;
         return Stack(
           children: [
@@ -1256,7 +1271,7 @@ class _CommandMenuState extends State<CommandMenu> {
               left: left,
               width: width,
               top: top,
-              bottom: from == null ? margin : window.height - from.bottom,
+              bottom: bottom,
               child: Align(
                 alignment: Alignment.bottomCenter,
                 child: FloatingGlass(
