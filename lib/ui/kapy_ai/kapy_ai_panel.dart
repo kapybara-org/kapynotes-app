@@ -252,7 +252,8 @@ class KapyAiPanel extends StatefulWidget {
     this.dictation,
     this.onTalk,
     this.onTalkEnded,
-    this.onAddTalkTime,
+    this.addTalkTime,
+    this.talkTimeChanges,
   });
 
   final bool compact;
@@ -265,9 +266,14 @@ class KapyAiPanel extends StatefulWidget {
   /// phone's sheet folds away here; beside a page the panel shows the chat.
   final void Function({required bool saved})? onTalkEnded;
 
-  /// Opens the sheet that sells talk time, true once bought time arrived;
-  /// null where talk time isn't sold to this account.
-  final Future<bool> Function()? onAddTalkTime;
+  /// The way to more talk time as things stand: opens the sheet that sells
+  /// it, true once bought time arrived; null where talk time isn't sold to
+  /// this account. Asked again whenever [talkTimeChanges] fires, so offers
+  /// that load after the panel opened show their way at once.
+  final Future<bool> Function()? Function()? addTalkTime;
+
+  /// Fires when what [addTalkTime] answers may have changed.
+  final Listenable? talkTimeChanges;
 
   /// The composer's mic; none without one.
   final DictationController? dictation;
@@ -821,24 +827,9 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
   Widget _talking(KapyTalk talk) {
     final noteId = _ai.talkNoteId;
     final sheet = widget.inSheet || widget.compact;
-    final view = KapyTalkView(
-      kapyAi: _ai,
-      talk: talk,
-      about: noteId == null ? null : widget.noteOf(noteId)?.title,
-      noteOf: widget.noteOf,
-      onOpenNote: _openNote,
-      onType: () {
-        _ai.closeTalk();
-        _fieldFocus.requestFocus();
-      },
-      onEnd: () {
-        final saved = talk.lines.any((line) => line.answerId != null);
-        _ai.closeTalk();
-        widget.onTalkEnded?.call(saved: saved);
-      },
-      onWayOn: (way) => _talkWayOn(way, noteId),
-      header: sheet,
-      canAddTime: widget.onAddTalkTime != null,
+    final view = ListenableBuilder(
+      listenable: widget.talkTimeChanges ?? const _Never(),
+      builder: (context, _) => _talkView(talk, noteId, sheet: sheet),
     );
     if (sheet) return view;
     return Column(
@@ -849,6 +840,27 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
       ],
     );
   }
+
+  Widget _talkView(KapyTalk talk, String? noteId, {required bool sheet}) =>
+      KapyTalkView(
+        kapyAi: _ai,
+        talk: talk,
+        about: noteId == null ? null : widget.noteOf(noteId)?.title,
+        noteOf: widget.noteOf,
+        onOpenNote: _openNote,
+        onType: () {
+          _ai.closeTalk();
+          _fieldFocus.requestFocus();
+        },
+        onEnd: () {
+          final saved = talk.lines.any((line) => line.answerId != null);
+          _ai.closeTalk();
+          widget.onTalkEnded?.call(saved: saved);
+        },
+        onWayOn: (way) => _talkWayOn(way, noteId),
+        header: sheet,
+        canAddTime: widget.addTalkTime?.call() != null,
+      );
 
   void _talkWayOn(KapyTalkWayOn way, String? noteId) {
     switch (way) {
@@ -869,7 +881,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
 
   /// Once bought time arrives, talks again as Try again does.
   Future<void> _addTalkTime(String? noteId) async {
-    final added = await widget.onAddTalkTime?.call() ?? false;
+    final added = await widget.addTalkTime?.call()?.call() ?? false;
     if (added && mounted) widget.onTalk?.call(noteId);
   }
 
@@ -2388,4 +2400,15 @@ class _WholeOrNone extends StatelessWidget {
       );
     },
   );
+}
+
+/// A [Listenable] that never fires, for a panel told of no changes.
+class _Never implements Listenable {
+  const _Never();
+
+  @override
+  void addListener(VoidCallback listener) {}
+
+  @override
+  void removeListener(VoidCallback listener) {}
 }
