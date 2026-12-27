@@ -32,9 +32,14 @@ standin() { # $1 name, $2 bundle id
 <key>NSMicrophoneUsageDescription</key><string>Test only: holds the microphone, keeps nothing.</string></dict></plist>
 PLIST
   codesign --force -s - "$dir"
+  # The grant names the app's signature too, as tccd checks it.
+  local req hex
+  req="$(mktemp)"
+  codesign -d -r- "$dir" 2>/dev/null | sed -n 's/^.*designated => //p' | csreq -r- -b "$req"
+  hex="$(xxd -p "$req" | tr -d '\n')"
   local grant="INSERT OR REPLACE INTO access
-    (service, client, client_type, auth_value, auth_reason, auth_version)
-    VALUES ('kTCCServiceMicrophone', '$2', 0, 2, 4, 1);"
+    (service, client, client_type, auth_value, auth_reason, auth_version, csreq)
+    VALUES ('kTCCServiceMicrophone', '$2', 0, 2, 4, 1, X'$hex');"
   sudo sqlite3 '/Library/Application Support/com.apple.TCC/TCC.db' "$grant"
   if [[ -f $user_db ]]; then sqlite3 "$user_db" "$grant"; fi
 }

@@ -1,7 +1,9 @@
 """Opens and stops the stand-in apps for meeting_calls_test.dart, which the
 sandboxed app can't do itself: GET /open/<who> and /stop/<who> on loopback,
 answered once it's done; /stop/voice and /open/voice end and start again
-the speech mac_microphone.sh plays into the microphone. Started by setup.sh; its log is driver.log beside the apps."""
+the speech mac_microphone.sh plays into the microphone. GET /log says what
+went on, for a test that failed: each stand-in's output, which of them run,
+and what TCC decided. Started by setup.sh."""
 import http.server
 import os
 import subprocess
@@ -17,9 +19,36 @@ who = {
 }
 
 
+def log():
+    said = []
+    for key in who:
+        for end in ('out', 'err'):
+            path = os.path.join(apps, f'{key}.{end}')
+            if os.path.exists(path):
+                with open(path) as f:
+                    said.append(f'== {key}.{end}\n{f.read()}')
+    def run(command):
+        try:
+            done = subprocess.run(command, capture_output=True, text=True, timeout=60)
+            return done.stdout + done.stderr
+        except Exception as error:
+            return str(error)
+    said.append('== running\n' + run(['pgrep', '-fl', 'StandIn']))
+    said.append('== tccd\n' + run([
+        'log', 'show', '--last', '10m', '--style', 'compact', '--predicate',
+        'process == "tccd" AND (eventMessage CONTAINS[c] "kapy292" '
+        'OR eventMessage CONTAINS[c] "kapynotes")']))
+    return '\n'.join(said)[-20000:]
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         parts = self.path.strip('/').split('/')
+        if parts == ['log']:
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(log().encode())
+            return
         if len(parts) != 2 or parts[0] not in ('open', 'stop'):
             self.send_error(404)
             return
@@ -41,7 +70,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         name, mode = who[parts[1]]
         app = os.path.join(apps, name + '.app')
         if parts[0] == 'open':
-            done = subprocess.run(['open', '-n', app, '--args', mode]).returncode == 0
+            out = os.path.join(apps, parts[1])
+            done = subprocess.run([
+                'open', '-n', '--stdout', out + '.out', '--stderr', out + '.err',
+                app, '--args', mode]).returncode == 0
         else:
             subprocess.run(['pkill', '-f', app + '/Contents/MacOS/'])
             done = True

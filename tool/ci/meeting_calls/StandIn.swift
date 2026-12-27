@@ -4,6 +4,7 @@
 // tone, as a call does. Audio queues rather than an engine, so the listener
 // never runs an output and the call's two halves are what they say. Keeps
 // nothing it hears. Runs until it is stopped.
+import AVFoundation
 import AudioToolbox
 import Foundation
 
@@ -31,6 +32,8 @@ func fail(_ what: String, _ status: OSStatus) -> Never {
 }
 
 let mode = CommandLine.arguments.dropFirst().first ?? "listen"
+print("stand-in \(mode) starting, pid \(getpid()), microphone permission \(AVCaptureDevice.authorizationStatus(for: .audio).rawValue)")
+fflush(stdout)
 
 var input: AudioQueueRef?
 var status = AudioQueueNewInput(

@@ -34,12 +34,36 @@ void main() {
   offlineBinding();
 
   Future<void> stand(String verb, String who) async {
-    final client = HttpClient();
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 10);
     try {
       final request = await client.get('127.0.0.1', 47392, '/$verb/$who');
-      final response = await request.close();
+      final response = await request.close().timeout(
+        const Duration(seconds: 30),
+      );
       await response.drain<void>();
       expect(response.statusCode, 200, reason: '$verb $who');
+    } finally {
+      client.close();
+    }
+  }
+
+  /// What the driver saw, printed when a step doesn't happen.
+  Future<void> dump() async {
+    final client = HttpClient();
+    try {
+      final request = await client.get('127.0.0.1', 47392, '/log');
+      final response = await request.close().timeout(
+        const Duration(seconds: 90),
+      );
+      final text = await response
+          .transform(const SystemEncoding().decoder)
+          .join();
+      for (final line in text.split('\n')) {
+        debugPrint('driver: $line');
+      }
+    } catch (error) {
+      debugPrint('driver: no log ($error)');
     } finally {
       client.close();
     }
@@ -97,6 +121,7 @@ void main() {
         final end = DateTime.now().add(within);
         while (!done()) {
           if (DateTime.now().isAfter(end)) {
+            await dump();
             fail('no $what within ${within.inSeconds} s; heard: $heard');
           }
           await Future<void>.delayed(const Duration(milliseconds: 100));
@@ -142,7 +167,13 @@ void main() {
       );
 
       // 4. The recording ends with its call while the listener stays on.
-      await recorder.record();
+      await recorder.record().timeout(
+        const Duration(seconds: 20),
+        onTimeout: () async {
+          await dump();
+          fail('the recording didn\'t start within 20 s');
+        },
+      );
       expect(recorder.value, isA<Recording>());
       expect((recorder.value as Recording).call?.name, _callB);
       await Future<void>.delayed(const Duration(seconds: 3));
@@ -228,6 +259,7 @@ void main() {
       final end = DateTime.now().add(within);
       while (!done()) {
         if (DateTime.now().isAfter(end)) {
+          await dump();
           fail('no $what within ${within.inSeconds} s; heard: $voices');
         }
         await Future<void>.delayed(const Duration(milliseconds: 100));
@@ -241,7 +273,13 @@ void main() {
 
     await recorder.init();
     await stand('open', 'a');
-    await recorder.record();
+    await recorder.record().timeout(
+      const Duration(seconds: 20),
+      onTimeout: () async {
+        await dump();
+        fail('the recording didn\'t start within 20 s');
+      },
+    );
     await until(() => voices.isNotEmpty, 'word that voices are watched');
     expect(voices.first, 'watching voices');
     await until(() => voices.contains('voice on room'), 'voice on the room');
