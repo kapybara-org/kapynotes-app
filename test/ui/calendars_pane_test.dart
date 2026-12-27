@@ -736,6 +736,43 @@ void main() {
       );
     }, variant: _on(TargetPlatform.macOS));
 
+    testWidgets("its menu's lines are a computer's menu lines, as tall as "
+        "the meeting reminder's beside it", (tester) async {
+      _follow();
+      final store = MemoryLocalStore();
+      CalendarPrefs(store).meetingReminders = true;
+      final source = fakeSource(keychain: keychain, store: store);
+      addTearDown(source.dispose);
+      final layout = LayoutPrefs(MemoryLocalStore())
+        ..keepRunningInBackground = true;
+      await _open(tester, source, layoutPrefs: layout);
+
+      await tester.tap(find.byKey(const ValueKey('calendars-menu-bar-button')));
+      await tester.pumpAndSettle();
+      final shown = [
+        for (final each in MenuBarMeetings.values)
+          tester
+              .getSize(find.byKey(ValueKey('calendars-menu-bar-${each.name}')))
+              .height,
+      ];
+      await tester.tap(
+        find.byKey(
+          ValueKey('calendars-menu-bar-${MenuBarMeetings.values.first.name}'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(const ValueKey('calendars-meeting-lead-button')),
+      );
+      await tester.pumpAndSettle();
+      final lead = tester
+          .getSize(find.byKey(const ValueKey('calendars-meeting-lead-0')))
+          .height;
+      expect(lead, 28, reason: 'a menu line beside a pointer');
+      expect(shown, everyElement(lead));
+    }, variant: _on(TargetPlatform.macOS));
+
     testWidgets('not kept running in the menu bar, it says where they show, '
         'and Keep running leads there; Off says nothing', (tester) async {
       _follow();

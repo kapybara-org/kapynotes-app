@@ -437,7 +437,7 @@ class _CalendarsPaneState extends State<CalendarsPane> {
           PopupMenuItem(
             key: ValueKey('calendars-menu-bar-${shown.name}'),
             value: shown,
-            height: 34,
+            height: AppControlMetrics.menuRow(touch: 34),
             child: Row(
               children: [
                 SizedBox(
