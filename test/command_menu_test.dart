@@ -793,6 +793,85 @@ void main() {
     expect(find.text('Settings'), findsNothing);
   });
 
+  group('a name being typed comes first', () {
+    testWidgets('"lis" opens the note called Lisbon, not a setting whose name '
+        'only has a word starting so', (tester) async {
+      await setUpNotes(tester);
+      notes.create(body: 'Lisbon trip budget\nTrams and tiles');
+      await pumpMenu(tester, withSettings: true);
+      await type(tester, 'lis');
+      expect(find.text('Settings'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      expect((chosen! as OpenNoteChoice).note.name, 'Lisbon trip budget');
+    });
+
+    testWidgets('an older note of that name comes before newer ones that only '
+        'mention it, past how many of each kind show', (tester) async {
+      await setUpNotes(tester);
+      notes.create(body: 'Lisbon trip budget\nTrams and tiles');
+      for (var day = 1; day <= CommandMenu.perKind + 1; day++) {
+        notes.create(body: 'Packing day $day\nLisbon is warm in May');
+      }
+      expect(
+        notes.search('lis').take(CommandMenu.perKind).map((note) => note.name),
+        isNot(contains('Lisbon trip budget')),
+        reason: "the list's own order leaves it out",
+      );
+      await pumpMenu(tester, withSettings: true);
+      await type(tester, 'lis');
+      expect(row('Lisbon trip budget'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      expect((chosen! as OpenNoteChoice).note.name, 'Lisbon trip budget');
+    });
+
+    testWidgets('a name that starts with the words comes before one where '
+        'they only start its words, and pinned stays first among its like', (
+      tester,
+    ) async {
+      await setUpNotes(tester);
+      final pinned = notes.create(body: 'Lisbon flights\nTAP or easyJet');
+      notes.create(body: 'Lisbon trip budget\nTrams and tiles');
+      notes.create(body: 'Weekend in Lisbon\nFado');
+      notes.pinAll([pinned.id], pinned: true);
+      await pumpMenu(tester);
+      await type(tester, 'lis');
+      // Nearest the field first: the rows rise from it.
+      final order = [
+        for (final title in [
+          'Lisbon flights',
+          'Lisbon trip budget',
+          'Weekend in Lisbon',
+        ])
+          tester.getTopLeft(row(title)).dy,
+      ];
+      expect(order[0], greaterThan(order[1]));
+      expect(order[1], greaterThan(order[2]));
+    });
+
+    testWidgets("at a tie the person's own things win over a setting of the "
+        'same name', (tester) async {
+      await setUpNotes(tester);
+      notes.create(body: 'Shortcuts\nThe ones I keep forgetting');
+      await pumpMenu(tester, withSettings: true);
+      await type(tester, 'shortcuts');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      expect((chosen! as OpenNoteChoice).note.name, 'Shortcuts');
+    });
+
+    testWidgets('on a phone too', (tester) async {
+      await setUpNotes(tester);
+      notes.create(body: 'Lisbon trip budget\nTrams and tiles');
+      for (var day = 1; day <= CommandMenu.perKind + 1; day++) {
+        notes.create(body: 'Packing day $day\nLisbon is warm in May');
+      }
+      await pumpMenu(tester, phone: true, withSettings: true);
+      await type(tester, 'lis');
+      await tester.testTextInput.receiveAction(TextInputAction.go);
+      await tester.pump();
+      expect((chosen! as OpenNoteChoice).note.name, 'Lisbon trip budget');
+    });
+  });
+
   testWidgets('settings follow the notes, tasks and drawings unless the words '
       'are the name of a setting', (tester) async {
     await setUpNotes(tester);
@@ -1281,6 +1360,26 @@ void main() {
       expect(find.textContaining('Hidden'), findsNothing);
       expect(store.tagsOf(trip.id).map((tag) => tag.id), [work.id]);
       expect(store.tags, hasLength(3));
+    });
+
+    testWidgets('Tag note… leads only while its name fits the words better '
+        'than a note found by them', (tester) async {
+      final tags = await shelf(tester);
+      notes.create(body: 'Tag ideas\nColours for work');
+      await pumpMenu(tester, tags: tags, tagNote: trip);
+      await type(tester, 'tag');
+      expect(row('Tag note…'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect((chosen! as OpenNoteChoice).note.name, 'Tag ideas');
+
+      chosen = null;
+      await tester.pumpWidget(const SizedBox.shrink());
+      await pumpMenu(tester, tags: tags, tagNote: trip);
+      await type(tester, 'tag note');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.text('Tag note · Trip budget'), findsOneWidget);
     });
 
     testWidgets('Tag note… is not offered with no open note', (tester) async {
