@@ -271,7 +271,7 @@ void main() {
         isA<UpdateInstallerException>().having(
           (e) => e.message,
           'message',
-          'Not enough free space for the update',
+          'Not enough space for the update',
         ),
       ),
     );
@@ -345,7 +345,7 @@ void main() {
         isA<UpdateInstallerException>().having(
           (e) => e.message,
           'message',
-          'Could not replace Kapy Notes',
+          'Could not install the update',
         ),
       ),
     );
@@ -483,6 +483,11 @@ void main() {
       expect(detect(executable: '/usr/lib/kapynotes/kapynotes'), isNull);
       expect(detect(environment: {'APPIMAGE': appImage.path}), isNull);
       expect(detect(environment: {}), isNull);
+    });
+
+    test('not one in a folder everyone can write in', () {
+      _files.setPermissions(folder.path, 0x1FF); // 0777
+      expect(detect(), isNull);
     });
 
     test('not one that is read-only, or in a folder that is', () {

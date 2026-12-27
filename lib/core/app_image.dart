@@ -77,7 +77,12 @@ class RunningAppImage {
       if (identity.owner != files.userId() || identity.mode & 0x80 == 0) {
         return null;
       }
-      if (!files.canWriteFolder(File(path).parent.path)) return null;
+      // A folder everyone may write in, like /tmp, lets other people plant
+      // files under the names the download uses.
+      final folder = File(path).parent.path;
+      final folderIdentity = files.identify(folder);
+      if (folderIdentity == null || folderIdentity.mode & 0x2 != 0) return null;
+      if (!files.canWriteFolder(folder)) return null;
       if (!isAppImageFor(arch, _head(path))) return null;
       return RunningAppImage(
         path: path,

@@ -119,9 +119,7 @@ abstract class SignedUpdateInstaller implements UpdateInstaller {
       debugPrint('KapyNotes: the update download failed: $error');
       if (isOutOfSpace(error.osError)) {
         await _delete(partial);
-        throw const UpdateInstallerException(
-          'Not enough free space for the update',
-        );
+        throw const UpdateInstallerException('Not enough space for the update');
       }
       throw const UpdateInstallerException('Could not download the update');
     } catch (error) {

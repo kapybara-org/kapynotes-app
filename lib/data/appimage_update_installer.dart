@@ -164,22 +164,23 @@ exec "$app"
     final staged = _files.identify(file.path, followLinks: false);
     if (staged == null ||
         !staged.isRegularFile ||
+        staged.owner != appImage.identity.owner ||
         staged.device != appImage.identity.device ||
         !_files.canWriteFolder(appImage.folder)) {
-      throw const UpdateInstallerException('Could not replace Kapy Notes');
+      throw const UpdateInstallerException('Could not install the update');
     }
 
     // Up to the rename nothing has changed for the running copy, and the
     // rename either happens whole or not at all.
     if (!_files.setPermissions(file.path, appImage.identity.permissions) ||
         !_files.sync(file.path)) {
-      throw const UpdateInstallerException('Could not replace Kapy Notes');
+      throw const UpdateInstallerException('Could not install the update');
     }
     try {
       await file.rename(appImage.path);
     } catch (error) {
       debugPrint('KapyNotes: could not put the update in place: $error');
-      throw const UpdateInstallerException('Could not replace Kapy Notes');
+      throw const UpdateInstallerException('Could not install the update');
     }
     forgetStaged();
     _files.sync(appImage.folder);
@@ -202,9 +203,7 @@ exec "$app"
       // The new version is in place and starts next time. Saying so is all
       // that is left to do.
       debugPrint('KapyNotes: could not start the new version: $error');
-      throw const UpdateInstallerException(
-        'Updated. Reopen Kapy Notes to finish',
-      );
+      throw const UpdateInstallerException('Updated. Reopen to finish');
     }
   }
 
