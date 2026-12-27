@@ -1,9 +1,11 @@
 import 'package:flutter/foundation.dart'
     show debugDefaultTargetPlatformOverride, defaultTargetPlatform;
+import 'package:flutter/rendering.dart' show OffsetLayer;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/calendar/calendar_source.dart';
+import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/calendar/calendar_memory.dart';
 import 'package:kapy_notes/ui/calendar/calendar_page.dart';
 import 'package:kapy_notes/ui/calendar/calendar_panel.dart';
@@ -11,6 +13,7 @@ import 'package:kapy_notes/ui/calendar/phone_calendar.dart';
 import 'package:kapy_notes/ui/chrome_capsule.dart'
     show ChromeCapsule, FirstFit, RenderFirstFit;
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_panel.dart';
+import 'package:kapy_notes/ui/kapy_ai/kapy_ask_bar.dart' show KapyPageBar;
 import 'package:kapy_notes/ui/calendar/calendar_day.dart' show CalendarDay;
 import 'package:kapy_notes/ui/note_tabs.dart' show NoteTabRow;
 import 'package:kapy_notes/ui/sidebar.dart' show FadingFoot;
@@ -65,6 +68,50 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(CalendarPageBody), findsNothing);
     expect(source.isOpen, isFalse);
+  }, variant: onMac);
+
+  testWidgets("under the bar at the page's foot, Day's pane keeps its own "
+      'colour down to the window\'s edge', (tester) async {
+    await app(tester);
+    await tester.tap(key('rail-calendar'));
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyD);
+    await tester.pumpAndSettle();
+    expect(find.byType(KapyPageBar), findsOneWidget);
+    final pane = tester
+        .element(find.byType(CalendarPageBody))
+        .palette
+        .sidebarBackground;
+    final page = tester
+        .element(find.byType(CalendarPageBody))
+        .palette
+        .paperColor;
+    expect(pane, isNot(page));
+
+    final image = (await tester.runAsync(() async {
+      final layer = tester.binding.renderViews.first.debugLayer! as OffsetLayer;
+      final picture = await layer.toImage(
+        const Offset(0, 0) & const Size(1440, 900),
+      );
+      final bytes = await picture.toByteData();
+      picture.dispose();
+      return bytes!;
+    }))!;
+    Color at(double x, double y) {
+      final i = (y.toInt() * 1440 + x.toInt()) * 4;
+      return Color.fromARGB(
+        image.getUint8(i + 3),
+        image.getUint8(i),
+        image.getUint8(i + 1),
+        image.getUint8(i + 2),
+      );
+    }
+
+    final bar = tester.getRect(find.byType(KapyPageBar));
+    for (final y in [bar.top - 20, 900 - 4.0]) {
+      final x = 1440 - 30.0;
+      expect(at(x, y), pane, reason: 'at ${Offset(x, y)}');
+    }
   }, variant: onMac);
 
   testWidgets('Option-Command-6 goes to Calendar', (tester) async {

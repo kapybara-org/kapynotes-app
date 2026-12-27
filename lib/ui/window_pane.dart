@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core/theme.dart';
+import 'kapy_ai/kapy_ask_bar.dart' show KapyBarGround;
 
 /// A pane standing [inset] in from the window's edges, with [radius] corners,
 /// which share the centre of a macOS 26 window's 26 corner (26 − 8 = 18):
@@ -34,19 +35,24 @@ class WindowPane extends StatelessWidget {
               ? Border.all(color: palette.textPrimary, width: 1.5)
               : null,
         ),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: shape,
-            color: palette.sidebarColor,
-            boxShadow: [
-              BoxShadow(
-                color: dark ? const Color(0xB3000000) : const Color(0x1A000000),
-                spreadRadius: 0.5,
-              ),
-              ...dark ? _darkLift : _lightLift,
-            ],
+        child: KapyBarGround(
+          color: palette.sidebarColor,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: shape,
+              color: palette.sidebarColor,
+              boxShadow: [
+                BoxShadow(
+                  color: dark
+                      ? const Color(0xB3000000)
+                      : const Color(0x1A000000),
+                  spreadRadius: 0.5,
+                ),
+                ...dark ? _darkLift : _lightLift,
+              ],
+            ),
+            child: ClipRRect(borderRadius: shape, child: child),
           ),
-          child: ClipRRect(borderRadius: shape, child: child),
         ),
       ),
     );

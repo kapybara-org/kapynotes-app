@@ -16,7 +16,7 @@ import 'calendar_parts.dart';
 import 'calendar_when.dart';
 import '../tasks/task_marks.dart';
 import '../tasks/task_place.dart' show TaskUndo;
-import '../kapy_ai/kapy_ask_bar.dart' show KapyBarRoom;
+import '../kapy_ai/kapy_ask_bar.dart' show KapyBarGround, KapyBarRoom;
 
 /// What can be dragged on the page: a task or a note, never a meeting,
 /// which stays where its calendar puts it.
@@ -569,23 +569,26 @@ class _WithPane extends StatelessWidget {
       builder: (context, box) {
         Widget framed({required bool over, bool left = false, double? width}) {
           final edge = BorderSide(color: palette.pageBorder, width: hairline);
-          return Container(
-            key: const ValueKey('calendar-pane'),
-            width: width ?? _width,
-            decoration: BoxDecoration(
-              color: palette.sidebarBackground,
-              border: left ? Border(right: edge) : Border(left: edge),
-              boxShadow: over
-                  ? [
-                      BoxShadow(
-                        color: palette.shadowAt(0x29),
-                        blurRadius: 24,
-                        offset: Offset(left ? 4 : -4, 0),
-                      ),
-                    ]
-                  : null,
+          return KapyBarGround(
+            color: palette.sidebarBackground,
+            child: Container(
+              key: const ValueKey('calendar-pane'),
+              width: width ?? _width,
+              decoration: BoxDecoration(
+                color: palette.sidebarBackground,
+                border: left ? Border(right: edge) : Border(left: edge),
+                boxShadow: over
+                    ? [
+                        BoxShadow(
+                          color: palette.shadowAt(0x29),
+                          blurRadius: 24,
+                          offset: Offset(left ? 4 : -4, 0),
+                        ),
+                      ]
+                    : null,
+              ),
+              child: pane,
             ),
-            child: pane,
           );
         }
 
@@ -1440,27 +1443,30 @@ class _DayView extends StatelessWidget {
                   args.memory.setDivider(args.memory.divider + by * 0.05),
             ),
             Expanded(
-              child: ColoredBox(
+              child: KapyBarGround(
                 color: palette.sidebarBackground,
-                child: SingleChildScrollView(
-                  padding: EdgeInsets.fromLTRB(
-                    20,
-                    18,
-                    20,
-                    math.max(24, KapyBarRoom.of(context)),
+                child: ColoredBox(
+                  color: palette.sidebarBackground,
+                  child: SingleChildScrollView(
+                    padding: EdgeInsets.fromLTRB(
+                      20,
+                      18,
+                      20,
+                      math.max(24, KapyBarRoom.of(context)),
+                    ),
+                    child: pick == null
+                        ? _DayLists(args: args, day: day)
+                        : CalendarDetails(
+                            pick: pick,
+                            agenda: args.agenda,
+                            events: args.events,
+                            source: args.source,
+                            actions: args.actions,
+                            now: args.now,
+                            back: args.backFor(pick, day),
+                            onBack: () => args.memory.pickOnPage(null),
+                          ),
                   ),
-                  child: pick == null
-                      ? _DayLists(args: args, day: day)
-                      : CalendarDetails(
-                          pick: pick,
-                          agenda: args.agenda,
-                          events: args.events,
-                          source: args.source,
-                          actions: args.actions,
-                          now: args.now,
-                          back: args.backFor(pick, day),
-                          onBack: () => args.memory.pickOnPage(null),
-                        ),
                 ),
               ),
             ),
