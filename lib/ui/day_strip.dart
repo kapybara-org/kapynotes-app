@@ -132,8 +132,9 @@ Map<DateTime, int> _countsByDay(
   DateTime? Function(Note note)? ownDay,
 ) {
   final counts = <DateTime, int>{};
+  final dayOf = noteDays(displayTime);
   for (final note in notes) {
-    final day = noteDay(note, displayTime, ownDay: ownDay?.call(note));
+    final day = dayOf(note, ownDay: ownDay?.call(note));
     counts[day] = (counts[day] ?? 0) + 1;
   }
   return counts;

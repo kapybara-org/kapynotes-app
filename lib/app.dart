@@ -1417,6 +1417,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
           isTaken: integration.isTaken,
           noteLimit: widget.account?.noteLimit,
           recording: _recording,
+          meetings: integration.meetings,
           now: widget.notes.now,
         ),
       ),
