@@ -153,6 +153,7 @@ class KapyNotesApp extends StatefulWidget {
     this.usage,
     this.calendars,
     this.calendarTimes,
+    this.meetingAudio,
   });
 
   final LocalStore store;
@@ -238,6 +239,10 @@ class KapyNotesApp extends StatefulWidget {
   /// The times tasks and notes keep, for a test to hand over. Left out, the
   /// ones this build keeps.
   final CalendarTimes? calendarTimes;
+
+  /// What the computer says of calls and records them with, for a test to
+  /// hand over. Left out, a Mac's own; nothing elsewhere.
+  final MacMeetingAudio? meetingAudio;
 
   @override
   State<KapyNotesApp> createState() => _KapyNotesAppState();
@@ -562,9 +567,14 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     _recording.onFlush = _flushAfterHydration;
     _voicePrefs = VoicePrefs(widget.store);
     widget.notes.cleanCopies.onSweep = _voicePrefs!.keepNoiseOff;
-    if (AppPlatform.isMacOS && !AppPlatform.isFlutterTest) {
+    final meetingAudio =
+        widget.meetingAudio ??
+        (AppPlatform.isMacOS && !AppPlatform.isFlutterTest
+            ? MacMeetingAudio()
+            : null);
+    if (meetingAudio != null) {
       final prefs = _meetingPrefs = MeetingPrefs(widget.store);
-      final audio = _meetingAudio = MacMeetingAudio();
+      final audio = _meetingAudio = meetingAudio;
       unawaited(_startMeetings(prefs, audio));
     }
     // Only where the OS has its own engines. Nothing behind it is created
@@ -1518,13 +1528,16 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     final meetingPanel = _meetingPanel;
     final meetingControl = _meetingControl;
     final meetingRecorder = _meetingRecorder;
-    final scoped =
-        meetingPanel == null ||
-            meetingControl == null ||
-            meetingRecorder == null
-        ? withMcp
-        : ViewAnchor(
-            view: MeetingControlView(
+    // Always anchored, with no view until there is a control: a tree that
+    // changed shape when it came would build the app again from the top,
+    // and the home page would keep what it was first handed.
+    final scoped = ViewAnchor(
+      view:
+          meetingPanel == null ||
+              meetingControl == null ||
+              meetingRecorder == null
+          ? null
+          : MeetingControlView(
               panel: meetingPanel,
               control: meetingControl,
               level: meetingRecorder.level,
@@ -1533,8 +1546,8 @@ class _KapyNotesAppState extends State<KapyNotesApp>
               onOpenNotes: _openMeetingNotes,
               onMicrophoneSettings: _openMicrophoneSettings,
             ),
-            child: withMcp,
-          );
+      child: withMcp,
+    );
     if (integration == null || panelTasks == null) return scoped;
     return ViewAnchor(
       view: MenuBarPanelView(
