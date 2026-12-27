@@ -100,7 +100,6 @@ class PageToolbar extends StatelessWidget {
     this.showListShortcut,
     this.showListLabel = 'Show notes',
     this.listNoticeWaiting = false,
-    this.listLink,
     this.create,
     this.underList = false,
     this.onOpenFolder,
@@ -154,10 +153,6 @@ class PageToolbar extends StatelessWidget {
   /// Whether a notice waits at the top of the hidden list, such as the one
   /// before a Pro trial ends: the way back to the list wears a dot.
   final bool listNoticeWaiting;
-
-  /// Where a tip about the way to the list, such as Focus mode's, points
-  /// from: the capsule that holds it.
-  final LayerLink? listLink;
 
   /// The list's New, as a + beside the way back to the list while the list
   /// and its New are hidden: [label] is what a screen reader hears. Left out
@@ -918,7 +913,7 @@ class PageToolbar extends StatelessWidget {
     ({String label, String tooltip, VoidCallback onPressed})? create,
   ) {
     final showListShortcut = this.showListShortcut;
-    final buttons = FadesUnder(
+    return FadesUnder(
       child: ChromeCapsule(
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -950,10 +945,6 @@ class PageToolbar extends StatelessWidget {
         ),
       ),
     );
-    final link = listLink;
-    return link == null
-        ? buttons
-        : CompositedTransformTarget(link: link, child: buttons);
   }
 
   /// The count of pictures that didn't load, the collaborators, giving way

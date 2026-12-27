@@ -382,9 +382,11 @@ void main() {
       _on(TargetPlatform.macOS);
       var app = await _launch(tester);
       app.store.data['focusModeTipSessions.v1'] = 5;
+      app.notes.create(body: 'Groceries\nOat milk');
       app = await _reopen(tester, app);
       if (!app.prefs.sidebarVisible) app.prefs.toggleSidebar();
       await tester.pumpAndSettle();
+      await _tap(tester, find.widgetWithText(NoteRow, 'Groceries'));
       expect(_offer, findsOneWidget);
       final tip = find.byType(FocusTip);
       Future<void> toggleList() async {

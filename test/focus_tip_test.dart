@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/core/toast.dart';
 import 'package:kapy_notes/core/window_chrome.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
@@ -16,6 +17,7 @@ import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/update_checker.dart';
 import 'package:kapy_notes/ui/editor/note_sliver.dart' show RenderNoteLine;
 import 'package:kapy_notes/ui/focus_mode.dart';
+import 'package:kapy_notes/ui/kapy_ai/kapy_ask_bar.dart' show KapyPageBar;
 import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
@@ -54,7 +56,6 @@ void main() {
   late ShortcutPrefs shortcuts;
 
   final tip = find.byType(FocusTip);
-  final listButton = find.byKey(const ValueKey('page-show-list'));
 
   setUp(() {
     store = _MemoryStore();
@@ -124,9 +125,19 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  Rect headline(WidgetTester tester) {
+    final line = tester.allRenderObjects.whereType<RenderNoteLine>().first;
+    return line.localToGlobal(Offset.zero) & line.size;
+  }
+
+  final askBar = find.byType(KapyPageBar);
+  final turnOn = find.byKey(const ValueKey('focus-tip-turn-on'));
+  final close = find.byKey(const ValueKey('focus-tip-close'));
+
   testWidgets(
-    'hiding the list brings it under the way to the list, with the keys, '
-    'and its button turns Focus mode on',
+    'hiding the list brings it to the page\'s foot, above the search bar and '
+    'clear of the title, with the keys; its button turns Focus mode on, and '
+    'the toast comes up in the same place',
     (tester) async {
       await pump(tester);
       await hideList(tester);
@@ -138,20 +149,95 @@ void main() {
         find.descendant(of: tip, matching: find.text(keys.keycapLabel)),
         findsOneWidget,
       );
-      final under = tester.getRect(tip);
-      final button = tester.getRect(listButton);
-      expect(under.top, greaterThan(button.bottom));
-      expect(under.left, lessThanOrEqualTo(button.left));
+      final card = tester.getRect(tip);
+      final bar = tester.getRect(askBar);
+      expect(card.bottom, lessThanOrEqualTo(bar.top));
+      expect(card.top, greaterThan(headline(tester).bottom));
+      expect((card.center.dx - bar.center.dx).abs(), lessThan(1));
       expect(store.data['focusModeTip.v1'], isTrue);
 
-      await tester.tap(find.byKey(const ValueKey('focus-tip-turn-on')));
+      await tester.tap(turnOn);
       await tester.pumpAndSettle();
       expect(prefs.focusMode, isTrue);
       expect(tip, findsNothing);
+      // The rail and the bar have gone with the rest, so the page is the
+      // whole window now: the toast comes up in the same slot, centred on
+      // the page and as far above its foot as toasts stand with no bar.
+      final toast = tester.getRect(find.byKey(const ValueKey('toast-surface')));
+      expect((toast.center.dx - 1100 / 2).abs(), lessThan(1));
+      expect(toast.bottom, closeTo(760 - 24, 1));
     },
     variant: TargetPlatformVariant.desktop(),
   );
 
+  testWidgets('it waits while a toast is up, and gives way to a new one', (
+    tester,
+  ) async {
+    await pump(tester);
+    Toast.show(tester.element(askBar), 'Copied');
+    await tester.pumpAndSettle();
+    await hideList(tester);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(tip, findsNothing, reason: 'a toast is up');
+
+    Toast.debugTimeUp();
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(tip, findsOneWidget);
+
+    Toast.show(tester.element(askBar), 'Copied');
+    await tester.pumpAndSettle();
+    expect(tip, findsNothing, reason: 'the toast takes its place');
+    expect(find.text('Copied'), findsOneWidget);
+    Toast.debugTimeUp();
+    await tester.pumpAndSettle();
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+  testWidgets('Tab reaches Turn on and ×', (tester) async {
+    await pump(tester);
+    await hideList(tester);
+    expect(tip, findsOneWidget);
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pump();
+    final reached = <String>{};
+    for (var i = 0; i < 60 && reached.length < 2; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      final focused = FocusManager.instance.primaryFocus?.context;
+      if (focused == null) continue;
+      for (final (name, finder) in [('turn on', turnOn), ('close', close)]) {
+        final target = finder.evaluate().single;
+        var inside = identical(focused, target);
+        focused.visitAncestorElements((element) {
+          if (identical(element, target)) inside = true;
+          return !inside;
+        });
+        if (inside) reached.add(name);
+      }
+    }
+    expect(reached, {'turn on', 'close'});
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+  testWidgets(
+    'lies flat in a wide page, even with text at 1.5×: words, then the keys, '
+    'Turn on and ×',
+    (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await pump(tester);
+      await hideList(tester);
+      final words = tester.getRect(find.text(FocusTip.message));
+      final button = tester.getRect(turnOn);
+      expect(button.left, greaterThan(words.right));
+      expect(button.top, lessThan(words.bottom));
+      expect(
+        tester.getRect(tip).bottom,
+        lessThanOrEqualTo(tester.getRect(askBar).top),
+      );
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+  );
   testWidgets('once per device: closed, it never comes back', (tester) async {
     await pump(tester);
     await hideList(tester);
@@ -329,7 +415,8 @@ void main() {
   }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
   testWidgets(
-    'in a narrow window it starts no further right than the note\'s words',
+    'in a narrow window Turn on goes under the words, and the card stays in '
+    'the page, clear of the title',
     (tester) async {
       await pump(tester, size: const Size(400, 760));
       for (var i = 0; i < 42; i++) {
@@ -339,14 +426,15 @@ void main() {
       await tester.pump(const Duration(seconds: 6));
       await tester.pumpAndSettle();
       expect(tip, findsOneWidget);
-      final headline = tester.allRenderObjects
-          .whereType<RenderNoteLine>()
-          .first;
-      final words = headline.localToGlobal(Offset.zero);
-      expect(tester.getRect(tip).left, lessThanOrEqualTo(words.dx));
+      final card = tester.getRect(tip);
+      final bar = tester.getRect(askBar);
+      expect(card.top, greaterThan(headline(tester).bottom));
+      expect(card.bottom, lessThanOrEqualTo(bar.top));
+      expect(card.left, greaterThanOrEqualTo(bar.left - 1));
+      expect(card.right, lessThanOrEqualTo(bar.right + 1));
       expect(
-        tester.getRect(tip).top,
-        greaterThan(tester.getRect(listButton).bottom),
+        tester.getRect(turnOn).top,
+        greaterThan(tester.getRect(find.text(FocusTip.message)).bottom),
       );
     },
     variant: TargetPlatformVariant.only(TargetPlatform.macOS),
