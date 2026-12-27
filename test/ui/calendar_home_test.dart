@@ -17,7 +17,8 @@ import 'package:kapy_notes/ui/kapy_ai/kapy_ask_bar.dart' show KapyPageBar;
 import 'package:kapy_notes/ui/calendar/calendar_day.dart' show CalendarDay;
 import 'package:kapy_notes/ui/note_tabs.dart' show NoteTabRow;
 import 'package:kapy_notes/ui/sidebar.dart' show FadingFoot;
-import 'package:kapy_notes/ui/spaces_rail.dart' show PhoneSpaces, PhoneTab;
+import 'package:kapy_notes/ui/spaces_rail.dart'
+    show PhoneSpaces, PhoneTab, SpacesRail;
 import 'package:material_ui/material_ui.dart';
 
 import '../fake_kapy_ai.dart';
@@ -323,6 +324,28 @@ void main() {
         }
       }
     }, variant: onMacAndWindows);
+
+    testWidgets('on Linux the way to the list and New lead the first line, '
+        'in the corner over the rail, as in a wide window, with the tabs '
+        'in a row of their own and nothing gone into More', (tester) async {
+      await narrow(tester);
+      expect(ownRow, findsOneWidget);
+      final list = tester.getRect(key('page-show-list'));
+      final more = tester.getRect(key('page-more'));
+      expect(list.center.dy, moreOrLessEquals(more.center.dy, epsilon: 0.5));
+      expect(list.left, lessThan(tester.getRect(key('day-strip-date')).left));
+      expect(
+        tester.getRect(key('page-new')).right,
+        lessThanOrEqualTo(tester.getRect(find.byType(SpacesRail)).right + 16),
+      );
+      for (final shown in [
+        'note-calculations',
+        'page-calendar',
+        'page-kapy-ai',
+      ]) {
+        expect(key(shown), findsOneWidget, reason: shown);
+      }
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
     testWidgets('on a Mac and on Windows the tabs take a row of their own, '
         'and the calculations switch, the calendar and Kapy AI stay in the '

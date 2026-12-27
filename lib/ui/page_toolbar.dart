@@ -238,12 +238,15 @@ class PageToolbar extends StatelessWidget {
       : 0;
 
   /// Whether the way to the list and New keep the row's first line, in the
-  /// same place, whatever goes under it: on a Mac, past its buttons. On
-  /// Windows and Linux, whose caption buttons take the row's end, they lead
-  /// the row of their own under it where the first can't hold both ends,
-  /// as the tabs or the path do.
-  static bool get _listKeepsFirstLine =>
-      WindowChrome.rowAcross && WindowChrome.overlaysContent;
+  /// same place, whatever goes under it, as in a wide window: on a Mac past
+  /// its buttons, and on Windows and Linux in the window's corner over the
+  /// rail, where a path or the tabs take the row's second line and the first
+  /// still holds the right end beside them, the day in its capsule and every
+  /// button out of More ([fits]). Where it can't, as beside Windows' caption
+  /// buttons with a day leading the row or at a larger text size, they lead
+  /// the row's second line, as the tabs or the path do.
+  static bool _listKeepsFirstLine({required bool fits}) =>
+      WindowChrome.rowAcross && (WindowChrome.overlaysContent || fits);
 
   /// From the row's left end to its first capsule: [inset], or, for a row
   /// that starts at the window's own left edge on Windows and Linux
@@ -697,7 +700,24 @@ class PageToolbar extends StatelessWidget {
         // the list, less the room the tabs keep at each stage, or with the
         // tabs and the way back to the list in a row of their own, all of
         // it.
-        final listStays = _listKeepsFirstLine && !listVisible;
+        final listStays =
+            !listVisible &&
+            _listKeepsFirstLine(
+              fits:
+                  below &&
+                  leads == null &&
+                  actions == null &&
+                  members.isEmpty &&
+                  unloadedPictures == 0 &&
+                  width -
+                          inset -
+                          _right(context) -
+                          _listButtonsWidth(offersNew: create != null) -
+                          8 >=
+                      _pathRightEndLeast(context, dated: date != null) +
+                          [calculations, assistant].nonNulls.length *
+                              (CapsuleButton.width + 2),
+            );
         final trailingRoom = below
             ? math.max(
                 0.0,
@@ -745,6 +765,7 @@ class PageToolbar extends StatelessWidget {
                         pathWidth: pathWidth,
                         trailingRoom: trailingRoom,
                         below: below,
+                        listStays: listStays,
                         create: create,
                         unfolds: unfolds,
                         date: date,
@@ -813,6 +834,7 @@ class PageToolbar extends StatelessWidget {
     required double pathWidth,
     required double trailingRoom,
     required bool below,
+    required bool listStays,
     required ({String label, String tooltip, VoidCallback onPressed})? create,
     required Widget Function(Widget child) unfolds,
     required Widget? date,
@@ -848,7 +870,7 @@ class PageToolbar extends StatelessWidget {
       child: RowStart(
         child: Row(
           children: [
-            if (!listVisible && (!below || _listKeepsFirstLine)) ...[
+            if (!listVisible && (!below || listStays)) ...[
               _listButtons(context, create),
               const SizedBox(width: 8),
             ],
