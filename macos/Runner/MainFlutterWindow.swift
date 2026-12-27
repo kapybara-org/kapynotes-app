@@ -211,11 +211,13 @@ final class WindowRootView: NSVisualEffectView {
   }
 }
 
-/// Puts the close, minimise and zoom buttons inside the sidebar's pane, as
-/// Liquid Glass Final M1 draws them: the first 26 in from the window's left,
-/// and all three centred on the toolbar row's middle line, 32 down. AppKit
-/// lays the title bar out again on a resize, a full-screen change or a style
-/// change, so they are placed again after each.
+/// Puts the close, minimise and zoom buttons at the start of the window's
+/// row, which runs across the whole window (KAP-1008): the first 25 in from
+/// the window's left, and all three centred on the row's middle line, 32
+/// down, lower while the row grows with larger text, as Flutter says on the
+/// `kapynotes/window_buttons` channel. AppKit lays the title bar out again on
+/// a resize, a full-screen change or a style change, so they are placed again
+/// after each.
 ///
 /// While only the note shows, they go with the row over it and come back
 /// with it, on the `kapynotes/window_buttons` channel. In full screen they
@@ -229,10 +231,10 @@ final class WindowButtons {
   private var shown = true
 
   /// From the window's left edge to the close button's.
-  static let left: CGFloat = 26
+  static let left: CGFloat = 25
 
-  /// From the window's top edge to the buttons' middle line.
-  static let middle: CGFloat = 32
+  /// From the window's top edge to the buttons' middle line: the row's.
+  private var middle: CGFloat = 32
 
   /// How long they take to fade, as the row does.
   static let fade: TimeInterval = 0.18
@@ -261,13 +263,26 @@ final class WindowButtons {
         forName: NSWindow.willEnterFullScreenNotification, object: window, queue: .main
       ) { [weak self] _ in self?.show(animated: false, always: true) })
     channel.setMethodCallHandler { [weak self] call, result in
-      guard call.method == "setShown", let shown = call.arguments as? Bool else {
+      switch call.method {
+      case "setShown":
+        guard let shown = call.arguments as? Bool else {
+          result(FlutterMethodNotImplemented)
+          return
+        }
+        self?.shown = shown
+        self?.show(animated: true)
+        result(nil)
+      case "setMiddle":
+        guard let middle = call.arguments as? Double, middle > 0 else {
+          result(FlutterMethodNotImplemented)
+          return
+        }
+        self?.middle = CGFloat(middle)
+        self?.place()
+        result(nil)
+      default:
         result(FlutterMethodNotImplemented)
-        return
       }
-      self?.shown = shown
-      self?.show(animated: true)
-      result(nil)
     }
   }
 
@@ -316,7 +331,7 @@ final class WindowButtons {
       let zoom = window.standardWindowButton(.zoomButton),
       let container = close.superview?.superview
     else { return }
-    let height = WindowButtons.middle * 2
+    let height = middle * 2
     var bar = container.frame
     if bar.size.height != height || bar.origin.y != window.frame.height - height {
       bar.size.height = height

@@ -37,6 +37,7 @@ import 'package:kapy_notes/ui/kapy_ai/kapy_ai_panel.dart';
 import 'package:kapy_notes/ui/window_pane.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_settings.dart';
 import 'package:kapy_notes/ui/page_pane.dart';
+import 'package:kapy_notes/ui/split_view.dart' show PageStart;
 import 'package:kapy_notes/ui/spaces_rail.dart';
 import 'package:kapy_notes/ui/settings_dialog.dart';
 import 'package:kapy_notes/ui/settings_rows.dart';
@@ -1057,10 +1058,7 @@ void main() {
       Toast.show(tester.element(_panel), 'Copied');
       await tester.pumpAndSettle();
 
-      expect(
-        tester.getCenter(notice).dx,
-        tester.getCenter(find.byType(PagePane)).dx,
-      );
+      expect(tester.getCenter(notice).dx, _pageCentre(tester));
       expect(
         tester.getRect(notice).right,
         lessThan(tester.getRect(_panel).left),
@@ -1077,10 +1075,7 @@ void main() {
       Toast.show(tester.element(_panel), 'Copied');
       await tester.pumpAndSettle();
 
-      expect(
-        tester.getCenter(notice).dx,
-        tester.getCenter(find.byType(PagePane)).dx,
-      );
+      expect(tester.getCenter(notice).dx, _pageCentre(tester));
       expect(
         tester.getRect(notice).right,
         lessThan(tester.getRect(_panel).left),
@@ -3546,4 +3541,14 @@ void main() {
       expect(sheet, findsOneWidget);
     });
   });
+}
+
+/// The middle of the page, past the pane with the rail and the list, which
+/// the page runs under along with the window's row on a Mac.
+double _pageCentre(WidgetTester tester) {
+  final page = tester.getRect(find.byType(PagePane));
+  final start = find.byType(PageStart).evaluate().isEmpty
+      ? page.left
+      : tester.widget<PageStart>(find.byType(PageStart)).start;
+  return (start + page.right) / 2;
 }

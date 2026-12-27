@@ -1255,6 +1255,10 @@ class RenderFirstFit extends RenderBox
       transform.translateByDouble(size.width - child.size.width, 0, 0, 1);
 
   @override
+  Rect? describeApproximatePaintClip(RenderObject child) =>
+      _clips ? Offset.zero & size : null;
+
+  @override
   bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
     final child = this.child;
     if (child == null) return false;

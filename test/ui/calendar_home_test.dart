@@ -100,9 +100,9 @@ void main() {
     }
 
     await keys('opening the page');
-    await tester.tap(key('sidebar-hide'));
+    await tester.tap(key('page-show-list'));
     await tester.pumpAndSettle();
-    expect(key('sidebar-hide').hitTestable(), findsNothing);
+    expect(key('sidebar-space-title').hitTestable(), findsNothing);
     await keys('hiding the list');
     await tester.tap(key('page-show-list'));
     await tester.pumpAndSettle();

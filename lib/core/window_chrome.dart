@@ -17,7 +17,7 @@ class WindowChrome {
   /// zoom: the first [buttonsLeft] in from the window's left, all three on
   /// the window's row's middle line, [buttonsMiddle] down, at macOS 26's
   /// size and pitch.
-  static const double buttonsLeft = 26;
+  static const double buttonsLeft = 25;
   static const double buttonsMiddle = 32;
   static const double buttonSize = 14;
   static const double buttonPitch = 23;
@@ -36,6 +36,25 @@ class WindowChrome {
 
   /// True where the OS draws window controls over the app's own content.
   static bool get overlaysContent => AppPlatform.isMacOS;
+
+  /// Whether the window's row runs across the whole window, the buttons at
+  /// its start and the list button and New after them in every state, with
+  /// the rail, the list and the page under it: on a Mac, so no edge of a
+  /// card ever meets the buttons (KAP-1008).
+  static bool get rowAcross => overlaysContent;
+
+  /// The window's row's middle line, which the buttons sit on:
+  /// [buttonsMiddle] down, and lower as the row grows with the text.
+  static ValueListenable<bool> get buttonsShown => _buttonsShown;
+  static ValueListenable<double> get rowMiddle => _rowMiddle;
+  static final _rowMiddle = ValueNotifier<double>(buttonsMiddle);
+
+  /// Puts the buttons on the row's middle line, [middle] down.
+  static void placeButtons(double middle) {
+    if (!AppPlatform.isMacOS || middle == _rowMiddle.value) return;
+    _rowMiddle.value = middle;
+    _buttons.invokeMethod<void>('setMiddle', middle).catchError((Object _) {});
+  }
 
   /// Whether the window fills its screen, where macOS keeps the window's
   /// buttons in the menu bar that slides down and draws nothing over the
@@ -69,19 +88,16 @@ class WindowChrome {
 
   /// Forgets what the buttons were last told, as a new window starts.
   @visibleForTesting
-  static void debugReset() => _buttonsShown.value = true;
+  static void debugReset() {
+    _buttonsShown.value = true;
+    _rowMiddle.value = buttonsMiddle;
+  }
 
   /// What the buttons were last told.
   @visibleForTesting
   static bool get debugButtonsShown => _buttonsShown.value;
 
-  /// What the buttons were last told, for a picture test that paints them.
-  @visibleForTesting
-  static ValueListenable<bool> get debugButtonsShownListenable =>
-      _buttonsShown;
-
   /// Whether the app paints the Mac's buttons where macOS would, for picture
-  /// tests, which have no window to draw them.
-  @visibleForTesting
+  /// tests, which have no window to draw them ([DrawnWindowButtons]).
   static bool debugPaintButtons = false;
 }

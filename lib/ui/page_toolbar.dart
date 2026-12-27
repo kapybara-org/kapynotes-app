@@ -17,6 +17,7 @@ import 'member_avatars.dart';
 import 'note_tabs.dart' show NoteTabRow, clickOpensTabBehind;
 import 'toolbar.dart' show UpdateRestartButton;
 import 'side_panel.dart' show SidePanelDock;
+import 'split_view.dart' show PageStart;
 import 'unloaded_pictures_status.dart';
 import 'window_drag_area.dart';
 
@@ -220,6 +221,26 @@ class PageToolbar extends StatelessWidget {
   /// From the page's edges to the row's ends.
   static const double inset = 16;
 
+  /// How far in from the window's left a row across the window starts past
+  /// the Mac's buttons, so the first thing in it, the way to the list, keeps
+  /// as much room from zoom as the buttons keep above them. Nothing in full
+  /// screen, where the buttons are in the menu bar.
+  static double get lead =>
+      WindowChrome.rowAcross && !WindowChrome.fullScreen.value
+      ? WindowChrome.trafficLightsWidth - inset
+      : 0;
+
+  /// In a row across the window with the list open, how much of the row's
+  /// start stands over the list's pane, holding the way to the list and New
+  /// (in the same place as with the list hidden), so the tabs start over
+  /// the page they belong to, as a Mac's split toolbars do. Zero elsewhere.
+  static double _overList(BuildContext context, {required bool listVisible}) {
+    final start = PageStart.of(context);
+    return WindowChrome.rowAcross && listVisible && start > 0
+        ? math.max(start - lead, inset + _listButtonsWidth(offersNew: true) + 8)
+        : 0;
+  }
+
   /// The row's icon buttons, Kapy AI's among them: 28 tall in a capsule.
   static double get buttonExtent => ChromeCapsule.inner;
   static double get buttonRadius => ChromeCapsule.inner / 2;
@@ -255,7 +276,12 @@ class PageToolbar extends StatelessWidget {
     required ToolbarLayout toolbar,
   }) => _extentOf(
     context,
-    width: math.max(0.0, width - toolbar.lead),
+    width: math.max(
+      0.0,
+      width -
+          toolbar.lead -
+          _overList(context, listVisible: toolbar.listVisible),
+    ),
     toolbar: toolbar,
   );
 
@@ -372,7 +398,8 @@ class PageToolbar extends StatelessWidget {
     return 2 * ChromeCapsule.side + day + 2 * CapsuleButton.width + 2;
   }
 
-  /// Whether the row offers New beside the way back to the list.
+  /// Whether the row offers New beside the way back to the list: always on
+  /// a Mac, whose list has no New of its own ([WindowChrome.rowAcross]).
   static bool _offersNew(
     BuildContext context, {
     required bool listVisible,
@@ -380,9 +407,8 @@ class PageToolbar extends StatelessWidget {
     required bool offersNew,
   }) =>
       offersNew &&
-      !listVisible &&
-      !underList &&
-      !KapyAiDock.isOpenBeside(context);
+      (WindowChrome.rowAcross ||
+          !listVisible && !underList && !KapyAiDock.isOpenBeside(context));
 
   /// The row's right inset: its own, and the caption buttons' room where
   /// they lie over it.
@@ -404,13 +430,12 @@ class PageToolbar extends StatelessWidget {
         inset -
         _right(context) -
         16 -
-        (listVisible
-            ? 0
-            : 12 +
-                  CapsuleButton.width +
-                  (offersNew ? CapsuleButton.width + 2 : 0) +
-                  8),
+        (listVisible ? 0 : _listButtonsWidth(offersNew: offersNew) + 8),
   );
+
+  /// The capsule with the way to the list, and New where [offersNew].
+  static double _listButtonsWidth({required bool offersNew}) =>
+      12 + CapsuleButton.width + (offersNew ? CapsuleButton.width + 2 : 0);
 
   @override
   Widget build(BuildContext context) {
@@ -423,6 +448,41 @@ class PageToolbar extends StatelessWidget {
         )
         ? this.create
         : null;
+    final overList = _overList(context, listVisible: listVisible);
+    if (overList == 0) return _toolbar(context, create);
+    final rowHeight = AppControlMetrics.scaleBar(context, height);
+    // One row, whose empty stretches drag the window, over the list's pane
+    // as well as the page.
+    return Stack(
+      key: const ValueKey('page-toolbar'),
+      children: [
+        const Positioned.fill(child: WindowDragArea(child: SizedBox.expand())),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: overList,
+              height: rowHeight,
+              child: Padding(
+                padding: const EdgeInsets.only(left: inset),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: _listButtons(context, create),
+                ),
+              ),
+            ),
+            Expanded(child: _toolbar(context, null, ownRow: false)),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _toolbar(
+    BuildContext context,
+    ({String label, String tooltip, VoidCallback onPressed})? create, {
+    bool ownRow = true,
+  }) {
     final tabs = this.tabs;
     final folded = RowFold.of(context);
     return LayoutBuilder(
@@ -456,8 +516,19 @@ class PageToolbar extends StatelessWidget {
         // the list, less the room the tabs keep at each stage, or with the
         // tabs and the way back to the list in a row of their own, all of
         // it.
+        // A Mac keeps the way to the list and New on the first line, in the
+        // same place, whatever goes under it.
+        final listStays = WindowChrome.rowAcross && !listVisible;
         final trailingRoom = below
-            ? math.max(0.0, width - inset - _right(context))
+            ? math.max(
+                0.0,
+                width -
+                    inset -
+                    _right(context) -
+                    (listStays
+                        ? _listButtonsWidth(offersNew: create != null) + 8
+                        : 0),
+              )
             : _shared(
                 context,
                 constraints.maxWidth,
@@ -470,14 +541,15 @@ class PageToolbar extends StatelessWidget {
           child: child,
         );
         return SizedBox(
-          key: const ValueKey('page-toolbar'),
+          key: ownRow ? const ValueKey('page-toolbar') : null,
           height: rowHeight + (below ? tabsRowHeight(context) : 0),
           child: Stack(
             fit: StackFit.expand,
             children: [
-              const Positioned.fill(
-                child: WindowDragArea(child: SizedBox.expand()),
-              ),
+              if (ownRow)
+                const Positioned.fill(
+                  child: WindowDragArea(child: SizedBox.expand()),
+                ),
               // What the open day navigator covers fades out beneath it.
               FadesUnderCover(
                 child: Column(
@@ -509,7 +581,7 @@ class PageToolbar extends StatelessWidget {
                               // The way back to the list leads the tabs, or
                               // the path, here, so the toolbar's row keeps
                               // all its room for the right end.
-                              if (!listVisible) ...[
+                              if (!listVisible && !listStays) ...[
                                 _listButtons(context, create),
                                 const SizedBox(width: 8),
                               ],
@@ -581,7 +653,7 @@ class PageToolbar extends StatelessWidget {
       child: RowStart(
         child: Row(
           children: [
-            if (!listVisible && !below) ...[
+            if (!listVisible && (!below || WindowChrome.rowAcross)) ...[
               _listButtons(context, create),
               const SizedBox(width: 8),
             ],

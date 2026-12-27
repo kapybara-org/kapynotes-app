@@ -392,13 +392,22 @@ void main() {
     );
 
     testWidgets('is left out while the list shows, beside the page or over '
-        'it', (tester) async {
+        'it, but on a Mac stays beside the way to the list, which leads the '
+        "window's row in every state", (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
       await tester.pumpWidget(harness(toolbar(onNew: () {})));
       expect(newButton, findsNothing);
       await tester.pumpWidget(
         harness(toolbar(listVisible: false, underList: true, onNew: () {})),
       );
       expect(newButton, findsNothing);
+
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      await tester.pumpWidget(
+        harness(toolbar(listVisible: false, underList: true, onNew: () {})),
+      );
+      expect(newButton, findsOneWidget);
+      expect(showList, findsOneWidget);
     });
 
     testWidgets('names what it makes and its chord, and the keyboard reaches '

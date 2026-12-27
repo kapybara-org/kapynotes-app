@@ -1565,11 +1565,11 @@ void main() {
         );
 
         final keepClear = switch (platform) {
-          TargetPlatform.macOS => const Rect.fromLTWH(
+          TargetPlatform.macOS => Rect.fromLTWH(
             0,
             0,
             WindowChrome.trafficLightsWidth,
-            WindowChrome.trafficLightsHeight,
+            WindowChrome.rowMiddle.value + WindowChrome.buttonSize / 2,
           ),
           TargetPlatform.windows => Rect.fromLTWH(
             window.width - WindowChrome.captionWidth,
@@ -1641,7 +1641,7 @@ void main() {
           );
         }
         // In full screen the Mac's buttons are in the menu bar, and the bar
-        // starts beside the rail again.
+        // starts at the window's left.
         if (platform == TargetPlatform.macOS) {
           final clear = tester.getRect(
             find.byKey(const ValueKey('page-show-list')),
