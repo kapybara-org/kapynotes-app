@@ -616,6 +616,9 @@ class StreakMark extends StatelessWidget {
   /// header's size. A screen reader still hears [describe].
   final bool inline;
 
+  /// How far in from the rail's edges its words keep, at any text size.
+  static const double railInset = 4;
+
   /// The inline mark's flame, the room after it, and its words' style.
   static const double inlineIcon = 14;
   static const double inlineGap = 4;
@@ -686,7 +689,18 @@ class StreakMark extends StatelessWidget {
                 )
               : Column(
                   mainAxisSize: MainAxisSize.min,
-                  children: [flame, const SizedBox(height: 3), label],
+                  children: [
+                    flame,
+                    const SizedBox(height: 3),
+                    // At the largest text the words grow only as far as the
+                    // rail is wide, 4 in from each edge.
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: railInset,
+                      ),
+                      child: FittedBox(fit: BoxFit.scaleDown, child: label),
+                    ),
+                  ],
                 );
         },
       ),
