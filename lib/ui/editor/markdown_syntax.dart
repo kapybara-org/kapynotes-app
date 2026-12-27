@@ -1182,6 +1182,13 @@ class MarkdownAnalysis {
 /// [_chunkStarts] for where the cuts go and [_continuesInto] for why one is
 /// sometimes taken back.
 class MarkdownAnalyzer {
+  MarkdownAnalyzer() : _read = _parse;
+
+  MarkdownAnalyzer._(this._read);
+
+  /// How one piece is read: in full for the editor.
+  final _Parts Function(String source) _read;
+
   String? _text;
   MarkdownAnalysis? _analysis;
   Map<String, _Parts> _chunks = const {};
@@ -1251,7 +1258,7 @@ class MarkdownAnalyzer {
     return MarkdownAnalysis._(text, _Parts.join(pieces));
   }
 
-  _Parts _chunkFor(String source) => _chunks[source] ?? _parse(source);
+  _Parts _chunkFor(String source) => _chunks[source] ?? _read(source);
 
   /// [text] read with [line] left blank, so the table it would finish or
   /// grow is read without it. Blanked rather than cut, which leaves every
@@ -1611,24 +1618,145 @@ String _unmask(String value) =>
 String _unmaskAddress(String address) =>
     _unmask(address).replaceAll('%EE%80%80', '*');
 
+md.Markdown _noteMarkdown() => md.Markdown(
+  enableTaskList: true,
+  // Extensions beyond CommonMark and GitHub's: `:smile:` shortcodes, and a
+  // `>>>` quote fence nothing else reads.
+  enableEmoji: false,
+  enableFencedBlockquote: false,
+  enableTable: false,
+  extensions: [
+    const _DisplayMathSyntax(),
+    const NoteTableSyntax(),
+    _InlineMathSyntax(),
+    PlainStrongSyntax(),
+    TextBeforeStrongSyntax(),
+    _WordRun(),
+  ],
+);
+
+/// The fenced and indented code blocks in [text], fences included: what
+/// [MarkdownAnalysis.codeBlocks] gives for the whole note, whether or not
+/// markdown is switched on, read without the rest of what the editor reads.
+///
+/// For whatever reads a note's lines without drawing it, tasks above all: a
+/// line the editor draws as code is text, and nothing may take it for
+/// anything else. Read by the editor's own parser, with its syntaxes and in
+/// its pieces, so the answer is the editor's, and a note read again after an
+/// edit costs only the piece the edit is in.
+List<TextRange> markdownCodeBlocks(String text) =>
+    _codeAnalyzer.analyze(text).codeBlocks;
+
+final _codeAnalyzer = MarkdownAnalyzer._(_parseCode);
+
+/// [_parse], for [markdownCodeBlocks]: the blocks alone, as the parser reads
+/// them before their words.
+///
+/// Reading the words changes no block but one way: in a parent whose words
+/// come in more than one run, such as a tight list item with words, then a
+/// fence, then more words, the parser replaces what sits before each later
+/// run along with it, and a code block there is drawn as words. A piece where
+/// that can happen is read in full, as the editor reads it.
+_Parts _parseCode(String source) {
+  if (source.isEmpty) return _Parts.empty;
+  final document = _noteMarkdown();
+  final List<md.Node> nodes;
+  try {
+    nodes = md.BlockParser(
+      _parserLines(maskOperatorAsterisks(source)),
+      document,
+    ).parseLines();
+  } catch (_) {
+    return _parse(source);
+  }
+  final blocks = <TextRange>[];
+  var wordsMayEatCode = false;
+  bool holdsCode(List<md.Node> nodes) {
+    var found = false;
+    for (final node in nodes) {
+      if (node is! md.Element) continue;
+      if (node.type == 'fencedCodeBlock' || node.type == 'indentedCodeBlock') {
+        final start = node.start.offset.clamp(0, source.length);
+        final end = node.end.offset.clamp(0, source.length);
+        if (end > start) blocks.add(TextRange(start: start, end: end));
+        found = true;
+        continue;
+      }
+      final inside = holdsCode(node.children);
+      found = found || inside;
+      if (inside) {
+        var runs = 0;
+        for (var i = 0; i < node.children.length; i++) {
+          if (node.children[i] is md.UnparsedContent &&
+              (i == 0 || node.children[i - 1] is! md.UnparsedContent)) {
+            runs++;
+          }
+        }
+        wordsMayEatCode = wordsMayEatCode || runs > 1;
+      }
+    }
+    return found;
+  }
+
+  holdsCode(nodes);
+  if (wordsMayEatCode) return _parse(source);
+  blocks.sort((a, b) => a.start.compareTo(b.start));
+  return _Parts(
+    spans: const [],
+    links: const [],
+    tasks: const [],
+    blocks: const [],
+    conceals: const [],
+    ornaments: const [],
+    tables: const [],
+    listItems: const [],
+    atomicPrefixes: const [],
+    codeBlocks: List.unmodifiable(blocks),
+    fencedCode: const [],
+    maths: const [],
+    lineBreaks: const [],
+    unread: const [],
+    literals: const [],
+    addresses: const [],
+    urls: const [],
+    containerMarkers: const [],
+    tail: _tailOf(nodes),
+    hasReferences: document.linkReferences.isNotEmpty,
+  );
+}
+
+/// [source] as the parser's lines: what `Markdown.parse` makes of a text
+/// before it reads its blocks, which the package does not export.
+List<md.Line> _parserLines(String source) {
+  final split = source.split('\n');
+  final lines = <md.Line>[];
+  var offset = 0;
+  for (var i = 0; i < split.length; i++) {
+    if (i == split.length - 1 && split[i].isEmpty) break;
+    var text = split[i];
+    final carriageReturn = text.endsWith('\r');
+    if (carriageReturn) text = text.substring(0, text.length - 1);
+    final start = SourceLocation(offset, column: 0, line: i);
+    offset += text.length;
+    final end = SourceLocation(offset, column: text.length, line: i);
+    SourceSpan? ending;
+    if (i < split.length - 1) {
+      final mark = carriageReturn ? '\r\n' : '\n';
+      ending = SourceSpan(
+        SourceLocation(offset, column: end.column, line: i),
+        SourceLocation(offset + mark.length, column: 0, line: i + 1),
+        mark,
+      );
+      offset += mark.length;
+    }
+    lines.add(md.Line(SourceSpan(start, end, text), lineEnding: ending));
+  }
+  return lines;
+}
+
 _Parts _parse(String source) {
   if (source.isEmpty) return _Parts.empty;
-  final document = md.Markdown(
-    enableTaskList: true,
-    // Extensions beyond CommonMark and GitHub's: `:smile:` shortcodes, and a
-    // `>>>` quote fence nothing else reads.
-    enableEmoji: false,
-    enableFencedBlockquote: false,
-    enableTable: false,
-    extensions: [
-      const _DisplayMathSyntax(),
-      const NoteTableSyntax(),
-      _InlineMathSyntax(),
-      PlainStrongSyntax(),
-      TextBeforeStrongSyntax(),
-      _WordRun(),
-    ],
-  );
+  final document = _noteMarkdown();
   final List<md.Node> nodes;
   try {
     nodes = document.parse(maskOperatorAsterisks(source));

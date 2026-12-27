@@ -5817,6 +5817,20 @@ total to usd''';
       });
     }
 
+    testWidgets('a box drawn as code counts for nothing (KAP-1030)', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        harness('Trip\n```\n- [ ] Book tickets\n```\n- [x] Pack bags'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('1 of 1 done'), findsOneWidget);
+
+      await tester.enterNote('```\n- [ ] Book tickets\n```');
+      await tester.pumpAndSettle();
+      expect(find.textContaining(' done'), findsNothing);
+    });
+
     testWidgets('each task counts once, and an empty box not at all', (
       tester,
     ) async {
