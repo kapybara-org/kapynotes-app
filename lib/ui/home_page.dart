@@ -3305,6 +3305,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           folderId,
           takingOut: true,
         ),
+        onPlace: _placeNotebook,
+        undoPlace: _undoPlace,
         naming: _treeNaming,
         onNamed: _namedInTree,
       ),
@@ -3312,6 +3314,51 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   final _notebookTreeKey = GlobalKey<NotebookTreeState>();
+
+  /// Takes the last notebook moved in the tree back, while its toast shows.
+  VoidCallback? _undoPlace;
+
+  /// Puts a notebook at [index] among [parentId]'s, and says so with an
+  /// Undo: "Moved “Work” into “Home”", "… to the top level", or, beside the
+  /// same ones, "Moved “Work”". Null when it was already there.
+  String? _placeNotebook(String folderId, String? parentId, int index) {
+    final store = widget.folders;
+    final folder = store?.tree.byId(folderId);
+    if (store == null || folder == null) return null;
+    final tree = store.tree;
+    final from = folder.parentId;
+    final at = tree.childrenOf(from).indexWhere((each) => each.id == folderId);
+    if (from == parentId && at == index) return null;
+    final refusal = store.place(folderId, parentId: parentId, index: index);
+    if (refusal != null) {
+      Toast.show(context, folderRefusalText(refusal), isError: true);
+      return null;
+    }
+    final name = '“${folder.name}”';
+    final said = switch (parentId) {
+      _ when parentId == from => 'Moved $name',
+      null => 'Moved $name to the top level',
+      final id => 'Moved $name into “${tree.byId(id)?.name}”',
+    };
+    late final VoidCallback undo;
+    undo = () {
+      if (identical(_undoPlace, undo)) setState(() => _undoPlace = null);
+      store.place(folderId, parentId: from, index: at);
+    };
+    setState(() => _undoPlace = undo);
+    Toast.show(
+      context,
+      said,
+      action: 'Undo',
+      onAction: undo,
+      onGone: () {
+        if (mounted && identical(_undoPlace, undo)) {
+          setState(() => _undoPlace = null);
+        }
+      },
+    );
+    return said;
+  }
 
   /// Names a notebook in the tree, which shows for it: inside a notebook,
   /// unfolded for it, or a new name in its row. Keys typed straight after

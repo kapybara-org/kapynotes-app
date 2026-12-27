@@ -1817,7 +1817,13 @@ class _FolderPickerState extends State<_FolderPicker> {
   /// them out of every notebook (KAP-1008).
   bool get _sorted => AppPlatform.hasPointer && widget.moving == null;
 
-  String get _topLabel => _sorted ? 'Notes' : 'My notes';
+  /// The top, on a computer: "Notes" for notes, taken out of every
+  /// notebook, and "Notebooks" for a notebook, at the top level.
+  String get _topLabel => !AppPlatform.hasPointer
+      ? 'My notes'
+      : widget.moving == null
+      ? 'Notes'
+      : 'Notebooks';
 
   final _query = TextEditingController();
   final _scroll = ScrollController();
@@ -2025,7 +2031,11 @@ class _FolderPickerState extends State<_FolderPicker> {
               key: const ValueKey('folder-pick-top'),
               icon: KapyIcons.noteOutlined,
               label: _topLabel,
-              detail: _sorted ? 'Not in a notebook' : null,
+              detail: !AppPlatform.hasPointer
+                  ? null
+                  : widget.moving == null
+                  ? 'Not in a notebook'
+                  : 'The top level',
               ticked: widget.current.contains(null),
             ),
             final folder when place.recent => row(

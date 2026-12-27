@@ -936,6 +936,13 @@ void main() {
       await tapKey(tester, 'rail-notebooks');
       await rightClick(tester, find.byKey(ValueKey('notebook-row-${work.id}')));
       await tapKey(tester, 'notebook-move-${work.id}');
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('folder-pick-top')),
+          matching: find.text('Notebooks  The top level', findRichText: true),
+        ),
+        findsOneWidget,
+      );
 
       await tapKey(tester, 'folder-pick-${clients.id}');
       expect(find.byKey(const ValueKey('folder-picker')), findsOneWidget);

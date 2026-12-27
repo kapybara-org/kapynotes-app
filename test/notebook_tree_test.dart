@@ -275,6 +275,162 @@ void main() {
       expect(find.byType(LooseNotesPage), findsOneWidget);
     });
 
+    List<String> names(String? parentId) => [
+      for (final folder in goldenFolders.tree.childrenOf(parentId)) folder.name,
+    ];
+
+    Finder said(String words) => find.descendant(
+      of: find.byKey(const ValueKey('note-drop-label')),
+      matching: find.text(words),
+    );
+
+    /// Presses on [folder]'s row and carries it off, then to [to].
+    Future<TestGesture> carry(
+      WidgetTester tester,
+      Folder folder,
+      Offset to,
+    ) async {
+      final drag = await tester.startGesture(
+        tester.getCenter(row(folder)),
+        kind: PointerDeviceKind.mouse,
+      );
+      await drag.moveBy(const Offset(0, 8));
+      await tester.pump();
+      await drag.moveTo(to);
+      await tester.pump();
+      return drag;
+    }
+
+    testWidgets('a notebook carried over the middle of a row goes inside it, '
+        'saying so, with an Undo; over a notebook inside it, it is not '
+        'allowed and says why', (tester) async {
+      await pumpWindow(tester);
+      final home = goldenFolders.create('Home')!;
+      final trips = goldenFolders.create('Trips')!;
+      final lisbon = goldenFolders.create('Lisbon', parentId: trips.id)!;
+      goldenPrefs.setFolderOpen(trips.id, true);
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'rail-notebooks');
+
+      var drag = await carry(tester, trips, tester.getCenter(row(lisbon)));
+      expect(
+        said('Lisbon is inside Trips, so Trips can’t go there'),
+        findsOneWidget,
+      );
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(goldenFolders.tree.byId(trips.id)!.parentId, isNull);
+      expect(find.textContaining('Moved'), findsNothing);
+      expect(pageTitle(tester), isNull, reason: 'no row was opened');
+
+      drag = await carry(tester, trips, tester.getCenter(row(home)));
+      expect(said('Move into Home'), findsOneWidget);
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(goldenFolders.tree.byId(trips.id)!.parentId, home.id);
+      expect(find.text('Moved “Trips” into “Home”'), findsOneWidget);
+      expect(goldenPrefs.openFolders, contains(home.id));
+      expect(pageTitle(tester), isNull);
+
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(goldenFolders.tree.byId(trips.id)!.parentId, isNull);
+      expect(names(null), ['Home', 'Trips']);
+    });
+
+    testWidgets('near a row\'s edge a carried notebook goes between, on a '
+        'line at the level the pointer picks, left for the top level; '
+        'esc puts it down where it was', (tester) async {
+      await pumpWindow(tester);
+      final home = goldenFolders.create('Home')!;
+      final ideas = goldenFolders.create('Ideas', parentId: home.id)!;
+      goldenFolders.create('Reading');
+      final work = goldenFolders.create('Work')!;
+      goldenPrefs.setFolderOpen(home.id, true);
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'rail-notebooks');
+      final line = find.byKey(const ValueKey('notebook-level-line'));
+
+      // Just under Ideas, far right: inside Home, after Ideas.
+      final ideasRect = tester.getRect(row(ideas));
+      var drag = await carry(
+        tester,
+        work,
+        Offset(ideasRect.right - 20, ideasRect.bottom - 2),
+      );
+      expect(line, findsOneWidget);
+      final deep = tester.getRect(line).left;
+      // The same edge, far left: the top level, between Home and Reading.
+      await drag.moveTo(Offset(ideasRect.left + 2, ideasRect.bottom - 2));
+      await tester.pump();
+      expect(tester.getRect(line).left, lessThan(deep));
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(names(null), ['Home', 'Work', 'Reading']);
+      expect(find.text('Moved “Work”'), findsOneWidget);
+
+      drag = await carry(
+        tester,
+        work,
+        Offset(ideasRect.right - 20, ideasRect.bottom - 2),
+      );
+      await tester.pump();
+      expect(line, findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(line, findsNothing);
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(names(null), ['Home', 'Work', 'Reading']);
+      expect(names(home.id), ['Ideas']);
+    });
+
+    testWidgets('the move keys reorder, nest and take out a notebook, say '
+        'where it went, and ⌘Z takes the move back', (tester) async {
+      await pumpWindow(tester);
+      final home = goldenFolders.create('Home')!;
+      final reading = goldenFolders.create('Reading')!;
+      final work = goldenFolders.create('Work')!;
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'rail-notebooks');
+      await tester.tap(row(work));
+      await tester.pumpAndSettle();
+      final mac = AppPlatform.isMacOS;
+      Future<void> move(LogicalKeyboardKey arrow) async {
+        final held = mac
+            ? [LogicalKeyboardKey.alt, LogicalKeyboardKey.meta]
+            : [LogicalKeyboardKey.alt, LogicalKeyboardKey.shift];
+        for (final each in held) {
+          await tester.sendKeyDownEvent(each);
+        }
+        await tester.sendKeyEvent(arrow);
+        for (final each in held.reversed) {
+          await tester.sendKeyUpEvent(each);
+        }
+        await tester.pumpAndSettle();
+      }
+
+      await move(LogicalKeyboardKey.arrowUp);
+      expect(names(null), ['Home', 'Work', 'Reading']);
+      await move(LogicalKeyboardKey.arrowRight);
+      expect(names(home.id), ['Work']);
+      expect(find.text('Moved “Work” into “Home”'), findsOneWidget);
+      expect(goldenPrefs.openFolders, contains(home.id));
+      await move(LogicalKeyboardKey.arrowLeft);
+      expect(names(null), ['Home', 'Work', 'Reading']);
+      expect(find.text('Moved “Work” to the top level'), findsOneWidget);
+
+      final mod = mac
+          ? LogicalKeyboardKey.metaLeft
+          : LogicalKeyboardKey.controlLeft;
+      await tester.sendKeyDownEvent(mod);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+      await tester.sendKeyUpEvent(mod);
+      await tester.pumpAndSettle();
+      expect(names(home.id), ['Work']);
+      expect(goldenFolders.tree.byId(reading.id)!.parentId, isNull);
+    }, variant: TargetPlatformVariant.desktop());
+
     testWidgets('a name that will not do says why under its field, which '
         'stays till a click away leaves it; a name stops at 64 characters', (
       tester,
