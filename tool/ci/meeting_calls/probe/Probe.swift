@@ -3,6 +3,7 @@
 // output, and on which devices in each direction.
 //
 //   Probe <seconds> <label>
+import AppKit
 import CoreAudio
 import Foundation
 
@@ -50,6 +51,22 @@ func names(_ devices: [AudioObjectID]?) -> String {
   return "[" + devices.map { string($0, kAudioObjectPropertyName) }.joined(separator: ", ") + "]"
 }
 
+func outermostApp(_ url: URL?) -> String {
+  guard let url else { return "-" }
+  var path = URL(fileURLWithPath: "/")
+  for component in url.standardizedFileURL.pathComponents.dropFirst() {
+    path.appendPathComponent(component)
+    if component.hasSuffix(".app") { return path.path }
+  }
+  return "-"
+}
+
+func who(_ pid: Int32) -> String {
+  let app = NSRunningApplication(processIdentifier: pid)
+  let location = app?.bundleURL ?? app?.executableURL
+  return "running app \(app?.bundleIdentifier ?? "-") named \(app?.localizedName ?? "-") at \(location?.path ?? "-"), outermost app \(outermostApp(location))"
+}
+
 func streams(_ device: AudioObjectID, _ scope: AudioObjectPropertyScope) -> Int {
   ids(device, kAudioDevicePropertyStreams, scope)?.count ?? -1
 }
@@ -74,7 +91,7 @@ while Date() < end {
     let inDevices = names(ids(process, kAudioProcessPropertyDevices, kAudioObjectPropertyScopeInput))
     let outDevices = names(ids(process, kAudioProcessPropertyDevices, kAudioObjectPropertyScopeOutput))
     let anyDevices = names(ids(process, kAudioProcessPropertyDevices))
-    lines.append("  pid \(pid) \(bundle.isEmpty ? "-" : bundle): input \(input) output \(output); devices in \(inDevices) out \(outDevices) global \(anyDevices)")
+    lines.append("  pid \(pid) \(bundle.isEmpty ? "-" : bundle): input \(input) output \(output); devices in \(inDevices) out \(outDevices) global \(anyDevices)\n    \(who(pid))")
   }
   let now = lines.sorted().joined(separator: "\n")
   if now != last {

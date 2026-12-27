@@ -14,11 +14,18 @@ permissions:
 jobs:
   probe:
     runs-on: macos-15
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - name: The stand-ins and the probe
         run: |
           bash tool/ci/mac_microphone.sh
           bash tool/ci/meeting_calls/setup.sh
-          bash tool/ci/meeting_calls/probe/probe.sh
+          bash tool/ci/meeting_calls/probe/browsers.sh
+      - name: The browsers' screens
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: probe-browsers
+          path: ${{ runner.temp }}/browsers/*.png
+          retention-days: 3
