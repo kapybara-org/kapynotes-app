@@ -915,7 +915,7 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
           label: 'Add to note: $label',
           child: InkWell(
             key: const ValueKey('menu-bar-note-chip'),
-            borderRadius: BorderRadius.circular(7),
+            borderRadius: BorderRadius.circular(AppRadii.control),
             onTap: _picker.toggle,
             child: Container(
               height: 28,
@@ -925,7 +925,7 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
                   ? null
                   : BoxDecoration(
                       color: palette.editorBackground,
-                      borderRadius: BorderRadius.circular(7),
+                      borderRadius: BorderRadius.circular(AppRadii.control),
                       border: Border.all(color: palette.controlBorder),
                     ),
               child: Row(
@@ -1495,7 +1495,7 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
         children: [
           InkWell(
             key: const ValueKey('menu-bar-open-app'),
-            borderRadius: BorderRadius.circular(7),
+            borderRadius: BorderRadius.circular(AppRadii.control),
             onTap: () => unawaited(widget.inWindow((_) {})),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
@@ -1970,9 +1970,9 @@ class _JoinButton extends StatelessWidget {
       button: true,
       child: Material(
         color: palette.controlBackground,
-        borderRadius: BorderRadius.circular(7),
+        borderRadius: BorderRadius.circular(AppRadii.control),
         child: InkWell(
-          borderRadius: BorderRadius.circular(7),
+          borderRadius: BorderRadius.circular(AppRadii.control),
           onTap: onPressed,
           child: SizedBox(
             height: 24,
@@ -2059,7 +2059,7 @@ class _IconButton extends StatelessWidget {
   Widget build(BuildContext context) => Tooltip(
     message: tooltip,
     child: InkWell(
-      borderRadius: BorderRadius.circular(7),
+      borderRadius: BorderRadius.circular(AppRadii.control),
       onTap: onPressed,
       child: Padding(
         padding: EdgeInsets.all(small ? 5 : 6),
