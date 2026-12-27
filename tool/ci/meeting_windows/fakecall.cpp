@@ -1,8 +1,8 @@
 // A stand-in call for the Windows meeting film (KAP-1009), CI only. As the
-// call: a window in front, the microphone held, and the script's sounds for
-// the speakers (the others). As the room, a separate process as a person
-// is: the script's sounds for the microphone's cable (you). Both start at
-// the same moment, so a sound sent to both lands in both at once.
+// call: a window in front, the microphone held and read, and the script's
+// sounds for the speakers (the others). As the room, a separate process as a
+// person is: the script's sounds for the microphone's cable (you). Both start
+// at the same moment, so a sound sent to both lands in both at once.
 //
 //   Call.exe <seconds> <script> <call|room> <start, unix ms>
 //
@@ -87,11 +87,11 @@ class Output {
     client_->SetEventHandle(ready_);
     client_->GetService(IID_PPV_ARGS(&render_));
     client_->GetBufferSize(&size_);
-    return true;
+    // Started now, silent until Run, so starting it changes nothing later.
+    return SUCCEEDED(client_->Start());
   }
 
   void Run(int64_t total, std::atomic<bool>* stop) {
-    client_->Start();
     while (written_ < total && !*stop) {
       WaitForSingleObject(ready_, 200);
       UINT32 padding = 0;
@@ -252,44 +252,63 @@ int wmain(int argc, wchar_t** argv) {
   SetWindowPos(window, HWND_NOTOPMOST, 0, 0, 0, 0,
                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 
-  // The microphone, held as a call app holds it.
-  ComPtr<IMMDevice> mic = DeviceNamed(L"default", true);
-  ComPtr<IAudioClient> capture;
-  if (mic) {
-    mic->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr,
-                  reinterpret_cast<void**>(capture.GetAddressOf()));
-    WAVEFORMATEX* mix = nullptr;
-    capture->GetMixFormat(&mix);
-    capture->Initialize(AUDCLNT_SHAREMODE_SHARED, 0, 2000000, 0, mix, nullptr);
-    capture->Start();
-  }
-  // And read, as a call app does: a stream nobody reads goes quiet once its
-  // buffer fills, and Windows counts it as let go.
-  std::atomic<bool> listening{true};
-  std::thread listener([&] {
-    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-    ComPtr<IAudioCaptureClient> reader;
-    if (capture) capture->GetService(IID_PPV_ARGS(&reader));
-    while (reader && listening) {
-      UINT32 frames = 0;
-      while (SUCCEEDED(reader->GetNextPacketSize(&frames)) && frames > 0) {
-        BYTE* data = nullptr;
-        DWORD flags = 0;
-        if (FAILED(
-                reader->GetBuffer(&data, &frames, &flags, nullptr, nullptr))) {
-          break;
-        }
-        reader->ReleaseBuffer(frames);
-      }
-      Sleep(20);
-    }
-    CoUninitialize();
-  });
   LARGE_INTEGER started, frequency;
   QueryPerformanceFrequency(&frequency);
   Output out_speakers(L"default", speakers);
   const bool opened = out_speakers.Open();
   wait_for_start();
+
+  // The microphone, held and read as a call app does (a stream nobody reads
+  // goes quiet once its buffer fills), and opened again if it's lost: the
+  // cable drops it when an output on it starts, which a real microphone
+  // doesn't.
+  std::atomic<bool> listening{true};
+  std::thread listener([&] {
+    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    while (listening) {
+      ComPtr<IMMDevice> mic = DeviceNamed(L"default", true);
+      ComPtr<IAudioClient> capture;
+      ComPtr<IAudioCaptureClient> reader;
+      WAVEFORMATEX* mix = nullptr;
+      if (!mic ||
+          FAILED(mic->Activate(
+              __uuidof(IAudioClient), CLSCTX_ALL, nullptr,
+              reinterpret_cast<void**>(capture.GetAddressOf()))) ||
+          FAILED(capture->GetMixFormat(&mix)) ||
+          FAILED(capture->Initialize(AUDCLNT_SHAREMODE_SHARED, 0, 2000000, 0,
+                                     mix, nullptr)) ||
+          FAILED(capture->GetService(IID_PPV_ARGS(&reader))) ||
+          FAILED(capture->Start())) {
+        CoTaskMemFree(mix);
+        Sleep(200);
+        continue;
+      }
+      CoTaskMemFree(mix);
+      bool lost = false;
+      while (listening && !lost) {
+        UINT32 frames = 0;
+        HRESULT hr;
+        while (SUCCEEDED(hr = reader->GetNextPacketSize(&frames)) &&
+               frames > 0) {
+          BYTE* data = nullptr;
+          DWORD flags = 0;
+          if (FAILED(hr = reader->GetBuffer(&data, &frames, &flags, nullptr,
+                                            nullptr))) {
+            break;
+          }
+          reader->ReleaseBuffer(frames);
+        }
+        lost = FAILED(hr);
+        Sleep(20);
+      }
+      capture->Stop();
+      if (lost) {
+        std::printf("microphone lost, opened again\n");
+        std::fflush(stdout);
+      }
+    }
+    CoUninitialize();
+  });
   QueryPerformanceCounter(&started);
   const uint64_t unix_ms = unix_now();
   std::printf(
@@ -310,7 +329,6 @@ int wmain(int argc, wchar_t** argv) {
   a.join();
   listening = false;
   listener.join();
-  if (capture) capture->Stop();
   std::printf("call ended\n");
   return 0;
 }
