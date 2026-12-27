@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/platform.dart';
@@ -10,6 +11,8 @@ import 'editor/editor_context_menu.dart' show kapyTextFieldMenu;
 import 'folders_ui.dart' show folderRefusalText;
 import 'notebook_cover.dart';
 import 'notebooks_sidebar.dart' show SidebarNaming;
+import 'tag_ui.dart' show TagPopover;
+import 'tonal_button.dart';
 import 'touch_sheet.dart';
 
 /// A notebook's actions on a phone, as a hold on it in the sidebar or its
@@ -121,6 +124,7 @@ List<List<KapyMenuAction>> desktopNotebookActions({
       value: 'cover',
       label: 'Change cover…',
       icon: KapyIcons.paintBoardOutlined,
+      submenu: true,
     ),
     const KapyMenuAction(
       value: 'move',
@@ -762,6 +766,279 @@ class _CoverSheet extends StatelessWidget {
             ),
           ),
       ],
+    );
+  }
+}
+
+/// Change cover… on a computer (KAP-1008): beside the notebook's menu, its
+/// colours, its patterns and the Kapy drawings, each set as it is clicked.
+/// Done or a click outside closes both; esc comes back to the menu. A cover
+/// changed says so, with Undo. Says whether the menu closes after.
+Future<bool> showCoverPopover(
+  BuildContext context,
+  MenuSpot spot,
+  FolderStore store,
+  String folderId,
+) async {
+  final folder = store.tree.byId(folderId);
+  if (folder == null) return true;
+  final was = lookOf(folder);
+  final done = await showKapyPopover<bool>(
+    context: context,
+    barrierLabel: 'Close cover',
+    pageBuilder: (context, _, _) => CustomSingleChildLayout(
+      delegate: PopoverAtSpot(
+        spot,
+        mediaPadding: MediaQuery.paddingOf(context),
+        beside: true,
+      ),
+      child: ListenableBuilder(
+        listenable: store,
+        builder: (context, _) => switch (store.tree.byId(folderId)) {
+          final folder? => CoverPopover(
+            look: lookOf(folder),
+            onLook: (look) => store.setLook(folderId, look),
+            onDone: () => Navigator.of(context).pop(true),
+            onBack: () => Navigator.of(context).pop(false),
+          ),
+          null => const SizedBox.shrink(),
+        },
+      ),
+    ),
+  );
+  final now = store.tree.byId(folderId);
+  if (now != null && lookOf(now) != was && context.mounted) {
+    Toast.show(
+      context,
+      'New cover for “${now.name}”',
+      action: 'Undo',
+      onAction: () => store.setLook(folderId, was),
+    );
+  }
+  return done ?? true;
+}
+
+/// The cover picker beside a computer's menu: Colour, Pattern and Kapy,
+/// the one [look] wears ringed, then Done. ←→ move along a row and ↑↓
+/// between rows; return or space picks.
+class CoverPopover extends StatelessWidget {
+  const CoverPopover({
+    super.key,
+    required this.look,
+    required this.onLook,
+    required this.onDone,
+    required this.onBack,
+  });
+
+  final NotebookLook look;
+  final ValueChanged<NotebookLook> onLook;
+  final VoidCallback onDone;
+  final VoidCallback onBack;
+
+  static const double width = 280;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final ring = _ring(context);
+    Widget label(String text) => Semantics(
+      header: true,
+      child: Text(
+        text,
+        style: chromeStyle(
+          size: 12,
+          line: 16,
+          weight: AppWeight.regular,
+          color: palette.textTertiary,
+        ),
+      ),
+    );
+    Widget swatch({
+      required String key,
+      required String name,
+      required bool on,
+      required NotebookLook shows,
+    }) => _CoverSwatch(
+      key: ValueKey(key),
+      name: name,
+      on: on,
+      ring: ring,
+      autofocus:
+          on && shows.colour == look.colour && key.startsWith('cover-colour'),
+      onPick: () => onLook(shows),
+      child: NotebookCover(
+        look: shows,
+        width: 24,
+        height: 31,
+        small: true,
+        patternStep: 5,
+      ),
+    );
+    final plain = look.pattern == null && look.kapy == null;
+    return TagPopover(
+      key: const ValueKey('notebook-cover-popover'),
+      width: width,
+      child: CallbackShortcuts(
+        bindings: {const SingleActivator(LogicalKeyboardKey.escape): onBack},
+        child: FocusTraversalGroup(
+          child: Padding(
+            padding: const EdgeInsets.all(10),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: AppSpace.s12,
+              children: [
+                Text(
+                  'Cover',
+                  style: chromeStyle(
+                    size: 15,
+                    line: 20,
+                    weight: AppWeight.semibold,
+                    color: palette.textPrimary,
+                  ),
+                ),
+                label('Colour'),
+                Wrap(
+                  spacing: AppSpace.s8,
+                  runSpacing: AppSpace.s8,
+                  children: [
+                    for (final colour in notebookColours.keys)
+                      swatch(
+                        key: 'cover-colour-$colour',
+                        name: _colourNames[colour]!,
+                        on: look.colour == colour,
+                        shows: NotebookLook(
+                          colour,
+                          pattern: look.pattern,
+                          kapy: look.kapy,
+                        ),
+                      ),
+                  ],
+                ),
+                label('Pattern'),
+                Wrap(
+                  spacing: AppSpace.s8,
+                  runSpacing: AppSpace.s8,
+                  children: [
+                    swatch(
+                      key: 'cover-picture-plain',
+                      name: 'Plain',
+                      on: plain,
+                      shows: NotebookLook(look.colour),
+                    ),
+                    for (final pattern in notebookPatterns)
+                      swatch(
+                        key: 'cover-picture-$pattern',
+                        name: _pictureNames[pattern]!,
+                        on: look.pattern == pattern,
+                        shows: NotebookLook(look.colour, pattern: pattern),
+                      ),
+                  ],
+                ),
+                label('Kapy'),
+                Wrap(
+                  spacing: AppSpace.s8,
+                  runSpacing: AppSpace.s8,
+                  children: [
+                    for (final kapy in notebookKapys)
+                      swatch(
+                        key: 'cover-picture-$kapy',
+                        name: _pictureNames[kapy]!,
+                        on: look.kapy == kapy,
+                        shows: NotebookLook(look.colour, kapy: kapy),
+                      ),
+                  ],
+                ),
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: TonalButton(
+                    key: const ValueKey('notebook-cover-done'),
+                    label: 'Done',
+                    onPressed: onDone,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// One choice in [CoverPopover]: a small cover, ringed while it is the one
+/// worn, and lit under the keyboard.
+class _CoverSwatch extends StatefulWidget {
+  const _CoverSwatch({
+    super.key,
+    required this.name,
+    required this.on,
+    required this.ring,
+    required this.onPick,
+    required this.child,
+    this.autofocus = false,
+  });
+
+  final String name;
+  final bool on;
+  final Color ring;
+  final VoidCallback onPick;
+  final Widget child;
+  final bool autofocus;
+
+  @override
+  State<_CoverSwatch> createState() => _CoverSwatchState();
+}
+
+class _CoverSwatchState extends State<_CoverSwatch> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Semantics(
+      button: true,
+      selected: widget.on,
+      label: widget.name,
+      excludeSemantics: true,
+      onTap: widget.onPick,
+      child: FocusableActionDetector(
+        autofocus: widget.autofocus,
+        mouseCursor: SystemMouseCursors.click,
+        onShowFocusHighlight: (focused) => setState(() => _focused = focused),
+        actions: {
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              widget.onPick();
+              return null;
+            },
+          ),
+        },
+        child: Tooltip(
+          message: widget.name,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: widget.onPick,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(AppRadii.small + 4),
+                border: Border.all(
+                  color: widget.on
+                      ? widget.ring
+                      : _focused
+                      ? palette.textTertiary
+                      : Colors.transparent,
+                  width: 2,
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(2),
+                child: widget.child,
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

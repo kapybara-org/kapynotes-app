@@ -17,6 +17,7 @@ import 'editor_panes.dart'
 import 'editor/editor_context_menu.dart' show kapyTextFieldMenu;
 import 'folders_ui.dart' show folderRefusalText;
 import 'notebook_cover.dart';
+import 'note_tabs.dart' show clickOpensTabBehind;
 import 'notebooks_sidebar.dart' show SidebarNaming;
 import 'notes_list.dart' show NoteListRowFace;
 
@@ -1800,4 +1801,136 @@ class _LevelLine extends StatelessWidget {
       ),
     ],
   );
+}
+
+/// A pinned notebook as a tile among a computer's pins (KAP-1008): its
+/// cover and its name on the control fill, with the notebook it is in after
+/// the name where another pinned notebook has the same one. A click opens
+/// its page, a right click its menu, and a note let go on it goes in.
+class NotebookPinTile extends StatefulWidget {
+  const NotebookPinTile({
+    super.key,
+    required this.tree,
+    required this.folder,
+    required this.selected,
+    required this.onOpen,
+    required this.onMenu,
+    required this.onDrop,
+    this.within,
+  });
+
+  final FolderTree tree;
+  final Folder folder;
+
+  /// Whether the notebook's page is in front.
+  final bool selected;
+
+  /// The name of the notebook [folder] is in, where it is needed to tell
+  /// two pins apart.
+  final String? within;
+  final void Function({required bool behind}) onOpen;
+  final void Function(BuildContext context, Offset at) onMenu;
+  final ValueChanged<List<String>> onDrop;
+
+  @override
+  State<NotebookPinTile> createState() => _NotebookPinTileState();
+}
+
+class _NotebookPinTileState extends State<NotebookPinTile> {
+  bool _hovering = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final desk = palette.desk;
+    final folder = widget.folder;
+    final radius = BorderRadius.circular(
+      AppPlatform.hasPointer ? AppRadii.control : 10,
+    );
+    return NoteFileDrop(
+      tree: widget.tree,
+      folderId: folder.id,
+      onDrop: widget.onDrop,
+      builder: (context, over) => Semantics(
+        button: true,
+        selected: widget.selected,
+        label: [
+          folder.name,
+          ?widget.within,
+          'pinned notebook',
+        ].join(', '),
+        excludeSemantics: true,
+        onTap: () => widget.onOpen(behind: false),
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          onEnter: (_) => setState(() => _hovering = true),
+          onExit: (_) => setState(() => _hovering = false),
+          child: Listener(
+            onPointerDown: (event) {
+              if (event.buttons == kSecondaryButton) {
+                widget.onMenu(context, event.position);
+              }
+            },
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => widget.onOpen(behind: clickOpensTabBehind()),
+              onTertiaryTapUp: (_) => widget.onOpen(behind: true),
+              child: Container(
+                key: ValueKey('notebook-pin-${folder.id}'),
+                constraints: BoxConstraints(
+                  minHeight: MediaQuery.textScalerOf(
+                    context,
+                  ).scale(NoteListRowFace.rowHeight),
+                ),
+                padding: EdgeInsets.symmetric(
+                  horizontal: NoteListRowFace.padding,
+                ),
+                alignment: AlignmentDirectional.centerStart,
+                decoration: BoxDecoration(
+                  color: over
+                      ? Theme.of(context).colorScheme.primaryContainer
+                      : widget.selected || _hovering
+                      ? desk.selected
+                      : desk.control,
+                  border: over ? Border.all(color: palette.accent) : null,
+                  borderRadius: radius,
+                ),
+                child: Row(
+                  spacing: AppSpace.s8,
+                  children: [
+                    SizedBox.square(
+                      dimension: NoteListRowFace.markSlot,
+                      child: Center(child: NotebookMark(look: lookOf(folder))),
+                    ),
+                    Flexible(
+                      child: Text(
+                        folder.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: NoteListRowFace.nameStyle(
+                          palette.textPrimary,
+                          open: widget.selected,
+                        ),
+                      ),
+                    ),
+                    if (widget.within case final within?)
+                      Flexible(
+                        child: Text(
+                          within,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: NoteListRowFace.timeStyle(
+                            palette.textTertiary,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

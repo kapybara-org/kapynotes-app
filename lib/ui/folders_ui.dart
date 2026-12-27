@@ -16,6 +16,8 @@ import 'context_menu.dart';
 import 'editor/editor_context_menu.dart';
 import 'editor_panes.dart' show NoteDragData, NoteDraggable;
 import 'note_tabs.dart' show clickOpensTabBehind;
+import 'notebook_actions.dart' show showCoverPopover;
+import 'notebook_cover.dart' show NotebookMark, lookOf;
 import 'notebook_tree.dart' show NoteDragHold, NoteFileDrop;
 import 'notes_list.dart' show PickBox;
 import 'notes_list.dart' show NoteListRowFace, PhoneCardFace;
@@ -1587,6 +1589,8 @@ Future<bool> runFolderAction(
       );
     case 'move':
       return _moveFolder(context, spot, store, folder);
+    case 'cover':
+      return showCoverPopover(context, spot, store, folder.id);
     case 'delete':
       await _deleteFolder(context, store, notes, folder);
   }
@@ -1944,6 +1948,7 @@ class _FolderPickerState extends State<_FolderPicker> {
         required Key key,
         required KapyIconData icon,
         required String label,
+        Folder? folder,
         String? detail,
         int depth = 1,
         bool ticked = false,
@@ -1965,10 +1970,21 @@ class _FolderPickerState extends State<_FolderPicker> {
               ),
               child: Row(
                 children: [
-                  KapyIcon(
-                    icon,
-                    size: 16,
-                    color: on ? palette.textSecondary : palette.textMuted,
+                  SizedBox.square(
+                    dimension: 16,
+                    child: Center(
+                      child: switch (folder) {
+                        final folder? => Opacity(
+                          opacity: on ? 1 : 0.4,
+                          child: NotebookMark(look: lookOf(folder)),
+                        ),
+                        null => KapyIcon(
+                          icon,
+                          size: 16,
+                          color: on ? palette.textSecondary : palette.textMuted,
+                        ),
+                      },
+                    ),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
@@ -2042,6 +2058,7 @@ class _FolderPickerState extends State<_FolderPicker> {
               index,
               key: ValueKey('folder-pick-recent-${folder.id}'),
               icon: KapyIcons.folderOutlined,
+              folder: folder,
               label: folder.name,
               detail: switch (folder.parentId) {
                 final parentId? => [
@@ -2055,6 +2072,7 @@ class _FolderPickerState extends State<_FolderPicker> {
               index,
               key: ValueKey('folder-pick-${folder.id}'),
               icon: KapyIcons.folderOutlined,
+              folder: folder,
               label: folder.name,
               depth: searching ? 1 : folder.depth + 1,
               detail: switch (folder.parentId) {

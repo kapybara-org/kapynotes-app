@@ -48,6 +48,7 @@ import 'reminders/reminder_time.dart' show atMinute, listWhen;
 import 'notes_list.dart';
 import 'note_lift.dart';
 import 'notebook_actions.dart' show NotebookNameField, phonePinsShown;
+import 'notebook_cover.dart' show lookOf;
 import 'notebooks_sidebar.dart' show NotebooksSidebar, SidebarMenuButton;
 import 'phone_home_header.dart' show PhoneTitleBar;
 import 'recaps/recap_rail.dart';
@@ -247,6 +248,7 @@ class Sidebar extends StatelessWidget {
     this.onPinnedOnlyChanged,
     this.pinnedInDays = false,
     this.pinnedNotebooks = const [],
+    this.notebookPins = const [],
     this.notebookCards = const [],
     this.liftsNotes = false,
     this.grouping = NotesGrouping.byDate,
@@ -505,6 +507,10 @@ class Sidebar extends StatelessWidget {
   /// The pinned notebooks' cards, which lead a phone Home's Pinned.
   final List<Widget> pinnedNotebooks;
 
+  /// The pinned notebooks' tiles, which lead a computer's pins
+  /// ([NotebookPinTile]).
+  final List<Widget> notebookPins;
+
   /// The cards of the notebooks inside the one a phone has open, over its
   /// notes.
   final List<Widget> notebookCards;
@@ -747,12 +753,14 @@ class Sidebar extends StatelessWidget {
   /// A note's row away from the list: on a notebook's page, with the face,
   /// clicks and menu it has here, giving only its time under a heading that
   /// names its day ([clockOnly]). One line, as View › Show previews has it,
-  /// since the notebook's name would say the same on every row.
+  /// and marked with its kind rather than its notebook's cover, since the
+  /// notebook's name and cover would say the same on every row.
   Widget noteTile(Note note, {bool clockOnly = false}) => _row(
     note,
     shared: sharing != null && note.isShared,
     style: NoteRowStyle.row,
     clockOnly: clockOnly,
+    covered: false,
   );
 }
 
@@ -771,6 +779,20 @@ extension on Sidebar {
   /// Whether Move to folder… files [note]: one of the person's own notes,
   /// which the Folders tab lists. Folders hold notes only, and an archived
   /// or Hidden note never shows in one.
+  /// The cover of the notebook [note] is in, for its mark (KAP-1008): null
+  /// for a note in none, or one notebooks don't hold.
+  NotebookLook? _coverOf(Note note) {
+    if (!_files(note) || note.isTrashed) return null;
+    final tree = folders!.store.tree;
+    return switch (tree.folderOf(note.id)) {
+      final id? => switch (tree.byId(id)) {
+        final folder? => lookOf(folder),
+        null => null,
+      },
+      null => null,
+    };
+  }
+
   bool _files(Note note) =>
       folders != null &&
       !_specialMode &&
@@ -1395,6 +1417,7 @@ extension on Sidebar {
     bool previews = false,
     String? placeUnder,
     bool reveals = true,
+    bool covered = true,
   }) => MetaData(
     metaData: NotePickTarget(note.id),
     child: _noteRow(
@@ -1406,6 +1429,7 @@ extension on Sidebar {
       previews: previews,
       placeUnder: placeUnder,
       reveals: reveals,
+      covered: covered,
     ),
   );
 
@@ -1418,6 +1442,7 @@ extension on Sidebar {
     bool previews = false,
     String? placeUnder,
     bool reveals = true,
+    bool covered = true,
   }) => NoteRow(
     key: ValueKey(note.id),
     note: note,
@@ -1430,6 +1455,7 @@ extension on Sidebar {
     laterDay: clockOnly ? null : _laterDay(note),
     givenDay: clockOnly ? _givenDay(note) : null,
     folders: _files(note) && !note.isTrashed ? folders?.store : null,
+    cover: covered && !phone ? _coverOf(note) : null,
     engine: engine,
     now: now,
     query: query,
@@ -1822,11 +1848,21 @@ extension on Sidebar {
     // A desktop's pinned notes as tiles, two across, with View all under
     // them while there are more than fit (KAP-1008).
     void pinTiles() {
-      if (pinned.isEmpty) return;
+      final tiles = <Widget Function()>[
+        for (final pin in notebookPins) () => pin,
+        for (final note in pinned)
+          () => _row(
+            note,
+            shared: sharing != null && note.isShared,
+            style: NoteRowStyle.tile,
+            reveals: false,
+          ),
+      ];
+      if (tiles.isEmpty) return;
       final gapBetween = NotePinTile.gap;
-      for (var index = 0; index < pinned.length; index += 2) {
+      for (var index = 0; index < tiles.length; index += 2) {
         if (index > 0) gap(gapBetween);
-        final pair = pinned.skip(index).take(2).toList();
+        final pair = tiles.skip(index).take(2).toList();
         rows.add(
           (context) => Padding(
             key: index == 0 ? const ValueKey('sidebar-pins') : null,
@@ -1834,17 +1870,8 @@ extension on Sidebar {
             child: Row(
               spacing: gapBetween,
               children: [
-                for (final note in [pair.first, pair.elementAtOrNull(1)])
-                  Expanded(
-                    child: note == null
-                        ? const SizedBox()
-                        : _row(
-                            note,
-                            shared: sharing != null && note.isShared,
-                            style: NoteRowStyle.tile,
-                            reveals: false,
-                          ),
-                  ),
+                for (final tile in [pair.first, pair.elementAtOrNull(1)])
+                  Expanded(child: tile == null ? const SizedBox() : tile()),
               ],
             ),
           ),
@@ -4544,6 +4571,7 @@ class NoteRow extends StatefulWidget {
     this.now = DateTime.now,
     this.folders,
     this.placeUnder,
+    this.cover,
   });
 
   final Note note;
@@ -4705,6 +4733,10 @@ class NoteRow extends StatefulWidget {
   /// The folder whose notes the row is listed under, so its place line
   /// names only the folders inside that one.
   final String? placeUnder;
+
+  /// The cover of the notebook the note is in, for its mark on a computer's
+  /// row and pin ([NoteListRowFace.cover]).
+  final NotebookLook? cover;
 
   @override
   State<NoteRow> createState() => _NoteRowState();
@@ -5044,6 +5076,7 @@ class _NoteRowState extends State<NoteRow> {
         hovering: lit,
         ringed: ringed,
         picking: picking,
+        cover: widget.cover,
       ),
       NoteRowStyle.drawingCard => DrawingCardFace(
         note: note,
@@ -5077,6 +5110,7 @@ class _NoteRowState extends State<NoteRow> {
       ),
       NoteRowStyle.row || NoteRowStyle.touch => NoteListRowFace(
         touch: touch,
+        cover: touch ? null : widget.cover,
         timeMark: upcoming && (touch || live == null)
             ? (noteTime.alert ? ReminderIcons.bell : KapyIcons.scheduleRounded)
             : null,

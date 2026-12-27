@@ -198,7 +198,7 @@ import 'settings/sharing_section.dart' show SharingStart;
 import 'tag_colours.dart';
 import 'tag_ui.dart';
 import 'notebook_actions.dart';
-import 'notebook_cover.dart' show NotebookCard, nextLook;
+import 'notebook_cover.dart' show NotebookCard, lookOf, nextLook;
 import 'notebook_page.dart';
 import 'notebook_tree.dart';
 import 'notebooks_sidebar.dart';
@@ -3477,8 +3477,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   /// Does what a notebook's one menu names, from its row, card, cover or
-  /// page, or from More while it is in front. Move to… runs beside the menu
-  /// it came from instead.
+  /// page, or from More while it is in front. Change cover… and Move to…
+  /// run beside the menu they came from instead.
   void _runDesktopNotebookAction(String action, Folder folder) {
     final store = widget.folders!;
     switch (action) {
@@ -3490,8 +3490,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         _nameInTree(SidebarNaming.create(parentId: folder.id));
       case 'rename':
         _nameInTree(SidebarNaming.rename(folderId: folder.id));
-      case 'cover':
-        unawaited(showCoverSheet(context, store, folder.id));
       case 'pin':
         togglePinnedNotebook(
           context,
@@ -7236,6 +7234,36 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// Cards for [folders], each opening its page and offering its menu on a
   /// hold: Home's pinned notebooks, or those inside the one open.
+  /// The pinned notebooks as tiles leading a computer's pins (KAP-1008).
+  List<Widget> _notebookPins() {
+    final store = widget.folders;
+    if (store == null || _touchLayout) return const [];
+    final tree = store.tree;
+    final pinned = tree.pinned;
+    return [
+      for (final folder in pinned)
+        NotebookPinTile(
+          key: ValueKey('notebook-pin-tile-${folder.id}'),
+          tree: tree,
+          folder: folder,
+          selected: _notebookInFront == folder.id,
+          within:
+              pinned.any(
+                (other) => other.id != folder.id && other.name == folder.name,
+              )
+              ? switch (folder.parentId) {
+                  final parentId? => tree.byId(parentId)?.name,
+                  null => null,
+                }
+              : null,
+          onOpen: ({required behind}) => _openFolder(folder.id, behind: behind),
+          onMenu: (from, at) =>
+              unawaited(_desktopNotebookMenu(from, folder, at)),
+          onDrop: (noteIds) => fileNotes(context, store, noteIds, folder.id),
+        ),
+    ];
+  }
+
   List<Widget> _notebookCards(List<Folder> folders, {required String key}) {
     final tree = widget.folders?.tree;
     if (tree == null) return const [];
@@ -8034,6 +8062,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       onPinnedOnlyChanged: (value) =>
                           setState(() => _pinnedOnly = value),
                       pinnedInDays: !_pinnedApart,
+                      notebookPins:
+                          space == LibrarySpace.notes &&
+                              _sidebarTab == SidebarTab.mine &&
+                              !_foldersShown &&
+                              !_specialMode
+                          ? _notebookPins()
+                          : const [],
                       windowBar: SidebarWindowBar(
                         title: pinnedPage ? 'Pinned' : _listTitle,
                         count: pinnedPage
@@ -9263,6 +9298,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 id: '${tab.id}',
                 title: folder.name,
                 icon: KapyIcons.folderOutlined,
+                cover: lookOf(folder),
                 pinned: tab.pinned,
               ),
           ] else if (widget.notes.byId(tab.noteId) case final note?)
@@ -9270,6 +9306,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               id: '${tab.id}',
               title: note.name,
               icon: _tabIcon(note),
+              cover: _coverOf(note),
               pinned: tab.pinned,
               listedUnder: _listedUnder(note, pinned: tab.pinned),
               noteId: tab.noteIds.length == 1 ? note.id : null,
@@ -9314,6 +9351,26 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   /// The rail's icon for where a tab's note lives.
+  /// The cover of the notebook [note] is in, for its tab's mark: null for a
+  /// note in none, or one notebooks don't hold.
+  NotebookLook? _coverOf(Note note) {
+    final tree = widget.folders?.tree;
+    if (tree == null ||
+        note.isTrashed ||
+        note.isArchived ||
+        note.isHidden ||
+        !_canFile(note)) {
+      return null;
+    }
+    return switch (tree.folderOf(note.id)) {
+      final id? => switch (tree.byId(id)) {
+        final folder? => lookOf(folder),
+        null => null,
+      },
+      null => null,
+    };
+  }
+
   static KapyIconData _tabIcon(Note note) => note.isDrawing
       ? KapyIcons.penRounded
       : note.isShared
