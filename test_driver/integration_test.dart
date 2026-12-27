@@ -1053,7 +1053,33 @@ Future<String?> _record(String device, String name) async {
   if (!_name.hasMatch(name)) return 'not a recording name: $name';
   if (_recording case final going?) return 'already recording ${going.name}';
   await Directory('build/screenshots').create(recursive: true);
-  if (_isSimulator(device)) await _endLeftoverRecorder(device);
+  if (_isSimulator(device)) {
+    await _endLeftoverRecorder(device);
+    // A film's status bar says the same on every take: 9:41, full bars and
+    // a full battery.
+    await Process.run('xcrun', [
+      'simctl',
+      'status_bar',
+      device,
+      'override',
+      '--time',
+      '9:41',
+      '--dataNetwork',
+      'wifi',
+      '--wifiMode',
+      'active',
+      '--wifiBars',
+      '3',
+      '--cellularMode',
+      'active',
+      '--cellularBars',
+      '4',
+      '--batteryState',
+      'charged',
+      '--batteryLevel',
+      '100',
+    ]);
+  }
   final process = _isSimulator(device)
       ? await Process.start('xcrun', [
           'simctl',
@@ -1102,6 +1128,7 @@ Future<String?> _stopRecording(String device) async {
   if (_isSimulator(device)) {
     process.kill(ProcessSignal.sigint);
     final code = await process.exitCode.timeout(const Duration(seconds: 30));
+    await Process.run('xcrun', ['simctl', 'status_bar', device, 'clear']);
     return code == 0 ? null : 'recordVideo ended with $code';
   }
   final stop = await Process.run('adb', [

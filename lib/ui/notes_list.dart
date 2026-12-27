@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../calc/engine.dart';
 import '../core/platform.dart';
 import '../core/theme.dart';
+import '../data/folders.dart' show NotebookLook;
 import '../data/layout_prefs.dart' show NotesGrouping;
 import '../data/note.dart';
 import '../data/note_attachment.dart';
@@ -24,6 +25,7 @@ import 'draw/drawing_painter.dart';
 import 'editor/editor_context_menu.dart';
 import 'hugged_text.dart';
 import 'note_hover_preview.dart' show NotePreviewQuiet;
+import 'notebook_cover.dart' show NotebookMark;
 import 'notes_grouping.dart';
 import 'sidebar.dart' show archiveIcon, hiddenIcon, trashIcon;
 import 'tag_colours.dart';
@@ -545,6 +547,7 @@ class NoteListRowFace extends StatelessWidget {
     this.previews = false,
     this.timeHidden = false,
     this.timeMark,
+    this.cover,
   });
 
   final Note note;
@@ -610,6 +613,11 @@ class NoteListRowFace extends StatelessWidget {
   /// stands in its place under the pointer.
   final bool timeHidden;
 
+  /// The cover of the notebook the note is in, its mark in place of
+  /// [markOf] (KAP-1008). Null for a note in no notebook, and on a
+  /// notebook's own page, where every row's cover would be the same.
+  final NotebookLook? cover;
+
   /// The height of a desktop's one-line row before the reader's text size:
   /// 30 beside a pointer and 44 under a finger, on a tablet's list
   /// (KAP-1008).
@@ -647,6 +655,22 @@ class NoteListRowFace extends StatelessWidget {
       : glance.media.contains(NoteMedia.voice)
       ? KapyIcons.audioWaveOutlined
       : KapyIcons.noteOutlined;
+
+  /// A note's mark at [size]: [cover], the cover of the notebook it is in,
+  /// or for a note in no notebook [markOf] in [color].
+  static Widget markFor(
+    Note note,
+    NoteGlance glance, {
+    required NotebookLook? cover,
+    required double size,
+    required Color color,
+  }) => switch (cover) {
+    final cover? => NotebookMark(
+      key: const ValueKey('note-mark-cover'),
+      look: cover,
+    ),
+    null => KapyIcon(markOf(note, glance), size: size, color: color),
+  };
 
   /// [time] with [timeMark] before it, if any.
   Widget _marked(Widget time, {required double size, required Color color}) =>
@@ -773,8 +797,10 @@ class NoteListRowFace extends StatelessWidget {
           key: const ValueKey('note-row-mark'),
           dimension: markSlot,
           child: Center(
-            child: KapyIcon(
-              markOf(note, glance),
+            child: markFor(
+              note,
+              glance,
+              cover: cover,
               size: AppPlatform.hasPointer ? 16 : 18,
               color: marked ? palette.textPrimary : palette.textSecondary,
             ),
@@ -1126,6 +1152,7 @@ class NotePinTile extends StatelessWidget {
     required this.hovering,
     this.ringed = false,
     this.picking,
+    this.cover,
   });
 
   final Note note;
@@ -1134,6 +1161,9 @@ class NotePinTile extends StatelessWidget {
   final bool hovering;
   final bool ringed;
   final bool? picking;
+
+  /// [NoteListRowFace.cover].
+  final NotebookLook? cover;
 
   /// Room between two tiles, across and down.
   static double get gap => AppPlatform.hasPointer ? AppSpace.s4 : AppSpace.s8;
@@ -1175,8 +1205,10 @@ class NotePinTile extends StatelessWidget {
           SizedBox.square(
             dimension: NoteListRowFace.markSlot,
             child: Center(
-              child: KapyIcon(
-                NoteListRowFace.markOf(note, glance),
+              child: NoteListRowFace.markFor(
+                note,
+                glance,
+                cover: cover,
                 size: AppPlatform.hasPointer ? 14 : 18,
                 color: palette.textSecondary,
               ),

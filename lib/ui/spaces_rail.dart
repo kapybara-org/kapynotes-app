@@ -24,7 +24,8 @@ import 'context_menu.dart';
 import 'floating_glass.dart';
 import 'focus_ring.dart';
 import 'installed_version.dart';
-import 'page_turn.dart' show TabPages, TabSwipe, TabSwipeArea;
+import 'notebook_tree.dart' show NoteDragHold;
+import 'page_turn.dart' show SidePull, TabPages, TabSwipe, TabSwipeArea;
 import 'phone_home_header.dart' show PhoneTitleBar;
 import 'pro_crown.dart';
 import 'profile_avatar.dart';
@@ -81,6 +82,10 @@ class SpacesRail extends StatelessWidget {
     this.onStopKeepingOnTop,
     this.onTopShortcut,
     this.spaceShortcuts = const {},
+    this.onNotebooks,
+    this.onNotebooksHeld,
+    this.notebooksShown = false,
+    this.notebooksShortcut,
   });
 
   /// The space the list is showing.
@@ -141,6 +146,19 @@ class SpacesRail extends StatelessWidget {
   /// The keys that open each space, named after its name in the tooltip.
   final Map<LibrarySpace, ShortcutBinding> spaceShortcuts;
 
+  /// Notebooks, under Notes: it turns the sidebar into the notebooks' tree.
+  /// Null leaves it off the rail, as a build without notebooks has none.
+  final VoidCallback? onNotebooks;
+
+  /// A note held over Notebooks a moment: the tree springs open under the
+  /// pointer for the drop. [onNotebooks] when null.
+  final VoidCallback? onNotebooksHeld;
+
+  /// Whether the sidebar shows the tree, which lights Notebooks rather than
+  /// Notes.
+  final bool notebooksShown;
+  final ShortcutBinding? notebooksShortcut;
+
   /// The rail's width (A · Quiet rail): 36 icons with 10 either side.
   static const double width = 56;
 
@@ -158,6 +176,8 @@ class SpacesRail extends StatelessWidget {
     final streak = this.streak;
     final onAccountPressed = this.onAccountPressed;
     final onStopKeepingOnTop = this.onStopKeepingOnTop;
+    final onNotebooks = this.onNotebooks;
+    final notebooksShown = onNotebooks != null && this.notebooksShown;
 
     Widget destination(
       LibrarySpace destination, {
@@ -173,7 +193,9 @@ class SpacesRail extends StatelessWidget {
         [label, ?waiting].join(' · '),
         ?spaceShortcuts[destination]?.keycapLabel,
       ].join('  '),
-      selected: destination == space,
+      selected:
+          destination == space &&
+          !(notebooksShown && destination == LibrarySpace.notes),
       onPressed: () => onSelected(destination),
       semanticLabel: semanticLabel ?? label,
       badge: badge,
@@ -240,6 +262,24 @@ class SpacesRail extends StatelessWidget {
                                 icon: KapyIcons.noteOutlined,
                                 label: 'Notes',
                               ),
+                              if (onNotebooks case final onNotebooks?)
+                                NoteDragHold(
+                                  onHeld: onNotebooksHeld ?? onNotebooks,
+                                  label: 'Keep holding to open Notebooks',
+                                  child: _SpaceItem(
+                                    key: const ValueKey('rail-notebooks'),
+                                    icon: KapyIcons.notebooksRail,
+                                    tooltip: [
+                                      'Notebooks',
+                                      ?notebooksShortcut?.keycapLabel,
+                                    ].join('  '),
+                                    selected:
+                                        notebooksShown &&
+                                        space == LibrarySpace.notes,
+                                    onPressed: onNotebooks,
+                                    semanticLabel: 'Notebooks',
+                                  ),
+                                ),
                               if (tasks)
                                 destination(
                                   LibrarySpace.tasks,
@@ -491,10 +531,53 @@ class _RailItem extends StatefulWidget {
     this.semanticLabel,
     this.dot = false,
     this.touch = false,
+    this.labelScaler,
   });
 
   final KapyIconData icon;
   final String label;
+
+  /// The size the name is set at, the rail's other names' too ([fitting]);
+  /// null sets it at the text size.
+  final TextScaler? labelScaler;
+
+  /// The tile's width, its name's room inside it either side.
+  static const double width = 60;
+
+  /// One text size for every name in [labels]: the text size, or the
+  /// largest at which the longest still fits in a tile, so that no name is
+  /// set smaller than the rest.
+  static TextScaler fitting(TextScaler scaler, Iterable<String> labels) {
+    final style = _railLabel(const Color(0x00000000), weight: AppWeight.medium);
+    double widest(TextScaler scaler) {
+      var widest = 0.0;
+      for (final label in labels) {
+        final painter = TextPainter(
+          text: TextSpan(text: label, style: style),
+          textDirection: TextDirection.ltr,
+          textScaler: scaler,
+          maxLines: 1,
+        )..layout();
+        widest = math.max(widest, painter.width);
+        painter.dispose();
+      }
+      return widest;
+    }
+
+    // Its letters' spacing keeps as the text shrinks, so it takes a step
+    // or two to come in under the width.
+    final size = style.fontSize!;
+    var scaled = scaler.scale(size);
+    var fitted = scaler;
+    for (var step = 0; step < 4; step++) {
+      final wide = widest(fitted);
+      if (wide <= width) break;
+      scaled *= width / wide;
+      fitted = TextScaler.linear(scaled / size);
+    }
+    return fitted;
+  }
+
   final bool selected;
   final VoidCallback onPressed;
   final String? semanticLabel;
@@ -523,8 +606,11 @@ class _RailItemState extends State<_RailItem> {
     final tile = AnimatedContainer(
       duration: const Duration(milliseconds: 120),
       curve: Curves.easeOutCubic,
-      width: 60,
-      height: 60,
+      width: _RailItem.width,
+      // At the largest text the tile grows taller rather than spill its
+      // name, which keeps inside its width.
+      constraints: const BoxConstraints(minHeight: 60),
+      padding: const EdgeInsets.symmetric(vertical: 6),
       decoration: BoxDecoration(
         color: selected
             ? palette.selectedBackground
@@ -538,6 +624,7 @@ class _RailItemState extends State<_RailItem> {
         alignment: Alignment.center,
         children: [
           Column(
+            mainAxisSize: MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Stack(
@@ -561,16 +648,19 @@ class _RailItemState extends State<_RailItem> {
                 ],
               ),
               const SizedBox(height: 5),
-              Text(
-                widget.label,
-                maxLines: 1,
-                softWrap: false,
-                overflow: TextOverflow.fade,
-                style: _railLabel(
-                  ink,
-                  weight: widget.touch && selected
-                      ? AppWeight.medium
-                      : AppWeight.regular,
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  widget.label,
+                  maxLines: 1,
+                  softWrap: false,
+                  textScaler: widget.labelScaler,
+                  style: _railLabel(
+                    ink,
+                    weight: widget.touch && selected
+                        ? AppWeight.medium
+                        : AppWeight.regular,
+                  ),
                 ),
               ),
             ],
@@ -615,6 +705,9 @@ class StreakMark extends StatelessWidget {
   /// A phone's Home header: the flame before the bare day count, at the
   /// header's size. A screen reader still hears [describe].
   final bool inline;
+
+  /// How far in from the rail's edges its words keep, at any text size.
+  static const double railInset = 4;
 
   /// The inline mark's flame, the room after it, and its words' style.
   static const double inlineIcon = 14;
@@ -686,7 +779,18 @@ class StreakMark extends StatelessWidget {
                 )
               : Column(
                   mainAxisSize: MainAxisSize.min,
-                  children: [flame, const SizedBox(height: 3), label],
+                  children: [
+                    flame,
+                    const SizedBox(height: 3),
+                    // At the largest text the words grow only as far as the
+                    // rail is wide, 4 in from each edge.
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: railInset,
+                      ),
+                      child: FittedBox(fit: BoxFit.scaleDown, child: label),
+                    ),
+                  ],
                 );
         },
       ),
@@ -1353,6 +1457,13 @@ class TouchRail extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final streak = this.streak;
+    final labelScaler = _RailItem.fitting(MediaQuery.textScalerOf(context), [
+      'Notes',
+      'Notebooks',
+      if (showKapyAi) 'Kapy AI',
+      if (tasks) 'Tasks',
+      'Calendar',
+    ]);
     Widget destination(
       TouchSpace to,
       KapyIconData icon,
@@ -1369,6 +1480,7 @@ class TouchRail extends StatelessWidget {
         semanticLabel: dot ? '$label, new in Shared' : null,
         dot: dot,
         touch: true,
+        labelScaler: labelScaler,
       ),
     );
     return FocusTraversalGroup(
@@ -1508,9 +1620,9 @@ class PhoneSpaces extends StatefulWidget {
     this.canSwipe,
     this.showTasks = true,
     this.ask,
-    this.notesDot = false,
     this.onTapPlus,
     this.plusLabel = 'New',
+    this.pullBefore,
   });
 
   final PhoneTab tab;
@@ -1535,14 +1647,13 @@ class PhoneSpaces extends StatefulWidget {
   /// tab and the + once they shrink; null for none.
   final Widget? ask;
 
-  /// Whether something waits in Shared, under Notes' Folders heading: a clay
-  /// dot on Notes' icon, for a tab other than Notes to show it.
-  final bool notesDot;
-
   /// What a tap on the + does instead of opening New, such as Tasks adding a
   /// task, under [plusLabel]; a hold still opens New.
   final VoidCallback? onTapPlus;
   final String plusLabel;
+
+  /// What a swipe right on Notes, the first tab, pulls in: the sidebar.
+  final SidePull? pullBefore;
 
   static const double _barHeight = 62;
   static const double _barLift = 22;
@@ -1924,6 +2035,7 @@ class _PhoneSpacesState extends State<PhoneSpaces>
                     canStart: widget.canSwipe,
                     travel: _travel,
                     swipe: _swipe,
+                    pullBefore: widget.pullBefore,
                   ),
                 ),
               ),
@@ -2076,9 +2188,6 @@ class _PhoneSpacesState extends State<PhoneSpaces>
                                             0.12 *
                                                 _near(index, step) *
                                                 _lively.value,
-                                  dot:
-                                      item.to == PhoneTab.notes &&
-                                      widget.notesDot,
                                   onPressed: () => _select(item.to),
                                 ),
                               ),
@@ -2322,8 +2431,7 @@ class _Below extends CustomClipper<Rect> {
 
 /// One of the bar's destinations: its icon over its name in a 54 pt
 /// capsule, brighter as the selection nears it and magnified by [magnify]
-/// as the selection passes, and a 6 pt clay dot on the icon's corner while
-/// something new waits there.
+/// as the selection passes.
 class _BarItem extends StatelessWidget {
   const _BarItem({
     super.key,
@@ -2334,7 +2442,6 @@ class _BarItem extends StatelessWidget {
     required this.near,
     required this.magnify,
     required this.onPressed,
-    this.dot = false,
   });
 
   final GlassLook look;
@@ -2346,7 +2453,6 @@ class _BarItem extends StatelessWidget {
   final double near;
   final double magnify;
   final VoidCallback onPressed;
-  final bool dot;
 
   @override
   Widget build(BuildContext context) {
@@ -2358,26 +2464,7 @@ class _BarItem extends StatelessWidget {
     final face = Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        Stack(
-          clipBehavior: Clip.none,
-          children: [
-            KapyIcon(icon, size: 21, color: ink),
-            if (dot)
-              Positioned(
-                top: -1,
-                right: -2,
-                child: Container(
-                  key: const ValueKey('bar-notes-dot'),
-                  width: 6,
-                  height: 6,
-                  decoration: const BoxDecoration(
-                    color: waitingMarker,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-              ),
-          ],
-        ),
+        KapyIcon(icon, size: 21, color: ink),
         const SizedBox(height: 2),
         Text(
           label,
@@ -2404,7 +2491,7 @@ class _BarItem extends StatelessWidget {
       container: true,
       button: true,
       selected: selected,
-      label: dot ? '$label, new in Shared' : label,
+      label: label,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onPressed,
