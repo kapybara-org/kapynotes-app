@@ -26,8 +26,8 @@ void main() {
   late CallSense sense;
   late List<String> said;
 
-  void start({String own = ''}) {
-    sense = CallSense(ownBundleId: own);
+  void start({String own = '', Future<bool> Function()? callOnCalendar}) {
+    sense = CallSense(ownBundleId: own, callOnCalendar: callOnCalendar);
     said = [];
     sense.calls.listen(
       (change) => said.add(switch (change) {
@@ -205,6 +205,89 @@ void main() {
         hasLength(2),
         reason: 'its sound fell back to the microphone',
       );
+    });
+  });
+
+  group('a browser on a headset, its sound on its microphone only', () {
+    test('counts once it has held the microphone for 10 s', () {
+      fakeAsync((time) {
+        var asked = 0;
+        start(
+          callOnCalendar: () async {
+            asked++;
+            return false;
+          },
+        );
+        listen(_chromeMic);
+        play(_chromeMic, onItsMicrophoneOnly: true);
+        time.elapse(const Duration(seconds: 5));
+        expect(said, isEmpty, reason: 'a voice search is shorter');
+        time.elapse(const Duration(milliseconds: 4900));
+        expect(said, isEmpty);
+        time.elapse(const Duration(milliseconds: 100));
+        expect(said, ['started 710']);
+        expect(asked, 1, reason: 'the calendar is read once');
+        play(_chromeMic, on: false);
+        listen(_chromeMic, on: false);
+        expect(said, ['started 710', 'ended 710']);
+      });
+    });
+
+    test('counts after 3 s while a meeting with a call link is on', () {
+      fakeAsync((time) {
+        start(callOnCalendar: () async => true);
+        listen(_chromeMic);
+        play(_chromeMic, onItsMicrophoneOnly: true);
+        time.elapse(const Duration(milliseconds: 2900));
+        expect(said, isEmpty);
+        time.elapse(const Duration(milliseconds: 100));
+        expect(said, ['started 710']);
+      });
+    });
+
+    test('a calendar slower than 3 s still counts it at once when it says '
+        'yes, and one that fails leaves the 10 s', () {
+      fakeAsync((time) {
+        start(
+          callOnCalendar: () =>
+              Future.delayed(const Duration(seconds: 4), () => true),
+        );
+        listen(_chromeMic);
+        play(_chromeMic, onItsMicrophoneOnly: true);
+        time.elapse(const Duration(milliseconds: 3900));
+        expect(said, isEmpty);
+        time.elapse(const Duration(milliseconds: 100));
+        expect(said, ['started 710']);
+        listen(_chromeMic, on: false);
+        play(_chromeMic, on: false);
+
+        start(callOnCalendar: () async => throw StateError('no calendar'));
+        listen(_chromeMic);
+        play(_chromeMic, onItsMicrophoneOnly: true);
+        time.elapse(const Duration(milliseconds: 9900));
+        expect(said, isEmpty);
+        time.elapse(const Duration(milliseconds: 100));
+        expect(said, ['started 710']);
+      });
+    });
+
+    test('is no call while it only listens, however long', () {
+      fakeAsync((time) {
+        start(callOnCalendar: () async => true);
+        listen(_chromeMic);
+        time.elapse(const Duration(minutes: 1));
+        expect(said, isEmpty);
+      });
+    });
+
+    test('nor is any other app, with or without a meeting on', () {
+      fakeAsync((time) {
+        start(callOnCalendar: () async => true);
+        listen(_call);
+        play(_call, onItsMicrophoneOnly: true);
+        time.elapse(const Duration(minutes: 1));
+        expect(said, isEmpty);
+      });
     });
   });
 

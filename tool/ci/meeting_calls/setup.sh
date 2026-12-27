@@ -4,8 +4,8 @@
 #
 #   bash tool/ci/meeting_calls/setup.sh
 #
-# Builds StandIn.swift into three apps with names of their own (a listener,
-# Stand-in Call A and B), lets each use the microphone, and leaves driver.py
+# Builds StandIn.swift into four apps with names of their own (a listener,
+# Stand-in Call A and B, and a browser under a browser's bundle id), lets each use the microphone, and leaves driver.py
 # on 127.0.0.1:47392 opening and stopping them as the test asks, for as long
 # as the job runs. Like mac_tests.sh it refuses to run anywhere but CI.
 set -euo pipefail
@@ -37,6 +37,8 @@ PLIST
 standin 'Stand-in Listener' com.example.kapy292.listener
 standin 'Stand-in Call A' com.example.kapy292.calla
 standin 'Stand-in Call B' com.example.kapy292.callb
+# Vivaldi's id, which the app counts as a browser; no runner has Vivaldi.
+standin 'Stand-in Browser' com.vivaldi.Vivaldi
 
 # The grants go where the film's did on macos-15, the user's database, as
 # the app and the bundle's signature. That database exists only once
@@ -51,7 +53,8 @@ fi
 grant() { # $1 database, $2 service, $3 client, $4 client type, $5 csreq hex or NULL
   sudo sqlite3 "$1" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, csreq, indirect_object_identifier_type, indirect_object_identifier, flags, last_modified) VALUES ('$2', '$3', $4, 2, 3, 1, $5, 0, 'UNUSED', 0, $(date +%s));"
 }
-for pair in 'Stand-in Listener|com.example.kapy292.listener' 'Stand-in Call A|com.example.kapy292.calla' 'Stand-in Call B|com.example.kapy292.callb'; do
+for pair in 'Stand-in Listener|com.example.kapy292.listener' 'Stand-in Call A|com.example.kapy292.calla' \
+  'Stand-in Call B|com.example.kapy292.callb' 'Stand-in Browser|com.vivaldi.Vivaldi'; do
   IFS='|' read -r name id <<< "$pair"
   req="$(mktemp)"
   codesign -d -r- "$apps/$name.app" 2>/dev/null | sed -n 's/^.*designated => //p' | csreq -r- -b "$req"
@@ -78,7 +81,7 @@ sleep 8
 # The calls play on a speaker of their own, as on a Mac whose microphone
 # and speakers are two devices; the microphone stays BlackHole, which is a
 # speaker too, like a headset.
-speaker="$(SwitchAudioSource -a -t output | grep -v 'BlackHole 2ch' | head -1)"
+speaker="$(SwitchAudioSource -a -t output | grep -v 'BlackHole 2ch' | head -1 || true)"
 if [[ -n $speaker ]]; then
   SwitchAudioSource -t output -s "$speaker"
 else

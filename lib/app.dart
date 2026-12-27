@@ -1056,6 +1056,14 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       folders: _meetingsFolder,
       rule: meetingRule(prefs, readMeetings: _calendars.readMeetings),
       stopWithCall: () => prefs.stopWhenCallEnds,
+      callOnCalendar: () async {
+        final now = DateTime.now();
+        final events = await _calendars.readMeetings(
+          now.subtract(const Duration(hours: 12)),
+          now.add(meetingEarly),
+        );
+        return meetingOn(events, now)?.videoLink != null;
+      },
     );
     final control = _meetingControl = MeetingControl(
       recorder: recorder,

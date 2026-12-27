@@ -1,7 +1,8 @@
 // Stands in for an app on the Mac's sound, for meeting_calls_test.dart:
 // `StandIn listen` holds the microphone and plays nothing, as dictation or
 // Siri's listener does; `StandIn call` holds it and plays a quiet 440 Hz
-// tone, as a call does. Audio queues rather than an engine, so the listener
+// tone, as a call does; `StandIn browser` plays it on the microphone's own
+// device, as a browser's call on a headset does. Audio queues rather than an engine, so the listener
 // never runs an output and the call's two halves are what they say. Keeps
 // nothing it hears. Runs until it is stopped.
 import AVFoundation
@@ -54,10 +55,33 @@ for _ in 0..<3 {
 status = AudioQueueStart(input!, nil)
 if status != noErr { fail("open the microphone", status) }
 
+/// The default microphone's device, by its UID.
+func microphoneUID() -> CFString? {
+  var address = AudioObjectPropertyAddress(
+    mSelector: kAudioHardwarePropertyDefaultInputDevice, mScope: kAudioObjectPropertyScopeGlobal,
+    mElement: kAudioObjectPropertyElementMain)
+  var device = AudioObjectID(0)
+  var size = UInt32(MemoryLayout<AudioObjectID>.size)
+  guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &device) == noErr
+  else { return nil }
+  address.mSelector = kAudioDevicePropertyDeviceUID
+  var uid: Unmanaged<CFString>?
+  size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+  guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &uid) == noErr, let uid else { return nil }
+  return uid.takeRetainedValue()
+}
+
 var output: AudioQueueRef?
-if mode == "call" {
+if mode == "call" || mode == "browser" {
   status = AudioQueueNewOutput(&format, { _, queue, buffer in fill(queue, buffer) }, nil, nil, nil, 0, &output)
   if status != noErr { fail("make the sound queue", status) }
+  if mode == "browser" {
+    guard var uid = microphoneUID() else { fail("find the microphone's device", -1) }
+    status = AudioQueueSetProperty(
+      output!, kAudioQueueProperty_CurrentDevice, &uid, UInt32(MemoryLayout<CFString>.size))
+    if status != noErr { fail("play on the microphone's device", status) }
+    print("playing on \(uid)")
+  }
   for _ in 0..<3 {
     var buffer: AudioQueueBufferRef?
     AudioQueueAllocateBuffer(output!, 4096, &buffer)
