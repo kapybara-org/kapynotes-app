@@ -102,6 +102,7 @@ void main() {
       copy: (text) => Clipboard.setData(ClipboardData(text: text)),
     );
     final panel = MeetingControlPanel(control: control, prefs: prefs);
+    final opened = <String>[];
     addTearDown(() {
       panel.dispose();
       control.dispose();
@@ -117,7 +118,7 @@ void main() {
           writtenOnDevice: () => true,
           onEditLine: () {},
           onOpenNotes: (_) {},
-          onOpenNote: (_) {},
+          onOpenNote: opened.add,
           onMicrophoneSettings: () {},
         ),
         child: const MaterialApp(home: SizedBox.expand()),
@@ -181,6 +182,53 @@ void main() {
       expect(await _controlWindow(live), isNull, reason: 'hidden once stopped');
     }
     await _shot('4-stopped');
+
+    // After the call: Writing, then Notes are ready, whose Open brings the
+    // note forward.
+    control.writing('Weekly design sync', const Duration(minutes: 2));
+    await _settle(tester);
+    expect(control.face, isA<ControlWriting>());
+    expect(panel.isShown, isTrue);
+    final writing = panel.view!.physicalSize / panel.view!.devicePixelRatio;
+    expect(writing.isEmpty, isFalse);
+    if (!_wayland) {
+      final window = await _controlWindow(writing);
+      // ignore: avoid_print
+      print('MEETING_CONTROL writing at $window');
+      expect(window, isNotNull, reason: 'Writing is on screen');
+      expect(window!.right, closeTo(screenWidth - 10, 2));
+    }
+    expect(find.text('Writing'), findsOneWidget);
+    await _shot('5-writing');
+
+    control.ready(
+      const NotesReady(
+        noteId: 'n1',
+        title: 'Weekly design sync',
+        length: Duration(minutes: 31),
+        todos: 2,
+        holds: NotesHold.notes,
+      ),
+    );
+    await _settle(tester);
+    expect(control.face, isA<ControlReady>());
+    final ready = panel.view!.physicalSize / panel.view!.devicePixelRatio;
+    if (!_wayland) {
+      final window = await _controlWindow(ready);
+      // ignore: avoid_print
+      print('MEETING_CONTROL ready at $window');
+      expect(window, isNotNull, reason: 'Notes are ready is on screen');
+    }
+    expect(find.text('Notes are ready'), findsOneWidget);
+    await _shot('6-ready');
+    await tester.tap(find.byKey(const ValueKey('meeting-ready-open')));
+    await _settle(tester);
+    expect(opened, ['n1']);
+    expect(control.face, isA<ControlHidden>());
+    expect(panel.isShown, isFalse);
+    if (!_wayland) {
+      expect(await _controlWindow(ready), isNull, reason: 'gone with Open');
+    }
     // ignore: avoid_print
     print('MEETING_CONTROL done');
   });
