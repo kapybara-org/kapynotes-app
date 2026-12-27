@@ -130,6 +130,7 @@ import 'back_entry.dart';
 import 'back_forward.dart';
 import 'billing/note_limit_dialog.dart';
 import 'billing/pro_sheet.dart';
+import 'billing/talk_time_sheet.dart';
 import 'billing/trial_notice_row.dart';
 import 'command_menu.dart';
 import 'compact_icon_button.dart';
@@ -5536,6 +5537,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         onTalkEnded: inSheet || compact
             ? ({required saved}) => _talkEnded(ai, onClose, saved: saved)
             : null,
+        onAddTalkTime: addTalkTimeFrom(context, widget.account?.billing),
       ),
     );
   }

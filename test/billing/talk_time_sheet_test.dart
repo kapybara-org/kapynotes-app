@@ -706,6 +706,63 @@ void main() {
     }, variant: _phone);
   });
 
+  group('from voice mode, used up', () {
+    final accounts = <String, Entitlements Function()>{
+      'Pro while talk time is on sale': proWithTalk,
+      'Pro with nothing on sale': () => entitlementsFor(pro: true),
+      'a trial': () => entitlementsFor(
+        talkTime: talkTimeFor(
+          used: const Duration(minutes: 10),
+          quota: const Duration(minutes: 10),
+          period: TalkPeriod.trial,
+          canBuy: false,
+        ),
+      ),
+      'Free': () => entitlementsFor(talkTime: talkTimeFor(canBuy: false)),
+    };
+    for (final MapEntry(key: who, value: answer) in accounts.entries) {
+      final offered = who == 'Pro while talk time is on sale';
+      testWidgets('$who ${offered ? 'is' : 'isn’t'} offered more', (
+        tester,
+      ) async {
+        api.answer = answer;
+        await pumpPage(tester, open: false);
+        final context = tester.element(find.text('Open'));
+        expect(addTalkTimeFrom(context, billing) != null, offered);
+      }, variant: _phone);
+    }
+
+    testWidgets('signed out, nothing is offered', (tester) async {
+      await pumpPage(tester, open: false);
+      final context = tester.element(find.text('Open'));
+      expect(addTalkTimeFrom(context, null), isNull);
+    }, variant: _phone);
+
+    testWidgets('is true once bought time arrives, and false when closed '
+        'without it', (tester) async {
+      api.answer = proWithTalk;
+      await pumpPage(tester, open: false);
+      final add = addTalkTimeFrom(tester.element(find.text('Open')), billing)!;
+
+      final closed = add();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('talk-close')));
+      await tester.pumpAndSettle();
+      expect(await closed, isFalse);
+
+      store.onBuy = () =>
+          api.answer = () => proWithTalk(balance: const Duration(hours: 5));
+      final bought = add();
+      await tester.pumpAndSettle();
+      await tester.tap(main());
+      await tester.pumpAndSettle();
+      expect(mainLabel(tester), 'Start talking');
+      await tester.tap(main());
+      await tester.pumpAndSettle();
+      expect(await bought, isTrue);
+    }, variant: _phone);
+  });
+
   group('5-hour steps', () {
     testWidgets('only 5 h to 50 h is offered, and a half-hour length kept '
         'from before opens on 5 h and buys 5 h', (tester) async {

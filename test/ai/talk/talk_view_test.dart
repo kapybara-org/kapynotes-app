@@ -85,6 +85,7 @@ void main() {
     FakeKapyAi ai,
     KapyAiPanelController controller, {
     ValueChanged<String?>? onTalk,
+    Future<bool> Function()? onAddTalkTime,
     void Function({required bool saved})? onTalkEnded,
     VoidCallback? onUpgrade,
     bool inSheet = false,
@@ -116,6 +117,7 @@ void main() {
                   onClose: controller.close,
                   now: () => _now,
                   onTalk: onTalk,
+                  onAddTalkTime: onAddTalkTime,
                   onTalkEnded: onTalkEnded,
                 ),
               ),
@@ -478,6 +480,90 @@ void main() {
     expect(find.byKey(const ValueKey('kapy-talk-end')), findsNothing);
     expect(find.text('Type instead'), findsOneWidget);
     expect(find.byKey(const ValueKey('kapy-talk-way-pro')), findsNothing);
+    expect(find.byKey(const ValueKey('kapy-talk-way-addTime')), findsNothing);
+    await talk.end();
+  });
+
+  Future<void> usedUp(WidgetTester tester) async {
+    connection.say({
+      't': 'end',
+      'reason': 'used-up',
+      'usage': {..._usage, 'creditSeconds': 0},
+    });
+    await tester.pump();
+  }
+
+  testWidgets('Pro used up where talk time is sold: Add talk time opens the '
+      'sheet, and once bought time arrives a new talk starts', (tester) async {
+    asDesktop();
+    final talk = await started();
+    final ai = FakeKapyAi(pro: true)
+      ..talkShown = talk
+      ..talkAbout = 'arjun';
+    final again = <String?>[];
+    var sheets = 0;
+    Future<bool> addTime() async {
+      sheets++;
+      return true;
+    }
+
+    await pump(tester, ai, panel(), onTalk: again.add, onAddTalkTime: addTime);
+    await usedUp(tester);
+    expect(find.text('Your talk time is used up'), findsOneWidget);
+    expect(
+      find.text(
+        'Add talk time to keep talking. You can still type to Kapy, and your '
+        'notes are all here.',
+      ),
+      findsOneWidget,
+    );
+    final add = find.byKey(const ValueKey('kapy-talk-way-addTime'));
+    expect(
+      find.descendant(of: add, matching: find.text('Add talk time')),
+      findsOneWidget,
+    );
+
+    await tester.tap(add);
+    await tester.pump();
+    expect(sheets, 1);
+    expect(again, ['arjun']);
+
+    final nextConnection = FakeConnection();
+    final next = KapyTalk(
+      connect: () async => nextConnection,
+      audio: FakeAudio(),
+      host: _Host(),
+      now: () => _now,
+    );
+    await next.start();
+    nextConnection.say({'t': 'ready', 'usage': _usage});
+    ai.talkShown = next;
+    await pump(tester, ai, panel(), onTalk: again.add, onAddTalkTime: addTime);
+    expect(find.text('Your talk time is used up'), findsNothing);
+    expect(find.byKey(const ValueKey('kapy-talk-end')), findsOneWidget);
+    await talk.end();
+    await next.end();
+  });
+
+  testWidgets('Add talk time closed without a purchase stays used up', (
+    tester,
+  ) async {
+    asDesktop();
+    final talk = await started();
+    final ai = FakeKapyAi(pro: true)..talkShown = talk;
+    final again = <String?>[];
+    await pump(
+      tester,
+      ai,
+      panel(),
+      onTalk: again.add,
+      onAddTalkTime: () async => false,
+    );
+    await usedUp(tester);
+    await tester.tap(find.byKey(const ValueKey('kapy-talk-way-addTime')));
+    await tester.pump();
+    expect(again, isEmpty);
+    expect(find.text('Your talk time is used up'), findsOneWidget);
     await talk.end();
   });
 
@@ -611,6 +697,36 @@ void main() {
       expect(problem!.title, isNotEmpty);
       expect(problem.line, isNotEmpty);
     }
+  });
+
+  test('Pro used up offers more only where talk time is sold', () {
+    const usage = TalkUsage(usedSeconds: 0, quotaSeconds: 0, creditSeconds: 0);
+    final sold = kapyTalkProblem(TalkStop.usedUp, usage, canAddTime: true)!;
+    expect(sold.title, 'Your talk time is used up');
+    expect(
+      sold.line,
+      'Add talk time to keep talking. You can still type to Kapy, and your '
+      'notes are all here.',
+    );
+    expect(sold.way, KapyTalkWayOn.addTime);
+    expect(kapyTalkWayLabel(KapyTalkWayOn.addTime), 'Add talk time');
+    final notSold = kapyTalkProblem(TalkStop.usedUp, usage)!;
+    expect(
+      notSold.line,
+      'You can still type to Kapy, and your notes are all here.',
+    );
+    expect(notSold.way, isNull);
+    final trial = kapyTalkProblem(
+      TalkStop.usedUp,
+      const TalkUsage(
+        usedSeconds: 600,
+        quotaSeconds: 600,
+        creditSeconds: 0,
+        period: TalkPeriod.trial,
+      ),
+      canAddTime: true,
+    )!;
+    expect(trial.way, KapyTalkWayOn.pro);
   });
 
   test('a trial used up says what Pro brings only once the server sets it', () {

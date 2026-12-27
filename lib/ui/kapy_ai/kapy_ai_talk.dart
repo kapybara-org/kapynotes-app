@@ -68,16 +68,18 @@ class KapyTalkButton extends StatelessWidget {
 }
 
 /// The one way on from what stands in the way of a talk.
-enum KapyTalkWayOn { again, settings, pro, signIn }
+enum KapyTalkWayOn { again, settings, pro, signIn, addTime }
 
 /// What a talk that couldn't start or stopped early says (V6, V7): a title,
 /// a line on what still works, and at most one way on. Null for a talk the
 /// person ended, or one another talk on this device took over. What Pro
 /// brings is [usage]'s, else [proSeconds], and goes unsaid while it is 0.
+/// Pro's used-up talk time offers more where [canAddTime].
 ({String title, String line, KapyTalkWayOn? way})? kapyTalkProblem(
   TalkStop stop,
   TalkUsage? usage, {
   int proSeconds = 0,
+  bool canAddTime = false,
 }) {
   const typing = 'You can still type to Kapy.';
   final pro = usage?.proSeconds ?? proSeconds;
@@ -134,10 +136,11 @@ enum KapyTalkWayOn { again, settings, pro, signIn }
           way: KapyTalkWayOn.pro,
         );
       }
+      const still = 'You can still type to Kapy, and your notes are all here.';
       return (
         title: 'Your talk time is used up',
-        line: 'You can still type to Kapy, and your notes are all here.',
-        way: null,
+        line: canAddTime ? 'Add talk time to keep talking. $still' : still,
+        way: canAddTime ? KapyTalkWayOn.addTime : null,
       );
     case TalkStop.tooLong:
       return (
@@ -176,6 +179,7 @@ String kapyTalkWayLabel(KapyTalkWayOn way) => switch (way) {
   KapyTalkWayOn.settings => 'Open settings',
   KapyTalkWayOn.pro => 'See Pro',
   KapyTalkWayOn.signIn => 'Sign in',
+  KapyTalkWayOn.addTime => 'Add talk time',
 };
 
 /// A talk (V2, V3, V6): what it reads, the words both ways as they are
@@ -193,6 +197,7 @@ class KapyTalkView extends StatefulWidget {
     required this.onEnd,
     required this.onWayOn,
     this.header = true,
+    this.canAddTime = false,
   });
 
   final KapyAi kapyAi;
@@ -216,6 +221,9 @@ class KapyTalkView extends StatefulWidget {
   /// Leads with the talk's own title. The panel beside a page has its
   /// header above instead.
   final bool header;
+
+  /// Talk time is sold to this account, so used up offers more.
+  final bool canAddTime;
 
   @override
   State<KapyTalkView> createState() => _KapyTalkViewState();
@@ -291,7 +299,9 @@ class _KapyTalkViewState extends State<KapyTalkView> {
       final talk = widget.talk;
       final lines = talk.lines;
       final stop = talk.stopped;
-      final problem = stop == null ? null : kapyTalkProblem(stop, talk.usage);
+      final problem = stop == null
+          ? null
+          : kapyTalkProblem(stop, talk.usage, canAddTime: widget.canAddTime);
       _follow(
         lines.fold<int>(0, (sum, line) => sum + line.text.length + 1) +
             talk.hearing.length,

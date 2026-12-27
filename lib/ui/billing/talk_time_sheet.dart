@@ -49,6 +49,24 @@ Future<TalkTime?> showTalkTimeSheet(
   return closedWith ?? arrived;
 }
 
+/// Voice mode's way to more talk time once Pro's is used up: opens the sheet,
+/// and is true once bought time has arrived. Null where talk time isn't sold
+/// to this account here: it doesn't own Pro, nothing is on sale, or this
+/// build can't take money.
+Future<bool> Function()? addTalkTimeFrom(
+  BuildContext context,
+  Billing? billing,
+) {
+  if (billing == null || !billing.canBuyTalkTime) return null;
+  return () async =>
+      await showTalkTimeSheet(
+        context,
+        billing: billing,
+        from: TalkTimeFrom.usedUp,
+      ) !=
+      null;
+}
+
 enum _Stage { choosing, buying, failed, pending, browser, bought }
 
 /// The talk time sheet itself; open it with [showTalkTimeSheet].

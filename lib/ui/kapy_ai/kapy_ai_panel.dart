@@ -252,6 +252,7 @@ class KapyAiPanel extends StatefulWidget {
     this.dictation,
     this.onTalk,
     this.onTalkEnded,
+    this.onAddTalkTime,
   });
 
   final bool compact;
@@ -263,6 +264,10 @@ class KapyAiPanel extends StatefulWidget {
   /// A talk was ended with End, [saved] when what was said is in Chats. A
   /// phone's sheet folds away here; beside a page the panel shows the chat.
   final void Function({required bool saved})? onTalkEnded;
+
+  /// Opens the sheet that sells talk time, true once bought time arrived;
+  /// null where talk time isn't sold to this account.
+  final Future<bool> Function()? onAddTalkTime;
 
   /// The composer's mic; none without one.
   final DictationController? dictation;
@@ -833,6 +838,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
       },
       onWayOn: (way) => _talkWayOn(way, noteId),
       header: sheet,
+      canAddTime: widget.onAddTalkTime != null,
     );
     if (sheet) return view;
     return Column(
@@ -856,7 +862,15 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
       case KapyTalkWayOn.signIn:
         _ai.closeTalk();
         widget.onSignIn?.call();
+      case KapyTalkWayOn.addTime:
+        unawaited(_addTalkTime(noteId));
     }
+  }
+
+  /// Once bought time arrives, talks again as Try again does.
+  Future<void> _addTalkTime(String? noteId) async {
+    final added = await widget.onAddTalkTime?.call() ?? false;
+    if (added && mounted) widget.onTalk?.call(noteId);
   }
 
   /// Talk where Ask is while nothing is typed or attached, or null for Ask.
