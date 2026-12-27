@@ -33,8 +33,6 @@ public static class KapyPointer {
     System.Threading.Thread.Sleep(60);
     mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
   }
-  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hwnd, int cmd);
-  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hwnd);
 }
 '@
 New-Item -ItemType Directory -Force $Out | Out-Null
@@ -88,13 +86,6 @@ Get-Content $scriptFile | Out-Host
 # The app, started a while before the call, and filmed from just before it.
 $app = Start-Process $Exe -PassThru
 Start-Sleep 25
-# Measurement only: the main window minimised, to see what it costs while the
-# pill animates.
-$app.Refresh()
-$main = $app.MainWindowHandle
-[KapyPointer]::ShowWindow($main, 6) | Out-Null
-Start-Sleep 1
-Note "main window $main minimised: $([KapyPointer]::IsIconic($main))"
 $ffmpeg = (Get-Command ffmpeg).Source
 $film = Join-Path $Out 'film-raw.mp4'
 $recorder = Start-Process $ffmpeg -ArgumentList '-y', '-loglevel', 'error', '-f', 'gdigrab', '-framerate', '15', '-draw_mouse', '1', '-i', 'desktop', '-t', '78', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '26', '-pix_fmt', 'yuv420p', $film -PassThru -WindowStyle Hidden
@@ -232,7 +223,6 @@ Until 12
 [KapyScreen]::Shot((Join-Path $Out 'shot-3-recording.png'))
 Until 20
 [KapyScreen]::Shot((Join-Path $Out 'shot-4-pill.png'))
-Note "main window still minimised with the pill showing: $([KapyPointer]::IsIconic($main))"
 Note "control: $([KapyScreen]::Describe((Control)))"
 
 # Off the record: point at the control so it opens, then the button.
