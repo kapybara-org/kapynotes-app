@@ -30,6 +30,29 @@ void main() {
     expect(noteDay(note, shown), DateTime(2026, 11, 19));
   });
 
+  test("many notes' days are each the one noteDay gives, and a day given "
+      'to a note is kept', () {
+    DateTime shownLater(DateTime at) => at.add(const Duration(hours: 2));
+    final dayOf = noteDays(shownLater);
+    final night = _note('night', 'Night', DateTime(2026, 11, 18, 23, 30));
+    final early = _note('early', 'Early', DateTime(2026, 11, 19, 7));
+    final last = _note('last', 'Last', DateTime(2026, 11, 19, 21, 59));
+    for (final note in [night, early, last]) {
+      expect(dayOf(note), noteDay(note, shownLater), reason: note.id);
+    }
+    expect(
+      dayOf(night),
+      DateTime(2026, 11, 19),
+      reason: 'shown after midnight',
+    );
+    expect(dayOf(last), DateTime(2026, 11, 19));
+    expect(dayOf(early, ownDay: DateTime(2026, 11, 2)), DateTime(2026, 11, 2));
+    expect(
+      dayOf(_note('next', 'Next', DateTime(2026, 11, 19, 22))),
+      DateTime(2026, 11, 20),
+    );
+  });
+
   test('by date: a heading for each day, newest first, with no date after '
       'Today or Yesterday', () {
     final notes = [
