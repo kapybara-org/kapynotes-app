@@ -240,4 +240,43 @@ void main() {
     expect(sheet.height, greaterThan(question.height));
     expect(sheet, drawn());
   });
+
+  testWidgets('a face shown again after the control was hidden is never '
+      'placed at no size', (tester) async {
+    native(tester);
+    answers['isSupported'] = (_) => true;
+    answers['screen'] = (_) => <String, Object>{};
+    answers['show'] = (_) => tester.view.viewId;
+    make();
+    await tester.pumpWidget(
+      wrapWithView: false,
+      MeetingControlView(
+        panel: panel,
+        control: control,
+        level: ValueNotifier(0),
+        writtenOnDevice: () => true,
+        onEditLine: () {},
+        onOpenNotes: (_) {},
+        onMicrophoneSettings: () {},
+      ),
+    );
+    recorder.value = const Asked(_zoom);
+    await tester.pumpAndSettle();
+    control.notNow();
+    await tester.pumpAndSettle();
+    expect(methods().last, 'hide');
+    calls.clear();
+    recorder.value = const Asked(_zoom);
+    await tester.pumpAndSettle();
+    expect(methods(), containsAllInOrder(['show', 'reveal']));
+    for (final call in calls) {
+      if (call.method != 'show' && call.method != 'place') continue;
+      final size = call.arguments as Map;
+      expect(
+        Size(size['width'] as double, size['height'] as double).isEmpty,
+        isFalse,
+        reason: '${call.method} at no size',
+      );
+    }
+  });
 }
