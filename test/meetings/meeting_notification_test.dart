@@ -204,8 +204,22 @@ void main() {
         expect(notice.title, 'A call in Zoom');
         expect(notice.body, 'written down on this computer');
         expect(notice.actions, [('not-now', 'Not now'), ('record', 'Record')]);
-        expect(notice.urgency, NoticeUrgency.normal);
+        expect(notice.urgency, NoticeUrgency.critical);
         expect(notice.resident, isFalse);
+        dispose(time);
+      });
+    });
+
+    test('the question is taken back when its call ends', () {
+      fakeAsync((time) {
+        make(time);
+        recorder.value = const Asked(_zoom);
+        time.flushMicrotasks();
+        expect(notifications.onScreen, hasLength(1));
+        recorder.value = const NotRecording();
+        time.flushMicrotasks();
+        expect(notifications.onScreen, isEmpty);
+        expect(recorder.log, isEmpty);
         dispose(time);
       });
     });
@@ -265,6 +279,7 @@ void main() {
           'Record without it',
           'Copy the line and record',
         ]);
+        expect(notifications.current!.urgency, NoticeUrgency.critical);
         notifications.press('record-without-line');
         time.flushMicrotasks();
         expect(recorder.value, isA<Recording>());

@@ -50,6 +50,9 @@ shot() { gdbus call --session --dest org.gnome.Shell.Screenshot --object-path /o
 # Every notification: source: title / body [buttons] resident
 notes() { ev "Main.messageTray.getSources().map(s => s.title + ': ' + s.notifications.map(n => n.title + ' / ' + (n.body || '').split(String.fromCharCode(10)).join(' ¶ ') + ' [' + n.actions.map(a => a.label).join(',') + ']' + (n.resident ? ' resident' : '')).join(' ;; ')).join(' || ')"; }
 press() { ev "(() => { for (const s of Main.messageTray.getSources()) for (const n of s.notifications) for (const a of n.actions) if (a.label === '$1') { a.activate(); if (!n.resident) n.destroy(); return 'pressed $1'; } return 'no $1'; })()"; }
+# Critical notifications: GNOME shows them unfolded, buttons and all, and
+# never lets them expire.
+urgent() { ev "Main.messageTray.getSources().flatMap(s => s.notifications).filter(n => n.urgency === 3).map(n => n.title).join(';')"; }
 dismiss() { ev "(() => { for (const s of Main.messageTray.getSources()) for (const n of s.notifications) if (n.resident) { n.destroy(2); return 'dismissed'; } return 'none'; })()"; }
 recording() { pgrep -x ffmpeg >/dev/null || pactl list source-outputs | grep -q 'application.name = "Kapy Notes"'; }
 written() { find $HOME/.local/share -path '*meetings*' -name '*.m4a' -size +0 2>/dev/null | grep -q .; }
@@ -70,8 +73,8 @@ start "" gnome
 n=$(notes); echo "$n"
 check "the call is asked about, with Not now and Record" '[[ $n == *"Kapy Notes: A call in Zoom Meeting"*"[Not now,Record]"* ]]'
 check "nothing records while asking" '! recording'
-ev "(() => { const b = Main.messageTray._banner; if (b) b.expanded = true; return ''; })()" >/dev/null
-sleep 1; shot 1-asked
+check "the question is critical: its buttons show without hovering" '[[ $(urgent) == *"A call in Zoom Meeting"* ]]'
+shot 1-asked
 press Record >/dev/null; sleep 2
 n=$(notes); echo "$n"; shot 2-first-time
 if [[ $n == *"Copy the line and record"* ]]; then
@@ -91,6 +94,16 @@ check "a dismissed recording notification comes straight back" '[[ $n == *"Recor
 press Stop >/dev/null; sleep 4
 n=$(notes); echo "$n"; shot 5-stopped
 check "Stop stops, takes the notification away and keeps the recording" '[[ $n != *"Recording"* ]] && ! recording && written'
+kill $zoom; sleep 4
+/tmp/bin/zoom --record --raw --client-name='Zoom Meeting' /dev/null & zoom=$!
+sleep 5
+n=$(notes); echo "$n"
+check "the next call is asked about" '[[ $n == *"A call in Zoom Meeting"*"[Not now,Record]"* ]]'
+# A call that drops the microphone for a moment is still the call: the
+# recorder waits 5 s (callEndGrace) before it counts as ended.
+kill $zoom; sleep 8
+n=$(notes); echo "$n"
+check "a question whose call ends is taken back" '[[ $n != *"A call in Zoom Meeting"* ]] && ! recording'
 end
 rm -rf $HOME/.local/share/com.kapybara.kapynotes/meetings
 

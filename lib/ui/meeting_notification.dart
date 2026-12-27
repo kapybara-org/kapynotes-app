@@ -215,8 +215,9 @@ Future<MeetingSurface> meetingSurface({
 /// and words as the control (lib/ui/meeting_control.dart), as a notification
 /// with buttons:
 ///
-/// - the question, with Not now and Record, which goes into the list like
-///   any notification;
+/// - the question, with Not now and Record, kept up with its buttons showing
+///   until it's answered or its call ends, when it's taken back, as the
+///   control's question is;
 /// - while recording, one that stays up and never expires, with the time
 ///   and Off the record or Resume, and Stop. Dismissed, it comes straight
 ///   back. If it can't be shown, a recording that started by itself is
@@ -271,6 +272,7 @@ class MeetingNotification {
         writtenOnDevice: writtenOnDevice(),
       ).where((line) => line.isNotEmpty).join('\n'),
       actions: const [('not-now', 'Not now'), ('record', 'Record')],
+      urgency: NoticeUrgency.critical,
     ),
     ControlFirstTime() => const DesktopNotice(
       title: 'Before your first recording',
@@ -282,6 +284,7 @@ class MeetingNotification {
         ('record-without-line', 'Record without it'),
         ('copy-and-record', 'Copy the line and record'),
       ],
+      urgency: NoticeUrgency.critical,
     ),
     ControlStarted(byItself: true, :final meeting, :final line) =>
       DesktopNotice(
