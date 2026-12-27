@@ -1258,11 +1258,11 @@ for window in windows where (window[kCGWindowLayer as String] as? Int) == 0
 /// The app's own window on Windows, as the screen shows it, title bar and
 /// all: the window's frame as Windows draws it (DWM's bounds, without the
 /// invisible resize border), copied off the screen at its own pixels. A
-/// [fill] shot is the screen itself, with the window moved over all of it.
+/// [fill] shot is the screen itself, which the window covers.
 Future<String?> _readWindowsWindow(File file, {bool fill = false}) async {
   final script = File('${Directory.systemTemp.path}\\kapynotes_window.ps1');
   await script.writeAsString(r'''
-param([string] $Out, [string] $Fill, [string] $Diag)
+param([string] $Out, [string] $Fill)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 Add-Type @"
@@ -1276,7 +1276,6 @@ public static class KapyWindow {
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect rect);
   [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int cx, int cy, uint flags);
   [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr window);
-  [DllImport("user32.dll")] public static extern bool RedrawWindow(IntPtr window, IntPtr rect, IntPtr region, uint flags);
   [DllImport("user32.dll")] public static extern IntPtr MonitorFromWindow(IntPtr window, uint flags);
   [DllImport("user32.dll")] public static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
   [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr window, int what, out Rect rect, int size);
@@ -1290,37 +1289,11 @@ function Get-Frame($w) {
   if ([KapyWindow]::DwmGetWindowAttribute($w, 9, [ref] $r, 16) -ne 0) { throw 'no frame bounds' }
   $r
 }
-# Moves the window by (dx, dy) without resizing it, so nothing relays out.
-function Move-By($w, $dx, $dy) {
-  $outer = New-Object KapyWindow+Rect
-  [KapyWindow]::GetWindowRect($w, [ref] $outer) | Out-Null
-  [KapyWindow]::SetWindowPos($w, [IntPtr]::Zero, $outer.Left + $dx, $outer.Top + $dy, 0, 0, 0x15) | Out-Null
-  Start-Sleep -Milliseconds 800
-}
-function Save-Region($r, $path = $Out) {
+function Save-Region($r) {
   $image = New-Object System.Drawing.Bitmap ($r.Right - $r.Left), ($r.Bottom - $r.Top)
   $graphics = [System.Drawing.Graphics]::FromImage($image)
   $graphics.CopyFromScreen($r.Left, $r.Top, 0, 0, $image.Size)
-  $image.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
-}
-# What lay past every screen while the app drew is not filled in by moving
-# the window, so once moved it is asked to paint, as Windows asks a window
-# whose hidden part comes into view, and then drawn afresh: a pixel wider
-# and back, which gives the app two frames and leaves it as it was. With
-# diag, the screen is also saved before each step.
-function Repaint($w, $r) {
-  if ($Diag -eq 'diag') { Save-Region $r ($Out -replace '-device\.png$', '-stale.png') }
-  [KapyWindow]::RedrawWindow($w, [IntPtr]::Zero, [IntPtr]::Zero, 0x585) | Out-Null
-  Start-Sleep -Milliseconds 800
-  if ($Diag -eq 'diag') { Save-Region $r ($Out -replace '-device\.png$', '-redrawn.png') }
-  $outer = New-Object KapyWindow+Rect
-  [KapyWindow]::GetWindowRect($w, [ref] $outer) | Out-Null
-  $width = $outer.Right - $outer.Left
-  $height = $outer.Bottom - $outer.Top
-  [KapyWindow]::SetWindowPos($w, [IntPtr]::Zero, 0, 0, $width + 1, $height, 0x16) | Out-Null
-  Start-Sleep -Milliseconds 800
-  [KapyWindow]::SetWindowPos($w, [IntPtr]::Zero, 0, 0, $width, $height, 0x16) | Out-Null
-  Start-Sleep -Milliseconds 1500
+  $image.Save($Out, [System.Drawing.Imaging.ImageFormat]::Png)
 }
 [KapyWindow]::SetProcessDpiAwarenessContext([IntPtr](-4)) | Out-Null
 $window = [KapyWindow]::FindWindow($null, 'Kapy Notes')
@@ -1341,30 +1314,18 @@ $info.Size = [System.Runtime.InteropServices.Marshal]::SizeOf($info)
 [KapyWindow]::GetMonitorInfo([KapyWindow]::MonitorFromWindow($window, 2), [ref] $info) | Out-Null
 $screen = $info.Monitor
 Write-Host "window frame $(Format-Rect $rect) on the screen $(Format-Rect $screen)"
-# Whatever lies past every screen reads as black, so the frame is moved onto
-# its screen, or, for the Microsoft Store, over all of it with its border
-# just past the screen's edges, and only the screen is read.
+# What lies past every screen reads as black, and stays black when the
+# window is moved onto one, so the test puts the window in place and this
+# only checks it: for the Microsoft Store, over all of the screen with its
+# border just past the edges, and otherwise on the screen.
 if ($Fill -eq 'fill') {
   $border = [int][Math]::Round([KapyWindow]::GetDpiForWindow($window) / 96.0)
-  Move-By $window ($screen.Left - $border - $rect.Left) ($screen.Top - $border - $rect.Top)
-  $rect = Get-Frame $window
-  Write-Host "moved to $(Format-Rect $rect), border $border"
   if ($rect.Left + $border -gt $screen.Left -or $rect.Top + $border -gt $screen.Top -or
       $rect.Right - $border -lt $screen.Right -or $rect.Bottom - $border -lt $screen.Bottom) {
     throw "the window $(Format-Rect $rect) does not cover the screen $(Format-Rect $screen)"
   }
-  Repaint $window $screen
   Save-Region $screen
 } else {
-  $dx = [Math]::Max(0, $screen.Left - $rect.Left) + [Math]::Min(0, $screen.Right - $rect.Right)
-  $dy = [Math]::Max(0, $screen.Top - $rect.Top) + [Math]::Min(0, $screen.Bottom - $rect.Bottom)
-  if ($dx -ne 0 -or $dy -ne 0) {
-    Move-By $window $dx $dy
-    $rect = Get-Frame $window
-    Write-Host "moved onto the screen: $(Format-Rect $rect)"
-    Repaint $window $rect
-    $rect = Get-Frame $window
-  }
   if ($rect.Left -lt $screen.Left -or $rect.Top -lt $screen.Top -or
       $rect.Right -gt $screen.Right -or $rect.Bottom -gt $screen.Bottom) {
     throw "the window $(Format-Rect $rect) does not fit the screen $(Format-Rect $screen)"
@@ -1380,7 +1341,6 @@ if ($Fill -eq 'fill') {
     script.path,
     file.absolute.path,
     fill ? 'fill' : 'frame',
-    Platform.environment['KAPYNOTES_WINDOWS_DIAG'] == '1' ? 'diag' : 'plain',
   ]);
   if (read.exitCode != 0) return '${read.stdout}${read.stderr}'.trim();
   stdout.writeln('${file.path}: ${'${read.stdout}'.trim()}');
