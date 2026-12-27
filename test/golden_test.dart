@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/gestures.dart'
     show PointerDeviceKind, PointerScrollEvent, kSecondaryButton;
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart'
     show LogicalKeyboardKey, MethodCall, StandardMethodCodec;
 import 'package:image/image.dart' as img;
@@ -19,6 +20,7 @@ import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/billing/billing.dart';
 import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/core/window_chrome.dart';
 import 'package:kapy_notes/data/auto_titles.dart';
 import 'package:kapy_notes/data/folders.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
@@ -42,6 +44,8 @@ import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/data/update_checker.dart';
 import 'package:kapy_notes/data/blob_store.dart';
 import 'package:kapy_notes/images/note_image_provider.dart';
+import 'package:kapy_notes/ui/calendar/calendar_panel.dart'
+    show CalendarPanelButton;
 import 'package:kapy_notes/ui/just_the_note.dart';
 import 'package:kapy_notes/ui/phone_tab_row.dart';
 import 'package:kapy_notes/ui/app_logo.dart';
@@ -1446,6 +1450,248 @@ void main() {
       matchesGoldenFile('goldens/desktop_dark_narrow_list.png'),
     );
   });
+
+  // The smallest window (rc-log741): on a day's own page the bar keeps the
+  // way back to the list, New, a whole short day, the calendar and More,
+  // every one whole and in reach, clear of the window's own buttons, on each
+  // computer and at double-size text. "My notes" gives way first, whole or
+  // its icon alone; where the row still can't hold both ends, the way back
+  // to the list and the path take a row of their own under it.
+  for (final (platform, name) in const [
+    (TargetPlatform.macOS, 'mac'),
+    (TargetPlatform.windows, 'windows'),
+    (TargetPlatform.linux, 'linux'),
+  ]) {
+    for (final scale in const [1.0, 2.0]) {
+      testWidgets('desktop light $name smallest window, a day with notes and '
+          'no tab, at ${scale}x text', (tester) async {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await pumpForGolden(
+          tester,
+          size: const Size(1280, 800),
+          brightness: Brightness.light,
+          withWeek: true,
+          withDays: true,
+          platform: platform,
+        );
+        await pickDay(tester, DateTime(2026, 8, 31));
+        await tester.pumpAndSettle();
+        final listed = find.byWidgetPredicate(
+          (widget) =>
+              widget.key is ValueKey<String> &&
+              (widget.key! as ValueKey<String>).value.startsWith(
+                'day-page-note-',
+              ),
+        );
+        for (
+          var closed = 0;
+          closed < 12 && listed.evaluate().isEmpty;
+          closed++
+        ) {
+          final id = tester
+              .widget<NoteTabRow>(find.byType(NoteTabRow))
+              .activeId;
+          await tester.tap(find.byKey(ValueKey('close-tab-$id')));
+          await tester.pumpAndSettle();
+        }
+        const window = Size(400, 520);
+        tester.view.physicalSize = window;
+        tester.view.display.size = window;
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.text('Monday, 31 August'), findsOneWidget);
+
+        final keepClear = switch (platform) {
+          TargetPlatform.macOS => const Rect.fromLTWH(
+            0,
+            0,
+            WindowChrome.trafficLightsWidth,
+            WindowChrome.trafficLightsHeight,
+          ),
+          TargetPlatform.windows => Rect.fromLTWH(
+            window.width - WindowChrome.captionWidth,
+            0,
+            WindowChrome.captionWidth,
+            WindowChrome.captionHeight,
+          ),
+          _ => Rect.zero,
+        };
+        final bar = find.byKey(const ValueKey('page-toolbar'));
+        for (final part in [
+          find.byKey(const ValueKey('page-show-list')),
+          find.byKey(const ValueKey('page-new')),
+          find.byKey(const ValueKey('day-strip-date')),
+          find.descendant(of: bar, matching: find.byType(CalendarPanelButton)),
+          find.byKey(const ValueKey('page-more')),
+        ]) {
+          expect(part, findsOneWidget, reason: '$part');
+          final at = tester.getRect(part);
+          expect(
+            (Offset.zero & window).intersect(at),
+            at,
+            reason: '$part is on screen',
+          );
+          expect(
+            keepClear.overlaps(at),
+            isFalse,
+            reason: "$part is clear of the window's buttons",
+          );
+          expect(part.hitTestable(), findsOneWidget, reason: '$part presses');
+        }
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('day-strip-date')),
+            matching: find.text('Mon 31'),
+          ),
+          findsOneWidget,
+        );
+        // The day gives way to the bar no further than 1.5 times its size;
+        // short of that the calendar would go into More.
+        expect(
+          tester
+              .renderObject<RenderParagraph>(
+                find.descendant(
+                  of: find.byKey(const ValueKey('day-strip-date')),
+                  matching: find.byType(RichText),
+                ),
+              )
+              .textScaler
+              .scale(1),
+          greaterThanOrEqualTo(scale == 1 ? 1 : 1.5),
+        );
+        // Every word on the bar is whole: none cut at its box or past its
+        // last line.
+        for (final words in tester.renderObjectList<RenderParagraph>(
+          find.descendant(of: bar, matching: find.byType(RichText)),
+        )) {
+          expect(
+            words.didExceedMaxLines,
+            isFalse,
+            reason: words.text.toPlainText(),
+          );
+          expect(
+            words.size.width,
+            greaterThanOrEqualTo(
+              words.getMaxIntrinsicWidth(double.infinity) - 0.5,
+            ),
+            reason: '${words.text.toPlainText()} is whole',
+          );
+        }
+        // In full screen the Mac's buttons are in the menu bar, and the bar
+        // starts beside the rail again.
+        if (platform == TargetPlatform.macOS) {
+          final clear = tester.getRect(
+            find.byKey(const ValueKey('page-show-list')),
+          );
+          addTearDown(() => WindowChrome.fullScreen.value = false);
+          WindowChrome.fullScreen.value = true;
+          await tester.pumpAndSettle();
+          expect(
+            tester.getRect(find.byKey(const ValueKey('page-show-list'))).left,
+            lessThan(WindowChrome.trafficLightsWidth),
+          );
+          WindowChrome.fullScreen.value = false;
+          await tester.pumpAndSettle();
+          expect(
+            tester.getRect(find.byKey(const ValueKey('page-show-list'))),
+            clear,
+          );
+        }
+        if (platform != TargetPlatform.linux) {
+          await expectLater(
+            find.byType(KapyNotesApp),
+            matchesGoldenFile(
+              'goldens/desktop_light_${name}_smallest_day_page'
+              '${scale == 1 ? '' : '_2x'}.png',
+            ),
+          );
+        }
+
+        // Open, the day's navigator is whole and in reach too. Where it
+        // has no room before the day, as on Windows here, it takes the
+        // actions' capsule, which keeps its edges, while the calendar and
+        // More step out beneath it (rc-log741 add.5).
+        final capsule = find.byKey(const ValueKey('page-actions'));
+        final shut = tester.getRect(capsule);
+        final calendar = find.descendant(
+          of: bar,
+          matching: find.byType(CalendarPanelButton),
+        );
+        final more = find.byKey(const ValueKey('page-more'));
+        // Clicked, and the pointer moved off it, with the keyboard still
+        // on it, so no tooltip shows in the picture.
+        final pointer = await tester.createGesture(
+          kind: PointerDeviceKind.mouse,
+        );
+        final day = tester.getCenter(
+          find.byKey(const ValueKey('day-strip-date')).hitTestable(),
+        );
+        await pointer.addPointer(location: day);
+        addTearDown(pointer.removePointer);
+        await pointer.down(day);
+        await pointer.up();
+        await tester.pumpAndSettle();
+        await pointer.moveTo(
+          window.bottomRight(Offset.zero) - const Offset(1, 1),
+        );
+        await tester.pumpAndSettle();
+        final navigator = find.byKey(const ValueKey('day-navigator'));
+        expect(navigator, findsOneWidget);
+        final open = tester.getRect(navigator);
+        expect(
+          (Offset.zero & window).intersect(open),
+          open,
+          reason: 'the navigator is on screen',
+        );
+        expect(keepClear.overlaps(open), isFalse);
+        final parts = find.descendant(
+          of: navigator,
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget.key == const ValueKey('day-strip-month') ||
+                '${widget.key}'.startsWith("[<'day-strip-2") ||
+                '${widget.key}'.startsWith("[<'day-nav-"),
+          ),
+        );
+        expect(parts, findsAtLeastNWidgets(2));
+        for (final part in parts.evaluate()) {
+          expect(
+            find.byWidget(part.widget).hitTestable(),
+            findsOneWidget,
+            reason: '${part.widget.key} presses',
+          );
+        }
+        final taken = platform == TargetPlatform.windows;
+        if (taken) {
+          expect(tester.getRect(capsule), shut);
+          expect(shut.inflate(0.5).contains(open.topLeft), isTrue);
+          expect(shut.inflate(0.5).contains(open.bottomRight), isTrue);
+        }
+        expect(calendar.hitTestable(), taken ? findsNothing : findsOneWidget);
+        expect(more.hitTestable(), taken ? findsNothing : findsOneWidget);
+        if (platform != TargetPlatform.linux) {
+          await expectLater(
+            find.byType(KapyNotesApp),
+            matchesGoldenFile(
+              'goldens/desktop_light_${name}_smallest_day_page_open'
+              '${scale == 1 ? '' : '_2x'}.png',
+            ),
+          );
+        }
+
+        // Esc shuts it, with the keyboard back on the day, and gives the
+        // capsule back.
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(navigator, findsNothing);
+        expect(FocusManager.instance.primaryFocus?.debugLabel, 'day-navigator');
+        expect(tester.getRect(capsule), shut);
+        expect(calendar.hitTestable(), findsOneWidget);
+        expect(more.hitTestable(), findsOneWidget);
+      });
+    }
+  }
 
   // Sun 30 picked, a day with no notes: no tabs, and the day's own page
   // with its name and New note in the middle, in the full window and in one

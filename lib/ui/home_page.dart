@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:file_selector/file_selector.dart' show XFile;
 import 'package:flutter/rendering.dart' show ScrollDirection;
@@ -203,6 +204,7 @@ import 'tag_ui.dart';
 import 'touch_sheet.dart';
 import 'regular_width.dart';
 import 'spaces_rail.dart';
+import 'window_pane.dart';
 import 'just_the_note.dart';
 import 'split_view.dart';
 import 'import/import_drop_target.dart';
@@ -798,6 +800,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _shares.arrivals.addListener(_onShareArrived);
     _shares.openings.addListener(_onShareOpening);
     _calendarMemory.addListener(_onCalendarPanel);
+    WindowChrome.fullScreen.addListener(_onFullScreen);
     _kapyAi?.periods = _readPeriod;
     _kapyAi?.meetings = _meetingBrief;
     _kapyAi?.host = _kapyHost;
@@ -919,6 +922,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _namer?.dispose();
     _saveStatus.dispose();
     FocusManager.instance.removeListener(_syncStatusBar);
+    WindowChrome.fullScreen.removeListener(_onFullScreen);
     if (_statusBarHidden) unawaited(StatusBar.setHidden(false));
     WidgetsBinding.instance.removeObserver(this);
     widget.notes.removeListener(_onNotesChanged);
@@ -5016,16 +5020,28 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       ? widget.shortcuts.hintFor(ShortcutAction.justTheNote)?.keycapLabel
       : _sidebarShortcut;
 
-  /// A page's row while only the note shows on a Mac, starting past the
-  /// window's own buttons, which the rail's pane holds otherwise.
-  Widget _clearOfWindowButtons(Widget row) => Padding(
-    padding: EdgeInsets.only(
-      left: WindowChrome.overlaysContent && _justTheNote
-          ? WindowChrome.trafficLightsWidth - PageToolbar.inset
-          : 0,
-    ),
-    child: row,
-  );
+  /// A page's row on a Mac, starting past the window's own buttons wherever
+  /// they reach onto it: past the rail's pane, beside which the page starts
+  /// when the list is hidden or over it, and over the page's corner while
+  /// only the note shows. In full screen they are in the menu bar instead.
+  Widget _clearOfWindowButtons(Widget row) {
+    final pageStart = _justTheNote ? 0.0 : WindowPane.inset + SpacesRail.width;
+    final under =
+        WindowChrome.overlaysContent &&
+        !WindowChrome.fullScreen.value &&
+        !(_listFits && _listShown);
+    return Padding(
+      padding: EdgeInsets.only(
+        left: under
+            ? math.max(
+                0,
+                WindowChrome.trafficLightsWidth - PageToolbar.inset - pageStart,
+              )
+            : 0,
+      ),
+      child: row,
+    );
+  }
 
   /// Shares whatever note is open, for Share in the page's More and the
   /// avatars of the people it is shared with. Null with nothing selected,
@@ -5885,6 +5901,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (_kapyPanel.isOpen) _calendarMemory.setPanelOpen(false);
   }
 
+  /// The window's buttons leave the page's row in full screen and come
+  /// back with the window.
+  void _onFullScreen() => setState(() {});
+
   void _onCalendarPanel() {
     if (_calendarMemory.panelOpen && _kapyPanel.isOpen) _kapyPanel.close();
   }
@@ -6517,13 +6537,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
+  /// Whether the page has days, so a day stands in the toolbar row: Notes,
+  /// or a folder in front.
+  bool get _pageDated =>
+      _folderInFront != null || (_space == LibrarySpace.notes && !_specialMode);
+
   /// The page's day in the toolbar row, on a page with days: Notes, or a
   /// folder in front. Null on a page that has none.
   Widget? _pageDate() {
+    if (!_pageDated) return null;
     final folderId = _folderInFront;
-    if (folderId == null && (_space != LibrarySpace.notes || _specialMode)) {
-      return null;
-    }
     final displayTime = widget.prefs.displayTime;
     return DayNavigator(
       key: _dayStrip,
@@ -7247,6 +7270,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       listVisible: false,
       underList: false,
       offersNew: true,
+      dated: _pageDated,
     );
     return Material(
       color: context.palette.isGlass
@@ -7313,6 +7337,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       listVisible: listFits && listShown,
                       underList: !listFits && listShown,
                       offersNew: true,
+                      dated: pageDate != null,
                     );
                     final assistant = _kapyAiButton(
                       extent: PageToolbar.buttonExtent,
