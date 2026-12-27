@@ -45,6 +45,7 @@ function Run([string] $mode, [string] $folder = '') {
 
 Run hearing
 Run watch
+Run callapp
 
 # The call: a process outside the check's tree, playing to the speakers.
 $call = Start-Process $audio -ArgumentList 'tone', '1000', '900', 'default', '0.4' -PassThru -WindowStyle Hidden
