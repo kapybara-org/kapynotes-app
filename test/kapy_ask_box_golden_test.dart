@@ -54,6 +54,8 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        FocusManager.instance.primaryFocus?.unfocus();
+        await tester.pumpAndSettle();
         await expectLater(
           find.byType(MaterialApp),
           matchesGoldenFile('goldens/kapy_ask_box_apple_${name}_$shade.png'),
