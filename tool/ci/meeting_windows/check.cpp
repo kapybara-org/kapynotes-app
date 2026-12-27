@@ -207,6 +207,19 @@ double CheckPieces(double call_hz, double room_hz, bool call_quiet) {
       Expect(room_own > 1e-3 && room_own > 20 * room_other,
              n + ": the room hears its own tone, not the call's");
     }
+    // Each piece hears from close to its start, after a resume as at first.
+    const double room_from = Leading(room, room_hz);
+    snprintf(line, sizeof(line), "%s: room hears from %.2f s", n.c_str(),
+             room_from);
+    Say(line);
+    Expect(room_from < 0.6, n + ": the room is heard from the start");
+    if (!call_quiet) {
+      const double call_from = Leading(call, call_hz);
+      snprintf(line, sizeof(line), "%s: call hears from %.2f s", n.c_str(),
+               call_from);
+      Say(line);
+      Expect(call_from < 0.6, n + ": the call is heard from the start");
+    }
     const double call_own = Loudness(call, call_hz, 0.3, Seconds(call) - 0.3);
     const double call_other = Loudness(call, room_hz, 0.3, Seconds(call) - 0.3);
     if (call_quiet) {
@@ -392,7 +405,7 @@ void CheckRecord(bool idle) {
       Wait(4);
       Call(recorder, &MeetingRecorder::Pause);
       Say("off the record");
-      Wait(3);
+      Wait(11);
       Call(recorder, &MeetingRecorder::Resume);
       Wait(4);
       recorder.Sleep();
