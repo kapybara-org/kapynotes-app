@@ -214,7 +214,7 @@ const _lockedFor = Duration(seconds: 130);
 Future<String?> act(String action) async {
   final started = DateTime.now();
   hostLog('host: $action…');
-  final error = await deviceAction(action);
+  final error = await deviceAction(action, timeout: const Duration(minutes: 3));
   hostLog(
     'host: $action ${error ?? 'done'} in '
     '${DateTime.now().difference(started).inMilliseconds} ms',
@@ -353,7 +353,11 @@ void main() {
         }
         await act('unlock');
       } else {
-        hostLog('Not locked (${lock ?? 'the app stayed in front'}).');
+        // A run that never locked the phone says nothing about a locked
+        // talk, so it fails here, naming why, rather than further on.
+        fail(
+          'the host did not lock the phone: ${lock ?? 'the app stayed in front'}',
+        );
       }
       await act('back');
       for (var i = 0; i < 30 && !inFront(); i++) {

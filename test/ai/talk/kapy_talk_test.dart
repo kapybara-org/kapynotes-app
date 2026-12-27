@@ -546,6 +546,20 @@ void main() {
     await it.end();
   });
 
+  test('a call that takes the sound while the talk opens is told to the '
+      'server with start', () async {
+    final waiting = Completer<TalkConnection>();
+    final it = talk(connect: () => waiting.future);
+    unawaited(it.start());
+    await pumpEventQueue();
+    audio.pressed.add(TalkPress.call);
+    expect(it.pausedForCall, isTrue);
+    waiting.complete(connection);
+    await pumpEventQueue();
+    expect(connection.kinds.take(2), ['start', 'pause']);
+    await it.end();
+  });
+
   test(
     'the server ending it, the socket dropping, and ending it here',
     () async {
