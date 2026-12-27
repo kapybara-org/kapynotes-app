@@ -633,11 +633,12 @@ TextStyle taskWordsStyle(
   required bool done,
   (double, double) size = (13, 17),
   bool ahead = false,
+  double weight = AppWeight.regular,
 }) =>
     chromeStyle(
       size: size.$1,
       line: size.$2,
-      weight: AppWeight.regular,
+      weight: weight,
       color: done
           ? palette.textTertiary
           : ahead

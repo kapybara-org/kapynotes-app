@@ -993,7 +993,8 @@ class _GridTask extends StatelessWidget {
                       done: task.done,
                       ahead: task.ahead,
                       size: (size, size + 4),
-                    ).copyWith(fontWeight: AppWeight.font(AppWeight.medium)),
+                      weight: AppWeight.medium,
+                    ),
                   ),
                 ),
                 if (time != null) ...[
