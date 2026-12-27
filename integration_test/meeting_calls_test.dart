@@ -255,7 +255,10 @@ void main() {
     // at one a track every 5 s, can come up to 5 s before the speech stops.
     final askedAfter = DateTime.now().difference(lastVoice!);
     expect(askedAfter, greaterThanOrEqualTo(quietFor));
-    expect(lastVoice!.isAfter(hushed.subtract(const Duration(seconds: 7))), isTrue);
+    expect(
+      lastVoice!.isAfter(hushed.subtract(const Duration(seconds: 7))),
+      isTrue,
+    );
     expect(loudest, greaterThan(0.3), reason: 'the tone kept it loud');
     debugPrint(
       '${at()} PASS asked ${askedAfter.inMilliseconds} ms after the voice stopped, with the tone at ${loudest.toStringAsFixed(2)}',
