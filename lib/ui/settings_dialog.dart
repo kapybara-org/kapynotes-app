@@ -24,6 +24,7 @@ import '../core/platform.dart';
 import '../core/theme.dart';
 import '../core/toast.dart';
 import '../data/auto_titles.dart';
+import '../data/check_in_prefs.dart';
 import '../data/layout_prefs.dart';
 import '../data/note.dart';
 import '../data/notes_store.dart';
@@ -58,6 +59,7 @@ import 'app_logo.dart';
 import 'back_forward.dart';
 import 'billing/pro_sheet.dart';
 import 'calendars_pane.dart';
+import 'check_in/check_in_time.dart';
 import 'control_surface.dart';
 import 'editor/editor_context_menu.dart';
 import 'export_import.dart';
@@ -65,12 +67,14 @@ import 'hidden_notes_gate.dart';
 import 'kapy_ai/kapy_ai_memory.dart';
 import 'kapy_ai/kapy_ai_parts.dart';
 import 'kapy_ai/kapy_ai_settings.dart';
+import 'list_picker_dialog.dart';
 import 'mcp_pane.dart';
 import 'model_download.dart';
 import 'notebook_paper.dart';
 import 'pro_crown.dart';
 import 'profile_avatar.dart';
 import 'regular_width.dart';
+import 'reminders/reminder_scope.dart';
 import 'settings/settings_sections.dart';
 import 'settings/sharing_section.dart';
 import 'settings_rows.dart';
@@ -1534,7 +1538,7 @@ class _SettingsDialogState extends State<SettingsDialog>
     final prefs = widget.layoutPrefs;
     final chosen = await showDialog<AppTheme>(
       context: context,
-      builder: (context) => _ListPickerDialog<AppTheme>(
+      builder: (context) => ListPickerDialog<AppTheme>(
         title: 'Night theme',
         options: AppTheme.values,
         selected: prefs.nightTheme.theme,
@@ -1554,7 +1558,7 @@ class _SettingsDialogState extends State<SettingsDialog>
     final night = prefs.nightTheme;
     final chosen = await showDialog<int>(
       context: context,
-      builder: (context) => _ListPickerDialog<int>(
+      builder: (context) => ListPickerDialog<int>(
         title: start ? 'Night starts at' : 'Night ends at',
         options: [for (var hour = 0; hour < 24; hour++) hour * 60],
         selected: start ? night.from : night.to,
@@ -1739,6 +1743,7 @@ class _SettingsDialogState extends State<SettingsDialog>
       : ListenableBuilder(
           listenable: Listenable.merge([
             widget.layoutPrefs,
+            widget.layoutPrefs.checkIn,
             widget.shortcuts,
             ?widget.voicePrefs,
             ?widget.cloudAccess,

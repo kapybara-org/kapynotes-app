@@ -42,6 +42,7 @@ class ReminderScheduler {
     required LocalStore store,
     Future<void> Function()? ready,
     Listenable? changes,
+    List<int> Function()? stale,
     DateTime Function()? now,
     DateTime Function(DateTime day, int minute)? instantOf,
     String Function()? zone,
@@ -50,6 +51,7 @@ class ReminderScheduler {
        _store = store,
        _ready = ready,
        _changes = changes,
+       _stale = stale,
        _now = now ?? (() => clock.now()),
        _instantOf = instantOf ?? localInstant,
        _zone = zone ?? localZone;
@@ -59,6 +61,10 @@ class ReminderScheduler {
   final LocalStore _store;
   final Future<void> Function()? _ready;
   final Listenable? _changes;
+
+  /// The ids of what should no longer show though it may be showing: the
+  /// day's question for a day gone by, or one already answered.
+  final List<int> Function()? _stale;
   final DateTime Function() _now;
   final DateTime Function(DateTime day, int minute) _instantOf;
   final String Function() _zone;
@@ -79,10 +85,16 @@ class ReminderScheduler {
   /// can't-remind line.
   final ValueNotifier<bool> canNotify = ValueNotifier(true);
 
-  /// [mayComeLate] and [canNotify] together, for what shows either.
+  /// Told once the system's question has been asked, which changes what
+  /// the can't-remind line says even when [canNotify] stays as it was.
+  final ValueNotifier<int> _asks = ValueNotifier(0);
+
+  /// [mayComeLate], [canNotify] and the question being asked together, for
+  /// what shows any of them.
   late final Listenable deviceState = Listenable.merge([
     mayComeLate,
     canNotify,
+    _asks,
   ]);
 
   static const String _shownKey = 'shown';
@@ -97,6 +109,7 @@ class ReminderScheduler {
   static const Duration _look = Duration(minutes: 1);
 
   final Completer<ReminderTap?> _launched = Completer();
+  Future<void>? _readying;
   Timer? _settleTimer;
   Timer? _clockTimer;
   Future<void>? _running;
@@ -113,33 +126,67 @@ class ReminderScheduler {
   /// [_shownKey].
   final Set<String> _meetingsShown = {};
 
+  /// The [_stale] ids this run has taken back already.
+  final Set<int> _withdrawn = {};
+
   String? _zoneSeen;
   DateTime? _wallSeen;
   Stopwatch _awake = clock.stopwatch();
 
-  /// The tap that started the app, once the system has said; null when none
-  /// did.
-  Future<ReminderTap?> get launched => _launched.future;
+  /// Readies the system's side and takes the tap that started the app, once:
+  /// what [start] begins with, and what a start asks for ahead of its first
+  /// page. The tap, as soon as the system has said, which may be before the
+  /// system's side is ready; null when none did.
+  Future<ReminderTap?> readLaunch() {
+    _readying ??= _readySystem();
+    return _launched.future;
+  }
 
-  /// Readies the system's side, takes the tap that started the app, and
-  /// makes the first pass once the data is read. From then on every change
-  /// makes another.
-  Future<void> start() async {
-    if (_started) return;
-    _started = true;
-    String? payload;
+  Future<void> _readySystem() async {
+    final launch = _readLaunchTap();
     try {
-      await _store.load();
-      await host.initialize(
-        onTap: taps.offer,
-        onClockChanged: () => unawaited(refresh()),
-      );
-      payload = await host.launchPayload();
+      await Future.wait([
+        _store.load(),
+        host.initialize(
+          onTap: taps.offer,
+          onClockChanged: () => unawaited(refresh()),
+        ),
+      ]);
     } catch (error) {
       debugPrint('KapyNotes: reminders could not start: $error');
     }
-    taps.offer(payload);
-    _launched.complete(taps.pending);
+    await launch;
+    // Asked early, the system may not have said yet: an iPhone or a Mac
+    // keeps a tap that comes while its side readies as the launch, so it is
+    // asked again. A tap an Android activity brought back from the
+    // background gets as a new intent comes through onTap meanwhile.
+    if (!_launched.isCompleted) await _readLaunchTap();
+    if (!_launched.isCompleted) _launched.complete(taps.pending);
+  }
+
+  /// The tap the system says started the app, offered and answered as soon
+  /// as it says.
+  Future<void> _readLaunchTap() async {
+    try {
+      final payload = await host.launchPayload();
+      if (payload == null) return;
+      taps.offer(payload, await host.launchAction());
+      if (taps.pending case final tap? when !_launched.isCompleted) {
+        _launched.complete(tap);
+      }
+    } catch (error) {
+      debugPrint('KapyNotes: what started the app could not be read: $error');
+    }
+  }
+
+  /// Takes the tap that started the app (see [readLaunch]) and makes the
+  /// first pass once the data is read. From then on every change makes
+  /// another.
+  Future<void> start() async {
+    if (_started) return;
+    _started = true;
+    unawaited(readLaunch());
+    await _readying;
     await _ready?.call();
     if (_disposed) return;
     _changes?.addListener(_changed);
@@ -189,9 +236,21 @@ class ReminderScheduler {
           return byAt != 0 ? byAt : a.reminder.id.compareTo(b.reminder.id);
         });
     final ahead = all.where((p) => p.at.isAfter(now)).toList();
+    await _withdrawStale();
     if (host.holdsSchedule) {
       await _showFoundLate(all, now);
-      await _hand(ahead.take(reminderWindow).toList());
+      final checkIns = [
+        for (final p in ahead)
+          if (p.reminder.kind == ReminderKind.checkIn) p,
+      ].take(checkInWindow).toSet();
+      final others = ahead
+          .where((p) => p.reminder.kind != ReminderKind.checkIn)
+          .take(reminderWindow - checkIns.length)
+          .toSet();
+      await _hand([
+        for (final p in ahead)
+          if (checkIns.contains(p) || others.contains(p)) p,
+      ]);
       _lookEachMinute();
     } else {
       final reach = now.subtract(lateReminderReach);
@@ -202,6 +261,24 @@ class ReminderScheduler {
       await _tick();
     }
   }
+
+  /// Takes back each stale id once while it stays stale: one still showing
+  /// goes from the notification centre. One that stops being stale, as
+  /// today's question does when its entry is emptied again, is taken back
+  /// again the next time it is.
+  Future<void> _withdrawStale() async {
+    final stale = (_stale?.call() ?? const <int>[]).toSet();
+    _withdrawn.retainAll(stale);
+    for (final id in stale) {
+      if (!_withdrawn.add(id)) continue;
+      await _quietly('withdraw', () => host.cancel(id));
+    }
+  }
+
+  /// When the day's question for [day] stops asking: the day's end, on the
+  /// person's own clock.
+  DateTime _dayEnd(DateTime day) =>
+      _instantOf(DateTime(day.year, day.month, day.day + 1), 0);
 
   /// Whether this install has asked the system for permission yet.
   bool get hasAsked => _store.data[_askedKey] == true;
@@ -220,6 +297,7 @@ class ReminderScheduler {
       () => _quietly('ask for permission', host.askPermission),
     );
     await _readPermission();
+    if (!_disposed) _asks.value++;
   }
 
   Future<void> _readPermission() async {
@@ -242,7 +320,11 @@ class ReminderScheduler {
       if (!ids.contains(id)) await _quietly('cancel', () => host.cancel(id));
     }
     for (final (:reminder, :at) in wanted) {
-      final payload = reminder.tap.payload(at: at, exact: exact);
+      final payload = reminder.tap.payload(
+        at: at,
+        exact: exact,
+        actions: reminder.actions,
+      );
       final holding = held[reminder.id];
       if (holding != null &&
           holding.payload == payload &&
@@ -259,6 +341,11 @@ class ReminderScheduler {
           body: reminder.body,
           payload: payload,
           exact: exact,
+          kind: reminder.kind,
+          actions: reminder.actions,
+          expires: reminder.kind == ReminderKind.checkIn
+              ? _dayEnd(reminder.day)
+              : null,
         ),
       );
     }
@@ -325,19 +412,27 @@ class ReminderScheduler {
     for (final (:reminder, :at) in _kept) {
       if (at.isAfter(now)) break;
       final meeting = reminder.kind == ReminderKind.meeting;
+      final checkIn = reminder.kind == ReminderKind.checkIn;
       if (!at.isAfter(reach) ||
+          (checkIn && !now.isBefore(_dayEnd(reminder.day))) ||
           shown.containsKey(reminder.key) ||
           (meeting && !_meetingsShown.add(reminder.key))) {
         continue;
       }
       if (!meeting) shown[reminder.key] = at.millisecondsSinceEpoch;
-      final late = !meeting && now.difference(at) > _lateAfter;
+      final late = !meeting && !checkIn && now.difference(at) > _lateAfter;
       final ok = await _quietly('show', () async {
         await host.show(
           id: reminder.id,
           title: reminder.title,
           body: late ? reminder.lateBody : reminder.body,
-          payload: reminder.tap.payload(at: at, exact: true),
+          payload: reminder.tap.payload(
+            at: at,
+            exact: true,
+            actions: reminder.actions,
+          ),
+          kind: reminder.kind,
+          actions: reminder.actions,
         );
         return true;
       });
@@ -391,6 +486,7 @@ class ReminderScheduler {
     taps.dispose();
     mayComeLate.dispose();
     canNotify.dispose();
+    _asks.dispose();
   }
 
   /// The reminders the last pass handed the system, as it saved them: what

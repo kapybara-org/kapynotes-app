@@ -1,6 +1,12 @@
 part of '../settings_dialog.dart';
 
 extension _NotesSection on _SettingsDialogState {
+  Future<void> _chooseCheckInTime() async {
+    final checkIn = widget.layoutPrefs.checkIn;
+    final chosen = await pickCheckInTime(context, selected: checkIn.minute);
+    if (chosen != null) checkIn.minute = chosen;
+  }
+
   List<_Group> _notesGroups() {
     final prefs = widget.layoutPrefs;
     final touch = !AppPlatform.hasPointer;
@@ -30,7 +36,64 @@ extension _NotesSection on _SettingsDialogState {
       PageWidth.standard,
       (width) => prefs.pageWidth = width,
     );
+    final checkIn = prefs.checkIn;
+    final reminders = ReminderScope.maybeOf(context);
+    final askNotice = checkIn.isOn
+        ? reminders?.notice(
+            leave: () {},
+            keepRunning: () {
+              _showSection(SettingsSection.general);
+              WidgetsBinding.instance.addPostFrameCallback(
+                (_) => unawaited(
+                  _reveal(const ValueKey<String>('keep-running-toggle')),
+                ),
+              );
+            },
+            question: true,
+          )
+        : null;
     return [
+      _Group(
+        'Each day',
+        [
+          _toggle(
+            'check-in-setting',
+            'Ask “How was your day?”',
+            'A question once a day, at a time you choose',
+            value: checkIn.isOn,
+            onChanged: (on) {
+              checkIn.isOn = on;
+              if (on) reminders?.askPermission();
+            },
+            byDefault: false,
+            keywords: const [
+              'how was your day',
+              'daily question',
+              'notification',
+              'evening',
+              'journal',
+              'diary',
+              'my day',
+            ],
+          ),
+          if (checkIn.isOn)
+            _picker(
+              'check-in-time-setting',
+              'Ask at',
+              value: checkInClock(checkIn.minute),
+              reset: _resetTo(
+                checkIn.minute,
+                CheckInPrefs.defaultMinute,
+                (minute) => checkIn.minute = minute,
+              ),
+              buttonKey: const ValueKey('check-in-time-button'),
+              keywords: const ['how was your day', 'evening', 'notification'],
+              onPressed: () => unawaited(_chooseCheckInTime()),
+            ),
+        ],
+        note: 'It stays quiet on days you’ve already written.',
+        after: [?askNotice],
+      ),
       _Group(
         null,
         [

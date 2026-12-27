@@ -174,6 +174,7 @@ void main() {
       openTasks: () => window.add('tasks'),
       openTask: (id) => window.add('task $id'),
       openMeeting: (id) => window.add('meeting $id'),
+      openDayEntry: (_) => window.add('day entry'),
       showMeeting: (event) => window.add('show meeting ${event.title}'),
       find: () => window.add('find'),
       newTask: () => window.add('new task'),

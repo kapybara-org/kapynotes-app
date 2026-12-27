@@ -59,6 +59,8 @@ import '../data/daily_separator.dart';
 import '../data/editor_workspace.dart';
 import '../data/folders.dart';
 import '../data/note_days.dart';
+import '../notify/check_in_offer.dart';
+import '../notify/day_check_in.dart';
 import '../notify/reminder.dart' show ReminderKind, ReminderTaps;
 import '../data/layout_prefs.dart';
 import '../data/local_store.dart';
@@ -162,7 +164,9 @@ import 'note_hover_preview.dart';
 import 'note_picks.dart';
 import 'note_tabs.dart';
 import 'notes_grouping.dart';
+import 'check_in/check_in_offer_row.dart';
 import 'reminders/reminder_notices.dart' show ReminderIcons;
+import 'reminders/reminder_scope.dart';
 import 'reminders/when_route.dart'
     show addChosen, editNoteTime, globalRectOf, noteTimeAction;
 import 'notes_list.dart';
@@ -276,6 +280,7 @@ class HomePage extends StatefulWidget {
     this.folders,
     this.days,
     this.reminderTaps,
+    this.openingNoteId,
     required this.store,
     this.welcomeNoteId,
     this.launchIntent = LaunchIntent.open,
@@ -327,6 +332,11 @@ class HomePage extends StatefulWidget {
   /// Taps on reminders, for a phone's page to open: its note, or Tasks with
   /// the task's Details. Null on a desktop, whose window opens them.
   final ReminderTaps? reminderTaps;
+
+  /// The note this launch opens on, ahead of the one it would: a reminder's,
+  /// tapped with the app closed, on its own day and, on a phone, over the
+  /// list.
+  final String? openingNoteId;
 
   /// The times tasks and notes keep, for the calendar. Left out, the ones
   /// this build keeps; a test hands over its own.
@@ -854,12 +864,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       _showRowOf(_todayShown, picked: true);
     }
     final opening = widget.prefs.resolveOpeningNoteId(ids);
-    final launch =
-        widget.prefs.defaultNoteId ??
-        (saved ? null : opening ?? widget.notes.lastEditedNote?.id);
+    final tapped = widget.openingNoteId;
+    final launch = tapped != null && ids.contains(tapped)
+        ? tapped
+        : widget.prefs.defaultNoteId ??
+              (saved ? null : opening ?? widget.notes.lastEditedNote?.id);
     if (launch != null && ids.contains(launch)) {
       _showDayOf(launch);
       _workspace.open(launch);
+      if (launch == tapped) _phonePageOpen = true;
     }
     _watchMidnight();
     _selectedId = _workspace.selectedNoteId;
@@ -895,8 +908,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         store: widget.store,
         calm: _calmForTrialNotice,
       )..addListener(_onTrialNotice);
-      HardwareKeyboard.instance.addHandler(_noteKey);
     }
+    _checkInOffer = CheckInOffer(
+      prefs: widget.prefs.checkIn,
+      calm: _calmForCheckInOffer,
+    )..addListener(_onTrialNotice);
+    HardwareKeyboard.instance.addHandler(_noteKey);
     if (widget.account case final account?) {
       _placesWatch = DevicePlacesWatch(
         account: account,
@@ -919,6 +936,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       openTasks: () => _showSpace(LibrarySpace.tasks),
       openTask: _openTask,
       openMeeting: _openMeeting,
+      openDayEntry: _openDayEntry,
       showMeeting: _showMeeting,
       find: () => unawaited(_openCommandMenu()),
       newTask: _newTask,
@@ -980,8 +998,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     widget.tags?.removeListener(_onTopicsChanged);
     widget.folders?.removeListener(_onTopicsChanged);
     widget.account?.noteLimit?.removeListener(_onNoteLimitChanged);
-    if (_trialNotice != null) HardwareKeyboard.instance.removeHandler(_noteKey);
+    HardwareKeyboard.instance.removeHandler(_noteKey);
     _trialNotice?.dispose();
+    _checkInOffer?.dispose();
     widget.account?.removeListener(_offerRecoveryKey);
     widget.account?.removeListener(_rememberSignedIn);
     widget.account?.removeListener(_tellStorageFull);
@@ -2716,6 +2735,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       }
       if (_isUnwrittenNote(id)) abandoned.add(id);
       _freshNoteIds.remove(id);
+      _dayEntryIds.remove(id);
     }
     if (abandoned.isEmpty) return;
     // Plain [NotesStore.deleteAll], not [_forget]: none of these is on screen,
@@ -2725,7 +2745,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   /// Whether [id] is a new note nobody has written in, which
-  /// [_discardAbandonedBlanks] deletes once nothing shows it.
+  /// [_discardAbandonedBlanks] deletes once nothing shows it. A day's entry
+  /// the question made holding only its name is one too; a note somebody
+  /// named "My day" themselves is theirs.
   bool _isUnwrittenNote(String id) {
     if (!_freshNoteIds.contains(id)) return false;
     final note = widget.notes.byId(id);
@@ -2734,9 +2756,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         !note.isShared &&
         !note.isArchived &&
         !note.isTrashed &&
-        note.isEmpty &&
+        (note.isEmpty ||
+            note.isUntouchedDayEntry ||
+            (_dayEntryIds.contains(id) &&
+                isDayEntry(note) &&
+                !hasDayWords(note))) &&
         note.attachments.isEmpty;
   }
+
+  /// The day's entries the question made on this page, for
+  /// [_isUnwrittenNote].
+  final Set<String> _dayEntryIds = {};
 
   /// Whether closing [tab] deletes every note it holds, as
   /// [_discardAbandonedBlanks] does with new notes nobody wrote in, which
@@ -3866,7 +3896,58 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         _openTask(tap.recordId);
       case ReminderKind.meeting:
         _openMeeting(tap.recordId);
+      case ReminderKind.checkIn:
+        _openDayEntry(dayOfKey(tap.recordId));
     }
+  }
+
+  /// The day's question, tapped or answered with Write: the entry of the
+  /// [day] it asked about (today when it doesn't say, as from the menu bar)
+  /// with the cursor at its end, or a new one under its name, which goes
+  /// again if it's left with nothing written. A new one is made in no
+  /// notebook, never hidden, and on that day whatever day is on screen.
+  void _openDayEntry([DateTime? day]) {
+    if (!mounted) return;
+    final checkIn = DayCheckIn(
+      prefs: widget.prefs.checkIn,
+      notes: widget.notes,
+      days: widget.days,
+    );
+    final asked = checkIn.askedDay(day);
+    if (checkIn.entryOf(asked) case final entry?) {
+      // One a launch made for the tap (see [HomePage.openingNoteId]) goes
+      // again unwritten, as one made here does.
+      if (entry.isUntouchedDayEntry) {
+        _freshNoteIds.add(entry.id);
+        _dayEntryIds.add(entry.id);
+      }
+      _openTaskNote(entry.id);
+      _focusSelectedEditorAtEnd();
+      return;
+    }
+    if (!(_noteLimit?.canCreate ?? true)) {
+      unawaited(_explainNoteLimit(creating: true));
+      return;
+    }
+    final note = checkIn.makeEntry(asked);
+    _freshNoteIds.add(note.id);
+    _dayEntryIds.add(note.id);
+    setState(() {
+      _archiveQuery = '';
+      _archiveMode = false;
+      _trashMode = false;
+      _leaveTasks();
+      _hiddenMode = false;
+      _sidebarTab = SidebarTab.mine;
+      _leavePinned();
+      _setDrawingsOnly(false);
+      _listOverlaid = false;
+      _showSpace(LibrarySpace.notes);
+      _showMade(note.id);
+      _phonePageOpen = true;
+    });
+    widget.prefs.lastOpenedNoteId = note.id;
+    _focusSelectedEditorAtEnd();
   }
 
   /// Opens a note made outside the page, as the menu bar panel's capture field
@@ -5022,6 +5103,33 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             focus.findAncestorWidgetOfExactType<EditableText>() == null);
   }
 
+  /// The offer of the day's question to somebody who had the app before
+  /// it, in the trial notice's place. See [CheckInOffer].
+  CheckInOffer? _checkInOffer;
+
+  /// The trial notice's calm, with no other notice in the list's place or
+  /// beside it, and reminders on this device to ask with.
+  bool _calmForCheckInOffer() =>
+      _calmForTrialNotice() &&
+      _trialNotice?.showing == null &&
+      !(widget.storeUpdates?.noticeShown ?? false) &&
+      !_deviceWaiting &&
+      ReminderScope.maybeOf(context) != null;
+
+  void _askEachDayFromOffer() {
+    final offer = _checkInOffer;
+    final reminders = ReminderScope.maybeOf(context)?.reminders;
+    if (offer == null || reminders == null) return;
+    unawaited(
+      askEachDayFromOffer(
+        context,
+        offer: offer,
+        prefs: widget.prefs.checkIn,
+        reminders: reminders,
+      ),
+    );
+  }
+
   /// The page that sells Pro, with what somebody came for first, and back.
   /// The future ends when the page closes.
   Future<void> _seePro([ProFocus focus = ProFocus.notes]) async {
@@ -5062,20 +5170,32 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
-  /// The trial notice in a list's place for it, and on a phone's Home the
-  /// update notice whenever the trial's isn't showing.
+  /// The trial notice in a list's place for it; on a phone's Home the
+  /// update notice whenever the trial's isn't showing; and the offer of the
+  /// day's question when neither is.
   Widget? _listNotice({StoreUpdates? updates}) {
     _trialNoticeSlotShown = true;
     final notice = _trialNotice;
-    if (notice == null) {
-      return updates == null ? null : StoreUpdateRow(updates: updates);
-    }
-    WidgetsBinding.instance.addPostFrameCallback((_) => notice.look());
+    final offer = _checkInOffer;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      notice?.look();
+      offer?.look();
+    });
     return ListenableBuilder(
-      listenable: notice,
-      builder: (context, _) => notice.showing == null && updates != null
-          ? StoreUpdateRow(updates: updates)
-          : TrialNoticeRow(notice: notice, onSeePro: _seePro),
+      listenable: Listenable.merge([notice, offer, updates]),
+      builder: (context, _) {
+        if (notice != null && notice.showing != null) {
+          return TrialNoticeRow(notice: notice, onSeePro: _seePro);
+        }
+        if (offer != null && offer.showing) {
+          return CheckInOfferRow(offer: offer, onAsk: _askEachDayFromOffer);
+        }
+        if (updates != null) return StoreUpdateRow(updates: updates);
+        if (notice != null) {
+          return TrialNoticeRow(notice: notice, onSeePro: _seePro);
+        }
+        return const SizedBox(width: double.infinity);
+      },
     );
   }
 
