@@ -1105,11 +1105,14 @@ abstract class KapyAi extends ChangeNotifier {
   /// within the last few hours: at launch and each time the app comes back.
   void checkTalk() {}
 
-  /// Starts a talk, about the note [noteId] when the person is in one.
+  /// Starts a talk, about the note [noteId] when the person is in one. As
+  /// [opening] [TalkOpening.day], the call from the evening question: Kapy
+  /// asks how the day was, reads no notes, makes nothing, and keeps no chat.
   KapyTalk? startTalk(
     TalkAudio audio, {
     String? noteId,
     TalkConnector? connect,
+    TalkOpening opening = TalkOpening.ask,
   }) => null;
 
   /// Puts the talk away, ending it if it still goes on, and opens the chat

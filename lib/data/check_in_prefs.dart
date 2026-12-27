@@ -60,6 +60,26 @@ class CheckInPrefs extends ChangeNotifier {
     _put({..._data, 'offer': 'done'});
   }
 
+  /// Whether the question offers a call with Kapy on this device, as the app
+  /// last knew: talking is offered to this account, this device can talk,
+  /// and there is talk time left. Kept, so a launch hands the question over
+  /// as the last one did until it knows again.
+  bool get callOffered => _data['call'] == true;
+
+  set callOffered(bool value) {
+    if (value == callOffered) return;
+    _put({..._data, 'call': value});
+  }
+
+  /// Whether what a call from the question does has been shown on this
+  /// device, before its first call.
+  bool get callIntroShown => _data['callIntro'] == true;
+
+  void markCallIntroShown() {
+    if (callIntroShown) return;
+    _put({..._data, 'callIntro': true});
+  }
+
   set minute(int value) {
     if (value < 0 || value >= 24 * 60 || value == minute) return;
     _put({..._data, 'minute': value});
