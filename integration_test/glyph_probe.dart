@@ -5,8 +5,10 @@
 // run is filmed and the window's bar read afterwards. GLYPH_PROBE lines give
 // each step's time. Each *_test.dart file beside this one is one launch.
 import 'dart:io';
-import 'dart:ui' show Rect;
+import 'dart:ui' as ui;
 
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/app.dart';
@@ -55,12 +57,79 @@ enum GlyphScene {
 
   /// No panel at all: the new note opened in a tab of the window in sight.
   plain,
+
+  /// No panel: a busy shader under the bar keeps the GPU behind, as in
+  /// flutter#184091's repro, while the new note opens; then it stops.
+  stress,
+}
+
+/// Paints [program] over its box every frame with [iters] loops a pixel.
+class _Stress extends StatefulWidget {
+  const _Stress({required this.program, required this.iters});
+
+  final ui.FragmentProgram program;
+  final double iters;
+
+  @override
+  State<_Stress> createState() => _StressState();
+}
+
+class _StressState extends State<_Stress> with SingleTickerProviderStateMixin {
+  late final Ticker _ticker;
+  final _time = ValueNotifier<double>(0);
+
+  @override
+  void initState() {
+    super.initState();
+    _ticker = createTicker((e) => _time.value = e.inMicroseconds / 1e6)
+      ..start();
+  }
+
+  @override
+  void dispose() {
+    _ticker.dispose();
+    _time.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    child: CustomPaint(
+      painter: _StressPainter(
+        widget.program.fragmentShader(),
+        widget.iters,
+        _time,
+      ),
+      size: Size.infinite,
+    ),
+  );
+}
+
+class _StressPainter extends CustomPainter {
+  _StressPainter(this.shader, this.iters, this.time) : super(repaint: time);
+
+  final ui.FragmentShader shader;
+  final double iters;
+  final ValueNotifier<double> time;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    shader
+      ..setFloat(0, size.width)
+      ..setFloat(1, size.height)
+      ..setFloat(2, time.value)
+      ..setFloat(3, iters);
+    canvas.drawRect(Offset.zero & size, Paint()..shader = shader);
+  }
+
+  @override
+  bool shouldRepaint(_StressPainter old) => true;
 }
 
 /// A note's title no earlier frame of the run has drawn at the tab's size.
 const probeTitle = 'Quixotic zebra jumps 4:02 AM';
 
-void run(GlyphScene scene) {
+void run(GlyphScene scene, {double iters = 0}) {
   final binding = offlineBinding();
   binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
   kapyAiAvailable = true;
@@ -70,7 +139,7 @@ void run(GlyphScene scene) {
       'GLYPH_PROBE ${scene.name} $what at=${DateTime.now().millisecondsSinceEpoch}',
     );
     await windowManager.ensureInitialized();
-    await windowManager.setBounds(const Rect.fromLTWH(0, 30, 1000, 680));
+    await windowManager.setBounds(const ui.Rect.fromLTWH(0, 30, 1000, 680));
     final store = _MemoryStore();
     store.data[Onboarding.storeKey] = Onboarding.welcomeRevision;
     final notes = NotesStore(store);
@@ -132,6 +201,27 @@ void run(GlyphScene scene) {
 
     if (scene == GlyphScene.plain) {
       openProbeNote();
+    } else if (scene == GlyphScene.stress) {
+      final program = await ui.FragmentProgram.fromAsset(
+        'shaders/glyph_stress.frag',
+      );
+      final overlay = tester.state<OverlayState>(find.byType(Overlay).first);
+      final entry = OverlayEntry(
+        builder: (_) => Positioned(
+          left: 0,
+          right: 0,
+          top: 160,
+          bottom: 0,
+          child: _Stress(program: program, iters: iters),
+        ),
+      );
+      overlay.insert(entry);
+      mark('stress');
+      await Future<void>.delayed(const Duration(seconds: 4));
+      openProbeNote();
+      await Future<void>.delayed(const Duration(seconds: 4));
+      entry.remove();
+      mark('calm');
     } else {
       if (scene == GlyphScene.hidden) {
         await windowManager.hide();

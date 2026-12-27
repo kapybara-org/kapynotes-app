@@ -284,6 +284,8 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  shaders:
+    - shaders/glyph_stress.frag
   assets:
     # Platform app icons are native. Keep only the small brand bitmaps used by
     # the running app here so unused source variants stay out of the bundle.
