@@ -101,14 +101,22 @@ List<List<KapyMenuAction>> noteMenuGroups(
           value: 'open-tab',
           label: 'Open in new tab',
           icon: KapyIcons.openExternalRounded,
-          hint: AppPlatform.isMacOS ? '⌘↵' : 'Ctrl+Enter',
+          hint: AppPlatform.hasPointer
+              ? AppPlatform.isMacOS
+                    ? '⌘↵'
+                    : 'Ctrl+Enter'
+              : null,
         ),
       if (actions.onOpenToSide != null)
         KapyMenuAction(
           value: 'open-side',
           label: 'Open to the side',
           icon: KapyIcons.viewColumnOutlined,
-          hint: AppPlatform.isMacOS ? '⌥ click' : 'Alt+Click',
+          hint: AppPlatform.hasPointer
+              ? AppPlatform.isMacOS
+                    ? '⌥ click'
+                    : 'Alt+Click'
+              : null,
         ),
     ],
     [
@@ -128,7 +136,7 @@ List<List<KapyMenuAction>> noteMenuGroups(
       if (actions.folders != null)
         const KapyMenuAction(
           value: 'folder',
-          label: 'Move to folder…',
+          label: 'Move to notebook…',
           icon: KapyIcons.folderMoveOutlined,
           submenu: true,
         ),

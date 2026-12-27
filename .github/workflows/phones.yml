@@ -45,7 +45,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  FLUTTER_VERSION: '3.47.2'
+  FLUTTER_VERSION: '3.50.4'
   PHONE_TESTS: ${{ inputs.tests }}
 
 jobs:
@@ -133,15 +133,17 @@ jobs:
           --dart-define=KAPYNOTES_DEVICE_SHOTS=emulator-5554
 
       - name: Screenshots on an Android 16 emulator
-        # A green run takes 33 to 40 minutes (KAP-131), so 55 leaves room for
-        # a runner 35% slower than the slowest of them. A file that hangs gives up after 12
+        # A green run took 33 to 40 minutes (KAP-131), and 54.5 by 26 Dec
+        # 2026 as the phone tests grew, when the Ask Kapy bar's full run ran
+        # out at 55 with every test passing; 65 leaves room for a runner
+        # about 20% slower than that. A file that hangs gives up after 12
         # minutes. A file the emulator spoils before its tests finish runs
         # once more within the first 35. An emulator that goes unhealthy or
         # offline is replaced by a fresh one up to twice, each in about a
         # minute and a half, and the run ends with "Unhealthy emulator" or
         # "Lost emulator" when that can't save it, so a rerun gets another
         # runner instead of the step running out its time (KAP-908).
-        timeout-minutes: 55
+        timeout-minutes: 65
         env:
           PHONE_APP: build/app/outputs/flutter-apk/app-debug.apk
           PHONE_FIRST_FILE_MINUTES: 12
@@ -277,7 +279,10 @@ jobs:
     needs: names
     if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'phones'
     runs-on: xcode-27
-    timeout-minutes: 150
+    # A full run has taken 131 minutes when files needed a second start ("the
+    # app never connected"), and a job that hits its limit loses every
+    # picture, so this leaves room above that.
+    timeout-minutes: 200
     env:
       # The runner defaults to Xcode 27.1; 27.2 brings the iOS 27.2 runtime.
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer

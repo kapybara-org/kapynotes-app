@@ -252,7 +252,7 @@ Future<TableCommand?> showTableMenu({
               key: ValueKey('table-menu-${command.name}'),
               value: command,
               enabled: enabled(command),
-              height: 32,
+              height: AppControlMetrics.menuRow(touch: 32),
               child: KapyMenuActionRow(_action(command), touch: false),
             ),
       ],

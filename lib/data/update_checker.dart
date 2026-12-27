@@ -90,8 +90,9 @@ class UpdateChecker extends ChangeNotifier {
   Timer? _restartWatchdog;
 
   /// Invoked once the Windows installer is running, which needs this process
-  /// gone before it can replace its files. The app root wires this to the
-  /// same orderly quit the tray uses, which flushes notes and stops
+  /// gone before it can replace its files, and once a new AppImage is in
+  /// place, which starts when this process has gone. The app root wires this
+  /// to the same orderly quit the tray uses, which flushes notes and stops
   /// intercepting the close first. macOS needs nothing: Sparkle asks the app
   /// to quit the ordinary way, and the app root flushes on that too.
   Future<void> Function()? onBeforeQuitForUpdate;
@@ -369,10 +370,13 @@ class UpdateChecker extends ChangeNotifier {
     _downloadError = null;
     notifyListeners();
     try {
-      // The Windows download needs the installer's address and signature,
-      // which a notice cached before the manifest carried them does not
-      // have. Reading it again costs a few hundred bytes.
-      if (AppPlatform.isWindows && update.windows == null) {
+      // The download needs the installer's or the AppImage's address and
+      // signature, which a notice cached before the manifest carried them
+      // does not have. Reading it again costs a few hundred bytes.
+      final unpackaged = AppPlatform.isWindows
+          ? update.windows == null
+          : AppPlatform.isLinux && update.appImages.isEmpty;
+      if (unpackaged) {
         await check();
         final fresh = available;
         if (_disposed || fresh == null) return false;
@@ -417,7 +421,8 @@ class UpdateChecker extends ChangeNotifier {
   ///
   /// Notes are written first, whatever happens next. On Windows the
   /// installer is started and then the app quits so it can replace the
-  /// files; on macOS Sparkle quits the app itself and relaunches it.
+  /// files; an AppImage is replaced and the app quits so the new one can
+  /// start; on macOS Sparkle quits the app itself and relaunches it.
   Future<bool> installAndRestart() async {
     if (_disposed || _installing) return false;
     final installer = _updater;

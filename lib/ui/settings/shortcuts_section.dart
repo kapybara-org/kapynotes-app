@@ -20,6 +20,7 @@ extension _ShortcutsSection on _SettingsDialogState {
                 action != ShortcutAction.newKapyChat) ||
             kapyAiAvailable) &&
         (action != ShortcutAction.openMenuBarPanel || AppPlatform.isMacOS) &&
+        (action != ShortcutAction.justTheNote || AppPlatform.isDesktop) &&
         (action != ShortcutAction.openCamera || AppPlatform.hasDesktopCamera) &&
         (filter.isEmpty ||
             _shortcutLabel(action).toLowerCase().contains(filter) ||
@@ -251,12 +252,14 @@ extension on ShortcutAction {
     ShortcutAction.focusSecondPane ||
     ShortcutAction.focusThirdPane => _ShortcutGroup.tabsAndPanes,
     ShortcutAction.showNotes ||
+    ShortcutAction.showNotebooks ||
     ShortcutAction.showTasks ||
     ShortcutAction.showCalendar ||
     ShortcutAction.showDrawings ||
     ShortcutAction.showShared ||
     ShortcutAction.showArchive ||
     ShortcutAction.toggleSidebar ||
+    ShortcutAction.justTheNote ||
     ShortcutAction.toggleHiddenFolder ||
     ShortcutAction.toggleResults ||
     ShortcutAction.toggleAlwaysOnTop ||

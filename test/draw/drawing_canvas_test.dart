@@ -323,15 +323,15 @@ void main() {
       expect(resolved.fontWeight, FontWeight.w600);
     });
 
-    testWidgets('the dock is a 14 radius surface with a faint ring, 19 above '
-        'the bottom', (tester) async {
+    testWidgets("the dock is a card's radius surface with a faint ring, 19 "
+        'above the bottom', (tester) async {
       await _pump(tester);
       final dock = find.byWidgetPredicate(
         (widget) =>
             widget is Container &&
             widget.decoration is BoxDecoration &&
             (widget.decoration! as BoxDecoration).borderRadius ==
-                BorderRadius.circular(14),
+                BorderRadius.circular(AppRadii.card),
       );
       final decoration =
           tester.widget<Container>(dock.first).decoration! as BoxDecoration;

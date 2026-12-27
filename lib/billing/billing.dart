@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../core/platform.dart';
 import '../data/local_store.dart';
+import '../sync/sync_api.dart' show SyncRefusedException;
 import 'billing_api.dart';
 import 'entitlements.dart';
 import 'plan_terms.dart';
@@ -89,6 +90,16 @@ class Billing extends ChangeNotifier {
   /// what it records happened before there was one.
   static const _deviceKey = 'billing.device.v1';
 
+  /// The length of talk time last bought here, for the talk time sheet to
+  /// open on. This device's, whoever was signed in.
+  static const _talkKey = 'billing.talk.v1';
+
+  /// What a talk sku's web checkout is refused with, in words: the account
+  /// doesn't own Pro (a trial doesn't), or talk time isn't on sale.
+  static const talkNeedsPro =
+      'Talk time comes with Pro Lifetime, and this account doesn’t have it.';
+  static const talkTimeOff = 'Talk time isn’t for sale right now.';
+
   final Listenable _session;
   final String? Function() _userIdOf;
   final String? Function() _tokenOf;
@@ -123,7 +134,12 @@ class Billing extends ChangeNotifier {
   List<StoreOffer> _offers = const [];
   bool _offersLoading = false;
   bool _offersFailed = false;
+  bool _offersOffline = false;
   bool _refreshing = false;
+
+  /// Device places moved while an answer was on its way, so it is asked for
+  /// once more when that one lands.
+  bool _askPlacesAgain = false;
   bool _refreshFailed = false;
   BillingActivity _activity = BillingActivity.idle;
   Sku? _activeSku;
@@ -155,8 +171,123 @@ class Billing extends ChangeNotifier {
   /// shown at checkout instead.
   WebPrice? get webPrice => usesWebCheckout ? _terms?.proWebPrice : null;
 
+  /// What [sku], a length of talk time, costs here: the store's own price
+  /// on a phone, and the server's in US dollars on a computer. Null until
+  /// [loadTalkPrices] has it.
+  String? talkPrice(Sku sku) => usesWebCheckout
+      ? _terms?.talkWebPrices[sku.talkMinutes]?.label
+      : offerFor(sku)?.price;
+
+  /// The lengths of talk time worth choosing, in minutes, shortest first:
+  /// each costs less than every longer one, by the prices this device was
+  /// given. A store's own conversion can price two lengths the same, and
+  /// nobody should pay as much for less. A length without a price stays, and
+  /// the longest always does.
+  List<int> get talkLengths {
+    final worth = <int>[];
+    num? cheapestLonger;
+    for (final sku in Sku.talkLengths.reversed) {
+      final amount = usesWebCheckout
+          ? _terms?.talkWebPrices[sku.talkMinutes]?.amount
+          : offerFor(sku)?.amount;
+      final cheaper = cheapestLonger == null || (amount ?? -1) < cheapestLonger;
+      if (amount == null || cheaper) worth.add(sku.talkMinutes!);
+      if (amount != null && cheaper) cheapestLonger = amount;
+    }
+    return worth.reversed.toList();
+  }
+
+  /// Whether the prices of talk time are being asked for.
+  bool get talkPricesLoading =>
+      usesWebCheckout ? _terms?.asking ?? false : _offersLoading;
+
+  /// Whether the prices of talk time didn't come because this device couldn't
+  /// reach the store, or on a computer the server: no connection, or no
+  /// answer in time. Not when either answered without them.
+  bool get talkPricesOffline {
+    if (!usesWebCheckout) return _offersOffline;
+    final terms = _terms;
+    return terms != null &&
+        !terms.asking &&
+        terms.talkWebPrices.isEmpty &&
+        terms.lastAskOffline;
+  }
+
+  /// Asks for every length's price at once, as the talk time sheet opens:
+  /// the store's on a phone, `/plans` on a computer (see
+  /// [PlanTerms.refreshForTalkPrices]).
+  Future<void> loadTalkPrices() async {
+    if (usesWebCheckout) {
+      await _terms?.refreshForTalkPrices();
+      _notifyListeners();
+      return;
+    }
+    if (Sku.talkLengths.every((sku) => offerFor(sku) != null)) return;
+    await loadOffers();
+  }
+
+  /// Whether this account may buy talk time here: it's on sale, the account
+  /// owns Pro, and this build can take money.
+  bool get canBuyTalkTime => canPurchase && _mayBuyTalk(_entitlements);
+
+  /// Talking needs Pro, and a store grants what it was paid for whoever paid,
+  /// so only an account that owns Pro, and that the server lets buy, is sold
+  /// talk time: never a free account or a trial.
+  static bool _mayBuyTalk(Entitlements? plan) =>
+      (plan?.isPro ?? false) && (plan?.talkTime?.canBuy ?? false);
+
+  /// The length of talk time last bought on this device, in minutes, or null
+  /// before the first.
+  int? get lastTalkMinutes {
+    final minutes = _cache?.read<Map<String, Object?>>(_talkKey)?['minutes'];
+    return minutes is int && Sku.talk(minutes) != null ? minutes : null;
+  }
+
+  void _rememberTalk(Sku sku) {
+    final minutes = sku.talkMinutes;
+    if (minutes != null) _cache?.put(_talkKey, {'minutes': minutes});
+  }
+
   /// Packs remain native-store purchases for now.
   bool get canBuyPacks => _store.isSupported;
+
+  /// The account's device places, or null while nothing limits them.
+  DevicePlaces? get devicePlaces => _entitlements?.devices;
+
+  /// Whether this device is waiting for one of the account's places.
+  bool get deviceWaiting => devicePlaces?.waiting ?? false;
+
+  /// Whether one more device may be bought for this account here: the server
+  /// says so (it owns Pro, and the limit applies), and this build can take
+  /// money, from the store or in the browser.
+  bool get canAddDevice => canPurchase && (devicePlaces?.canAdd ?? false);
+
+  /// What one more device costs here: the store's own price on a phone, and
+  /// the server's in US dollars on a computer. Null until it is known, when
+  /// nothing offers to sell it.
+  String? get devicePrice => usesWebCheckout
+      ? _terms?.deviceWebPrice?.label
+      : offerFor(Sku.device1)?.price;
+
+  /// How many devices words about Pro should promise, or null for the words
+  /// from before the limit, which say every device. Follows the server only:
+  /// signed in, the account's answer (null for an account with no limit, and
+  /// until the answer comes); signed out, the plan terms, which name a number
+  /// only while the server limits devices.
+  int? get devicesPromised {
+    if (_userId == null) return _terms?.devicePlaces;
+    final plan = _entitlements;
+    if (plan == null || !plan.deviceLimitOn) return null;
+    final devices = plan.devices;
+    if (devices != null && devices.places == null) return null;
+    return _terms?.devicePlaces ?? proDevicePlaces;
+  }
+
+  /// What a refusal of one more device at web checkout means, in words.
+  static const deviceNeedsPro =
+      'Adding a device needs Pro Lifetime, and this account doesn’t have it.';
+  static const deviceNoLimit =
+      'Your Pro has no device limit, so there’s nothing to add.';
 
   /// Only native stores have a restore operation.
   bool get canRestorePurchases => _store.isSupported;
@@ -228,7 +359,21 @@ class Billing extends ChangeNotifier {
 
   /// A browser checkout was opened and the next foreground refresh should
   /// briefly wait for its webhook, rather than asking once a little too soon.
-  bool _webCheckoutPending = false;
+  ///
+  /// What it sells, and the answer from before, to see it arrive against.
+  ({Sku sku, Entitlements? before})? _webCheckoutPending;
+
+  /// Whether a browser checkout for one more device is open and not yet
+  /// seen arriving, for the screen that says to finish it there.
+  bool get addingDeviceInBrowser => _webCheckoutPending?.sku == Sku.device1;
+
+  /// Somebody closed the browser without paying, and said so: the screen
+  /// stops waiting. A payment that arrives later still shows when it does.
+  void stopWaitingForBrowser() {
+    if (_webCheckoutPending == null) return;
+    _webCheckoutPending = null;
+    _notifyListeners();
+  }
 
   StoreOffer? offerFor(Sku sku) {
     for (final offer in _offers) {
@@ -261,10 +406,12 @@ class Billing extends ChangeNotifier {
     _userId = id;
     _offers = const [];
     _offersFailed = false;
+    _offersOffline = false;
     _refreshing = false;
+    _askPlacesAgain = false;
     _refreshFailed = false;
     _notice = null;
-    _webCheckoutPending = false;
+    _webCheckoutPending = null;
     // A null id is also what a launch looks like before the keystore has
     // been read, so it leaves the cache alone: the cache is keyed by account,
     // and a different account simply never reads this one's answer.
@@ -346,8 +493,8 @@ class Billing extends ChangeNotifier {
   }) async {
     final id = _userId;
     if (id == null) return;
-    if (_webCheckoutPending) {
-      await _waitFor(Sku.proLifetime, _entitlements, id, confirmFor);
+    if (_webCheckoutPending case (:final sku, :final before)) {
+      await _waitFor(sku, before, id, confirmFor);
       return;
     }
     final asked = _askedAt;
@@ -392,9 +539,13 @@ class Billing extends ChangeNotifier {
       if (_disposed || _userId != id) return null;
       _entitlements = fresh;
       _askedAt = _now();
-      if (_webCheckoutPending && fresh.isPro) {
-        _webCheckoutPending = false;
-        _notice = null;
+      if (_webCheckoutPending case (
+        :final sku,
+        :final before,
+      ) when _reflects(sku, before, fresh)) {
+        _webCheckoutPending = null;
+        _rememberTalk(sku);
+        if (sku == Sku.proLifetime) _notice = null;
       }
       _cache?.put(_cacheKey, {'userId': id, 'entitlements': fresh.toJson()});
       _armTrialEnd();
@@ -409,8 +560,24 @@ class Billing extends ChangeNotifier {
       if (_userId == id) {
         _refreshing = false;
         _notifyListeners();
+        if (_askPlacesAgain) {
+          _askPlacesAgain = false;
+          unawaited(refresh());
+        }
       }
     }
+  }
+
+  /// The server said which devices hold the account's places may have
+  /// changed: a device signed out, one more bought, a refund. Asks again, and
+  /// if an answer is already on its way, once more after it, since that one
+  /// may have been given before the change.
+  Future<void> placesMayHaveChanged() async {
+    if (_refreshing) {
+      _askPlacesAgain = true;
+      return;
+    }
+    await refresh();
   }
 
   /// A computer's price is the server's, asked at most once a day: signed
@@ -430,6 +597,7 @@ class Billing extends ChangeNotifier {
     if (!_store.isSupported || _offersLoading) return;
     _offersLoading = true;
     _offersFailed = false;
+    _offersOffline = false;
     _notifyListeners();
     try {
       final offers = await _store.offers(userId: id);
@@ -441,7 +609,10 @@ class Billing extends ChangeNotifier {
       _offersFailed = offers.isEmpty;
     } catch (error) {
       debugPrint('KapyNotes: could not load store offers: $error');
-      if (_userId == id) _offersFailed = true;
+      if (_userId == id) {
+        _offersFailed = true;
+        _offersOffline = error is StoreOfflineException;
+      }
     } finally {
       _offersLoading = false;
       _notifyListeners();
@@ -450,6 +621,31 @@ class Billing extends ChangeNotifier {
 
   Future<PurchaseOutcome> buy(Sku sku) async {
     final id = _userId;
+    // A store grants what it was paid for whoever paid, so one more device
+    // is sold only where the server says it can be added: never to a trial.
+    if (id != null && sku == Sku.device1) {
+      final plan = _entitlements ?? await refresh();
+      if (_userId != id) {
+        return const PurchaseFailed('Sign in again to continue.');
+      }
+      final devices = plan?.devices;
+      if (!(devices?.canAdd ?? false)) {
+        return PurchaseFailed(switch ((plan, devices)) {
+          // Not known yet: offline, or an answer still on its way.
+          (null, _) => 'Couldn’t reach Kapy cloud. Try again.',
+          (_, final devices?) when devices.places == null => deviceNoLimit,
+          (final plan?, null) when !plan.deviceLimitOn => deviceNoLimit,
+          _ => deviceNeedsPro,
+        });
+      }
+    }
+    if (id != null && sku.talkMinutes != null) {
+      final plan = _entitlements ?? await refresh();
+      if (_userId != id) {
+        return const PurchaseFailed('Sign in again to continue.');
+      }
+      if (!_mayBuyTalk(plan)) return const PurchaseFailed(talkNeedsPro);
+    }
     if (usesWebCheckout) return _buyOnWeb(sku, id);
     // Signed out, only the one product that unlocks something without an
     // account: a pack bought with no account to add it to would be money for
@@ -473,6 +669,7 @@ class Billing extends ChangeNotifier {
       // and guessing would confirm a pack that never arrived.
       final before = _entitlements ?? (id == null ? null : await refresh());
       final outcome = await _store.buy(sku, userId: id);
+      if (outcome is PurchaseCompleted) _rememberTalk(sku);
       if (outcome is PurchaseCompleted && id == null) {
         // Nothing to confirm against: the store is the only record until an
         // account claims it.
@@ -505,13 +702,21 @@ class Billing extends ChangeNotifier {
   }
 
   Future<PurchaseOutcome> _buyOnWeb(Sku sku, String? id) async {
-    if (sku != Sku.proLifetime) {
+    final device = sku == Sku.device1;
+    final talk = sku.talkMinutes != null;
+    if (sku != Sku.proLifetime && !device && !talk) {
       return const PurchaseFailed(
         'Storage and minutes packs are available in the mobile apps.',
       );
     }
     if (id == null || _tokenOf() == null) {
-      return const PurchaseFailed('Sign in first to buy Pro on the web.');
+      return PurchaseFailed(
+        device
+            ? 'Sign in first. Devices are added to your Kapy Notes account.'
+            : talk
+            ? 'Sign in first. Talk time is added to your Kapy Notes account.'
+            : 'Sign in first to buy Pro on the web.',
+      );
     }
     if (_activity != BillingActivity.idle) {
       return const PurchaseFailed('Another purchase is still finishing.');
@@ -526,7 +731,13 @@ class Billing extends ChangeNotifier {
       if (token == null) {
         return const PurchaseFailed('Sign in again to continue.');
       }
-      final checkout = await _apiFor(token).webCheckout();
+      // What a talk purchase is seen arriving against: the bought time
+      // before it. Pro needs nothing to compare with.
+      final before = talk ? _entitlements ?? await refresh() : _entitlements;
+      if (_userId != id) {
+        return const PurchaseFailed('Sign in again to continue.');
+      }
+      final checkout = await _apiFor(token).webCheckout(sku: sku);
       if (_userId != id) {
         return const PurchaseFailed('Sign in again to continue.');
       }
@@ -536,12 +747,34 @@ class Billing extends ChangeNotifier {
 
       // Returning to the foreground must ask even if the previous answer was
       // seconds old, then briefly poll if it beats the webhook back here.
-      _webCheckoutPending = true;
+      _webCheckoutPending = (sku: sku, before: before);
       _askedAt = null;
-      _notice =
-          'Finish the purchase in your browser. Pro will appear here when '
-          'you return.';
+      // Adding a device and the talk time sheet say this themselves, in
+      // place.
+      if (!device && !talk) {
+        _notice =
+            'Finish the purchase in your browser. Pro will appear here when '
+            'you return.';
+      }
       return const PurchaseOpened();
+    } on SyncRefusedException catch (error) {
+      debugPrint('KapyNotes: web checkout refused: ${error.code}');
+      final message = switch ((device, talk, error.status, error.code)) {
+        (true, _, 409, 'pro-not-owned') => deviceNeedsPro,
+        (true, _, 409, 'no-device-limit') => deviceNoLimit,
+        (_, true, 409, 'talk-needs-pro') => talkNeedsPro,
+        (_, true, 404, 'talk-time-off') => talkTimeOff,
+        _ => null,
+      };
+      if (message == null) {
+        return const PurchaseFailed(
+          'Secure checkout is not available right now. Try again shortly.',
+        );
+      }
+      // The account's answer is out of date: it still offers one more device
+      // or talk time, or says it owns Pro. Asking again puts the screen right.
+      unawaited(refresh());
+      return PurchaseFailed(message);
     } catch (error) {
       debugPrint('KapyNotes: web checkout failed: $error');
       return const PurchaseFailed(
@@ -620,13 +853,23 @@ class Billing extends ChangeNotifier {
     }
   }
 
-  static bool _reflects(Sku sku, Entitlements? before, Entitlements now) =>
-      switch (sku) {
-        Sku.proLifetime => now.isPro,
-        Sku.storage5gb => now.storageBytes > (before?.storageBytes ?? 0),
-        Sku.voice1000 =>
-          now.speechCreditSeconds > (before?.speechCreditSeconds ?? 0),
-      };
+  static bool _reflects(
+    Sku sku,
+    Entitlements? before,
+    Entitlements now,
+  ) => switch (sku) {
+    Sku.proLifetime => now.isPro,
+    Sku.storage5gb => now.storageBytes > (before?.storageBytes ?? 0),
+    Sku.voice1000 =>
+      now.speechCreditSeconds > (before?.speechCreditSeconds ?? 0),
+    // One more place: this device stops waiting, or the account has one
+    // more bought than before.
+    Sku.device1 =>
+      (before?.devices?.waiting ?? false) && !(now.devices?.waiting ?? true) ||
+          (now.devices?.extraPlaces ?? 0) > (before?.devices?.extraPlaces ?? 0),
+    // Every length of talk time: the bought time has grown.
+    _ => now.talkCreditSeconds > (before?.talkCreditSeconds ?? 0),
+  };
 
   Entitlements? _readCache(String id) {
     final raw = _cache?.read<Map<String, Object?>>(_cacheKey);

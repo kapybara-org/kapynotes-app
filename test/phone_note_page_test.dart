@@ -62,6 +62,7 @@ import 'notify/fakes.dart' show FakeHost;
 import 'support/note_driver.dart';
 import 'sync/fake_server.dart';
 import 'test_fonts.dart';
+import 'support/ask_bar.dart';
 
 /// Wed 19 Nov 2025, 9:41, the week M09's phone draws.
 final _now = DateTime(2025, 11, 19, 9, 41);
@@ -1216,8 +1217,8 @@ void main() {
       }
 
       await press('note-back');
-      await press('home-title-folders');
-      await press('folders-drawings-tile');
+      await press('sidebar-menu');
+      await press('sidebar-place-drawings');
       await tester.tap(find.widgetWithText(NoteRow, 'Floor plan'));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('drawing-sketch')), findsOneWidget);
@@ -1835,7 +1836,7 @@ void main() {
         ('share', 'Share note'),
         ('print', 'Print'),
         ('export', 'Export…'),
-        ('folder', 'Move to folder…'),
+        ('folder', 'Move to notebook…'),
         ('tags', 'Tags…'),
         ('hide', 'Move to Hidden Notes'),
         ('archive', 'Archive note'),
@@ -2228,7 +2229,7 @@ void main() {
             notes.trashAll(['mon-a']);
         }
         await tap(tester, 'note-back');
-        await tap(tester, 'phone-filters');
+        await openPageFilters(tester);
         await tap(tester, 'sidebar-notes-filter');
         await tap(tester, 'notes-filter-$filter');
         await backFrom(tester, 'Gym plan');
@@ -2236,15 +2237,15 @@ void main() {
       });
     }
 
-    testWidgets("from a folder's note in Folders goes back to the folder", (
+    testWidgets("from a notebook's note goes back to the notebook", (
       tester,
     ) async {
       seed(path: const ['Work']);
       await pump(tester);
       final work = folders.tree.top.single;
       await tap(tester, 'note-back');
-      await tap(tester, 'home-title-folders');
-      await tap(tester, 'folder-${work.id}');
+      await tap(tester, 'sidebar-menu');
+      await tap(tester, 'sidebar-notebook-${work.id}');
       await backFrom(tester, 'Call with Arjun');
       expect(find.byKey(ValueKey('phone-folder-${work.id}')), findsOneWidget);
       expect(
@@ -2270,10 +2271,6 @@ void main() {
 
       await tap(tester, 'note-back');
       expect(arjun, findsNothing);
-      await tap(tester, 'home-title-folders');
-      expect(find.byKey(const ValueKey('folders-upcoming-tile')), findsNothing);
-      await tap(tester, 'home-title-notes');
-
       await tester.tap(find.byType(NoteRow).first);
       await tester.pumpAndSettle();
       if (day(25).evaluate().isEmpty) {
@@ -2298,8 +2295,8 @@ void main() {
       seed();
       await pump(tester);
       await tap(tester, 'note-back');
-      await tap(tester, 'home-title-folders');
-      await tap(tester, 'folders-drawings-tile');
+      await tap(tester, 'sidebar-menu');
+      await tap(tester, 'sidebar-place-drawings');
       await backFrom(tester, 'Floor plan');
       expect(find.byKey(const ValueKey('home-title-notes')), findsNothing);
     });
@@ -2465,8 +2462,8 @@ void main() {
       seed();
       await pump(tester);
       await tap(tester, 'note-back');
-      await tap(tester, 'home-title-folders');
-      await tap(tester, 'folders-drawings-tile');
+      await tap(tester, 'sidebar-menu');
+      await tap(tester, 'sidebar-place-drawings');
       await tester.tap(find.widgetWithText(NoteRow, 'Floor plan'));
       await tester.pumpAndSettle();
       expect(header, findsOneWidget);

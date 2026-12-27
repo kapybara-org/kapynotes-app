@@ -1,6 +1,7 @@
 import '../data/local_store.dart';
 import '../recaps/recap_period.dart';
 import 'kapy_ai.dart';
+import 'talk/talk_protocol.dart';
 
 /// Kapy AI's settings and chats, in the app's [LocalStore].
 ///
@@ -45,9 +46,41 @@ class KapyAiStore {
   bool get recordingCloudConsent => _settings['recordingCloudConsent'] == true;
   set recordingCloudConsent(bool value) => _set('recordingCloudConsent', value);
 
-  /// Looking things up, agreed to once per device.
-  bool get researchConsent => _settings['researchConsent'] == true;
-  set researchConsent(bool value) => _set('researchConsent', value);
+  /// How fast Kapy speaks in a talk, one of [talkSpeeds]; 1 until the
+  /// person picks another.
+  double get talkSpeed {
+    final speed = _settings['talkSpeed'];
+    return speed is num && talkSpeeds.contains(speed.toDouble())
+        ? speed.toDouble()
+        : 1;
+  }
+
+  set talkSpeed(double value) => _set('talkSpeed', value);
+
+  /// Whether the server lets this account talk, as it last said, and when
+  /// it said so. False until it has said.
+  bool get talkOffered => _settings['talkOffered'] == true;
+  DateTime? get talkAskedAt => switch (_settings['talkAskedAt']) {
+    final int ms => DateTime.fromMillisecondsSinceEpoch(ms),
+    _ => null,
+  };
+
+  /// [offered] as the server said it at [at], or with no [at], not yet
+  /// asked for the account now signed in.
+  void setTalkOffered(bool offered, DateTime? at) =>
+      _store.putNow(_settingsKey, {
+        ..._settings,
+        'talkOffered': offered,
+        'talkAskedAt': at?.millisecondsSinceEpoch,
+      });
+
+  /// Settings › Kapy AI › Search the web, on unless turned off here.
+  bool get webSearch => _settings['webSearch'] != false;
+  set webSearch(bool value) => _set('webSearch', value);
+
+  /// The notice before the first search, agreed to on this device.
+  bool get webSearchAgreed => _settings['webSearchAgreed'] == true;
+  set webSearchAgreed(bool value) => _set('webSearchAgreed', value);
 
   /// "Goes to OpenAI", once per account. The person's own key is asked once
   /// more since its notice says pictures and files go too.
@@ -129,6 +162,7 @@ Map<String, Object?> chatToJson(KapyChat chat) => {
   if (chat.recording case final recording?) 'recording': recording.toJson(),
   'recap': ?chat.recap,
   if (chat.scope case final scope?) 'scope': scope.toJson(),
+  if (chat.talk case final talk?) 'talk': talk.millisecondsSinceEpoch,
 };
 
 KapyChat? chatFromJson(Object? raw) {
@@ -152,6 +186,7 @@ KapyChat? chatFromJson(Object? raw) {
     recording: KapyRecordingRef.fromJson(raw['recording']),
     recap: _map(raw['recap']),
     scope: RecapPeriod.fromJson(raw['scope']),
+    talk: raw['talk'] is int ? _date(raw['talk']) : null,
   );
 }
 
@@ -179,6 +214,7 @@ Map<String, Object?> _messageToJson(KapyMessage message) => {
   if (message.readTo case final readTo?) 'readTo': readTo.inMilliseconds,
   if (message.leftOut.isNotEmpty) 'leftOut': message.leftOut,
   'credits': ?message.credits,
+  'web': ?message.web?.toJson(),
   if (message.mentions.isNotEmpty)
     'mentions': [for (final mention in message.mentions) mention.toJson()],
   if (message.attached.isNotEmpty)
@@ -216,6 +252,7 @@ KapyMessage? _messageFromJson(Object? raw) {
         : null,
     leftOut: leftOutOf(raw['leftOut']),
     credits: raw['credits'] is int ? raw['credits'] as int : null,
+    web: KapyWeb.fromJson(raw['web']),
     mentions: KapyMention.listOf(raw['mentions']),
     attached: KapyAttachment.listOf(raw['attached']),
     end: KapyEnd.values.asNameMap()[raw['end']],

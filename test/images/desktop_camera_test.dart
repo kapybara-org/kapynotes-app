@@ -12,6 +12,7 @@ import 'package:kapy_notes/ui/tonal_button.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
+import '../kapy_icon_finder.dart';
 import '../test_fonts.dart';
 import 'fake_camera.dart';
 
@@ -192,14 +193,29 @@ void main() {
     tester,
   ) async {
     final chosen = <String>[];
+    Finder ticked(String id) => find.descendant(
+      of: find.byKey(ValueKey('camera-choice-$id')),
+      matching: findKapyIcon(KapyIcons.checkRounded),
+    );
     await open(tester, onCameraChosen: chosen.add);
     await tester.tap(find.byKey(const ValueKey('camera-list')));
     await tester.pumpAndSettle();
+    // The camera in use is the one ticked.
+    expect(ticked('built-in'), findsOneWidget);
+    expect(ticked('usb'), findsNothing);
     await tester.tap(find.text('USB Camera').last);
     await tester.pumpAndSettle();
     expect(chosen, ['usb']);
     expect(camera.calls.last, 'open usb photo');
     expect(find.text('USB Camera'), findsOneWidget);
+
+    // Opened again, the tick has moved with it.
+    await tester.tap(find.byKey(const ValueKey('camera-list')));
+    await tester.pumpAndSettle();
+    expect(ticked('usb'), findsOneWidget);
+    expect(ticked('built-in'), findsNothing);
+    await tester.tapAt(Offset.zero);
+    await tester.pumpAndSettle();
 
     // A mode change keeps the camera chosen.
     await tester.tap(videoMode);

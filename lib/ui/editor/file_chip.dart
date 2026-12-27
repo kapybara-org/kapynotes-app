@@ -139,24 +139,32 @@ class _NoteFileChipState extends State<NoteFileChip> {
       globalPosition: position,
       items: [
         if (_canOpen)
-          const PopupMenuItem(value: 'open', height: 36, child: Text('Open')),
-        const PopupMenuItem(
+          PopupMenuItem(
+            value: 'open',
+            height: AppControlMetrics.menuRow(),
+            child: Text('Open'),
+          ),
+        PopupMenuItem(
           value: 'save',
-          height: 36,
+          height: AppControlMetrics.menuRow(),
           child: Text('Save a copy…'),
         ),
         if (widget.moves?.up != null)
-          const PopupMenuItem(value: 'up', height: 36, child: Text('Move up')),
+          PopupMenuItem(
+            value: 'up',
+            height: AppControlMetrics.menuRow(),
+            child: Text('Move up'),
+          ),
         if (widget.moves?.down != null)
-          const PopupMenuItem(
+          PopupMenuItem(
             value: 'down',
-            height: 36,
+            height: AppControlMetrics.menuRow(),
             child: Text('Move down'),
           ),
         if (widget.onRemove != null)
-          const PopupMenuItem(
+          PopupMenuItem(
             value: 'remove',
-            height: 36,
+            height: AppControlMetrics.menuRow(),
             child: Text('Remove'),
           ),
       ],

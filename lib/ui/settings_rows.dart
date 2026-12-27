@@ -1633,18 +1633,24 @@ class _SettingsConfirm extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
           decoration: BoxDecoration(
             color: touch ? palette.cardBackground : palette.sidebarBackground,
-            borderRadius: BorderRadius.circular(touch ? 18 : 12),
-            boxShadow: [
-              BoxShadow(
-                color: dark ? const Color(0x8C000000) : const Color(0x29000000),
-                offset: const Offset(0, 12),
-                blurRadius: 32,
-              ),
-              BoxShadow(
-                color: dark ? const Color(0x1FFFFFFF) : const Color(0x1F000000),
-                spreadRadius: 0.5,
-              ),
-            ],
+            borderRadius: BorderRadius.circular(touch ? 18 : AppRadii.surface),
+            boxShadow: touch
+                ? [
+                    BoxShadow(
+                      color: dark
+                          ? const Color(0x8C000000)
+                          : const Color(0x29000000),
+                      offset: const Offset(0, 12),
+                      blurRadius: 32,
+                    ),
+                    BoxShadow(
+                      color: dark
+                          ? const Color(0x1FFFFFFF)
+                          : const Color(0x1F000000),
+                      spreadRadius: 0.5,
+                    ),
+                  ]
+                : palette.desk.floating,
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,

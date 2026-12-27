@@ -179,6 +179,101 @@ void main() {
       expect(failure, isA<AnswerFailed>());
     });
 
+    test(
+      'each search is told as it starts, and done says what it found',
+      () async {
+        final client = cloud(
+          (_) async => streamed(
+            cut(
+              sse([
+                (
+                  'search',
+                  {
+                    'words': ['Pena Palace opening hours'],
+                  },
+                ),
+                (
+                  'search',
+                  {
+                    'words': ['Pena Palace tickets', 'Sintra bus'],
+                  },
+                ),
+                ('delta', {'text': 'Yes.'}),
+                (
+                  'done',
+                  {
+                    'answer': 'Yes.',
+                    'credits': 3,
+                    'usage': usage,
+                    'searched': {
+                      'words': ['Pena Palace opening hours'],
+                      'sources': [
+                        {
+                          'url': 'https://www.parquesdesintra.pt/',
+                          'title': 'P',
+                        },
+                      ],
+                    },
+                  },
+                ),
+              ]),
+              5,
+            ),
+          ),
+        );
+        final searches = <List<String>>[];
+        client.onSearch = searches.add;
+        final (pieces, failure) = await drain(
+          client.stream(KapyModel.cloud, request),
+        );
+        expect(failure, isNull);
+        expect(pieces.join(), 'Yes.');
+        expect(searches, [
+          ['Pena Palace opening hours'],
+          ['Pena Palace tickets', 'Sintra bus'],
+        ]);
+        expect(client.credits, 3);
+        expect(
+          client.web!.sources.single.url,
+          'https://www.parquesdesintra.pt/',
+        );
+      },
+    );
+
+    test(
+      'the notice ends the stream with its words, whatever came before',
+      () async {
+        final client = cloud(
+          (_) async => streamed(
+            cut(
+              sse([
+                ('delta', {'text': 'Let me check'}),
+                (
+                  'ask',
+                  {
+                    'ask': {
+                      'words': ['Pena Palace opening hours'],
+                    },
+                  },
+                ),
+              ]),
+              6,
+            ),
+          ),
+        );
+        final (_, failure) = await drain(
+          client.stream(KapyModel.cloud, request),
+        );
+        expect(
+          failure,
+          isA<AnswerSearchAsk>().having((ask) => ask.words, 'words', [
+            'Pena Palace opening hours',
+          ]),
+        );
+        expect(client.credits, isNull);
+      },
+    );
+
     test('a connection that ends before done is a dropped one', () async {
       final client = cloud(
         (_) async => streamed(

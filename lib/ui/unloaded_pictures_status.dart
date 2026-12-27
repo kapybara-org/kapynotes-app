@@ -32,7 +32,7 @@ class UnloadedPicturesStatus extends StatelessWidget {
         minimumSize: WidgetStatePropertyAll(
           Size(0, AppControlMetrics.tonalButtonHeight),
         ),
-        shape: const WidgetStatePropertyAll(
+        shape: WidgetStatePropertyAll(
           RoundedRectangleBorder(
             borderRadius: BorderRadius.all(Radius.circular(AppRadii.control)),
           ),

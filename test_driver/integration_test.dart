@@ -24,6 +24,10 @@ final _name = RegExp(r'^[a-z0-9-]+$');
 
 Future<void> main() async {
   final driver = await FlutterDriver.connect();
+  if (int.tryParse(Platform.environment['KAPYNOTES_FILM'] ?? '')
+      case final seconds? when Platform.isMacOS) {
+    await _filmMac(seconds);
+  }
   final device = Platform.environment['KAPYNOTES_DEVICE_SHOTS'] ?? '';
   if (device.isNotEmpty) {
     final service = driver.serviceClient;
@@ -64,6 +68,25 @@ Future<void> main() async {
       return true;
     },
   );
+}
+
+/// Films the Mac's whole screen for [seconds] from now, for a person to
+/// watch, as `build/screenshots/mac-film-START.mov`, where START is the
+/// time it began in milliseconds since the epoch, so a test's own times
+/// place what it did in the film. The recorder ends by itself: it outlasts
+/// integrationDriver, which exits the moment the test is done, and the
+/// workflow waits for it before uploading.
+Future<void> _filmMac(int seconds) async {
+  await Directory('build/screenshots').create(recursive: true);
+  final start = DateTime.now().millisecondsSinceEpoch;
+  await Process.start('screencapture', [
+    '-v',
+    '-x',
+    '-V',
+    '$seconds',
+    'build/screenshots/mac-film-$start.mov',
+  ], mode: ProcessStartMode.detached);
+  stdout.writeln('MAC_FILM started=$start seconds=$seconds');
 }
 
 /// The app, by its Android package and its iOS bundle identifier alike.
@@ -1053,7 +1076,33 @@ Future<String?> _record(String device, String name) async {
   if (!_name.hasMatch(name)) return 'not a recording name: $name';
   if (_recording case final going?) return 'already recording ${going.name}';
   await Directory('build/screenshots').create(recursive: true);
-  if (_isSimulator(device)) await _endLeftoverRecorder(device);
+  if (_isSimulator(device)) {
+    await _endLeftoverRecorder(device);
+    // A film's status bar says the same on every take: 9:41, full bars and
+    // a full battery.
+    await Process.run('xcrun', [
+      'simctl',
+      'status_bar',
+      device,
+      'override',
+      '--time',
+      '9:41',
+      '--dataNetwork',
+      'wifi',
+      '--wifiMode',
+      'active',
+      '--wifiBars',
+      '3',
+      '--cellularMode',
+      'active',
+      '--cellularBars',
+      '4',
+      '--batteryState',
+      'charged',
+      '--batteryLevel',
+      '100',
+    ]);
+  }
   final process = _isSimulator(device)
       ? await Process.start('xcrun', [
           'simctl',
@@ -1102,6 +1151,7 @@ Future<String?> _stopRecording(String device) async {
   if (_isSimulator(device)) {
     process.kill(ProcessSignal.sigint);
     final code = await process.exitCode.timeout(const Duration(seconds: 30));
+    await Process.run('xcrun', ['simctl', 'status_bar', device, 'clear']);
     return code == 0 ? null : 'recordVideo ended with $code';
   }
   final stop = await Process.run('adb', [

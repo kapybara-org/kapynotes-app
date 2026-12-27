@@ -82,11 +82,8 @@ void main() {
     }
   });
 
-  testWidgets('a tile is 112 tall with its icon in a 32 box of radius 7', (
-    tester,
-  ) async {
+  testWidgets("a tile's icon sits in a 32 box of radius 7", (tester) async {
     await pumpTiles(tester, shared: const []);
-    expect(tester.getSize(drawingsTile).height, 112);
     final box = find.descendant(
       of: drawingsTile,
       matching: find.byKey(const ValueKey('folders-tile-icon')),
@@ -98,7 +95,7 @@ void main() {
     expect(decoration.borderRadius, BorderRadius.circular(AppRadii.control));
   });
 
-  testWidgets('Shared sits beside Drawings in the same tile: the people '
+  testWidgets('Shared sits under Drawings in the same tile: the people '
       'icon, the count of shared notes, the latest with its day, and a tap '
       'opens it', (tester) async {
     final opened = await pumpTiles(
@@ -112,9 +109,8 @@ void main() {
       ],
       latest: 'Book club picks · Today',
     );
-    expect(tester.getRect(sharedTile).top, tester.getRect(drawingsTile).top);
     expect(
-      tester.getRect(sharedTile).left - tester.getRect(drawingsTile).right,
+      tester.getRect(sharedTile).top - tester.getRect(drawingsTile).bottom,
       8,
     );
     expect(tester.getSize(sharedTile), tester.getSize(drawingsTile));
@@ -192,12 +188,12 @@ void main() {
     semantics.dispose();
   });
 
-  testWidgets('with no account to share from, Shared leaves its half empty', (
+  testWidgets("with no account to share from, Shared isn't there", (
     tester,
   ) async {
     final opened = await pumpTiles(tester);
     expect(sharedTile, findsNothing);
-    expect(tester.getRect(drawingsTile).width, (393 - 40 - 8) / 2);
+    expect(tester.getRect(drawingsTile).width, 393 - 40);
     expect(find.text('No drawings yet'), findsOneWidget);
     expect(opened, (drawings: 1, shared: 0));
   });
@@ -220,12 +216,8 @@ void main() {
       expect(tester.takeException(), isNull);
       final shared = tester.getRect(sharedTile);
       final drawings = tester.getRect(drawingsTile);
-      if (scale > 1.5) {
-        expect(shared.top, greaterThanOrEqualTo(drawings.bottom));
-        expect(drawings.width, size.width - 40);
-      } else {
-        expect(shared.left, greaterThanOrEqualTo(drawings.right));
-      }
+      expect(shared.top, greaterThanOrEqualTo(drawings.bottom));
+      expect(drawings.width, size.width - 40);
       final painter = TextPainter(
         text: empty.text,
         textDirection: TextDirection.ltr,

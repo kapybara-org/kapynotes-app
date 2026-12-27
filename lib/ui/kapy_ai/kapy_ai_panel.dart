@@ -10,7 +10,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../ai/kapy_ai.dart';
 import '../../ai/period_scope.dart';
+import '../../ai/talk/kapy_talk.dart';
 import '../../audio/dictation.dart';
+import '../../audio/microphone_settings.dart';
 import '../../core/phone_keyboard.dart';
 import '../../core/platform.dart';
 import '../../core/popup_keyboard.dart';
@@ -21,7 +23,7 @@ import '../context_menu.dart';
 import '../dictation_button.dart';
 import '../editor/change_wash.dart';
 import '../editor/editor_context_menu.dart';
-import '../editor_panes.dart' show NoteDragData;
+import '../editor_panes.dart' show NoteDragData, NoteDraggable;
 import '../regular_width.dart';
 import '../side_panel.dart';
 import '../window_pane.dart';
@@ -35,6 +37,7 @@ import 'kapy_ai_mentions.dart';
 import 'kapy_ai_parts.dart';
 import 'kapy_ai_picker.dart';
 import 'kapy_ai_quick.dart';
+import 'kapy_ai_talk.dart';
 
 /// Whether the panel is open, and what its chip carries: the note of "This
 /// note", or a period.
@@ -66,14 +69,30 @@ class KapyAiPanelController extends ChangeNotifier {
 
   /// Opens from [noteId]'s page, about [period], or from nowhere in
   /// particular. A [draft] waits in the composer, for a question asked while
-  /// Kapy AI was still answering.
-  void open({String? noteId, RecapPeriod? period, String? draft}) {
+  /// Kapy AI was still answering. With [chats] it opens on the chats, as
+  /// Chats above a phone's ask bar does.
+  void open({
+    String? noteId,
+    RecapPeriod? period,
+    String? draft,
+    bool chats = false,
+  }) {
     _open = true;
     _onScreen = noteId;
     _letGo = null;
     _period = period;
     _draft = draft ?? _draft;
+    _chats = chats;
     notifyListeners();
+  }
+
+  bool _chats = false;
+
+  /// Whether the panel should show the chats, once.
+  bool takeChats() {
+    final chats = _chats;
+    _chats = false;
+    return chats;
   }
 
   /// Follows the note on screen, null when none is: a tab, a day or a note
@@ -120,6 +139,7 @@ class KapyAiPanelController extends ChangeNotifier {
   void close() {
     if (!_open) return;
     _open = false;
+    ChangeWash.letGo();
     notifyListeners();
   }
 
@@ -230,9 +250,30 @@ class KapyAiPanel extends StatefulWidget {
     this.addToNoteTitle,
     this.onFilesToNote,
     this.dictation,
+    this.onTalk,
+    this.onTalkEnded,
+    this.addTalkTime,
+    this.talkTimeChanges,
   });
 
   final bool compact;
+
+  /// Starts a talk with Kapy, about the note given when there is one, from
+  /// Talk in Ask's slot; null where this device can't talk.
+  final ValueChanged<String?>? onTalk;
+
+  /// A talk was ended with End, [saved] when what was said is in Chats. A
+  /// phone's sheet folds away here; beside a page the panel shows the chat.
+  final void Function({required bool saved})? onTalkEnded;
+
+  /// The way to more talk time as things stand: opens the sheet that sells
+  /// it, true once bought time arrived; null where talk time isn't sold to
+  /// this account. Asked again whenever [talkTimeChanges] fires, so offers
+  /// that load after the panel opened show their way at once.
+  final Future<bool> Function()? Function()? addTalkTime;
+
+  /// Fires when what [addTalkTime] answers may have changed.
+  final Listenable? talkTimeChanges;
 
   /// The composer's mic; none without one.
   final DictationController? dictation;
@@ -476,6 +517,9 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
   }
 
   void _takeDraft() {
+    if (widget.controller.takeChats() && !_chats) {
+      setState(() => _chats = true);
+    }
     final draft = widget.controller.takeDraft();
     if (draft == null) return;
     final typed = _field.text.trimRight();
@@ -693,6 +737,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                   widget.controller.attachments,
                 ]),
                 builder: (context, _) {
+                  if (_ai.talk case final talk?) return _talking(talk);
                   final noteId = _noteId;
                   if (widget.compact && noteId != null) return _compact(noteId);
                   final docked = !widget.inSheet;
@@ -776,6 +821,86 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
       ),
     ),
   );
+
+  /// A talk in the panel's place (V2, V6): beside a page under the panel's
+  /// header, on a phone's sheet on its own.
+  Widget _talking(KapyTalk talk) {
+    final noteId = _ai.talkNoteId;
+    final sheet = widget.inSheet || widget.compact;
+    final view = ListenableBuilder(
+      listenable: widget.talkTimeChanges ?? const _Never(),
+      builder: (context, _) => _talkView(talk, noteId, sheet: sheet),
+    );
+    if (sheet) return view;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _header(),
+        Expanded(child: view),
+      ],
+    );
+  }
+
+  Widget _talkView(KapyTalk talk, String? noteId, {required bool sheet}) =>
+      KapyTalkView(
+        kapyAi: _ai,
+        talk: talk,
+        about: noteId == null ? null : widget.noteOf(noteId)?.title,
+        noteOf: widget.noteOf,
+        onOpenNote: _openNote,
+        onType: () {
+          _ai.closeTalk();
+          _fieldFocus.requestFocus();
+        },
+        onEnd: () {
+          final saved = talk.lines.any((line) => line.answerId != null);
+          _ai.closeTalk();
+          widget.onTalkEnded?.call(saved: saved);
+        },
+        onWayOn: (way) => _talkWayOn(way, noteId),
+        header: sheet,
+        canAddTime: widget.addTalkTime?.call() != null,
+      );
+
+  void _talkWayOn(KapyTalkWayOn way, String? noteId) {
+    switch (way) {
+      case KapyTalkWayOn.again || KapyTalkWayOn.newTalk:
+        widget.onTalk?.call(noteId);
+      case KapyTalkWayOn.settings:
+        unawaited(openMicrophoneSettings());
+      case KapyTalkWayOn.pro:
+        _ai.closeTalk();
+        unawaited(widget.onUpgrade?.call());
+      case KapyTalkWayOn.signIn:
+        _ai.closeTalk();
+        widget.onSignIn?.call();
+      case KapyTalkWayOn.addTime:
+        unawaited(_addTalkTime(noteId));
+    }
+  }
+
+  /// Once bought time arrives, talks again as Try again does.
+  Future<void> _addTalkTime(String? noteId) async {
+    final added = await widget.addTalkTime?.call()?.call() ?? false;
+    if (added && mounted) widget.onTalk?.call(noteId);
+  }
+
+  /// Talk where Ask is while nothing is typed or attached, or null for Ask.
+  Widget? _talkSlot({required bool round, String? noteId}) {
+    final talk = widget.onTalk;
+    final draft = widget.controller.attachments;
+    if (talk == null ||
+        _ai.streamed != null ||
+        _field.text.trim().isNotEmpty ||
+        draft.files.isNotEmpty ||
+        draft.adding) {
+      return null;
+    }
+    return KapyTalkButton(
+      round: round,
+      onPressed: _ai.answering ? null : () => talk(noteId),
+    );
+  }
 
   /// A swipe or the mouse's Back and Forward over the panel: back from the
   /// chat to the chats, and forward to the chat again.
@@ -992,6 +1117,9 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                       ink: palette.textPrimary,
                       shape: const CircleBorder(),
                     )
+                  else if (_talkSlot(round: true, noteId: _noteId)
+                      case final talk?)
+                    talk
                   else
                     Tooltip(
                       message: 'Ask',
@@ -1427,7 +1555,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
           widget.noteOf(details.data.noteId) != null,
       onAcceptWithDetails: (details) {
         final id = details.data.noteId;
-        if (id == widget.controller.noteId) return;
+        if (id == widget.controller.noteId || !NoteDraggable.landing) return;
         widget.controller.mention(
           KapyMention(
             kind: KapyMentionKind.note,
@@ -1687,7 +1815,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                                       size: 15,
                                       color: palette.textSecondary,
                                     ),
-                                    tooltip: 'Add a note, day or folder',
+                                    tooltip: 'Add a note, day or notebook',
                                     onPressed: () => unawaited(_add()),
                                   ),
                                 ),
@@ -1769,36 +1897,42 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                                           ),
                                         ),
                                       )
-                                    : Tooltip(
-                                        message: 'Ask',
-                                        child: Material(
-                                          color: canSend
-                                              ? palette.totalPillBackground
-                                              : palette.controlBackground,
-                                          borderRadius: BorderRadius.circular(
-                                            AppRadii.control,
-                                          ),
-                                          clipBehavior: Clip.antiAlias,
-                                          child: InkWell(
-                                            key: const ValueKey('kapy-ai-send'),
-                                            onTap: canSend
-                                                ? () => _ask(_field.text)
-                                                : null,
-                                            child: SizedBox.square(
-                                              dimension: 28,
-                                              child: Center(
-                                                child: KapyIcon(
-                                                  KapyIcons.sendRounded,
-                                                  size: 16,
-                                                  color: canSend
-                                                      ? palette.totalPillText
-                                                      : palette.textTertiary,
+                                    : _talkSlot(round: false, noteId: noteId) ??
+                                          Tooltip(
+                                            message: 'Ask',
+                                            child: Material(
+                                              color: canSend
+                                                  ? palette.totalPillBackground
+                                                  : palette.controlBackground,
+                                              borderRadius:
+                                                  BorderRadius.circular(
+                                                    AppRadii.control,
+                                                  ),
+                                              clipBehavior: Clip.antiAlias,
+                                              child: InkWell(
+                                                key: const ValueKey(
+                                                  'kapy-ai-send',
+                                                ),
+                                                onTap: canSend
+                                                    ? () => _ask(_field.text)
+                                                    : null,
+                                                child: SizedBox.square(
+                                                  dimension: 28,
+                                                  child: Center(
+                                                    child: KapyIcon(
+                                                      KapyIcons.sendRounded,
+                                                      size: 16,
+                                                      color: canSend
+                                                          ? palette
+                                                                .totalPillText
+                                                          : palette
+                                                                .textTertiary,
+                                                    ),
+                                                  ),
                                                 ),
                                               ),
                                             ),
                                           ),
-                                        ),
-                                      ),
                               ),
                               const SizedBox(width: 8),
                             ],
@@ -2266,4 +2400,15 @@ class _WholeOrNone extends StatelessWidget {
       );
     },
   );
+}
+
+/// A [Listenable] that never fires, for a panel told of no changes.
+class _Never implements Listenable {
+  const _Never();
+
+  @override
+  void addListener(VoidCallback listener) {}
+
+  @override
+  void removeListener(VoidCallback listener) {}
 }

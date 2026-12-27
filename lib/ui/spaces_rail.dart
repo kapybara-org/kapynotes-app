@@ -13,21 +13,21 @@ import '../billing/billing.dart';
 import '../core/platform.dart';
 import '../core/theme.dart';
 import '../core/toast.dart';
-import '../core/window_chrome.dart';
 import '../data/shortcut_prefs.dart';
 import '../data/update_checker.dart';
 import '../data/writing_streak.dart';
 import '../sync/auth_api.dart';
 import '../sync/sync_service.dart';
+import 'app_logo.dart';
 import 'context_menu.dart';
 import 'floating_glass.dart';
 import 'focus_ring.dart';
 import 'installed_version.dart';
-import 'page_turn.dart' show TabPages, TabSwipe, TabSwipeArea;
+import 'notebook_tree.dart' show NoteDragHold;
+import 'page_turn.dart' show SidePull, TabPages, TabSwipe, TabSwipeArea;
 import 'phone_home_header.dart' show PhoneTitleBar;
 import 'pro_crown.dart';
 import 'profile_avatar.dart';
-import 'sidebar.dart' show SidebarSearchField;
 import 'window_drag_area.dart';
 
 /// What the notes list beside the spaces rail can show.
@@ -80,6 +80,11 @@ class SpacesRail extends StatelessWidget {
     this.signedOut,
     this.onStopKeepingOnTop,
     this.onTopShortcut,
+    this.spaceShortcuts = const {},
+    this.onNotebooks,
+    this.onNotebooksHeld,
+    this.notebooksShown = false,
+    this.notebooksShortcut,
   });
 
   /// The space the list is showing.
@@ -137,11 +142,28 @@ class SpacesRail extends StatelessWidget {
   /// The keys that keep the window on top, named in the mark's tooltip.
   final ShortcutBinding? onTopShortcut;
 
-  static const double width = 76;
+  /// The keys that open each space, named after its name in the tooltip.
+  final Map<LibrarySpace, ShortcutBinding> spaceShortcuts;
 
-  /// The strip macOS draws the traffic lights in. As tall as the bar over the
-  /// notes list, so the two read as one title bar across the window.
-  static const double titleBarHeight = 52;
+  /// Notebooks, under Notes: it turns the sidebar into the notebooks' tree.
+  /// Null leaves it off the rail, as a build without notebooks has none.
+  final VoidCallback? onNotebooks;
+
+  /// A note held over Notebooks a moment: the tree springs open under the
+  /// pointer for the drop. [onNotebooks] when null.
+  final VoidCallback? onNotebooksHeld;
+
+  /// Whether the sidebar shows the tree, which lights Notebooks rather than
+  /// Notes.
+  final bool notebooksShown;
+  final ShortcutBinding? notebooksShortcut;
+
+  /// The rail's width (A · Quiet rail): 36 icons with 10 either side.
+  static const double width = 56;
+
+  /// A space's square, and the gap between two.
+  static const double itemExtent = 36;
+  static const double itemGap = 4;
 
   @override
   Widget build(BuildContext context) {
@@ -149,20 +171,28 @@ class SpacesRail extends StatelessWidget {
     final streak = this.streak;
     final onAccountPressed = this.onAccountPressed;
     final onStopKeepingOnTop = this.onStopKeepingOnTop;
+    final onNotebooks = this.onNotebooks;
+    final notebooksShown = onNotebooks != null && this.notebooksShown;
 
     Widget destination(
       LibrarySpace destination, {
       required KapyIconData icon,
       required String label,
       String? semanticLabel,
+      String? waiting,
       int badge = 0,
-    }) => _RailItem(
+    }) => _SpaceItem(
       key: ValueKey('rail-${destination.name}'),
       icon: icon,
-      label: label,
-      selected: destination == space,
+      tooltip: [
+        [label, ?waiting].join(' · '),
+        ?spaceShortcuts[destination]?.keycapLabel,
+      ].join('  '),
+      selected:
+          destination == space &&
+          !(notebooksShown && destination == LibrarySpace.notes),
       onPressed: () => onSelected(destination),
-      semanticLabel: semanticLabel,
+      semanticLabel: semanticLabel ?? label,
       badge: badge,
     );
 
@@ -175,13 +205,6 @@ class SpacesRail extends StatelessWidget {
             right: false,
             child: Column(
               children: [
-                if (WindowChrome.overlaysContent)
-                  const WindowDragArea(
-                    child: SizedBox(
-                      width: double.infinity,
-                      height: titleBarHeight,
-                    ),
-                  ),
                 // The spaces scroll rather than overflow in the shortest window,
                 // and the room under them drags the window.
                 Expanded(
@@ -193,37 +216,71 @@ class SpacesRail extends StatelessWidget {
                       slivers: [
                         SliverToBoxAdapter(
                           child: Column(
+                            spacing: itemGap,
                             children: [
-                              const SizedBox(height: 8),
+                              // The mark on top: decoration that drags the
+                              // window. The rail starts under the window's
+                              // row, or its title bar, and so does the mark.
+                              WindowDragArea(
+                                child: SizedBox(
+                                  key: const ValueKey('rail-mark'),
+                                  width: double.infinity,
+                                  height: 44,
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(
+                                      top: 12,
+                                      bottom: 8,
+                                    ),
+                                    child: Center(
+                                      child: KapyMark(
+                                        width: 24,
+                                        color: context.palette.accent,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
                               destination(
                                 LibrarySpace.notes,
                                 icon: KapyIcons.noteOutlined,
                                 label: 'Notes',
                               ),
-                              if (tasks) ...[
-                                const SizedBox(height: 8),
+                              if (onNotebooks case final onNotebooks?)
+                                NoteDragHold(
+                                  onHeld: onNotebooksHeld ?? onNotebooks,
+                                  label: 'Keep holding to open Notebooks',
+                                  child: _SpaceItem(
+                                    key: const ValueKey('rail-notebooks'),
+                                    icon: KapyIcons.notebooksRail,
+                                    tooltip: [
+                                      'Notebooks',
+                                      ?notebooksShortcut?.keycapLabel,
+                                    ].join('  '),
+                                    selected:
+                                        notebooksShown &&
+                                        space == LibrarySpace.notes,
+                                    onPressed: onNotebooks,
+                                    semanticLabel: 'Notebooks',
+                                  ),
+                                ),
+                              if (tasks)
                                 destination(
                                   LibrarySpace.tasks,
                                   icon: KapyIcons.checklistRounded,
                                   label: 'Tasks',
                                 ),
-                              ],
-                              if (calendar) ...[
-                                const SizedBox(height: 8),
+                              if (calendar)
                                 destination(
                                   LibrarySpace.calendar,
                                   icon: KapyIcons.calendarDateOutlined,
                                   label: 'Calendar',
                                 ),
-                              ],
-                              const SizedBox(height: 8),
                               destination(
                                 LibrarySpace.drawings,
                                 icon: KapyIcons.drawingsOutlined,
                                 label: 'Drawings',
                               ),
-                              if (invitations != null) ...[
-                                const SizedBox(height: 8),
+                              if (invitations != null)
                                 destination(
                                   LibrarySpace.shared,
                                   icon: KapyIcons.groupOutlined,
@@ -234,9 +291,13 @@ class SpacesRail extends StatelessWidget {
                                     _ =>
                                       'Shared with me, $invitations invitations',
                                   },
+                                  waiting: switch (invitations) {
+                                    0 => null,
+                                    1 => '1 invitation waiting',
+                                    _ => '$invitations invitations waiting',
+                                  },
                                   badge: invitations,
                                 ),
-                              ],
                             ],
                           ),
                         ),
@@ -253,14 +314,14 @@ class SpacesRail extends StatelessWidget {
                     onPressed: onStopKeepingOnTop,
                     shortcut: onTopShortcut,
                   ),
-                  const SizedBox(height: 10.5),
+                  const SizedBox(height: itemGap),
                 ],
                 if (streak != null && streak.days > 0) ...[
                   StreakMark(
                     key: const ValueKey('rail-streak'),
                     streak: streak,
                   ),
-                  const SizedBox(height: 10.5),
+                  const SizedBox(height: 8),
                 ],
                 _RailSettings(
                   onPressed: onSettingsPressed,
@@ -268,19 +329,21 @@ class SpacesRail extends StatelessWidget {
                   updates: updates,
                 ),
                 if (onAccountPressed != null) ...[
-                  const SizedBox(height: 11),
+                  const SizedBox(height: itemGap),
                   AccountAvatar(
                     key: const ValueKey('rail-account'),
                     onPressed: onAccountPressed,
                     extent: AccountAvatar.railExtent,
+                    target: itemExtent,
                     user: user,
                     billing: billing,
                     signedOut: signedOut,
                     syncStatus: syncStatus,
                   ),
                 ],
-                // 20 from the window's foot, with the pane's inset under it.
-                const SizedBox(height: 12),
+                // The circle 16 from the window's foot: 6 round it in its
+                // square, 2 here, and the pane's inset of 8 under the rail.
+                const SizedBox(height: 2),
               ],
             ),
           ),
@@ -301,8 +364,146 @@ TextStyle _railLabel(Color color, {double weight = AppWeight.regular}) =>
       tabular: true,
     );
 
-/// One space on the rail: an icon on a tile with its name under it, the tile
-/// in sage while the list shows the space.
+/// One space on the computer's rail (A · Quiet rail): an 18 icon on a 36
+/// square, the square in [DeskRoles.selected] while the list shows the space
+/// and [DeskRoles.hover] under the pointer. Its name and keys are the
+/// tooltip, and invitations waiting are a count on its corner.
+class _SpaceItem extends StatefulWidget {
+  const _SpaceItem({
+    super.key,
+    required this.icon,
+    required this.tooltip,
+    required this.selected,
+    required this.onPressed,
+    required this.semanticLabel,
+    this.badge = 0,
+  });
+
+  final KapyIconData icon;
+  final String tooltip;
+  final bool selected;
+  final VoidCallback onPressed;
+  final String semanticLabel;
+
+  /// A count on the square's corner, drawn while it is above zero.
+  final int badge;
+
+  @override
+  State<_SpaceItem> createState() => _SpaceItemState();
+}
+
+class _SpaceItemState extends State<_SpaceItem> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final selected = widget.selected;
+    final tile = AnimatedContainer(
+      duration: const Duration(milliseconds: 120),
+      curve: Curves.easeOutCubic,
+      width: SpacesRail.itemExtent,
+      height: SpacesRail.itemExtent,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: selected
+            ? palette.desk.selected
+            : _hovered
+            ? palette.desk.hover
+            : null,
+        borderRadius: BorderRadius.circular(AppRadii.control),
+      ),
+      child: KapyIcon(
+        widget.icon,
+        size: 18,
+        color: selected ? palette.textPrimary : palette.textSecondary,
+      ),
+    );
+    return Semantics(
+      container: true,
+      button: true,
+      selected: selected,
+      label: widget.semanticLabel,
+      child: Tooltip(
+        message: widget.tooltip,
+        excludeFromSemantics: true,
+        child: InkWell(
+          onTap: widget.onPressed,
+          onHover: (value) => setState(() => _hovered = value),
+          mouseCursor: SystemMouseCursors.click,
+          overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+          splashFactory: NoSplash.splashFactory,
+          child: ExcludeSemantics(
+            child: SizedBox(
+              width: SpacesRail.width,
+              height: SpacesRail.itemExtent,
+              child: Stack(
+                clipBehavior: Clip.none,
+                alignment: Alignment.center,
+                children: [
+                  FocusRingTarget(radius: AppRadii.control, child: tile),
+                  if (widget.badge > 0)
+                    // Its ring 2 in from the rail's edge, 4 over the square,
+                    // growing inward so even 99+ keeps to the icon's top
+                    // right corner.
+                    Positioned(
+                      top: -4,
+                      right: 2,
+                      child: _CountPill(
+                        key: ValueKey(
+                          '${(widget.key! as ValueKey<String>).value}-badge',
+                        ),
+                        count: widget.badge,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// How many invitations wait, on a space's corner: 16 tall, white on the
+/// waiting red (5:1 in either theme), ringed in the pane's colour so it
+/// reads as set into the square.
+class _CountPill extends StatelessWidget {
+  const _CountPill({super.key, required this.count});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 20,
+      constraints: const BoxConstraints(minWidth: 20),
+      // 3 inside the ring, which the container adds on its own.
+      padding: const EdgeInsets.symmetric(horizontal: 3),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: waitingMarker,
+        borderRadius: BorderRadius.circular(AppRadii.pill),
+        border: Border.all(color: context.palette.sidebarColor, width: 2),
+      ),
+      child: Text(
+        count > 99 ? '99+' : '$count',
+        textScaler: TextScaler.noScaling,
+        style: chromeStyle(
+          size: 10,
+          line: 16,
+          weight: AppWeight.semibold,
+          color: const Color(0xFFFFFFFF),
+          tabular: true,
+        ),
+      ),
+    );
+  }
+}
+
+/// One place on a finger's rail: an icon on a tile with its name under it,
+/// the tile in sage while it is open.
 class _RailItem extends StatefulWidget {
   const _RailItem({
     super.key,
@@ -311,19 +512,58 @@ class _RailItem extends StatefulWidget {
     required this.selected,
     required this.onPressed,
     this.semanticLabel,
-    this.badge = 0,
     this.dot = false,
     this.touch = false,
+    this.labelScaler,
   });
 
   final KapyIconData icon;
   final String label;
+
+  /// The size the name is set at, the rail's other names' too ([fitting]);
+  /// null sets it at the text size.
+  final TextScaler? labelScaler;
+
+  /// The tile's width, its name's room inside it either side.
+  static const double width = 60;
+
+  /// One text size for every name in [labels]: the text size, or the
+  /// largest at which the longest still fits in a tile, so that no name is
+  /// set smaller than the rest.
+  static TextScaler fitting(TextScaler scaler, Iterable<String> labels) {
+    final style = _railLabel(const Color(0x00000000), weight: AppWeight.medium);
+    double widest(TextScaler scaler) {
+      var widest = 0.0;
+      for (final label in labels) {
+        final painter = TextPainter(
+          text: TextSpan(text: label, style: style),
+          textDirection: TextDirection.ltr,
+          textScaler: scaler,
+          maxLines: 1,
+        )..layout();
+        widest = math.max(widest, painter.width);
+        painter.dispose();
+      }
+      return widest;
+    }
+
+    // Its letters' spacing keeps as the text shrinks, so it takes a step
+    // or two to come in under the width.
+    final size = style.fontSize!;
+    var scaled = scaler.scale(size);
+    var fitted = scaler;
+    for (var step = 0; step < 4; step++) {
+      final wide = widest(fitted);
+      if (wide <= width) break;
+      scaled *= width / wide;
+      fitted = TextScaler.linear(scaled / size);
+    }
+    return fitted;
+  }
+
   final bool selected;
   final VoidCallback onPressed;
   final String? semanticLabel;
-
-  /// A count on the tile's corner, drawn while it is above zero.
-  final int badge;
 
   /// The phone bar's red dot on the icon's corner, for something waiting.
   final bool dot;
@@ -349,8 +589,11 @@ class _RailItemState extends State<_RailItem> {
     final tile = AnimatedContainer(
       duration: const Duration(milliseconds: 120),
       curve: Curves.easeOutCubic,
-      width: 60,
-      height: 60,
+      width: _RailItem.width,
+      // At the largest text the tile grows taller rather than spill its
+      // name, which keeps inside its width.
+      constraints: const BoxConstraints(minHeight: 60),
+      padding: const EdgeInsets.symmetric(vertical: 6),
       decoration: BoxDecoration(
         color: selected
             ? palette.selectedBackground
@@ -364,6 +607,7 @@ class _RailItemState extends State<_RailItem> {
         alignment: Alignment.center,
         children: [
           Column(
+            mainAxisSize: MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Stack(
@@ -387,31 +631,23 @@ class _RailItemState extends State<_RailItem> {
                 ],
               ),
               const SizedBox(height: 5),
-              Text(
-                widget.label,
-                maxLines: 1,
-                softWrap: false,
-                overflow: TextOverflow.fade,
-                style: _railLabel(
-                  ink,
-                  weight: widget.touch && selected
-                      ? AppWeight.medium
-                      : AppWeight.regular,
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  widget.label,
+                  maxLines: 1,
+                  softWrap: false,
+                  textScaler: widget.labelScaler,
+                  style: _railLabel(
+                    ink,
+                    weight: widget.touch && selected
+                        ? AppWeight.medium
+                        : AppWeight.regular,
+                  ),
                 ),
               ),
             ],
           ),
-          if (widget.badge > 0)
-            Positioned(
-              top: 0,
-              left: 34,
-              child: _Badge(
-                key: ValueKey(
-                  '${(widget.key! as ValueKey<String>).value}-badge',
-                ),
-                count: widget.badge,
-              ),
-            ),
         ],
       ),
     );
@@ -429,46 +665,11 @@ class _RailItemState extends State<_RailItem> {
         splashFactory: NoSplash.splashFactory,
         child: ExcludeSemantics(
           child: SizedBox(
-            width: SpacesRail.width,
+            width: TouchRail.width,
             child: Center(
               child: FocusRingTarget(radius: AppRadii.control, child: tile),
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-/// A count on a space's corner: invitations waiting under Shared.
-class _Badge extends StatelessWidget {
-  const _Badge({super.key, required this.count});
-
-  final int count;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: 18,
-      constraints: const BoxConstraints(minWidth: 18),
-      padding: const EdgeInsets.symmetric(horizontal: 5),
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: waitingMarker,
-        borderRadius: BorderRadius.circular(AppRadii.pill),
-        boxShadow: [
-          BoxShadow(color: context.palette.railBackground, spreadRadius: 2),
-        ],
-      ),
-      child: Text(
-        count > 99 ? '99+' : '$count',
-        textScaler: TextScaler.noScaling,
-        style: chromeStyle(
-          size: 11,
-          line: 18,
-          weight: AppWeight.semibold,
-          color: const Color(0xFFFFFFFF),
-          tabular: true,
         ),
       ),
     );
@@ -487,6 +688,9 @@ class StreakMark extends StatelessWidget {
   /// A phone's Home header: the flame before the bare day count, at the
   /// header's size. A screen reader still hears [describe].
   final bool inline;
+
+  /// How far in from the rail's edges its words keep, at any text size.
+  static const double railInset = 4;
 
   /// The inline mark's flame, the room after it, and its words' style.
   static const double inlineIcon = 14;
@@ -544,7 +748,7 @@ class StreakMark extends StatelessWidget {
                 ? inlineStyle(ink)
                 : chromeStyle(
                     size: 11,
-                    line: 12.5,
+                    line: 14,
                     weight: AppWeight.regular,
                     color: ink,
                     tabular: true,
@@ -558,7 +762,18 @@ class StreakMark extends StatelessWidget {
                 )
               : Column(
                   mainAxisSize: MainAxisSize.min,
-                  children: [flame, const SizedBox(height: 3), label],
+                  children: [
+                    flame,
+                    const SizedBox(height: 3),
+                    // At the largest text the words grow only as far as the
+                    // rail is wide, 4 in from each edge.
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: railInset,
+                      ),
+                      child: FittedBox(fit: BoxFit.scaleDown, child: label),
+                    ),
+                  ],
                 );
         },
       ),
@@ -670,6 +885,7 @@ class StreakCard extends StatelessWidget {
           color: palette.menuBackground,
           border: Border.fromBorderSide(palette.menuEdge),
           borderRadius: BorderRadius.circular(AppRadii.surface),
+          boxShadow: palette.menuShadow,
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -817,7 +1033,8 @@ class _RailSettings extends StatelessWidget {
                       right: 4,
                       child: _Dot(
                         key: const ValueKey('rail-update-badge'),
-                        color: Theme.of(context).colorScheme.error,
+                        color: waitingMarker,
+                        diameter: 8,
                       ),
                     ),
                 ],
@@ -921,7 +1138,7 @@ class AccountAvatar extends StatelessWidget {
   static const String signedOutAgainLabel =
       'Not signed in. New changes are only on this device.';
 
-  static const double railExtent = 28;
+  static const double railExtent = 24;
   static const double phoneExtent = 32;
 
   String? get _status => switch (syncStatus) {
@@ -938,7 +1155,17 @@ class AccountAvatar extends StatelessWidget {
   };
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => switch (billing) {
+    // Listened to here, not only for the crown: a device waiting for a
+    // place has the dot too.
+    final billing? when signedOut == null && user != null => ListenableBuilder(
+      listenable: billing,
+      builder: (context, _) => _build(context),
+    ),
+    _ => _build(context),
+  };
+
+  Widget _build(BuildContext context) {
     final palette = context.palette;
     final user = this.user;
     final name = user == null
@@ -946,11 +1173,16 @@ class AccountAvatar extends StatelessWidget {
         : user.name.isNotEmpty
         ? user.name
         : user.email;
-    final status = _status;
+    final waiting =
+        this.signedOut == null &&
+        user != null &&
+        (billing?.deviceWaiting ?? false);
+    final status = waiting ? 'Not syncing yet' : _status;
     // Nothing while notes are going where they should, grey while sync
     // waits on the network or a new passphrase, and the theme's error once
     // it needs the reader.
     final dot = switch (syncStatus) {
+      _ when waiting => palette.accent,
       null || SyncStatus.idle || SyncStatus.syncing => null,
       SyncStatus.offline ||
       SyncStatus.unreachable ||
@@ -1023,13 +1255,10 @@ class AccountAvatar extends StatelessWidget {
                     children: [
                       switch (billing) {
                         final billing? when signedOut == null && user != null =>
-                          ListenableBuilder(
-                            listenable: billing,
-                            builder: (context, _) => CrownedFace(
-                              extent: extent,
-                              pro: billing.entitlements?.isPro ?? false,
-                              child: face,
-                            ),
+                          CrownedFace(
+                            extent: extent,
+                            pro: billing.entitlements?.isPro ?? false,
+                            child: face,
                           ),
                         _ => face,
                       },
@@ -1040,7 +1269,7 @@ class AccountAvatar extends StatelessWidget {
                           child: _Dot(
                             key: const ValueKey('rail-sync-dot'),
                             color: dot,
-                            diameter: 10,
+                            diameter: 8,
                           ),
                         ),
                     ],
@@ -1137,18 +1366,19 @@ class _RailButton extends StatelessWidget {
   Widget build(BuildContext context) => InkWell(
     onTap: onPressed,
     borderRadius: BorderRadius.circular(AppRadii.control),
-    hoverColor: context.palette.hoverWash,
+    hoverColor: context.palette.desk.hover,
     highlightColor: Colors.transparent,
     splashFactory: NoSplash.splashFactory,
     mouseCursor: SystemMouseCursors.click,
     child: ExcludeSemantics(
-      child: SizedBox.square(dimension: 32, child: child),
+      child: SizedBox.square(dimension: SpacesRail.itemExtent, child: child),
     ),
   );
 }
 
-/// A small mark on a control's corner, ringed in the rail's colour so it
-/// reads as set into the control rather than laid over it.
+/// A small mark on a control's corner, ringed in the pane's colour under the
+/// rail, as Shared's count is, so it reads as set into the control rather
+/// than laid over it.
 class _Dot extends StatelessWidget {
   const _Dot({super.key, required this.color, this.diameter = 9});
 
@@ -1162,7 +1392,7 @@ class _Dot extends StatelessWidget {
     decoration: BoxDecoration(
       color: color,
       shape: BoxShape.circle,
-      border: Border.all(color: context.palette.railBackground, width: 2),
+      border: Border.all(color: context.palette.sidebarColor, width: 2),
     ),
   );
 }
@@ -1215,10 +1445,20 @@ class TouchRail extends StatelessWidget {
   /// What S says while nobody is signed in, or null.
   final String? signedOut;
 
+  /// A finger's rail keeps its 60 tiles with their names under them.
+  static const double width = 76;
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final streak = this.streak;
+    final labelScaler = _RailItem.fitting(MediaQuery.textScalerOf(context), [
+      'Notes',
+      'Notebooks',
+      if (showKapyAi) 'Kapy AI',
+      if (tasks) 'Tasks',
+      'Calendar',
+    ]);
     Widget destination(
       TouchSpace to,
       KapyIconData icon,
@@ -1235,13 +1475,14 @@ class TouchRail extends StatelessWidget {
         semanticLabel: dot ? '$label, new in Shared' : null,
         dot: dot,
         touch: true,
+        labelScaler: labelScaler,
       ),
     );
     return FocusTraversalGroup(
       child: Material(
         type: MaterialType.transparency,
         child: Container(
-          width: SpacesRail.width + MediaQuery.paddingOf(context).left,
+          width: TouchRail.width + MediaQuery.paddingOf(context).left,
           decoration: BoxDecoration(
             color: palette.railBackground,
             border: Border(
@@ -1284,7 +1525,7 @@ class TouchRail extends StatelessWidget {
                           destination(
                             TouchSpace.folders,
                             KapyIcons.folderOutlined,
-                            'Folders',
+                            'Notebooks',
                             dot: foldersDot,
                           ),
                           if (showKapyAi)
@@ -1337,16 +1578,17 @@ class TouchRail extends StatelessWidget {
 /// The tabs along a phone's bar (M01, P01): Notes, under its Notes and
 /// Folders headings, with Drawings and Shared as pages of Folders; Tasks;
 /// Calendar; and Kapy AI.
-enum PhoneTab { notes, tasks, calendar, kapyAi }
+enum PhoneTab { notes, tasks, calendar }
 
-/// A phone's way around: Notes, Tasks, Calendar and Kapy AI along the
-/// bottom, and the
-/// + on its own beside them. A tap or a hold on the + opens [createActions],
+/// A phone's way around: Notes, Tasks and Calendar along the bottom, the +
+/// on its own beside them, and over them [ask], the bar that finds and asks
+/// (KAP-1000). A tap or a hold on the + opens [createActions],
 /// the desktop's New, unless [onTapPlus] gives a tap its own. Both phones
 /// float the same capsule over the tab's [page] (Liquid Glass P1), glass on
 /// iOS 26 and later and solid elsewhere, Android's just clear of its own
-/// navigation. Scrolling down shrinks it to the open tab and a smaller +;
-/// scrolling up, or a tap on it, brings it back.
+/// navigation. Scrolling down shrinks it to the open tab and a smaller +, and
+/// [ask] slides down between them into one row; scrolling up, or a tap on
+/// it, brings it back.
 ///
 /// A sideways swipe on a tab's own page, where [canSwipe] lets it start,
 /// turns to the tab beside it in the bar's order: the pages follow the
@@ -1372,10 +1614,10 @@ class PhoneSpaces extends StatefulWidget {
     required this.page,
     this.canSwipe,
     this.showTasks = true,
-    this.showKapyAi = true,
-    this.notesDot = false,
+    this.ask,
     this.onTapPlus,
     this.plusLabel = 'New',
+    this.pullBefore,
   });
 
   final PhoneTab tab;
@@ -1393,23 +1635,31 @@ class PhoneSpaces extends StatefulWidget {
   /// to the tab beside, as on a tab's own page; null where none does.
   final bool Function(Offset position)? canSwipe;
 
-  /// Whether the build carries Tasks and Kapy AI, for their tabs.
+  /// Whether the build carries Tasks, for its tab.
   final bool showTasks;
-  final bool showKapyAi;
 
-  /// Whether something waits in Shared, under Notes' Folders heading: a clay
-  /// dot on Notes' icon, for a tab other than Notes to show it.
-  final bool notesDot;
+  /// The bar that finds and asks, over the tabs at rest and between the open
+  /// tab and the + once they shrink; null for none.
+  final Widget? ask;
 
   /// What a tap on the + does instead of opening New, such as Tasks adding a
   /// task, under [plusLabel]; a hold still opens New.
   final VoidCallback? onTapPlus;
   final String plusLabel;
 
+  /// What a swipe right on Notes, the first tab, pulls in: the sidebar.
+  final SidePull? pullBefore;
+
   static const double _barHeight = 62;
   static const double _barLift = 22;
   static const double _plusExtent = 62;
   static const double _plusGap = 19;
+
+  /// The ask bar: 48 tall, 10 over the tabs at rest, and 8 from the open tab
+  /// and the + once it has slid down between them.
+  static const double askHeight = 48;
+  static const double _askGap = 10;
+  static const double _askBeside = 8;
 
   /// Shrunk on scroll: a 64 by 48 capsule round the open tab and a 48 +,
   /// both 4 higher than the full bar's foot.
@@ -1548,8 +1798,6 @@ class _PhoneSpacesState extends State<PhoneSpaces>
       icon: KapyIcons.calendarDateOutlined,
       label: 'Calendar',
     ),
-    if (widget.showKapyAi)
-      (to: PhoneTab.kapyAi, icon: KapyIcons.sparklesOutlined, label: 'Kapy AI'),
   ];
 
   int _placeOf(PhoneTab tab) =>
@@ -1782,6 +2030,7 @@ class _PhoneSpacesState extends State<PhoneSpaces>
                     canStart: widget.canSwipe,
                     travel: _travel,
                     swipe: _swipe,
+                    pullBefore: widget.pullBefore,
                   ),
                 ),
               ),
@@ -1790,11 +2039,7 @@ class _PhoneSpacesState extends State<PhoneSpaces>
               IgnorePointer(
                 child: ClipRect(
                   clipper: _Below(
-                    MediaQuery.paddingOf(context).top +
-                        PhoneTitleBar.height +
-                        SidebarSearchField.phoneExtent(
-                          MediaQuery.textScalerOf(context),
-                        ),
+                    MediaQuery.paddingOf(context).top + PhoneTitleBar.height,
                   ),
                   child: FadeTransition(
                     opacity: ReverseAnimation(_fade),
@@ -1816,7 +2061,11 @@ class _PhoneSpacesState extends State<PhoneSpaces>
             PhoneSpaces._lift(context),
           ),
           child: SizedBox(
-            height: PhoneSpaces._barHeight,
+            height:
+                PhoneSpaces._barHeight +
+                (widget.ask == null
+                    ? 0
+                    : PhoneSpaces.askHeight + PhoneSpaces._askGap),
             child: LayoutBuilder(
               builder: (context, constraints) => AnimatedBuilder(
                 animation: Listenable.merge([
@@ -1934,9 +2183,6 @@ class _PhoneSpacesState extends State<PhoneSpaces>
                                             0.12 *
                                                 _near(index, step) *
                                                 _lively.value,
-                                  dot:
-                                      item.to == PhoneTab.notes &&
-                                      widget.notesDot,
                                   onPressed: () => _select(item.to),
                                 ),
                               ),
@@ -1984,9 +2230,25 @@ class _PhoneSpacesState extends State<PhoneSpaces>
         ],
       ),
     );
+    final ask = widget.ask;
     return Stack(
       clipBehavior: Clip.none,
       children: [
+        if (ask != null)
+          Positioned(
+            key: const ValueKey('phone-ask-place'),
+            left: between(0, width + PhoneSpaces._askBeside, t),
+            right: between(0, plusExtent + PhoneSpaces._askBeside, t),
+            bottom: between(
+              PhoneSpaces._barHeight + PhoneSpaces._askGap,
+              PhoneSpaces._shrunkRise,
+              t,
+            ),
+            height: PhoneSpaces.askHeight,
+            // Over the tabs at rest, the ask bar is the highest thing here,
+            // so toasts keep above it.
+            child: ToastClearance(child: ask),
+          ),
         if (neck > 0.01)
           Positioned(
             key: const ValueKey('phone-bar-neck'),
@@ -2164,8 +2426,7 @@ class _Below extends CustomClipper<Rect> {
 
 /// One of the bar's destinations: its icon over its name in a 54 pt
 /// capsule, brighter as the selection nears it and magnified by [magnify]
-/// as the selection passes, and a 6 pt clay dot on the icon's corner while
-/// something new waits there.
+/// as the selection passes.
 class _BarItem extends StatelessWidget {
   const _BarItem({
     super.key,
@@ -2176,7 +2437,6 @@ class _BarItem extends StatelessWidget {
     required this.near,
     required this.magnify,
     required this.onPressed,
-    this.dot = false,
   });
 
   final GlassLook look;
@@ -2188,7 +2448,6 @@ class _BarItem extends StatelessWidget {
   final double near;
   final double magnify;
   final VoidCallback onPressed;
-  final bool dot;
 
   @override
   Widget build(BuildContext context) {
@@ -2200,26 +2459,7 @@ class _BarItem extends StatelessWidget {
     final face = Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        Stack(
-          clipBehavior: Clip.none,
-          children: [
-            KapyIcon(icon, size: 21, color: ink),
-            if (dot)
-              Positioned(
-                top: -1,
-                right: -2,
-                child: Container(
-                  key: const ValueKey('bar-notes-dot'),
-                  width: 6,
-                  height: 6,
-                  decoration: const BoxDecoration(
-                    color: waitingMarker,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-              ),
-          ],
-        ),
+        KapyIcon(icon, size: 21, color: ink),
         const SizedBox(height: 2),
         Text(
           label,
@@ -2246,7 +2486,7 @@ class _BarItem extends StatelessWidget {
       container: true,
       button: true,
       selected: selected,
-      label: dot ? '$label, new in Shared' : label,
+      label: label,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onPressed,
@@ -2448,69 +2688,78 @@ class _CreateMenuRoute extends PopupRoute<String> {
               maxWidth: math.max(200, plus.right - 16),
             ),
             child: IntrinsicWidth(
-              child: Material(
-                key: const ValueKey('phone-new-menu'),
-                color: palette.menuBackground,
-                shape: RoundedRectangleBorder(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(AppRadii.surface),
-                  side: palette.menuEdge,
+                  boxShadow: palette.menuShadow,
                 ),
-                child: Padding(
-                  padding: const EdgeInsets.all(4),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (final action in actions)
-                        Semantics(
-                          button: true,
-                          enabled: action.enabled,
-                          label: action.label,
-                          excludeSemantics: true,
-                          onTap: action.enabled
-                              ? () => Navigator.of(context).pop(action.value)
-                              : null,
-                          child: InkWell(
-                            key: ValueKey('phone-new-${action.value}'),
-                            borderRadius: BorderRadius.circular(
-                              AppRadii.control,
-                            ),
+                child: Material(
+                  key: const ValueKey('phone-new-menu'),
+                  color: palette.menuBackground,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(AppRadii.surface),
+                    side: palette.menuEdge,
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(4),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (final action in actions)
+                          Semantics(
+                            button: true,
+                            enabled: action.enabled,
+                            label: action.label,
+                            excludeSemantics: true,
                             onTap: action.enabled
                                 ? () => Navigator.of(context).pop(action.value)
                                 : null,
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(minHeight: 44),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 4,
+                            child: InkWell(
+                              key: ValueKey('phone-new-${action.value}'),
+                              borderRadius: BorderRadius.circular(
+                                AppRadii.control,
+                              ),
+                              onTap: action.enabled
+                                  ? () =>
+                                        Navigator.of(context).pop(action.value)
+                                  : null,
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  minHeight: 44,
                                 ),
-                                child: Row(
-                                  spacing: 10,
-                                  children: [
-                                    if (action.icon case final icon?)
-                                      KapyIcon(
-                                        icon,
-                                        size: 18,
-                                        color: palette.textSecondary,
-                                      ),
-                                    Expanded(
-                                      child: Text(
-                                        action.label,
-                                        style: TextStyle(
-                                          fontSize: 15,
-                                          height: 20 / 15,
-                                          color: palette.textPrimary,
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 4,
+                                  ),
+                                  child: Row(
+                                    spacing: 10,
+                                    children: [
+                                      if (action.icon case final icon?)
+                                        KapyIcon(
+                                          icon,
+                                          size: 18,
+                                          color: palette.textSecondary,
+                                        ),
+                                      Expanded(
+                                        child: Text(
+                                          action.label,
+                                          style: TextStyle(
+                                            fontSize: 15,
+                                            height: 20 / 15,
+                                            color: palette.textPrimary,
+                                          ),
                                         ),
                                       ),
-                                    ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),

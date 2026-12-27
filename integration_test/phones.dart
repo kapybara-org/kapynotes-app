@@ -32,10 +32,11 @@ import 'package:integration_test/integration_test.dart';
 
 import 'ai_media_native_test.dart' as ai_media_native;
 import 'kapy_ai_notice_test.dart' as kapy_ai_notice;
-import 'kapy_ai_page_test.dart' as kapy_ai_page;
+import 'kapy_ask_box_test.dart' as kapy_ask_box;
 import 'kapy_ai_sheet_test.dart' as kapy_ai_sheet;
 import 'link_pill_emoji_test.dart' as link_pill_emoji;
 import 'phone_about_test.dart' as phone_about;
+import 'phone_ask_bar_test.dart' as phone_ask_bar;
 import 'phone_back_test.dart' as phone_back;
 import 'phone_bar_android_test.dart' as phone_bar_android;
 import 'phone_calendar_test.dart' as phone_calendar;
@@ -50,6 +51,7 @@ import 'phone_link_test.dart' as phone_link;
 import 'phone_note_open_test.dart' as phone_note_open;
 import 'phone_note_page_test.dart' as phone_note_page;
 import 'phone_note_swipe_test.dart' as phone_note_swipe;
+import 'phone_notebooks_sidebar_test.dart' as phone_notebooks_sidebar;
 import 'phone_page_turn_test.dart' as phone_page_turn;
 import 'phone_recap_rail_test.dart' as phone_recap_rail;
 import 'phone_recap_story_test.dart' as phone_recap_story;
@@ -60,6 +62,7 @@ import 'phone_remove_noise_test.dart' as phone_remove_noise;
 import 'phone_share_test.dart' as phone_share;
 import 'phone_sharing_test.dart' as phone_sharing;
 import 'phone_tab_swipe_test.dart' as phone_tab_swipe;
+import 'phone_talk_test.dart' as phone_talk;
 import 'phone_tasks_test.dart' as phone_tasks;
 import 'phone_time_line_test.dart' as phone_time_line;
 import 'phone_trash_test.dart' as phone_trash;
@@ -74,10 +77,11 @@ import 'phone_when_test.dart' as phone_when;
 const _tests = <String, void Function()>{
   'ai_media_native': ai_media_native.main,
   'kapy_ai_notice': kapy_ai_notice.main,
-  'kapy_ai_page': kapy_ai_page.main,
+  'kapy_ask_box': kapy_ask_box.main,
   'kapy_ai_sheet': kapy_ai_sheet.main,
   'link_pill_emoji': link_pill_emoji.main,
   'phone_about': phone_about.main,
+  'phone_ask_bar': phone_ask_bar.main,
   'phone_back': phone_back.main,
   'phone_bar_android': phone_bar_android.main,
   'phone_calendar': phone_calendar.main,
@@ -92,6 +96,7 @@ const _tests = <String, void Function()>{
   'phone_note_open': phone_note_open.main,
   'phone_note_page': phone_note_page.main,
   'phone_note_swipe': phone_note_swipe.main,
+  'phone_notebooks_sidebar': phone_notebooks_sidebar.main,
   'phone_page_turn': phone_page_turn.main,
   'phone_recap_rail': phone_recap_rail.main,
   'phone_recap_story': phone_recap_story.main,
@@ -102,6 +107,7 @@ const _tests = <String, void Function()>{
   'phone_share': phone_share.main,
   'phone_sharing': phone_sharing.main,
   'phone_tab_swipe': phone_tab_swipe.main,
+  'phone_talk': phone_talk.main,
   'phone_tasks': phone_tasks.main,
   'phone_time_line': phone_time_line.main,
   'phone_trash': phone_trash.main,

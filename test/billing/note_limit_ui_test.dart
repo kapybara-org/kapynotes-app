@@ -158,6 +158,7 @@ void main() {
         account: account,
         dropped: const [
           ImportInput('test/fixtures/import/evernote/Travel.enex'),
+          ImportInput('test/fixtures/import/evernote/Recipes.enex'),
         ],
       ),
     );
@@ -273,7 +274,7 @@ void main() {
     await pumpOverTheLimit(tester);
     final before = notes.allNotes.length;
 
-    await tester.tap(find.byKey(const ValueKey('sidebar-new-note')));
+    await tester.tap(find.byKey(const ValueKey('page-new')));
     await tester.pumpAndSettle();
 
     expect(notes.allNotes, hasLength(before));
@@ -303,7 +304,7 @@ void main() {
         store: FakePurchaseStore(supported: false),
         launchWebCheckout: (_) async => true,
       );
-      await tester.tap(find.byKey(const ValueKey('sidebar-new-note')));
+      await tester.tap(find.byKey(const ValueKey('page-new')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('note-limit-get-pro')));
       await tester.pumpAndSettle();
@@ -448,8 +449,12 @@ void main() {
 
     expect(account.noteLimit!.isLocked(written[0]), isFalse);
     expect(account.noteLimit!.lockedIds, {written[1].id, written[2].id});
-    await tester.tap(find.byKey(ValueKey(written[0].id)));
-    await tester.pumpAndSettle();
-    expect(editor(tester).readOnly, isFalse);
+    // Pinned, it is a tile over the days and a row in its own day; either
+    // opens it to write in.
+    for (final place in [0, 1]) {
+      await tester.tap(find.byKey(ValueKey(written[0].id)).at(place));
+      await tester.pumpAndSettle();
+      expect(editor(tester).readOnly, isFalse);
+    }
   }, variant: onMac);
 }

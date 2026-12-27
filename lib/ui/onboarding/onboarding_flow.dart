@@ -14,10 +14,10 @@ import '../../core/toast.dart';
 import '../../data/layout_prefs.dart';
 import '../../data/folders.dart';
 import '../../data/local_store.dart';
-import '../../data/note_days.dart';
 import '../../data/notes_store.dart';
 import '../../data/onboarding.dart';
 import '../../data/tags.dart';
+import '../../data/task_library.dart';
 import '../../sync/account.dart' show Account, AccountState;
 import '../account/sync_pane.dart' show SignInPanel, SignInPanelState, SyncPane;
 import '../../sync/device_name.dart' show thisDeviceWord;
@@ -83,7 +83,7 @@ class FirstRunSteps extends StatefulWidget {
     required this.notes,
     this.folders,
     this.tags,
-    this.days,
+    this.tasks,
     required this.child,
     this.account,
     this.kapyAi,
@@ -95,7 +95,9 @@ class FirstRunSteps extends StatefulWidget {
   final NotesStore notes;
   final FolderStore? folders;
   final TagStore? tags;
-  final NoteDayStore? days;
+
+  /// Where an import's tasks get their dates.
+  final TaskLibrary? tasks;
   final Account? account;
   final KapyAi? kapyAi;
   final Widget child;
@@ -126,7 +128,7 @@ class _FirstRunStepsState extends State<FirstRunSteps> {
           notes: widget.notes,
           folders: widget.folders,
           tags: widget.tags,
-          days: widget.days,
+          tasks: widget.tasks,
           account: widget.account,
           signIn: OnboardingFlow.signInFrom(context),
         ),
@@ -767,7 +769,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     OnboardingStep.import => (
       'Bring your notes',
       'Bring in notes from ${onboardingImportApps.take(3).map((app) => app.label).join(', ')} '
-          'and more, with their folders and tags.',
+          'and more, with their notebooks and tags.',
     ),
     OnboardingStep.kapyAi => (
       'Ask your notes',
@@ -1157,7 +1159,11 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
             // The account's own answer, as the Pro sheet reads it: once plans
             // apply here and this device's trial is over, sync is part of Pro.
             line: _account?.planTerms?.limitApplies ?? false
-                ? 'Sign in to use Pro on all your devices.'
+                ? switch (_account?.planTerms?.devicePlaces) {
+                    null => 'Sign in to use Pro on all your devices.',
+                    final devices =>
+                      'Sign in to use Pro on up to $devices devices.',
+                  }
                 : 'Sign in to keep your notes on your phone and computer, and to '
                       'share them.',
             onDevice: _account?.links == null ? null : _withDevice,

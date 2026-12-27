@@ -893,7 +893,7 @@ void main() {
           'action': 'create',
           'name': 'Work',
         });
-        expect(listed.error, 'A folder here already has that name.');
+        expect(listed.error, 'A notebook here already has that name.');
 
         final renamed = await ok('manage_folder', {
           'action': 'rename',
@@ -918,7 +918,7 @@ void main() {
             'folder_id': clientsId,
             'parent_id': workId,
           })).error,
-          'A folder can’t go inside itself.',
+          'A notebook can’t go inside itself.',
         );
         moved.undo!.run();
 
@@ -933,7 +933,7 @@ void main() {
             'folder_id': clientsId,
             'new_name': 'Acme',
           })).error,
-          'That folder was deleted.',
+          'That notebook was deleted.',
         );
         expect(
           ((await ok('list_folders', {}))['folders'] as List).map(
@@ -988,21 +988,21 @@ void main() {
             'note_id': f.drawing,
             'folder_id': workId,
           }),
-          'Folders hold notes only.',
+          'Notebooks hold notes only.',
         );
         expect(
           await refused('file_note', {
             'note_id': f.archived,
             'folder_id': workId,
           }),
-          'Archived notes can’t be filed.',
+          'Archived notes can’t be put in a notebook.',
         );
         expect(
           await refused('file_note', {
             'note_id': f.shared,
             'folder_id': workId,
           }),
-          'Notes shared with you can’t be filed.',
+          'Notes shared with you can’t be put in a notebook.',
         );
         expect(f.folders.tree.folderOf(f.drawing), isNull);
         expect(f.folders.tree.folderOf(f.shared), isNull);
@@ -1032,7 +1032,7 @@ void main() {
       () async {
         expect(
           await refused('manage_folder', {'action': 'create', 'name': '   '}),
-          'Give the folder a name.',
+          'Give the notebook a name.',
         );
         String? parent;
         for (var i = 0; i < 10; i++) {
@@ -1049,7 +1049,7 @@ void main() {
             'name': 'Too deep',
             'parent_id': parent,
           }),
-          'Folders go at most 10 levels deep.',
+          'Notebooks go at most 10 levels deep.',
         );
         final bare = McpTools(
           McpLibrary(notes: f.notes, engine: () => f.engine, tags: f.tags),
@@ -1068,7 +1068,7 @@ void main() {
           );
           expect(
             result.error,
-            'Folders aren’t available.',
+            'Notebooks aren’t available.',
             reason: args['action'],
           );
         }
@@ -1077,7 +1077,7 @@ void main() {
             'action': 'move',
             'folder_id': 'missing',
           }),
-          'That folder was deleted.',
+          'That notebook was deleted.',
         );
       },
     );

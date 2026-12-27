@@ -93,6 +93,7 @@ class CalendarSource extends ChangeNotifier {
 
   List<CalendarAccount> _accounts = const [];
   bool _loaded = false;
+  bool _eventsRead = false;
   Future<void>? _loading;
   PermissionState? _deviceAccess;
   CalendarKind? _connecting;
@@ -110,6 +111,11 @@ class CalendarSource extends ChangeNotifier {
 
   /// Whether the accounts have been read from the keychain yet.
   bool get loaded => _loaded;
+
+  /// Whether events have been read from every account since the accounts
+  /// were: until then [eventsBetween] may be empty for want of reading, not
+  /// because nothing is on.
+  bool get eventsRead => _eventsRead;
   bool get isOpen => _opens > 0;
   List<CalendarAccount> get accounts => _accounts;
 
@@ -239,7 +245,18 @@ class CalendarSource extends ChangeNotifier {
   /// cancelled or declined, and one that's in more than one calendar once
   /// ([oneOfEach]). Nothing it reads is kept, and nothing the views show
   /// changes. A calendar that can't be read is left out.
-  Future<List<CalendarEvent>> readMeetings(DateTime from, DateTime to) async {
+  ///
+  /// With [running], one that started before [from] and hasn't ended by
+  /// then counts too. With [only], just the shown calendars it accepts are
+  /// read.
+  Future<List<CalendarEvent>> readMeetings(
+    DateTime from,
+    DateTime to, {
+    bool running = false,
+    bool Function(CalendarInfo calendar)? only,
+  }) async {
+    bool reads(CalendarInfo calendar) =>
+        prefs.isShown(calendar) && (only?.call(calendar) ?? true);
     await _load();
     final window = CalendarWindow(from, to);
     final read = <CalendarEvent>[];
@@ -252,7 +269,7 @@ class CalendarSource extends ChangeNotifier {
         onDevice = await device.calendars();
         final shown = [
           for (final calendar in onDevice)
-            if (prefs.isShown(calendar)) calendar.id,
+            if (reads(calendar)) calendar.id,
         ];
         if (shown.isNotEmpty) read.addAll(await device.events(shown, window));
       } catch (error) {
@@ -265,7 +282,7 @@ class CalendarSource extends ChangeNotifier {
       try {
         final calendars = _calendars[account.key] ?? await reader.calendars();
         for (final calendar in calendars) {
-          if (!prefs.isShown(calendar)) continue;
+          if (!reads(calendar)) continue;
           read.addAll(await reader.events(calendar, window));
         }
       } catch (error) {
@@ -277,7 +294,9 @@ class CalendarSource extends ChangeNotifier {
         if (!event.cancelled &&
             !event.allDay &&
             event.response != CalendarResponse.declined &&
-            !event.start.isBefore(window.start) &&
+            (running
+                ? event.end.isAfter(window.start)
+                : !event.start.isBefore(window.start)) &&
             event.start.isBefore(window.end))
           event,
     ])..sort((a, b) => a.start.compareTo(b.start));
@@ -349,6 +368,14 @@ class CalendarSource extends ChangeNotifier {
           if (!account.needsReconnecting)
             _refreshAccount(account, window, withEvents: withEvents),
       ]);
+      // Read only once every account gave its events: one that failed or
+      // waits to be reconnected has an unknown day, never an empty one. A
+      // failure after a good read keeps the events read then.
+      if (withEvents &&
+          _problems.isEmpty &&
+          !_accounts.any((account) => account.needsReconnecting)) {
+        _eventsRead = true;
+      }
     } catch (error) {
       debugPrint('KapyNotes: calendars not read: ${error.runtimeType}');
     }
@@ -524,6 +551,7 @@ class CalendarSource extends ChangeNotifier {
     _problems.clear();
     _calendars.clear();
     _events.clear();
+    _eventsRead = false;
     prefs.forgotten();
   }
 

@@ -372,6 +372,55 @@ the store-release environment, and every part reads back what it wrote:
 `packaging/asc_listing.py check` checks the copy's limits and the art's sizes
 with no network.
 
+The Store products workflow (`.github/workflows/store-products.yml`) creates
+the talk time in-app products in one store per run with
+`packaging/talk_products.py`; `packaging/talk_products.py plan` prints their
+ids, names and prices with no network.
+
+### Sending a version before the website names it
+
+A version can go to App Review while kapynotes.com still names only the one
+before it, and go out only when it's released by hand. Store release
+(`.github/workflows/store-release.yml`) does it in three runs, all from the
+release branch:
+
+1. **Submit, released by hand.** Stores `ios`, `ios_manual_release` and
+   `ios_review_notes_file` set to `packaging/store-notes/<version>/review-notes.txt`
+   (with `ios_submit_only` if the build is already uploaded, and
+   `ios_hold_submit` first if the listing is edited by hand). The changelog
+   check is skipped. `prepare` sets `releaseType` to `MANUAL` however it got the
+   version (created, found, or swapped in for one waiting for review) and reads
+   it back; `submit` refuses to send a version that doesn't read `MANUAL`; and
+   `status` reads it again after sending, because it has gone back to
+   `AFTER_APPROVAL` by itself before. Approved, the version waits in Pending
+   Developer Release and nobody gets it.
+2. **Deploy the website's entry** for the version, then any download pieces.
+3. **Release.** Stores `ios` and `ios_release_approved`, nothing else. It
+   builds nothing and runs on Linux. If the version is in
+   `PENDING_DEVELOPER_RELEASE` with this build attached, it checks
+   changelog.json, asks Apple to release it and waits until App Store Connect
+   says it's out. In any other state it changes nothing and fails, naming the
+   state it found.
+
+A swap with `ios_manual_release` renames the earlier version to the new one with
+`releaseType` `MANUAL`, checks it, writes the review notes and only then sends
+it. If any step after the cancel fails, the rollback puts the earlier version
+back with the `releaseType` it had (`AFTER_APPROVAL` for every version so far)
+and its own review notes and sign-in, and the read-back checks both.
+
+**App Review notes and the demo sign-in** come from the file, never from a
+paste. `[password]` and `[passphrase]` are filled from the
+`STORE_REVIEW_PASSWORD` and `STORE_REVIEW_PASSPHRASE` secrets on the
+store-release environment; the sign-in is `review@kapynotes.com`, marked as
+required. The run refuses before changing anything when a secret is empty, a
+placeholder is left or the notes pass 4,000 characters with the secrets in.
+App Store Connect refuses the notes unless the four contact fields go with
+them, so they're sent back as they are, or carried over from the newest earlier
+version when a new version has no review details yet. Everything is read back,
+and the log says only whether the notes, the sign-in and the contact fields
+match: the logs are public, so neither secret, the notes nor a contact field is
+ever printed, not even in an error.
+
 ### Build and upload
 
 From `app/`:
@@ -723,7 +772,7 @@ health and news app categories.
 
 - [x] Package name `com.kapybara.kapynotes` pinned by preflight
 - [x] Version `1.0.0`, version code `1`, from `pubspec.yaml`
-- [x] `targetSdk` 36 and `compileSdk` 36, from Flutter 3.47.2
+- [x] `targetSdk` 36 and `compileSdk` 36, from Flutter 3.50.4
 - [x] `INTERNET` declared in the release manifest
 - [x] `ACTION_VIEW` / `https` query present for the attribution link
 - [x] Release build type resolves a real signing config
@@ -1005,9 +1054,13 @@ re-runnable: it signs in, creates or opens the key bundle, accepts the sharing
 terms, and leaves a shared space with a note in it, so sharing can be reviewed
 without the reviewer having to build one out of two accounts and four syncs.
 
-Credentials live in Infisical, `prod`, as `STORE_REVIEW_*`. Both accounts
-share one password and one passphrase deliberately: one thing to paste, one
-thing to get wrong.
+The password and the passphrase live only in Infisical (project KapyNotes,
+environment Production) as `STORE_REVIEW_PASSWORD` and
+`STORE_REVIEW_PASSPHRASE`, with the two addresses beside them as
+`STORE_REVIEW_EMAIL_A` and `STORE_REVIEW_EMAIL_B`. This repository is public,
+so neither value is ever written here, in a test or in a script: copy them from
+Infisical into each store's fields. Both accounts share one password and one
+passphrase deliberately: one thing to paste, one thing to get wrong.
 
 **Google Play → App content → App access → Add new instructions:**
 
@@ -1015,15 +1068,16 @@ thing to get wrong.
 | --- | --- |
 | Name | `Reviewer account (sharing demo)` |
 | Username | `review@kapynotes.com` |
-| Password | `KapyStoreReview!2026` |
+| Password | `STORE_REVIEW_PASSWORD` from Infisical |
 
 Other information required to access the app, 491 of the 500 characters
-allowed, and the same text belongs in Apple's App Review notes:
+allowed once the passphrase from Infisical replaces the bracket, and the same
+text belongs in Apple's App Review notes:
 
 > Sign in with the password: on the sign-in screen tap "Use a password" (a
 > code would have to be emailed to you). You will then be asked for an
-> encryption passphrase, because the notes are encrypted. Enter: kapy store
-> review demo 2026
+> encryption passphrase, because the notes are encrypted. Enter:
+> [STORE_REVIEW_PASSPHRASE]
 >
 > A shared space is already set up. Its other member is a second account with
 > the SAME password and passphrase: review-b@kapynotes.com
@@ -1070,8 +1124,8 @@ is indistinguishable from credentials that do not work.
 
 **Both addresses are on `kapynotes.com`**, so a reviewer reading them sees the
 product they are reviewing rather than a company they have never heard of. A
-reviewer never has to receive mail at either one: the password in the table is
-what they sign in with, and it does not expire.
+reviewer never has to receive mail at either one: the password from Infisical
+is what they sign in with, and it does not expire.
 
 Getting them there took two codes each, and the two addresses are not equal.
 `review@kapynotes.com` is redirected to a mailbox we read, so its codes arrive

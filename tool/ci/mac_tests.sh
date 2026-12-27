@@ -9,7 +9,7 @@
 # that test's header says.
 #
 # With no files it runs every integration_test/*_test.dart except these:
-# - phone_*, kapy_ai_page and kapy_ai_sheet, which test the phones' screens;
+# - phone_*, kapy_ask_box and kapy_ai_sheet, which test the phones' screens;
 # - apple_transcribe and voice_recording, which need speech recognition or
 #   the microphone. voice_recording runs when it's named, after
 #   mac_microphone.sh has given the runner one;
@@ -36,7 +36,7 @@ else
   tests=()
   for test in integration_test/*_test.dart; do
     case ${test#integration_test/} in
-      phone_* | kapy_ai_page_test.dart | kapy_ai_sheet_test.dart) ;;
+      phone_* | kapy_ask_box_test.dart | kapy_ai_sheet_test.dart) ;;
       apple_transcribe_test.dart | voice_recording_test.dart) ;;
       meeting_calls_test.dart) ;;
       apple_import_test.dart) ;;
@@ -52,7 +52,17 @@ mode=()
 
 status=0
 for test in "${tests[@]}"; do
+  # window_buttons_test reads the window off the screen, the buttons macOS
+  # draws included (test_driver/integration_test.dart).
+  shots=()
+  if [[ $test == */window_buttons_test.dart ]]; then
+    export KAPYNOTES_DEVICE_SHOTS=macos
+    shots=(--dart-define=KAPYNOTES_DEVICE_SHOTS=macos)
+  else
+    unset KAPYNOTES_DEVICE_SHOTS
+  fi
   flutter drive --no-pub -d macos ${mode[@]+"${mode[@]}"} \
+    ${shots[@]+"${shots[@]}"} \
     --driver test_driver/integration_test.dart \
     --target "$test" \
     --dart-define=KAPYNOTES_SYNC=false \

@@ -1,15 +1,19 @@
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/notes_store.dart';
+import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/writing_streak.dart';
 import 'package:kapy_notes/sync/auth_api.dart';
 import 'package:kapy_notes/sync/sync_service.dart';
+import 'package:kapy_notes/ui/app_logo.dart';
 import 'package:kapy_notes/ui/spaces_rail.dart';
+import 'package:kapy_notes/ui/window_drag_area.dart';
 import 'package:kapy_notes/ui/window_pane.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -48,6 +52,7 @@ SpacesRail rail({
   VoidCallback? onAccountPressed,
   AccountUser? user,
   SyncStatus? syncStatus,
+  Map<LibrarySpace, ShortcutBinding> spaceShortcuts = const {},
 }) => SpacesRail(
   space: space,
   onSelected: onSelected ?? (_) {},
@@ -58,6 +63,7 @@ SpacesRail rail({
   onAccountPressed: onAccountPressed,
   user: user,
   syncStatus: syncStatus,
+  spaceShortcuts: spaceShortcuts,
 );
 
 /// The rail's semantics for the space called [name].
@@ -149,8 +155,10 @@ void main() {
     );
   });
 
-  testWidgets('icons and captions rest in T2, stay T2 under the pointer, '
-      'and take the tonal ink when open', (tester) async {
+  testWidgets('icons rest in T2, stay T2 under the pointer, take the tonal '
+      'ink when open, and are named by a tooltip rather than a caption', (
+    tester,
+  ) async {
     final palette = KapyTheme.darkPalette;
     await tester.pumpWidget(harness(rail()));
     final drawings = find.byKey(const ValueKey('rail-drawings'));
@@ -159,13 +167,18 @@ void main() {
           find.descendant(of: item, matching: findKapyIcon(data)),
         )
         .color;
-    Color? caption(Finder item) => tester
-        .widget<Text>(find.descendant(of: item, matching: find.byType(Text)))
-        .style
-        ?.color;
+    String tooltip(Finder item) => tester
+        .widget<Tooltip>(
+          find.descendant(of: item, matching: find.byType(Tooltip)),
+        )
+        .message!;
 
     expect(icon(drawings, KapyIcons.drawingsOutlined), palette.textSecondary);
-    expect(caption(drawings), palette.textSecondary);
+    expect(
+      find.descendant(of: drawings, matching: find.byType(Text)),
+      findsNothing,
+    );
+    expect(tooltip(drawings), 'Drawings');
     expect(
       icon(find.byKey(const ValueKey('rail-notes')), KapyIcons.noteOutlined),
       palette.textPrimary,
@@ -183,25 +196,151 @@ void main() {
     await mouse.addPointer(location: tester.getCenter(drawings));
     await tester.pumpAndSettle();
     expect(icon(drawings, KapyIcons.drawingsOutlined), palette.textSecondary);
-    expect(caption(drawings), palette.textSecondary);
   });
 
-  testWidgets("Shared's badge sits on its tile's top corner, as the board "
-      'draws it', (tester) async {
-    await tester.pumpWidget(harness(rail(invitations: 2)));
-    final tile = tester.getRect(
-      find.descendant(
-        of: find.byKey(const ValueKey('rail-shared')),
-        matching: find.byType(AnimatedContainer),
+  testWidgets("Shared's count sits on its square's top corner and grows "
+      'inward, staying inside the rail at 99+', (tester) async {
+    for (final (count, words, width) in [(2, '2', 20.0), (120, '99+', null)]) {
+      await tester.pumpWidget(harness(rail(invitations: count)));
+      final tile = tester.getRect(
+        find.descendant(
+          of: find.byKey(const ValueKey('rail-shared')),
+          matching: find.byType(AnimatedContainer),
+        ),
+      );
+      final badge = find.byKey(const ValueKey('rail-shared-badge'));
+      final pill = tester.getRect(badge);
+      final edge = tester.getRect(find.byType(SpacesRail));
+      // 16 tall inside its 2 px ring, 4 over the square's top and 2 in from
+      // the rail's edge. It keeps to the icon's top right: its left third
+      // and its lower half stay clear.
+      final icon = tester.getRect(
+        find.descendant(
+          of: find.byKey(const ValueKey('rail-shared')),
+          matching: find.byType(KapyIcon),
+        ),
+      );
+      expect(pill.height, 20, reason: words);
+      expect(pill.top - tile.top, moreOrLessEquals(-4), reason: words);
+      expect(edge.right - pill.right, moreOrLessEquals(2), reason: words);
+      expect(
+        pill.left,
+        greaterThanOrEqualTo(icon.left + icon.width / 3),
+        reason: words,
+      );
+      expect(pill.bottom, lessThanOrEqualTo(icon.center.dy), reason: words);
+      if (width != null) expect(pill.width, width, reason: words);
+      expect(
+        find.descendant(of: badge, matching: find.text(words)),
+        findsOneWidget,
+      );
+    }
+    expect(
+      tester
+          .widget<Tooltip>(
+            find.descendant(
+              of: find.byKey(const ValueKey('rail-shared')),
+              matching: find.byType(Tooltip),
+            ),
+          )
+          .message,
+      'Shared · 120 invitations waiting',
+    );
+
+    await tester.pumpWidget(harness(rail(invitations: 0)));
+    expect(find.byKey(const ValueKey('rail-shared-badge')), findsNothing);
+  });
+
+  testWidgets('each tooltip names its keys after the name, and after what '
+      'waits under Shared', (tester) async {
+    final notes = ShortcutPrefs.defaultFor(ShortcutAction.showNotes)!;
+    final shared = ShortcutPrefs.defaultFor(ShortcutAction.showShared)!;
+    await tester.pumpWidget(
+      harness(
+        rail(
+          invitations: 1,
+          spaceShortcuts: {
+            LibrarySpace.notes: notes,
+            LibrarySpace.shared: shared,
+          },
+        ),
       ),
     );
-    final badge = tester.getRect(
-      find.byKey(const ValueKey('rail-shared-badge')),
+    String tooltip(String name) => tester
+        .widget<Tooltip>(
+          find.descendant(
+            of: find.byKey(ValueKey('rail-$name')),
+            matching: find.byType(Tooltip),
+          ),
+        )
+        .message!;
+    expect(notes.keycapLabel, isNotEmpty);
+    expect(tooltip('notes'), 'Notes  ${notes.keycapLabel}');
+    expect(tooltip('drawings'), 'Drawings');
+    expect(
+      tooltip('shared'),
+      'Shared · 1 invitation waiting  ${shared.keycapLabel}',
     );
-    expect(badge.left - tile.left, moreOrLessEquals(34));
-    expect(badge.top - tile.top, moreOrLessEquals(0));
-    expect(badge.width, moreOrLessEquals(18));
-    expect(badge.height, 18);
+    expect(
+      find.bySemanticsLabel('Shared with me, 1 invitation'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('a square fills in desk.selected while open and desk.hover '
+      'under the pointer, and is bare otherwise', (tester) async {
+    final palette = KapyTheme.darkPalette;
+    await tester.pumpWidget(harness(rail()));
+    Color? fill(String name) =>
+        (tester
+                    .widget<AnimatedContainer>(
+                      find.descendant(
+                        of: find.byKey(ValueKey('rail-$name')),
+                        matching: find.byType(AnimatedContainer),
+                      ),
+                    )
+                    .decoration!
+                as BoxDecoration)
+            .color;
+    expect(fill('notes'), palette.desk.selected);
+    expect(fill('drawings'), isNull);
+
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    addTearDown(mouse.removePointer);
+    await mouse.addPointer(
+      location: tester.getCenter(find.byKey(const ValueKey('rail-drawings'))),
+    );
+    await tester.pumpAndSettle();
+    expect(fill('drawings'), palette.desk.hover);
+    expect(fill('notes'), palette.desk.selected);
+
+    await mouse.moveTo(const Offset(400, 700));
+    await tester.pumpAndSettle();
+    expect(fill('drawings'), isNull);
+  });
+
+  testWidgets('the Kapy mark heads the rail in the accent, 24 across, and '
+      'drags the window', (tester) async {
+    await tester.pumpWidget(harness(rail()));
+    final markArea = find.byKey(const ValueKey('rail-mark'));
+    final mark = find.descendant(of: markArea, matching: find.byType(KapyMark));
+    expect(mark, findsOneWidget);
+    expect(tester.widget<KapyMark>(mark).color, KapyTheme.darkPalette.accent);
+    expect(tester.getSize(mark).width, 24);
+    expect(
+      find.ancestor(of: markArea, matching: find.byType(WindowDragArea)),
+      findsWidgets,
+    );
+    expect(
+      tester.getRect(mark).bottom,
+      lessThanOrEqualTo(
+        tester.getRect(find.byKey(const ValueKey('rail-notes'))).top,
+      ),
+    );
+    expect(
+      tester.getCenter(mark).dx,
+      moreOrLessEquals(tester.getCenter(find.byType(SpacesRail)).dx),
+    );
   });
 
   testWidgets('Hidden and the archive are filter choices, not places', (
@@ -247,6 +386,152 @@ void main() {
         expect(find.text('9 days'), findsOneWidget);
       });
     }
+  }
+
+  // At double-size text and past it, the streak's words keep inside the
+  // rail rather than spilling past its edges (rc-log734 add.12).
+  for (final scale in const [2.0, 3.1]) {
+    for (final days in const [1, 12, 365]) {
+      for (final touch in [false, true]) {
+        final which = touch ? "a tablet's rail" : 'the rail';
+        testWidgets('at ${scale}x text, $days-day streak words stay inside '
+            '$which', (tester) async {
+          if (touch) {
+            AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+          }
+          final streak = WritingStreak(days: days, wroteToday: true);
+          final Widget bar = touch
+              ? TouchRail(
+                  space: TouchSpace.notes,
+                  onSelected: (_) {},
+                  onCreate: () {},
+                  onSettings: () {},
+                  streak: streak,
+                )
+              : rail(streak: streak);
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: KapyTheme.dark(),
+              home: MediaQuery(
+                data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+                child: Material(
+                  child: Align(
+                    alignment: Alignment.topLeft,
+                    child: SizedBox(height: 900, child: bar),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+
+          final edges = tester.getRect(find.byWidget(bar));
+          final words = find.descendant(
+            of: find.byKey(
+              ValueKey(touch ? 'touch-rail-streak' : 'rail-streak'),
+            ),
+            matching: find.text(days == 1 ? '1 day' : '$days days'),
+          );
+          expect(words, findsOneWidget);
+          final drawn = tester.getRect(words);
+          const inset = StreakMark.railInset;
+          expect(drawn.left, greaterThanOrEqualTo(edges.left + inset - 1e-6));
+          expect(drawn.right, lessThanOrEqualTo(edges.right - inset + 1e-6));
+          expect(
+            drawn.height,
+            greaterThan(14),
+            reason: 'the words still grow with the text, as far as fits',
+          );
+          final paragraph = tester.renderObject<RenderParagraph>(words);
+          expect(
+            paragraph.size.width,
+            greaterThanOrEqualTo(
+              paragraph.getMaxIntrinsicWidth(double.infinity) - 1e-6,
+            ),
+            reason: 'the words are shown whole, not cut off at the edge',
+          );
+        });
+      }
+    }
+  }
+
+  // A touch rail's tiles grow taller with the text rather than spill their
+  // names, which all shrink together to where the longest fits inside the
+  // rail's width (KAP-1008).
+  for (final scale in const [1.0, 2.0, 3.1]) {
+    testWidgets('at ${scale}x text, every place on a touch rail keeps its '
+        'name whole inside its tile, every name the same size', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      final bar = TouchRail(
+        space: TouchSpace.folders,
+        onSelected: (_) {},
+        onCreate: () {},
+        onSettings: () {},
+        tasks: true,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.light(),
+          home: MediaQuery(
+            data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+            child: Material(
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(height: 1200, child: bar),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      final edges = tester.getRect(find.byWidget(bar));
+      const places = {
+        TouchSpace.notes: 'Notes',
+        TouchSpace.folders: 'Notebooks',
+        TouchSpace.kapyAi: 'Kapy AI',
+        TouchSpace.tasks: 'Tasks',
+        TouchSpace.calendar: 'Calendar',
+      };
+      final sizes = <double>{};
+      for (final MapEntry(key: space, value: name) in places.entries) {
+        final tile = find.byKey(ValueKey('touch-rail-${space.name}'));
+        expect(tile, findsOneWidget, reason: name);
+        final words = find.descendant(of: tile, matching: find.text(name));
+        expect(words, findsOneWidget, reason: name);
+        final tileRect = tester.getRect(tile);
+        final drawn = tester.getRect(words);
+        expect(tileRect.height, greaterThanOrEqualTo(60), reason: name);
+        expect(drawn.left, greaterThanOrEqualTo(edges.left), reason: name);
+        expect(drawn.right, lessThanOrEqualTo(edges.right), reason: name);
+        expect(drawn.top, greaterThanOrEqualTo(tileRect.top), reason: name);
+        expect(
+          drawn.bottom,
+          lessThanOrEqualTo(tileRect.bottom + 1e-6),
+          reason: name,
+        );
+        final paragraph = tester.renderObject<RenderParagraph>(words);
+        expect(
+          paragraph.size.width,
+          greaterThanOrEqualTo(
+            paragraph.getMaxIntrinsicWidth(double.infinity) - 1e-6,
+          ),
+          reason: '$name is shown whole, not cut off',
+        );
+        expect(
+          drawn.width,
+          moreOrLessEquals(paragraph.size.width, epsilon: 0.5),
+          reason: '$name is set at its size, not shrunk again to fit',
+        );
+        sizes.add(
+          (paragraph.textScaler.scale(100) * 1000).roundToDouble() / 1000,
+        );
+      }
+      expect(sizes, hasLength(1), reason: 'one size for every name');
+      if (scale == 1) expect(sizes.single, 100);
+    });
   }
 
   testWidgets('a run of days shows as a flame, and no run shows nothing', (
@@ -577,7 +862,7 @@ void main() {
       }
     });
 
-    testWidgets("is the board's 28 circle with a 12 letter, 20 from the "
+    testWidgets("is the board's 24 circle with a 10 letter, 16 from the "
         'bottom, under the gear and the streak at its spacing', (tester) async {
       await tester.pumpWidget(
         harness(
@@ -594,26 +879,27 @@ void main() {
       final account = tester.getRect(
         find.byKey(const ValueKey('account-circle')),
       );
-      expect(account.size, const Size.square(28));
+      expect(account.size, const Size.square(24));
       final letter = tester.widget<Text>(find.text('S')).style!;
-      expect(letter.fontSize, 12);
-      expect(letter.height, 14 / 12);
+      expect(letter.fontSize, 10);
+      expect(letter.height, 12 / 10);
       expect(letter.letterSpacing, 0);
 
       final streak = find.byKey(const ValueKey('rail-streak'));
       final settings = tester.getRect(
         find.byKey(const ValueKey('rail-settings')),
       );
-      // 20 from the window's foot: 12 in the rail, and the inset pane's 8
-      // under it.
+      // 16 from the window's foot: 6 round the circle in its 36 square, 2
+      // in the rail, and the inset pane's 8 under it.
       expect(
         tester.getRect(find.byType(SpacesRail)).bottom -
             account.bottom +
             WindowPane.inset,
-        20,
+        16,
       );
-      expect(account.top - settings.bottom, 11);
-      expect(settings.top - tester.getRect(streak).bottom, 10.5);
+      expect(settings.size, const Size.square(36));
+      expect(account.top - settings.bottom, 10);
+      expect(settings.top - tester.getRect(streak).bottom, 8);
       expect(
         tester.getTopLeft(find.text('1 day')).dy -
             tester
@@ -671,7 +957,7 @@ void main() {
     "the account letter is round(0.43 x the circle), regular, untracked (D7)",
     (tester) async {
       for (final (extent, size) in [
-        (AccountAvatar.railExtent, 12.0),
+        (AccountAvatar.railExtent, 10.0),
         (AccountAvatar.phoneExtent, 14.0),
       ]) {
         await tester.pumpWidget(
