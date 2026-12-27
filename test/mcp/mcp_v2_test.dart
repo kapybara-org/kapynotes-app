@@ -360,6 +360,19 @@ void main() {
       expect(body(f.plain), startsWith('Trip budget\nflights'));
     });
 
+    test('names a note that opens with code above its fence, and Undo '
+        'takes the name out again (KAP-1030)', () async {
+      const code = '```sh\nflutter run\n```';
+      final id = f.notes.create(body: code).id;
+      final result = await call('update_note', {'id': id, 'title': 'Run it'});
+      expect(result.error, isNull);
+      expect(body(id), 'Run it\n\n$code');
+      expect(f.notes.byId(id)!.title, 'Run it');
+      expect(result.undo!.possible(), isTrue);
+      result.undo!.run();
+      expect(body(id), code);
+    });
+
     test('pins and archives, and Undo takes each back', () async {
       final pin = await call('update_note', {'id': f.plain, 'pinned': true});
       expect(f.notes.isPinned(f.plain), isTrue);
@@ -519,6 +532,43 @@ void main() {
         expect(f.tags.tagsOf(f.plain).single.name.v, 'Ideas');
       },
     );
+
+    test('create_note leaves out a heading that says what the title does, '
+        'as Markdown import does (KAP-1030)', () async {
+      Future<String> body(String title, String text) async {
+        final note =
+            (await ok('create_note', {'title': title, 'body': text}))['note']!
+                as Map<String, Object?>;
+        return f.notes.byId(note['id']! as String)!.body;
+      }
+
+      expect(
+        await body('Trip budget', '# Trip budget\n\nFlights 420\n- [ ] Book'),
+        'Trip budget\nFlights 420\n- [ ] Book',
+      );
+      expect(
+        await body('Trip budget', '\n## **Trip  Budget** ##\nFlights'),
+        'Trip budget\nFlights',
+      );
+      expect(await body('Trip budget', '# Trip budget'), 'Trip budget');
+      // Any other opening stays as the assistant wrote it.
+      expect(
+        await body('Trip budget', '# Costs\nFlights'),
+        'Trip budget\n# Costs\nFlights',
+      );
+      expect(
+        await body('Trip budget', 'Trip budget\nFlights'),
+        'Trip budget\nTrip budget\nFlights',
+      );
+      expect(
+        await body('Trip budget', 'Flights\n# Trip budget'),
+        'Trip budget\nFlights\n# Trip budget',
+      );
+      expect(
+        await body('Trip budget', '#Trip budget\nFlights'),
+        'Trip budget\n#Trip budget\nFlights',
+      );
+    });
 
     test('create_note tags and pins, and list_notes filters by both', () async {
       final note =

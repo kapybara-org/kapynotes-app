@@ -511,12 +511,11 @@ class Note {
   Iterable<_NoteSearchCandidate> _searchCandidates([
     Map<int, String> results = const {},
   ]) sync* {
-    var foundTitle = false;
+    final titleAt = titleLine;
     for (final (i, line) in body.split('\n').indexed) {
       final text = line.replaceAll(NoteAttachmentRef.placeholder, '').trim();
       if (text.isEmpty) continue;
-      final isTitle = !foundTitle;
-      foundTitle = true;
+      final isTitle = i == titleAt;
       final result = results[i];
       yield _NoteSearchCandidate(
         text,
@@ -615,13 +614,30 @@ class Note {
   /// keeps it: without this, a note that opens with a photo is listed under an
   /// invisible character, and one that is *only* a recording is titled with a
   /// box glyph in every sidebar it appears in.
-  String? _firstNonEmptyLine() {
-    for (final line in body.split('\n')) {
+  String? _firstNonEmptyLine() => switch (titleLine) {
+    final i? =>
+      body.split('\n')[i].replaceAll(NoteAttachmentRef.placeholder, ''),
+    null => null,
+  };
+
+  /// The index of the line [title] is taken from: the first with words on
+  /// it. A code block's fence, with or without its language word, has none,
+  /// so a note that opens with code is named by its first line of code.
+  /// Null for a note with no words.
+  int? get titleLine => titleLineIn(body);
+
+  /// [titleLine] for a note whose text is [body].
+  static int? titleLineIn(String body) {
+    for (final (i, line) in body.split('\n').indexed) {
       final text = line.replaceAll(NoteAttachmentRef.placeholder, '');
-      if (text.trim().isNotEmpty) return text;
+      if (text.trim().isNotEmpty && !isCodeFence(text)) return i;
     }
     return null;
   }
+
+  /// Whether [line] is a code block's fence, with or without its language
+  /// word: a line with no words of its own.
+  static bool isCodeFence(String line) => _codeFence.hasMatch(line.trim());
 
   Map<String, Object?> toJson() => {
     'id': id,

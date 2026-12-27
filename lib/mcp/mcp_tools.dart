@@ -1290,9 +1290,10 @@ class McpTools {
       throw const McpRefusal('A note carries at most $noteTagsMax tags.');
     }
     if (!createMissing) tagNames.forEach(library.tagNamed);
+    final title = _required(args, 'title');
     final created = library.create(
-      title: _required(args, 'title'),
-      body: _string(args, 'body') ?? '',
+      title: title,
+      body: _withoutTitleHeading(_string(args, 'body') ?? '', title),
       id: id,
     );
     if (tagNames.isNotEmpty) {
@@ -1308,6 +1309,34 @@ class McpTools {
       undo: library.createdUndo(note),
       activity: 'Created “${_clip(note.title, 40)}”',
     );
+  }
+
+  /// [body] without the heading it opens with when that says what [title]
+  /// does, as Markdown import leaves a file's heading out once it names the
+  /// note: the title is the note's first line already.
+  static String _withoutTitleHeading(String body, String title) {
+    final lines = body.split('\n');
+    final first = lines.indexWhere((line) => line.trim().isNotEmpty);
+    final heading = first < 0 ? null : _atxHeading.firstMatch(lines[first]);
+    if (heading == null || !_sameWords(heading.group(1)!, title)) {
+      return body;
+    }
+    var next = first + 1;
+    while (next < lines.length && lines[next].trim().isEmpty) {
+      next++;
+    }
+    return lines.sublist(next).join('\n');
+  }
+
+  static final _atxHeading = RegExp(
+    r'^ {0,3}#{1,6}[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$',
+  );
+
+  static bool _sameWords(String heading, String title) {
+    String words(String text) => withoutInlineMarks(
+      text,
+    ).replaceAll(RegExp(r'\s+'), ' ').trim().toLowerCase();
+    return words(heading) == words(title);
   }
 
   McpToolResult _append(Map<String, Object?> args) {
@@ -1500,6 +1529,7 @@ class McpTools {
     final before = library.read(id);
     final oldTitle = before.title;
     final oldFirst = before.isDrawing ? before.body : before.firstLine;
+    final codeFirst = !before.isDrawing && Note.isCodeFence(oldFirst);
     final done = <String>[];
     final undos = <McpUndo>[];
     bool live() =>
@@ -1529,6 +1559,8 @@ class McpTools {
                 title: oldFirst,
                 authored: false,
               );
+            } else if (codeFirst) {
+              library.notes.untitleAboveFence(id, newFirst);
             } else {
               library.notes.retitle(id, oldFirst);
             }
