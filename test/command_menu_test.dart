@@ -109,6 +109,7 @@ void main() {
     bool askKapyAi = false,
     TagShelf? tags,
     Note? tagNote,
+    Note? fileNote,
     ({Note note, String action})? timeNote,
     FolderTree? folders,
     bool phone = false,
@@ -144,6 +145,7 @@ void main() {
             askKapyAi: askKapyAi,
             tags: tags,
             tagNote: tagNote,
+            fileNote: fileNote,
             timeNote: timeNote,
             phone: phone,
             drawings: drawings,
@@ -166,6 +168,22 @@ void main() {
   }
 
   Finder row(String title) => find.byKey(ValueKey('command-menu-row-$title'));
+
+  /// A group's heading among the results, never the scope pill of the same
+  /// name over them.
+  Finder groupHeading(String words) => find.byElementPredicate((element) {
+    if (element.widget case Text(:final data) when data == words) {
+      var pill = false;
+      element.visitAncestorElements((above) {
+        final key = above.widget.key;
+        pill =
+            key is ValueKey<String> && key.value.startsWith('command-scope-');
+        return !pill;
+      });
+      return !pill;
+    }
+    return false;
+  });
 
   /// The words [title]'s row lights in the accent, with their weights.
   List<(String, FontWeight?)> marked(WidgetTester tester, String title) {
@@ -483,7 +501,7 @@ void main() {
     await type(tester, 'sintra');
 
     for (final heading in ['Notes', 'Tasks', 'Drawings', 'Use “sintra”']) {
-      expect(find.text(heading), findsOneWidget, reason: heading);
+      expect(groupHeading(heading), findsOneWidget, reason: heading);
     }
     expect(row('Trip budget'), findsOneWidget);
     expect(
@@ -525,8 +543,8 @@ void main() {
       findsOneWidget,
     );
     expect(
-      tester.getTopLeft(find.text('Folders')).dy,
-      greaterThan(tester.getTopLeft(find.text('Notes')).dy),
+      tester.getTopLeft(find.text('Notebooks')).dy,
+      greaterThan(tester.getTopLeft(groupHeading('Notes')).dy),
     );
 
     await tester.tap(row('Sintra clients'));
@@ -536,7 +554,47 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await pumpMenu(tester);
     await type(tester, 'sintra');
-    expect(find.text('Folders'), findsNothing);
+    expect(find.text('Notebooks'), findsNothing);
+  });
+
+  testWidgets('"folder", the old word, finds notebooks as "notebook" does, '
+      'and the menu says only notebook', (tester) async {
+    await setUpNotes(tester);
+    final folders = FolderStore(memory);
+    final work = folders.create('Work')!;
+    folders.create('Clients', parentId: work.id);
+    folders.create('Lisbon');
+    final note = notes.create(body: 'Plan\nWords');
+    await pumpMenu(tester, folders: folders.tree, fileNote: note);
+
+    for (final typed in ['folder', 'Folders', 'notebook', 'noteb']) {
+      await type(tester, typed);
+      expect(find.text('Notebooks'), findsOneWidget, reason: typed);
+      for (final name in ['Work', 'Clients', 'Lisbon']) {
+        expect(row(name), findsOneWidget, reason: '$typed finds $name');
+      }
+      expect(
+        find.byWidgetPredicate((w) => w is Text && w.data == 'Folders'),
+        findsNothing,
+        reason: typed,
+      );
+    }
+
+    await type(tester, 'work folder');
+    expect(row('Work'), findsOneWidget);
+    expect(row('Lisbon'), findsNothing);
+
+    await type(tester, 'note');
+    expect(row('Lisbon'), findsNothing, reason: 'note asks for notes');
+    expect(find.text('Notebooks'), findsNothing);
+
+    for (final typed in ['move to f', 'move to n', 'move']) {
+      await type(tester, typed);
+      expect(row('Move to notebook…'), findsOneWidget, reason: typed);
+    }
+    expect(row('Move to folder…'), findsNothing);
+    await tester.tap(row('Move to notebook…'));
+    expect(chosen, isA<MoveToFolderChoice>());
   });
 
   testWidgets('every word in any order, as the list always matched', (
@@ -593,7 +651,7 @@ void main() {
     await pumpMenu(tester);
     await type(tester, 'buy stamps');
 
-    expect(find.text('Notes'), findsNothing);
+    expect(groupHeading('Notes'), findsNothing);
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     expect((chosen! as NewTaskChoice).text, 'buy stamps');
   });
@@ -672,7 +730,7 @@ void main() {
     notes.create(body: 'Shortcuts for the trip');
     await tester.pumpAndSettle();
     await type(tester, 'shortcuts');
-    final notesHeading = tester.getTopLeft(find.text('Notes'));
+    final notesHeading = tester.getTopLeft(groupHeading('Notes'));
     final settingsHeading = tester.getTopLeft(find.text('Settings'));
     expect(settingsHeading.dy < notesHeading.dy, isTrue);
 
@@ -755,32 +813,32 @@ void main() {
     ));
   });
 
-  group('Ask Kapy AI', () {
+  group('Ask Kapy', () {
     testWidgets('is offered only where Kapy AI can be asked', (tester) async {
       await setUpNotes(tester);
       await pumpMenu(tester);
       expect(find.text('Search…'), findsOneWidget);
       await type(tester, 'sintra');
 
-      expect(row('Ask Kapy AI: sintra'), findsNothing);
-      expect(find.text('Ask Kapy AI'), findsNothing);
+      expect(row('Ask Kapy: sintra'), findsNothing);
+      expect(find.text('Ask Kapy'), findsNothing);
       expect(row('New note: sintra'), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox());
       await pumpMenu(tester, askKapyAi: true);
-      expect(find.text('Search or Ask Kapy AI…'), findsOneWidget);
+      expect(find.text('Search or ask Kapy…'), findsOneWidget);
       await type(tester, 'sintra');
-      expect(row('Ask Kapy AI: sintra'), findsOneWidget);
-      expect(keycapOn(tester, 'Ask Kapy AI: sintra'), 'tab');
+      expect(row('Ask Kapy: sintra'), findsOneWidget);
+      expect(keycapOn(tester, 'Ask Kapy: sintra'), 'tab');
       expect(
         find.descendant(
-          of: row('Ask Kapy AI: sintra'),
+          of: row('Ask Kapy: sintra'),
           matching: findKapyIcon(KapyIcons.sparklesOutlined),
         ),
         findsOneWidget,
       );
       // D11: the footer says tab asks, and every key is plain text.
-      expect(find.text('Ask Kapy AI'), findsOneWidget);
+      expect(find.text('Ask Kapy'), findsOneWidget);
       final caps = tester.widgetList<Keycap>(find.byType(Keycap));
       expect([
         for (final cap in caps) cap.label,
@@ -794,8 +852,8 @@ void main() {
       await setUpNotes(tester);
       await pumpMenu(tester, askKapyAi: true);
 
-      expect(find.textContaining('Ask Kapy AI:'), findsNothing);
-      expect(find.text('Ask Kapy AI'), findsNothing);
+      expect(find.textContaining('Ask Kapy:'), findsNothing);
+      expect(find.text('Ask Kapy'), findsNothing);
     });
 
     testWidgets('the row asks the typed words when it is chosen', (
@@ -805,7 +863,7 @@ void main() {
       await pumpMenu(tester, askKapyAi: true);
       await type(tester, 'sintra');
 
-      await tester.tap(row('Ask Kapy AI: sintra'));
+      await tester.tap(row('Ask Kapy: sintra'));
       expect((chosen! as AskKapyAiChoice).text, 'sintra');
     });
 
@@ -827,10 +885,10 @@ void main() {
     ) async {
       await setUpNotes(tester);
       await pumpMenu(tester, askKapyAi: true);
-      expect(find.text('Ask Kapy AI'), findsNothing);
+      expect(find.text('Ask Kapy'), findsNothing);
 
       await type(tester, '  sintra  ');
-      expect(find.text('Ask Kapy AI'), findsOneWidget);
+      expect(find.text('Ask Kapy'), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
 
       expect((chosen! as AskKapyAiChoice).text, 'sintra');
@@ -870,8 +928,8 @@ void main() {
       await type(tester, 'text size');
 
       expect(find.text('Open in Settings'), findsOneWidget);
-      expect(find.text('Ask Kapy AI'), findsOneWidget);
-      expect(row('Ask Kapy AI: text size'), findsOneWidget);
+      expect(find.text('Ask Kapy'), findsOneWidget);
+      expect(row('Ask Kapy: text size'), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       expect(chosen, isA<RevealSettingChoice>());
 
@@ -1164,20 +1222,20 @@ void main() {
       await pumpMenu(tester, tags: tags, tagNote: trip, askKapyAi: true);
 
       await type(tester, '#tr');
-      expect(find.textContaining('Ask Kapy AI:'), findsNothing);
-      expect(find.text('Ask Kapy AI'), findsNothing);
+      expect(find.textContaining('Ask Kapy:'), findsNothing);
+      expect(find.text('Ask Kapy'), findsNothing);
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       expect(chosen, isNull);
 
       await type(tester, 'tag');
-      expect(row('Ask Kapy AI: tag'), findsOneWidget);
+      expect(row('Ask Kapy: tag'), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('command-menu-tagging')),
         findsOneWidget,
       );
-      expect(find.text('Ask Kapy AI'), findsNothing);
+      expect(find.text('Ask Kapy'), findsNothing);
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       expect(chosen, isNull);
     });
@@ -1599,7 +1657,7 @@ void main() {
       await setUpNotes(tester);
       await pumpMenu(tester, meetings: found);
       await type(tester, 'arjun');
-      expect(find.text('Meetings'), findsOneWidget);
+      expect(groupHeading('Meetings'), findsOneWidget);
       expect(row('Pricing review'), findsOneWidget);
       expect(
         find.descendant(

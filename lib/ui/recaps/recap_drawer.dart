@@ -302,15 +302,8 @@ class _RecapDrawerState extends State<RecapDrawer> {
         key: const ValueKey('recap-drawer'),
         decoration: BoxDecoration(
           color: s.sheet,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: t.cardEdge, width: 0.5),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x40000000),
-              blurRadius: 30,
-              offset: Offset(0, 8),
-            ),
-          ],
+          borderRadius: BorderRadius.circular(AppRadii.menu),
+          boxShadow: context.palette.desk.floating,
         ),
         child: Material(
           type: MaterialType.transparency,

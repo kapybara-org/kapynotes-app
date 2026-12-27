@@ -241,23 +241,23 @@ void main() {
     }
   });
 
-  testPress("the pin and Pinned's All notes are pressed by their names", (
+  testPress('View all and the Pinned page\'s Back are pressed by their names', (
     tester,
   ) async {
     await pumpWindow(tester);
-    for (final id in [for (var i = 0; i < 3; i++) goldenNotes.create().id]) {
+    for (final id in [for (var i = 0; i < 7; i++) goldenNotes.create().id]) {
       goldenNotes.updateBody(id, 'Pinned');
       goldenNotes.togglePinned(id);
     }
     await tester.pumpAndSettle();
 
-    await press(tester, labelled('Show only pinned notes, 3 pinned'));
-    expect(labelled('Pinned, 3 notes'), findsOne);
+    await press(tester, labelled('View all 7 pinned notes'));
+    expect(find.byKey(const ValueKey('sidebar-pinned-back')), findsOne);
     expect(unpressable(), isEmpty);
     expect(unnamed(), isEmpty);
 
-    await press(tester, labelled('All notes'));
-    expect(labelled('Pinned, 3 notes'), findsNothing);
-    expect(labelled('Show only pinned notes, 3 pinned'), findsOne);
+    await press(tester, labelled('Back to all notes'));
+    expect(find.byKey(const ValueKey('sidebar-pinned-back')), findsNothing);
+    expect(labelled('View all 7 pinned notes'), findsOne);
   });
 }

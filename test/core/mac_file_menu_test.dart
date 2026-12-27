@@ -149,4 +149,105 @@ void main() {
     expect(updates, hasLength(2));
     expect(updates.last.last['enabled'], isFalse);
   });
+
+  group('the View menu', () {
+    List<List<Map<Object?, Object?>>> viewMenu(WidgetTester tester) {
+      final updates = <List<Map<Object?, Object?>>>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        MacViewMenu.channel,
+        (call) async {
+          if (call.method == 'update') {
+            updates.add([
+              for (final item in call.arguments as List) item as Map,
+            ]);
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          MacViewMenu.channel,
+          null,
+        ),
+      );
+      return updates;
+    }
+
+    Widget view(
+      ShortcutPrefs shortcuts,
+      Map<ShortcutAction, VoidCallback?> commands, {
+      bool listShown = false,
+      bool justTheNote = false,
+    }) => MacViewMenu(
+      shortcuts: shortcuts,
+      commands: commands,
+      listShown: listShown,
+      justTheNote: justTheNote,
+      child: const SizedBox(),
+    );
+
+    testWidgets('lists Show or Hide Notes List, then Just the Note with a '
+        'tick while it is on, each with its keys', (tester) async {
+      final updates = viewMenu(tester);
+      final shortcuts = ShortcutPrefs(MemoryStore());
+      void toggle() {}
+      await tester.pumpWidget(
+        view(shortcuts, {
+          ShortcutAction.toggleSidebar: toggle,
+          ShortcutAction.justTheNote: toggle,
+        }, listShown: true),
+      );
+      expect(updates.single, [
+        {
+          'id': 'toggleSidebar',
+          'enabled': true,
+          'title': 'Hide Notes List',
+          'key': 's',
+          'meta': true,
+          'shift': false,
+          'alt': false,
+          'control': false,
+        },
+        {
+          'id': 'justTheNote',
+          'enabled': true,
+          'checked': false,
+          'key': 's',
+          'meta': true,
+          'shift': true,
+          'alt': false,
+          'control': false,
+        },
+      ]);
+
+      await tester.pumpWidget(
+        view(shortcuts, {
+          ShortcutAction.toggleSidebar: toggle,
+          ShortcutAction.justTheNote: toggle,
+        }, justTheNote: true),
+      );
+      expect(updates, hasLength(2));
+      expect(updates.last.first['title'], 'Show Notes List');
+      expect(updates.last.last['checked'], isTrue);
+    });
+
+    testWidgets('choosing an item runs its command', (tester) async {
+      viewMenu(tester);
+      final chosen = <String>[];
+      await tester.pumpWidget(
+        view(ShortcutPrefs(MemoryStore()), {
+          ShortcutAction.toggleSidebar: () => chosen.add('list'),
+          ShortcutAction.justTheNote: () => chosen.add('note'),
+        }),
+      );
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        MacViewMenu.channel.name,
+        MacViewMenu.channel.codec.encodeMethodCall(
+          const MethodCall('choose', 'justTheNote'),
+        ),
+        (_) {},
+      );
+      expect(chosen, ['note']);
+    });
+  });
 }

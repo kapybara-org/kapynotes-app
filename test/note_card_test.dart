@@ -27,31 +27,32 @@ void main() {
     updatedAt: DateTime(2026, 11, 17, 11, 15),
   );
 
+  /// A phone's pinned card, whose last line is the meta row.
   Future<void> pumpCard(
     WidgetTester tester,
     Note note, {
     List<TagMark> tags = const [],
-    bool selected = false,
-    bool hovering = false,
     double width = 300,
-    ThemeData? theme,
   }) => tester.pumpWidget(
     MaterialApp(
-      theme: theme ?? KapyTheme.dark(),
+      theme: KapyTheme.dark(),
       home: Material(
         child: TagMarks(
           marksOf: (_) => tags,
           child: Center(
             child: SizedBox(
               width: width,
-              height: NoteCardFace.height,
-              child: NoteCardFace(
-                note: note,
-                glance: NoteGlance.of(note, null),
-                date: 'Today, 11:15',
-                day: 'Today',
-                selected: selected,
-                hovering: hovering,
+              child: Builder(
+                builder: (context) => SizedBox(
+                  height: PhoneCardFace.height(context),
+                  child: PhoneCardFace(
+                    note: note,
+                    glance: NoteGlance.of(note, null),
+                    date: 'Today, 11:15',
+                    day: 'Today',
+                    selected: false,
+                  ),
+                ),
               ),
             ),
           ),
@@ -60,140 +61,8 @@ void main() {
     ),
   );
 
-  BoxDecoration card(WidgetTester tester) =>
-      tester
-              .widget<Container>(
-                find
-                    .descendant(
-                      of: find.byType(NoteCardFace),
-                      matching: find.byType(Container),
-                    )
-                    .first,
-              )
-              .decoration!
-          as BoxDecoration;
-
   TextStyle styleOf(WidgetTester tester, String text) =>
       tester.widget<Text>(find.text(text)).style!;
-
-  /// Every fill painted inside the card: its own, and anything nested in it.
-  List<Color> fills(WidgetTester tester) => [
-    for (final widget in tester.widgetList(
-      find.descendant(
-        of: find.byType(NoteCardFace),
-        matching: find.byWidgetPredicate(
-          (widget) => widget is DecoratedBox || widget is ColoredBox,
-        ),
-      ),
-    ))
-      switch (widget) {
-        DecoratedBox(decoration: BoxDecoration(:final color?)) => color,
-        ColoredBox(:final color) => color,
-        _ => null,
-      },
-  ].nonNulls.toList();
-
-  testWidgets('a card paints one opaque fill, so its shadow never shows '
-      'through, at rest, under the pointer and open', (tester) async {
-    for (final (selected, hovering) in [
-      (false, false),
-      (false, true),
-      (true, false),
-    ]) {
-      for (final theme in [KapyTheme.dark(), KapyTheme.light()]) {
-        await pumpCard(
-          tester,
-          note('Reading list\nDeep Work, Dune'),
-          selected: selected,
-          hovering: hovering,
-          theme: theme,
-        );
-        await tester.pumpAndSettle();
-        final painted = fills(tester);
-        expect(painted, [card(tester).color], reason: '$selected $hovering');
-        expect(painted.single.a, 1, reason: '$selected $hovering');
-      }
-    }
-  });
-
-  testWidgets("a card sits on its theme's own card colour, a step up under "
-      "the pointer and the selected row's fill when open", (tester) async {
-    Future<int> fill(
-      ThemeData theme, {
-      bool selected = false,
-      bool hovering = false,
-    }) async {
-      await pumpCard(
-        tester,
-        note('Reading list'),
-        selected: selected,
-        hovering: hovering,
-        theme: theme,
-      );
-      // A new theme eases in; read the card once it has.
-      await tester.pumpAndSettle();
-      return card(tester).color!.toARGB32();
-    }
-
-    for (final (theme, palette) in [
-      (KapyTheme.light(), KapyTheme.lightPalette),
-      (KapyTheme.dark(), KapyTheme.darkPalette),
-    ]) {
-      expect(await fill(theme), palette.cardBackground.toARGB32());
-      expect(
-        await fill(theme, hovering: true),
-        Color.alphaBlend(palette.fillRest, palette.cardBackground).toARGB32(),
-      );
-      final dark = palette.brightness == Brightness.dark;
-      final selected = await fill(theme, selected: true);
-      expect(
-        selected,
-        (dark
-                ? palette.selectedBackground
-                : Color.alphaBlend(
-                    palette.textPrimary.withValues(alpha: 0.12),
-                    palette.cardBackground,
-                  ))
-            .toARGB32(),
-      );
-      if (dark) continue;
-      // In light, the open card stands out from both the white it rests on
-      // and the sidebar beside it, instead of nearly matching the sidebar.
-      expect(Color(selected).r * 255, inInclusiveRange(224, 232));
-      expect(selected, isNot(palette.sidebarBackground.toARGB32()));
-    }
-  });
-
-  testWidgets('a card at rest has no outline, its title 14/18 at '
-      '500', (tester) async {
-    await pumpCard(tester, note('Reading list\nDeep Work, Dune'));
-
-    expect(card(tester).color, palette.cardBackground);
-    expect(card(tester).border, isNull);
-    expect(find.byType(TagDots), findsNothing);
-    final title = styleOf(tester, 'Reading list');
-    expect(title.fontFamily, AppFonts.ui);
-    expect(title.fontSize, AppTypeScale.row);
-    expect(title.height, 18 / AppTypeScale.row);
-    expect(title.fontVariations, AppWeight.variations(AppWeight.medium));
-    expect(title.color, palette.textPrimary);
-    expect(styleOf(tester, 'Today, 11:15').color, palette.textTertiary);
-  });
-
-  testWidgets('a tag gives a card its dot, never its name or its colour', (
-    tester,
-  ) async {
-    await pumpCard(
-      tester,
-      note('Trip budget\n₹28,000'),
-      tags: const [travel, money],
-    );
-
-    expect(card(tester).color, palette.cardBackground);
-    expect(find.text('Travel'), findsNothing);
-    expect(find.text('Money'), findsNothing);
-    expect(tester.getSize(find.byType(TagDots)).width, 2 * TagDots.size + 4);
-  });
 
   List<Rect> dotRects(WidgetTester tester) => [
     for (final element
@@ -202,29 +71,6 @@ void main() {
             .evaluate())
       tester.getRect(find.byWidget(element.widget)),
   ];
-
-  testWidgets('on the Mac a card draws its tags as 6 px dots, 4 apart, with '
-      'no ring', (tester) async {
-    await pumpCard(
-      tester,
-      note('Trip budget\n₹28,000'),
-      tags: const [travel, money],
-    );
-
-    final dots = dotRects(tester);
-    expect(dots.map((dot) => dot.size), [const Size(6, 6), const Size(6, 6)]);
-    expect(dots[1].left - dots[0].right, 4);
-    for (final box in tester.widgetList<Container>(
-      find.descendant(
-        of: find.byType(TagDots),
-        matching: find.byType(Container),
-      ),
-    )) {
-      final decoration = box.decoration! as BoxDecoration;
-      expect(decoration.boxShadow, isNull);
-      expect(decoration.border, isNull);
-    }
-  });
 
   testWidgets("a phone's note row titles are 16/22", (tester) async {
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
@@ -394,40 +240,6 @@ void main() {
     },
   );
 
-  testWidgets("a card's preview line is Figtree 12/16 at 400 in T2", (
-    tester,
-  ) async {
-    await pumpCard(tester, note('Reading list\nDeep Work, Dune'));
-
-    final preview = styleOf(tester, 'Deep Work, Dune');
-    expect(preview.fontFamily, AppFonts.ui);
-    expect(preview.fontSize, 12);
-    expect(preview.height, 16 / 12);
-    expect(preview.fontVariations, AppWeight.variations(AppWeight.regular));
-    expect(preview.color, palette.textSecondary);
-  });
-
-  testWidgets('the selected card is a step lighter, with no tilt and no '
-      'outline, and its meta steps up to T2', (tester) async {
-    await pumpCard(
-      tester,
-      note('Trip budget\n₹28,000'),
-      tags: const [travel],
-      selected: true,
-    );
-
-    expect(
-      find.descendant(
-        of: find.byType(NoteCardFace),
-        matching: find.byType(Transform),
-      ),
-      findsNothing,
-    );
-    expect(card(tester).color, palette.selectedBackground);
-    expect(card(tester).border, isNull);
-    expect(styleOf(tester, 'Today, 11:15').color, palette.textSecondary);
-  });
-
   testWidgets('a pinned card on a phone puts its pick box in front of the '
       'title, as the rows do, and keeps the title clear of it', (tester) async {
     for (final picking in [null, true]) {
@@ -464,29 +276,57 @@ void main() {
     }
   });
 
-  testWidgets('a section label is 12/16 at 400 in T2, its count in the '
-      'quiet grey, with no rule after it', (tester) async {
+  testWidgets('beside a pointer a time heading is 12/16 in the tertiary '
+      'grey, Today in the secondary at medium, its count in the tertiary, '
+      'with no rule after it (KAP-1008)', (tester) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
     await tester.pumpWidget(
       MaterialApp(
         theme: KapyTheme.dark(),
         home: const Material(
           child: SizedBox(
             width: 300,
-            child: NotesGroupHeading(label: 'Yesterday', detail: '2'),
+            child: Column(
+              children: [
+                NotesGroupHeading(label: 'Yesterday', detail: '2'),
+                NotesGroupHeading(label: 'Today', strong: true),
+              ],
+            ),
           ),
         ),
       ),
     );
 
     final label = styleOf(tester, 'Yesterday');
-    expect(label.fontSize, 13);
-    expect(label.height, 16 / 13);
-    expect(label.fontVariations, AppWeight.variations(AppWeight.semibold));
-    expect(label.color, palette.textPrimary);
+    expect(label.fontSize, 12);
+    expect(label.height, 16 / 12);
+    expect(
+      label.fontVariations,
+      chromeStyle(
+        size: 12,
+        line: 16,
+        weight: AppWeight.regular,
+        color: palette.textTertiary,
+      ).fontVariations,
+    );
+    expect(label.color, palette.textTertiary);
+    final today = styleOf(tester, 'Today');
+    expect(today.fontSize, 12);
+    expect(
+      today.fontVariations,
+      chromeStyle(
+        size: 12,
+        line: 16,
+        weight: AppWeight.medium,
+        color: palette.textSecondary,
+      ).fontVariations,
+    );
+    expect(today.color, palette.textSecondary);
     final count = styleOf(tester, '2');
     expect(count.fontSize, 12);
-    expect(count.fontVariations, AppWeight.variations(AppWeight.regular));
-    expect(count.color, palette.textQuiet);
+    expect(count.fontVariations, label.fontVariations);
+    expect(count.color, palette.textTertiary);
     expect(
       find.descendant(
         of: find.byType(NotesGroupHeading),
@@ -494,13 +334,6 @@ void main() {
       ),
       findsNothing,
     );
-  });
-
-  testWidgets('a card with no text says so in italic', (tester) async {
-    await pumpCard(tester, note(''));
-
-    final fallback = tester.widget<Text>(find.text('No text yet'));
-    expect(fallback.style?.fontStyle, FontStyle.italic);
   });
 
   testWidgets('a meta row short of room gives its day for its date, and keeps '
@@ -559,6 +392,7 @@ void main() {
       WidgetTester tester,
       Note note, {
       bool touch = false,
+      bool previews = false,
     }) => tester.pumpWidget(
       MaterialApp(
         theme: KapyTheme.dark(),
@@ -575,6 +409,7 @@ void main() {
                   selected: false,
                   hovering: false,
                   touch: touch,
+                  previews: previews,
                 ),
               ),
             ),
@@ -821,7 +656,7 @@ void main() {
 
     testWidgets('a desktop row carries markdown tasks as a 12 px pie before '
         'its date, "0 of 2 done" in its tooltip, and its first line alone '
-        'under the title', (tester) async {
+        'under the title with previews on', (tester) async {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
       await pumpRow(
         tester,
@@ -839,6 +674,12 @@ void main() {
       expect(
         tester.getRect(pie).right,
         lessThan(tester.getRect(find.text('11:15')).left),
+      );
+      expect(find.text('Send the renewal scope'), findsNothing);
+      await pumpRow(
+        tester,
+        note('Renewal notes\n- [ ] Send the renewal scope\n- [ ] Read it'),
+        previews: true,
       );
       expect(find.text('Send the renewal scope'), findsOneWidget);
       expect(find.textContaining('done'), findsNothing);

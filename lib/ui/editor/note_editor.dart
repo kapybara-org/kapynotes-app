@@ -57,6 +57,7 @@ import '../page_toolbar.dart' show NotePathLine, PagePlace, RowInset;
 import '../page_turn.dart' show HiddenWhileTurning, PageTurn;
 import '../celebrate.dart';
 import '../kapy_cursor_peek.dart';
+import '../kapy_ai/kapy_ask_bar.dart' show KapyBarRoom;
 import '../kapy_page_peek.dart';
 import 'card_mover.dart';
 import 'change_wash.dart';
@@ -442,7 +443,8 @@ class NoteEditor extends StatefulWidget {
   final VoidCallback? onAskKapy;
 
   /// Room under the note's last line, so it scrolls above what floats over
-  /// the page's foot: a phone's Ask about this note pill.
+  /// the page's foot: a phone's Ask about this note pill. On a computer the
+  /// bar at the page's foot says its own room through [KapyBarRoom].
   final double askRoom;
 
   /// Whether the page around this editor is too short for its top and bottom
@@ -687,6 +689,10 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   List<TextRange> _washRanges = const [];
   double _washLeft = 0;
   Timer? _washTimer;
+
+  /// Whether the wash is held whole while the assistant's card is on
+  /// screen, rather than fading.
+  bool _washHeld = false;
   bool _findOpen = false;
 
   /// Whether this note is being written in; see [_editingNote].
@@ -1515,7 +1521,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
             start: merge.mapRemoteStart(range.start),
             end: merge.mapRemoteEnd(range.end),
           ),
-      ]);
+      ], hold: mark.hold);
     } else {
       _endWash();
     }
@@ -5177,17 +5183,26 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// it: at once when it already does, or as it takes the store's text.
   void _onChangeWash() {
     final mark = ChangeWash.latest.value;
-    if (mark == null || mark.noteId != widget.noteId) return;
+    if (mark == null) {
+      if (_washPending?.hold ?? false) _washPending = null;
+      if (_washHeld) _endWash();
+      return;
+    }
+    if (mark.noteId != widget.noteId) return;
     if (_storeBase != mark.body) {
       _washPending = mark;
       return;
     }
-    if (_controller.text == mark.body) _startWash(mark.ranges);
+    if (_controller.text == mark.body) {
+      _startWash(mark.ranges, hold: mark.hold);
+    }
   }
 
   /// Washes [ranges] in the accent, fading over 4 seconds or gone at the
-  /// next keystroke, and brings the first into view.
-  void _startWash(List<TextRange> ranges) {
+  /// next keystroke, and brings the first into view. With [hold], the wash
+  /// stays whole for [ChangeWash.holdFor] unless an edit, or the assistant
+  /// closing, ends it first.
+  void _startWash(List<TextRange> ranges, {bool hold = false}) {
     final shown = [
       for (final range in ranges)
         if (range.isValid && range.end > range.start) range,
@@ -5197,7 +5212,13 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     setState(() {
       _washRanges = shown;
       _washLeft = 1;
+      _washHeld = hold;
     });
+    _reveal(shown.first.start, () => identical(_washRanges, shown));
+    if (hold) {
+      _washTimer = Timer(ChangeWash.holdFor, _endWash);
+      return;
+    }
     _washTimer = Timer.periodic(_washStep, (_) {
       if (_washLeft <= _washStep.inMilliseconds / _washFade.inMilliseconds) {
         _endWash();
@@ -5208,7 +5229,6 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         );
       }
     });
-    _reveal(shown.first.start, () => identical(_washRanges, shown));
   }
 
   static const _washFade = Duration(seconds: 4);
@@ -5221,6 +5241,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     setState(() {
       _washRanges = const [];
       _washLeft = 0;
+      _washHeld = false;
     });
   }
 
@@ -10485,10 +10506,15 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     // A phone on its side, with the keyboard up, has no room to spare: the
     // lines take the padding rather than being pushed out of sight.
     if (widget.cramped) basePadding = basePadding.copyWith(top: 0, bottom: 0);
-    if (widget.askRoom > 0 && !widget.cramped) {
-      basePadding = basePadding.copyWith(
-        bottom: basePadding.bottom + widget.askRoom,
-      );
+    // On a computer the bar at the page's foot covers the note's last lines,
+    // or, while a recording runs, sits under its bar, which stands above it.
+    final barRoom = widget.phone ? 0.0 : KapyBarRoom.of(context);
+    final recordingShown = !widget.readOnly && _liveSession != null;
+    final askRoom = recordingShown
+        ? widget.askRoom
+        : math.max(widget.askRoom, barRoom);
+    if (askRoom > 0 && !widget.cramped) {
+      basePadding = basePadding.copyWith(bottom: basePadding.bottom + askRoom);
     }
     // Under the window's toolbar row the words start 12 below it and slide
     // under it as the note scrolls; with the find bar open, the bar and the
@@ -11155,7 +11181,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
               },
             ),
           ),
-          if (!widget.readOnly && _liveSession != null) ...[
+          if (recordingShown) ...[
             if (widget.recording?.liveText case final text?)
               LiveTextCard(
                 text: text,
@@ -11172,6 +11198,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
               onKeep: widget.recording?.keepThroughSilence,
               onChooseMicrophone: () => unawaited(_chooseMicrophone()),
             ),
+            if (barRoom > 0) SizedBox(height: barRoom),
           ] else if (!AppPlatform.isMobile)
             SizedBox(height: MediaQuery.paddingOf(context).bottom)
           else ...[

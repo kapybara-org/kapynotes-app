@@ -119,12 +119,15 @@ class LayoutPrefs extends ChangeNotifier {
   static const String _oldTasksAskedKey = 'oldTasksAsked.v1';
   static const String _hiddenFolderVisibleKey = 'hiddenFolderVisible.v1';
   static const String _sidebarVisibleKey = 'sidebarVisible.v2';
+  static const String _justTheNoteKey = 'justTheNote.v1';
+  static const String _justTheNoteHintsKey = 'justTheNoteHints.v1';
   static const String _settingsSuggestionsDismissedKey =
       'settingsSuggestionsDismissed.v1';
   static const String _askBeforeDeletingKey = 'askBeforeDeleting.v1';
   static const String _shareUsageCountsKey = 'shareUsageCounts.v1';
   static const String _notesGroupingKey = 'notesGrouping.v1';
   static const String _foldersShownKey = 'foldersShown.v1';
+  static const String _notesPreviewsKey = 'notesPreviews.v1';
   static const String _openFoldersKey = 'openFolders.v1';
   static const String _addNotesShownKey = 'addNotesShown.v1';
   static const String _signedOutHintShownKey = 'signedOutHintShown.v1';
@@ -195,12 +198,15 @@ class LayoutPrefs extends ChangeNotifier {
   double _taskNoteWidth = defaultTaskNoteWidth;
   int? _oldTasksAsked;
   bool _sidebarVisible = false;
+  bool _justTheNote = false;
+  int _justTheNoteHints = 0;
   Set<String> _settingsSuggestionsDismissed = const {};
   bool _hiddenFolderVisible = true;
   bool _askBeforeDeleting = true;
   bool _shareUsageCounts = true;
   NotesGrouping _notesGrouping = NotesGrouping.byDate;
   bool _foldersShown = false;
+  bool _notesPreviews = false;
   Set<String> _openFolders = const {};
   bool _addNotesShown = true;
   bool _signedOutHintShown = false;
@@ -283,6 +289,15 @@ class LayoutPrefs extends ChangeNotifier {
     null => null,
   };
   bool get sidebarVisible => _sidebarVisible;
+
+  /// Whether a desktop window shows just the note: the rail, the notes list
+  /// and the row over the note hidden, each a movement of the pointer away.
+  /// What [sidebarVisible] says is kept underneath, for when it ends.
+  bool get justTheNote => _justTheNote;
+
+  /// How many times the window has said how to come back from
+  /// [justTheNote]. It says so the first two times only.
+  int get justTheNoteHints => _justTheNoteHints;
   bool get hiddenFolderVisible => _hiddenFolderVisible;
 
   /// Whether deleting one note asks first. Turned off by the question's own
@@ -302,6 +317,12 @@ class LayoutPrefs extends ChangeNotifier {
   /// Whether the Notes list beside the rail shows the folder tree rather
   /// than the notes by date: the Notes | Folders switch at its foot.
   bool get foldersShown => _foldersShown;
+
+  /// Whether a desktop's notes list shows each note's second line, where it
+  /// is filed and its first words: View › Show previews (KAP-1008). Off,
+  /// a row is one line and the first words wait in the preview card, so it
+  /// starts off beside a pointer and on where there is none to rest.
+  bool get notesPreviews => _notesPreviews;
 
   /// The folders open in that tree, so it opens the way it was left.
   Set<String> get openFolders => _openFolders;
@@ -565,6 +586,8 @@ class LayoutPrefs extends ChangeNotifier {
     );
     _oldTasksAsked = _store.read<int>(_oldTasksAskedKey);
     _sidebarVisible = _store.read<bool>(_sidebarVisibleKey) ?? false;
+    _justTheNote = _store.read<bool>(_justTheNoteKey) ?? false;
+    _justTheNoteHints = _store.read<int>(_justTheNoteHintsKey) ?? 0;
     _settingsSuggestionsDismissed = Set.unmodifiable(
       _store
               .read<List<Object?>>(_settingsSuggestionsDismissedKey)
@@ -580,6 +603,8 @@ class LayoutPrefs extends ChangeNotifier {
       orElse: () => NotesGrouping.byDate,
     );
     _foldersShown = _store.read<bool>(_foldersShownKey) ?? false;
+    _notesPreviews =
+        _store.read<bool>(_notesPreviewsKey) ?? !AppPlatform.hasPointer;
     _addNotesShown = _store.read<bool>(_addNotesShownKey) ?? true;
     _signedOutHintShown = _store.read<bool>(_signedOutHintShownKey) ?? false;
     _wasSignedIn = _store.read<bool>(_wasSignedInKey) ?? false;
@@ -1221,6 +1246,13 @@ class LayoutPrefs extends ChangeNotifier {
     notifyListeners();
   }
 
+  set notesPreviews(bool value) {
+    if (value == _notesPreviews) return;
+    _notesPreviews = value;
+    _store.putNow(_notesPreviewsKey, value);
+    notifyListeners();
+  }
+
   set foldersShown(bool value) {
     if (value == _foldersShown) return;
     _foldersShown = value;
@@ -1261,6 +1293,20 @@ class LayoutPrefs extends ChangeNotifier {
     _sidebarVisible = !_sidebarVisible;
     _store.put(_sidebarVisibleKey, _sidebarVisible);
     notifyListeners();
+  }
+
+  set justTheNote(bool value) {
+    if (value == _justTheNote) return;
+    _justTheNote = value;
+    _store.putNow(_justTheNoteKey, value);
+    notifyListeners();
+  }
+
+  void toggleJustTheNote() => justTheNote = !_justTheNote;
+
+  void countJustTheNoteHint() {
+    _justTheNoteHints++;
+    _store.putNow(_justTheNoteHintsKey, _justTheNoteHints);
   }
 
   /// The suggestions in Settings › General that were closed with ×, by id.
