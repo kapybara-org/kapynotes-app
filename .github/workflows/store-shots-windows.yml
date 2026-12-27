@@ -65,6 +65,11 @@ jobs:
           }
           foreach ($name in 'w32time', 'vmictimesync') { Stop-Service $name -Force -ErrorAction SilentlyContinue }
           Set-TimeZone -Id 'GMT Standard Time'
+          # English as in Britain, as the phones have it: 24-hour times and
+          # weeks from Monday.
+          Set-Culture en-GB
+          Set-WinUserLanguageList en-GB -Force
+          Write-Host "Culture: $((Get-Culture).Name), time: $((Get-Culture).DateTimeFormat.ShortTimePattern)"
           Set-Date (Get-Date -Year 2027 -Month 1 -Day 8 -Hour 10 -Minute 15 -Second 0) | Out-Null
           Write-Host "Clock: $((Get-Date).ToString('ddd d MMM yyyy HH:mm'))"
 
