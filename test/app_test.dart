@@ -19831,11 +19831,24 @@ void main() {
           tester.getRect(find.byType(SpacesRail)).topLeft,
           const Offset(WindowPane.inset, PageToolbar.height),
         );
+        // The first thing of ours past the buttons is the edge of the
+        // capsule holding the way to the list, at trafficLightsWidth, and
+        // the button stands inside it.
+        final toggle = tester.getRect(notesToggleWithLabel('Show notes'));
+        final capsule = tester.getRect(
+          find
+              .ancestor(
+                of: notesToggleWithLabel('Show notes'),
+                matching: find.byType(ChromeCapsule),
+              )
+              .first,
+        );
         expect(
-          tester.getTopLeft(notesToggleWithLabel('Show notes')).dx,
+          capsule.left,
           WindowChrome.trafficLightsWidth,
           reason: 'the toolbar overlapped the macOS traffic lights',
         );
+        expect(toggle.left, greaterThan(capsule.left));
       },
       skip: !WindowChrome.overlaysContent,
       tags: 'mac',
@@ -19865,7 +19878,14 @@ void main() {
         expect(find.byKey(const ValueKey('sidebar-hide')), findsNothing);
         expect(notesToggleWithLabel('Hide notes'), findsOneWidget);
         final shown = (tester.getRect(list), tester.getRect(create));
-        expect(shown.$1.left, WindowChrome.trafficLightsWidth);
+        // Their capsule's edge is the first thing past the buttons, at
+        // trafficLightsWidth, with both inside it.
+        final capsule = tester.getRect(
+          find.ancestor(of: list, matching: find.byType(ChromeCapsule)).first,
+        );
+        expect(capsule.left, WindowChrome.trafficLightsWidth);
+        expect(shown.$1.left, greaterThan(capsule.left));
+        expect(shown.$2.right, lessThan(capsule.right));
         expect(shown.$1.center.dy, WindowChrome.buttonsMiddle);
 
         prefs.toggleSidebar();
@@ -19883,8 +19903,12 @@ void main() {
       'list, its tabs over the page beside it',
       (tester) async {
         await pumpApp(tester);
-        notes.create();
+        notes.create(body: 'First note');
         await tester.pumpAndSettle();
+        // Opened from the list, the note has a tab, and the row its tabs.
+        await tester.tap(find.widgetWithText(NoteRow, 'First note'));
+        await tester.pumpAndSettle();
+        expect(find.byType(NoteTabRow), findsOneWidget);
 
         final pane = tester.getRect(find.byType(WindowPane));
         expect(pane.top, PageToolbar.height);
