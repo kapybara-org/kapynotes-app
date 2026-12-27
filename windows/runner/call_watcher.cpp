@@ -144,6 +144,17 @@ void ForEachActiveSession(IMMDeviceEnumerator* devices, EDataFlow flow,
   }
 }
 
+// A closed app's session can stay active for a while after it's gone.
+bool Running(DWORD pid) {
+  HANDLE process = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+  if (!process) return ::GetLastError() == ERROR_ACCESS_DENIED;
+  DWORD code = 0;
+  const bool running =
+      ::GetExitCodeProcess(process, &code) && code == STILL_ACTIVE;
+  ::CloseHandle(process);
+  return running;
+}
+
 void ActivePids(IAudioSessionManager2* manager, std::set<DWORD>* pids) {
   ComPtr<IAudioSessionEnumerator> sessions;
   if (FAILED(manager->GetSessionEnumerator(&sessions))) return;
@@ -163,6 +174,7 @@ void ActivePids(IAudioSessionManager2* manager, std::set<DWORD>* pids) {
     if (session->IsSystemSoundsSession() == S_OK) continue;
     DWORD pid = 0;
     if (FAILED(session->GetProcessId(&pid)) || pid == 0) continue;
+    if (!Running(pid)) continue;
     pids->insert(pid);
   }
 }
