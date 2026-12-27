@@ -398,10 +398,10 @@ void main() {
       },
     );
 
-    testWidgets('is left out while the list shows, beside the page or over '
-        'it, but on a Mac stays beside the way to the list, which leads the '
-        "window's row in every state", (tester) async {
-      AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
+    testWidgets('is left out on a tablet while the list shows, beside the '
+        'page or over it, but on every computer stays beside the way to the '
+        "list, which leads the window's row in every state", (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
       await tester.pumpWidget(harness(toolbar(onNew: () {})));
       expect(newButton, findsNothing);
       await tester.pumpWidget(
@@ -409,12 +409,18 @@ void main() {
       );
       expect(newButton, findsNothing);
 
-      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
-      await tester.pumpWidget(
-        harness(toolbar(listVisible: false, underList: true, onNew: () {})),
-      );
-      expect(newButton, findsOneWidget);
-      expect(showList, findsOneWidget);
+      for (final platform in [
+        TargetPlatform.macOS,
+        TargetPlatform.windows,
+        TargetPlatform.linux,
+      ]) {
+        AppPlatform.debugTargetPlatformOverride = platform;
+        await tester.pumpWidget(
+          harness(toolbar(listVisible: false, underList: true, onNew: () {})),
+        );
+        expect(newButton, findsOneWidget, reason: platform.name);
+        expect(showList, findsOneWidget, reason: platform.name);
+      }
     });
 
     testWidgets('names what it makes and its chord, and the keyboard reaches '

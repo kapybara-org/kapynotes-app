@@ -400,8 +400,11 @@ class _SplitViewState extends State<SplitView>
                 child: ExcludeFocus(excluding: overlay && shown, child: body),
               ),
             ),
+            // A row across the window stays clear of the scrim, as the pane
+            // stands under it, so its New and its way to the list still work.
             if (overlay && shown)
               Positioned.fill(
+                top: rowHeight ?? 0,
                 child: ModalBarrier(
                   key: const ValueKey('sidebar-overlay-barrier'),
                   color: palette.scrim,

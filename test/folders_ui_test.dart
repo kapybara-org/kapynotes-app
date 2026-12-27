@@ -32,6 +32,7 @@ import 'package:kapy_notes/ui/spaces_rail.dart';
 import 'package:kapy_notes/ui/window_pane.dart';
 import 'package:kapy_notes/ui/page_pane.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
+import 'package:kapy_notes/ui/split_view.dart' show PageStart;
 import 'package:material_ui/material_ui.dart';
 
 import 'app_test.dart' show MemoryStore, openNoteBody, pressShortcut;
@@ -744,9 +745,12 @@ void main() {
           reason: name,
         );
       }
+      // The row runs across the window, the page starting right of the pane.
       expect(
         tester.getTopLeft(path).dx,
-        tester.getRect(bar).left + PageToolbar.inset,
+        tester.getRect(bar).left +
+            tester.widget<PageStart>(find.byType(PageStart)).start +
+            PageToolbar.inset,
       );
       expect(find.byType(DayNavigator), findsNothing);
       expect(find.byKey(const ValueKey('note-path')), findsNothing);
@@ -767,7 +771,18 @@ void main() {
       );
       expect(find.byKey(const ValueKey('page-saved')), findsNothing);
       expect(actions.right, bar.right - PageToolbar.inset);
-      expect(date.left, bar.left + PageToolbar.inset);
+      // The day leads over the list's pane, after the way to the list and
+      // New, in the row across the window.
+      expect(
+        date.left,
+        greaterThan(
+          tester.getRect(find.byKey(const ValueKey('page-new'))).right,
+        ),
+      );
+      expect(
+        date.left,
+        lessThan(tester.widget<PageStart>(find.byType(PageStart)).start),
+      );
       expect(date.right, lessThan(actions.left));
       final more = tester.getRect(find.byKey(const ValueKey('page-more')));
       expect(more.right, lessThan(actions.right));
@@ -2382,19 +2397,27 @@ void main() {
       expect(panel, findsNothing, reason: 'the ask was used up');
     });
 
-    testWidgets("the View icon sits in the list's title row before New note, "
-        "and at the end of a folder's page header, and Group by is in its "
-        "menu, on no day's heading", (tester) async {
+    testWidgets("the View icon ends the list's title row, New note being in "
+        "the window's row, and ends a folder's page header, and Group by is "
+        "in its menu, on no day's heading", (tester) async {
       await pumpWindow(tester);
       final work = goldenFolders.create('Work')!;
       goldenFolders.file([goldenNotes.create(body: 'Roadmap').id], work.id);
       await tester.pumpAndSettle();
       final view = find.byKey(const ValueKey('notes-view'));
-      final newNote = tester.getRect(
-        find.byKey(const ValueKey('sidebar-new-note')),
+      final title = tester.getRect(
+        find.byKey(const ValueKey('sidebar-space-title')),
       );
-      expect(tester.getCenter(view).dy, closeTo(newNote.center.dy, 0.5));
-      expect(tester.getRect(view).right, lessThanOrEqualTo(newNote.left));
+      expect(
+        tester.getCenter(view).dy,
+        closeTo(tester.getCenter(find.byType(SidebarWindowBar)).dy, 0.5),
+      );
+      expect(tester.getRect(view).left, greaterThan(title.right));
+      expect(find.byKey(const ValueKey('sidebar-new-note')), findsNothing);
+      expect(
+        tester.getRect(view).right,
+        lessThanOrEqualTo(tester.getRect(find.byType(Sidebar)).right),
+      );
       expect(find.byKey(const ValueKey('sidebar-search-box')), findsNothing);
       expect(
         find.descendant(of: find.byType(NotesGroupHeading), matching: view),
@@ -2446,8 +2469,13 @@ void main() {
       await tester.pumpAndSettle();
       await tapKey(tester, 'add-notes-close');
       expect(panel, findsNothing);
+      // The page starts right of the pane, under the row across the window.
       final page = tester.getRect(find.byType(PagePane));
-      expect(tester.getCenter(bar).dx, closeTo(page.center.dx, 1));
+      final start = tester.widget<PageStart>(find.byType(PageStart)).start;
+      expect(
+        tester.getCenter(bar).dx,
+        closeTo((page.left + start + page.right) / 2, 1),
+      );
     });
 
     testWidgets("a span's chip sits under the list's title, and the "

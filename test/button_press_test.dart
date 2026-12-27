@@ -124,7 +124,7 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('rail-drawings')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('sidebar-new-note')));
+    await tester.tap(find.byKey(const ValueKey('page-new')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('draw-style')));
     await tester.pumpAndSettle();

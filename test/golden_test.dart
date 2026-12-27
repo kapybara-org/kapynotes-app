@@ -1090,14 +1090,17 @@ void main() {
 
   // Too narrow for its button beside the tab and the actions, Update moves
   // to the top of More, with a dot on ⋮ (KAPY-35's step 4).
-  // Beside Windows' caption buttons the row is short enough that Update
-  // waits in More; elsewhere at this width the tabs' own row leaves it room.
+  // The row across the window has room for the update's own button on
+  // Windows even in the smallest window; a Mac's, keeping the way to the
+  // list and New on its first line, sends it into More at larger text.
   testWidgets('desktop dark, update ready, in More', (tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await pumpForGolden(
       tester,
-      size: const Size(760, 520),
+      size: const Size(400, 520),
       brightness: Brightness.dark,
-      platform: TargetPlatform.windows,
+      platform: TargetPlatform.macOS,
       updateReady: true,
     );
     expect(find.byKey(const ValueKey('page-more-update-dot')), findsOneWidget);
@@ -1671,9 +1674,11 @@ void main() {
         }
 
         // Open, the day's navigator is whole and in reach too. Where it
-        // has no room before the day, as on Windows here, it takes the
-        // actions' capsule, which keeps its edges, while the calendar and
-        // More step out beneath it (rc-log741 add.5).
+        // has no room before the day, as on Windows at double-size text,
+        // it takes the actions' capsule, which keeps its edges, while the
+        // calendar and More step out beneath it (rc-log741 add.5); at the
+        // regular size the row across the window leaves it room over the
+        // pane.
         final capsule = find.byKey(const ValueKey('page-actions'));
         final shut = tester.getRect(capsule);
         final calendar = find.descendant(
@@ -1724,7 +1729,7 @@ void main() {
             reason: '${part.widget.key} presses',
           );
         }
-        final taken = platform == TargetPlatform.windows;
+        final taken = platform == TargetPlatform.windows && scale == 2;
         if (taken) {
           expect(tester.getRect(capsule), shut);
           expect(shut.inflate(0.5).contains(open.topLeft), isTrue);

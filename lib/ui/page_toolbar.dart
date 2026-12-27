@@ -22,6 +22,7 @@ import 'toolbar.dart' show UpdateRestartButton;
 import 'side_panel.dart' show SidePanelDock;
 import 'split_view.dart' show PageStart;
 import 'unloaded_pictures_status.dart';
+import 'window_pane.dart';
 import 'window_drag_area.dart';
 
 /// One level of a page's path: a folder, which opens from the path, or a
@@ -227,11 +228,38 @@ class PageToolbar extends StatelessWidget {
   /// How far in from the window's left a row across the window starts past
   /// the Mac's buttons, so the first thing in it, the way to the list, keeps
   /// as much room from zoom as the buttons keep above them. Nothing in full
-  /// screen, where the buttons are in the menu bar.
+  /// screen, where the buttons are in the menu bar, and nothing on Windows
+  /// and Linux, which have none there.
   static double get lead =>
-      WindowChrome.rowAcross && !WindowChrome.fullScreen.value
+      WindowChrome.rowAcross &&
+          WindowChrome.overlaysContent &&
+          !WindowChrome.fullScreen.value
       ? WindowChrome.trafficLightsWidth - inset
       : 0;
+
+  /// Whether the way to the list and New keep the row's first line, in the
+  /// same place, whatever goes under it: on a Mac, past its buttons. On
+  /// Windows and Linux, whose caption buttons take the row's end, they lead
+  /// the row of their own under it where the first can't hold both ends,
+  /// as the tabs or the path do.
+  static bool get _listKeepsFirstLine =>
+      WindowChrome.rowAcross && WindowChrome.overlaysContent;
+
+  /// From the row's left end to its first capsule: [inset], or, for a row
+  /// that starts at the window's own left edge on Windows and Linux
+  /// ([RowAtWindowEdge]), the cards' 8, so the way to the list stands over
+  /// the card's edge.
+  static double _left(BuildContext context) =>
+      WindowChrome.rowAcross &&
+          !WindowChrome.overlaysContent &&
+          RowAtWindowEdge.of(context)
+      ? WindowPane.inset
+      : inset;
+
+  /// How far a row across the window, starting where [lead] leaves it,
+  /// runs over the pane before the page starts. Zero elsewhere.
+  static double _pastPane(BuildContext context) =>
+      WindowChrome.rowAcross ? math.max(0.0, PageStart.of(context) - lead) : 0;
 
   /// In a row across the window with the list open, how much of the row's
   /// start stands over the list's pane, holding the way to the list and New
@@ -240,7 +268,10 @@ class PageToolbar extends StatelessWidget {
   static double _overList(BuildContext context, {required bool listVisible}) {
     final start = PageStart.of(context);
     return WindowChrome.rowAcross && listVisible && start > 0
-        ? math.max(start - lead, inset + _listButtonsWidth(offersNew: true) + 8)
+        ? math.max(
+            start - lead,
+            _left(context) + _listButtonsWidth(offersNew: true) + 8,
+          )
         : 0;
   }
 
@@ -442,7 +473,7 @@ class PageToolbar extends StatelessWidget {
   }
 
   /// Whether the row offers New beside the way back to the list: always on
-  /// a Mac, whose list has no New of its own ([WindowChrome.rowAcross]).
+  /// a computer, whose list has no New of its own ([WindowChrome.rowAcross]).
   static bool _offersNew(
     BuildContext context, {
     required bool listVisible,
@@ -544,7 +575,10 @@ class PageToolbar extends StatelessWidget {
         ? null
         : _dayLeads(
             context,
-            overList - inset - _listButtonsWidth(offersNew: create != null) - 8,
+            overList -
+                _left(context) -
+                _listButtonsWidth(offersNew: create != null) -
+                8,
           );
     // One row, whose empty stretches drag the window, over the list's pane
     // as well as the page; what grows open in it fades what it covers.
@@ -559,14 +593,17 @@ class PageToolbar extends StatelessWidget {
               child: WindowDragArea(child: SizedBox.expand()),
             ),
             Padding(
-              padding: const EdgeInsets.only(left: inset),
+              padding: EdgeInsets.only(left: _left(context)),
               child: RowStart(
                 child: Stack(
                   children: [
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        SizedBox(width: overList - inset, height: rowHeight),
+                        SizedBox(
+                          width: overList - _left(context),
+                          height: rowHeight,
+                        ),
                         Expanded(
                           child: _toolbar(
                             context,
@@ -660,9 +697,7 @@ class PageToolbar extends StatelessWidget {
         // the list, less the room the tabs keep at each stage, or with the
         // tabs and the way back to the list in a row of their own, all of
         // it.
-        // A Mac keeps the way to the list and New on the first line, in the
-        // same place, whatever goes under it.
-        final listStays = WindowChrome.rowAcross && !listVisible;
+        final listStays = _listKeepsFirstLine && !listVisible;
         final trailingRoom = below
             ? math.max(
                 0.0,
@@ -714,15 +749,19 @@ class PageToolbar extends StatelessWidget {
                         unfolds: unfolds,
                         date: date,
                         leads: leads,
+                        ownRow: ownRow,
                       ),
                     ),
                     if (below)
                       SizedBox(
                         key: const ValueKey('page-tabs-row'),
                         height: tabsRowHeight(context),
+                        // Under a row across the window, it starts past
+                        // the pane, which stands under the first line only.
                         child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: inset,
+                          padding: EdgeInsets.only(
+                            left: inset + (ownRow ? _pastPane(context) : 0),
+                            right: inset,
                           ),
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -778,6 +817,7 @@ class PageToolbar extends StatelessWidget {
     required Widget Function(Widget child) unfolds,
     required Widget? date,
     required DayRest? leads,
+    required bool ownRow,
   }) {
     final crumb = this.crumb;
     final tabs = below ? null : this.tabs;
@@ -800,11 +840,15 @@ class PageToolbar extends StatelessWidget {
     final folded = RowFold.of(context);
     final right = _right(context);
     return Padding(
-      padding: EdgeInsets.only(left: inset, right: right),
+      padding: EdgeInsets.only(
+        // Past the list's pane, the row starts at the page's edge.
+        left: ownRow ? _left(context) : inset,
+        right: right,
+      ),
       child: RowStart(
         child: Row(
           children: [
-            if (!listVisible && (!below || WindowChrome.rowAcross)) ...[
+            if (!listVisible && (!below || _listKeepsFirstLine)) ...[
               _listButtons(context, create),
               const SizedBox(width: 8),
             ],
@@ -2016,4 +2060,16 @@ class _BesideDayState extends State<_BesideDay> {
       ),
     );
   }
+}
+
+/// Marks a row that starts at the window's own left edge, as a page's row
+/// across the window does ([PageToolbar]).
+class RowAtWindowEdge extends InheritedWidget {
+  const RowAtWindowEdge({super.key, required super.child});
+
+  static bool of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<RowAtWindowEdge>() != null;
+
+  @override
+  bool updateShouldNotify(RowAtWindowEdge oldWidget) => false;
 }
