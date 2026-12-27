@@ -282,6 +282,14 @@ if ($readyAt) {
   Note "ready with Open $([int](($readyAt - $began).TotalMilliseconds)) ms after the call started"
   [KapyScreen]::Shot((Join-Path $Out 'shot-9-ready.png'))
   Dump-Tree 'ready'
+  # Another app in front, as there would be: Open has to bring Kapy Notes
+  # forward, not find it there.
+  $other = Start-Process notepad.exe -PassThru
+  $other.WaitForInputIdle(5000) | Out-Null
+  Start-Sleep -Milliseconds 500
+  $other.Refresh()
+  [KapyScreen]::BringToFront($other.MainWindowHandle) | Out-Null
+  Start-Sleep -Milliseconds 300
   Note "front before Open: $(Front)"
   Click-Named 'Open' 3 | Out-Null
   Note 'open asked for'
@@ -294,6 +302,7 @@ if ($readyAt) {
   $h = Control
   if ($h -eq [IntPtr]::Zero -or -not [KapyScreen]::IsWindowVisible($h)) { Note 'PASS the control went with Open' } else { Note "FAIL the control stayed after Open: $(Control-Names)" }
   [KapyScreen]::Shot((Join-Path $Out 'shot-10-opened.png'))
+  Stop-Process -Id $other.Id -Force -ErrorAction SilentlyContinue
 } else {
   Note "FAIL no Open after the call (last said: $(Control-Names))"
 }
