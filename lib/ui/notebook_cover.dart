@@ -47,6 +47,14 @@ class NotebookCover extends StatelessWidget {
     'standing': 'assets/mascot/kapy_standing.webp',
   };
 
+  /// Reads Kapy's drawings, which the covers, the sidebar's foot, the empty
+  /// chat and the recaps draw, so each shows on its first frame rather than a
+  /// moment after.
+  static Future<void> ready(BuildContext context) => Future.wait([
+    for (final asset in kapyAssets.values)
+      precacheImage(AssetImage(asset), context),
+  ]);
+
   static Color faceOf(NotebookLook look) =>
       Color(notebookColours[look.colour]!.face);
   static Color spineOf(NotebookLook look) =>

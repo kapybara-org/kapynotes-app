@@ -204,7 +204,7 @@ import 'settings/sharing_section.dart' show SharingStart;
 import 'tag_colours.dart';
 import 'tag_ui.dart';
 import 'notebook_actions.dart';
-import 'notebook_cover.dart' show NotebookCard, lookOf, nextLook;
+import 'notebook_cover.dart' show NotebookCard, NotebookCover, lookOf, nextLook;
 import 'notebook_page.dart';
 import 'notebook_tree.dart';
 import 'notebooks_sidebar.dart';
@@ -943,6 +943,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       unawaited(AppLogo.ready(context));
+      unawaited(NotebookCover.ready(context));
       final selected = _selectedId;
       if (selected != null) widget.prefs.lastOpenedNoteId = selected;
       // After the frame, because both paths act on the editor that frame just
