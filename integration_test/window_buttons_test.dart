@@ -91,7 +91,8 @@ void main() {
     // ignore: avoid_print
     print('BUTTONS macOS ${Platform.operatingSystemVersion}');
     await windowManager.ensureInitialized();
-    await windowManager.setBounds(const Offset(40, 60) & const Size(1280, 800));
+    // As lib/main.dart has it: no title bar, the content the whole window.
+    await windowManager.setTitleBarStyle(TitleBarStyle.hidden);
     final store = _MemoryStore();
     store.data[Onboarding.storeKey] = Onboarding.welcomeRevision;
     final notes = NotesStore(store);
@@ -123,6 +124,41 @@ void main() {
     Future<Map<String, Object?>> frames() async =>
         (await _buttons.invokeMapMethod<String, Object?>('debugFrames'))!;
 
+    // Every check goes on past a failure, so one run shows every state;
+    // the test fails at its end with all of them.
+    final failures = <String>[];
+    Future<void> soft(String where, Future<void> Function() body) async {
+      try {
+        await body();
+      } on Object catch (failure) {
+        failures.add('$where: $failure');
+        // ignore: avoid_print
+        print('BUTTONS FAILED $where: $failure');
+      }
+    }
+
+    // Inside the runner's 1024 × 677 work area, so no shot is cut.
+    Future<void> bounds(Size size) async {
+      final asked = const Offset(8, 36) & size;
+      await windowManager.setBounds(asked);
+      await settle();
+      final got = await windowManager.getBounds();
+      final content = (await frames())['size']! as List<Object?>;
+      // ignore: avoid_print
+      print('BUTTONS bounds asked $asked, got $got, content $content');
+      await soft('bounds $size', () async {
+        expect(got.size.width, moreOrLessEquals(size.width, epsilon: 1));
+        expect(got.size.height, moreOrLessEquals(size.height, epsilon: 1));
+        expect(
+          (content[1]! as num).toDouble(),
+          moreOrLessEquals(got.size.height, epsilon: 1),
+          reason: 'a title bar above the content',
+        );
+      });
+    }
+
+    await bounds(const Size(1000, 660));
+
     Future<void> shot(String name) async {
       await settle();
       await screenshot('window-buttons-$name');
@@ -137,7 +173,7 @@ void main() {
 
     /// The buttons at 25 in and on the row's middle line, 32 down at this
     /// text size, and nothing of ours within 8 of them.
-    Future<void> check(String where) async {
+    Future<void> checkNow(String where) async {
       await settle();
       final read = await frames();
       final buttons = [
@@ -201,6 +237,8 @@ void main() {
       expect(looked, greaterThan(10), reason: where);
     }
 
+    Future<void> check(String where) => soft(where, () => checkNow(where));
+
     Future<void> listShown(bool shown) async {
       if (prefs.sidebarVisible != shown) {
         prefs.toggleSidebar();
@@ -223,75 +261,86 @@ void main() {
 
     // The date opens over the tabs, short of the right end, and its month
     // drops down from it inside the window.
-    await tester.tap(find.byKey(const ValueKey('day-strip-date')));
-    await settle();
-    final navigator = tester.getRect(
-      find.byKey(const ValueKey('day-navigator')),
-    );
-    final actions = tester.getRect(find.byKey(const ValueKey('page-actions')));
-    expect(navigator.right, lessThanOrEqualTo(actions.left));
-    expect(navigator.left, greaterThan(WindowChrome.buttonsEnd + 8));
-    await shot('date-open');
-    await tester.tap(find.byKey(const ValueKey('day-strip-month')));
-    await settle();
-    final month = tester.getRect(find.byKey(const ValueKey('day-month')));
-    final window = tester.getRect(find.byType(KapyNotesApp));
-    expect(window.contains(month.topLeft), isTrue, reason: '$month');
-    expect(window.contains(month.bottomRight - const Offset(1, 1)), isTrue);
-    expect(month.top, greaterThan(navigator.bottom));
-    await shot('date-month');
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-    await settle();
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-    await settle();
-    await tester.tapAt(
-      tester.getCenter(find.byKey(const ValueKey('page-pane'))),
-    );
-    await settle();
-    expect(find.byKey(const ValueKey('day-navigator')), findsNothing);
+    await soft('the date', () async {
+      await tester.tap(find.byKey(const ValueKey('day-strip-date')));
+      await settle();
+      final navigator = tester.getRect(
+        find.byKey(const ValueKey('day-navigator')),
+      );
+      final actions = tester.getRect(
+        find.byKey(const ValueKey('page-actions')),
+      );
+      expect(navigator.right, lessThanOrEqualTo(actions.left));
+      expect(navigator.left, greaterThan(WindowChrome.buttonsEnd + 8));
+      await shot('date-open');
+      await tester.tap(find.byKey(const ValueKey('day-strip-month')));
+      await settle();
+      final month = tester.getRect(find.byKey(const ValueKey('day-month')));
+      final window = tester.getRect(find.byType(KapyNotesApp));
+      expect(window.contains(month.topLeft), isTrue, reason: '$month');
+      expect(window.contains(month.bottomRight - const Offset(1, 1)), isTrue);
+      expect(month.top, greaterThan(navigator.bottom));
+      await shot('date-month');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await settle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await settle();
+      await tester.tapAt(
+        tester.getCenter(find.byKey(const ValueKey('page-pane'))),
+      );
+      await settle();
+      expect(find.byKey(const ValueKey('day-navigator')), findsNothing);
+    });
 
     // The row's empty stretches drag the window: between the date and the
     // tabs, past the tabs, and over the list past the date.
-    final drags = {
-      for (final element
-          in find
-              .descendant(
-                of: find.byType(WindowDragArea),
-                matching: find.byType(Listener),
-              )
-              .evaluate())
-        element.renderObject,
-    };
-    expect(drags, isNotEmpty);
-    final date = tester.getRect(find.byKey(const ValueKey('day-strip-date')));
-    final row = WindowChrome.rowMiddle.value;
-    final tabs = tester.getRect(find.byKey(const ValueKey('note-tabs-new')));
-    for (final point in [
-      Offset(tabs.right + 40, row),
-      Offset((tabs.right + actions.left) / 2, row),
-      Offset(date.right + 30, row - 18),
-    ]) {
-      final result = HitTestResult();
-      WidgetsBinding.instance.hitTestInView(result, point, tester.view.viewId);
-      expect(
-        result.path.any((entry) => drags.contains(entry.target)),
-        isTrue,
-        reason: 'the row does not drag the window at $point',
+    await soft('the row drags', () async {
+      final actions = tester.getRect(
+        find.byKey(const ValueKey('page-actions')),
       );
-    }
+      final drags = {
+        for (final element
+            in find
+                .descendant(
+                  of: find.byType(WindowDragArea),
+                  matching: find.byType(Listener),
+                )
+                .evaluate())
+          element.renderObject,
+      };
+      expect(drags, isNotEmpty);
+      final date = tester.getRect(find.byKey(const ValueKey('day-strip-date')));
+      final row = WindowChrome.rowMiddle.value;
+      final tabs = tester.getRect(find.byKey(const ValueKey('note-tabs-new')));
+      for (final point in [
+        Offset(tabs.right + 40, row),
+        Offset((tabs.right + actions.left) / 2, row),
+        Offset(date.right + 30, row - 18),
+      ]) {
+        final result = HitTestResult();
+        WidgetsBinding.instance.hitTestInView(
+          result,
+          point,
+          tester.view.viewId,
+        );
+        expect(
+          result.path.any((entry) => drags.contains(entry.target)),
+          isTrue,
+          reason: 'the row does not drag the window at $point',
+        );
+      }
+    });
 
     // A resize, the smallest window, and back.
-    await windowManager.setBounds(const Offset(40, 60) & const Size(980, 700));
+    await bounds(const Size(900, 600));
     await check('after a resize');
-    await windowManager.setBounds(
-      const Offset(40, 60) & LayoutPrefs.minimumWindowSize,
-    );
+    await bounds(LayoutPrefs.minimumWindowSize);
     await check('the smallest window');
     await shot('smallest');
     await listShown(false);
     await check('the smallest window, list hidden');
     await listShown(true);
-    await windowManager.setBounds(const Offset(40, 60) & const Size(1280, 800));
+    await bounds(const Size(1000, 660));
     await check('back from the smallest window');
 
     // Full screen, where macOS shows its buttons in the menu bar, and back.
@@ -313,11 +362,16 @@ void main() {
     }
 
     await justTheNote();
-    expect(prefs.justTheNote, isTrue);
+    await soft('Just the note', () async {
+      expect(prefs.justTheNote, isTrue);
+    });
     await shot('just-the-note');
     await justTheNote();
-    expect(prefs.justTheNote, isFalse);
+    await soft('back from Just the note', () async {
+      expect(prefs.justTheNote, isFalse);
+    });
     await check('back from Just the note');
     await shot('back');
+    expect(failures, isEmpty, reason: failures.join('\n'));
   });
 }
