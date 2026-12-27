@@ -52,6 +52,35 @@ String _output(
   ].join('\n');
 }
 
+String _input(
+  int index, {
+  String? pid,
+  String binary = 'zoom',
+  String name = 'Zoom Meeting',
+  bool corked = false,
+  Map<String, String> more = const {},
+}) {
+  final props = {
+    'media.name': name,
+    'application.name': name,
+    'application.process.id': ?pid,
+    'application.process.binary': binary,
+    ...more,
+  };
+  return [
+    'Sink Input #$index',
+    '\tDriver: PipeWire',
+    '\tClient: 77',
+    '\tSink: 57',
+    '\tSample Specification: s16le 2ch 48000Hz',
+    '\tCorked: ${corked ? 'yes' : 'no'}',
+    '\tMute: no',
+    '\tProperties:',
+    for (final MapEntry(:key, :value) in props.entries) '\t\t$key = "$value"',
+    '',
+  ].join('\n');
+}
+
 void main() {
   group('pactl', () {
     test('the defaults, and whether the input is a microphone', () {
@@ -109,6 +138,28 @@ void main() {
         own: {100, 101}.contains,
       );
       expect(holders.map((h) => (h.pid, h.bundleId)), [(500, 'chrome')]);
+    });
+
+    test('who plays sound: an app with a running stream, named as the '
+        'microphone’s holders are; never Kapy Notes, a corked stream, a '
+        'stream no process opened, or an event sound', () {
+      final listing = [
+        _input(70, pid: '3424'),
+        _input(71, pid: '3424'),
+        _input(72, pid: '100', binary: 'kapynotes', name: 'Kapy Notes'),
+        _input(73, pid: '600', binary: 'spotify', corked: true),
+        _input(74, binary: 'pipewire'),
+        _input(
+          75,
+          pid: '700',
+          binary: 'gnome-shell',
+          more: {'media.role': 'event'},
+        ),
+      ].join('\n');
+      final players = parsePlayers(listing, own: {100}.contains);
+      expect(players.map((p) => (p.pid, p.bundleId, p.name)), [
+        (3424, 'zoom', 'Zoom Meeting'),
+      ]);
     });
 
     test('a process is Kapy Notes’ own when it is this one or its child', () {

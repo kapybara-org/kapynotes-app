@@ -146,14 +146,38 @@ List<CallApp> parseMicHolders(
       continue;
     }
     if (own(pid)) continue;
-    holders[pid] = CallApp(
-      pid: pid,
-      bundleId: props['application.process.binary'] ?? '',
-      name: props['application.name'] ?? '',
-    );
+    holders[pid] = _app(pid, props);
   }
   return holders.values.toList();
 }
+
+/// The apps playing sound now, from `pactl list sink-inputs`: one [CallApp]
+/// for each process with a stream that isn't corked, named as
+/// [parseMicHolders] names them. A stream plays while it runs, so a call
+/// with nobody speaking yet plays too. Never Kapy Notes' own, nor event
+/// sounds such as a notification's.
+List<CallApp> parsePlayers(
+  String sinkInputs, {
+  required bool Function(int pid) own,
+}) {
+  final players = <int, CallApp>{};
+  for (final input in PulseEntry.parse(sinkInputs, 'Sink Input')) {
+    final props = input.properties;
+    final pid = int.tryParse(props['application.process.id'] ?? '');
+    if (pid == null || pid <= 0 || players.containsKey(pid)) continue;
+    if (input.fields['Corked'] == 'yes') continue;
+    if (props['media.role'] == 'event') continue;
+    if (own(pid)) continue;
+    players[pid] = _app(pid, props);
+  }
+  return players.values.toList();
+}
+
+CallApp _app(int pid, Map<String, String> props) => CallApp(
+  pid: pid,
+  bundleId: props['application.process.binary'] ?? '',
+  name: props['application.name'] ?? '',
+);
 
 /// Whether [process] is this one or one it started, at any depth, from
 /// /proc. A process gone by now isn't.
@@ -213,6 +237,12 @@ class Pulse {
     if (outputs == null) return null;
     final sources = await _ask(['list', 'sources']) ?? '';
     return parseMicHolders(outputs, sources, own: own);
+  }
+
+  /// Who plays sound, or null when the server can't be asked.
+  Future<List<CallApp>?> players() async {
+    final inputs = await _ask(['list', 'sink-inputs']);
+    return inputs == null ? null : parsePlayers(inputs, own: own);
   }
 
   /// The server's events, a line each (`Event 'new' on source-output #82`),

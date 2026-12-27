@@ -104,6 +104,7 @@ class FakeLinuxSound {
       'Default Sink: speakers\n'
       'Default Source: mic\n';
   String sourceOutputs = '';
+  String sinkInputs = '';
   String sources = '';
   String ffmpegSources = '';
   bool pactlMissing = false;
@@ -135,6 +136,7 @@ class FakeLinuxSound {
       final out = switch (arguments.join(' ')) {
         'info' => info,
         'list source-outputs' => sourceOutputs,
+        'list sink-inputs' => sinkInputs,
         'list sources' => sources,
         _ => '',
       };
