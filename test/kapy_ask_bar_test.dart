@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' show max;
 
 import 'package:file_selector/file_selector.dart' show XFile;
 import 'package:flutter/rendering.dart' show RenderParagraph;
@@ -906,11 +907,13 @@ void main() {
               expect(tester.widget<Text>(words).data, name);
               final paragraph = tester.renderObject<RenderParagraph>(words);
               expect(paragraph.didExceedMaxLines, isFalse);
+              final lines = paragraph.getBoxesForSelection(
+                TextSelection(baseOffset: 0, extentOffset: name.length),
+              );
               expect(
-                paragraph.getBoxesForSelection(
-                  TextSelection(baseOffset: 0, extentOffset: name.length),
-                ),
-                isNotEmpty,
+                lines.map((line) => line.bottom).reduce(max),
+                lessThanOrEqualTo(paragraph.size.height + scale),
+                reason: 'every line of the name is inside its box',
               );
 
               final composer = tester.getRect(
