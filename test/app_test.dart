@@ -95,6 +95,7 @@ import 'package:kapy_notes/core/window_chrome.dart';
 import 'package:kapy_notes/core/window_material.dart';
 import 'package:kapy_notes/ui/settings_dialog.dart';
 import 'package:kapy_notes/ui/tasks/task_choice_cards.dart' show taskText;
+import 'package:kapy_notes/ui/tasks/task_marks.dart' show TaskTick;
 import 'package:kapy_notes/ui/tasks/tasks_screen.dart';
 import 'package:kapy_notes/ui/tasks/tasks_sidebar.dart';
 import 'package:kapy_notes/ui/settings_rows.dart';
@@ -11087,6 +11088,110 @@ void main() {
         if (platform == TargetPlatform.macOS) {
           expect(widestGone, lessThan(420));
         }
+      });
+    }
+
+    /// How large Tasks' name and its date stand in the toolbar's row.
+    (double?, double?) crumbSizes(WidgetTester tester) {
+      final crumb = find.byKey(const ValueKey('tasks-band-title'));
+      double? size(String text) {
+        final found = find.descendant(of: crumb, matching: find.text(text));
+        return found.evaluate().isEmpty
+            ? null
+            : tester.widget<Text>(found).style!.fontSize;
+      }
+
+      return (
+        size('Today'),
+        size(SidebarTimestamp.dayAndDate(DateTime(2026, 12, 1, 12))),
+      );
+    }
+
+    testWidgets("on a Mac at normal text size, Tasks' name and its date stand "
+        "at 17, the page name's size, as Calendar's title, with the count "
+        'and Choose again whole beside them', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      await pumpTasksChoosing(tester, scale: 1);
+      expect(crumbSizes(tester), (17.0, 17.0));
+      expect(countShown(tester), '0 of 6 done today');
+      final name = tester.widget<Text>(
+        find.descendant(
+          of: find.byKey(const ValueKey('tasks-band-title')),
+          matching: find.text('Today'),
+        ),
+      );
+      expect(name.style!.fontWeight, FontWeight.w600);
+    });
+
+    testWidgets("on a Mac at 1.5x text in a window 432 wide, Tasks' name "
+        "steps down to the bar's size rather than send the count away", (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      await pumpTasksChoosing(tester, scale: 1.5);
+      tester.view.physicalSize = const Size(432, 760);
+      await tester.pumpAndSettle();
+      expect(crumbSizes(tester).$1, 13);
+      expect(countShown(tester), isNot('gone'));
+    });
+
+    for (final scale in [1.0, 1.5]) {
+      testWidgets("on a Mac at ${scale}x text, Tasks' name steps down once "
+          'as the window is dragged narrower, on each side of the list folding '
+          'away, comes back at the same widths as it widens, and stays as it '
+          'is while a task is ticked', (tester) async {
+        AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+        addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+        await pumpTasksChoosing(tester, scale: scale);
+        final crumb = find.byKey(const ValueKey('tasks-band-title'));
+        // Each width's size, and where the name starts: past the list while
+        // it stands beside Today, at the window's buttons once it folds away.
+        final narrowing = <double, (double, double?)>{};
+        final widening = <double, (double, double?)>{};
+        for (var width = 1100.0; width >= 400; width -= 4) {
+          tester.view.physicalSize = Size(width, 760);
+          await tester.pumpAndSettle();
+          narrowing[width] = (
+            tester.getRect(crumb).left,
+            crumbSizes(tester).$1,
+          );
+        }
+        for (var width = 400.0; width <= 1100; width += 4) {
+          tester.view.physicalSize = Size(width, 760);
+          await tester.pumpAndSettle();
+          widening[width] = (tester.getRect(crumb).left, crumbSizes(tester).$1);
+        }
+        expect(widening, narrowing);
+        // The list beside Today puts the name past 300; folded away, the
+        // name starts at the window's buttons.
+        final sides = <bool, List<double?>>{};
+        for (final (left, size) in narrowing.values) {
+          (sides[left > 300] ??= []).add(size);
+        }
+        expect(sides.keys, {true, false});
+        for (final sizes in sides.values) {
+          final steps = [
+            for (var i = 1; i < sizes.length; i++)
+              if (sizes[i] != sizes[i - 1]) (sizes[i - 1], sizes[i]),
+          ];
+          expect(steps, anyOf(isEmpty, [(17.0, 13.0)]));
+        }
+        expect(narrowing[1100.0]!.$2, 17);
+        expect(narrowing[400.0]!.$2, 13);
+        final narrowestLarge = narrowing.entries
+            .where((e) => e.value.$2 == 17)
+            .map((e) => e.key)
+            .reduce((a, b) => a < b ? a : b);
+        tester.view.physicalSize = Size(narrowestLarge, 760);
+        await tester.pumpAndSettle();
+        final countBefore = tester.getRect(find.byKey(count));
+        await tester.tap(find.byType(TaskTick).first);
+        await tester.pumpAndSettle();
+        expect(crumbSizes(tester).$1, 17);
+        expect(tester.getRect(find.byKey(count)), countBefore);
+        expect(countShown(tester), startsWith('1 of 6'));
       });
     }
 
