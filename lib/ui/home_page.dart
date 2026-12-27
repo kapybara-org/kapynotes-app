@@ -3298,8 +3298,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         onRename: (folderId) =>
             _nameInTree(SidebarNaming.rename(folderId: folderId)),
         onFindNew: _makeFoundNotebook,
-        onFile: (noteIds, folderId) =>
-            fileNotes(context, widget.folders!, noteIds, folderId),
+        onFile: (noteIds, folderId) => fileNotes(
+          context,
+          widget.folders!,
+          noteIds,
+          folderId,
+          takingOut: true,
+        ),
         naming: _treeNaming,
         onNamed: _namedInTree,
       ),

@@ -1439,13 +1439,15 @@ Future<bool> moveNotesToFolder(
 
 /// Files [noteIds] in [folderId], null being My notes, and says where, with
 /// an Undo that puts each back where it was: added, when Add notes did it,
-/// and moved otherwise.
+/// and moved otherwise. With [takingOut], null says what they came out of,
+/// as "Taken out of “Work”" when a drop on "Not in a notebook" did it.
 void fileNotes(
   BuildContext context,
   FolderStore store,
   List<String> noteIds,
   String? folderId, {
   bool adding = false,
+  bool takingOut = false,
 }) {
   final from = {for (final id in noteIds) id: store.tree.folderOf(id)};
   final moving = [
@@ -1460,11 +1462,21 @@ void fileNotes(
   }
   final place = _placeName(store.tree, folderId);
   final verb = adding ? 'Added' : 'Moved';
+  final out = {for (final id in moving) from[id]};
+  final outOf = switch (out.length == 1
+      ? store.tree.byId(out.single ?? '')
+      : null) {
+    final folder? => '“${folder.name}”',
+    null => 'their notebooks',
+  };
   Toast.show(
     context,
-    moving.length == 1
-        ? '$verb to $place'
-        : '$verb ${moving.length} notes to $place',
+    switch ((takingOut && folderId == null, moving.length)) {
+      (true, 1) => 'Taken out of $outOf',
+      (true, final count) => 'Took $count notes out of $outOf',
+      (false, 1) => '$verb to $place',
+      (false, final count) => '$verb $count notes to $place',
+    },
     action: 'Undo',
     onAction: () {
       final refusals = [

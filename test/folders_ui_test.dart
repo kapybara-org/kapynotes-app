@@ -2559,10 +2559,27 @@ void main() {
       expect(tester.getRect(panel).right, tester.getRect(page()).right - 12);
     });
 
-    testWidgets('a note dragged from the list and held over Folders turns '
-        'the list to the tree, where a folder it is let go on files it', (
-      tester,
-    ) async {
+    Finder onPageRow(String noteId) =>
+        find.descendant(of: find.byType(NotebookPage), matching: rowOf(noteId));
+
+    Future<TestGesture> grabOnPage(WidgetTester tester, String noteId) async {
+      final drag = await tester.startGesture(
+        tester.getCenter(onPageRow(noteId)),
+        kind: PointerDeviceKind.mouse,
+      );
+      await drag.moveBy(const Offset(12, 2));
+      await tester.pump();
+      return drag;
+    }
+
+    Finder dropLabel(String said) => find.descendant(
+      of: find.byKey(const ValueKey('note-drop-label')),
+      matching: find.text(said),
+    );
+
+    testWidgets('a note dragged from the list and held over Notebooks turns '
+        'the list to the tree, saying so, where a notebook it is let go on '
+        'files it, says where, and the list comes back', (tester) async {
       await pumpWindow(tester);
       final work = goldenFolders.create('Work')!;
       final dentist = goldenNotes.create(body: 'Dentist');
@@ -2574,6 +2591,8 @@ void main() {
       await drag.moveTo(
         tester.getCenter(find.byKey(const ValueKey('rail-notebooks'))),
       );
+      await tester.pump();
+      expect(dropLabel('Keep holding to open Notebooks'), findsOneWidget);
       await tester.pump(const Duration(milliseconds: 400));
       expect(goldenPrefs.foldersShown, isFalse);
       await tester.pump(const Duration(milliseconds: 100));
@@ -2584,14 +2603,108 @@ void main() {
         tester.getCenter(find.byKey(ValueKey('notebook-row-${work.id}'))),
       );
       await tester.pump();
+      expect(dropLabel('Move to Work'), findsOneWidget);
       await drag.up();
       await tester.pumpAndSettle();
       expect(goldenFolders.tree.folderOf(dentist.id), work.id);
       expect(find.text('Moved to “Work”'), findsOneWidget);
+      expect(goldenPrefs.foldersShown, isFalse, reason: 'the list is back');
+      expect(rowOf(dentist.id), findsOneWidget);
 
       await tester.tap(find.text('Undo'));
       await tester.pumpAndSettle();
       expect(goldenFolders.tree.folderOf(dentist.id), isNull);
+    });
+
+    testWidgets('over the tree shown already, a folded notebook unfolds once '
+        'a note is held over it 0.6 s, a row says "Already in" for a note '
+        'there, and the tree stays after the drop', (tester) async {
+      await pumpWindow(tester);
+      final trips = goldenFolders.create('Trips')!;
+      final lisbon = goldenFolders.create('Lisbon', parentId: trips.id)!;
+      final packing = goldenNotes.create(body: 'Packing list');
+      goldenFolders.file([packing.id], trips.id);
+      goldenNotes.create(body: 'Dentist');
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'rail-notebooks');
+      await tapKey(tester, 'notebook-row-${trips.id}');
+      final lisbonRow = find.byKey(ValueKey('notebook-row-${lisbon.id}'));
+      expect(lisbonRow, findsNothing);
+
+      final drag = await grabOnPage(tester, packing.id);
+      await drag.moveTo(
+        tester.getCenter(find.byKey(ValueKey('notebook-row-${trips.id}'))),
+      );
+      await tester.pump();
+      expect(dropLabel('Already in Trips'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(lisbonRow, findsNothing);
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump();
+      expect(lisbonRow, findsOneWidget, reason: 'Trips unfolded');
+      await drag.moveTo(tester.getCenter(lisbonRow));
+      await tester.pump();
+      expect(dropLabel('Move to Lisbon'), findsOneWidget);
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(goldenFolders.tree.folderOf(packing.id), lisbon.id);
+      expect(find.text('Moved to “Lisbon”'), findsOneWidget);
+      expect(goldenPrefs.foldersShown, isTrue, reason: 'it was open before');
+    });
+
+    testWidgets('"Not in a notebook" takes a note out of its notebook, and '
+        'esc calls a drag off: the card goes and the drop files nothing', (
+      tester,
+    ) async {
+      await pumpWindow(tester);
+      final work = goldenFolders.create('Work')!;
+      final home = goldenFolders.create('Home')!;
+      final roadmap = goldenNotes.create(body: 'Roadmap');
+      goldenFolders.file([roadmap.id], work.id);
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'rail-notebooks');
+      await tapKey(tester, 'notebook-row-${work.id}');
+      final loose = find.byKey(const ValueKey('notebooks-loose'));
+
+      var drag = await grabOnPage(tester, roadmap.id);
+      await drag.moveTo(tester.getCenter(loose));
+      await tester.pump();
+      expect(dropLabel('Take out of Work'), findsOneWidget);
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(goldenFolders.tree.folderOf(roadmap.id), isNull);
+      expect(find.text('Taken out of “Work”'), findsOneWidget);
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(goldenFolders.tree.folderOf(roadmap.id), work.id);
+
+      drag = await grabOnPage(tester, roadmap.id);
+      await drag.moveTo(
+        tester.getCenter(find.byKey(ValueKey('notebook-row-${home.id}'))),
+      );
+      await tester.pump();
+      expect(dropLabel('Move to Home'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(find.byType(NoteDragFeedback), findsNothing);
+      expect(find.byKey(const ValueKey('note-drop-label')), findsNothing);
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(goldenFolders.tree.folderOf(roadmap.id), work.id);
+      expect(find.textContaining('Moved'), findsNothing);
+      expect(
+        tester
+            .widget<Opacity>(
+              find
+                  .descendant(
+                    of: onPageRow(roadmap.id),
+                    matching: find.byType(Opacity),
+                  )
+                  .first,
+            )
+            .opacity,
+        1,
+      );
     });
 
     group('a tab dragged onto a folder', () {

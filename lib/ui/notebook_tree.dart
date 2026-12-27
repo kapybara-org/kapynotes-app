@@ -1325,8 +1325,8 @@ class NoteFileDrop extends StatelessWidget {
     },
     builder: (context, over, _) => ValueListenableBuilder(
       valueListenable: NoteDraggable.carrying,
-      builder: (context, carrying, _) =>
-          builder(context, over.isNotEmpty && carrying != null),
+      builder: (context, _, _) =>
+          builder(context, over.isNotEmpty && NoteDraggable.landing),
     ),
   );
 }
