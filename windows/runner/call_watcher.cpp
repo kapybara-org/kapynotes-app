@@ -2,6 +2,7 @@
 
 #include <audiopolicy.h>
 #include <mmdeviceapi.h>
+#include <tlhelp32.h>
 #include <wrl/client.h>
 
 #include <atomic>
@@ -74,14 +75,71 @@ std::wstring ImagePath(DWORD pid) {
   return read ? std::wstring(path, size) : std::wstring();
 }
 
+std::wstring Lower(std::wstring text) {
+  ::CharLowerBuffW(text.data(), static_cast<DWORD>(text.size()));
+  return text;
+}
+
+std::wstring FileName(const std::wstring& path) {
+  return path.substr(path.find_last_of(L"\\/") + 1);
+}
+
+// When the process started, which tells a pid's process from a later one
+// given the same pid. Zero when it can't be read.
+uint64_t StartedAt(DWORD pid) {
+  HANDLE process = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+  if (!process) return 0;
+  FILETIME created, exited, kernel, user;
+  uint64_t at = 0;
+  if (::GetProcessTimes(process, &created, &exited, &kernel, &user)) {
+    at = (static_cast<uint64_t>(created.dwHighDateTime) << 32) |
+         created.dwLowDateTime;
+  }
+  ::CloseHandle(process);
+  return at;
+}
+
+constexpr wchar_t kWebView[] = L"msedgewebview2.exe";
+
+// The app a WebView2 process works for: its nearest ancestor that isn't
+// WebView2 itself. Zero when there is none to be sure of.
+DWORD WebViewHost(DWORD pid) {
+  HANDLE snapshot = ::CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+  if (snapshot == INVALID_HANDLE_VALUE) return 0;
+  std::map<DWORD, std::pair<DWORD, std::wstring>> processes;
+  PROCESSENTRY32W entry{};
+  entry.dwSize = sizeof(entry);
+  for (BOOL more = ::Process32FirstW(snapshot, &entry); more;
+       more = ::Process32NextW(snapshot, &entry)) {
+    processes[entry.th32ProcessID] = {entry.th32ParentProcessID,
+                                      Lower(entry.szExeFile)};
+  }
+  ::CloseHandle(snapshot);
+  DWORD at = pid;
+  for (int depth = 0; depth < 8; ++depth) {
+    const auto found = processes.find(at);
+    if (found == processes.end()) return 0;
+    if (found->second.second != kWebView) return at == pid ? 0 : at;
+    const DWORD parent = found->second.first;
+    const uint64_t parent_started = parent ? StartedAt(parent) : 0;
+    if (parent_started == 0 || parent_started > StartedAt(at)) return 0;
+    at = parent;
+  }
+  return 0;
+}
+
 MicUser Describe(DWORD pid) {
   MicUser user;
   user.pid = pid;
-  const std::wstring path = ImagePath(pid);
+  std::wstring path = ImagePath(pid);
   if (path.empty()) return user;
-  std::wstring file = path.substr(path.find_last_of(L"\\/") + 1);
-  std::wstring lower = file;
-  ::CharLowerBuffW(lower.data(), static_cast<DWORD>(lower.size()));
+  if (Lower(FileName(path)) == kWebView) {
+    const DWORD host = WebViewHost(pid);
+    const std::wstring host_path = host ? ImagePath(host) : std::wstring();
+    if (!host_path.empty()) path = host_path;
+  }
+  std::wstring file = FileName(path);
+  const std::wstring lower = Lower(file);
   user.bundle_id = Utf8(lower);
   std::wstring name = FileDescription(path);
   if (name.empty()) {
@@ -207,7 +265,10 @@ void CallWatcher::Loop() {
       SessionCreated* notification = nullptr;
     };
     std::map<std::wstring, Watched> watched;
-    std::map<DWORD, MicUser> users;
+    // By pid and when its process started, so a pid Windows gives to a new
+    // process is a new app.
+    using Running = std::pair<DWORD, uint64_t>;
+    std::map<Running, MicUser> users;
     HANDLE waits[2] = {stop_, rescan_};
     do {
       if (!devices) continue;
@@ -253,17 +314,18 @@ void CallWatcher::Loop() {
         }
         it = watched.erase(it);
       }
-      std::map<DWORD, MicUser> now;
+      std::map<Running, MicUser> now;
       for (DWORD pid : pids) {
         if (ignored_.count(pid)) continue;
-        auto known = users.find(pid);
-        now[pid] = known != users.end() ? known->second : Describe(pid);
+        const Running running{pid, StartedAt(pid)};
+        auto known = users.find(running);
+        now[running] = known != users.end() ? known->second : Describe(pid);
       }
-      for (const auto& [pid, user] : users) {
-        if (!now.count(pid)) on_change_(Change::kEnded, user);
+      for (const auto& [running, user] : users) {
+        if (!now.count(running)) on_change_(Change::kEnded, user);
       }
-      for (const auto& [pid, user] : now) {
-        if (!users.count(pid)) on_change_(Change::kStarted, user);
+      for (const auto& [running, user] : now) {
+        if (!users.count(running)) on_change_(Change::kStarted, user);
       }
       users = std::move(now);
     } while (::WaitForMultipleObjects(2, waits, FALSE, 1000) != WAIT_OBJECT_0);

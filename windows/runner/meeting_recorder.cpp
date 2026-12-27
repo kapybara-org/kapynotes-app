@@ -26,6 +26,9 @@ using Microsoft::WRL::ComPtr;
 namespace {
 
 constexpr uint64_t kHundredNs = 10000000;
+// How long a rebuilt call capture has to work before a later failure may
+// rebuild it again.
+constexpr uint64_t kCallHealedAfter = 60 * kHundredNs;
 
 // Buffers a capture holds between reads: long enough that a busy PC holding
 // the recorder's thread up for a second loses nothing.
@@ -702,6 +705,14 @@ class MeetingRecorder::State {
     if (!paused_) Reopen();
   }
 
+  // Stopped by the person: what was waiting to end it (a full disk, a write
+  // that failed) is still said.
+  void Stop() {
+    std::optional<MeetingEvent> event = pending_end_;
+    pending_end_.reset();
+    End(event);
+  }
+
   // Ends the recording, closing every piece, and reports |event| if any.
   void End(std::optional<MeetingEvent> event) {
     if (folder_.empty()) return;
@@ -732,8 +743,13 @@ class MeetingRecorder::State {
         LoseCall();
       } else if (roll_at_ == 0) {
         call_rebuilt_ = true;
-        roll_at_ = Now100ns() + kHundredNs / 2;
+        call_rebuilt_at_ = Now100ns();
+        roll_at_ = call_rebuilt_at_ + kHundredNs / 2;
       }
+    } else if (call_rebuilt_ && call_ &&
+               Now100ns() - call_rebuilt_at_ > kCallHealedAfter) {
+      // A rebuild that held: a failure hours later gets its own.
+      call_rebuilt_ = false;
     }
     if (pending_end_) {
       MeetingEvent event = *pending_end_;
@@ -929,6 +945,7 @@ class MeetingRecorder::State {
   bool call_wanted_ = false;
   bool call_heard_ = false;
   bool call_rebuilt_ = false;
+  uint64_t call_rebuilt_at_ = 0;
   int silent_for_ = 0;
   bool silent_reported_ = false;
   uint64_t roll_at_ = 0;
@@ -1019,7 +1036,7 @@ void MeetingRecorder::Resume(std::function<void()> done) {
 
 void MeetingRecorder::Stop(std::function<void()> done) {
   Post([this, done = std::move(done)] {
-    state_->End(std::nullopt);
+    state_->Stop();
     done();
   });
 }

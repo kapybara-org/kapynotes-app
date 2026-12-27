@@ -28,7 +28,9 @@ struct MicUser {
 // is capturing now. That asks the person for nothing. The registry's consent
 // store, which many tools read instead, stopped being written on Windows 11
 // 26200, so it isn't used. A call in a browser is held by the browser's audio
-// process, which is the browser's own exe.
+// process, which is the browser's own exe. A call in an app built on WebView2,
+// the new Teams among them, is held by a WebView2 process: it is told as the
+// app's.
 //
 // Sessions are read again every second, and at once when Windows says a new
 // one was made.
