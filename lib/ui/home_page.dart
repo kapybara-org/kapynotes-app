@@ -2719,6 +2719,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (_trialNotice?.showing != null || (_trialNotice?.waiting ?? false)) {
       return false;
     }
+    if (_checkInOffer?.showing ?? false) return false;
     if (widget.updates case final updates?
         when updates.hasUpdate || updates.isReadyToInstall) {
       return false;
