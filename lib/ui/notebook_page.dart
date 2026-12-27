@@ -49,47 +49,52 @@ abstract final class NotebookPageLayout {
   /// smallest window still has room for a title line.
   static const double _wideEdgeLeast = 480;
 
-  /// [rows] in the column, centred in what the page has.
-  static Widget column({required Key key, required List<Widget> rows}) =>
-      LayoutBuilder(
-        builder: (context, constraints) {
-          final edge =
-              AppPlatform.hasPointer && constraints.maxWidth >= _wideEdgeLeast
-              ? AppSpace.s40
-              : AppSpace.s24;
-          final column = (constraints.maxWidth - 2 * edge).clamp(0.0, width);
-          final side = (constraints.maxWidth - column) / 2;
-          return ListView(
-            key: key,
-            padding: EdgeInsets.fromLTRB(
-              side,
-              AppSpace.s48,
-              side,
-              math.max(120, KapyBarRoom.of(context)),
-            ),
-            children: rows,
-          );
-        },
-      );
-
-  /// [notes] under their headings, each by [noteTile].
-  static List<Widget> groups(
-    List<NoteGroup> groups,
-    Widget Function(Note note, {bool clockOnly}) noteTile,
-  ) => [
-    for (final each in groups) ...[
-      Padding(
-        padding: const EdgeInsets.only(top: AppSpace.s16),
-        child: NotesGroupHeading(
-          key: ValueKey('notebook-group-${each.label}'),
-          label: each.label,
-          detail: each.detail,
+  /// [rows], then [notes] under their headings, each by [noteTile], in the
+  /// column, centred in what the page has. Only the rows in sight are made,
+  /// so a notebook of a thousand notes opens and redraws within a frame.
+  static Widget column({
+    required Key key,
+    required List<Widget> rows,
+    List<NoteGroup> notes = const [],
+    Widget Function(Note note, {bool clockOnly})? noteTile,
+  }) {
+    final below = <Widget Function()>[
+      for (final each in notes) ...[
+        () => Padding(
+          padding: const EdgeInsets.only(top: AppSpace.s16),
+          child: NotesGroupHeading(
+            key: ValueKey('notebook-group-${each.label}'),
+            label: each.label,
+            detail: each.detail,
+          ),
         ),
-      ),
-      for (final note in each.notes)
-        noteTile(note, clockOnly: each.day != null),
-    ],
-  ];
+        for (final note in each.notes)
+          () => noteTile!(note, clockOnly: each.day != null),
+      ],
+    ];
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final edge =
+            AppPlatform.hasPointer && constraints.maxWidth >= _wideEdgeLeast
+            ? AppSpace.s40
+            : AppSpace.s24;
+        final column = (constraints.maxWidth - 2 * edge).clamp(0.0, width);
+        final side = (constraints.maxWidth - column) / 2;
+        return ListView.builder(
+          key: key,
+          padding: EdgeInsets.fromLTRB(
+            side,
+            AppSpace.s48,
+            side,
+            math.max(120, KapyBarRoom.of(context)),
+          ),
+          itemCount: rows.length + below.length,
+          itemBuilder: (context, index) =>
+              index < rows.length ? rows[index] : below[index - rows.length](),
+        );
+      },
+    );
+  }
 }
 
 /// "Not in a notebook" in the tab in front, on a computer (KAP-1008): the
@@ -164,8 +169,9 @@ class LooseNotesPage extends StatelessWidget {
           ],
         ),
         const SizedBox(height: AppSpace.s16),
-        ...NotebookPageLayout.groups(group(context, own), noteTile),
       ],
+      notes: group(context, own),
+      noteTile: noteTile,
     );
   }
 }
@@ -521,20 +527,17 @@ class NotebookPage extends StatelessWidget {
                 ),
               ],
             ),
-          )
-        else
-          ...NotebookPageLayout.groups(
-            everything,
-            (note, {clockOnly = false}) => noteTile(
-              note,
-              clockOnly: clockOnly,
-              inside: switch (tree.folderOf(note.id)) {
-                final at? when at != folderId => names[at],
-                _ => null,
-              },
-            ),
           ),
       ],
+      notes: empty ? const [] : everything,
+      noteTile: (note, {clockOnly = false}) => noteTile(
+        note,
+        clockOnly: clockOnly,
+        inside: switch (tree.folderOf(note.id)) {
+          final at? when at != folderId => names[at],
+          _ => null,
+        },
+      ),
     );
   }
 

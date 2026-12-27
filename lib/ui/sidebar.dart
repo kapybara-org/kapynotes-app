@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/platform.dart';
 import '../core/theme.dart';
 import '../core/toast.dart';
+import '../core/window_chrome.dart';
 import '../calc/engine.dart';
 import '../calendar/calendar_region.dart';
 import '../data/folders.dart';
@@ -3207,7 +3208,8 @@ class SidebarWindowBar extends StatelessWidget {
   /// to.
   final int count;
 
-  /// New, as a + before hide. Null leaves it out, as over Calendar.
+  /// New, as a + before hide. Null leaves it out, as over Calendar. A Mac
+  /// leaves both out: they are in the window's row ([WindowChrome.rowAcross]).
   final VoidCallback? onCreate;
   final VoidCallback onHide;
 
@@ -3232,7 +3234,6 @@ class SidebarWindowBar extends StatelessWidget {
     final hideShortcut = this.hideShortcut;
     final view = this.view;
     final onBack = this.onBack;
-    final onCreate = this.onCreate;
     final desktop = AppPlatform.hasPointer;
     final titleStyle = handTitle(
       size: 22,
@@ -3247,7 +3248,11 @@ class SidebarWindowBar extends StatelessWidget {
     // A tablet's buttons keep 8 between their 44 pt targets while the bar
     // has room for its title beside them; narrower, they give up both, so
     // nothing runs off the bar's end.
-    final buttons = [?view, ?onCreate, onHide].length;
+    // On a Mac, New and the way to hide the list are in the window's row,
+    // in the same place whether the list shows or not.
+    final inRow = WindowChrome.rowAcross;
+    final onCreate = inRow ? null : this.onCreate;
+    final buttons = [?view, ?onCreate, if (!inRow) onHide].length;
     final touchRow = (onBack == null ? 0 : 52 + 30) + 8 + buttons * 56;
     var tight = false;
     Widget gap() => SizedBox(width: desktop || tight ? 0 : 8);
@@ -3408,19 +3413,20 @@ class SidebarWindowBar extends StatelessWidget {
                           ),
                           gap(),
                         ],
-                        CompactIconButton(
-                          key: const ValueKey('sidebar-hide'),
-                          tooltip: hideShortcut == null
-                              ? 'Hide notes'
-                              : 'Hide notes  ${hideShortcut.keycapLabel}',
-                          extent: extent,
-                          radius: AppRadii.control,
-                          onPressed: onHide,
-                          icon: KapyIcon(
-                            KapyIcons.menuOpenRounded,
-                            size: AppControlMetrics.iconAction,
+                        if (!inRow)
+                          CompactIconButton(
+                            key: const ValueKey('sidebar-hide'),
+                            tooltip: hideShortcut == null
+                                ? 'Hide notes'
+                                : 'Hide notes  ${hideShortcut.keycapLabel}',
+                            extent: extent,
+                            radius: AppRadii.control,
+                            onPressed: onHide,
+                            icon: KapyIcon(
+                              KapyIcons.menuOpenRounded,
+                              size: AppControlMetrics.iconAction,
+                            ),
                           ),
-                        ),
                       ],
                     ),
                   );

@@ -13,7 +13,6 @@ import '../billing/billing.dart';
 import '../core/platform.dart';
 import '../core/theme.dart';
 import '../core/toast.dart';
-import '../core/window_chrome.dart';
 import '../data/shortcut_prefs.dart';
 import '../data/update_checker.dart';
 import '../data/writing_streak.dart';
@@ -166,10 +165,6 @@ class SpacesRail extends StatelessWidget {
   static const double itemExtent = 36;
   static const double itemGap = 4;
 
-  /// The strip macOS draws the traffic lights in. As tall as the bar over the
-  /// notes list, so the two read as one title bar across the window.
-  static const double titleBarHeight = 52;
-
   @override
   Widget build(BuildContext context) {
     final invitations = this.invitations;
@@ -210,13 +205,6 @@ class SpacesRail extends StatelessWidget {
             right: false,
             child: Column(
               children: [
-                if (WindowChrome.overlaysContent)
-                  const WindowDragArea(
-                    child: SizedBox(
-                      width: double.infinity,
-                      height: titleBarHeight,
-                    ),
-                  ),
                 // The spaces scroll rather than overflow in the shortest window,
                 // and the room under them drags the window.
                 Expanded(
@@ -231,21 +219,16 @@ class SpacesRail extends StatelessWidget {
                             spacing: itemGap,
                             children: [
                               // The mark on top: decoration that drags the
-                              // window like the strip over it. Where Windows
-                              // keeps a title bar of its own, the rail starts
-                              // at the window's top and so does the mark.
+                              // window. The rail starts under the window's
+                              // row, or its title bar, and so does the mark.
                               WindowDragArea(
                                 child: SizedBox(
                                   key: const ValueKey('rail-mark'),
                                   width: double.infinity,
-                                  height: WindowChrome.overlaysContent
-                                      ? 32
-                                      : 44,
+                                  height: 44,
                                   child: Padding(
-                                    padding: EdgeInsets.only(
-                                      top: WindowChrome.overlaysContent
-                                          ? 0
-                                          : 12,
+                                    padding: const EdgeInsets.only(
+                                      top: 12,
                                       bottom: 8,
                                     ),
                                     child: Center(

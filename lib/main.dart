@@ -16,7 +16,10 @@ import 'billing/note_limit.dart';
 import 'billing/plan_terms.dart';
 import 'billing/purchase_store.dart';
 import 'billing/revenuecat_store.dart';
+import 'calendar/calendar_prefs.dart';
+import 'calendar/calendar_region.dart';
 import 'calendar/calendar_source.dart';
+import 'calendar/next_meetings.dart';
 import 'calendar/upcoming_meetings.dart';
 import 'core/app_zoom.dart';
 import 'core/deep_links.dart';
@@ -236,6 +239,7 @@ Future<void> main([List<String> args = const []]) async {
     // side by side rather than one behind the other. Mobile starts Flutter
     // immediately and hydrates behind an editable first frame inside
     // KapyNotesApp.
+    MainWindowScreens.install();
     await Future.wait([
       notes.load(),
       windowManager.ensureInitialized(),
@@ -260,7 +264,32 @@ Future<void> main([List<String> args = const []]) async {
       ),
     );
     StartupLog.mark('show-requested');
-    desktopIntegration = DesktopIntegration(layoutPrefs: prefs);
+    final integration = desktopIntegration = DesktopIntegration(
+      layoutPrefs: prefs,
+    );
+    // The meetings on now and in the next 24 hours, beside the icon, in its
+    // panel and in its menu: read only while the icon is up and Settings ›
+    // Calendars doesn't say Off, and only from the calendars ticked there.
+    final meetings = NextMeetings(
+      read: (from, to) => calendars.readMeetings(
+        from,
+        to,
+        running: true,
+        only: calendars.prefs.inMenuBar,
+      ),
+      choice: () => calendars.prefs.menuBarChoice,
+      isOn: () =>
+          integration.showsTrayIcon &&
+          calendars.prefs.menuBarMeetings != MenuBarMeetings.off,
+      switchChanges: Listenable.merge([calendars.prefs, integration]),
+      readAgain: calendars.prefs,
+      region: () => CalendarRegion(
+        firstWeekday: DateTime.monday,
+        use24Hour: RegionTime.clock24,
+      ),
+    );
+    RegionTime.current.addListener(meetings.redraw);
+    integration.showMeetings(meetings, calendars.prefs);
   } else {
     // One channel call, so the first frame already writes times and weeks
     // the way the phone is set.
@@ -309,6 +338,7 @@ Future<void> main([List<String> args = const []]) async {
           .initialize(shortcuts)
           .whenComplete(() => StartupLog.mark('desktop-ready')),
     );
+    unawaited(desktopIntegration.meetings?.start());
   }
   unawaited(tags.load());
   unawaited(folders.load());
