@@ -25,9 +25,14 @@ for pair in "iphone:iPhone 17 Pro Max" "ipad:iPad Pro 13-inch (M5)"; do
   xcrun simctl ui "$udid" appearance dark
   xcrun simctl status_bar "$udid" override --time "10:15" --dataNetwork wifi --wifiMode active \
     --wifiBars 3 --cellularMode notSupported --batteryState discharging --batteryLevel 100
-  # STORE_SHOT takes that one shot and no other of the set.
+  # STORE_SHOT_<SET> (IPHONE, IPAD) takes that one shot and no other of
+  # the set; STORE_PASSES_<SET> takes it more than once, each into pass-<n>/.
+  upper=$(tr '[:lower:]' '[:upper:]' <<< "$set_name")
+  shot_var=STORE_SHOT_$upper passes_var=STORE_PASSES_$upper
+  shot=${!shot_var:-}
+  passes=${!passes_var:-1}
   store_set=$set_name
-  [[ -z ${STORE_SHOT:-} ]] || store_set=
+  [[ -z $shot ]] || store_set=
   rm -rf build/ios/iphonesimulator/Runner.app
   built=false
   for try in 1 2 3; do
@@ -36,7 +41,7 @@ for pair in "iphone:iPhone 17 Pro Max" "ipad:iPad Pro 13-inch (M5)"; do
       --dart-define=KAPYNOTES_DEVICE_SHOTS="$udid" \
       --dart-define=KAPYNOTES_PHONE_TEST_FILE="$RUNNER_TEMP/phone-test" \
       --dart-define=KAPYNOTES_STORE_SET="$store_set" \
-      --dart-define=KAPYNOTES_STORE_SHOT="${STORE_SHOT:-}"; then built=true; break; fi
+      --dart-define=KAPYNOTES_STORE_SHOT="$shot"; then built=true; break; fi
     echo "::warning::the $set_name build failed on try $try"
     sleep 20
   done
@@ -55,8 +60,6 @@ for pair in "iphone:iPhone 17 Pro Max" "ipad:iPad Pro 13-inch (M5)"; do
     sudo date 010810152027 || status=1
     date
   fi
-  # STORE_PASSES takes the set more than once, each into pass-<n>/.
-  passes=${STORE_PASSES:-1}
   for pass in $(seq 1 "$passes"); do
     rm -rf build/screenshots
     PHONE_APP=build/ios/iphonesimulator/Runner.app PHONE_TEST_FILE="$RUNNER_TEMP/phone-test" \

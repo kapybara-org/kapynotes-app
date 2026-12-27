@@ -20,7 +20,7 @@ env:
 jobs:
   shots:
     runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
@@ -57,9 +57,10 @@ jobs:
           FLUTTER_XCODE_CODE_SIGN_IDENTITY: '-'
           FLUTTER_XCODE_CODE_SIGN_STYLE: Manual
           FLUTTER_XCODE_DEVELOPMENT_TEAM: ''
-          STORE_SETS: ipad
-          STORE_SHOT: tab10-tasks
-          STORE_PASSES: '2'
+          STORE_SETS: iphone ipad
+          STORE_SHOT_IPHONE: phone-calculator
+          STORE_SHOT_IPAD: tab10-tasks
+          STORE_PASSES_IPAD: '2'
         run: bash tool/ci/store_shots_apple.sh
 
       - if: ${{ !cancelled() }}
