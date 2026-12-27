@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/platform.dart';
@@ -17,6 +18,7 @@ import 'package:kapy_notes/notify/day_check_in.dart';
 import 'package:kapy_notes/notify/reminder.dart';
 import 'package:kapy_notes/notify/reminder_scheduler.dart';
 import 'package:kapy_notes/ui/editor/note_editor.dart';
+import 'package:kapy_notes/ui/focus_mode.dart';
 import 'package:kapy_notes/ui/home_page.dart';
 import 'package:kapy_notes/ui/check_in/check_in_offer_row.dart';
 import 'package:kapy_notes/ui/check_in/check_in_time.dart';
@@ -375,6 +377,35 @@ void main() {
   group('the offer to somebody who had the app before', () {
     setUp(SystemQuestions.debugReset);
     tearDown(SystemQuestions.debugReset);
+
+    testWidgets('Focus mode\'s tip never comes beside it', (tester) async {
+      _on(TargetPlatform.macOS);
+      var app = await _launch(tester);
+      app.store.data['focusModeTipSessions.v1'] = 5;
+      app = await _reopen(tester, app);
+      if (!app.prefs.sidebarVisible) app.prefs.toggleSidebar();
+      await tester.pumpAndSettle();
+      expect(_offer, findsOneWidget);
+      final tip = find.byType(FocusTip);
+      Future<void> toggleList() async {
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyS);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+        await tester.pump(const Duration(seconds: 3));
+        await tester.pumpAndSettle();
+      }
+
+      await toggleList();
+      expect(app.prefs.sidebarVisible, isFalse);
+      await tester.pump(const Duration(seconds: 70));
+      await tester.pumpAndSettle();
+      expect(tip, findsNothing);
+
+      await toggleList();
+      await _tap(tester, find.byKey(const ValueKey('check-in-offer-close')));
+      await toggleList();
+      expect(tip, findsOneWidget, reason: 'with the card gone, it may come');
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
     testWidgets('waits after one of the system\'s questions', (tester) async {
       _on(TargetPlatform.iOS);

@@ -177,16 +177,16 @@ void main() {
       ShortcutPrefs shortcuts,
       Map<ShortcutAction, VoidCallback?> commands, {
       bool listShown = false,
-      bool justTheNote = false,
+      bool focusMode = false,
     }) => MacViewMenu(
       shortcuts: shortcuts,
       commands: commands,
       listShown: listShown,
-      justTheNote: justTheNote,
+      focusMode: focusMode,
       child: const SizedBox(),
     );
 
-    testWidgets('lists Show or Hide Notes List, then Just the Note with a '
+    testWidgets('lists Show or Hide Notes List, then Focus Mode with a '
         'tick while it is on, each with its keys', (tester) async {
       final updates = viewMenu(tester);
       final shortcuts = ShortcutPrefs(MemoryStore());
@@ -194,7 +194,7 @@ void main() {
       await tester.pumpWidget(
         view(shortcuts, {
           ShortcutAction.toggleSidebar: toggle,
-          ShortcutAction.justTheNote: toggle,
+          ShortcutAction.focusMode: toggle,
         }, listShown: true),
       );
       expect(updates.single, [
@@ -209,7 +209,7 @@ void main() {
           'control': false,
         },
         {
-          'id': 'justTheNote',
+          'id': 'focusMode',
           'enabled': true,
           'checked': false,
           'key': 's',
@@ -223,8 +223,8 @@ void main() {
       await tester.pumpWidget(
         view(shortcuts, {
           ShortcutAction.toggleSidebar: toggle,
-          ShortcutAction.justTheNote: toggle,
-        }, justTheNote: true),
+          ShortcutAction.focusMode: toggle,
+        }, focusMode: true),
       );
       expect(updates, hasLength(2));
       expect(updates.last.first['title'], 'Show Notes List');
@@ -237,13 +237,13 @@ void main() {
       await tester.pumpWidget(
         view(ShortcutPrefs(MemoryStore()), {
           ShortcutAction.toggleSidebar: () => chosen.add('list'),
-          ShortcutAction.justTheNote: () => chosen.add('note'),
+          ShortcutAction.focusMode: () => chosen.add('note'),
         }),
       );
       await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
         MacViewMenu.channel.name,
         MacViewMenu.channel.codec.encodeMethodCall(
-          const MethodCall('choose', 'justTheNote'),
+          const MethodCall('choose', 'focusMode'),
         ),
         (_) {},
       );
