@@ -1,8 +1,10 @@
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
+import 'package:kapy_notes/core/escape_key.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
@@ -186,6 +188,21 @@ void main() {
     await notes.load();
     prefs = LayoutPrefs(store)..load();
     shortcuts = ShortcutPrefs(store)..load();
+  });
+
+  testWidgets('beside a pointer the dialog floats at 12 on the one shadow '
+      '(KAP-1008)', (tester) async {
+    await _open(tester, platform: TargetPlatform.macOS);
+    final content = tester.widget<Container>(
+      find.byKey(const ValueKey('settings-dialog-content')),
+    );
+    final decoration = content.decoration! as BoxDecoration;
+    final palette = tester
+        .element(find.byKey(const ValueKey('settings-dialog-content')))
+        .palette;
+    expect(decoration.borderRadius, BorderRadius.circular(AppRadii.surface));
+    expect(AppRadii.surface, 12);
+    expect(decoration.boxShadow, palette.desk.floating);
   });
 
   for (final by in StepBy.values) {
@@ -414,6 +431,32 @@ void main() {
       expect(titles('TIME-ZONE'), ['Time zone']);
     });
 
+    test('"folder", the old word for a notebook, finds what says notebook', () {
+      final named = [
+        _entry('Show notebooks', group: 'Sidebar'),
+        _entry('Read anytime', description: 'The notebooks it may read'),
+        _entry('Show Hidden', keywords: ['folder']),
+        _entry('Note width'),
+      ];
+      List<String> found(String query) => [
+        for (final entry in searchSettings(named, query)) entry.title,
+      ];
+      for (final query in ['folder', 'Folder', 'fold']) {
+        expect(
+          found(query),
+          unorderedEquals(['Show notebooks', 'Read anytime', 'Show Hidden']),
+          reason: query,
+        );
+      }
+      expect(
+        found('folders'),
+        unorderedEquals(['Show notebooks', 'Read anytime']),
+      );
+      expect(found('notebook'), ['Show notebooks', 'Read anytime']);
+      expect(found('sidebar folder'), ['Show notebooks']);
+      expect(found('fo'), ['Show Hidden']);
+    });
+
     test('says where a result lives, and what a category holds', () {
       expect(
         entries[1].place,
@@ -536,6 +579,38 @@ void main() {
       expect(
         find.byKey(const ValueKey('settings-search-results')),
         findsNothing,
+      );
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('settings-dialog-content')),
+        findsNothing,
+      );
+    });
+
+    testWidgets('with a tooltip showing, one Escape closes Settings', (
+      tester,
+    ) async {
+      EscapeKey.install();
+      await _open(tester, platform: TargetPlatform.macOS);
+      final tipped = find
+          .descendant(
+            of: find.byKey(const ValueKey('settings-dialog-content')),
+            matching: find.byType(Tooltip),
+          )
+          .hitTestable()
+          .first;
+      final message = tester.widget<Tooltip>(tipped).message!;
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(tipped));
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: find.byType(Overlay), matching: find.text(message)),
+        findsWidgets,
       );
 
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);

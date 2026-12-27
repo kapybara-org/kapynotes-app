@@ -207,6 +207,8 @@ class SyncDevice {
     this.platform,
     required this.lastSeenAt,
     this.current = false,
+    this.hasPlace,
+    this.likelySameDevice = false,
   });
 
   /// What names the device to sign it out. Null from a server that cannot
@@ -223,6 +225,16 @@ class SyncDevice {
 
   /// The device asking.
   final bool current;
+
+  /// Whether the device holds one of the account's device places, so syncs
+  /// the account's own notes. Null whenever nothing limits the account's
+  /// devices, which every screen reads as it did before the limit.
+  final bool? hasPlace;
+
+  /// Said only to a device waiting for a place: this one has its name and
+  /// kind, so is most likely its own copy from before a reinstall, and is
+  /// listed first.
+  final bool likelySameDevice;
 
   static const platforms = {'macos', 'windows', 'linux', 'ios', 'android'};
 
@@ -241,6 +253,11 @@ class SyncDevice {
       platform: platforms.contains(platform) ? platform as String : null,
       lastSeenAt: seen.toLocal(),
       current: raw['current'] == true,
+      hasPlace: switch (raw['hasPlace']) {
+        final bool value => value,
+        _ => null,
+      },
+      likelySameDevice: raw['likelySameDevice'] == true,
     );
   }
 

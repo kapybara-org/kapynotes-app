@@ -60,11 +60,17 @@ const Duration askWhenReach = Duration(days: 731);
 /// When the words hold nothing the app can read, [modelDay] and
 /// [modelMinute], what the model made of them, are taken, as long as the day
 /// is from today to [askWhenReach] ahead. Null when there's no day.
+///
+/// In a [talk], where "Monday" is often the Monday the talk has settled on,
+/// a weekday the words name is the model's day when that falls on the same
+/// weekday later than the first one after today; every other reading stays
+/// the app's, which knows words the model gets wrong ("परसों").
 AskWhen? readAskWhen(
   String words, {
   required DateTime now,
   DateTime? modelDay,
   int? modelMinute,
+  bool talk = false,
 }) {
   final text = _normal(words);
   final today = DateTime(now.year, now.month, now.day);
@@ -93,6 +99,22 @@ AskWhen? readAskWhen(
   if (_namesDate(text)) return null;
   final relative = _relativeIn(text, today, now);
   if (relative != null) {
+    final settled = talk && modelDay != null
+        ? DateTime(modelDay.year, modelDay.month, modelDay.day)
+        : null;
+    final named = _weekday.firstMatch(text)?[2];
+    if (settled != null &&
+        named != null &&
+        relative.day.weekday == _weekdayNames[named] &&
+        settled.weekday == relative.day.weekday &&
+        settled.isAfter(relative.day) &&
+        !settled.isAfter(today.add(askWhenReach))) {
+      final minute =
+          modelMinute != null && modelMinute >= 0 && modelMinute < 1440
+          ? modelMinute
+          : null;
+      return AskWhen(settled, minute: relative.minute ?? on(settled) ?? minute);
+    }
     return AskWhen(relative.day, minute: relative.minute ?? on(relative.day));
   }
   if (time != null) {

@@ -4,7 +4,17 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:tray_manager/tray_manager.dart';
 
+import '../calendar/next_meetings.dart';
 import 'platform.dart';
+
+/// The meetings the icon shows: what stands beside it, and on Windows and
+/// Linux the rows at the top of its menu, with Join for the meeting that is
+/// on or about to start, if it has a call.
+typedef TrayMeetings = ({
+  MeetingCountdown? countdown,
+  List<String> rows,
+  String? join,
+});
 
 /// The notification-area icon on Windows, the menu bar item on macOS, and
 /// on Linux the indicator a panel draws.
@@ -21,6 +31,10 @@ class AppTray with TrayListener {
     required this.onSettings,
     required this.onQuit,
     required this.onClick,
+    this.onMeeting,
+    this.onJoin,
+    this.onChooseMeetings,
+    this.onTimeChanged,
   });
 
   /// Bring the window forward. Also what a Windows tray click means.
@@ -34,11 +48,35 @@ class AppTray with TrayListener {
   /// panel and answers true, or answers false for the menu to open instead.
   final Future<bool> Function() onClick;
 
+  /// A meeting's row in the menu, by its place in [TrayMeetings.rows].
+  final ValueChanged<int>? onMeeting;
+
+  /// The menu's Join.
+  final VoidCallback? onJoin;
+
+  /// The menu's way to what the icon shows, in Settings › Calendars: on a
+  /// Mac always, elsewhere under the meetings it lists.
+  final VoidCallback? onChooseMeetings;
+
+  /// The Mac woke, or its clock or time zone changed.
+  final VoidCallback? onTimeChanged;
+
   static const String _openKey = 'open';
   static const String _newNoteKey = 'new-note';
   static const String _newTaskKey = 'new-task';
   static const String _settingsKey = 'settings';
   static const String _quitKey = 'quit';
+  static const String _meetingKey = 'meeting-';
+  static const String _joinKey = 'join';
+  static const String _chooseKey = 'choose-meetings';
+
+  /// The longest name beside the icon, in characters, the ellipsis
+  /// included: "Bengalu…". A Mac also cuts it by its width when its menu bar
+  /// is short of room (macos/Runner/MenuBarIcon.swift).
+  static const int labelName = 8;
+
+  /// The longest meeting name in the menu, in characters.
+  static const int rowName = 48;
 
   /// Windows draws the notification area from an .ico and picks the size it
   /// wants out of it; macOS is handed one template image and tints it. A
@@ -53,8 +91,21 @@ class AppTray with TrayListener {
   static const MethodChannel _button = MethodChannel('kapynotes/menubar_icon');
 
   bool _visible = false;
+  String _toolTip = 'Kapy Notes';
+  TrayMeetings _meetings = (countdown: null, rows: const [], join: null);
 
   bool get isVisible => _visible;
+
+  /// The hover text: what the caller set, and on Windows, where nothing can
+  /// stand beside the icon, the countdown after it.
+  String get _shownToolTip => switch (_meetings.countdown) {
+    final countdown? when AppPlatform.isWindows =>
+      '$_toolTip · ${meetingCountdownSentence(countdownNaming(countdown, switch (countdown.name) {
+        final name? => cutName(name, rowName),
+        null => null,
+      }))}',
+    _ => _toolTip,
+  };
 
   /// Never throws. A tray is a convenience, and a host that refuses one —
   /// a Windows session with the notification area locked down, a macOS menu
@@ -62,6 +113,7 @@ class AppTray with TrayListener {
   Future<void> setVisible(bool visible, {String toolTip = 'Kapy Notes'}) async {
     if (visible == _visible) return;
     _visible = visible;
+    _toolTip = toolTip;
 
     try {
       if (!visible) {
@@ -82,9 +134,10 @@ class AppTray with TrayListener {
       );
       // An indicator has no tooltip, and tray_manager's Linux side refuses
       // the call rather than ignoring it.
-      if (!AppPlatform.isLinux) await trayManager.setToolTip(toolTip);
+      if (!AppPlatform.isLinux) await trayManager.setToolTip(_shownToolTip);
       await trayManager.setContextMenu(_menu());
       if (AppPlatform.isMacOS) unawaited(_takePresses());
+      if (_meetings.countdown != null) await _showCountdown();
     } catch (error, stack) {
       // Leaves the flag where the caller asked for it: a second attempt is
       // the user toggling the setting again, which should retry rather than
@@ -103,11 +156,33 @@ class AppTray with TrayListener {
 
   Menu _menu() => Menu(
     items: [
+      // A Mac lists them in the panel; its menu stays as it was.
+      if (!AppPlatform.isMacOS && _meetings.rows.isNotEmpty) ...[
+        for (final (index, row) in _meetings.rows.indexed)
+          MenuItem(key: '$_meetingKey$index', label: _label(row)),
+        // A line of its own, so it doesn't read as one more meeting.
+        if (_meetings.join case final join?) ...[
+          MenuItem.separator(),
+          MenuItem(key: _joinKey, label: _label(join)),
+        ],
+        if (onChooseMeetings != null) ...[
+          MenuItem.separator(),
+          MenuItem(key: _chooseKey, label: 'Choose what shows here…'),
+        ],
+        MenuItem.separator(),
+      ],
       MenuItem(key: _openKey, label: 'Open Kapy Notes'),
-      MenuItem(key: _newNoteKey, label: 'New Note'),
+      // A Mac's menus are in title case; Windows' and Linux's in sentence
+      // case, as their other items are.
+      MenuItem(
+        key: _newNoteKey,
+        label: AppPlatform.isMacOS ? 'New Note' : 'New note',
+      ),
       if (AppPlatform.isMacOS) ...[
         MenuItem(key: _newTaskKey, label: 'New Task'),
         MenuItem.separator(),
+        if (onChooseMeetings != null)
+          MenuItem(key: _chooseKey, label: 'Choose What Shows Here…'),
         MenuItem(key: _settingsKey, label: 'Settings…'),
       ] else
         MenuItem.separator(),
@@ -117,13 +192,77 @@ class AppTray with TrayListener {
     ],
   );
 
+  /// A menu item's words as written: Windows reads an ampersand as the key
+  /// that picks the item, and two as one.
+  static String _label(String text) =>
+      AppPlatform.isWindows ? text.replaceAll('&', '&&') : text;
+
   /// Changes what the icon says on hover, while it is showing.
   Future<void> setToolTip(String toolTip) async {
-    if (!_visible) return;
+    _toolTip = toolTip;
+    if (!_visible || AppPlatform.isLinux) return;
     try {
-      await trayManager.setToolTip(toolTip);
+      await trayManager.setToolTip(_shownToolTip);
     } catch (_) {
       // Only the hover text; the icon itself is unaffected.
+    }
+  }
+
+  /// Shows [meetings]: beside the icon where the system allows it (the menu
+  /// bar on a Mac, an indicator's label on Linux, the tooltip on Windows),
+  /// and on Windows and Linux at the top of the menu. Never throws: the icon
+  /// and its menu matter more than the meetings on them.
+  Future<void> setMeetings(TrayMeetings meetings) async {
+    final before = _meetings;
+    _meetings = meetings;
+    if (!_visible) return;
+    try {
+      if (!listEquals(before.rows, meetings.rows) ||
+          before.join != meetings.join) {
+        if (!AppPlatform.isMacOS) await trayManager.setContextMenu(_menu());
+      }
+      if (before.countdown != meetings.countdown) {
+        if (AppPlatform.isWindows) {
+          await trayManager.setToolTip(_shownToolTip);
+        } else {
+          await _showCountdown();
+        }
+      }
+    } catch (error) {
+      debugPrint(
+        'KapyNotes: could not show the meetings on the tray icon: '
+        '${error.runtimeType}',
+      );
+    }
+  }
+
+  /// The countdown beside the icon: the Mac measures and cuts the name
+  /// itself, by its width; an indicator's label takes it cut by characters.
+  Future<void> _showCountdown() async {
+    final countdown = _meetings.countdown;
+    if (AppPlatform.isMacOS) {
+      try {
+        await _button.invokeMethod<void>(
+          'setCountdown',
+          countdown == null
+              ? null
+              : {
+                  'label': ?countdownLabel(countdown, labelName),
+                  'when': countdown.when,
+                  'spoken': meetingCountdownSpoken(countdown),
+                },
+        );
+      } on MissingPluginException {
+        // No native side, as under flutter test.
+      }
+    } else if (AppPlatform.isLinux) {
+      await trayManager.setTitle(switch (countdown) {
+        null => '',
+        final countdown => switch (countdownLabel(countdown, labelName)) {
+          final label? => '$label • ${countdown.when}',
+          null => countdown.when,
+        },
+      });
     }
   }
 
@@ -142,7 +281,12 @@ class AppTray with TrayListener {
   /// A press on the icon through accessibility is a click on it.
   Future<void> _takePresses() async {
     _button.setMethodCallHandler((call) async {
-      if (call.method == 'pressed') await _click();
+      switch (call.method) {
+        case 'pressed':
+          await _click();
+        case 'timeChanged':
+          onTimeChanged?.call();
+      }
     });
     try {
       await _button.invokeMethod<bool>('takePresses');
@@ -192,6 +336,14 @@ class AppTray with TrayListener {
         onSettings();
       case _quitKey:
         onQuit();
+      case _joinKey:
+        onJoin?.call();
+      case _chooseKey:
+        onChooseMeetings?.call();
+      case final key? when key.startsWith(_meetingKey):
+        if (int.tryParse(key.substring(_meetingKey.length)) case final index?) {
+          onMeeting?.call(index);
+        }
     }
   }
 

@@ -12,7 +12,7 @@ import 'package:kapy_notes/core/toast.dart';
 import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_attach.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_conversation.dart';
-import 'package:kapy_notes/ui/kapy_ai/kapy_ai_page.dart';
+import 'package:kapy_notes/ui/kapy_ai/kapy_ask_bar.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_panel.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_quick.dart';
 import 'package:material_ui/material_ui.dart';
@@ -738,8 +738,8 @@ void main() {
     }, variant: TargetPlatformVariant.only(TargetPlatform.android));
   });
 
-  group("on the phone's Kapy AI page", () {
-    Future<(FakeKapyAi, _ToNote, List<String>, List<String>)> pumpPage(
+  group("in the phone's ask box", () {
+    Future<(FakeKapyAi, _ToNote, List<String>, List<KapyAskOutcome?>)> pumpBox(
       WidgetTester tester,
     ) async {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.android;
@@ -760,69 +760,64 @@ void main() {
           undo: () => true,
         );
       final opened = <String>[];
-      final chats = <String>[];
+      final outcomes = <KapyAskOutcome?>[];
       await tester.pumpWidget(
         MaterialApp(
           theme: KapyTheme.dark(),
           home: MediaQuery(
             data: const MediaQueryData(size: size),
             child: Scaffold(
-              body: KapyAiPage(
+              body: KapyAskBox(
                 kapyAi: ai,
-                onOpenChat: () => chats.add('opened'),
-                onManageAccounts: () {},
-                account: null,
+                matches: (_, _, _, _) => const SizedBox.shrink(),
+                onDone: outcomes.add,
                 onFilesToNote: toNote.call,
                 onOpenNote: opened.add,
-                now: () => _now,
               ),
             ),
           ),
         ),
       );
       await tester.pump();
-      return (ai, toNote, opened, chats);
+      return (ai, toNote, opened, outcomes);
     }
 
-    testWidgets('a photo gets its options; one of Kapy AI\'s asks in a new '
-        'chat', (tester) async {
-      final (ai, _, _, chats) = await pumpPage(tester);
+    Future<void> attach(
+      WidgetTester tester,
+      FakeKapyAi ai,
+      List<KapyAttachment> files,
+    ) async {
       debugKapyAttachPicker = (context, source) async => [
-        XFile('/tmp/IMG_2041.jpg'),
+        for (final _ in files) XFile('/tmp/IMG_2041.jpg'),
       ];
-      ai.attachBatches.add(KapyAttachBatch(attached: [_photo]));
+      ai.attachBatches.add(KapyAttachBatch(attached: files));
       await tester.tap(find.byKey(_attach));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Photos'));
       await tester.pumpAndSettle();
+    }
+
+    testWidgets("a photo gets its options; one of Kapy AI's asks closes the "
+        'box with the photo, for a new chat', (tester) async {
+      final (ai, _, _, outcomes) = await pumpBox(tester);
+      await attach(tester, ai, [_photo]);
       expect(_shownOptions(tester), _labels([_photo]));
 
       await tester.tap(find.text('Write out its text'));
       await tester.pump();
-      expect(
-        ai.calls,
-        containsAllInOrder(['newChat', 'ask:Write out its text:']),
-      );
-      expect(ai.askedAttached.single, [_photo]);
-      expect(chats, ['opened']);
-      expect(find.byKey(_quick), findsNothing);
+      final asked = outcomes.single! as KapyAskQuestion;
+      expect(asked.text, 'Write out its text');
+      expect(asked.attached, [_photo]);
+      expect(ai.calls.where((call) => call.startsWith('ask')), isEmpty);
     });
 
     testWidgets('with files attached, the line asks about them; with none, '
         'it is as before', (tester) async {
-      final (ai, _, _, _) = await pumpPage(tester);
-      expect(find.text('Ask about anything in your notes'), findsOneWidget);
-      debugKapyAttachPicker = (context, source) async => [
-        XFile('/tmp/IMG_2041.jpg'),
-        XFile('/tmp/IMG_2042.jpg'),
-      ];
-      ai.attachBatches.add(KapyAttachBatch(attached: [_photo, _photo2]));
-      await tester.tap(find.byKey(_attach));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Photos'));
-      await tester.pumpAndSettle();
+      final (ai, _, _, _) = await pumpBox(tester);
+      expect(find.text('Search or ask Kapy'), findsOneWidget);
+      await attach(tester, ai, [_photo, _photo2]);
       expect(find.text('What should I do with these?'), findsOneWidget);
-      expect(find.text('Ask about anything in your notes'), findsNothing);
+      expect(find.text('Search or ask Kapy'), findsNothing);
 
       await tester.tap(
         find.byKey(ValueKey('kapy-ai-attached-${_photo2.hash}-remove')),
@@ -833,19 +828,12 @@ void main() {
         find.byKey(ValueKey('kapy-ai-attached-${_photo.hash}-remove')),
       );
       await tester.pump();
-      expect(find.text('Ask about anything in your notes'), findsOneWidget);
+      expect(find.text('Search or ask Kapy'), findsOneWidget);
     });
 
     testWidgets('Add to a note opens the note from its toast', (tester) async {
-      final (ai, toNote, opened, _) = await pumpPage(tester);
-      debugKapyAttachPicker = (context, source) async => [
-        XFile('/tmp/IMG_2041.jpg'),
-      ];
-      ai.attachBatches.add(KapyAttachBatch(attached: [_photo]));
-      await tester.tap(find.byKey(_attach));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Photos'));
-      await tester.pumpAndSettle();
+      final (ai, toNote, opened, outcomes) = await pumpBox(tester);
+      await attach(tester, ai, [_photo]);
       await tester.tap(find.text('Add to a note'));
       await tester.pump();
       expect(toNote.calls.single.files, [_photo]);
@@ -853,10 +841,11 @@ void main() {
       await tester.tap(find.text('Open'));
       await tester.pump();
       expect(opened, ['n9']);
+      expect(outcomes, [null]);
     });
   });
 
-  testWidgets("an Undo after the phone's page has gone takes the files out "
+  testWidgets("an Undo after the ask box has gone takes the files out "
       'and lets them go, with no composer to return to', (tester) async {
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() {
@@ -871,22 +860,20 @@ void main() {
         made: false,
         undo: () => true,
       );
-    final page = ValueNotifier(true);
-    addTearDown(page.dispose);
+    final box = ValueNotifier(true);
+    addTearDown(box.dispose);
     await tester.pumpWidget(
       MaterialApp(
         theme: KapyTheme.light(),
         home: Scaffold(
           body: ValueListenableBuilder(
-            valueListenable: page,
+            valueListenable: box,
             builder: (context, shown, _) => shown
-                ? KapyAiPage(
+                ? KapyAskBox(
                     kapyAi: ai,
-                    onOpenChat: () {},
-                    onManageAccounts: () {},
-                    account: null,
+                    matches: (_, _, _, _) => const SizedBox.shrink(),
+                    onDone: (_) {},
                     onFilesToNote: toNote.call,
-                    now: () => _now,
                   )
                 : const SizedBox.shrink(),
           ),
@@ -904,7 +891,7 @@ void main() {
     await tester.tap(find.text('Add to a note'));
     await tester.pump();
 
-    page.value = false;
+    box.value = false;
     await tester.pump();
     await tester.tap(find.text('Undo'));
     await tester.pump();

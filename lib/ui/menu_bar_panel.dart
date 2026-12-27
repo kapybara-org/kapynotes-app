@@ -3,10 +3,14 @@ import 'dart:async';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../audio/microphone_settings.dart';
 import '../audio/voice_recording_controller.dart';
 import '../billing/note_limit.dart';
+import '../calendar/calendar_model.dart';
+import '../calendar/calendar_region.dart';
+import '../calendar/next_meetings.dart';
 import '../core/app_tray.dart';
 import '../core/menu_bar_panel.dart';
 import '../core/platform.dart';
@@ -17,6 +21,7 @@ import '../data/notes_store.dart';
 import '../data/shortcut_prefs.dart';
 import '../data/task_board.dart';
 import 'back_forward.dart';
+import 'calendar/calendar_parts.dart';
 import 'editor/editor_context_menu.dart';
 import 'keycap.dart';
 import 'sidebar_timestamp.dart';
@@ -142,6 +147,8 @@ class MenuBarPanel extends StatefulWidget {
     required this.isTaken,
     this.noteLimit,
     this.recording,
+    this.meetings,
+    this.openLink = _launch,
     this.now = DateTime.now,
   });
 
@@ -164,7 +171,19 @@ class MenuBarPanel extends StatefulWidget {
 
   final NoteLimit? noteLimit;
   final VoiceRecordingController? recording;
+
+  /// The meetings on now and in the next 24 hours, listed above the tabs.
+  final NextMeetings? meetings;
+
+  /// Opens a meeting's call: Join.
+  final Future<bool> Function(Uri link) openLink;
   final DateTime Function() now;
+
+  static Future<bool> _launch(Uri link) =>
+      launchUrl(link, mode: LaunchMode.externalApplication);
+
+  /// Meetings listed above the tabs, before "All meetings".
+  static const int meetingRows = 4;
 
   /// Do now and then this many rows of the list, before "All tasks".
   static const int taskRows = 6;
@@ -190,6 +209,7 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
   /// The row the arrow keys are on, or null while the field has them.
   int? _cursor;
   int? _hovered;
+  int? _hoveredMeeting;
   _Notice? _notice;
   Timer? _noticeTimer;
 
@@ -210,6 +230,7 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
     widget.tasks.addListener(_changed);
     widget.noteLimit?.addListener(_changed);
     widget.recording?.addListener(_recordingChanged);
+    widget.meetings?.addListener(_changed);
     widget.controller.noteDraft.addListener(_changed);
     widget.controller.taskDraft.addListener(_changed);
     _field.requestFocus();
@@ -221,6 +242,7 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
     widget.tasks.removeListener(_changed);
     widget.noteLimit?.removeListener(_changed);
     widget.recording?.removeListener(_recordingChanged);
+    widget.meetings?.removeListener(_changed);
     widget.controller.noteDraft.removeListener(_changed);
     widget.controller.taskDraft.removeListener(_changed);
     _noticeTimer?.cancel();
@@ -448,7 +470,9 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
   /// meanwhile from the main window.
   Future<void> _stopRecording() async {
     final id = _recordingNoteId;
-    final silent = await widget.recording?.finishRecordingAndFlush(discardSilent: true) ?? false;
+    final silent =
+        await widget.recording?.finishRecordingAndFlush(discardSilent: true) ??
+        false;
     if (id == null) return;
     if (silent && widget.notes.byId(id)?.body == Note.blankBody) widget.notes.delete(id);
     if (mounted) _say(silent ? const _SilentMicrophone() : _Saved(id));
@@ -596,6 +620,14 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          if (_meetingsBlock(context) case final block?) ...[
+                            block,
+                            Divider(
+                              height: hairline,
+                              thickness: hairline,
+                              color: palette.pageBorder,
+                            ),
+                          ],
                           Padding(
                             padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
                             child: _Tabs(tab: _tab, onTab: _show),
@@ -883,7 +915,7 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
           label: 'Add to note: $label',
           child: InkWell(
             key: const ValueKey('menu-bar-note-chip'),
-            borderRadius: BorderRadius.circular(7),
+            borderRadius: BorderRadius.circular(AppRadii.control),
             onTap: _picker.toggle,
             child: Container(
               height: 28,
@@ -893,7 +925,7 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
                   ? null
                   : BoxDecoration(
                       color: palette.editorBackground,
-                      borderRadius: BorderRadius.circular(7),
+                      borderRadius: BorderRadius.circular(AppRadii.control),
                       border: Border.all(color: palette.controlBorder),
                     ),
               child: Row(
@@ -1221,6 +1253,185 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
     );
   }
 
+  /// The meetings on now and in the next 24 hours, above the tabs while
+  /// there are any: a click opens one in the Calendar, with its details, and
+  /// Join opens its call.
+  Widget? _meetingsBlock(BuildContext context) {
+    final next = widget.meetings;
+    final meetings = next?.meetings ?? const <CalendarEvent>[];
+    if (next == null || meetings.isEmpty) return null;
+    final palette = context.palette;
+    final region = CalendarRegion.of(context);
+    final ratio = View.of(context).devicePixelRatio;
+    final now = next.now;
+    final today = DateTime(now.year, now.month, now.day);
+    final head = TextStyle(
+      fontSize: 12,
+      height: 16 / 12,
+      fontWeight: AppWeight.font(AppWeight.regular),
+      fontVariations: AppWeight.wght(AppWeight.regular, size: 12, ratio: ratio),
+      color: palette.textSecondary,
+    );
+    final quiet = TextStyle(
+      fontSize: 12,
+      height: 16 / 12,
+      letterSpacing: AppTracking.of(12),
+      fontFeatures: const [FontFeature.tabularFigures()],
+      color: palette.textTertiary,
+    );
+    final shown = meetings.take(MenuBarPanel.meetingRows).toList();
+    final more = meetings.length - shown.length;
+    final children = <Widget>[];
+    String? section;
+    for (final (index, event) in shown.indexed) {
+      final onNow = !event.start.isAfter(now);
+      final start = event.start.toLocal();
+      final heading =
+          onNow || DateTime(start.year, start.month, start.day) == today
+          ? 'Meetings today'
+          : 'Meetings tomorrow';
+      if (heading != section) {
+        final first = section == null;
+        children.add(
+          Padding(
+            padding: EdgeInsets.fromLTRB(8, first ? 0 : 12, first ? 3 : 8, 6),
+            child: first
+                ? SizedBox(
+                    height: 16,
+                    child: Row(
+                      children: [
+                        Expanded(child: Text(heading, style: head)),
+                        // Wider than the heading is tall, it hangs over the
+                        // gaps above and below rather than moving the rows.
+                        SizedBox(
+                          width: 24,
+                          child: OverflowBox(
+                            maxHeight: 24,
+                            child: _IconButton(
+                              key: const ValueKey('menu-bar-meetings-choose'),
+                              icon: KapyIcons.settingsOutlined,
+                              tooltip: 'Choose what shows here',
+                              small: true,
+                              onPressed: () => unawaited(
+                                widget.inWindow(
+                                  (window) => window.openMenuBarSettings(),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                : Text(heading, style: head),
+          ),
+        );
+        section = heading;
+      }
+      final link = event.videoLink;
+      final place = link == null ? eventPlace(event) : null;
+      children.add(
+        _Row(
+          key: ValueKey('menu-bar-meeting-$index'),
+          highlighted: _hoveredMeeting == index,
+          onHover: (hovering) =>
+              setState(() => _hoveredMeeting = hovering ? index : null),
+          onTap: () =>
+              unawaited(widget.inWindow((window) => window.showMeeting(event))),
+          child: Row(
+            children: [
+              SizedBox(
+                width: region.use24Hour ? 44 : 64,
+                child: Text(
+                  onNow ? 'Now' : region.time(start),
+                  style: onNow
+                      ? quiet.copyWith(
+                          color: palette.textPrimary,
+                          fontWeight: AppWeight.font(AppWeight.semibold),
+                          fontVariations: AppWeight.wght(
+                            AppWeight.semibold,
+                            size: 12,
+                            ratio: ratio,
+                          ),
+                        )
+                      : quiet,
+                ),
+              ),
+              Expanded(
+                child: Text(
+                  meetingTitle(event),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (place != null) ...[
+                const SizedBox(width: 10),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 120),
+                  child: Text(
+                    place,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: quiet,
+                  ),
+                ),
+              ],
+              if (link != null) ...[
+                const SizedBox(width: 8),
+                _JoinButton(
+                  key: ValueKey('menu-bar-meeting-$index-join'),
+                  onPressed: () {
+                    unawaited(widget.openLink(link));
+                    unawaited(widget.controller.close());
+                  },
+                ),
+              ],
+            ],
+          ),
+        ),
+      );
+    }
+    if (more > 0) {
+      final first = meetings[shown.length];
+      children.add(
+        _Row(
+          key: const ValueKey('menu-bar-all-meetings'),
+          highlighted: _hoveredMeeting == shown.length,
+          onHover: (hovering) =>
+              setState(() => _hoveredMeeting = hovering ? shown.length : null),
+          onTap: () =>
+              unawaited(widget.inWindow((window) => window.showMeeting(first))),
+          child: Row(
+            children: [
+              Text(
+                'All meetings',
+                style: TextStyle(color: palette.textSecondary),
+              ),
+              Text(
+                ' · $more more',
+                style: TextStyle(color: palette.textTertiary),
+              ),
+              const Spacer(),
+              KapyIcon(
+                KapyIcons.chevronRightRounded,
+                size: 15,
+                color: palette.textTertiary,
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    return Padding(
+      key: const ValueKey('menu-bar-meetings'),
+      padding: const EdgeInsets.fromLTRB(6, 12, 6, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      ),
+    );
+  }
+
   Widget _empty(BuildContext context) {
     final palette = context.palette;
     final quiet = TextStyle(color: palette.textTertiary);
@@ -1284,7 +1495,7 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
         children: [
           InkWell(
             key: const ValueKey('menu-bar-open-app'),
-            borderRadius: BorderRadius.circular(7),
+            borderRadius: BorderRadius.circular(AppRadii.control),
             onTap: () => unawaited(widget.inWindow((_) {})),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
@@ -1474,7 +1685,7 @@ class _Row extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 8),
         decoration: BoxDecoration(
           color: highlighted ? context.palette.cardBackground : null,
-          borderRadius: BorderRadius.circular(7),
+          borderRadius: BorderRadius.circular(AppRadii.control),
         ),
         child: child,
       ),
@@ -1746,6 +1957,60 @@ class _Link extends StatelessWidget {
   );
 }
 
+/// A meeting's Join: quiet, so the row's name stays what the eye meets.
+class _JoinButton extends StatelessWidget {
+  const _JoinButton({super.key, required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Semantics(
+      button: true,
+      child: Material(
+        color: palette.controlBackground,
+        borderRadius: BorderRadius.circular(AppRadii.control),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(AppRadii.control),
+          onTap: onPressed,
+          child: SizedBox(
+            height: 24,
+            child: Padding(
+              padding: const EdgeInsets.only(left: 7, right: 9),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  KapyIcon(
+                    CalendarIcons.video,
+                    size: 14,
+                    color: palette.textSecondary,
+                  ),
+                  const SizedBox(width: 5),
+                  Text(
+                    'Join',
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 16 / 12,
+                      fontWeight: AppWeight.font(AppWeight.medium),
+                      fontVariations: AppWeight.wght(
+                        AppWeight.medium,
+                        size: 12,
+                        ratio: View.of(context).devicePixelRatio,
+                      ),
+                      color: palette.textPrimary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _TextButton extends StatelessWidget {
   const _TextButton({super.key, required this.label, required this.onPressed});
 
@@ -1779,21 +2044,32 @@ class _IconButton extends StatelessWidget {
     required this.icon,
     required this.tooltip,
     required this.onPressed,
+    this.small = false,
   });
 
   final KapyIconData icon;
   final String tooltip;
   final VoidCallback onPressed;
 
+  /// 24 points with a 14-point icon in text3, for beside a heading, instead
+  /// of 30 with an 18-point one.
+  final bool small;
+
   @override
   Widget build(BuildContext context) => Tooltip(
     message: tooltip,
     child: InkWell(
-      borderRadius: BorderRadius.circular(7),
+      borderRadius: BorderRadius.circular(AppRadii.control),
       onTap: onPressed,
       child: Padding(
-        padding: const EdgeInsets.all(6),
-        child: KapyIcon(icon, size: 18, color: context.palette.textSecondary),
+        padding: EdgeInsets.all(small ? 5 : 6),
+        child: KapyIcon(
+          icon,
+          size: small ? 14 : 18,
+          color: small
+              ? context.palette.textTertiary
+              : context.palette.textSecondary,
+        ),
       ),
     ),
   );

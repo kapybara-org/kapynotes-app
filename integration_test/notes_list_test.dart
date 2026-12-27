@@ -23,7 +23,7 @@
 //   was, from the same corner, on the board and in a 400 wide window.
 // - ⌘F's find bar in a note (KAP-389): no matches, the second of three, and
 //   the match esc leaves selected.
-// - KAP-408's calm list: the View menu beside the search, the one chip for
+// - KAP-408's calm list: the View menu in the title row, the one chip for
 //   what narrows the list, the checklist pie, and the list at 400 px.
 // - The sidebar's hover preview (#540, KAP-715): a note's card beside its
 //   row while the pointer rests on it.
@@ -41,6 +41,7 @@ import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/core/window_chrome.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/folders.dart';
 import 'package:kapy_notes/data/editor_workspace.dart';
@@ -61,13 +62,12 @@ import 'package:kapy_notes/ui/editor/note_field.dart';
 import 'package:kapy_notes/ui/editor/note_header.dart' show NoteMetaRow;
 import 'package:kapy_notes/ui/editor_panes.dart'
     show EditorPaneFrame, NoteDragFeedback;
-import 'package:kapy_notes/ui/folders_ui.dart' show FolderPage, TreeNoteFace;
 import 'package:kapy_notes/ui/note_hover_preview.dart' show NotePreview;
 import 'package:kapy_notes/ui/note_tabs.dart';
+import 'package:kapy_notes/ui/notebook_page.dart' show NotebookPage;
 import 'package:kapy_notes/ui/notes_list.dart';
 import 'package:kapy_notes/ui/page_toolbar.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
-import 'package:kapy_notes/ui/sidebar_days.dart';
 import 'package:kapy_notes/ui/sidebar_timestamp.dart';
 import 'package:kapy_notes/ui/tag_ui.dart';
 import 'package:material_ui/material_ui.dart';
@@ -214,7 +214,14 @@ void main() {
     return pointer;
   }
 
-  Finder row(String title) => find.widgetWithText(NoteRow, title);
+  /// The note's row in the list. A pinned note is a tile over the list as
+  /// well, and stays a row in its day (KAP-1008); this is the row.
+  Finder row(String title) => find.ancestor(
+    of: find.text(title),
+    matching: find.byWidgetPredicate(
+      (widget) => widget is NoteRow && widget.style != NoteRowStyle.tile,
+    ),
+  );
 
   /// The row's day navigator, open on its week: a click on the date opens
   /// it.
@@ -239,37 +246,31 @@ void main() {
     await click(tester, cell);
   }
 
-  testWidgets('Ask Kapy sits left of New note while no note is open, names '
-      'itself, and opens Kapy AI', (tester) async {
+  testWidgets("the bar at the page's foot names itself and its chord, opens "
+      'Quick find, whose Tab asks Kapy; the list has no sparkle', (
+    tester,
+  ) async {
     await launch(tester, bodies: []);
-    final ask = find.byKey(const ValueKey('sidebar-ask-kapy'));
-    expect(find.byKey(const ValueKey('page-kapy-ai')), findsNothing);
-    final newNote = find.byKey(const ValueKey('sidebar-new-note'));
-    expect(ask, findsOneWidget);
-    expect(tester.getRect(ask).right, tester.getRect(newNote).left);
-    expect(
-      tester.getCenter(ask).dy,
-      moreOrLessEquals(tester.getCenter(newNote).dy, epsilon: 0.5),
-    );
-
-    final tip = tester
-        .widget<Tooltip>(
-          find.descendant(of: ask, matching: find.byType(Tooltip)),
-        )
-        .message!;
-    expect(tip, startsWith('Ask Kapy  '));
-    final pointer = await hover(tester, ask);
-    expect(find.text(tip), findsOneWidget);
-    await shot(tester, 'ask-kapy');
+    expect(find.byKey(const ValueKey('sidebar-ask-kapy')), findsNothing);
+    final bar = find.byKey(const ValueKey('kapy-page-bar'));
+    expect(bar, findsOneWidget);
+    expect(find.text('Search or ask Kapy'), findsOneWidget);
+    final pointer = await hover(tester, bar);
+    await shot(tester, 'page-bar');
     await pointer.removePointer();
 
+    await click(tester, bar);
+    final field = find.byKey(const ValueKey('command-menu-field'));
+    expect(field, findsOneWidget);
+    await tester.enterText(field, 'lisbon');
+    await tester.pumpAndSettle();
+    await shot(tester, 'page-bar-menu');
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
     final panel = find.byKey(const ValueKey('kapy-ai-panel'));
-    await click(tester, ask);
     expect(panel, findsOneWidget);
-    await shot(tester, 'ask-kapy-panel');
-
-    await click(tester, ask);
-    expect(panel, findsOneWidget, reason: 'a second click keeps it open');
+    expect(bar, findsNothing, reason: "the panel's composer asks now");
+    await shot(tester, 'page-bar-panel');
   });
 
   testWidgets('with the list hidden, New beside show-list makes what the '
@@ -278,8 +279,22 @@ void main() {
     await launch(tester, bodies: ['Groceries\nOat milk, lemons']);
     final pageNew = find.byKey(const ValueKey('page-new'));
     final showList = find.byKey(const ValueKey('page-show-list'));
-    expect(pageNew, findsNothing);
-    await click(tester, find.byKey(const ValueKey('sidebar-hide')));
+    // On a Mac the row across the window holds show-list and New past the
+    // window buttons with the list open too, and the list's own bar has
+    // neither (KAP-1008): New is already there, where it stays once the
+    // list is hidden. Elsewhere the list's bar holds New until it hides.
+    final across = WindowChrome.rowAcross;
+    Rect? withList;
+    if (across) {
+      expect(pageNew, findsOneWidget);
+      expect(find.byKey(const ValueKey('sidebar-new-note')), findsNothing);
+      withList = tester.getRect(pageNew);
+      await click(tester, showList);
+      expect(prefs.sidebarVisible, isFalse);
+    } else {
+      expect(pageNew, findsNothing);
+      await click(tester, find.byKey(const ValueKey('sidebar-hide')));
+    }
 
     void besideShowList(String label) {
       expect(pageNew, findsOneWidget);
@@ -293,6 +308,7 @@ void main() {
     }
 
     besideShowList('New note');
+    if (withList != null) expect(tester.getRect(pageNew), withList);
     final pointer = await hover(tester, pageNew);
     expect(
       find.text(
@@ -339,7 +355,8 @@ void main() {
     expect(notes.notes, hasLength(before + 1));
 
     await click(tester, showList);
-    expect(pageNew, findsNothing);
+    expect(prefs.sidebarVisible, isTrue);
+    expect(pageNew, across ? findsOneWidget : findsNothing);
     semantics.dispose();
   });
 
@@ -565,14 +582,22 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     prefs.appearance = AppearanceMode.dark;
     await tester.pumpAndSettle();
-    expect(
-      find.descendant(
-        of: row('Lisbon budget'),
-        matching: find.text('180 EUR + 232 EUR = 412.00 EUR'),
-      ),
-      findsOneWidget,
-      reason: 'the row works its sum out in euros from the first frame',
+    // Beside a pointer a row is one line; its first words, the sum worked
+    // out in euros among them, wait for View › Show previews (KAP-1008).
+    final sum = find.descendant(
+      of: row('Lisbon budget'),
+      matching: find.text('180 EUR + 232 EUR = 412.00 EUR'),
     );
+    expect(sum, findsNothing);
+    prefs.notesPreviews = true;
+    await tester.pumpAndSettle();
+    expect(
+      sum,
+      findsOneWidget,
+      reason: 'the row works its sum out in euros as soon as it shows it',
+    );
+    prefs.notesPreviews = false;
+    await tester.pumpAndSettle();
   }
 
   /// A row under today's heading gives only its time, after its ring where
@@ -630,7 +655,7 @@ void main() {
     matching: find.byType(NoteField),
   );
 
-  testWidgets("KAP-408's calm list: the View menu beside the search holds "
+  testWidgets("KAP-408's calm list: the View menu in the title row holds "
       'Show, Media, Tags and Group by, one chip says what narrows the '
       'list, and the list keeps working at 400 px', (tester) async {
     await board(tester);
@@ -643,13 +668,27 @@ void main() {
       findsNothing,
     );
     expect(find.byKey(const ValueKey('sidebar-space-count')), findsNothing);
-    expect(
-      tester.getCenter(view).dy,
-      moreOrLessEquals(
-        tester.getCenter(find.byKey(const ValueKey('sidebar-search-box'))).dy,
-        epsilon: 0.5,
-      ),
+    // The View menu stands on the list's title line, beside its name, and
+    // in line with New where the list's own bar holds it (on a Mac, New is
+    // in the row across the window instead).
+    final title = tester.getRect(
+      find.byKey(const ValueKey('sidebar-space-title')),
     );
+    final viewRect = tester.getRect(view);
+    expect(
+      title.center.dy,
+      inInclusiveRange(viewRect.top, viewRect.bottom),
+      reason: 'the View menu at $viewRect, the title at $title',
+    );
+    final listNew = find.byKey(const ValueKey('sidebar-new-note'));
+    if (WindowChrome.rowAcross) {
+      expect(listNew, findsNothing);
+    } else {
+      expect(
+        viewRect.center.dy,
+        moreOrLessEquals(tester.getCenter(listNew).dy, epsilon: 0.5),
+      );
+    }
 
     await click(tester, view);
     expect(find.text('Layout'), findsNothing);
@@ -657,7 +696,12 @@ void main() {
     expect(menu, findsNothing);
     // Every group is rows, a pinned note among its day's with its pin.
     expect(
-      find.descendant(of: list, matching: find.byType(NoteCardFace)),
+      find.descendant(
+        of: list,
+        matching: find.byWidgetPredicate(
+          (widget) => widget is PhoneCardFace || widget is DrawingCardFace,
+        ),
+      ),
       findsNothing,
     );
     expect(
@@ -813,7 +857,7 @@ void main() {
     final friday = DateTime(now.year, now.month, now.day + 2);
     final list = find.byType(Sidebar);
     final today = find.descendant(
-      of: find.byType(SidebarDateBlock),
+      of: find.byType(NotesGroupHeading),
       matching: find.text('Today'),
     );
     expect(find.byKey(const ValueKey('sidebar-group-Upcoming')), findsNothing);
@@ -1061,10 +1105,11 @@ void main() {
     ) {
       prefs.setFolderOpen(at, true);
     }
-    if (!prefs.foldersShown) {
-      await click(tester, find.byKey(const ValueKey('notes-switch-folders')));
+    final row = find.byKey(ValueKey('notebook-row-${folder.id}'));
+    if (row.evaluate().isEmpty) {
+      await click(tester, find.byKey(const ValueKey('rail-notebooks')));
     }
-    await click(tester, find.byKey(ValueKey('folder-${folder.id}')));
+    await click(tester, row);
   }
 
   Future<void> lightShot(WidgetTester tester, String name) async {
@@ -1146,7 +1191,7 @@ void main() {
 
     var drag = await grab(tester, tick('Gym plan'));
     await drag.moveTo(
-      tester.getCenter(find.byKey(ValueKey('folder-${personal.id}'))),
+      tester.getCenter(find.byKey(ValueKey('notebook-row-${personal.id}'))),
     );
     await tester.pumpAndSettle();
     expect(
@@ -1166,13 +1211,13 @@ void main() {
     expect(folderStore!.tree.folderOf(id('Spare keys')), personal.id);
     await boardShot(tester, 'folders-d3-dropped');
 
-    await click(tester, find.byKey(const ValueKey('notes-switch-notes')));
+    await click(tester, find.byKey(const ValueKey('rail-notes')));
     drag = await grab(tester, listed('Pricing ideas'));
     await drag.moveTo(
-      tester.getCenter(find.byKey(const ValueKey('folder-page-title'))),
+      tester.getCenter(find.byKey(const ValueKey('notebook-page-title'))),
     );
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('folder-page-drop')), findsOneWidget);
+    expect(find.byKey(const ValueKey('notebook-page-drop')), findsOneWidget);
     await boardShot(tester, 'folders-d4-dragging-into-the-open-folder');
     await drag.up();
     final into = find.text('Moved to “Clients”');
@@ -1182,10 +1227,9 @@ void main() {
     await boardShot(tester, 'folders-d4-dropped');
   });
 
-  testWidgets("KAPY-72's d5 and d6: New folder names a folder and opens it "
-      'with Add notes, and each part says when it has nothing to show', (
-    tester,
-  ) async {
+  testWidgets("KAPY-72's d5 and d6: New notebook names a notebook in the "
+      'tree, which opens with Add notes, and each part says when it has '
+      'nothing to show', (tester) async {
     await launch(
       tester,
       size: boardSize,
@@ -1197,20 +1241,30 @@ void main() {
     prefs.appearance = AppearanceMode.dark;
     await tester.pumpAndSettle();
 
-    await click(tester, find.byKey(const ValueKey('notes-switch-folders')));
-    expect(find.text('No folders yet'), findsOneWidget);
+    await click(tester, find.byKey(const ValueKey('rail-notebooks')));
+    expect(find.text('No notebooks yet'), findsOneWidget);
     await boardShot(tester, 'folders-d6-no-folders');
 
-    await click(tester, find.byKey(const ValueKey('folders-new')));
-    expect(find.byKey(const ValueKey('folder-name-field')), findsOneWidget);
+    await click(tester, find.byKey(const ValueKey('sidebar-new-notebook')));
+    expect(find.byKey(const ValueKey('notebook-name-field')), findsOneWidget);
     await boardShot(tester, 'folders-d5-naming');
     await tester.enterText(
-      find.byKey(const ValueKey('folder-name-field')),
+      find.byKey(const ValueKey('notebook-name-field')),
       'Ideas',
     );
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
-    expect(find.text('Nothing in this folder yet.'), findsOneWidget);
+    await click(
+      tester,
+      find.byKey(ValueKey('notebook-row-${folderNamed('Ideas').id}')),
+    );
+    if (addNotes.evaluate().isEmpty) {
+      await click(
+        tester,
+        find.byKey(const ValueKey('notebook-page-add-notes')),
+      );
+    }
+    expect(find.text('Nothing here yet'), findsOneWidget);
     expect(addNotes, findsOneWidget);
     await boardShot(tester, 'folders-d5-a-new-folder');
 
@@ -1227,61 +1281,43 @@ void main() {
       id('Morning pages'),
     ], folderNamed('Ideas').id);
     await tester.pumpAndSettle();
-    expect(find.text('Every note is in a folder'), findsOneWidget);
+    expect(find.text('Every note is in a notebook'), findsOneWidget);
     await boardShot(tester, 'folders-d6-every-note-filed');
   });
 
   testWidgets("KAP-352: grouped by day, Clients counts only what it lists, so "
-      "Friday's Renewal notes is out of its line and Acme's card, and grouped "
-      'by tag it is listed and counted', (tester) async {
+      "Friday's Renewal notes is out of its line, Acme's card and Acme's "
+      'page, and grouped by tag it is listed and counted', (tester) async {
     await board(tester);
     final clients = folderNamed('Clients', folderNamed('Work').id);
     final acme = folderNamed('Acme', clients.id);
     await showFolder(tester, clients);
-    Finder onCard(String text) => find.descendant(
-      of: find.byKey(ValueKey('folder-card-${acme.id}')),
-      matching: find.text(text),
-    );
+    final card = find.byKey(ValueKey('notebook-card-${acme.id}'));
+    Finder onCard(String text) =>
+        find.descendant(of: card, matching: find.text(text));
     Finder onPage(String title) =>
-        find.descendant(of: find.byType(FolderPage), matching: row(title));
+        find.descendant(of: find.byType(NotebookPage), matching: row(title));
 
-    expect(find.text('1 note and 1 folder, in Work'), findsOneWidget);
-    expect(onCard('1 note'), findsOneWidget);
-    expect(onPage('Call with Arjun'), findsOneWidget);
-    expect(onPage('Renewal notes'), findsNothing);
+    expect(find.text('1 note · 1 notebook inside'), findsOneWidget);
+    expect(onCard('1'), findsOneWidget);
     await boardShot(tester, 'kap352-clients-by-day');
 
     prefs.notesGrouping = NotesGrouping.byTag;
     await tester.pumpAndSettle();
-    expect(find.text('2 notes and 1 folder, in Work'), findsOneWidget);
-    expect(onCard('2 notes'), findsOneWidget);
-    expect(onPage('Renewal notes'), findsOneWidget);
-    expect(find.byKey(const ValueKey('folder-group-Work')), findsOneWidget);
-    expect(find.byKey(const ValueKey('folder-group-No tag')), findsNothing);
+    expect(find.text('2 notes · 1 notebook inside'), findsOneWidget);
+    expect(onCard('2'), findsOneWidget);
     await boardShot(tester, 'kap352-clients-by-tag');
-  });
 
-  testWidgets('a note in the tree lights its whole row under the pointer', (
-    tester,
-  ) async {
-    await board(tester);
-    final work = folderNamed('Work');
-    final clients = folderNamed('Clients', work.id);
-    final acme = folderNamed('Acme', clients.id);
-    prefs
-      ..setFolderOpen(work.id, true)
-      ..setFolderOpen(clients.id, true)
-      ..setFolderOpen(acme.id, true);
-    await click(tester, find.byKey(const ValueKey('notes-switch-folders')));
-    final face = find.descendant(
-      of: listed('Renewal notes'),
-      matching: find.byType(TreeNoteFace),
-    );
-    final width = tester.getSize(face).width;
-    final pointer = await hover(tester, face);
-    expect(tester.getSize(face).width, width);
-    await boardShot(tester, 'folders-whole-row-hover');
-    await pointer.removePointer();
+    await click(tester, card);
+    expect(onPage('Call with Arjun'), findsOneWidget);
+    expect(onPage('Renewal notes'), findsOneWidget);
+    expect(find.byKey(const ValueKey('notebook-group-Work')), findsOneWidget);
+    expect(find.byKey(const ValueKey('notebook-group-No tag')), findsNothing);
+
+    prefs.notesGrouping = NotesGrouping.byDate;
+    await tester.pumpAndSettle();
+    expect(onPage('Call with Arjun'), findsOneWidget);
+    expect(onPage('Renewal notes'), findsNothing);
   });
 
   /// The open note's meta line, the first pane's while split, ends every item
@@ -1471,6 +1507,9 @@ void main() {
       file: (folders) =>
           folders.file([id('Sprint notes')], folders.create('Work')!.id),
     );
+    // Snippets show with View › Show previews, which a pointer starts off.
+    prefs.notesPreviews = true;
+    await tester.pumpAndSettle();
     expect(find.textContaining('**'), findsNothing);
     expect(find.textContaining('Bold bullet item'), findsOneWidget);
     expect(find.textContaining('120 * 7'), findsOneWidget);
@@ -1494,9 +1533,9 @@ void main() {
     expect(find.textContaining('**'), findsNothing);
     await shot(tester, 'kap902-folder');
 
-    await click(tester, find.byKey(const ValueKey('notes-switch-notes')));
+    await click(tester, find.byKey(const ValueKey('rail-notes')));
     await click(tester, row('5 lakh rupees'));
-    await click(tester, find.byKey(const ValueKey('sidebar-ask-kapy')));
+    await click(tester, find.byKey(const ValueKey('page-kapy-ai')));
     expect(find.text('This note · 5 lakh rupees'), findsOneWidget);
     await shot(tester, 'kap902-chip');
   });

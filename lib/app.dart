@@ -55,6 +55,7 @@ import 'data/auto_titles.dart';
 import 'data/engine_provider.dart';
 import 'data/folders.dart';
 import 'data/note_days.dart';
+import 'ui/drawn_window_buttons.dart';
 import 'ui/note_day_scope.dart';
 import 'ui/reminders/reminder_scope.dart';
 import 'data/layout_prefs.dart';
@@ -617,6 +618,8 @@ class _KapyNotesAppState extends State<KapyNotesApp>
         library: _library,
         markdownNote: () => widget.prefs.markdownEnabled,
         calculator: () => _engines?.engine,
+        deviceId: () => widget.account?.deviceId ?? '',
+        talkLanguage: () => _voicePrefs?.language,
       );
     }
     final ai = _kapyAi;
@@ -1289,7 +1292,11 @@ class _KapyNotesAppState extends State<KapyNotesApp>
             final solid = !_glassBehindWindow || asks;
             Widget result = TitleBarBrightness(
               child: FocusRing(
-                child: FocusReveal(child: child ?? const SizedBox.shrink()),
+                child: FocusReveal(
+                  child: DrawnWindowButtons(
+                    child: child ?? const SizedBox.shrink(),
+                  ),
+                ),
               ),
             );
             if (widget.prefs.transparencyEnabled && solid) {
@@ -1361,7 +1368,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
                   notes: widget.notes,
                   folders: widget.folders,
                   tags: widget.tags,
-                  days: widget.days,
+                  tasks: widget.tasks,
                   account: widget.account,
                   kapyAi: _kapyAi,
                   held: _launchedWriting,
@@ -1436,6 +1443,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
           isTaken: integration.isTaken,
           noteLimit: widget.account?.noteLimit,
           recording: _recording,
+          meetings: integration.meetings,
           now: widget.notes.now,
         ),
       ),

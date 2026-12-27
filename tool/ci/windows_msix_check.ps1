@@ -143,6 +143,15 @@ $startupLog = Join-Path $data 'startup.log'
 Stop-Kapy
 foreach ($dir in $data, $localData) { if (Test-Path $dir) { Remove-Item $dir -Recurse -Force } }
 
+# Activation starts the Store copy with Windows' environment, not this job's,
+# so it can't see CI=true: the switch in its notes store keeps every copy this
+# check starts from sending a usage count.
+New-Item -ItemType Directory -Force -Path $data | Out-Null
+[System.IO.File]::WriteAllText($store, '{"shareUsageCounts.v1":false}', (New-Object System.Text.UTF8Encoding $false))
+function Store-Keys {
+  try { @((Get-Content $store -Raw | ConvertFrom-Json -AsHashtable).Keys) } catch { @() }
+}
+
 function Find-SdkTool($name) {
   (Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\$name" |
     Sort-Object { [version]$_.Directory.Parent.Name } -Descending |
@@ -199,7 +208,7 @@ Check 'runs from its package' ($process -and $process.Path -like "$install\*") "
 # Native writes (the runner's startup log) and Dart's (the notes store) land
 # in the real AppData, not in the package's private copy of it.
 Check 'native code writes the real AppData' ([bool](Wait-Until { Test-Path $startupLog } 30)) $startupLog
-Check 'the notes store is in the real AppData' ([bool](Wait-Until { Test-Path $store } 60)) $store
+Check 'the notes store is in the real AppData' ([bool](Wait-Until { (Store-Keys) -contains 'notes.v2' } 60)) $store
 $private = Join-Path $env:LOCALAPPDATA "Packages\$pfn\LocalCache"
 $redirected = @(Get-ChildItem $private -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.FullName -like '*com.kapybara*' })
 Check 'nothing is redirected into the package' ($redirected.Count -eq 0) (($redirected | ForEach-Object FullName) -join ', ')
@@ -209,6 +218,7 @@ Start-Sleep -Seconds 20
 $saved = if (Test-Path $store) { Get-Content $store -Raw | ConvertFrom-Json -AsHashtable } else { @{} }
 Check 'checks for no updates of its own' (-not $saved.ContainsKey('updates.v1'))
 Check 'downloads no installer' (-not (Test-Path (Join-Path $localData 'Updates')))
+Check 'sends no usage count from CI' ($saved['shareUsageCounts.v1'] -eq $false -and -not $saved.ContainsKey('usageCounts.v1'))
 
 # A second start hands over to the copy already running.
 $second = [int][KapyMsix]::Activate($aumid, '')
@@ -366,6 +376,7 @@ Check 'its files are gone' (-not (Test-Path $install)) $install
 Check 'its startup task is gone' (-not (Test-Path (Split-Path $taskKey))) (Split-Path $taskKey)
 Check 'nothing still answers kapynotes:// links' (-not (Test-Path 'HKCU:\Software\Classes\kapynotes'))
 Check 'notes stay, as after setup.exe''s uninstall' (Test-Path $store)
+Check 'no copy it started sent a usage count' ((Store-Keys) -notcontains 'usageCounts.v1')
 Note "left in $data`: $((Get-ChildItem $data -Name) -join ', ')"
 
 Remove-Item "Cert:\CurrentUser\My\$($cert.Thumbprint)" -ErrorAction SilentlyContinue

@@ -14,6 +14,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/audio/voice_recorder.dart';
 import 'package:kapy_notes/audio/voice_recording_controller.dart';
 import 'package:kapy_notes/billing/note_limit.dart';
+import 'package:kapy_notes/calendar/calendar_model.dart';
+import 'package:kapy_notes/calendar/next_meetings.dart';
 import 'package:kapy_notes/core/menu_bar_panel.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
@@ -93,6 +95,8 @@ void main() {
   late _SilentRecorder recorder;
   late VoiceRecordingController recording;
   late Set<ShortcutAction> taken;
+  NextMeetings? meetings;
+  late List<Uri> joined;
 
   setUp(() async {
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
@@ -126,6 +130,8 @@ void main() {
       channel: const MethodChannel('test/menubar_panel'),
     );
     window = [];
+    meetings = null;
+    joined = [];
     recorder = _SilentRecorder();
     recording = VoiceRecordingController(
       recorder: recorder,
@@ -168,17 +174,53 @@ void main() {
       openTasks: () => window.add('tasks'),
       openTask: (id) => window.add('task $id'),
       openMeeting: (id) => window.add('meeting $id'),
+      showMeeting: (event) => window.add('show meeting ${event.title}'),
       find: () => window.add('find'),
       newTask: () => window.add('new task'),
       openSettings: () => window.add('settings'),
       openKeepRunning: () => window.add('keep running'),
+      openMenuBarSettings: () => window.add('menu bar settings'),
       explainNoteLimit: () => window.add('limit'),
     )),
     isTaken: taken.contains,
     noteLimit: limit,
     recording: recording,
+    meetings: meetings,
+    openLink: (link) async {
+      joined.add(link);
+      return true;
+    },
     now: () => clock,
   );
+
+  CalendarEvent meeting(
+    String title,
+    DateTime start, {
+    Uri? link,
+    String? place,
+  }) => CalendarEvent(
+    kind: CalendarKind.google,
+    accountId: 'a',
+    calendarId: 'c',
+    eventId: title,
+    title: title,
+    start: start.toUtc(),
+    end: start.add(const Duration(minutes: 45)).toUtc(),
+    videoLink: link,
+    location: place,
+  );
+
+  /// The calendars hold [events]; the panel lists what the menu bar read.
+  /// Reading looks at the clock on a timer, so the test ends it itself.
+  Future<NextMeetings> meetingsOf(List<CalendarEvent> events) async {
+    final next = NextMeetings(
+      read: (from, to) async => events,
+      isOn: () => true,
+      now: () => clock,
+    );
+    await next.start();
+    return meetings = next;
+  }
 
   Future<void> pumpPanel(
     WidgetTester tester, {
@@ -1147,7 +1189,10 @@ void main() {
           expect(rect, const Rect.fromLTWH(12, 10, 336, 32));
           final decoration =
               tester.widget<DecoratedBox>(track).decoration as BoxDecoration;
-          expect(decoration.borderRadius, BorderRadius.circular(7));
+          expect(
+            decoration.borderRadius,
+            BorderRadius.circular(AppRadii.control),
+          );
         });
 
         testWidgets('the chosen segment is drawn from its own colour, '
@@ -1177,7 +1222,7 @@ void main() {
           expect(fill(tasks, ancestor: false), isNull);
         });
 
-        testWidgets('the field is 38 high at 52, filled, with corners of 7 '
+        testWidgets('the field is 38 high at 52, filled, with corners of 8 '
             'and no outline', (tester) async {
           await pumpPanel(tester, brightness: brightness);
 
@@ -1207,7 +1252,10 @@ void main() {
                       .decoration!
                   as BoxDecoration;
           expect(decoration.color, palette.cardBackground);
-          expect(decoration.borderRadius, BorderRadius.circular(7));
+          expect(
+            decoration.borderRadius,
+            BorderRadius.circular(AppRadii.control),
+          );
           expect(decoration.border, isNull);
         });
 
@@ -1344,6 +1392,164 @@ void main() {
     });
   });
 
+  group('meetings', () {
+    final call = Uri.parse('https://example.com/call');
+
+    testWidgets('with nothing in the next 24 hours, the panel is as it was', (
+      tester,
+    ) async {
+      final next = await meetingsOf([]);
+      await pumpPanel(tester);
+      expect(find.byKey(const ValueKey('menu-bar-meetings')), findsNothing);
+      next.dispose();
+    });
+
+    testWidgets('one meeting stands above the tabs: its time, its name and '
+        'Join', (tester) async {
+      final next = await meetingsOf([
+        meeting('Standup', DateTime(2026, 11, 18, 16), link: call),
+      ]);
+      await pumpPanel(tester);
+      final block = find.byKey(const ValueKey('menu-bar-meetings'));
+      expect(
+        find.descendant(of: block, matching: find.text('Meetings today')),
+        findsOneWidget,
+      );
+      expect(find.text('16:00'), findsOneWidget);
+      expect(find.text('Standup'), findsOneWidget);
+      expect(
+        tester.getBottomLeft(block).dy,
+        lessThan(tester.getTopLeft(find.text('Notes')).dy),
+      );
+
+      await tester.tap(find.byKey(const ValueKey('menu-bar-meeting-0-join')));
+      await settle(tester);
+      expect(joined, [call]);
+      expect(window, isEmpty, reason: 'Join opens the call, not the window');
+
+      await tester.tap(find.text('Standup'));
+      await settle(tester);
+      expect(window, ['show meeting Standup']);
+      next.dispose();
+    });
+
+    testWidgets('beside the first heading, a way to what shows here: it '
+        'opens Settings at Menu bar and moves nothing', (tester) async {
+      final next = await meetingsOf([
+        meeting('Standup', DateTime(2026, 11, 18, 16), link: call),
+        meeting('Planning', DateTime(2026, 11, 19, 9)),
+      ]);
+      await pumpPanel(tester);
+      final choose = find.byKey(const ValueKey('menu-bar-meetings-choose'));
+      expect(choose, findsOneWidget, reason: 'beside the first heading only');
+      expect(
+        tester.getCenter(choose).dy,
+        closeTo(tester.getCenter(find.text('Meetings today')).dy, 0.5),
+      );
+      expect(tester.getSize(choose), const Size(24, 24));
+      expect(
+        tester.getTopLeft(find.text('16:00')).dy -
+            tester.getBottomLeft(find.text('Meetings today')).dy,
+        greaterThanOrEqualTo(6),
+        reason: 'the heading keeps its height; the button hangs over the gaps',
+      );
+      expect(
+        find.descendant(of: choose, matching: find.byType(Tooltip)),
+        findsWidgets,
+      );
+      expect(
+        tester
+            .widget<Tooltip>(
+              find.descendant(of: choose, matching: find.byType(Tooltip)).first,
+            )
+            .message,
+        'Choose what shows here',
+      );
+      await tester.tap(choose);
+      await settle(tester);
+      expect(window, ['menu bar settings']);
+      next.dispose();
+    });
+
+    testWidgets('one on now says Now; one with a place and no call shows the '
+        'place, and no Join', (tester) async {
+      final next = await meetingsOf([
+        meeting(
+          'Weekly design sync',
+          DateTime(2026, 11, 18, 15, 30),
+          link: call,
+        ),
+        meeting('Design review', DateTime(2026, 11, 18, 17), place: 'Room 2'),
+      ]);
+      await pumpPanel(tester);
+      expect(find.text('Now'), findsOneWidget);
+      expect(find.text('Room 2'), findsOneWidget);
+      expect(find.byKey(const ValueKey('menu-bar-meeting-0-join')), findsOne);
+      expect(
+        find.byKey(const ValueKey('menu-bar-meeting-1-join')),
+        findsNothing,
+      );
+      next.dispose();
+    });
+
+    testWidgets('past four, the rest are one row that opens the next of them', (
+      tester,
+    ) async {
+      final next = await meetingsOf([
+        for (var hour = 16; hour < 22; hour++)
+          meeting('Meeting at $hour', DateTime(2026, 11, 18, hour)),
+      ]);
+      await pumpPanel(tester);
+      expect(find.byKey(const ValueKey('menu-bar-meeting-3')), findsOneWidget);
+      expect(find.byKey(const ValueKey('menu-bar-meeting-4')), findsNothing);
+      expect(find.text(' · 2 more'), findsOneWidget);
+      await tester.tap(find.text('All meetings'));
+      await settle(tester);
+      expect(window, ['show meeting Meeting at 20']);
+      next.dispose();
+    });
+
+    testWidgets('tomorrow morning\'s meetings are headed tomorrow', (
+      tester,
+    ) async {
+      final next = await meetingsOf([
+        meeting('Late call', DateTime(2026, 11, 18, 21)),
+        meeting('Standup', DateTime(2026, 11, 19, 9, 30), link: call),
+      ]);
+      await pumpPanel(tester);
+      expect(find.text('Meetings today'), findsOneWidget);
+      expect(find.text('Meetings tomorrow'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('Meetings tomorrow')).dy,
+        greaterThan(tester.getTopLeft(find.text('Late call')).dy),
+      );
+      next.dispose();
+    });
+
+    testWidgets('a very long name is cut on one line, and Join stays whole', (
+      tester,
+    ) async {
+      final next = await meetingsOf([
+        meeting(
+          'Quarterly planning with the whole design team and friends',
+          DateTime(2026, 11, 18, 16),
+          link: call,
+        ),
+      ]);
+      await pumpPanel(tester);
+      final name = find.textContaining('Quarterly planning');
+      expect(tester.getSize(name).height, lessThan(20));
+      expect(find.text('Join'), findsOneWidget);
+      expect(
+        tester
+            .getTopRight(find.byKey(const ValueKey('menu-bar-meeting-0-join')))
+            .dx,
+        lessThanOrEqualTo(360 - 6 - 8),
+      );
+      next.dispose();
+    });
+  });
+
   group('goldens', () {
     Future<void> golden(
       WidgetTester tester,
@@ -1435,6 +1641,52 @@ void main() {
     testWidgets('empty, first run, dark', (tester) async {
       await pumpPanel(tester, brightness: Brightness.dark);
       await golden(tester, 'empty_dark');
+    });
+
+    final call = Uri.parse('https://example.com/call');
+
+    testWidgets('four meetings over Tasks, light', (tester) async {
+      prefs.menuBarOpensTasks = true;
+      await seedTasks();
+      await tasks.reconcileNow();
+      final next = await meetingsOf([
+        meeting(
+          'Weekly design sync',
+          DateTime(2026, 11, 18, 15, 30),
+          link: call,
+        ),
+        meeting(
+          'Pricing review with Arjun',
+          DateTime(2026, 11, 18, 17),
+          link: call,
+        ),
+        meeting(
+          'Design review',
+          DateTime(2026, 11, 18, 18, 30),
+          place: 'Room 2',
+        ),
+        meeting(
+          'Dinner with Priya',
+          DateTime(2026, 11, 18, 20),
+          place: 'Olive Bistro',
+        ),
+      ]);
+      await pumpPanel(tester);
+      await golden(tester, 'meetings_light');
+      next.dispose();
+    });
+
+    testWidgets('one tomorrow morning over Notes, dark', (tester) async {
+      for (final title in ['Freelance', 'Groceries', 'Trip to Goa']) {
+        notes.create(body: title);
+        later(const Duration(hours: 2));
+      }
+      final next = await meetingsOf([
+        meeting('Standup', DateTime(2026, 11, 19, 9, 30), link: call),
+      ]);
+      await pumpPanel(tester, brightness: Brightness.dark);
+      await golden(tester, 'meetings_tomorrow_dark');
+      next.dispose();
     });
   });
 

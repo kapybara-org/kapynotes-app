@@ -1366,16 +1366,16 @@ class _SharePickerState extends State<SharePicker> {
     final chosen = await showKapyContextMenu<SpaceRole>(
       context: button,
       globalPosition: box.localToGlobal(Offset(0, box.size.height + 4)),
-      items: const [
+      items: [
         PopupMenuItem(
           value: SpaceRole.member,
-          height: 36,
-          child: Text('Can edit'),
+          height: AppControlMetrics.menuRow(),
+          child: const Text('Can edit'),
         ),
         PopupMenuItem(
           value: SpaceRole.viewer,
-          height: 36,
-          child: Text('Can view'),
+          height: AppControlMetrics.menuRow(),
+          child: const Text('Can view'),
         ),
       ],
     );

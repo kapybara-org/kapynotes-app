@@ -81,7 +81,10 @@ class CompactIconButton extends StatelessWidget {
               minimumSize: WidgetStatePropertyAll(size),
               maximumSize: WidgetStatePropertyAll(size),
               tapTargetSize:
-                  tapTargetSize ?? AppControlMetrics.iconButtonTapTargetSize,
+                  tapTargetSize ??
+                  (CompactTargets.of(context)
+                      ? MaterialTapTargetSize.shrinkWrap
+                      : AppControlMetrics.iconButtonTapTargetSize),
               backgroundColor: WidgetStateProperty.resolveWith((states) {
                 if (states.contains(WidgetState.disabled)) {
                   return Colors.transparent;
@@ -109,4 +112,20 @@ class CompactIconButton extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Has every [CompactIconButton] under it drop the padding round its tap
+/// target, for a row too narrow for touch padding round each of its
+/// buttons, as the notes list's title row is at its narrowest on a tablet.
+class CompactTargets extends InheritedWidget {
+  const CompactTargets({super.key, required this.shrink, required super.child});
+
+  final bool shrink;
+
+  static bool of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<CompactTargets>()?.shrink ??
+      false;
+
+  @override
+  bool updateShouldNotify(CompactTargets old) => shrink != old.shrink;
 }

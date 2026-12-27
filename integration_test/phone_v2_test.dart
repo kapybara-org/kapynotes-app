@@ -16,6 +16,7 @@ import 'package:material_ui/material_ui.dart';
 import '../test/support/no_network.dart';
 import 'offline_binding.dart';
 import 'screenshot.dart';
+import '../test/support/ask_bar.dart';
 
 void main() {
   final binding = offlineBinding();
@@ -98,35 +99,32 @@ void main() {
     await check('first launch page');
     await tap(tester, 'note-back');
     await check('notes home');
-    await tap(tester, 'phone-filters');
+    await openPageFilters(tester);
     await check('notes home, filters open');
-    await tap(tester, 'phone-filters');
-    await tap(tester, 'sidebar-search-field');
-    await check('quick find', keyboard: true);
+    await openPageFilters(tester);
+    await tap(tester, 'kapy-ask-bar');
+    await check('the ask box', keyboard: true);
     expect(
       tester
           .widget<EditableText>(
             find.descendant(
-              of: find.byKey(const ValueKey('command-menu-field')),
+              of: find.byKey(const ValueKey('kapy-ask-field')),
               matching: find.byType(EditableText),
             ),
           )
           .focusNode
           .hasFocus,
       isTrue,
-      reason: 'quick find opens ready to type',
+      reason: 'the ask box opens ready to type',
     );
-    final cancel = find.byKey(const ValueKey('command-menu-cancel'));
-    await tap(
-      tester,
-      cancel.evaluate().isEmpty ? 'command-menu-back' : 'command-menu-cancel',
-    );
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
     await tap(tester, 'bar-tasks');
     await check('tasks');
     await tap(tester, 'bar-notes');
-    await tap(tester, 'home-title-folders');
-    await check('folders');
-    await tap(tester, 'folders-drawings-tile');
+    await tap(tester, 'sidebar-menu');
+    await check('notebooks sidebar');
+    await tap(tester, 'sidebar-place-drawings');
     await check('drawings');
     await tap(tester, 'phone-account');
     await check('settings');
@@ -177,16 +175,12 @@ void main() {
     if (skip.evaluate().isNotEmpty) await tap(tester, 'onboarding-skip');
     for (final key in [
       'note-back',
-      // Notes' tab opens on the heading it was left on.
-      'home-title-notes',
-      'phone-filters',
       'bar-tasks',
       'bar-notes',
-      'home-title-folders',
-      'folders-drawings-tile',
+      'sidebar-menu',
+      'sidebar-place-drawings',
       'bar-notes',
-      'home-title-notes',
-      'sidebar-search-field',
+      'kapy-ask-bar',
     ]) {
       await tap(tester, key);
       expect(tester.takeException(), isNull, reason: key);

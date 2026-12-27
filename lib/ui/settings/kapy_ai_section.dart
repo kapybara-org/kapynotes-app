@@ -7,7 +7,7 @@ extension _KapyAiSection on _SettingsDialogState {
   /// What Search is called: it also asks Kapy AI while that is on.
   String _shortcutLabel(ShortcutAction action) =>
       action == ShortcutAction.findNotes && (_kapyAi?.enabled ?? false)
-      ? 'Search or Ask Kapy AI'
+      ? 'Search or ask Kapy'
       : action.label;
 
   List<_Group> _kapyAiGroups() {
@@ -60,6 +60,16 @@ extension _KapyAiSection on _SettingsDialogState {
             value: kapyDefaultModelLabel(ai.defaultModel),
             control: KapyDefaultModelButton(kapyAi: ai),
           ),
+          if (ai.isPro && kapyAiResearch)
+            _toggle(
+              'kapy-ai-web-search',
+              'Search the web',
+              _webSearchLine,
+              subtitle: _webSearchLine,
+              value: ai.webSearch,
+              onChanged: (value) => ai.webSearch = value,
+              keywords: ['web', 'internet', 'online', 'search', 'sources'],
+            ),
           if (!ai.isPro)
             _Setting(
               'kapy-ai-see-plans',
@@ -174,6 +184,10 @@ extension _KapyAiSection on _SettingsDialogState {
       ], note: 'Each asks first and says what goes.'),
     ];
   }
+
+  static const _webSearchLine =
+      'When a question needs it. Only a few search words go to the web '
+      'search; your notes never do.';
 
   static String _capital(String text) =>
       '${text[0].toUpperCase()}${text.substring(1)}';

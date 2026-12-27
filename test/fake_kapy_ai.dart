@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io' show File;
 
 import 'package:file_selector/file_selector.dart' show XFile;
@@ -6,6 +7,7 @@ import 'package:kapy_notes/ai/kapy_actions.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/kapy_memory.dart';
 import 'package:kapy_notes/ai/meeting_brief.dart';
+import 'package:kapy_notes/ai/talk/kapy_talk.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/mcp/mcp_library.dart' show McpRefusal;
 import 'package:kapy_notes/recaps/recap_period.dart';
@@ -58,6 +60,37 @@ class FakeKapyAi extends KapyAi {
 
   /// Everything the UI called, in order, as "name" or "name:argument".
   final List<String> calls = [];
+
+  /// The talk the UI shows, and the note it is about.
+  KapyTalk? talkShown;
+  String? talkAbout;
+
+  @override
+  KapyTalk? get talk => talkShown;
+
+  /// Whether the server lets this account talk; the Talk button shows only
+  /// then.
+  bool talkShows = true;
+
+  @override
+  bool get talkOffered => talkShows;
+
+  /// How many times the window asked whether this account may talk.
+  int talkChecks = 0;
+
+  @override
+  void checkTalk() => talkChecks++;
+
+  @override
+  String? get talkNoteId => talkAbout;
+
+  @override
+  void closeTalk() {
+    calls.add('closeTalk');
+    unawaited(talkShown?.end());
+    talkShown = null;
+    notifyListeners();
+  }
 
   /// The links each answer about a meeting may name, by answer id.
   final Map<String, List<KapyLink>> links = {};
@@ -154,7 +187,26 @@ class FakeKapyAi extends KapyAi {
   void applySuggestion(KapyMessage answer) => calls.add('apply:${answer.id}');
 
   @override
-  Future<void> withoutLookingUp() async => calls.add('withoutLookingUp');
+  Future<void> answerWithoutSearching() async =>
+      calls.add('answerWithoutSearching');
+
+  /// Each search of the answer on its way, as [searching] says it.
+  List<KapySearchLine> searchLines = const [];
+
+  @override
+  List<KapySearchLine> get searching => searchLines;
+
+  bool _webSearch = true;
+
+  @override
+  bool get webSearch => _webSearch;
+
+  @override
+  set webSearch(bool value) {
+    calls.add('webSearch:$value');
+    _webSearch = value;
+    notifyListeners();
+  }
 
   @override
   void dismissSuggestion(KapyMessage answer) =>

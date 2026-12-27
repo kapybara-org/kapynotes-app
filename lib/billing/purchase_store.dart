@@ -16,10 +16,14 @@ String get storeAccountName =>
 /// never rebuilt from a number: the store knows the storefront's currency and
 /// how it is written, and this app has no business guessing either.
 class StoreOffer {
-  const StoreOffer({required this.sku, required this.price});
+  const StoreOffer({required this.sku, required this.price, this.amount});
 
   final Sku sku;
   final String price;
+
+  /// The price as a number in the store's currency, to compare one length of
+  /// talk time with another. Null where the store doesn't say.
+  final num? amount;
 }
 
 /// How asking the store to take money ended.
@@ -55,6 +59,18 @@ class PurchaseFailed extends PurchaseOutcome {
   final String message;
 }
 
+/// The store could not be reached at all: no connection. Thrown by
+/// [PurchaseStore.offers] so a sheet can say it is offline rather than that
+/// the store had nothing to sell.
+class StoreOfflineException implements Exception {
+  const StoreOfflineException([this.detail]);
+
+  final Object? detail;
+
+  @override
+  String toString() => 'store offline: $detail';
+}
+
 /// The app side of whichever store this platform buys through.
 ///
 /// A seam rather than calls into the SDK, for two reasons: tests have no
@@ -72,6 +88,7 @@ abstract class PurchaseStore {
   Future<void> logOut();
 
   /// What is for sale, with prices. Empty when the store will not say.
+  /// Throws [StoreOfflineException] when it can't be reached.
   ///
   /// [userId] is null when nobody is signed in, which is allowed: the store
   /// keeps the purchase under an id of its own until an account claims it.
