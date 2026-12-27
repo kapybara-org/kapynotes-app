@@ -423,7 +423,7 @@ class MeetingNotes extends ChangeNotifier {
 
   /// Remembers how long writing [sound] milliseconds down took.
   void _paced(int sound, Duration took) {
-    if (sound <= 0) return;
+    if (sound <= 0 || _disposed) return;
     final now = took.inMilliseconds / sound;
     final before = _store.data[_paceKey];
     _store.put(
