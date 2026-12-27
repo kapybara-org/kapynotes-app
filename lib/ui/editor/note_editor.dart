@@ -10539,9 +10539,12 @@ class NoteEditorState extends State<NoteEditor>
           in noteFolders?.tree.pathOfNote(widget.noteId) ?? const [])
         (name: folder.name, folderId: folder.id),
     ];
-    // Under the row the folders take the room above the title; anywhere
-    // else they make room for themselves.
-    if (folders.isNotEmpty && !underTheRow && !focusTop) {
+    // Under the row, under a phone's tabs, and in Focus mode's head room,
+    // the folders take the room above the title; anywhere else they make
+    // room for themselves.
+    final roomForFolders =
+        underTheRow || focusTop || (widget.phone && !widget.cramped);
+    if (folders.isNotEmpty && !roomForFolders) {
       basePadding = basePadding.copyWith(
         top: basePadding.top + EditorMetrics.pathRow + EditorMetrics.pathGap,
       );

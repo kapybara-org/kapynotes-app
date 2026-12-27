@@ -2593,6 +2593,33 @@ void main() {
       }
     });
 
+    testWidgets('at twice the text size the date line keeps its proportions: '
+        'the dots between facts and + Tag grow with the words', (tester) async {
+      notes.create(body: 'Call with Arjun\n☐ Send the deck');
+      final sizes = <double, (double, double)>{};
+      for (final scale in [1.0, 2.0]) {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        await pumpApp(tester, tags: tags);
+        final line = find.byType(NoteMetaRow);
+        final dot = tester.getRect(
+          find.descendant(of: line, matching: find.text('·')),
+        );
+        final plus = tester.widget<KapyIcon>(
+          find.descendant(
+            of: find.byKey(const ValueKey('note-add-tag')),
+            matching: find.byType(KapyIcon),
+          ),
+        );
+        final progress = tester.getRect(
+          find.descendant(of: line, matching: find.text('0 of 1 done')),
+        );
+        sizes[scale] = (progress.left - dot.right, plus.size!);
+      }
+      tester.platformDispatcher.clearTextScaleFactorTestValue();
+      expect(sizes[2]!.$1, closeTo(sizes[1]!.$1 * 2, 1));
+      expect(sizes[2]!.$2, sizes[1]!.$2 * 2);
+    });
+
     testWidgets("a note from another day, with no tasks or tags, reads that "
         "day and its time alone, and a note given a day reads that day", (
       tester,

@@ -161,6 +161,22 @@ void main() {
     expect(roomBelow, lessThan(EditorMetrics.metaBottom + 10));
   });
 
+  testWidgets('at twice the text size the meta row grows with its words '
+      'rather than cutting them in half', (tester) async {
+    window(tester);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpWidget(_page(_body));
+    await tester.pumpAndSettle();
+
+    final meta = tester.getRect(find.byType(NoteMetaRow));
+    final date = tester.getRect(find.text('Tue 1 Sep · 15:38'));
+    expect(meta.height, greaterThanOrEqualTo(EditorMetrics.metaRow * 2 - 0.5));
+    expect(date.top, greaterThanOrEqualTo(meta.top - 0.5));
+    expect(date.bottom, lessThanOrEqualTo(meta.bottom + 0.5));
+    expect(tester.takeException(), isNull);
+  });
+
   group('a long first line (KAP-746)', () {
     const pasted =
         'This is a very long single line that somebody pasted into a brand '

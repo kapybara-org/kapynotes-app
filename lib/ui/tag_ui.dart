@@ -679,19 +679,23 @@ class _NoteAddTagState extends State<NoteAddTag> {
             behavior: HitTestBehavior.opaque,
             onTap: _toggle,
             child: Container(
-              // A phone's target is 44 pt tall; the pill stays small.
-              height: AppPlatform.hasPointer ? 22 : 44,
+              // A phone's target is 44 pt tall; the pill stays small, and
+              // grows with larger text rather than cutting it.
+              constraints: BoxConstraints(
+                minHeight: AppPlatform.hasPointer ? 22 : 44,
+              ),
               alignment: Alignment.centerLeft,
               padding: const EdgeInsets.only(left: 4, right: 6),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  KapyIcon(KapyIcons.addRounded, size: 11, color: ink),
-                  const SizedBox(width: 3),
-                  Text(
-                    'Tag',
-                    style: _text(11, FontWeight.w400, ink, line: 12.5),
+                  KapyIcon(
+                    KapyIcons.addRounded,
+                    size: MediaQuery.textScalerOf(context).scale(12),
+                    color: ink,
                   ),
+                  const SizedBox(width: 3),
+                  Text('Tag', style: _text(12, FontWeight.w400, ink, line: 14)),
                 ],
               ),
             ),
@@ -731,7 +735,7 @@ class _TagChipState extends State<_TagChip> {
     final colour = tagColourOf(tag.colour.v);
     final pointer = AppPlatform.hasPointer;
     final style = pointer
-        ? _text(10.5, FontWeight.w400, palette.textTertiary, line: 12)
+        ? _text(11, FontWeight.w400, palette.textTertiary, line: 13)
         : _text(13, FontWeight.w400, palette.textSecondary);
     final painter = TextPainter(
       text: TextSpan(text: tag.name.v, style: style),
@@ -743,8 +747,7 @@ class _TagChipState extends State<_TagChip> {
     painter.dispose();
 
     Widget chip({bool remove = false}) => Container(
-      height: pointer ? 17.5 : null,
-      constraints: pointer ? null : const BoxConstraints(minHeight: 16),
+      constraints: BoxConstraints(minHeight: pointer ? 17.5 : 16),
       padding: pointer
           ? const EdgeInsets.only(left: 6, right: 6.5)
           : EdgeInsets.zero,

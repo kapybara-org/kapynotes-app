@@ -414,9 +414,12 @@ class NoteMetaRow extends StatelessWidget {
         ),
       );
     }
+    final scaler = MediaQuery.textScalerOf(context);
     return _MetaLine(
       width: width,
-      row: EditorMetrics.metaRow,
+      // As tall as its words at the reader's text size, as the editor's room
+      // for it is, so larger text never cuts the line in half.
+      row: scaler.scale(EditorMetrics.metaRow),
       reserveLast:
           save != null &&
           (save.problem != null || save.status.phase == SavePhase.failed),
@@ -426,7 +429,9 @@ class NoteMetaRow extends StatelessWidget {
             _MetaSlot(
               dot: true,
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
+                // As wide as the spaces round the date's own dot, at any
+                // text size.
+                padding: EdgeInsets.symmetric(horizontal: scaler.scale(4)),
                 child: Text('·', style: quiet),
               ),
             ),
@@ -435,7 +440,7 @@ class NoteMetaRow extends StatelessWidget {
               : item,
         ],
         if (when case final time?) ...[
-          const _MetaSlot(dot: true, child: SizedBox(width: 8)),
+          _MetaSlot(dot: true, child: SizedBox(width: scaler.scale(8))),
           _MetaSlot(wraps: true, child: time),
         ],
         if (tags case final tags?)
