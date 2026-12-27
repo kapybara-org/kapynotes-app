@@ -224,9 +224,9 @@ double _widthOf(BuildContext context, String text, TextStyle style) {
 
 /// The page's title over its view, in the longest form that fits whole:
 /// "Thursday 10 December", "Thu 10 Dec", "Thu 10" or "10" for a day, and
-/// "December 2026", "Dec 2026" or, in the current year, "Dec" for a week or
-/// a month. Never cut short: with room for none, it shows none, and a
-/// screen reader still hears it whole.
+/// "December 2026", "Dec 2026" or "Dec" for a week or a month. Never cut
+/// short: with room for none, it shows none, and a screen reader still
+/// hears it whole.
 class CalendarPageTitle extends StatelessWidget implements ToolbarCrumb {
   const CalendarPageTitle({super.key, required this.memory});
 
@@ -238,7 +238,7 @@ class CalendarPageTitle extends StatelessWidget implements ToolbarCrumb {
       chromeStyle(size: 15, line: 20, weight: AppWeight.semibold, color: color);
 
   /// The title's forms, longest first.
-  static List<String> forms(CalendarView view, DateTime day, DateTime now) {
+  static List<String> forms(CalendarView view, DateTime day) {
     if (view == CalendarView.day) {
       return [
         longDate(day),
@@ -248,11 +248,7 @@ class CalendarPageTitle extends StatelessWidget implements ToolbarCrumb {
       ];
     }
     final month = dayAndMonth(day).split(' ').last;
-    return [
-      '${monthName(day)} ${day.year}',
-      '$month ${day.year}',
-      if (day.year == now.year) month,
-    ];
+    return ['${monthName(day)} ${day.year}', '$month ${day.year}', month];
   }
 
   double _width(BuildContext context, String form) =>
@@ -261,18 +257,18 @@ class CalendarPageTitle extends StatelessWidget implements ToolbarCrumb {
 
   @override
   double leastWidth(BuildContext context) =>
-      _width(context, forms(memory.view, memory.day, memory.now).first);
+      _width(context, forms(memory.view, memory.day).first);
 
   @override
   double shortestWidth(BuildContext context) =>
-      _width(context, forms(memory.view, memory.day, memory.now).last);
+      _width(context, forms(memory.view, memory.day).last);
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: memory,
     builder: (context, _) => LayoutBuilder(
       builder: (context, box) {
-        final all = forms(memory.view, memory.day, memory.now);
+        final all = forms(memory.view, memory.day);
         final form = all.firstWhere(
           (form) => _width(context, form) <= box.maxWidth,
           orElse: () => '',

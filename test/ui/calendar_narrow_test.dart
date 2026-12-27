@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ui/calendar/calendar_memory.dart';
@@ -27,6 +28,34 @@ void main() {
         !paragraph.text.toPlainText().endsWith('…');
   }
 
+  /// That the row's controls are each inside it, in order, none over
+  /// another, with the title and the view's button whole.
+  void rowWhole(WidgetTester tester, String why) {
+    final row = tester.getRect(find.byType(PageToolbar));
+    final shown = [
+      key('page-show-list'),
+      key('calendar-page-title'),
+      key('calendar-view-menu'),
+      key('calendar-step--1'),
+      key('calendar-today'),
+      key('calendar-step-1'),
+      key('page-more'),
+    ].where((finder) => finder.evaluate().isNotEmpty).toList();
+    final rects = [for (final each in shown) tester.getRect(each)];
+    for (final rect in rects) {
+      expect(rect.left, greaterThanOrEqualTo(row.left), reason: why);
+      expect(rect.right, lessThanOrEqualTo(row.right), reason: why);
+    }
+    for (var i = 1; i < rects.length; i++) {
+      expect(
+        rects[i].left,
+        greaterThanOrEqualTo(rects[i - 1].right),
+        reason: '$why: ${shown[i]} overlaps ${shown[i - 1]}',
+      );
+    }
+    expect(whole(tester, key('calendar-page-title')), isTrue, reason: why);
+  }
+
   Future<CalendarMemory> narrow(
     WidgetTester tester,
     double width, {
@@ -34,11 +63,13 @@ void main() {
     Brightness brightness = Brightness.light,
     bool meetings = true,
     double height = 760,
+    DateTime? day,
   }) async {
     final (:memory, log: _, times: _) = await pumpCalendarPage(
       tester,
       source: meetings ? await boardSource(tester) : null,
       view: view,
+      day: day,
       brightness: brightness,
       size: Size(width, height),
       sidebar: false,
@@ -248,18 +279,47 @@ void main() {
       }
     }, variant: others);
 
-    testWidgets('where the ways through time have no room they are in the '
-        'button\'s menu', (tester) async {
-      final memory = await narrow(tester, 400);
-      if (key('calendar-today').evaluate().isNotEmpty) return;
-      await tester.tap(key('calendar-view-menu'));
-      await tester.pumpAndSettle();
-      expect(key('calendar-view-today'), findsOneWidget);
-      expect(key('calendar-view-previous'), findsOneWidget);
-      await tester.tap(key('calendar-view-next'));
-      await tester.pumpAndSettle();
-      expect(memory.day, DateTime(2026, 12, 11));
+    testWidgets('400 wide, a month in another year still has a title, its '
+        'year only where it fits', (tester) async {
+      for (final view in [CalendarView.week, CalendarView.month]) {
+        await narrow(
+          tester,
+          400,
+          view: view,
+          day: DateTime(2027, 1, 14),
+          height: 1000,
+        );
+        expect(
+          ['January 2027', 'Jan 2027', 'Jan'],
+          contains(title(tester)),
+          reason: '$view',
+        );
+        rowWhole(tester, '$view');
+        // As in this year: the title shortens before the ways through
+        // time leave a row that has room for them.
+        if (defaultTargetPlatform == TargetPlatform.linux) {
+          expect(key('calendar-today'), findsOneWidget, reason: '$view');
+        }
+      }
     }, variant: others);
+
+    testWidgets(
+      'beside Windows\' own buttons at 400, the ways through time are in '
+      'the button\'s menu',
+      (tester) async {
+        final memory = await narrow(tester, 400);
+        expect(key('calendar-today'), findsNothing);
+        expect(key('calendar-step-1'), findsNothing);
+        await tester.tap(key('calendar-view-menu'));
+        await tester.pumpAndSettle();
+        expect(key('calendar-view-today'), findsOneWidget);
+        expect(key('calendar-view-previous'), findsOneWidget);
+        await tester.tap(key('calendar-view-next'));
+        await tester.pumpAndSettle();
+        expect(memory.day, DateTime(2026, 12, 11));
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    );
 
     for (final platform in [TargetPlatform.linux, TargetPlatform.windows]) {
       testWidgets('400_week golden on ${platform.name}', (tester) async {
