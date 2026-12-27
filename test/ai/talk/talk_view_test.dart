@@ -545,14 +545,15 @@ void main() {
     await next.end();
   });
 
-  testWidgets('at the largest text, used up with Add talk time still fits: '
-      'what it says scrolls', (tester) async {
+  testWidgets('at the largest text, Add talk time stays in view and what '
+      'stopped the talk scrolls above it', (tester) async {
     tester.view.physicalSize = const Size(430, 700);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final talk = await started();
     final ai = FakeKapyAi(pro: true)..talkShown = talk;
     final controller = panel();
+    var sheets = 0;
     await tester.pumpWidget(
       MaterialApp(
         theme: KapyTheme.light(),
@@ -574,7 +575,10 @@ void main() {
             onClose: controller.close,
             now: () => _now,
             onTalk: (_) {},
-            onAddTalkTime: () async => true,
+            onAddTalkTime: () async {
+              sheets++;
+              return false;
+            },
           ),
         ),
       ),
@@ -583,9 +587,28 @@ void main() {
     await usedUp(tester);
     expect(tester.takeException(), isNull);
     final add = find.byKey(const ValueKey('kapy-talk-way-addTime'));
-    await tester.ensureVisible(add);
-    await tester.pump();
     expect(add.hitTestable(), findsOneWidget);
+    final button = tester.getRect(add);
+    expect(button.top, greaterThanOrEqualTo(0));
+    expect(button.bottom, lessThanOrEqualTo(700));
+    expect(
+      button.top,
+      greaterThan(tester.getRect(find.text('Your talk time is used up')).top),
+    );
+    expect(
+      tester.getRect(find.byKey(const ValueKey('kapy-talk-title'))).top,
+      greaterThanOrEqualTo(0),
+    );
+    expect(
+      find.descendant(
+        of: find.byType(SingleChildScrollView),
+        matching: find.text('Your talk time is used up'),
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(add);
+    await tester.pump();
+    expect(sheets, 1);
     await talk.end();
   });
 

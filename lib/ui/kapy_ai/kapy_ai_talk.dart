@@ -307,6 +307,28 @@ class _KapyTalkViewState extends State<KapyTalkView> {
             talk.hearing.length,
       );
       final first = lines.where((line) => !line.kapy).firstOrNull?.text;
+      final transcript = ListView(
+        controller: _scroll,
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+        children: [
+          for (final line in lines)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 14),
+              child: line.kapy
+                  ? _KapyLine(
+                      line: line,
+                      answer: line.answerId == null
+                          ? null
+                          : _answer(line.answerId!),
+                      kapyAi: widget.kapyAi,
+                      noteOf: widget.noteOf,
+                      onOpenNote: widget.onOpenNote,
+                    )
+                  : _Said(text: line.text),
+            ),
+          if (talk.hearing.isNotEmpty) _Said(text: talk.hearing, hearing: true),
+        ],
+      );
       return Column(
         key: const ValueKey('kapy-talk-view'),
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -352,40 +374,26 @@ class _KapyTalkViewState extends State<KapyTalkView> {
             ),
           ),
           Expanded(
-            child: ListView(
-              controller: _scroll,
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
-              children: [
-                for (final line in lines)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 14),
-                    child: line.kapy
-                        ? _KapyLine(
-                            line: line,
-                            answer: line.answerId == null
-                                ? null
-                                : _answer(line.answerId!),
-                            kapyAi: widget.kapyAi,
-                            noteOf: widget.noteOf,
-                            onOpenNote: widget.onOpenNote,
-                          )
-                        : _Said(text: line.text),
+            child: problem == null
+                ? transcript
+                : LayoutBuilder(
+                    builder: (context, box) => Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(child: transcript),
+                        ConstrainedBox(
+                          constraints: BoxConstraints(maxHeight: box.maxHeight),
+                          child: SingleChildScrollView(
+                            child: _Problem(problem: problem),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                if (talk.hearing.isNotEmpty)
-                  _Said(text: talk.hearing, hearing: true),
-              ],
-            ),
           ),
-          if (problem != null)
-            ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: MediaQuery.sizeOf(context).height * 0.4,
-              ),
-              child: SingleChildScrollView(
-                child: _Problem(problem: problem, onWayOn: widget.onWayOn),
-              ),
-            )
-          else
+          if (problem?.way case final way?)
+            _WayOn(way: way, onWayOn: widget.onWayOn)
+          else if (problem == null)
             AnimatedOpacity(
               opacity: _choosingSpeed ? 0 : 1,
               duration: const Duration(milliseconds: 150),
@@ -735,17 +743,15 @@ class _Dots extends StatelessWidget {
   }
 }
 
-/// What stopped the talk, and the one way on.
+/// What stopped the talk. It scrolls at the largest text, above its way on.
 class _Problem extends StatelessWidget {
-  const _Problem({required this.problem, required this.onWayOn});
+  const _Problem({required this.problem});
 
   final ({String title, String line, KapyTalkWayOn? way}) problem;
-  final ValueChanged<KapyTalkWayOn> onWayOn;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final way = problem.way;
     return Padding(
       key: const ValueKey('kapy-talk-problem'),
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
@@ -763,29 +769,42 @@ class _Problem extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text(problem.line, style: kapyText(14, 20, palette.textSecondary)),
-          if (way != null) ...[
-            const SizedBox(height: 14),
-            SizedBox(
-              height: 44,
-              child: TextButton(
-                key: ValueKey('kapy-talk-way-${way.name}'),
-                onPressed: () => onWayOn(way),
-                style: TextButton.styleFrom(
-                  backgroundColor: palette.totalPillBackground,
-                  foregroundColor: palette.totalPillText,
-                  shape: const StadiumBorder(),
-                  textStyle: kapyText(
-                    15,
-                    20,
-                    palette.totalPillText,
-                    weight: FontWeight.w600,
-                  ),
-                ),
-                child: Text(kapyTalkWayLabel(way)),
-              ),
-            ),
-          ],
         ],
+      ),
+    );
+  }
+}
+
+/// The one way on from what stopped the talk, always in view.
+class _WayOn extends StatelessWidget {
+  const _WayOn({required this.way, required this.onWayOn});
+
+  final KapyTalkWayOn way;
+  final ValueChanged<KapyTalkWayOn> onWayOn;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+      child: SizedBox(
+        height: 24 + MediaQuery.textScalerOf(context).scale(20),
+        child: TextButton(
+          key: ValueKey('kapy-talk-way-${way.name}'),
+          onPressed: () => onWayOn(way),
+          style: TextButton.styleFrom(
+            backgroundColor: palette.totalPillBackground,
+            foregroundColor: palette.totalPillText,
+            shape: const StadiumBorder(),
+            textStyle: kapyText(
+              15,
+              20,
+              palette.totalPillText,
+              weight: FontWeight.w600,
+            ),
+          ),
+          child: Text(kapyTalkWayLabel(way)),
+        ),
       ),
     );
   }
