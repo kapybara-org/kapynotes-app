@@ -51,6 +51,15 @@ void main() {
       dayOf(_note('next', 'Next', DateTime(2026, 11, 19, 22))),
       DateTime(2026, 11, 20),
     );
+    for (final (id, at) in [
+      ('month before', DateTime(2026, 10, 19, 12)),
+      ('year before', DateTime(2025, 11, 19, 12)),
+      ('month after', DateTime(2026, 12, 19, 12)),
+    ]) {
+      final note = _note(id, id, at);
+      expect(dayOf(note), noteDay(note, shownLater), reason: id);
+      expect(dayOf(note), DateTime(at.year, at.month, at.day), reason: id);
+    }
   });
 
   test('by date: a heading for each day, newest first, with no date after '
