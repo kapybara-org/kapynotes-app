@@ -67,8 +67,9 @@ class KapyTalkButton extends StatelessWidget {
   }
 }
 
-/// The one way on from what stands in the way of a talk.
-enum KapyTalkWayOn { again, settings, pro, signIn, addTime }
+/// The one way on from what stands in the way of a talk. [again] and
+/// [newTalk] both start a talk about the same note, worded for what stopped.
+enum KapyTalkWayOn { again, newTalk, settings, pro, signIn, addTime }
 
 /// What a talk that couldn't start or stopped early says (V6, V7): a title,
 /// a line on what still works, and at most one way on. Null for a talk the
@@ -146,7 +147,7 @@ enum KapyTalkWayOn { again, settings, pro, signIn, addTime }
       return (
         title: 'That talk ran as long as a talk can',
         line: 'What was said is kept in Chats. Start a new talk to carry on.',
-        way: KapyTalkWayOn.again,
+        way: KapyTalkWayOn.newTalk,
       );
     case TalkStop.elsewhere:
       return (
@@ -176,6 +177,7 @@ enum KapyTalkWayOn { again, settings, pro, signIn, addTime }
 /// The words on a [KapyTalkWayOn]'s button.
 String kapyTalkWayLabel(KapyTalkWayOn way) => switch (way) {
   KapyTalkWayOn.again => 'Try again',
+  KapyTalkWayOn.newTalk => 'Start a new talk',
   KapyTalkWayOn.settings => 'Open settings',
   KapyTalkWayOn.pro => 'See Pro',
   KapyTalkWayOn.signIn => 'Sign in',

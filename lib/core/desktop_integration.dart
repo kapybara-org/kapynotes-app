@@ -14,6 +14,7 @@ import 'linux_desktop.dart';
 import 'login_item.dart';
 import 'menu_bar_panel.dart';
 import 'platform.dart';
+import 'window_chrome.dart';
 import 'system_shutdown.dart';
 import 'window_pin.dart';
 import 'window_placement.dart';
@@ -127,6 +128,11 @@ class DesktopIntegration extends ChangeNotifier with WindowListener {
   Future<void> initialize(ShortcutPrefs shortcuts) async {
     _shortcuts = shortcuts;
     windowManager.addListener(this);
+    if (WindowChrome.overlaysContent) {
+      try {
+        WindowChrome.fullScreen.value = await windowManager.isFullScreen();
+      } catch (_) {}
+    }
     // An installer, or a logoff, asking the app to end. It arrives as its own
     // message rather than as a close because the two want opposite things:
     // this one is not allowed to become a hide. A Linux logout asks first,
@@ -610,6 +616,12 @@ class DesktopIntegration extends ChangeNotifier with WindowListener {
     await onBeforeClose?.call();
     await windowManager.hide();
   }
+
+  @override
+  void onWindowEnterFullScreen() => WindowChrome.fullScreen.value = true;
+
+  @override
+  void onWindowLeaveFullScreen() => WindowChrome.fullScreen.value = false;
 
   @override
   void onWindowFocus() {

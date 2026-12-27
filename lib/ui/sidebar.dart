@@ -37,6 +37,7 @@ import 'note_hover_preview.dart';
 import 'note_menu.dart';
 import 'note_picks.dart';
 import 'note_row_swipe.dart';
+import 'note_tabs.dart' show clickOpensTabBehind;
 import '../recaps/recap_digest.dart';
 import '../recaps/recap_period.dart';
 import '../recaps/recap_timeline.dart';
@@ -45,6 +46,10 @@ import 'notes_grouping.dart';
 import 'reminders/reminder_notices.dart' show ReminderIcons;
 import 'reminders/reminder_time.dart' show atMinute, listWhen;
 import 'notes_list.dart';
+import 'note_lift.dart';
+import 'notebook_actions.dart' show NotebookNameField, phonePinsShown;
+import 'notebook_cover.dart' show lookOf;
+import 'notebooks_sidebar.dart' show NotebooksSidebar, SidebarMenuButton;
 import 'phone_home_header.dart' show PhoneTitleBar;
 import 'recaps/recap_rail.dart';
 import 'regular_width.dart';
@@ -122,27 +127,20 @@ SidebarTab sidebarTabOf(Note note, Sharing sharing) {
 }
 
 /// The person's folders as the list beside the rail shows them: [shown]
-/// puts the folder tree in place of the notes, [onShown] is the Notes |
-/// Folders switch, left out where the list holds no folders (Drawings,
-/// Shared, Archive and Hidden Notes), [open] and [onOpen] are the folders
-/// open in the tree, and [inFront] and [onTab] are the folder the tab in
-/// front shows and how a folder comes into a tab, left out without tabs.
+/// puts a phone's folder tree in place of the notes, [open] and [onOpen]
+/// are the folders open in the tree, and [inFront] and [onTab] are the
+/// folder shown beside it and how a folder comes to show.
 typedef SidebarFolders = ({
   FolderStore store,
   bool shown,
-  ValueChanged<bool>? onShown,
   Set<String> open,
   void Function(String folderId, bool open) onOpen,
   String? inFront,
   void Function(String folderId, {required bool behind})? onTab,
 
-  /// What New folder bumps to have the tree name a new folder at its top: a
-  /// phone's beside the search field (M02), the desktop's under it.
+  /// What New folder, beside a phone's search field (M02), bumps to have
+  /// the tree name a new folder at its top.
   ValueNotifier<int>? newFolder,
-
-  /// A folder just named in the tree, which the desktop shows in the tab in
-  /// front with Add notes beside it. Null on a phone.
-  ValueChanged<String>? onMade,
 });
 
 /// What can be done to many picked notes at once.
@@ -241,6 +239,11 @@ class Sidebar extends StatelessWidget {
     this.searchField = true,
     this.pinnedOnly = false,
     this.onPinnedOnlyChanged,
+    this.pinnedNotebooks = const [],
+    this.notebookPins = const [],
+    this.notebookCards = const [],
+    this.liftsNotes = false,
+    this.holdsToDrag = false,
     this.pinnedInDays = false,
     this.grouping = NotesGrouping.byDate,
     this.previews = false,
@@ -489,6 +492,26 @@ class Sidebar extends StatelessWidget {
   final bool pinnedOnly;
   final ValueChanged<bool>? onPinnedOnlyChanged;
 
+  /// The pinned notebooks' cards, which lead a phone Home's Pinned.
+  final List<Widget> pinnedNotebooks;
+
+  /// The pinned notebooks' tiles, which lead a computer's pins
+  /// ([NotebookPinTile]).
+  final List<Widget> notebookPins;
+
+  /// The cards of the notebooks inside the one a phone has open, over its
+  /// notes.
+  final List<Widget> notebookCards;
+
+  /// Whether a hold that moves lifts a note row, to carry it to a notebook
+  /// (see [NoteLift]).
+  final bool liftsNotes;
+
+  /// Whether a finger takes a note row up by holding it, to file it in the
+  /// notebooks' tree, as a tablet does (KAP-1008); let go in place, the
+  /// hold opens the row's menu.
+  final bool holdsToDrag;
+
   /// Whether each pinned note sits in its day too, with its pin, under the
   /// tiles: a desktop's and a tablet's list, whose days count, pick and
   /// open their pinned notes with the rest (KAP-820, KAP-947). A phone's,
@@ -619,9 +642,6 @@ class Sidebar extends StatelessWidget {
                       ),
                     },
                   ),
-                if (folders?.newFolder case final newFolder?
-                    when !phone && _foldersTab)
-                  NewFolderButton(onPressed: () => newFolder.value++),
                 if (filterChip case final chip? when !phone && !_foldersTab)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
@@ -705,13 +725,6 @@ class Sidebar extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (folders?.onShown case final onShown?)
-                  ToastClearance(
-                    child: NotesFoldersSwitch(
-                      folders: _foldersTab,
-                      onChanged: onShown,
-                    ),
-                  ),
               ],
             ),
           ),
@@ -726,15 +739,21 @@ class Sidebar extends StatelessWidget {
     );
   }
 
-  /// A note's card, or its row in the list view, away from the list: on a
-  /// folder's page, with the face, clicks and menu it has here, giving only
-  /// its time under a heading that names its day ([clockOnly]).
-  Widget noteTile(Note note, {bool clockOnly = false}) => _row(
-    previews: true,
+  /// A note's row away from the list: on a notebook's page, with the face,
+  /// clicks and menu it has here, giving only its time under a heading that
+  /// names its day ([clockOnly]). One line, as View › Show previews has it,
+  /// with no path before its first words. One of the page's own notes is
+  /// marked with its kind, since the notebook's name and cover would say the
+  /// same on every row; one from a notebook further in wears that notebook's
+  /// cover and is named [inside] after its title.
+  Widget noteTile(Note note, {bool clockOnly = false, String? inside}) => _row(
     note,
     shared: sharing != null && note.isShared,
     style: NoteRowStyle.row,
     clockOnly: clockOnly,
+    placeUnder: folders?.store.tree.folderOf(note.id),
+    covered: inside != null,
+    inside: inside,
   );
 }
 
@@ -750,6 +769,20 @@ extension on Sidebar {
 
   bool get _foldersTab => folders?.shown ?? false;
 
+  /// The cover of the notebook [note] is in, for its mark (KAP-1008): null
+  /// for a note in none, or one notebooks don't hold.
+  NotebookLook? _coverOf(Note note) {
+    if (!_files(note) || note.isTrashed) return null;
+    final tree = folders!.store.tree;
+    return switch (tree.folderOf(note.id)) {
+      final id? => switch (tree.byId(id)) {
+        final folder? => lookOf(folder),
+        null => null,
+      },
+      null => null,
+    };
+  }
+
   /// Whether Move to folder… files [note]: one of the person's own notes,
   /// which the Folders tab lists. Folders hold notes only, and an archived
   /// or Hidden note never shows in one.
@@ -757,6 +790,14 @@ extension on Sidebar {
       folders != null &&
       !_specialMode &&
       !note.isDrawing &&
+      (sharing == null || sidebarTabOf(note, sharing!) == SidebarTab.mine);
+
+  /// Whether [note] may be carried to a notebook: one of the reader's own
+  /// notes, not a drawing, outside Archive, Trash and Hidden.
+  bool _carries(Note note) =>
+      !_specialMode &&
+      !note.isDrawing &&
+      !note.isTrashed &&
       (sharing == null || sidebarTabOf(note, sharing!) == SidebarTab.mine);
 
   Widget _buildEmpty(BuildContext context) {
@@ -996,7 +1037,7 @@ extension on Sidebar {
   /// of them, which no pane takes and a folder files. Null where there is no
   /// pointer, or nowhere for it to go.
   NoteDragData? _dragOf(Note note) {
-    if (!AppPlatform.hasPointer) return null;
+    if (!AppPlatform.hasPointer && !holdsToDrag) return null;
     if (_picking && picks!.contains(note.id)) {
       final fileable = _fileable();
       return fileable.isEmpty
@@ -1010,7 +1051,12 @@ extension on Sidebar {
     }
     final fileable = [if (_files(note)) note.id];
     if (onOpenToSide == null && fileable.isEmpty) return null;
-    return NoteDragData(noteId: note.id, title: note.name, fileable: fileable);
+    return NoteDragData(
+      noteId: note.id,
+      title: note.name,
+      fileable: fileable,
+      cover: phone ? null : _coverOf(note),
+    );
   }
 
   /// The menu a right click or long press on a row opens while notes are
@@ -1369,6 +1415,8 @@ extension on Sidebar {
     bool previews = false,
     String? placeUnder,
     bool reveals = true,
+    bool covered = true,
+    String? inside,
   }) => MetaData(
     metaData: NotePickTarget(note.id),
     child: _noteRow(
@@ -1380,6 +1428,8 @@ extension on Sidebar {
       previews: previews,
       placeUnder: placeUnder,
       reveals: reveals,
+      covered: covered,
+      inside: inside,
     ),
   );
 
@@ -1392,6 +1442,8 @@ extension on Sidebar {
     bool previews = false,
     String? placeUnder,
     bool reveals = true,
+    bool covered = true,
+    String? inside,
   }) => NoteRow(
     key: ValueKey(note.id),
     note: note,
@@ -1404,6 +1456,8 @@ extension on Sidebar {
     laterDay: clockOnly ? null : _laterDay(note),
     givenDay: clockOnly ? _givenDay(note) : null,
     folders: _files(note) && !note.isTrashed ? folders?.store : null,
+    cover: covered && !phone ? _coverOf(note) : null,
+    inside: inside,
     engine: engine,
     now: now,
     query: query,
@@ -1428,6 +1482,8 @@ extension on Sidebar {
     onTap: () => onSelect(note.id),
     onOpenToSide: onOpenToSide == null ? null : () => onOpenToSide!(note.id),
     drag: _dragOf(note),
+    holdsToDrag: holdsToDrag,
+    lifts: liftsNotes && _carries(note),
     openElsewhere: openElsewhereIds.contains(note.id),
     changedElsewhere: changedElsewhere?.call(note.id) ?? false,
     revealed: reveals && note.id == revealId,
@@ -1510,7 +1566,7 @@ extension on Sidebar {
   List<Note> _shownPinned(SidebarNoteGroups groups) =>
       pinnedOnly || query.trim().isNotEmpty || onPinnedOnlyChanged == null
       ? groups.pinned
-      : groups.pinned.take(phone ? 5 : _pinnedFit).toList();
+      : groups.pinned.take(phone ? phonePinsShown : _pinnedFit).toList();
 
   /// How many pinned notes show over the rest before View all: six tiles
   /// on a desktop's list, and four drawings in Drawings.
@@ -1795,11 +1851,21 @@ extension on Sidebar {
     // A desktop's pinned notes as tiles, two across, with View all under
     // them while there are more than fit (KAP-1008).
     void pinTiles() {
-      if (pinned.isEmpty) return;
+      final tiles = <Widget Function()>[
+        for (final pin in notebookPins) () => pin,
+        for (final note in pinned)
+          () => _row(
+            note,
+            shared: sharing != null && note.isShared,
+            style: NoteRowStyle.tile,
+            reveals: false,
+          ),
+      ];
+      if (tiles.isEmpty) return;
       final gapBetween = NotePinTile.gap;
-      for (var index = 0; index < pinned.length; index += 2) {
+      for (var index = 0; index < tiles.length; index += 2) {
         if (index > 0) gap(gapBetween);
-        final pair = pinned.skip(index).take(2).toList();
+        final pair = tiles.skip(index).take(2).toList();
         rows.add(
           (context) => Padding(
             key: index == 0 ? const ValueKey('sidebar-pins') : null,
@@ -1807,17 +1873,8 @@ extension on Sidebar {
             child: Row(
               spacing: gapBetween,
               children: [
-                for (final note in [pair.first, pair.elementAtOrNull(1)])
-                  Expanded(
-                    child: note == null
-                        ? const SizedBox()
-                        : _row(
-                            note,
-                            shared: sharing != null && note.isShared,
-                            style: NoteRowStyle.tile,
-                            reveals: false,
-                          ),
-                  ),
+                for (final tile in [pair.first, pair.elementAtOrNull(1)])
+                  Expanded(child: tile == null ? const SizedBox() : tile()),
               ],
             ),
           ),
@@ -2364,7 +2421,23 @@ extension on Sidebar {
       // Home's Pinned, the one list with View all: up to five cards in a
       // sideways row. Elsewhere, Drawings, Shared or a folder, every pinned
       // note sits over the rest as the list draws it.
-      if (onOpenPinned case final onOpenPinned? when pinned.isNotEmpty) {
+      if (notebookCards.isNotEmpty) {
+        rows.add(
+          (_) => Padding(
+            padding: const EdgeInsets.only(top: 12, bottom: 6),
+            child: PhonePinnedCards(
+              key: const ValueKey('phone-notebook-cards'),
+              margin: margin,
+              children: notebookCards,
+            ),
+          ),
+        );
+      }
+      final notebooks = onOpenPinned == null
+          ? const <Widget>[]
+          : pinnedNotebooks.take(phonePinsShown).toList();
+      if (onOpenPinned case final onOpenPinned?
+          when pinned.isNotEmpty || notebooks.isNotEmpty) {
         rows.add(
           (_) => Padding(
             // 16 over it with the list's own 4 at the top.
@@ -2377,15 +2450,16 @@ extension on Sidebar {
                 ),
                 // Grows no further than the header's own controls, so the
                 // heading keeps its word at the largest text (KAP-485).
-                MediaQuery.withClampedTextScaling(
-                  maxScaleFactor: 1.3,
-                  child: ViewAllLink(
-                    key: const ValueKey('sidebar-view-all-pinned'),
-                    phone: true,
-                    count: groups.pinned.length,
-                    onPressed: onOpenPinned,
+                if (groups.pinned.isNotEmpty)
+                  MediaQuery.withClampedTextScaling(
+                    maxScaleFactor: 1.3,
+                    child: ViewAllLink(
+                      key: const ValueKey('sidebar-view-all-pinned'),
+                      phone: true,
+                      count: groups.pinned.length,
+                      onPressed: onOpenPinned,
+                    ),
                   ),
-                ),
               ],
             ),
           ),
@@ -2394,7 +2468,11 @@ extension on Sidebar {
           (_) => PhonePinnedCards(
             key: const ValueKey('phone-pinned-cards'),
             margin: margin,
-            children: [for (final note in pinned) pinnedCard(note)],
+            children: [
+              ...notebooks,
+              for (final note in pinned.take(phonePinsShown - notebooks.length))
+                pinnedCard(note),
+            ],
           ),
         );
       } else if (pinned.isNotEmpty) {
@@ -2549,6 +2627,7 @@ extension on Sidebar {
       // A phone's list clears the floating bar and its +.
       padding: EdgeInsets.only(top: _listTop, bottom: phone ? 120 : 40),
       itemCount: rows.length,
+      addAutomaticKeepAlives: false,
       itemBuilder: (context, index) => rows[index](context),
     );
     return _SeekRow(
@@ -2585,9 +2664,7 @@ extension on Sidebar {
         inFront: folders.inFront,
         onTab: folders.onTab,
         header: phoneTiles,
-        phone: phone,
         newFolder: folders.newFolder,
-        onMade: folders.onMade,
         below: switch (folderBelow) {
           (:final folder, :final notes) => (
             folder: folder,
@@ -2604,7 +2681,7 @@ extension on Sidebar {
         noteRow: (note, inset) => _row(
           note,
           shared: sharing != null && note.isShared,
-          style: phone ? NoteRowStyle.phoneFiled : NoteRowStyle.filed,
+          style: NoteRowStyle.phoneFiled,
           inset: inset,
         ),
       ),
@@ -3075,9 +3152,28 @@ class SidebarWindowBar extends StatelessWidget {
     this.countLabel,
     this.view,
     this.onBack,
+    this.onNewNotebook,
+    this.createTooltip,
+    this.onTitle,
   });
 
   final String title;
+
+  /// New notebook, before New, over the notebooks' tree: a book with a
+  /// plus, so it never reads as New. Null leaves it out.
+  final VoidCallback? onNewNotebook;
+
+  /// What New's tooltip says in place of "New note  ⌘N", as "New note in
+  /// Trips  ⌘N" while a notebook is open.
+  final String? createTooltip;
+
+  /// The title as a link, as "Notebooks" opens the page of all of them.
+  final void Function({required bool behind})? onTitle;
+
+  static Widget _dragUnlessPressable({
+    required bool pressable,
+    required Widget child,
+  }) => pressable ? child : WindowDragArea(child: child);
 
   /// Set on the Pinned list from View all, in Drawings and on a phone on its
   /// side: an arrow before the title goes back, as Esc does, and the count
@@ -3127,6 +3223,11 @@ class SidebarWindowBar extends StatelessWidget {
       line: 28,
       color: palette.textHeading,
     );
+    // The title grows with the text only to its largest step, 28, so a name
+    // as long as "Notebooks" stays whole beside the buttons.
+    final titleScaler = MediaQuery.textScalerOf(
+      context,
+    ).clamp(maxScaleFactor: 28 / 22);
     // A tablet's buttons keep 8 between their 44 pt targets while the bar
     // has room for its title beside them; narrower, they give up both, so
     // nothing runs off the bar's end.
@@ -3177,8 +3278,11 @@ class SidebarWindowBar extends StatelessWidget {
                         ],
                         Expanded(
                           // Its own drag region, because text takes the pointer
-                          // before the bar's can.
-                          child: WindowDragArea(
+                          // before the bar's can; but not where the title opens
+                          // a page, as the region's double click would hold its
+                          // tap.
+                          child: _dragUnlessPressable(
+                            pressable: onTitle != null,
                             child: Container(
                               padding: EdgeInsets.only(top: desktop ? 4 : 0),
                               alignment: AlignmentDirectional.centerStart,
@@ -3194,18 +3298,47 @@ class SidebarWindowBar extends StatelessWidget {
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
                                     Flexible(
-                                      child: Semantics(
-                                        header: true,
-                                        child: Text(
-                                          title,
-                                          key: const ValueKey(
-                                            'sidebar-space-title',
+                                      child: switch (onTitle) {
+                                        final onTitle? => Semantics(
+                                          header: true,
+                                          link: true,
+                                          onTap: () => onTitle(behind: false),
+                                          child: MouseRegion(
+                                            cursor: SystemMouseCursors.click,
+                                            child: GestureDetector(
+                                              behavior: HitTestBehavior.opaque,
+                                              onTap: () => onTitle(
+                                                behind: clickOpensTabBehind(),
+                                              ),
+                                              onTertiaryTapUp: (_) =>
+                                                  onTitle(behind: true),
+                                              child: Text(
+                                                title,
+                                                key: const ValueKey(
+                                                  'sidebar-space-title',
+                                                ),
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: titleStyle,
+                                                textScaler: titleScaler,
+                                              ),
+                                            ),
                                           ),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: titleStyle,
                                         ),
-                                      ),
+                                        null => Semantics(
+                                          header: true,
+                                          child: Text(
+                                            title,
+                                            key: const ValueKey(
+                                              'sidebar-space-title',
+                                            ),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: titleStyle,
+                                            textScaler: titleScaler,
+                                          ),
+                                        ),
+                                      },
                                     ),
                                     if (onBack != null) ...[
                                       const SizedBox(width: 6),
@@ -3228,10 +3361,26 @@ class SidebarWindowBar extends StatelessWidget {
                         ),
                         const SizedBox(width: 8),
                         if (view != null) ...[view, gap()],
+                        if (onNewNotebook case final onNewNotebook?) ...[
+                          CompactIconButton(
+                            key: const ValueKey('sidebar-new-notebook'),
+                            tooltip: 'New notebook',
+                            extent: extent,
+                            radius: AppRadii.control,
+                            onPressed: onNewNotebook,
+                            icon: KapyIcon(
+                              KapyIcons.notebookAdd,
+                              size: AppControlMetrics.iconAction,
+                            ),
+                          ),
+                          gap(),
+                        ],
                         if (onCreate != null) ...[
                           CompactIconButton(
                             key: const ValueKey('sidebar-new-note'),
-                            tooltip: newTooltip(noun, newNoteShortcut),
+                            tooltip:
+                                createTooltip ??
+                                newTooltip(noun, newNoteShortcut),
                             semanticLabel: 'New $noun',
                             extent: extent,
                             radius: AppRadii.control,
@@ -4140,17 +4289,9 @@ class PhoneFiltersButton extends StatelessWidget {
 }
 
 /// How a [NoteRow] draws its note: the desktop list's row or sticky card
-/// beside the spaces rail, a phone's row, or the Folders tab's note in an
-/// open folder ([filed], and on a phone [phoneFiled]).
-enum NoteRowStyle {
-  row,
-  tile,
-  drawingCard,
-  phoneCard,
-  touch,
-  filed,
-  phoneFiled,
-}
+/// beside the spaces rail, a phone's row, or a phone's Folders' note in an
+/// open folder ([phoneFiled]).
+enum NoteRowStyle { row, tile, drawingCard, phoneCard, touch, phoneFiled }
 
 /// One row in the note list.
 /// A list, [child], scrolled so the [RevealAtTop] in its row at [index]
@@ -4380,6 +4521,8 @@ class NoteRow extends StatefulWidget {
     required this.onTap,
     this.onOpenToSide,
     this.drag,
+    this.lifts = false,
+    this.holdsToDrag = false,
     this.openElsewhere = false,
     this.changedElsewhere = false,
     this.onPage = false,
@@ -4423,6 +4566,8 @@ class NoteRow extends StatefulWidget {
     this.now = DateTime.now,
     this.folders,
     this.placeUnder,
+    this.cover,
+    this.inside,
   });
 
   final Note note;
@@ -4436,7 +4581,7 @@ class NoteRow extends StatefulWidget {
   /// delete only takes it out of their notes.
   final bool theirs;
 
-  /// How far in a [NoteRowStyle.filed] or [NoteRowStyle.phoneFiled] note's
+  /// How far in a [NoteRowStyle.phoneFiled] note's
   /// icon sits in the folder tree.
   final double inset;
 
@@ -4511,6 +4656,14 @@ class NoteRow extends StatefulWidget {
   final String deleteLabel;
   final VoidCallback? onTogglePin;
 
+  /// Whether a hold that then moves lifts the note to carry it, its menu
+  /// gone, towards ☰ and a notebook (see [NoteLift]).
+  final bool lifts;
+
+  /// Whether a finger takes [drag] up by holding the row, which opens its
+  /// menu only when let go where it was held ([NoteDraggable.onHeld]).
+  final bool holdsToDrag;
+
   /// The chord that archives the open note, named in the menu beside the
   /// item that does the same thing. Null leaves the item unannotated.
   final ShortcutBinding? archiveShortcut;
@@ -4581,12 +4734,76 @@ class NoteRow extends StatefulWidget {
   /// names only the folders inside that one.
   final String? placeUnder;
 
+  /// The cover of the notebook the note is in, for its mark on a computer's
+  /// row and pin ([NoteListRowFace.cover]).
+  final NotebookLook? cover;
+
+  /// [NoteListRowFace.inside].
+  final String? inside;
+
   @override
   State<NoteRow> createState() => _NoteRowState();
 }
 
 class _NoteRowState extends State<NoteRow> {
   bool _hovering = false;
+  Offset? _heldAt;
+  bool _lifted = false;
+
+  @override
+  void dispose() {
+    if (_lifted) NoteLift.cancel();
+    super.dispose();
+  }
+
+  /// A hold opens the row's menu, or where the note can be carried, waits
+  /// to see whether the finger moves: let go in place, the menu opens, as
+  /// one opened under the finger would take it from the drag.
+  void _held(BuildContext context, LongPressStartDetails details) {
+    if (!widget.lifts) {
+      unawaited(_showContextMenu(context, details.globalPosition));
+      return;
+    }
+    _heldAt = details.globalPosition;
+  }
+
+  /// Past [NotebooksSidebar.liftAfter] the hold lifts the note, which
+  /// follows the finger.
+  void _heldMoved(BuildContext context, LongPressMoveUpdateDetails details) {
+    final at = details.globalPosition;
+    if (_lifted) return NoteLift.move(at);
+    final from = _heldAt;
+    if (from == null || (at - from).distance <= NotebooksSidebar.liftAfter) {
+      return;
+    }
+    _lifted = true;
+    NoteLift.start(
+      context,
+      noteId: widget.note.id,
+      title: widget.note.name,
+      at: at,
+    );
+  }
+
+  /// The system took the finger (a back gesture, a call): a lifted note
+  /// goes back where it was, with no menu.
+  void _lost() {
+    _heldAt = null;
+    if (!_lifted) return;
+    _lifted = false;
+    NoteLift.cancel();
+  }
+
+  void _letGo(BuildContext context, LongPressEndDetails details) {
+    final held = _heldAt;
+    _heldAt = null;
+    if (!_lifted) {
+      if (held != null) unawaited(_showContextMenu(context, held));
+      return;
+    }
+    _lifted = false;
+    NoteLift.drop();
+  }
 
   @override
   void initState() {
@@ -4690,6 +4907,9 @@ class _NoteRowState extends State<NoteRow> {
   }
 
   /// Right-click on desktop, long-press on touch, or the row's More button.
+  /// Whether a hold takes the row up rather than opening its menu.
+  bool get _heldDrags => widget.holdsToDrag && widget.drag != null;
+
   Future<void> _showContextMenu(BuildContext context, Offset position) async {
     _joinPicks();
     final menu = _menu();
@@ -4862,6 +5082,7 @@ class _NoteRowState extends State<NoteRow> {
         hovering: lit,
         ringed: ringed,
         picking: picking,
+        cover: widget.cover,
       ),
       NoteRowStyle.drawingCard => DrawingCardFace(
         note: note,
@@ -4872,13 +5093,6 @@ class _NoteRowState extends State<NoteRow> {
         locked: widget.locked,
         shared: widget.shared,
         picking: picking,
-      ),
-      NoteRowStyle.filed => TreeNoteFace(
-        note: note,
-        inset: widget.inset,
-        selected: widget.selected,
-        hovering: lit,
-        ringed: ringed,
       ),
       NoteRowStyle.phoneFiled => PhoneTreeNoteFace(
         note: note,
@@ -4895,6 +5109,8 @@ class _NoteRowState extends State<NoteRow> {
       ),
       NoteRowStyle.row || NoteRowStyle.touch => NoteListRowFace(
         touch: touch,
+        cover: touch ? null : widget.cover,
+        inside: touch ? null : widget.inside,
         timeMark: upcoming && (touch || live == null)
             ? (noteTime.alert ? ReminderIcons.bell : KapyIcons.scheduleRounded)
             : null,
@@ -5039,9 +5255,15 @@ class _NoteRowState extends State<NoteRow> {
           onSecondaryTapDown: !hasMenu
               ? null
               : (details) => _showContextMenu(context, details.globalPosition),
-          onLongPressStart: !hasMenu
+          onLongPressStart: !hasMenu || _heldDrags
               ? null
-              : (details) => _showContextMenu(context, details.globalPosition),
+              : (details) => _held(context, details),
+          onLongPressMoveUpdate: !hasMenu || !widget.lifts
+              ? null
+              : (details) => _heldMoved(context, details),
+          onLongPressEnd: !hasMenu || !widget.lifts
+              ? null
+              : (details) => _letGo(context, details),
           behavior: HitTestBehavior.opaque,
           child: Listener(
             // A middle click opens the note in a tab behind, as a
@@ -5052,6 +5274,7 @@ class _NoteRowState extends State<NoteRow> {
                 widget.onOpenInNewTab!();
               }
             },
+            onPointerCancel: (_) => _lost(),
             child: face,
           ),
         ),
@@ -5133,7 +5356,13 @@ class _NoteRowState extends State<NoteRow> {
     // Dragged onto the panes, to open beside a note there or in its place,
     // or onto a folder to file it there.
     return switch (widget.drag) {
-      final drag? => NoteDraggable(data: drag, child: previewed),
+      final drag? => NoteDraggable(
+        data: drag,
+        onHeld: _heldDrags
+            ? (at) => unawaited(_showContextMenu(context, at))
+            : null,
+        child: previewed,
+      ),
       null => previewed,
     };
   }
@@ -5801,9 +6030,22 @@ class PhoneListTitle extends StatelessWidget {
     this.onBack,
     this.trailing,
     this.handwritten = false,
+    this.onMenu,
+    this.menuDot = false,
+    this.onMore,
+    this.onRenamed,
   });
 
   final String title;
+
+  /// While set, the title is a field renaming the page's notebook, which
+  /// gets what it says once Return or a tap elsewhere ends it.
+  final ValueChanged<String>? onRenamed;
+
+  /// ☰ before the title, which opens the notebooks sidebar, with Shared's
+  /// dot on it; null for none.
+  final VoidCallback? onMenu;
+  final bool menuDot;
 
   /// Set for a tab's own title, Folders' and Kapy AI's: handwritten at
   /// Home's Notes size, as Refine D sets a phone's screen titles.
@@ -5819,10 +6061,27 @@ class PhoneListTitle extends StatelessWidget {
   /// At the row's end, such as the S that opens Settings.
   final Widget? trailing;
 
+  /// ··· before [trailing], with where it sits, for the page's own menu,
+  /// such as a notebook's actions.
+  final ValueChanged<Rect>? onMore;
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final onBack = this.onBack;
+    final style = handwritten
+        ? handTitle(size: 30, line: 36, color: palette.textHeading)
+        : uiStyle(
+            AppTypeScale.spaceTitle,
+            32,
+            FontWeight.w600,
+            palette.textHeading,
+          );
+    if (onRenamed case final onRenamed?) {
+      return _bar(
+        palette,
+        NotebookNameField(initial: title, style: style, onDone: onRenamed),
+      );
+    }
     final heading = Semantics(
       header: true,
       label: count == null ? title : '$title, $count',
@@ -5835,16 +6094,9 @@ class PhoneListTitle extends StatelessWidget {
             child: Text(
               title,
               key: const ValueKey('phone-list-title'),
-              maxLines: 1,
+              maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: handwritten
-                  ? handTitle(size: 30, line: 36, color: palette.textHeading)
-                  : uiStyle(
-                      AppTypeScale.spaceTitle,
-                      32,
-                      FontWeight.w600,
-                      palette.textHeading,
-                    ),
+              style: style,
             ),
           ),
           if (count != null) ...[
@@ -5863,18 +6115,30 @@ class PhoneListTitle extends StatelessWidget {
         ],
       ),
     );
+    return _bar(palette, heading);
+  }
+
+  Widget _bar(CalcPalette palette, Widget heading) {
+    final onBack = this.onBack;
+    final onMenu = this.onMenu;
+    final back = onBack == null
+        ? null
+        : IconButton(
+            key: const ValueKey('page-back'),
+            tooltip: 'Back',
+            onPressed: onBack,
+            constraints: const BoxConstraints.tightFor(width: 44, height: 44),
+            padding: EdgeInsets.zero,
+            color: palette.textPrimary,
+            icon: KapyIcon(KapyIcons.arrowBackRounded, size: 22),
+          );
+    final menu = onMenu == null
+        ? null
+        : SidebarMenuButton(onPressed: onMenu, dot: menuDot);
     return PhoneTitleBar(
-      leading: onBack == null
-          ? null
-          : IconButton(
-              key: const ValueKey('page-back'),
-              tooltip: 'Back',
-              onPressed: onBack,
-              constraints: const BoxConstraints.tightFor(width: 44, height: 44),
-              padding: EdgeInsets.zero,
-              color: palette.textPrimary,
-              icon: KapyIcon(KapyIcons.arrowBackRounded, size: 22),
-            ),
+      leading: back != null && menu != null
+          ? Row(mainAxisSize: MainAxisSize.min, children: [back, menu])
+          : back ?? menu,
       // Home's titles are 44 tall to tap, their words a quarter of the way
       // down the room that leaves them: the same box puts this one on their
       // line.
@@ -5886,7 +6150,24 @@ class PhoneListTitle extends StatelessWidget {
           child: heading,
         ),
       ),
-      trailing: [?trailing],
+      trailing: [
+        if (onMore case final onMore?)
+          Builder(
+            builder: (button) => IconButton(
+              key: const ValueKey('page-list-more'),
+              tooltip: 'More',
+              onPressed: () {
+                final box = button.findRenderObject()! as RenderBox;
+                onMore(box.localToGlobal(Offset.zero) & box.size);
+              },
+              constraints: const BoxConstraints.tightFor(width: 44, height: 44),
+              padding: EdgeInsets.zero,
+              color: palette.textPrimary,
+              icon: KapyIcon(KapyIcons.moreHorizontalRounded, size: 22),
+            ),
+          ),
+        ?trailing,
+      ],
     );
   }
 }

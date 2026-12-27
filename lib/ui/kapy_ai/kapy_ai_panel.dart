@@ -23,7 +23,7 @@ import '../context_menu.dart';
 import '../dictation_button.dart';
 import '../editor/change_wash.dart';
 import '../editor/editor_context_menu.dart';
-import '../editor_panes.dart' show NoteDragData;
+import '../editor_panes.dart' show NoteDragData, NoteDraggable;
 import '../regular_width.dart';
 import '../side_panel.dart';
 import '../window_pane.dart';
@@ -852,7 +852,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
 
   void _talkWayOn(KapyTalkWayOn way, String? noteId) {
     switch (way) {
-      case KapyTalkWayOn.again:
+      case KapyTalkWayOn.again || KapyTalkWayOn.newTalk:
         widget.onTalk?.call(noteId);
       case KapyTalkWayOn.settings:
         unawaited(openMicrophoneSettings());
@@ -1543,7 +1543,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
           widget.noteOf(details.data.noteId) != null,
       onAcceptWithDetails: (details) {
         final id = details.data.noteId;
-        if (id == widget.controller.noteId) return;
+        if (id == widget.controller.noteId || !NoteDraggable.landing) return;
         widget.controller.mention(
           KapyMention(
             kind: KapyMentionKind.note,

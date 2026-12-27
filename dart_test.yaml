@@ -5,3 +5,9 @@
 #   KAPYNOTES_E2E_TOKEN=<token> flutter test --tags live
 tags:
   live:
+  # Tests that only mean something on a Mac, where the window's own buttons
+  # are drawn over the app, and skip everywhere else. The Goldens job runs
+  # them on its Mac runner:
+  #
+  #   flutter test --tags mac $(git grep -l "tags: 'mac'" -- 'test/*_test.dart')
+  mac:

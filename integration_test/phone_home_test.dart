@@ -121,8 +121,18 @@ void main() {
       final work = folderStore.create('Work')!;
       final clients = folderStore.create('Clients', parentId: work.id)!;
       final acme = folderStore.create('Acme', parentId: clients.id)!;
-      folderStore.create('Product');
+      final product = folderStore.create('Product')!;
       final personal = folderStore.create('Personal')!;
+      // Covers of their own, the same on every run.
+      for (final (folder, colour) in [
+        (work, 'slate'),
+        (clients, 'sea'),
+        (acme, 'peach'),
+        (product, 'lilac'),
+        (personal, 'sage'),
+      ]) {
+        folderStore.setLook(folder.id, NotebookLook(colour));
+      }
       folderStore.file([trip, reading], personal.id);
       folderStore.file([offsite], work.id);
       folderStore.file([call, if (renewalInAcme) renewal], acme.id);
@@ -348,8 +358,8 @@ void main() {
     await shot(tester, 'large-text');
   });
 
-  testWidgets("the bar's boards, dark: Folders with Drawings (M02), Drawings "
-      'from Folders (M03) and the + menu open (M05)', (tester) async {
+  testWidgets("the bar's boards, dark: the Notebooks sidebar (KAP-1004), "
+      'Drawings from it (M03) and the + menu open (M05)', (tester) async {
     await launch(tester, folders: true);
     prefs.appearance = AppearanceMode.dark;
     await tester.pumpAndSettle();
@@ -365,25 +375,25 @@ void main() {
     }
 
     final title = find.byKey(const ValueKey('phone-list-title'));
-    await tap('home-title-folders');
-    expect(find.byKey(const ValueKey('phone-folders')), findsOneWidget);
-    expect(find.byKey(const ValueKey('folders-drawings-tile')), findsOneWidget);
-    expect(find.textContaining('Deck flow · '), findsOneWidget);
-    for (final name in ['Work', 'Clients', 'Acme', 'Product', 'Personal']) {
+    await tap('sidebar-menu');
+    expect(find.byKey(const ValueKey('sidebar-panel')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('sidebar-place-drawings')),
+      findsOneWidget,
+    );
+    for (final name in ['Work', 'Product', 'Personal']) {
       expect(find.text(name), findsOneWidget, reason: name);
     }
-    expect(find.text('Not in a notebook'), findsNothing);
-    expect(find.byKey(const ValueKey('folders-upcoming-tile')), findsNothing);
-    await board('m02-folders');
+    expect(find.text('Upcoming'), findsNothing);
+    await board('notebooks-sidebar');
 
-    await tap('folders-drawings-tile');
+    await tap('sidebar-place-drawings');
     expect(tester.widget<Text>(title).data, 'Drawings');
     expect(find.byKey(const ValueKey('page-back')), findsOneWidget);
     expect(find.text('Recent'), findsOneWidget);
     await board('m03-drawings');
 
     await tap('bar-notes');
-    await tap('home-title-notes');
     await tester.longPress(find.byKey(const ValueKey('phone-new')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('phone-new-dim')), findsOneWidget);
@@ -394,9 +404,9 @@ void main() {
     expect(find.byKey(const ValueKey('phone-new-close')), findsNothing);
   });
 
-  testWidgets("Folders lists only folders, and a folder's Add notes is a sheet "
-      'of the notes in no folder: three ticked, then added, and Undo takes '
-      'them back out (KAP-342)', (tester) async {
+  testWidgets("a notebook's Add notes is a sheet of the notes in no "
+      'notebook: three ticked, then added, and Undo takes them back out '
+      '(KAP-342)', (tester) async {
     await launch(
       tester,
       folders: true,
@@ -418,17 +428,25 @@ void main() {
       await screenshot('phone-$name-${mode.name}');
     }
 
+    // Clients sits in Work, which the sidebar unfolds to reach it. Work's
+    // page under the sidebar can show a card named Clients too, so the name
+    // is looked for in the sidebar.
+    Future<void> openNotebook(String name) async {
+      await tap(find.byKey(const ValueKey('sidebar-menu')));
+      final panel = find.byKey(const ValueKey('sidebar-panel'));
+      Finder inPanel() => find.descendant(of: panel, matching: find.text(name));
+      if (inPanel().evaluate().isEmpty) {
+        await tap(find.bySemanticsLabel('Unfold Work'));
+      }
+      await tap(inPanel());
+    }
+
     final sheet = find.byKey(const ValueKey('add-notes'));
     Finder inSheet(String text) =>
         find.descendant(of: sheet, matching: find.text(text));
     for (final mode in [AppearanceMode.dark, AppearanceMode.light]) {
       prefs.appearance = mode;
-      await tap(find.byKey(const ValueKey('home-title-folders')));
-      expect(find.text('Not in a notebook'), findsNothing);
-      expect(row('Groceries'), findsNothing);
-      await board('folders-only-folders', mode);
-
-      await tap(find.text('Clients'));
+      await openNotebook('Clients');
       await tap(find.byKey(const ValueKey('phone-add-notes')));
       expect(inSheet('Add notes to Clients'), findsOneWidget);
       expect(inSheet('Groceries'), findsOneWidget);
@@ -464,17 +482,21 @@ void main() {
       await tap(find.byKey(const ValueKey('page-back')));
     }
   });
-  testWidgets("a folder's page counts what it lists: Renewal notes, in Acme "
-      "for the day after tomorrow, is out of Clients' title until its day, "
-      'and the tree still counts it (KAP-352)', (tester) async {
+
+  testWidgets("a notebook's page counts what it lists: Renewal notes, in "
+      "Acme for the day after tomorrow, is out of Clients' title until its "
+      'day, and the sidebar still counts it (KAP-352)', (tester) async {
     await launch(tester, folders: true, renewalInAcme: true);
     Future<void> tap(Finder finder) async {
       await tester.tap(finder);
       await tester.pumpAndSettle();
     }
 
-    await tap(find.byKey(const ValueKey('home-title-folders')));
-    await shot(tester, 'kap352-folders');
+    await tap(find.byKey(const ValueKey('sidebar-menu')));
+    if (find.text('Clients').evaluate().isEmpty) {
+      await tap(find.bySemanticsLabel('Unfold Work'));
+    }
+    await shot(tester, 'kap352-sidebar');
     await tap(find.text('Clients'));
     expect(row('Call with Arjun'), findsOneWidget);
     expect(row('Renewal notes'), findsNothing);

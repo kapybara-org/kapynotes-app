@@ -172,8 +172,8 @@ void main() {
     matching: find.text(label),
   );
 
-  /// The app as it launches, then Folders' Shared tile, which opens Shared as
-  /// a page.
+  /// The app as it launches, then the sidebar's Shared, which opens Shared
+  /// as a page.
   ///
   /// Launching, the app restores the account itself, which swaps in a
   /// sharing of its own that hears about the spaces a moment later. Until it
@@ -182,7 +182,7 @@ void main() {
   /// to know Trip budget's space, then goes back until the bar is there.
   Future<void> openSharedPage(
     WidgetTester tester, {
-    String? foldersShot,
+    String? sidebarShot,
   }) async {
     prefs.load();
     shortcuts.load();
@@ -206,42 +206,32 @@ void main() {
     });
     await tester.pumpAndSettle();
     final home = find.byKey(const ValueKey('note-back'));
-    final folders = find.byKey(const ValueKey('home-title-folders'));
+    final menu = find.byKey(const ValueKey('sidebar-menu'));
     for (
       var taps = 0;
-      taps < 3 && folders.evaluate().isEmpty && home.evaluate().isNotEmpty;
+      taps < 3 && menu.evaluate().isEmpty && home.evaluate().isNotEmpty;
       taps++
     ) {
       await tester.tap(home);
       await tester.pumpAndSettle();
     }
-    // Notes' tab opens on the heading it was left on, here maybe Shared's
-    // page of Folders: the bar's Notes takes that to the tree, and the
-    // Notes heading is where the run starts.
-    if (folders.evaluate().isEmpty) {
-      await tester.tap(find.byKey(const ValueKey('bar-notes')));
-      await tester.pumpAndSettle();
-    }
-    await tester.tap(find.byKey(const ValueKey('home-title-notes')));
+    // Notes' tab may open on Shared's page, which the bar's Notes takes back
+    // to Notes, where the run starts.
+    await tester.tap(find.byKey(const ValueKey('bar-notes')));
     await tester.pumpAndSettle();
-    // Shared's news shows on the next thing to tap: the Folders heading,
-    // then Shared's tile.
-    if (foldersShot != null) {
-      expect(
-        find.byKey(const ValueKey('home-title-folders-dot')),
-        findsOneWidget,
-      );
+    expect(find.byKey(const ValueKey('home-title-notes')), findsOneWidget);
+    // Shared's news shows on the next thing to tap: ☰, then the sidebar's
+    // Shared.
+    if (sidebarShot != null) {
+      expect(find.byKey(const ValueKey('sidebar-menu-dot')), findsOneWidget);
     }
-    await tester.tap(folders);
+    await tester.tap(menu);
     await tester.pumpAndSettle();
-    final tile = find.byKey(const ValueKey('folders-shared-tile'));
-    expect(tile, findsOneWidget, reason: 'Folders, with its Shared tile');
-    if (foldersShot != null) {
-      expect(
-        find.byKey(const ValueKey('folders-shared-invitations')),
-        findsOneWidget,
-      );
-      await settledShot(tester, foldersShot);
+    final tile = find.byKey(const ValueKey('sidebar-place-shared'));
+    expect(tile, findsOneWidget, reason: 'the sidebar, with Shared');
+    if (sidebarShot != null) {
+      expect(find.byKey(const ValueKey('sidebar-shared-dot')), findsOneWidget);
+      await settledShot(tester, sidebarShot);
     }
     await tester.tap(tile);
     await tester.pumpAndSettle();
@@ -694,7 +684,7 @@ void main() {
       });
       await openSharedPage(
         tester,
-        foldersShot: 'phone-sharing-folders-invitation-waiting',
+        sidebarShot: 'phone-sharing-sidebar-invitation-waiting',
       );
 
       final card = find.byKey(ValueKey('sidebar-invite-$token'));

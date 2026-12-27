@@ -690,6 +690,26 @@ void main() {
     await talk.end();
   });
 
+  testWidgets('too long, Start a new talk starts one about the same note', (
+    tester,
+  ) async {
+    asDesktop();
+    final talk = await started();
+    final ai = FakeKapyAi(pro: true)
+      ..talkShown = talk
+      ..talkAbout = 'arjun';
+    final again = <String?>[];
+    await pump(tester, ai, panel(), onTalk: again.add);
+    connection.say({'t': 'end', 'reason': 'too-long', 'usage': _usage});
+    await tester.pump();
+    expect(find.text('That talk ran as long as a talk can'), findsOneWidget);
+    expect(find.text('Start a new talk'), findsOneWidget);
+    expect(find.text('Try again'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('kapy-talk-way-newTalk')));
+    expect(again, ['arjun']);
+    await talk.end();
+  });
+
   testWidgets('lost, Try again starts a new talk about the same note', (
     tester,
   ) async {
