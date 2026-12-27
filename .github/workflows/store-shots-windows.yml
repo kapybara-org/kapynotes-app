@@ -77,6 +77,7 @@ jobs:
         shell: bash
         env:
           KAPYNOTES_DEVICE_SHOTS: windows
+          KAPYNOTES_WINDOWS_DIAG: '1'
         run: >-
           flutter drive --no-pub -d windows
           --driver test_driver/integration_test.dart
