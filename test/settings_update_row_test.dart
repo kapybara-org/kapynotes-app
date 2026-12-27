@@ -601,8 +601,8 @@ void main() {
           );
           expect(
             find.text(
-              "This version can't update this AppImage by itself. Download "
-              'opens it in your browser, to install the same way as this one.',
+              "This AppImage can't update itself to the new version. "
+              'Download opens it in your browser, to use in place of this one.',
             ),
             findsOne,
           );

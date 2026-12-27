@@ -166,8 +166,8 @@ extension _AboutSection on _SettingsDialogState {
           'your browser, to install the same way as this one.';
     }
     if (updates.hasNoPackage) {
-      return "This version can't update this AppImage by itself. Download "
-          'opens it in your browser, to install the same way as this one.';
+      return "This AppImage can't update itself to the new version. "
+          'Download opens it in your browser, to use in place of this one.';
     }
     if (!updates.autoDownload) {
       return 'Checks for updates daily. Nothing downloads until you choose '
