@@ -362,7 +362,16 @@ class _KapyTalkViewState extends State<KapyTalkView> {
             ),
           ),
           if (problem != null)
-            _Problem(problem: problem, onWayOn: widget.onWayOn)
+            // At the largest text what stopped the talk scrolls in a third
+            // of the screen, leaving the row below it in sight.
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(context).height / 3,
+              ),
+              child: SingleChildScrollView(
+                child: _Problem(problem: problem, onWayOn: widget.onWayOn),
+              ),
+            )
           else
             AnimatedOpacity(
               opacity: _choosingSpeed ? 0 : 1,
@@ -856,6 +865,11 @@ class _CallButton extends StatelessWidget {
             Text(
               caption,
               maxLines: 1,
+              // No larger than the app's bars let words grow, so the row of
+              // four stays one row at the largest text.
+              textScaler: MediaQuery.textScalerOf(
+                context,
+              ).clamp(maxScaleFactor: 1.3),
               style: kapyText(
                 12,
                 16,

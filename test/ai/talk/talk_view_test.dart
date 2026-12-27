@@ -88,20 +88,23 @@ void main() {
     void Function({required bool saved})? onTalkEnded,
     VoidCallback? onUpgrade,
     bool inSheet = false,
+    double textScale = 1,
+    double width = 380,
   }) async {
     await tester.pumpWidget(
       MaterialApp(
         theme: KapyTheme.light(),
         debugShowCheckedModeBanner: false,
         home: MediaQuery(
-          data: const MediaQueryData(
-            size: Size(400, 800),
+          data: MediaQueryData(
+            size: const Size(400, 800),
             disableAnimations: true,
+            textScaler: TextScaler.linear(textScale),
           ),
           child: Scaffold(
             body: Center(
               child: SizedBox(
-                width: 380,
+                width: width,
                 height: 720,
                 child: KapyAiPanel(
                   kapyAi: ai,
@@ -468,6 +471,32 @@ void main() {
     expect(find.text('Type instead'), findsOneWidget);
     expect(find.byKey(const ValueKey('kapy-talk-way-pro')), findsNothing);
     await talk.end();
+  });
+
+  testWidgets('at the largest text on a phone, the call row and every '
+      'stopped one fit', (tester) async {
+    asDesktop();
+    final talk = await started();
+    final ai = FakeKapyAi(pro: true)..talkShown = talk;
+    await pump(tester, ai, panel(), textScale: 3.1, width: 393, inSheet: true);
+    expect(tester.takeException(), isNull, reason: 'the call row');
+    await talk.end();
+    for (final way in ['used-up', 'too-long', 'signed-out', 'busy', 'failed']) {
+      connection = FakeConnection();
+      final stopped = await started();
+      await pump(
+        tester,
+        FakeKapyAi(pro: true)..talkShown = stopped,
+        panel(),
+        textScale: 3.1,
+        width: 393,
+        inSheet: true,
+      );
+      connection.say({'t': 'end', 'reason': way, 'usage': _usage});
+      await tester.pump();
+      expect(tester.takeException(), isNull, reason: way);
+      expect(find.text('Type instead'), findsOneWidget, reason: way);
+    }
   });
 
   testWidgets('a microphone that is off says where to turn it on', (
