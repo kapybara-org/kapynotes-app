@@ -51,6 +51,7 @@ import 'phone_link_test.dart' as phone_link;
 import 'phone_note_open_test.dart' as phone_note_open;
 import 'phone_note_page_test.dart' as phone_note_page;
 import 'phone_note_swipe_test.dart' as phone_note_swipe;
+import 'phone_notebooks_sidebar_test.dart' as phone_notebooks_sidebar;
 import 'phone_page_turn_test.dart' as phone_page_turn;
 import 'phone_recap_rail_test.dart' as phone_recap_rail;
 import 'phone_recap_story_test.dart' as phone_recap_story;
@@ -61,6 +62,7 @@ import 'phone_remove_noise_test.dart' as phone_remove_noise;
 import 'phone_share_test.dart' as phone_share;
 import 'phone_sharing_test.dart' as phone_sharing;
 import 'phone_tab_swipe_test.dart' as phone_tab_swipe;
+import 'phone_talk_test.dart' as phone_talk;
 import 'phone_tasks_test.dart' as phone_tasks;
 import 'phone_time_line_test.dart' as phone_time_line;
 import 'phone_trash_test.dart' as phone_trash;
@@ -94,6 +96,7 @@ const _tests = <String, void Function()>{
   'phone_note_open': phone_note_open.main,
   'phone_note_page': phone_note_page.main,
   'phone_note_swipe': phone_note_swipe.main,
+  'phone_notebooks_sidebar': phone_notebooks_sidebar.main,
   'phone_page_turn': phone_page_turn.main,
   'phone_recap_rail': phone_recap_rail.main,
   'phone_recap_story': phone_recap_story.main,
@@ -104,6 +107,7 @@ const _tests = <String, void Function()>{
   'phone_share': phone_share.main,
   'phone_sharing': phone_sharing.main,
   'phone_tab_swipe': phone_tab_swipe.main,
+  'phone_talk': phone_talk.main,
   'phone_tasks': phone_tasks.main,
   'phone_time_line': phone_time_line.main,
   'phone_trash': phone_trash.main,

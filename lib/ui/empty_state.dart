@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/platform.dart';
 import '../core/theme.dart';
+import '../data/folders.dart' show NotebookLook;
 import '../data/note.dart';
 import 'keycap.dart';
 import 'notes_list.dart'
@@ -13,7 +14,12 @@ import 'tasks/task_marks.dart' show metaStyle, uiStyle;
 typedef RecentDrawing = ({Note note, String date});
 
 /// A note a day's own page lists, as the notes list's row draws it.
-typedef DayNote = ({Note note, NoteGlance glance, String date});
+typedef DayNote = ({
+  Note note,
+  NoteGlance glance,
+  String date,
+  NotebookLook? cover,
+});
 
 /// One thing an empty place offers to do next: its words, what it does, and
 /// the key that does it too, where one does.
@@ -510,7 +516,7 @@ class _DayNoteRowState extends State<_DayNoteRow> {
 
   @override
   Widget build(BuildContext context) {
-    final (:note, :glance, :date) = widget.entry;
+    final (:note, :glance, :date, :cover) = widget.entry;
     return InkWell(
       key: ValueKey('day-page-note-${note.id}'),
       onTap: () => widget.onOpen(note.id),
@@ -527,6 +533,7 @@ class _DayNoteRowState extends State<_DayNoteRow> {
         selected: false,
         hovering: _hovering,
         touch: widget.touch,
+        cover: widget.touch ? null : cover,
       ),
     );
   }

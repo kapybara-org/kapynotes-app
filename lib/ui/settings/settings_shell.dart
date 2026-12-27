@@ -314,7 +314,9 @@ TextSpan _planWords(BuildContext context, String line, TextStyle style) =>
     final plan = billing?.entitlements;
     // The plan as the Account page's chip says it; paused only when the
     // account's own notes really are held back for want of Pro.
-    final sync = account.sync?.personalNeedsPro ?? false
+    final sync = billing?.deviceWaiting ?? false
+        ? 'Not syncing yet'
+        : account.sync?.personalNeedsPro ?? false
         ? 'Sync paused'
         : 'Synced';
     return (

@@ -1,5 +1,6 @@
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
@@ -385,6 +386,152 @@ void main() {
         expect(find.text('9 days'), findsOneWidget);
       });
     }
+  }
+
+  // At double-size text and past it, the streak's words keep inside the
+  // rail rather than spilling past its edges (rc-log734 add.12).
+  for (final scale in const [2.0, 3.1]) {
+    for (final days in const [1, 12, 365]) {
+      for (final touch in [false, true]) {
+        final which = touch ? "a tablet's rail" : 'the rail';
+        testWidgets('at ${scale}x text, $days-day streak words stay inside '
+            '$which', (tester) async {
+          if (touch) {
+            AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+          }
+          final streak = WritingStreak(days: days, wroteToday: true);
+          final Widget bar = touch
+              ? TouchRail(
+                  space: TouchSpace.notes,
+                  onSelected: (_) {},
+                  onCreate: () {},
+                  onSettings: () {},
+                  streak: streak,
+                )
+              : rail(streak: streak);
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: KapyTheme.dark(),
+              home: MediaQuery(
+                data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+                child: Material(
+                  child: Align(
+                    alignment: Alignment.topLeft,
+                    child: SizedBox(height: 900, child: bar),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+
+          final edges = tester.getRect(find.byWidget(bar));
+          final words = find.descendant(
+            of: find.byKey(
+              ValueKey(touch ? 'touch-rail-streak' : 'rail-streak'),
+            ),
+            matching: find.text(days == 1 ? '1 day' : '$days days'),
+          );
+          expect(words, findsOneWidget);
+          final drawn = tester.getRect(words);
+          const inset = StreakMark.railInset;
+          expect(drawn.left, greaterThanOrEqualTo(edges.left + inset - 1e-6));
+          expect(drawn.right, lessThanOrEqualTo(edges.right - inset + 1e-6));
+          expect(
+            drawn.height,
+            greaterThan(14),
+            reason: 'the words still grow with the text, as far as fits',
+          );
+          final paragraph = tester.renderObject<RenderParagraph>(words);
+          expect(
+            paragraph.size.width,
+            greaterThanOrEqualTo(
+              paragraph.getMaxIntrinsicWidth(double.infinity) - 1e-6,
+            ),
+            reason: 'the words are shown whole, not cut off at the edge',
+          );
+        });
+      }
+    }
+  }
+
+  // A touch rail's tiles grow taller with the text rather than spill their
+  // names, which all shrink together to where the longest fits inside the
+  // rail's width (KAP-1008).
+  for (final scale in const [1.0, 2.0, 3.1]) {
+    testWidgets('at ${scale}x text, every place on a touch rail keeps its '
+        'name whole inside its tile, every name the same size', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      final bar = TouchRail(
+        space: TouchSpace.folders,
+        onSelected: (_) {},
+        onCreate: () {},
+        onSettings: () {},
+        tasks: true,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.light(),
+          home: MediaQuery(
+            data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+            child: Material(
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(height: 1200, child: bar),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      final edges = tester.getRect(find.byWidget(bar));
+      const places = {
+        TouchSpace.notes: 'Notes',
+        TouchSpace.folders: 'Notebooks',
+        TouchSpace.kapyAi: 'Kapy AI',
+        TouchSpace.tasks: 'Tasks',
+        TouchSpace.calendar: 'Calendar',
+      };
+      final sizes = <double>{};
+      for (final MapEntry(key: space, value: name) in places.entries) {
+        final tile = find.byKey(ValueKey('touch-rail-${space.name}'));
+        expect(tile, findsOneWidget, reason: name);
+        final words = find.descendant(of: tile, matching: find.text(name));
+        expect(words, findsOneWidget, reason: name);
+        final tileRect = tester.getRect(tile);
+        final drawn = tester.getRect(words);
+        expect(tileRect.height, greaterThanOrEqualTo(60), reason: name);
+        expect(drawn.left, greaterThanOrEqualTo(edges.left), reason: name);
+        expect(drawn.right, lessThanOrEqualTo(edges.right), reason: name);
+        expect(drawn.top, greaterThanOrEqualTo(tileRect.top), reason: name);
+        expect(
+          drawn.bottom,
+          lessThanOrEqualTo(tileRect.bottom + 1e-6),
+          reason: name,
+        );
+        final paragraph = tester.renderObject<RenderParagraph>(words);
+        expect(
+          paragraph.size.width,
+          greaterThanOrEqualTo(
+            paragraph.getMaxIntrinsicWidth(double.infinity) - 1e-6,
+          ),
+          reason: '$name is shown whole, not cut off',
+        );
+        expect(
+          drawn.width,
+          moreOrLessEquals(paragraph.size.width, epsilon: 0.5),
+          reason: '$name is set at its size, not shrunk again to fit',
+        );
+        sizes.add(
+          (paragraph.textScaler.scale(100) * 1000).roundToDouble() / 1000,
+        );
+      }
+      expect(sizes, hasLength(1), reason: 'one size for every name');
+      if (scale == 1) expect(sizes.single, 100);
+    });
   }
 
   testWidgets('a run of days shows as a flame, and no run shows nothing', (

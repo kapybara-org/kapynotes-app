@@ -7,6 +7,7 @@ import 'package:kapy_notes/ai/kapy_memory.dart';
 import 'package:kapy_notes/ai/note_actions.dart' show kapyAiResearch;
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/appearance.dart';
+import 'package:kapy_notes/core/escape_key.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/core/toast.dart';
@@ -41,6 +42,7 @@ import 'package:kapy_notes/ui/kapy_ai/kapy_ai_panel.dart';
 import 'package:kapy_notes/ui/window_pane.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_settings.dart';
 import 'package:kapy_notes/ui/page_pane.dart';
+import 'package:kapy_notes/ui/split_view.dart' show PageStart;
 import 'package:kapy_notes/ui/spaces_rail.dart';
 import 'package:kapy_notes/ui/settings_dialog.dart';
 import 'package:kapy_notes/ui/settings_rows.dart';
@@ -759,6 +761,38 @@ void main() {
       expect(_panel, findsNothing);
     });
 
+    testWidgets('with a tooltip showing in it, one Esc closes the panel', (
+      tester,
+    ) async {
+      EscapeKey.install();
+      notes.create(body: 'Trip budget');
+      await _pump(tester);
+      await _toggleWithKeys(tester);
+      expect(_panel, findsOneWidget);
+
+      final chats = find.descendant(
+        of: _panel,
+        matching: find.byTooltip('New chat'),
+      );
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(chats.first));
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byType(Overlay),
+          matching: find.text('New chat'),
+        ),
+        findsWidgets,
+      );
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(_panel, findsNothing);
+    }, variant: TargetPlatformVariant.desktop());
+
     testWidgets(
       'a click elsewhere in it leaves the panel focused, and Esc then '
       'closes it',
@@ -1081,10 +1115,7 @@ void main() {
       Toast.show(tester.element(_panel), 'Copied');
       await tester.pumpAndSettle();
 
-      expect(
-        tester.getCenter(notice).dx,
-        tester.getCenter(find.byType(PagePane)).dx,
-      );
+      expect(tester.getCenter(notice).dx, _pageCentre(tester));
       expect(
         tester.getRect(notice).right,
         lessThan(tester.getRect(_panel).left),
@@ -1101,10 +1132,7 @@ void main() {
       Toast.show(tester.element(_panel), 'Copied');
       await tester.pumpAndSettle();
 
-      expect(
-        tester.getCenter(notice).dx,
-        tester.getCenter(find.byType(PagePane)).dx,
-      );
+      expect(tester.getCenter(notice).dx, _pageCentre(tester));
       expect(
         tester.getRect(notice).right,
         lessThan(tester.getRect(_panel).left),
@@ -2038,9 +2066,9 @@ void main() {
         await tester.tap(back);
         await tester.pumpAndSettle();
       }
-      await tester.tap(find.byKey(const ValueKey('home-title-folders')));
+      await tester.tap(find.byKey(const ValueKey('sidebar-menu')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('folders-drawings-tile')));
+      await tester.tap(find.byKey(const ValueKey('sidebar-place-drawings')));
       await tester.pumpAndSettle();
       await searchFromField(tester);
       expect(
@@ -3227,6 +3255,20 @@ void main() {
         .widget<Text>(find.byKey(const ValueKey('kapy-ask-bar-words')))
         .data!;
 
+    for (final shows in [true, false]) {
+      testWidgets('Talk is in the box only while the server lets the account '
+          'talk (${shows ? 'it does' : 'it does not'})', (tester) async {
+        ai.talkShows = shows;
+        await pumpPhone(tester);
+        await tap(tester, bar);
+        expect(box, findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('kapy-talk')),
+          shows ? findsOneWidget : findsNothing,
+        );
+      });
+    }
+
     for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
       testWidgets('on ${platform.name}, the bar, its box, the answer and its '
           'picker name no desktop keys or clicks (KAP-115)', (tester) async {
@@ -3501,17 +3543,14 @@ void main() {
       expect(words(tester), 'Search or ask Kapy');
     });
 
-    testWidgets("Folders' and Drawings' fields still name what they search", (
-      tester,
-    ) async {
+    testWidgets("Drawings' field still names what it searches", (tester) async {
       Finder well(String words) => find.descendant(
         of: find.byKey(const ValueKey('sidebar-search-field')),
         matching: find.text(words),
       );
       await pumpPhone(tester, folders: FolderStore(store));
-      await tap(tester, find.byKey(const ValueKey('home-title-folders')));
-      expect(well('Search notebooks'), findsOneWidget);
-      await tap(tester, find.byKey(const ValueKey('folders-drawings-tile')));
+      await tap(tester, find.byKey(const ValueKey('sidebar-menu')));
+      await tap(tester, find.byKey(const ValueKey('sidebar-place-drawings')));
       expect(well('Search drawings'), findsOneWidget);
     });
 
@@ -3521,7 +3560,7 @@ void main() {
       kapyAiAvailable = false;
       await pumpPhone(tester);
       expect(words(tester), 'Search notes, tasks and events');
-      expect(find.byKey(const ValueKey('home-title-folders')), findsOneWidget);
+      expect(find.byKey(const ValueKey('sidebar-menu')), findsOneWidget);
     });
 
     testWidgets('an answer put away while it is written leaves a dot, and a '
@@ -3751,4 +3790,14 @@ void main() {
       expect(chips, findsNothing);
     });
   });
+}
+
+/// The middle of the page, past the pane with the rail and the list, which
+/// the page runs under along with the window's row on a Mac.
+double _pageCentre(WidgetTester tester) {
+  final page = tester.getRect(find.byType(PagePane));
+  final start = find.byType(PageStart).evaluate().isEmpty
+      ? page.left
+      : tester.widget<PageStart>(find.byType(PageStart)).start;
+  return (start + page.right) / 2;
 }

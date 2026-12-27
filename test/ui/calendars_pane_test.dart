@@ -59,13 +59,14 @@ Future<void> _open(
   Brightness brightness = Brightness.dark,
   ReminderScheduler? reminders,
   bool keepsRunning = true,
+  LayoutPrefs? layoutPrefs,
 }) async {
   tester.view.physicalSize = const Size(1000, 1100);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final store = MemoryLocalStore();
   final Widget dialog = SettingsDialog(
-    layoutPrefs: LayoutPrefs(store),
+    layoutPrefs: layoutPrefs ?? LayoutPrefs(store),
     shortcuts: ShortcutPrefs(store)..load(),
     rates: RatesRepository(store),
     notes: NotesStore(store),
@@ -93,6 +94,19 @@ Future<void> _open(
   );
   await tester.pumpAndSettle();
 }
+
+/// [name] in a calendar's row under its account, not in the menu bar's
+/// list of the same calendars.
+Finder _listed(String name) => find.descendant(
+  of: find.byWidgetPredicate(
+    (widget) =>
+        widget.key is ValueKey<String> &&
+        (widget.key! as ValueKey<String>).value.startsWith(
+          'calendars-calendar-',
+        ),
+  ),
+  matching: find.text(name),
+);
 
 void main() {
   late MemorySecureStore keychain;
@@ -369,7 +383,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('calendars-apple')));
     await tester.pumpAndSettle();
     expect(source.prefs.deviceCalendarsOn, isTrue);
-    expect(find.text('Home'), findsOneWidget);
+    expect(_listed('Home'), findsOneWidget);
   }, variant: _on(TargetPlatform.macOS));
 
   testWidgets('a calendar\'s box shows or hides it, and its colour can be '
@@ -456,7 +470,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('sam@rivera.studio'), findsOneWidget);
-      expect(find.text('Work'), findsOneWidget);
+      expect(_listed('Work'), findsOneWidget);
       expect(source.accounts.single.needsReconnecting, isFalse);
       expect(find.text('sam@rivera.studio · Signed out'), findsNothing);
     },
@@ -654,6 +668,335 @@ void main() {
       reason: 'the choice stays for next time',
     );
   }, variant: _on(TargetPlatform.macOS));
+
+  group('upcoming meetings in the menu bar', () {
+    testWidgets('the Mac: Name and time until another is picked, under Menu '
+        'bar between Show and Meeting notes, kept on this device', (
+      tester,
+    ) async {
+      _follow();
+      final store = MemoryLocalStore();
+      final source = fakeSource(keychain: keychain, store: store);
+      addTearDown(source.dispose);
+      final layout = LayoutPrefs(MemoryLocalStore())
+        ..keepRunningInBackground = true;
+      await _open(tester, source, layoutPrefs: layout);
+      final row = find.byKey(const ValueKey('calendars-menu-bar'));
+      expect(find.text('Menu bar'), findsOneWidget);
+      expect(
+        find.descendant(of: row, matching: find.text('Upcoming meetings')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: row, matching: find.text('Name and time')),
+        findsOneWidget,
+      );
+      expect(
+        tester.getTopLeft(row).dy,
+        greaterThan(
+          tester
+              .getTopLeft(find.byKey(const ValueKey('calendars-declined')))
+              .dy,
+        ),
+      );
+      expect(
+        tester.getTopLeft(row).dy,
+        lessThan(
+          tester
+              .getTopLeft(
+                find.byKey(const ValueKey('calendars-meeting-details')),
+              )
+              .dy,
+        ),
+      );
+      expect(
+        find.byKey(const ValueKey('calendars-menu-bar-keep-running')),
+        findsNothing,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('calendars-menu-bar-button')));
+      await tester.pumpAndSettle();
+      expect(
+        [
+          for (final shown in MenuBarMeetings.values)
+            tester
+                .widget<Text>(
+                  find.descendant(
+                    of: find.byKey(
+                      ValueKey('calendars-menu-bar-${shown.name}'),
+                    ),
+                    matching: find.byType(Text),
+                  ),
+                )
+                .data,
+        ],
+        ['Name and time', 'Only the time', 'Off'],
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('calendars-menu-bar-timeOnly')),
+      );
+      await tester.pumpAndSettle();
+      expect(CalendarPrefs(store).menuBarMeetings, MenuBarMeetings.timeOnly);
+      expect(
+        find.descendant(of: row, matching: find.text('Only the time')),
+        findsOneWidget,
+      );
+      expect(
+        calendarSearchEntries(
+          source,
+        ).firstWhere((entry) => entry.target == 'calendars-menu-bar').value,
+        'Only the time',
+      );
+    }, variant: _on(TargetPlatform.macOS));
+
+    testWidgets('what counts by the icon: each calendar that is on, ticked '
+        'at first, only meetings with others, Appears and the time left; Off '
+        'takes them away', (tester) async {
+      _follow();
+      await connectAccounts(keychain, [googleAccount()]);
+      final source = make();
+      final prefs = source.prefs
+        ..deviceCalendarsOn = true
+        ..setShown(_holidays, false);
+      await _open(
+        tester,
+        source,
+        layoutPrefs: LayoutPrefs(MemoryLocalStore())
+          ..keepRunningInBackground = true,
+      );
+      Finder row(CalendarInfo calendar) =>
+          find.byKey(ValueKey('calendars-menu-bar-calendar-${calendar.key}'));
+      Future<void> tap(Finder finder) async {
+        await tester.ensureVisible(finder);
+        await tester.pumpAndSettle();
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+      }
+
+      String count() => tester
+          .widget<Text>(
+            find
+                .descendant(
+                  of: find.byKey(
+                    const ValueKey('calendars-menu-bar-calendars'),
+                  ),
+                  matching: find.byType(Text),
+                )
+                .last,
+          )
+          .data!;
+      expect(row(_home), findsOneWidget);
+      expect(row(_work), findsOneWidget);
+      expect(
+        row(_holidays),
+        findsNothing,
+        reason: 'a calendar that is off in Kapy Notes is never read',
+      );
+      expect(count(), '2 of 2');
+      expect(
+        find.byKey(const ValueKey('calendars-menu-bar-calendars-note')),
+        findsOneWidget,
+      );
+
+      await tap(row(_home));
+      expect(prefs.inMenuBar(_home), isFalse);
+      expect(prefs.inMenuBar(_work), isTrue);
+      expect(count(), '1 of 2');
+      expect(
+        tester.getSemantics(row(_home)),
+        isNot(matchesSemantics(isChecked: true)),
+      );
+
+      expect(prefs.menuBarOnlyWithOthers, isFalse);
+      await tap(find.byKey(const ValueKey('calendars-menu-bar-others')));
+      expect(prefs.menuBarOnlyWithOthers, isTrue);
+
+      await tap(
+        find.byKey(const ValueKey('calendars-menu-bar-appears-button')),
+      );
+      expect(
+        [
+          for (final appears in menuBarAppearances)
+            tester
+                .widget<Text>(
+                  find.descendant(
+                    of: find.byKey(
+                      ValueKey(
+                        'calendars-menu-bar-appears-${appears.inMinutes}',
+                      ),
+                    ),
+                    matching: find.byType(Text),
+                  ),
+                )
+                .data,
+        ],
+        [
+          'A day before',
+          '3 hours before',
+          '1 hour before',
+          '15 minutes before',
+        ],
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('calendars-menu-bar-appears-60')),
+      );
+      await tester.pumpAndSettle();
+      expect(prefs.menuBarAppears, const Duration(hours: 1));
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('calendars-menu-bar-appears')),
+          matching: find.text('1 hour before'),
+        ),
+        findsOneWidget,
+      );
+
+      expect(prefs.menuBarTimeLeft, isTrue);
+      await tap(find.byKey(const ValueKey('calendars-menu-bar-left')));
+      expect(prefs.menuBarTimeLeft, isFalse);
+      expect(
+        {
+          for (final entry in calendarSearchEntries(source))
+            if ((entry.target ?? '').startsWith('calendars-menu-bar-'))
+              entry.title: entry.value,
+        },
+        {
+          'Only meetings with other people': 'On',
+          'Appears': '1 hour before',
+          'Time left once it starts': 'Off',
+        },
+      );
+
+      prefs.menuBarMeetings = MenuBarMeetings.off;
+      await tester.pumpAndSettle();
+      for (final key in [
+        'calendars-menu-bar-calendars',
+        'calendars-menu-bar-others',
+        'calendars-menu-bar-appears',
+        'calendars-menu-bar-left',
+        'calendars-menu-bar-calendars-note',
+      ]) {
+        expect(find.byKey(ValueKey(key)), findsNothing, reason: key);
+      }
+      expect(row(_work), findsNothing);
+      expect(find.byKey(const ValueKey('calendars-menu-bar')), findsOneWidget);
+    }, variant: _on(TargetPlatform.macOS));
+
+    testWidgets("its menu's lines are a computer's menu lines, as tall as "
+        "the meeting reminder's beside it", (tester) async {
+      _follow();
+      final store = MemoryLocalStore();
+      CalendarPrefs(store).meetingReminders = true;
+      final source = fakeSource(keychain: keychain, store: store);
+      addTearDown(source.dispose);
+      final layout = LayoutPrefs(MemoryLocalStore())
+        ..keepRunningInBackground = true;
+      await _open(tester, source, layoutPrefs: layout);
+
+      await tester.tap(find.byKey(const ValueKey('calendars-menu-bar-button')));
+      await tester.pumpAndSettle();
+      final shown = [
+        for (final each in MenuBarMeetings.values)
+          tester
+              .getSize(find.byKey(ValueKey('calendars-menu-bar-${each.name}')))
+              .height,
+      ];
+      await tester.tap(
+        find.byKey(
+          ValueKey('calendars-menu-bar-${MenuBarMeetings.values.first.name}'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(const ValueKey('calendars-meeting-lead-button')),
+      );
+      await tester.pumpAndSettle();
+      final lead = tester
+          .getSize(find.byKey(const ValueKey('calendars-meeting-lead-0')))
+          .height;
+      expect(lead, 28, reason: 'a menu line beside a pointer');
+      expect(shown, everyElement(lead));
+    }, variant: _on(TargetPlatform.macOS));
+
+    testWidgets('not kept running in the menu bar, it says where they show, '
+        'and Keep running leads there; Off says nothing', (tester) async {
+      _follow();
+      final source = fakeSource(keychain: keychain);
+      addTearDown(source.dispose);
+      await _open(tester, source);
+      final note = find.byKey(
+        const ValueKey('calendars-menu-bar-keep-running'),
+      );
+      expect(note, findsOneWidget);
+      expect(
+        find.textContaining(
+          'Shows only while Kapy Notes keeps running in the menu bar.',
+        ),
+        findsOneWidget,
+      );
+      source.prefs.menuBarMeetings = MenuBarMeetings.off;
+      await tester.pumpAndSettle();
+      expect(note, findsNothing);
+      source.prefs.menuBarMeetings = MenuBarMeetings.nameAndTime;
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('calendars-menu-bar-keep-running-link')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('keep-running-toggle')), findsOneWidget);
+    }, variant: _on(TargetPlatform.macOS));
+
+    testWidgets('with no calendar on in Kapy Notes, there is no list, so no '
+        'note about it', (tester) async {
+      _follow();
+      final source = fakeSource(keychain: keychain);
+      addTearDown(source.dispose);
+      await _open(tester, source);
+      expect(find.byKey(const ValueKey('calendars-menu-bar')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('calendars-menu-bar-calendars')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('calendars-menu-bar-calendars-note')),
+        findsNothing,
+      );
+    }, variant: _on(TargetPlatform.macOS));
+
+    for (final (platform, heading) in [
+      (TargetPlatform.windows, 'Notification area'),
+      (TargetPlatform.linux, 'System tray'),
+    ]) {
+      testWidgets('${platform.name}: headed $heading', (tester) async {
+        _follow();
+        final source = fakeSource(keychain: keychain);
+        addTearDown(source.dispose);
+        await _open(tester, source);
+        expect(find.text(heading), findsOneWidget);
+        expect(find.byKey(const ValueKey('calendars-menu-bar')), findsOne);
+        expect(
+          calendarSearchEntries(
+            source,
+          ).firstWhere((entry) => entry.target == 'calendars-menu-bar').group,
+          heading,
+        );
+      }, variant: _on(platform));
+    }
+
+    testWidgets('a phone has no menu bar, so no such row', (tester) async {
+      _follow();
+      final source = fakeSource(keychain: keychain, signIn: signIn);
+      addTearDown(source.dispose);
+      await _open(tester, source);
+      expect(find.byKey(const ValueKey('calendars-menu-bar')), findsNothing);
+      expect(
+        calendarSearchEntries(
+          source,
+        ).where((entry) => entry.target == 'calendars-menu-bar'),
+        isEmpty,
+      );
+    }, variant: _on(TargetPlatform.iOS));
+  });
 
   group("the meeting reminder when this device can't remind", () {
     late ReminderScheduler reminders;
@@ -983,7 +1326,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(source.accounts, [googleAccount()]);
       expect(find.text('sam@rivera.studio'), findsOneWidget);
-      expect(find.text('Work'), findsOneWidget);
+      expect(_listed('Work'), findsOneWidget);
     }, variant: _on(TargetPlatform.linux));
   });
 

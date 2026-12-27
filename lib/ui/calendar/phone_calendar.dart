@@ -38,6 +38,8 @@ class PhoneCalendar extends StatefulWidget {
     required this.actions,
     required this.now,
     this.account,
+    this.onMenu,
+    this.menuDot = false,
   });
 
   /// Which day is shown, kept by the window.
@@ -49,6 +51,11 @@ class PhoneCalendar extends StatefulWidget {
 
   /// The account's avatar, which opens Settings, at the title's end.
   final Widget? account;
+
+  /// ☰ before the title, which opens the notebooks sidebar, with Shared's
+  /// dot on it; null for none.
+  final VoidCallback? onMenu;
+  final bool menuDot;
 
   @override
   State<PhoneCalendar> createState() => _PhoneCalendarState();
@@ -131,6 +138,8 @@ class _PhoneCalendarState extends State<PhoneCalendar> {
             PhoneListTitle(
               title: 'Calendar',
               handwritten: true,
+              onMenu: widget.onMenu,
+              menuDot: widget.menuDot,
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [

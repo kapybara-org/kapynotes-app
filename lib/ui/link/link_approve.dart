@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../billing/entitlements.dart' show DevicePlaces;
 import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../core/toast.dart';
@@ -38,23 +39,43 @@ typedef LinkAnswer = ({bool link, bool copySettings});
 
 /// Asks before anything moves: a dialog on a computer, a sheet on a phone.
 /// It closes by itself, with null, once the link stops waiting for it.
+///
+/// With every one of the account's device [places] in use, it says first, in
+/// one line, that the new device will wait; Link stays the main action.
 Future<LinkAnswer?> showLinkPrompt(
   BuildContext context, {
   required ApprovingLink link,
   required DeviceAuthenticator authenticator,
+  DevicePlaces? places,
 }) => showSheetOrDialog<LinkAnswer>(
   context,
-  builder: (asSheet) =>
-      _LinkPrompt(link: link, asSheet: asSheet, authenticator: authenticator),
+  builder: (asSheet) => _LinkPrompt(
+    link: link,
+    asSheet: asSheet,
+    authenticator: authenticator,
+    places: places,
+  ),
 );
+
+/// The line before Link when the new device would wait for a place, or null
+/// while there is room, or nothing limits the account's devices.
+String? linkWaitsLine(DevicePlaces? places) {
+  final count = places?.places;
+  if (places == null || count == null || places.used < count) return null;
+  final add = places.canAdd ? ' or add it' : '';
+  return 'You’re using $count of $count devices. After linking, it waits to '
+      'sync until you sign one out$add.';
+}
 
 class _LinkPrompt extends StatefulWidget {
   const _LinkPrompt({
     required this.link,
     required this.asSheet,
     required this.authenticator,
+    this.places,
   });
 
+  final DevicePlaces? places;
   final ApprovingLink link;
   final bool asSheet;
   final DeviceAuthenticator authenticator;
@@ -237,6 +258,31 @@ class _LinkPromptState extends State<_LinkPrompt> {
             color: p.textSecondary,
           ),
         ),
+        if (linkWaitsLine(widget.places) case final waits?) ...[
+          SizedBox(height: phone ? 14 : 10),
+          Container(
+            key: const ValueKey('link-prompt-waits'),
+            padding: EdgeInsets.symmetric(
+              horizontal: phone ? 12 : 10,
+              vertical: phone ? 10 : 8,
+            ),
+            decoration: BoxDecoration(
+              color: Theme.of(
+                context,
+              ).colorScheme.primary.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(AppRadii.control),
+            ),
+            child: Text(
+              waits,
+              style: chromeStyle(
+                size: phone ? 14 : 12,
+                line: phone ? 19 : 16,
+                weight: AppWeight.regular,
+                color: p.textPrimary,
+              ),
+            ),
+          ),
+        ],
         SizedBox(height: phone ? 14 : 10),
         settings,
         SizedBox(height: phone ? 16 : 14),
@@ -365,6 +411,7 @@ mixin _Approving<T extends StatefulWidget> on State<T> {
       context,
       link: link,
       authenticator: authenticator,
+      places: account.billing?.devicePlaces,
     );
     _prompting = false;
     if (!mounted || view.phase != LinkPhase.asking) return;

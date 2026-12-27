@@ -46,7 +46,9 @@ extension _GeneralSection on _SettingsDialogState {
         _Suggestion(
           id: 'sign-in',
           title: 'Sign in to sync your notes',
-          line: 'Keep them on every device, encrypted.',
+          line: account.planTerms?.devicePlaces == null
+              ? 'Keep them on every device, encrypted.'
+              : 'Keep them on your other devices, encrypted.',
           icon: SettingsIcon(
             SettingsSection.account,
             size: touch ? 20 : 18,

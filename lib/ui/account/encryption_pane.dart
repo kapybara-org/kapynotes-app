@@ -12,7 +12,7 @@ import '../../sync/device_name.dart';
 import '../../sync/key_bundle.dart';
 import '../../sync/link_api.dart' show shownDeviceText;
 import '../../sync/recovery_key.dart';
-import '../../sync/sync_api.dart' show protocolVersion;
+import '../../sync/sync_api.dart' show protocolKeyGenerations;
 import '../control_surface.dart';
 import '../editor/editor_context_menu.dart';
 import '../settings_rows.dart';
@@ -223,7 +223,8 @@ Future<void> showKeyChangeDialog(
   if (context.mounted) Toast.show(context, 'New recovery key saved');
 }
 
-/// Where a device stands after a reset: a build older than [protocolVersion]
+/// Where a device stands after a reset: a build older than
+/// [protocolKeyGenerations]
 /// keeps its notes but cannot sync until it is updated to [release].
 String resetDeviceLine(ResetDevice device, String? release, {DateTime? now}) {
   final ago = (now ?? DateTime.now()).difference(device.lastSeenAt);
@@ -235,7 +236,9 @@ String resetDeviceLine(ResetDevice device, String? release, {DateTime? now}) {
       ? 'synced ${ago.inHours} ${ago.inHours == 1 ? 'hour' : 'hours'} ago'
       : 'synced ${ago.inDays} ${ago.inDays == 1 ? 'day' : 'days'} ago';
   final protocol = device.protocol;
-  if (release == null || protocol == null || protocol >= protocolVersion) {
+  if (release == null ||
+      protocol == null ||
+      protocol >= protocolKeyGenerations) {
     return synced;
   }
   return '$synced · needs Kapy Notes $release to sync after a reset';
@@ -531,7 +534,7 @@ class _KeyChangeDialogState extends State<_KeyChangeDialog> {
         ),
         if (preview.release != null &&
             preview.devices.any(
-              (d) => d.protocol != null && d.protocol! < protocolVersion,
+              (d) => d.protocol != null && d.protocol! < protocolKeyGenerations,
             ))
           _Line(
             'A device on an older version keeps its notes, and syncs again '

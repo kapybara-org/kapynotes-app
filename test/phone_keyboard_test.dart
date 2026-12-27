@@ -210,8 +210,8 @@ void main() {
         notes.create(body: 'Lisbon trip\nBook the Sintra train');
         await _pump(tester, platform);
         await _home(tester);
-        await _tap(tester, find.byKey(const ValueKey('home-title-folders')));
-        await _tap(tester, find.byKey(const ValueKey('folders-drawings-tile')));
+        await _tap(tester, find.byKey(const ValueKey('sidebar-menu')));
+        await _tap(tester, find.byKey(const ValueKey('sidebar-place-drawings')));
         await _tap(tester, find.byKey(const ValueKey('sidebar-search-box')));
         final field = find.byKey(const ValueKey('command-menu-field'));
         expect(_typing(tester, field), isTrue);

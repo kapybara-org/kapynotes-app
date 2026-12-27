@@ -68,6 +68,21 @@ String _windowsManifest({String version = '1.0.1', int build = 2}) =>
       },
     });
 
+/// latest-linux.json as the release job writes it now: an AppImage for
+/// each processor beside the page the other packages are fetched from.
+String _linuxManifest({String version = '1.0.1', int build = 2}) => jsonEncode({
+  ...jsonDecode(_manifest(version: version, build: build)) as Map,
+  'downloadUrl': 'https://kapynotes.com/download',
+  'appImage': {
+    for (final arch in ['x86_64', 'aarch64'])
+      arch: {
+        'url': 'https://dl.example.test/KapyNotes-$version-$arch.AppImage',
+        'length': arch == 'x86_64' ? 2048 : 4096,
+        'dsaSignature': 'c2lnbmF0dXJl',
+      },
+  },
+});
+
 void _seedAvailable(LocalStore store, {String version = '1.0.1'}) =>
     store.put('updates.v1', {
       'available': {'version': version, 'build': 2, 'notesUrl': ''},
@@ -489,6 +504,40 @@ void main() {
     },
   );
 
+  test('keeps each AppImage the Linux manifest names, and drops any it '
+      'cannot trust', () async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
+    final store = _MemoryStore();
+    final manifest = jsonDecode(_linuxManifest()) as Map<String, Object?>;
+    (manifest['appImage'] as Map)['riscv64'] = {
+      'url': 'http://dl.example.test/KapyNotes-1.0.1-riscv64.AppImage',
+      'length': 10,
+      'dsaSignature': 'c2lnbmF0dXJl',
+    };
+    (manifest['appImage'] as Map)['armhf'] = 'nothing';
+    final checker = _checker(
+      store,
+      client: MockClient((_) async => http.Response(jsonEncode(manifest), 200)),
+    );
+
+    await checker.check();
+    checker.dispose();
+    final reopened = _checker(
+      store,
+      client: MockClient((_) async => fail('the cache answers')),
+    )..loadCache();
+
+    final appImages = reopened.available!.appImages;
+    expect(appImages.keys, ['x86_64', 'aarch64']);
+    expect(
+      appImages['aarch64']!.url.toString(),
+      'https://dl.example.test/KapyNotes-1.0.1-aarch64.AppImage',
+    );
+    expect(appImages['aarch64']!.length, 4096);
+    expect(reopened.available!.downloadPage, 'https://kapynotes.com/download');
+    reopened.dispose();
+  });
+
   group('downloads and installs', () {
     test('a release is downloaded as soon as a check finds it', () async {
       final store = _MemoryStore();
@@ -746,6 +795,56 @@ void main() {
       expect(checker.downloadError, 'The downloaded update was damaged');
       expect(checker.isReadyToInstall, isFalse);
       expect(checker.hasUpdate, isTrue, reason: 'so Download is offered');
+      checker.dispose();
+    });
+
+    test('an AppImage downloads its own and quits for the new one to '
+        'start', () async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
+      final store = _MemoryStore();
+      final installer = FakeUpdateInstaller();
+      final checker = _checker(
+        store,
+        client: MockClient((_) async => http.Response(_linuxManifest(), 200)),
+        installer: installer,
+      );
+      var quits = 0;
+      checker.onBeforeQuitForUpdate = () async => quits++;
+
+      await checker.checkIfDue();
+      await pumpEventQueue();
+      expect(installer.downloads.single.appImages['x86_64']?.length, 2048);
+      installer.finish();
+      await pumpEventQueue();
+      expect(checker.isReadyToInstall, isTrue);
+
+      expect(await checker.installAndRestart(), isTrue);
+      expect(installer.installs, 1);
+      expect(quits, 1);
+      checker.dispose();
+    });
+
+    test('Linux reads the manifest again for a notice cached without '
+        'its AppImages', () async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
+      final store = _MemoryStore();
+      _seedAvailable(store);
+      var requests = 0;
+      final installer = FakeUpdateInstaller();
+      final checker = _checker(
+        store,
+        client: MockClient((_) async {
+          requests++;
+          return http.Response(_linuxManifest(), 200);
+        }),
+        installer: installer,
+      );
+
+      await checker.checkIfDue();
+      await pumpEventQueue();
+
+      expect(requests, 1);
+      expect(installer.downloads.single.appImages.keys, ['x86_64', 'aarch64']);
       checker.dispose();
     });
 

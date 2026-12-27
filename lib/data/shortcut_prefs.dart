@@ -14,6 +14,7 @@ enum ShortcutAction {
   newTask,
   newDrawing,
   showNotes,
+  showNotebooks,
   showTasks,
   showCalendar,
   showDrawings,
@@ -72,6 +73,7 @@ extension ShortcutActionCopy on ShortcutAction {
     ShortcutAction.newTask => 'New task',
     ShortcutAction.newDrawing => 'New drawing',
     ShortcutAction.showNotes => 'Go to Notes',
+    ShortcutAction.showNotebooks => 'Go to Notebooks',
     ShortcutAction.showTasks => 'Go to Tasks',
     ShortcutAction.showCalendar => 'Go to Calendar',
     ShortcutAction.showDrawings => 'Go to Drawings',
@@ -131,6 +133,7 @@ extension ShortcutActionCopy on ShortcutAction {
     ShortcutAction.newTask => 'Add a task from anywhere',
     ShortcutAction.newDrawing => 'Start a blank drawing from anywhere',
     ShortcutAction.showNotes => 'Open your notes',
+    ShortcutAction.showNotebooks => 'Open your notebooks',
     ShortcutAction.showTasks => 'Open Tasks',
     ShortcutAction.showCalendar => 'Open Calendar',
     ShortcutAction.showDrawings => 'Open Drawings',
@@ -804,6 +807,10 @@ class ShortcutPrefs extends ChangeNotifier {
       ShortcutAction.showCalendar => _section(
         LogicalKeyboardKey.digit6,
         PhysicalKeyboardKey.digit6,
+      ),
+      ShortcutAction.showNotebooks => _section(
+        LogicalKeyboardKey.digit7,
+        PhysicalKeyboardKey.digit7,
       ),
       // Control on both platforms, and the one pair of defaults that does not
       // follow [useMeta]. Cmd+Tab is the macOS application switcher: the window

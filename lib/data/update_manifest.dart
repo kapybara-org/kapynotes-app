@@ -6,6 +6,7 @@ class AvailableUpdate {
     required this.notesUrl,
     this.downloadPage = '',
     this.windows,
+    this.appImages = const {},
   });
 
   final String version;
@@ -13,15 +14,19 @@ class AvailableUpdate {
   final String notesUrl;
 
   /// Where a Linux copy sends its user to fetch the release, from
-  /// `latest-linux.json`. Linux has no installer of the app's own, and the
-  /// release is installed the way the running copy was: an AppImage, a .deb
-  /// or a tarball.
+  /// `latest-linux.json`. Only the AppImage installs a release itself; the
+  /// .deb and the tarball are installed the way the running copy was.
   final String downloadPage;
 
   /// The Windows installer and its signature. Null in a manifest written
   /// before the app downloaded its own updates, and in any that simply leaves
   /// it out — macOS never needs it, because Sparkle reads its own appcast.
   final UpdatePackage? windows;
+
+  /// The AppImage for each processor, keyed as the release names them
+  /// (`x86_64`, `aarch64`), from `latest-linux.json`'s `appImage` block.
+  /// Empty in a feed written before the AppImage updated itself.
+  final Map<String, UpdatePackage> appImages;
 
   static AvailableUpdate? fromJson(Object? decoded) {
     if (decoded is! Map) return null;
@@ -37,7 +42,16 @@ class AvailableUpdate {
       notesUrl: notes is String ? notes : '',
       downloadPage: download is String ? download : '',
       windows: UpdatePackage.fromJson(decoded['windows']),
+      appImages: _packagesByArchitecture(decoded['appImage']),
     );
+  }
+
+  static Map<String, UpdatePackage> _packagesByArchitecture(Object? decoded) {
+    if (decoded is! Map) return const {};
+    return {
+      for (final MapEntry(:key, :value) in decoded.entries)
+        if (key is String) key: ?UpdatePackage.fromJson(value),
+    };
   }
 
   Map<String, Object?> toJson() => {
@@ -46,10 +60,16 @@ class AvailableUpdate {
     'notesUrl': notesUrl,
     if (downloadPage.isNotEmpty) 'downloadUrl': downloadPage,
     if (windows != null) 'windows': windows!.toJson(),
+    if (appImages.isNotEmpty)
+      'appImage': {
+        for (final MapEntry(:key, :value) in appImages.entries)
+          key: value.toJson(),
+      },
   };
 }
 
-/// One installer, as the release job describes it in `latest.json`.
+/// One installer or AppImage, as the release job describes it in
+/// `latest.json` or `latest-linux.json`.
 class UpdatePackage {
   const UpdatePackage({
     required this.url,
