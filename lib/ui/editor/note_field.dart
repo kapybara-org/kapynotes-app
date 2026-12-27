@@ -3289,9 +3289,6 @@ class _SideBarDrag extends OneSequenceGestureRecognizer {
   String get debugDescription => 'code block scrollbar drag';
 }
 
-/// Cuts the lines off where the field ends above and below, and lets them
-/// reach past its sides: a table wider than the column reaches into the
-/// margin, and so does the selection over it.
 /// Over the bleed above or below a [NoteField]'s box, where its lines go on
 /// showing under the row and the bar at the page's foot: a click, a tap or a
 /// drag on one of those lines is the field's, as it is in its box. Elsewhere
@@ -3358,6 +3355,9 @@ class _RenderOverLines extends RenderProxyBox {
       super.hitTest(result, position: position);
 }
 
+/// Cuts the lines off where the field ends above and below, and lets them
+/// reach past its sides: a table wider than the column reaches into the
+/// margin, and so does the selection over it.
 class _RowsClip extends CustomClipper<Rect> {
   const _RowsClip(this.bleed);
 
