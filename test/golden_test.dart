@@ -562,6 +562,25 @@ Future<void> pumpForGolden(
   await warmAppLogo(tester);
 }
 
+/// Gives every notebook still without a cover one by its place in the
+/// tree, as a cover left to a notebook's random id would change from one
+/// render to the next.
+void pinCovers() {
+  final tree = goldenFolders.tree;
+  var index = 0;
+  void walk(String? parentId) {
+    for (final folder in tree.childrenOf(parentId)) {
+      if (folder.look == null) {
+        goldenFolders.setLook(folder.id, NotebookLook.fallback(index));
+      }
+      index++;
+      walk(folder.id);
+    }
+  }
+
+  walk(null);
+}
+
 /// The mark is decoded at the size it is drawn, which is a cache entry of
 /// its own: warming the asset itself leaves the first image to draw it
 /// without one, and so an image that depends on which test ran before.
@@ -1846,6 +1865,7 @@ void main() {
     goldenPrefs
       ..setFolderOpen(work.id, true)
       ..setFolderOpen(clients.id, true);
+    pinCovers();
     await tester.pumpAndSettle();
     await tester.tap(
       find.descendant(
@@ -1896,6 +1916,7 @@ void main() {
       ..setFolderOpen(work.id, true)
       ..setFolderOpen(clients.id, true)
       ..foldersShown = true;
+    pinCovers();
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(ValueKey('notebook-row-${clients.id}')));
     await tester.pumpAndSettle();
@@ -1952,6 +1973,7 @@ void main() {
       goldenPrefs
         ..setFolderOpen(work.id, true)
         ..setFolderOpen(clients.id, true);
+      pinCovers();
       await tester.pumpAndSettle();
       for (final title in ['Lisbon budget', 'Dentist']) {
         await tester.tap(
@@ -2033,6 +2055,7 @@ void main() {
     goldenPrefs
       ..setFolderOpen(work.id, true)
       ..setFolderOpen(clients.id, true);
+    pinCovers();
     await tester.pumpAndSettle();
     await tester.tap(
       find.descendant(
@@ -3891,6 +3914,7 @@ void main() {
                   note.id,
             ], clients.id);
           }
+          pinCovers();
           await tester.tap(
             find.byKey(
               ValueKey(

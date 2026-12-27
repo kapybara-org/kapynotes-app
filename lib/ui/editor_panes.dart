@@ -7,8 +7,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/theme.dart';
 import '../data/editor_workspace.dart';
+import '../data/folders.dart' show NotebookLook;
 import 'note_picks.dart';
 import 'empty_state.dart';
+import 'notebook_cover.dart' show NotebookMark;
 
 /// A note on its way to a pane or a folder: out of a notes list, or by a
 /// pane's title.
@@ -20,11 +22,15 @@ class NoteDragData {
     this.together = const [],
     this.fileable = const [],
     this.beside = false,
+    this.cover,
   });
 
   /// The note grabbed, which a pane opens.
   final String noteId;
   final String title;
+
+  /// The cover of the notebook the note is in, for the card's mark.
+  final NotebookLook? cover;
 
   /// The notes picked or ticked with [noteId], itself among them, when it
   /// was grabbed from among them; empty when it goes alone.
@@ -109,7 +115,11 @@ class NoteDraggable extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              NoteDragFeedback(title: data.title, count: data.notes.length),
+              NoteDragFeedback(
+                title: data.title,
+                count: data.notes.length,
+                cover: data.cover,
+              ),
               if (label.value case final said?) NoteDropLabel(said),
             ],
           ),
@@ -191,10 +201,19 @@ class _SidewaysPointerState extends MultiDragPointerState {
 /// Below and to the right of the pointer, so neither the pointer nor the
 /// highlight under it is covered by the thing being moved.
 class NoteDragFeedback extends StatelessWidget {
-  const NoteDragFeedback({super.key, required this.title, this.count = 1});
+  const NoteDragFeedback({
+    super.key,
+    required this.title,
+    this.count = 1,
+    this.cover,
+  });
 
   final String title;
   final int count;
+
+  /// The cover in the note's mark's place: its notebook's, or the
+  /// notebook's own while one is carried (KAP-1008).
+  final NotebookLook? cover;
 
   @override
   Widget build(BuildContext context) {
@@ -210,11 +229,18 @@ class NoteDragFeedback extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            KapyIcon(
-              KapyIcons.descriptionOutlined,
-              size: AppControlMetrics.iconControl,
-              color: palette.textSecondary,
-            ),
+            switch (cover) {
+              final cover? when count == 1 => SizedBox.square(
+                key: const ValueKey('note-drag-cover'),
+                dimension: AppControlMetrics.iconControl,
+                child: Center(child: NotebookMark(look: cover)),
+              ),
+              _ => KapyIcon(
+                KapyIcons.descriptionOutlined,
+                size: AppControlMetrics.iconControl,
+                color: palette.textSecondary,
+              ),
+            },
             const SizedBox(width: 7),
             ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 220),

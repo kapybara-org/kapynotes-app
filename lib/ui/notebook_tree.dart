@@ -878,7 +878,10 @@ class NotebookTreeState extends State<NotebookTree> {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        NoteDragFeedback(title: carried.name),
+                        NoteDragFeedback(
+                          title: carried.name,
+                          cover: lookOf(carried),
+                        ),
                         if (landing?.said case final said?) NoteDropLabel(said),
                       ],
                     ),

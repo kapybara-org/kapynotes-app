@@ -1058,7 +1058,12 @@ extension on Sidebar {
     }
     final fileable = [if (_files(note)) note.id];
     if (onOpenToSide == null && fileable.isEmpty) return null;
-    return NoteDragData(noteId: note.id, title: note.name, fileable: fileable);
+    return NoteDragData(
+      noteId: note.id,
+      title: note.name,
+      fileable: fileable,
+      cover: phone ? null : _coverOf(note),
+    );
   }
 
   /// The menu a right click or long press on a row opens while notes are

@@ -367,6 +367,60 @@ void main() {
       );
     });
 
+    testWidgets('the card a carried note or notebook follows the pointer with '
+        'wears its cover; a note in no notebook keeps its kind', (
+      tester,
+    ) async {
+      await pumpWindow(tester);
+      final work = goldenFolders.create('Work')!;
+      goldenFolders.setLook(work.id, const NotebookLook('moss'));
+      final call = goldenNotes.create(body: 'Call with Arjun');
+      final dentist = goldenNotes.create(body: 'Dentist');
+      goldenFolders.file([call.id], work.id);
+      await tester.pumpAndSettle();
+      final card = find.byKey(const ValueKey('note-drag-cover'));
+
+      Future<TestGesture> grab(Finder finder) async {
+        final drag = await tester.startGesture(
+          tester.getCenter(finder),
+          kind: PointerDeviceKind.mouse,
+        );
+        await drag.moveBy(const Offset(12, 8));
+        await tester.pump();
+        await drag.moveBy(const Offset(40, 20));
+        await tester.pump();
+        return drag;
+      }
+
+      Future<void> letGo(TestGesture drag) async {
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pump();
+        await drag.up();
+        await tester.pumpAndSettle();
+      }
+
+      var drag = await grab(rowOf(call.id));
+      expect(card, findsOneWidget);
+      expect(
+        tester
+            .widget<NotebookMark>(
+              find.descendant(of: card, matching: find.byType(NotebookMark)),
+            )
+            .look,
+        const NotebookLook('moss'),
+      );
+      await letGo(drag);
+
+      drag = await grab(rowOf(dentist.id));
+      expect(card, findsNothing);
+      await letGo(drag);
+
+      await tapKey(tester, 'rail-notebooks');
+      drag = await grab(find.byKey(ValueKey('notebook-row-${work.id}')));
+      expect(card, findsOneWidget);
+      await letGo(drag);
+    });
+
     testWidgets("Move… lists each notebook with its cover", (tester) async {
       await pumpWindow(tester);
       final work = goldenFolders.create('Work')!;
