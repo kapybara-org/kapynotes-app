@@ -223,7 +223,7 @@ dependencies:
   # iOS, macOS and Android, toasts on Windows, and the desktop's notification
   # service on Linux. Pinned, because its Windows and Linux halves move with
   # it. It and both halves need Dart 3.12, above the 3.10 floor stated here;
-  # Flutter 3.47 ships 3.13.
+  # Flutter 3.50 ships 3.14.
   flutter_local_notifications: 23.0.4
   # Link a device: drawing the square code a new device shows. Pure Dart, on
   # every platform, BSD-3-Clause. Already in the build through another

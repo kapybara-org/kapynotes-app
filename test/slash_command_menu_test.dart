@@ -636,6 +636,24 @@ void main() {
     semantics.dispose();
   });
 
+  testWidgets('one Escape closes the + menu while a highlighted icon names '
+      'itself in its tooltip', (tester) async {
+    window(tester);
+    await tester.pumpWidget(_app());
+    final semantics = tester.ensureSemantics();
+    await _open(tester, search: true, last: SlashCommandType.video);
+    expect(_highlighted(tester, _media), isTrue);
+    expect(
+      find.descendant(of: find.byType(Overlay), matching: find.text('Media')),
+      findsWidgets,
+    );
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(_menu.isVisible, isFalse);
+    semantics.dispose();
+  });
+
   testWidgets('the command used last behind Media starts on Media', (
     tester,
   ) async {
