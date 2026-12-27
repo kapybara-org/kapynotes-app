@@ -23,6 +23,7 @@ import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/meetings/mac_meeting_audio.dart';
 import 'package:kapy_notes/meetings/meeting_audio.dart';
 import 'package:kapy_notes/meetings/meeting_prefs.dart';
+import 'package:kapy_notes/meetings/meeting_recorder.dart' show Asked;
 import 'package:kapy_notes/ui/home_page.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
@@ -286,8 +287,13 @@ void main() {
       await until(tester, () => !account.noteLimit!.canCreate);
       await until(tester, () => audio.watching);
       audio.startCall(_zoom);
+      // Asked about first, so what follows is not just too soon to see.
+      await until(
+        tester,
+        () => home(tester).meetingControl!.recorder.value is Asked,
+      );
       await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+        () => Future<void>.delayed(const Duration(milliseconds: 300)),
       );
       await tester.pump(const Duration(seconds: 1));
       expect(audio.calledLog, isNot(contains('start')));
@@ -307,6 +313,8 @@ void main() {
       audio.play(const Duration(seconds: 2));
       audio.endCall(_zoom);
       await until(tester, () => audio.calledLog.contains('stop'));
+      // Kept and waiting, so the note is not just too soon to see.
+      await until(tester, () => home(tester).meetingNotes!.waiting.isNotEmpty);
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 300)),
       );
