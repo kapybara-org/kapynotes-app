@@ -15,6 +15,7 @@ import 'calendar_memory.dart';
 import 'calendar_parts.dart';
 import 'calendar_when.dart';
 import '../tasks/task_marks.dart';
+import '../tasks/task_place.dart' show TaskUndo;
 import '../kapy_ai/kapy_ask_bar.dart' show KapyBarRoom;
 
 /// What can be dragged on the page: a task or a note, never a meeting,
@@ -145,6 +146,11 @@ class _CalendarKeysState extends State<CalendarKeys> {
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (!widget.enabled || event is KeyUpEvent || _typing) {
       return KeyEventResult.ignored;
+    }
+    // ⌘Z takes back the last Remove time, Remove from calendar, move or
+    // Delete while its toast shows.
+    if (TaskUndo.isUndoKey(event) && TaskUndo.undo()) {
+      return KeyEventResult.handled;
     }
     final keyboard = HardwareKeyboard.instance;
     if (keyboard.isMetaPressed ||

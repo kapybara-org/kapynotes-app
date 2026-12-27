@@ -291,9 +291,16 @@ class _PhoneCalendarState extends State<PhoneCalendar> {
                       ),
                     CalendarTap(
                       key: ValueKey('phone-calendar-plan-${task.id}'),
-                      onTap: () => unawaited(
-                        widget.actions.when(sheet, WhenForTask(task)),
-                      ),
+                      onTap: switch (widget.actions.taskSheet) {
+                        final open? => () => open(sheet, task),
+                        null => () => unawaited(
+                          widget.actions.when(sheet, WhenForTask(task)),
+                        ),
+                      },
+                      onMenu: switch (widget.actions.taskMenu) {
+                        final menu? => (at) => menu(sheet, task, at),
+                        null => null,
+                      },
                       label: task.words,
                       radius: 0,
                       child: Padding(
