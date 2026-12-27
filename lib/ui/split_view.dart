@@ -34,7 +34,15 @@ class SplitView extends StatefulWidget {
     this.onRevealGone,
     this.minSidebarWidth = 150,
     this.maxSidebarWidth = 420,
+    this.rowHeight,
   });
+
+  /// The window's row across the top, where it runs across the whole window
+  /// ([WindowChrome.rowAcross]): the pane stands under it, and the body
+  /// takes the whole window, its row over the pane's top as well, with
+  /// [PageStart] saying where the page beside the pane starts. Null keeps
+  /// the pane inset from the window's top, beside the body.
+  final double? rowHeight;
 
   /// The spaces, at the pane's left: shown unless [railHidden].
   final Widget rail;
@@ -269,6 +277,8 @@ class _SplitViewState extends State<SplitView>
     final palette = context.palette;
     final overlay = widget.overlay;
     const inset = WindowPane.inset;
+    final rowHeight = widget.rowHeight;
+    final top = rowHeight ?? inset;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -291,7 +301,7 @@ class _SplitViewState extends State<SplitView>
             ? math.max(0.0, _open.value)
             : _open.value.clamp(0.0, 1.0);
         final listHeight = math.max(
-          constraints.maxHeight - 2 * inset,
+          constraints.maxHeight - top - inset,
           SplitView.minSidebarHeight,
         );
         final besideEnd =
@@ -366,16 +376,28 @@ class _SplitViewState extends State<SplitView>
           );
         }
         pane = Focus(focusNode: _paneArea, child: pane);
+        var body = widget.body;
+        if (rowHeight != null) {
+          // The body's row is above the pane now, but Tab still takes the
+          // rail and the list first, then the page with its row.
+          body = FocusTraversalOrder(
+            order: const NumericFocusOrder(1),
+            child: FocusTraversalGroup(
+              child: PageStart(start: paneEnd, child: body),
+            ),
+          );
+          pane = FocusTraversalOrder(
+            order: const NumericFocusOrder(0),
+            child: FocusTraversalGroup(child: pane),
+          );
+        }
 
-        return Stack(
+        final panes = Stack(
           children: [
             Positioned.fill(
               child: Padding(
-                padding: EdgeInsets.only(left: paneEnd),
-                child: ExcludeFocus(
-                  excluding: overlay && shown,
-                  child: widget.body,
-                ),
+                padding: EdgeInsets.only(left: rowHeight == null ? paneEnd : 0),
+                child: ExcludeFocus(excluding: overlay && shown, child: body),
               ),
             ),
             if (overlay && shown)
@@ -388,7 +410,7 @@ class _SplitViewState extends State<SplitView>
               ),
             Positioned(
               left: inset,
-              top: inset,
+              top: top,
               bottom: inset,
               child: Offstage(
                 offstage: gone,
@@ -415,7 +437,7 @@ class _SplitViewState extends State<SplitView>
             if (beside)
               Positioned(
                 left: paneEnd - 7.5,
-                top: inset + WindowPane.radius,
+                top: top + WindowPane.radius,
                 bottom: inset + WindowPane.radius,
                 width: 15,
                 child: Semantics(
@@ -462,7 +484,43 @@ class _SplitViewState extends State<SplitView>
               ),
           ],
         );
+        return rowHeight == null
+            ? panes
+            : FocusTraversalGroup(
+                policy: OrderedTraversalPolicy(),
+                child: panes,
+              );
       },
     );
   }
+}
+
+/// Where the page starts beside the pane, from the window's left, in a body
+/// that takes the whole window under [SplitView.rowHeight]: the row runs
+/// across from the window's left, and what is under it keeps to the page
+/// with [PastPane].
+class PageStart extends InheritedWidget {
+  const PageStart({super.key, required this.start, required super.child});
+
+  final double start;
+
+  /// Zero where the body stands beside the pane.
+  static double of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<PageStart>()?.start ?? 0;
+
+  @override
+  bool updateShouldNotify(PageStart oldWidget) => start != oldWidget.start;
+}
+
+/// [child] kept to the page, clear of the pane, in a body under the row.
+class PastPane extends StatelessWidget {
+  const PastPane({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.only(left: PageStart.of(context)),
+    child: child,
+  );
 }

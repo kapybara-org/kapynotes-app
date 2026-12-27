@@ -1839,7 +1839,7 @@ void main() {
       tester,
     ) async {
       await openNote(tester);
-      await tester.tap(find.byKey(const ValueKey('sidebar-new-note')));
+      await tester.tap(find.byKey(listNewKey()));
       await tester.pumpAndSettle();
       expectAfterOpenNote(tester, Note.untitled);
     }, variant: TargetPlatformVariant.desktop());
@@ -8638,8 +8638,7 @@ void main() {
           shortcuts.bindingFor(ShortcutAction.newNote)!,
         );
       },
-      'the list\'s +': (tester) =>
-          tap(tester, find.byKey(const ValueKey('sidebar-new-note'))),
+      'the list\'s +': (tester) => tap(tester, find.byKey(listNewKey())),
       'the tab row\'s +': (tester) =>
           tap(tester, find.byKey(const ValueKey('note-tabs-new'))),
       'New note in the command menu': (tester) async {
@@ -8725,7 +8724,7 @@ void main() {
     testWidgets("a day picked keeps a blank page in its own day's tab, and "
         'the note stays for the tab', (tester) async {
       await library(tester);
-      await tap(tester, find.byKey(const ValueKey('sidebar-new-note')));
+      await tap(tester, find.byKey(listNewKey()));
       final blank = notes.allNotes.singleWhere((note) => note.isEmpty);
 
       await pick(tester, 18);
@@ -10233,7 +10232,7 @@ void main() {
         for (final listShown in [true, false]) {
           await pumpApp(tester, sidebarVisible: listShown);
           if (listShown) {
-            await tester.tap(find.byKey(const ValueKey('sidebar-new-note')));
+            await tester.tap(find.byKey(listNewKey()));
             await tester.pumpAndSettle();
           } else {
             await pressShortcut(
@@ -10269,7 +10268,7 @@ void main() {
         "My notes' + names New note, and neither prints a keycap", (
       tester,
     ) async {
-      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
       addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
       await pumpApp(tester);
       final chord = shortcuts.hintFor(ShortcutAction.newNote)!;
@@ -10986,12 +10985,14 @@ void main() {
         addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
         await pumpTasksChoosing(tester, scale: scale);
         final forms = <String>{};
+        var widestGone = 0.0;
         for (var width = 1100.0; width >= 400; width -= 4) {
           tester.view.physicalSize = Size(width, 760);
           await tester.pumpAndSettle();
           // Narrower, Windows' caption buttons leave no room for it.
           final shown = countShown(tester, withChooseAgain: width >= 500);
           forms.add(shown);
+          if (shown == 'gone' && width > widestGone) widestGone = width;
           // From "0 of 6" on, Choose again is its icon alone.
           expect(
             find.descendant(
@@ -11004,16 +11005,20 @@ void main() {
             reason: 'beside "$shown" in a window $width wide',
           );
         }
-        // On a Mac the 56 rail leaves "0 of 6" its room even in the smallest
-        // window, at 1.5x text too, once Today's date has given way
-        // (rc-log741 add.8); Windows' caption buttons don't.
-        final roomy = platform == TargetPlatform.macOS;
+        // On a Mac "0 of 6" keeps its room in the smallest window at 1x
+        // text (rc-log741 add.8); Windows' caption buttons don't leave it.
+        // At 1.5x text the Mac's row, which starts past the window's buttons,
+        // lets it go only in a window under 420 wide.
+        final roomy = platform == TargetPlatform.macOS && scale == 1;
         expect(forms, {
           '0 of 6 done today',
           '0 of 6 done',
           '0 of 6',
           if (!roomy) 'gone',
         });
+        if (platform == TargetPlatform.macOS) {
+          expect(widestGone, lessThan(420));
+        }
       });
     }
 
@@ -11696,11 +11701,18 @@ void main() {
           'holds', (tester) async {
         AppPlatform.debugTargetPlatformOverride = platform;
         addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+        // A Mac's window row leads with both whether the list shows or not,
+        // and its list has no New of its own.
+        final mac = platform == TargetPlatform.macOS;
         await pumpWithTasks(tester);
-        expect(sidebarNew, findsOneWidget);
-        expect(pageNew, findsNothing);
+        expect(sidebarNew, mac ? findsNothing : findsOneWidget);
+        if (mac) {
+          expectBesideShowList(tester);
+        } else {
+          expect(pageNew, findsNothing);
+        }
 
-        await tester.tap(find.byKey(const ValueKey('sidebar-hide')));
+        await tester.tap(find.byKey(listHideKey()));
         await tester.pumpAndSettle();
         expect(sidebarNew, findsNothing);
         expectBesideShowList(tester);
@@ -11736,9 +11748,9 @@ void main() {
 
         await tester.tap(showList);
         await tester.pumpAndSettle();
-        expect(pageNew, findsNothing);
+        expect(pageNew, mac ? findsOneWidget : findsNothing);
         expect(find.byKey(const ValueKey('rail-new')), findsNothing);
-        expect(sidebarNew, findsOneWidget);
+        expect(sidebarNew, mac ? findsNothing : findsOneWidget);
       });
     }
 
@@ -11824,7 +11836,7 @@ void main() {
       ];
       final shown = [for (final tile in tiles) tester.getRect(tile)];
 
-      await tester.tap(find.byKey(const ValueKey('sidebar-hide')));
+      await tester.tap(find.byKey(listHideKey()));
       await tester.pumpAndSettle();
       expect(pageNew, findsOneWidget);
       expect([for (final tile in tiles) tester.getRect(tile)], shown);
@@ -19813,15 +19825,15 @@ void main() {
         notes.create();
         await tester.pumpAndSettle();
 
-        // The rail still runs down the window's left edge and takes the
-        // traffic lights, as it does in a wide window.
+        // The rail still runs down the window's left edge, under the row
+        // that holds the traffic lights, as it does in a wide window.
         expect(
           tester.getRect(find.byType(SpacesRail)).topLeft,
-          const Offset(WindowPane.inset, WindowPane.inset),
+          const Offset(WindowPane.inset, PageToolbar.height),
         );
         expect(
           tester.getTopLeft(notesToggleWithLabel('Show notes')).dx,
-          greaterThanOrEqualTo(WindowChrome.trafficLightsWidth),
+          WindowChrome.trafficLightsWidth,
           reason: 'the toolbar overlapped the macOS traffic lights',
         );
       },
@@ -19830,65 +19842,73 @@ void main() {
     );
 
     testWidgets(
-      'keeps toolbar content clear of the macOS window controls',
+      'keeps the way to the list and New in one place past the macOS '
+      'window controls, with the list open or hidden',
       (tester) async {
         await pumpApp(tester);
         notes.create();
         await tester.pumpAndSettle();
 
         final rail = tester.getRect(find.byType(SpacesRail));
+        final list = find.byKey(const ValueKey('page-show-list'));
+        final create = find.byKey(const ValueKey('page-new'));
 
-        // The rail runs down the sidebar's pane, and its spaces start below
-        // the strip the traffic lights are drawn in, which it keeps clear.
-        expect(rail.topLeft, const Offset(WindowPane.inset, WindowPane.inset));
+        // The rail and the list start under the row the traffic lights are
+        // on, and the page beside them.
         expect(
-          tester.getRect(find.byKey(const ValueKey('rail-notes'))).top,
-          greaterThanOrEqualTo(WindowChrome.trafficLightsHeight),
+          rail.topLeft,
+          const Offset(WindowPane.inset, PageToolbar.height),
         );
-        // Everything else starts beside it, so the page's toolbar never steps
-        // aside for controls that are not over it.
         expect(tester.getRect(find.byType(Sidebar)).left, rail.right);
-        expect(
-          tester.getRect(find.byType(PagePane)).left,
-          greaterThanOrEqualTo(rail.right),
-        );
+        // The list's own bar leaves New and hiding it to the row.
+        expect(find.byKey(const ValueKey('sidebar-new-note')), findsNothing);
+        expect(find.byKey(const ValueKey('sidebar-hide')), findsNothing);
+        expect(notesToggleWithLabel('Hide notes'), findsOneWidget);
+        final shown = (tester.getRect(list), tester.getRect(create));
+        expect(shown.$1.left, WindowChrome.trafficLightsWidth);
+        expect(shown.$1.center.dy, WindowChrome.buttonsMiddle);
 
         prefs.toggleSidebar();
         await tester.pumpAndSettle();
 
-        expect(
-          tester.getTopLeft(find.byKey(const ValueKey('page-show-list'))).dx,
-          greaterThanOrEqualTo(WindowChrome.trafficLightsWidth),
-        );
         expect(notesToggleWithLabel('Show notes'), findsOneWidget);
+        expect((tester.getRect(list), tester.getRect(create)), shown);
       },
       skip: !WindowChrome.overlaysContent,
       tags: 'mac',
     );
 
     testWidgets(
-      'stands the rail and the list in one inset pane, with the '
-      'toolbar row across the top of the page beside it',
+      'runs one row across the window over the pane with the rail and the '
+      'list, its tabs over the page beside it',
       (tester) async {
         await pumpApp(tester);
         notes.create();
         await tester.pumpAndSettle();
 
+        final pane = tester.getRect(find.byType(WindowPane));
+        expect(pane.top, PageToolbar.height);
         final bar = tester.getRect(find.byType(SidebarWindowBar));
-        expect(bar.top, WindowPane.inset);
-        expect(bar.height, SpacesRail.titleBarHeight);
+        expect(bar.top, PageToolbar.height);
         expect(
           tester.getRect(find.byKey(const ValueKey('rail-notes'))).top,
-          greaterThanOrEqualTo(bar.bottom),
+          greaterThanOrEqualTo(bar.top),
         );
         // The page runs flush to the window's top and right, under the row,
-        // whose middle line is the window buttons'.
+        // whose middle line is the window buttons'. The row runs from the
+        // window's left, past the buttons, and its tabs start over the page,
+        // past the pane's edge.
         final page = tester.getRect(find.byType(PagePane));
         expect(page.top, 0);
         expect(page.right, 1100);
         final row = tester.getRect(find.byKey(const ValueKey('page-toolbar')));
         expect(row.top, 0);
-        expect(row.center.dy, 32);
+        expect(row.left, PageToolbar.lead);
+        expect(row.center.dy, WindowChrome.buttonsMiddle);
+        expect(
+          tester.getRect(find.byType(NoteTabRow)).left,
+          greaterThanOrEqualTo(pane.right),
+        );
       },
       skip: !WindowChrome.overlaysContent,
       tags: 'mac',
@@ -22310,3 +22330,13 @@ class _UsageApi implements UsageCountApi {
     return true;
   }
 }
+
+/// The notes list's New: in its bar, or on a Mac at the start of the
+/// window's row, where it is whether the list shows or not.
+ValueKey<String> listNewKey() =>
+    ValueKey(WindowChrome.rowAcross ? 'page-new' : 'sidebar-new-note');
+
+/// What hides the notes list: the toggle in its bar, or on a Mac the way to
+/// the list at the start of the window's row.
+ValueKey<String> listHideKey() =>
+    ValueKey(WindowChrome.rowAcross ? 'page-show-list' : 'sidebar-hide');
