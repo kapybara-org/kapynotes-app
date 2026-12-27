@@ -107,7 +107,7 @@ final _topics = <KapyFactTopic, RegExp>{
     'kaam',
     'काम',
   ]),
-  KapyFactTopic.folders: _any(['folders?', 'फ़ोल्डर']),
+  KapyFactTopic.folders: _any(['notebooks?', 'folders?', 'नोटबुक', 'फ़ोल्डर']),
   KapyFactTopic.tags: _any(['tags?', 'tagged', 'labels?', 'टैग']),
   KapyFactTopic.titles: _any([
     r'(all|every|each)( of)? (my|the) notes?',
@@ -293,7 +293,7 @@ String? kapyFacts({
   if (topics.contains(KapyFactTopic.folders) && library.folders != null) {
     final byId = {for (final note in visible) note.id: note};
     final folders = library.listFolders();
-    section('Folders:', [
+    section('Notebooks (people may also say folders):', [
       if (folders.isEmpty) '- None',
       for (final folder in folders)
         '- ${folder['name']}${folder['parent_id'] == null ? '' : ' (inside ${folders.where((f) => f['id'] == folder['parent_id']).map((f) => f['name']).firstOrNull})'}: '

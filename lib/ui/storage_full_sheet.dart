@@ -19,7 +19,7 @@ Future<bool> showStorageFullSheet(
     NoteVideoRef() => 'video',
     NoteImageRef() => 'photo',
     NoteVoiceRef() => 'voice note',
-    NoteFileRef() || NoteUnknownRef() => 'file',
+    NoteFileRef() || NoteMeetingRef() || NoteUnknownRef() => 'file',
   };
   final device = AppPlatform.isMobile ? 'phone' : 'computer';
   final title = "This $kind can't sync yet";

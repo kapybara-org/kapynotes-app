@@ -188,6 +188,7 @@ class DictationButton extends StatefulWidget {
     this.maxLength,
     this.round = false,
     this.extent = 28,
+    this.listenAtOnce = false,
   });
 
   final DictationController dictation;
@@ -199,6 +200,10 @@ class DictationButton extends StatefulWidget {
   /// Round, beside a round Send; otherwise the panel's rounded square.
   final bool round;
   final double extent;
+
+  /// Starts listening as it first shows, as the ask bar's mic opens the box
+  /// with it (KAP-1000).
+  final bool listenAtOnce;
 
   @override
   State<DictationButton> createState() => _DictationButtonState();
@@ -225,6 +230,11 @@ class _DictationButtonState extends State<DictationButton>
     _dictation.addListener(_changed);
     _dictation.models?.addListener(_changed);
     WidgetsBinding.instance.addObserver(this);
+    if (widget.listenAtOnce) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _tap();
+      });
+    }
   }
 
   @override
@@ -568,14 +578,16 @@ class _DictationButtonState extends State<DictationButton>
           color: palette.menuBackground,
           border: Border.fromBorderSide(palette.menuEdge),
           borderRadius: BorderRadius.circular(AppRadii.surface),
-          boxShadow: [
-            BoxShadow(
-              color: palette.shadowAt(0x80),
-              offset: const Offset(0, 16),
-              blurRadius: 32,
-              spreadRadius: -16,
-            ),
-          ],
+          boxShadow: AppPlatform.hasPointer
+              ? palette.menuShadow
+              : [
+                  BoxShadow(
+                    color: palette.shadowAt(0x80),
+                    offset: const Offset(0, 16),
+                    blurRadius: 32,
+                    spreadRadius: -16,
+                  ),
+                ],
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,

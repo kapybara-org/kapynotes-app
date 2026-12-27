@@ -148,8 +148,9 @@ List<KapyActionSpec> kapyActionSpecs({
     (
       name: 'file_note',
       about:
-          'Puts a note in a folder, or takes it out of its folder with '
-          '"folder": null. {$_note, "folder": folder name or null}',
+          'Puts a note in a notebook (people may also say folder), or takes '
+          'it out of its notebook with "folder": null. {$_note, "folder": '
+          'notebook name or null}',
     ),
     (
       name: 'move_note_to_day',
@@ -195,9 +196,10 @@ List<KapyActionSpec> kapyActionSpecs({
     (
       name: 'folder',
       about:
-          'Makes, renames or moves a folder. {"action": "create" | "rename" | '
-          '"move", "name": folder name, "new_name": string or null, '
-          '"parent": folder name or null for the top}',
+          'Makes, renames or moves a notebook (people may also say folder). '
+          '{"action": "create" | "rename" | "move", "name": notebook name, '
+          '"new_name": string or null, "parent": notebook name or null for '
+          'the top}',
     ),
     (
       name: 'tag',
@@ -243,7 +245,9 @@ List<KapyActionSpec> kapyActionSpecs({
       ),
       (
         name: 'delete_folder',
-        about: 'Deletes a folder; its notes stay. {"folder": name} $_confirms',
+        about:
+            'Deletes a notebook (people may also say folder); its notes stay. '
+            '{"folder": name} $_confirms',
       ),
       (
         name: 'delete_tag',
@@ -549,7 +553,7 @@ Future<_Taken> _take(
           'parent_id': parentId(),
         }),
         _ => throw const McpRefusal(
-          'Kapy AI can make, rename or move a folder.',
+          'Kapy AI can make, rename or move a notebook.',
         ),
       };
     case 'tag':
@@ -629,7 +633,7 @@ Future<_Taken> _take(
       final name = _text(input, 'folder');
       return ready(
         KapyStepKind.deleteFolder,
-        'Delete the folder “${_clip(name)}”',
+        'Delete the notebook “${_clip(name)}”',
         id: _folderNamed(library, name),
       );
     case 'delete_tag':
@@ -770,8 +774,8 @@ String _folderNamed(McpLibrary library, String name) {
   if (found.length == 1) return found.single;
   throw McpRefusal(
     found.isEmpty
-        ? 'There’s no folder called “${_clip(name)}”.'
-        : '${found.length} folders are called “${_clip(name)}”.',
+        ? 'There’s no notebook called “${_clip(name)}”.'
+        : '${found.length} notebooks are called “${_clip(name)}”.',
   );
 }
 

@@ -21,7 +21,6 @@ void main() {
             body: Align(
               alignment: Alignment.topCenter,
               child: SidebarSearchField(
-                phone: true,
                 placeholder: 'Search notes and tasks',
                 onSearch: () {},
                 trailing: const SizedBox.square(dimension: 44),
@@ -72,7 +71,6 @@ void main() {
             body: Align(
               alignment: Alignment.topCenter,
               child: SidebarSearchField(
-                phone: true,
                 placeholder: 'Search notes',
                 onSearch: () {},
                 trailing: const SizedBox.square(

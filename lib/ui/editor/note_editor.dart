@@ -57,6 +57,7 @@ import '../page_toolbar.dart' show NotePathLine, PagePlace, RowInset;
 import '../page_turn.dart' show HiddenWhileTurning, PageTurn;
 import '../celebrate.dart';
 import '../kapy_cursor_peek.dart';
+import '../kapy_ai/kapy_ask_bar.dart' show KapyBarRoom;
 import '../kapy_page_peek.dart';
 import 'card_mover.dart';
 import 'change_wash.dart';
@@ -75,6 +76,8 @@ import 'note_footer.dart';
 import 'phone_format_bar.dart';
 import '../note_day_scope.dart';
 import '../calendar/meeting_line.dart';
+import '../meetings/meeting_block.dart';
+import '../../meetings/meeting_placement.dart';
 import '../reminders/note_time_mark.dart';
 import '../reminders/reminder_notices.dart' show ReminderIcons;
 import '../reminders/reminder_time.dart' show dateOnly, listWhen;
@@ -242,6 +245,8 @@ class NoteEditor extends StatefulWidget {
     required this.engine,
     required this.highlighter,
     this.keepResultRoom = false,
+    this.onAskKapy,
+    this.askRoom = 0,
     this.cramped = false,
     this.phone = false,
     required this.resultsVisible,
@@ -432,6 +437,15 @@ class NoteEditor extends StatefulWidget {
   /// row of its own under writing that doesn't. Otherwise the result follows
   /// the writing at the end of its line, on a leader.
   final bool keepResultRoom;
+
+  /// Ask Kapy about this note, the first button on a phone's format bar
+  /// (KAP-1000); null leaves it off.
+  final VoidCallback? onAskKapy;
+
+  /// Room under the note's last line, so it scrolls above what floats over
+  /// the page's foot: a phone's Ask about this note pill. On a computer the
+  /// bar at the page's foot says its own room through [KapyBarRoom].
+  final double askRoom;
 
   /// Whether the page around this editor is too short for its top and bottom
   /// padding, as on a phone on its side with the keyboard up. The lines take
@@ -675,6 +689,10 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   List<TextRange> _washRanges = const [];
   double _washLeft = 0;
   Timer? _washTimer;
+
+  /// Whether the wash is held whole while the assistant's card is on
+  /// screen, rather than fading.
+  bool _washHeld = false;
   bool _findOpen = false;
 
   /// Whether this note is being written in; see [_editingNote].
@@ -1231,6 +1249,16 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// back to this editor.
   void releaseKeyboard() => _focusNode.unfocus();
 
+  /// The note from its title, with the keyboard let go: a note opened to be
+  /// read.
+  void showFromTop() {
+    if (!mounted) return;
+    _focusNode.unfocus();
+    if (!_scrollController.hasClients) return;
+    final position = _scrollController.position;
+    _scrollController.jumpTo(position.minScrollExtent);
+  }
+
   /// Whether what is typed comes here: the note's text has the keyboard, and
   /// with it the platform's text input.
   bool get hasKeyboard => mounted && _focusNode.hasPrimaryFocus;
@@ -1503,7 +1531,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
             start: merge.mapRemoteStart(range.start),
             end: merge.mapRemoteEnd(range.end),
           ),
-      ]);
+      ], hold: mark.hold);
     } else {
       _endWash();
     }
@@ -2351,6 +2379,37 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     _controller.value = TextEditingValue(
       text: result.body,
       selection: TextSelection.collapsed(offset: result.selection),
+    );
+  }
+
+  /// Puts a meeting's recording under the note's title, where the person
+  /// may be writing: what they wrote and where their caret is move down
+  /// with it.
+  void insertMeeting(NoteMeetingRef ref) {
+    if (widget.readOnly) return;
+    final value = _controller.value;
+    final placed = placeMeetingInBody(
+      body: value.text,
+      existing: _attachments,
+      ref: ref,
+    );
+    if (placed.body == value.text) return;
+    final at = placed.attachments
+        .firstWhere((held) => held.hash == ref.hash)
+        .offset;
+    final grown = placed.body.length - value.text.length;
+    int moved(int offset) => offset >= at ? offset + grown : offset;
+    final selection = value.selection;
+    _nextAttachments = placed.attachments;
+    _nextInsertedFormats = const {};
+    _controller.value = TextEditingValue(
+      text: placed.body,
+      selection: selection.isValid
+          ? selection.copyWith(
+              baseOffset: moved(selection.baseOffset),
+              extentOffset: moved(selection.extentOffset),
+            )
+          : selection,
     );
   }
 
@@ -5134,17 +5193,26 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// it: at once when it already does, or as it takes the store's text.
   void _onChangeWash() {
     final mark = ChangeWash.latest.value;
-    if (mark == null || mark.noteId != widget.noteId) return;
+    if (mark == null) {
+      if (_washPending?.hold ?? false) _washPending = null;
+      if (_washHeld) _endWash();
+      return;
+    }
+    if (mark.noteId != widget.noteId) return;
     if (_storeBase != mark.body) {
       _washPending = mark;
       return;
     }
-    if (_controller.text == mark.body) _startWash(mark.ranges);
+    if (_controller.text == mark.body) {
+      _startWash(mark.ranges, hold: mark.hold);
+    }
   }
 
   /// Washes [ranges] in the accent, fading over 4 seconds or gone at the
-  /// next keystroke, and brings the first into view.
-  void _startWash(List<TextRange> ranges) {
+  /// next keystroke, and brings the first into view. With [hold], the wash
+  /// stays whole for [ChangeWash.holdFor] unless an edit, or the assistant
+  /// closing, ends it first.
+  void _startWash(List<TextRange> ranges, {bool hold = false}) {
     final shown = [
       for (final range in ranges)
         if (range.isValid && range.end > range.start) range,
@@ -5154,7 +5222,13 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     setState(() {
       _washRanges = shown;
       _washLeft = 1;
+      _washHeld = hold;
     });
+    _reveal(shown.first.start, () => identical(_washRanges, shown));
+    if (hold) {
+      _washTimer = Timer(ChangeWash.holdFor, _endWash);
+      return;
+    }
     _washTimer = Timer.periodic(_washStep, (_) {
       if (_washLeft <= _washStep.inMilliseconds / _washFade.inMilliseconds) {
         _endWash();
@@ -5165,7 +5239,6 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         );
       }
     });
-    _reveal(shown.first.start, () => identical(_washRanges, shown));
   }
 
   static const _washFade = Duration(seconds: 4);
@@ -5178,6 +5251,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     setState(() {
       _washRanges = const [];
       _washLeft = 0;
+      _washHeld = false;
     });
   }
 
@@ -7550,6 +7624,14 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       onPressed: plain && inCode ? null : press,
     );
     return [
+      if (widget.onAskKapy case final ask?)
+        FormatBarAction(
+          key: 'format-kapy',
+          label: 'Ask Kapy about this note',
+          icon: KapyIcons.sparklesOutlined,
+          lead: true,
+          onPressed: ask,
+        ),
       action(
         'format-attach',
         'Attach',
@@ -9901,11 +9983,19 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   Widget _withMeetingLine(Widget meta, double column) {
     final text = _controller.text;
     final end = text.indexOf('\n');
+    final recorded = _recordedMeeting;
     final line = noteMeetingLine(
       context,
       noteId: widget.noteId,
       noteTitle: end < 0 ? text : text.substring(0, end),
       phone: widget.phone,
+      recorded: recorded == null
+          ? null
+          : MeetingRecordedChip(
+              ref: recorded,
+              noteId: widget.noteId,
+              phone: widget.phone,
+            ),
     );
     if (line == null) return meta;
     return Column(
@@ -9925,12 +10015,20 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// Whether the note shows a meeting line under its meta row, which takes
   /// room of its own between the title and the body.
   bool get _hasMeetingLine =>
+      _recordedMeeting != null ||
       context.getInheritedWidgetOfExactType<MeetingLineScope>() != null &&
-      context
-              .getInheritedWidgetOfExactType<NoteDayScope>()
-              ?.notifier
-              ?.meetingOf(widget.noteId) !=
-          null;
+          context
+                  .getInheritedWidgetOfExactType<NoteDayScope>()
+                  ?.notifier
+                  ?.meetingOf(widget.noteId) !=
+              null;
+
+  /// The meeting recorded into this note, first of its parts, shown beside
+  /// its meeting line where the window can open its words.
+  NoteMeetingRef? get _recordedMeeting =>
+      context.getInheritedWidgetOfExactType<MeetingNoteScope>() == null
+      ? null
+      : _attachments.whereType<NoteMeetingRef>().firstOrNull;
 
   /// The room between the title and the body, for the meta row and a
   /// meeting note's line under it. On a phone that is its one line, or as
@@ -10197,6 +10295,28 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       // engine hands a placeholder is the rest of the line — so unlike an
       // image, which carries its own measured box, they have to be told the
       // width or they would fill the column and take the slack back.
+      if (ref is NoteMeetingRef) {
+        final height = MeetingBlock.heightOf(ref, columnWidth, context.palette);
+        spans[ref.offset] = (
+          width: columnWidth,
+          height: height,
+          child: SizedBox(
+            width: columnWidth,
+            height: height,
+            child: CardMover(
+              moves: _cardMovesFor(ref),
+              child: MeetingBlock(
+                key: ValueKey('note-meeting-${ref.hash}'),
+                ref: ref,
+                noteId: widget.noteId,
+                width: columnWidth,
+                readOnly: widget.readOnly,
+              ),
+            ),
+          ),
+        );
+        continue;
+      }
       if (ref is NoteVoiceRef) {
         final chip = _voiceChip(ref);
         spans[ref.offset] = (
@@ -10396,6 +10516,16 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     // A phone on its side, with the keyboard up, has no room to spare: the
     // lines take the padding rather than being pushed out of sight.
     if (widget.cramped) basePadding = basePadding.copyWith(top: 0, bottom: 0);
+    // On a computer the bar at the page's foot covers the note's last lines,
+    // or, while a recording runs, sits under its bar, which stands above it.
+    final barRoom = widget.phone ? 0.0 : KapyBarRoom.of(context);
+    final recordingShown = !widget.readOnly && _liveSession != null;
+    final askRoom = recordingShown
+        ? widget.askRoom
+        : math.max(widget.askRoom, barRoom);
+    if (askRoom > 0 && !widget.cramped) {
+      basePadding = basePadding.copyWith(bottom: basePadding.bottom + askRoom);
+    }
     // Under the window's toolbar row the words start 12 below it and slide
     // under it as the note scrolls; with the find bar open, the bar and the
     // note stand below the row.
@@ -11061,7 +11191,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
               },
             ),
           ),
-          if (!widget.readOnly && _liveSession != null) ...[
+          if (recordingShown) ...[
             if (widget.recording?.liveText case final text?)
               LiveTextCard(
                 text: text,
@@ -11078,6 +11208,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
               onKeep: widget.recording?.keepThroughSilence,
               onChooseMicrophone: () => unawaited(_chooseMicrophone()),
             ),
+            if (barRoom > 0) SizedBox(height: barRoom),
           ] else if (!AppPlatform.isMobile)
             SizedBox(height: MediaQuery.paddingOf(context).bottom)
           else ...[

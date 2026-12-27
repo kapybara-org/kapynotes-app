@@ -5,12 +5,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/data/blob_store.dart';
 import 'package:kapy_notes/data/folders.dart';
 import 'package:kapy_notes/data/local_store.dart';
-import 'package:kapy_notes/data/note_days.dart';
 import 'package:kapy_notes/data/note_format.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/tags.dart';
 import 'package:kapy_notes/import/import_model.dart';
 import 'package:kapy_notes/import/import_writer.dart';
+import 'package:kapy_notes/import/task_lists.dart';
 
 class _MemoryStore extends LocalStore {
   _MemoryStore() : super(fileName: 'import-writer-test.json');
@@ -35,7 +35,6 @@ ImportedNote _note(
   List<String> folder = const [],
   List<String> tags = const [],
   bool pinned = false,
-  DateTime? day,
   List<ImportedFilePlace> files = const [],
   List<NoteFormatRange> formats = const [],
 }) => ImportedNote(
@@ -46,7 +45,6 @@ ImportedNote _note(
   folder: folder,
   tags: tags,
   pinned: pinned,
-  day: day,
 );
 
 ImportedFile _file(String name, int size) => ImportedFile(
@@ -63,7 +61,6 @@ void main() {
   late NotesStore notes;
   late FolderStore folders;
   late TagStore tags;
-  late NoteDayStore days;
 
   DateTime tick() => clock = clock.add(const Duration(milliseconds: 1));
 
@@ -79,7 +76,6 @@ void main() {
     await notes.load();
     folders = FolderStore(store, now: tick);
     tags = TagStore(store, now: tick);
-    days = NoteDayStore(store, now: tick);
   });
 
   tearDown(() => temp.delete(recursive: true));
@@ -99,7 +95,6 @@ void main() {
         notes: notes,
         folders: folders,
         tags: tags,
-        days: days,
         stopped: stopped,
       );
 
@@ -155,13 +150,13 @@ void main() {
   });
 
   test(
-    'writes notes into the app folder, with folders, tags, days and pins',
+    'writes notes into the app folder, with folders, tags and pins',
     () async {
       final read = ImportRead(
         app: ImportApp.evernote,
         notes: [
           _note('a', folder: ['Work', 'Clients'], tags: ['plan', 'Plan']),
-          _note('b', pinned: true, day: DateTime(2025, 12, 5)),
+          _note('b', pinned: true),
         ],
       );
       final p = plan(read);
@@ -180,7 +175,6 @@ void main() {
       expect(tags.tagsOf(a.id).map((t) => t.name.v), ['plan']);
       final b = notes.importedId('b');
       expect(notes.isPinned(b), isTrue);
-      expect(days.dayOf(b), DateTime(2025, 12, 5));
       expect(folders.tree.pathOfNote(b).map((f) => f.name), ['From Evernote']);
     },
   );
@@ -201,6 +195,99 @@ void main() {
       folders.tree.folders.where((f) => f.name == 'From Google Keep'),
       hasLength(1),
     );
+  });
+
+  test('a list 1.35 brought as notes for its days alone is not brought '
+      'again as one note', () async {
+    // 1.35 put a list's dated tasks in a note for each day, keyed
+    // "<list key>:day:<yyyy-mm-dd>", and made no note for the list when
+    // every task had a date.
+    await write(
+      plan(
+        ImportRead(
+          app: ImportApp.todoist,
+          notes: [
+            _note(
+              'todoist:55:day:2026-12-05',
+              text: 'Work · Fri 5 Dec\n☐ Report',
+              folder: ['Work'],
+            ),
+          ],
+        ),
+      ),
+    );
+    final now = DateTime(2026, 12, 1, 12);
+    final again = plan(
+      ImportRead(
+        app: ImportApp.todoist,
+        notes: [
+          taskListNote(
+            key: 'todoist:55',
+            list: 'Work',
+            folder: ['Work'],
+            tasks: [ImportedTask(text: 'Report', due: DateTime(2026, 12, 5))],
+            createdAt: now,
+            updatedAt: now,
+            now: now,
+          ),
+        ],
+      ),
+    );
+    expect(again.count(ImportFate.fresh), 0, reason: 'Report is here already');
+  });
+
+  group('a list whose day notes 1.35 brought', () {
+    final now = DateTime(2026, 12, 1, 12);
+    ImportedNote list() => taskListNote(
+      key: 'todoist:55',
+      list: 'Work',
+      folder: ['Work'],
+      tasks: [
+        ImportedTask(text: 'Report', due: DateTime(2026, 12, 5)),
+        const ImportedTask(text: 'Notes for it', depth: 1),
+      ],
+      createdAt: now,
+      updatedAt: now,
+      now: now,
+    );
+
+    Future<String> dayNote() async {
+      final result = await write(
+        plan(
+          ImportRead(
+            app: ImportApp.todoist,
+            notes: [
+              _note('todoist:55:day:2026-12-05', folder: ['Work']),
+            ],
+          ),
+        ),
+      );
+      return result.made.single;
+    }
+
+    test('names those day notes as its former keys', () {
+      expect(list().formerKeys, ['todoist:55:day:2026-12-05']);
+    });
+
+    test('deleted for good since, it stays deleted', () async {
+      notes.delete(await dayNote());
+      expect(
+        plan(
+          ImportRead(app: ImportApp.todoist, notes: [list()]),
+        ).count(ImportFate.deletedSince),
+        1,
+      );
+    });
+
+    test('only in Recently deleted, it comes in as one note', () async {
+      notes.trashAll([await dayNote()]);
+      expect(
+        plan(
+          ImportRead(app: ImportApp.todoist, notes: [list()]),
+        ).count(ImportFate.fresh),
+        1,
+      );
+    });
   });
 
   test('a second import with one new note adds only that note', () async {

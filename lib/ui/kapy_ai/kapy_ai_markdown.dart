@@ -336,7 +336,7 @@ class _KapyAiMarkdownState extends State<KapyAiMarkdown> {
                 right: 0,
                 width: 48,
                 child: ClipRRect(
-                  borderRadius: const BorderRadius.only(
+                  borderRadius: BorderRadius.only(
                     topRight: Radius.circular(AppRadii.control),
                   ),
                   child: DecoratedBox(

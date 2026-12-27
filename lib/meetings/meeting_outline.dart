@@ -1,0 +1,251 @@
+import 'dart:convert';
+
+import '../ai/answer_engine.dart';
+import '../ai/kapy_ai.dart';
+import '../ai/retrieval.dart';
+import '../data/note_attachment.dart';
+import 'meeting_words.dart';
+
+/// What Kapy AI is told about the meeting it writes up.
+class MeetingAbout {
+  const MeetingAbout({
+    required this.title,
+    required this.startedAt,
+    this.people = const [],
+  });
+
+  final String title;
+  final DateTime startedAt;
+
+  /// The guests' names, as the calendar has them.
+  final List<String> people;
+}
+
+/// Writes a meeting's summary, decisions, to-dos and timeline from its
+/// words, with whichever model the person uses for Kapy AI.
+///
+/// The words go in parts no longer than the model reads at once; each part
+/// is written up on its own, and a meeting of more than one part gets one
+/// more call that writes a single summary from the parts'. Nothing is
+/// written that the words don't say, and what was said off the record was
+/// never recorded, so it can't be.
+class MeetingOutliner {
+  MeetingOutliner({
+    required this.engine,
+    required this.model,
+    DateTime Function()? now,
+  }) : _now = now ?? DateTime.now;
+
+  final AnswerEngine engine;
+  final KapyModel model;
+  final DateTime Function() _now;
+
+  /// The most of the words one call reads: a device model's few thousand
+  /// tokens, or within what Kapy AI Cloud takes in a question's notes.
+  int get partChars => model.kind == KapyModelKind.device ? 6000 : 40000;
+
+  /// Throws an [AnswerFailure] when the model can't be reached, and
+  /// [MeetingOutlineUnreadable] when what came back isn't an outline twice.
+  Future<MeetingOutline> outline({
+    required MeetingAbout about,
+    required List<TranscriptSegment> segments,
+    required int durationMs,
+  }) async {
+    final parts = _parts(meetingScript(segments));
+    final written = <_Part>[];
+    for (final (index, part) in parts.indexed) {
+      written.add(
+        await _write(
+          about,
+          part,
+          durationMs,
+          part: parts.length > 1 ? (index + 1, parts.length) : null,
+        ),
+      );
+    }
+    var summary = written.first.summary;
+    if (written.length > 1) {
+      summary = _cut(
+        (await _ask(_summaryQuestion, [
+          ReadNote(
+            id: 'meeting-parts',
+            title: about.title,
+            text: [
+              for (final (index, part) in written.indexed)
+                'Part ${index + 1}: ${part.summary}',
+            ].join('\n\n'),
+            edited: about.startedAt,
+          ),
+        ])).trim(),
+        MeetingOutline.summaryMax,
+      );
+    }
+    return MeetingOutline(
+      engine: model.id,
+      at: _now().millisecondsSinceEpoch,
+      summary: summary,
+      decisions: [for (final part in written) ...part.decisions],
+      todos: [for (final part in written) ...part.todos],
+      timeline: [for (final part in written) ...part.timeline],
+    );
+  }
+
+  List<String> _parts(String script) {
+    final parts = <String>[];
+    final part = StringBuffer();
+    for (final line in const LineSplitter().convert(script)) {
+      if (part.isNotEmpty && part.length + line.length + 1 > partChars) {
+        parts.add(part.toString());
+        part.clear();
+      }
+      part.writeln(
+        line.length > partChars ? line.substring(0, partChars) : line,
+      );
+    }
+    if (part.isNotEmpty || parts.isEmpty) parts.add(part.toString());
+    return parts;
+  }
+
+  Future<_Part> _write(
+    MeetingAbout about,
+    String script,
+    int durationMs, {
+    (int, int)? part,
+  }) async {
+    final note = ReadNote(
+      id: 'meeting',
+      title: about.title,
+      text: [
+        'Meeting: ${about.title}',
+        'Date: ${_day(about.startedAt)}',
+        if (about.people.isNotEmpty) 'Guests: ${about.people.join(', ')}',
+        if (part != null) 'Part ${part.$1} of ${part.$2} of the words.',
+        '',
+        script,
+      ].join('\n'),
+      edited: about.startedAt,
+    );
+    for (var tries = 1; ; tries++) {
+      final read = _read(await _ask(question, [note]), durationMs);
+      if (read != null) return read;
+      if (tries == 2) throw const MeetingOutlineUnreadable();
+    }
+  }
+
+  Future<String> _ask(String question, List<ReadNote> notes) => engine.answer(
+    model,
+    AnswerRequest(question: question, notes: notes, today: _now()),
+  );
+
+  static String _day(DateTime at) =>
+      '${at.year.toString().padLeft(4, '0')}-'
+      '${at.month.toString().padLeft(2, '0')}-'
+      '${at.day.toString().padLeft(2, '0')}';
+
+  /// What each part asks, within what Kapy AI Cloud takes as a question.
+  static const String question =
+      'Write up the meeting in the note "Meeting", from its words alone. '
+      'Each line of the words starts with when it was said, [m:ss] after '
+      'the recording started, and who said it: "You" is the person asking, '
+      'everyone else is "The others". Answer with only this JSON, in the '
+      'language the words are in:\n'
+      '{"summary": "two to four sentences on what was agreed and what '
+      'happens next", "decisions": [{"at": "m:ss", "text": "a decision"}], '
+      '"todos": [{"text": "a thing someone said they would do", "who": '
+      '"their name as said, You for the person asking, or null", "due": '
+      '"YYYY-MM-DD or null"}], "timeline": [{"at": "m:ss", "text": "a few '
+      'words on what was talked about from then"}]}\n'
+      'Rules: only what the words say; never add names, dates or numbers '
+      'they don\'t. "at" is the [m:ss] of the line it comes from. A due date '
+      'said as a weekday or "tomorrow" is counted from the meeting\'s date. '
+      'A timeline entry for each change of subject, at most one a minute. '
+      'Empty lists when there is nothing of that kind.';
+
+  static const String _summaryQuestion =
+      'These are summaries of the parts of one meeting, in order. Write one '
+      'summary of the whole meeting from them, two to four sentences on what '
+      'was agreed and what happens next, in their language. Answer with the '
+      'summary alone.';
+
+  static _Part? _read(String raw, int durationMs) {
+    final start = raw.indexOf('{');
+    final end = raw.lastIndexOf('}');
+    if (start < 0 || end < start) return null;
+    final Object? json;
+    try {
+      json = jsonDecode(raw.substring(start, end + 1));
+    } on FormatException {
+      return null;
+    }
+    if (json is! Map) return null;
+    final Map<Object?, Object?> map = json;
+    final summary = map['summary'];
+    if (summary is! String) return null;
+    List<Map<Object?, Object?>> list(String key) => [
+      if (map[key] case final List items)
+        for (final item in items)
+          if (item is Map) item,
+    ];
+    MeetingMoment? moment(Map<Object?, Object?> item) {
+      final at = meetingMsOf(item['at']);
+      final text = item['text'];
+      if (at == null || at > durationMs || text is! String) return null;
+      return MeetingMoment.fromJson({'ms': at, 't': text});
+    }
+
+    return _Part(
+      summary: _cut(summary, MeetingOutline.summaryMax),
+      decisions: [for (final item in list('decisions')) ?moment(item)],
+      todos: [
+        for (final item in list('todos'))
+          ?MeetingTodo.fromJson({
+            't': item['text'],
+            'who': item['who'],
+            'due': item['due'],
+          }),
+      ],
+      timeline: [for (final item in list('timeline')) ?moment(item)],
+    );
+  }
+}
+
+/// `m:ss` or `h:mm:ss`, as [meetingClock] writes it, in milliseconds; null
+/// for anything else.
+int? meetingMsOf(Object? clock) {
+  if (clock is! String) return null;
+  final parts = clock.trim().split(':');
+  if (parts.length < 2 || parts.length > 3) return null;
+  final numbers = [for (final part in parts) int.tryParse(part)];
+  if (numbers.contains(null) || numbers.any((n) => n! < 0)) return null;
+  final [first, ...rest] = [for (final n in numbers) n!];
+  var seconds = first;
+  for (final n in rest) {
+    if (n >= 60) return null;
+    seconds = seconds * 60 + n;
+  }
+  return seconds * 1000;
+}
+
+String _cut(String text, int max) {
+  final line = text.trim();
+  return line.length <= max ? line : line.substring(0, max).trimRight();
+}
+
+class _Part {
+  const _Part({
+    required this.summary,
+    required this.decisions,
+    required this.todos,
+    required this.timeline,
+  });
+
+  final String summary;
+  final List<MeetingMoment> decisions;
+  final List<MeetingTodo> todos;
+  final List<MeetingMoment> timeline;
+}
+
+/// What the model wrote back wasn't an outline, asked twice.
+class MeetingOutlineUnreadable implements Exception {
+  const MeetingOutlineUnreadable();
+}

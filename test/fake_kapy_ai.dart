@@ -154,7 +154,26 @@ class FakeKapyAi extends KapyAi {
   void applySuggestion(KapyMessage answer) => calls.add('apply:${answer.id}');
 
   @override
-  Future<void> withoutLookingUp() async => calls.add('withoutLookingUp');
+  Future<void> answerWithoutSearching() async =>
+      calls.add('answerWithoutSearching');
+
+  /// Each search of the answer on its way, as [searching] says it.
+  List<KapySearchLine> searchLines = const [];
+
+  @override
+  List<KapySearchLine> get searching => searchLines;
+
+  bool _webSearch = true;
+
+  @override
+  bool get webSearch => _webSearch;
+
+  @override
+  set webSearch(bool value) {
+    calls.add('webSearch:$value');
+    _webSearch = value;
+    notifyListeners();
+  }
 
   @override
   void dismissSuggestion(KapyMessage answer) =>

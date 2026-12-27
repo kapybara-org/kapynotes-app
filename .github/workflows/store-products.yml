@@ -1,0 +1,172 @@
+name: Store products
+
+# Creates the 20 talk time in-app products (KAP-1007), talk_30 to talk_600, in
+# one store per run, with packaging/talk_products.py. It never sends anything
+# for review.
+#
+#   store     apple    packaging/talk_products.py apple: a Consumable per length
+#                      with its review note, en-US name and description, the
+#                      USA price with USA as base territory, and every
+#                      territory. It prints Apple's USA and India price for
+#                      each and flags an India price other than the expected
+#                      one. The App Review screenshot is added by hand.
+#             google   packaging/talk_products.py google: a one-time product
+#                      per length with the purchase option "buy", US and India
+#                      at our prices, every other region at Play's conversion,
+#                      then activated.
+#   only      one length, talk_30 to talk_600 in half-hour steps; empty for all 20.
+#   dry_run   prints what would change and writes nothing. On by default.
+#
+# A second run changes nothing that is already right. Run each store first as
+# a dry run, then with only talk_30, check that product by eye, then the rest.
+#
+# It runs only from a release/* branch, which is also store-release's branch
+# policy, and the secrets are store-release's (see store-release.yml), so every
+# run waits for that environment's approval. The App Store Connect key needs
+# the Admin or App Manager role, and the Play service account "Manage store
+# presence" for the app.
+
+on:
+  workflow_dispatch:
+    inputs:
+      store:
+        description: The store to create the products in
+        type: choice
+        options:
+          - apple
+          - google
+        required: true
+      only:
+        description: One length only, for example talk_30 (talk_30 to talk_600 in half-hour steps); empty for all 20
+        type: string
+        required: false
+      dry_run:
+        description: Print what would change, write nothing
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+# One products run at a time. A second waits rather than cancelling the first,
+# which may be halfway through a product.
+concurrency:
+  group: store-products
+  cancel-in-progress: false
+
+env:
+  ONLY: ${{ inputs.only }}
+
+jobs:
+  # No secrets and no approval: a wrong branch or input, or a failing test,
+  # fails here, before anyone is asked to approve a run.
+  verify:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Inputs
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" != refs/heads/release/* ]]; then
+            echo "::error::Store products runs only from a release/* branch, not $GITHUB_REF"
+            exit 1
+          fi
+          if [ -n "$ONLY" ]; then
+            minutes="${ONLY#talk_}"
+            if ! [[ "$ONLY" =~ ^talk_[1-9][0-9]*$ ]] || (( minutes < 30 || minutes > 600 || minutes % 30 != 0 )); then
+              echo "::error::only must be talk_30 to talk_600 in half-hour steps, or empty for all 20"
+              exit 1
+            fi
+          fi
+
+      - name: Tests
+        run: |
+          set -euo pipefail
+          python3 packaging/test_talk_products.py
+          python3 packaging/test_asc_listing.py
+          python3 packaging/test_upload_play.py
+          python3 packaging/test_asc_submit.py
+
+      - name: The plan
+        run: python3 packaging/talk_products.py plan ${ONLY:+--only "$ONLY"}
+
+  products:
+    needs: verify
+    environment: store-release
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      DRY_RUN: ${{ inputs.dry_run && 'true' || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Write the Play service account key
+        if: ${{ inputs.store == 'google' }}
+        env:
+          PLAY_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          set -euo pipefail
+          if [ -z "${PLAY_JSON:-}" ]; then
+            echo "::error::PLAY_SERVICE_ACCOUNT_JSON is not set on the store-release environment"
+            exit 1
+          fi
+          umask 077
+          printf '%s' "$PLAY_JSON" > "$RUNNER_TEMP/play-service-account.json"
+          python3 - "$RUNNER_TEMP/play-service-account.json" <<'EOF' || { echo "::error::PLAY_SERVICE_ACCOUNT_JSON is not a service account key"; exit 1; }
+          import json, sys
+          key = json.load(open(sys.argv[1]))
+          sys.exit(0 if key.get("client_email") and key.get("private_key") else 1)
+          EOF
+
+      - name: Write the App Store Connect API key
+        if: ${{ inputs.store == 'apple' }}
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_APPSTORE_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_APPSTORE_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_APPSTORE_KEY_P8 }}
+        run: |
+          set -euo pipefail
+          if [ -z "${ASC_KEY_ID:-}" ] || [ -z "${ASC_ISSUER_ID:-}" ] || [ -z "${ASC_KEY_P8:-}" ]; then
+            echo "::error::ASC_APPSTORE_KEY_ID, ASC_APPSTORE_ISSUER_ID or ASC_APPSTORE_KEY_P8 is not set on the store-release environment"
+            exit 1
+          fi
+          if ! [[ "$ASC_KEY_ID" =~ ^[A-Z0-9]+$ ]]; then
+            echo "::error::ASC_APPSTORE_KEY_ID is not a key ID"
+            exit 1
+          fi
+          umask 077
+          key="$RUNNER_TEMP/AuthKey.p8"
+          if [[ "$ASC_KEY_P8" == "-----BEGIN"* ]]; then
+            printf '%s\n' "$ASC_KEY_P8" > "$key"
+          else
+            printf '%s' "$ASC_KEY_P8" | base64 --decode > "$key" 2>/dev/null || true
+          fi
+          if ! openssl pkey -in "$key" -noout 2>/dev/null; then
+            echo "::error::ASC_APPSTORE_KEY_P8 is not a .p8 private key"
+            exit 1
+          fi
+
+      - name: App Store Connect products
+        if: ${{ inputs.store == 'apple' }}
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_APPSTORE_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_APPSTORE_ISSUER_ID }}
+        run: ASC_KEY_PATH="$RUNNER_TEMP/AuthKey.p8" python3 packaging/talk_products.py apple ${ONLY:+--only "$ONLY"} ${DRY_RUN:+--dry-run}
+
+      - name: Google Play products
+        if: ${{ inputs.store == 'google' }}
+        env:
+          GOOGLE_PLAY_SERVICE_ACCOUNT: ${{ runner.temp }}/play-service-account.json
+        run: python3 packaging/talk_products.py google ${ONLY:+--only "$ONLY"} ${DRY_RUN:+--dry-run}
+
+      - name: Remove the keys
+        if: always()
+        run: rm -f "$RUNNER_TEMP/AuthKey.p8" "$RUNNER_TEMP/play-service-account.json"

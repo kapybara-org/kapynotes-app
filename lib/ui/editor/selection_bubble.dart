@@ -364,6 +364,7 @@ BoxDecoration _surface(CalcPalette palette, double radius) => BoxDecoration(
   color: palette.menuBackground,
   borderRadius: BorderRadius.circular(radius),
   border: Border.fromBorderSide(palette.menuEdge),
+  boxShadow: palette.menuShadow,
 );
 
 class _Bubble extends StatelessWidget {

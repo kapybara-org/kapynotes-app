@@ -30,8 +30,7 @@ import 'package:kapy_notes/ui/member_avatars.dart' show AvatarStack;
 import 'package:kapy_notes/ui/chrome_capsule.dart' show ChromeCapsule;
 import 'package:kapy_notes/ui/day_strip.dart' show DayNavigator;
 import 'package:kapy_notes/ui/note_tabs.dart' show NoteTabRow;
-import 'package:kapy_notes/ui/notes_list.dart'
-    show NoteCardFace, NoteListRowFace, NotesShow;
+import 'package:kapy_notes/ui/notes_list.dart' show NoteListRowFace, NotesShow;
 import 'package:kapy_notes/ui/phone_home_header.dart';
 import 'package:kapy_notes/ui/phone_note_header.dart';
 import 'package:kapy_notes/ui/settings/sharing_section.dart';
@@ -47,6 +46,7 @@ import 'support/sharing_devices.dart' show Device;
 import 'sync/fake_server.dart';
 import 'sync/sharing_section_test.dart' show namePeople;
 import 'test_fonts.dart';
+import 'support/ask_bar.dart';
 
 class _Store extends LocalStore {
   _Store() : super(fileName: 'sharing-wiring-test.json');
@@ -216,36 +216,34 @@ void main() {
       .evaluate()
       .isNotEmpty;
 
-  testWidgets('beside a window, Shared is cards two to a row, 8 apart and 8 '
-      "in from the list's edges, as board 1WZ9-0 draws them (KAP-526)", (
-    tester,
-  ) async {
+  testWidgets("beside a window, Shared is one-line rows under each share's "
+      'heading, the faces leading it (KAP-1008, L6)', (tester) async {
     await signIn(tester);
     await shareWithPriya(tester);
     await pumpApp(tester, phone: false);
     await openTab(tester, SidebarTab.shared, phone: false);
 
-    final cards = find.descendant(
+    final rows = find.descendant(
       of: find.byType(Sidebar),
-      matching: find.byType(NoteCardFace),
+      matching: find.byType(NoteListRowFace),
     );
-    expect(cards, findsWidgets);
+    expect(rows, findsWidgets);
     expect(
-      tester.widgetList<NoteCardFace>(cards).every((card) => card.small),
+      tester
+          .widgetList<NoteRow>(
+            find.descendant(
+              of: find.byType(Sidebar),
+              matching: find.byType(NoteRow),
+            ),
+          )
+          .every((row) => row.style == NoteRowStyle.row),
       isTrue,
     );
-    expect(
-      find.descendant(
-        of: find.byType(Sidebar),
-        matching: find.byType(NoteListRowFace),
-      ),
-      findsNothing,
-    );
     final list = tester.getRect(find.byType(Sidebar));
-    final first = tester.getRect(cards.first);
+    final first = tester.getRect(rows.first);
     expect(first.left, list.left + 8);
-    expect(first.width, (list.width - 3 * 8) / 2);
-    expect(first.height, NoteCardFace.smallHeight);
+    expect(first.width, list.width - 2 * 8);
+    expect(first.height, NoteListRowFace.rowHeight);
 
     final heading = find
         .descendant(
@@ -267,12 +265,19 @@ void main() {
       matching: find.byType(AvatarStack),
     );
     final words = find.descendant(of: heading, matching: find.byType(Text));
-    expect(tester.getSize(faces).height, 20);
+    expect(tester.getSize(faces).height, 16);
     expect(
       tester.getRect(faces).right,
       lessThan(tester.getRect(words.last).left),
       reason: 'the faces lead the heading (L6)',
     );
+    final title = tester.widget<Text>(words.last).style!;
+    expect(title.fontSize, 12);
+    expect(
+      title.color,
+      tester.element(find.byType(Sidebar)).palette.textTertiary,
+    );
+    expect(tester.getRect(heading).bottom, lessThanOrEqualTo(first.top));
   });
 
   testWidgets("a phone's Shared puts each person's notes in a card, as "
@@ -288,7 +293,6 @@ void main() {
     );
     expect(rows.map((row) => row.note.title), contains('Trip budget'));
     expect(rows.every((row) => row.style == NoteRowStyle.touch), isTrue);
-    expect(find.byType(NoteCardFace), findsNothing);
     final width = tester.getSize(find.byType(Sidebar)).width - 2 * 20;
     final card = tester.element(find.byType(Sidebar)).palette.cardBackground;
     for (final row in rows) {
@@ -613,7 +617,7 @@ void main() {
       addTearDown(ai.dispose);
       await pumpApp(tester, phone: false, kapyAi: ai);
       await openTab(tester, SidebarTab.mine, phone: false);
-      await tester.tap(find.byKey(const ValueKey('sidebar-ask-kapy')));
+      await tester.tap(find.byKey(const ValueKey('page-kapy-ai')));
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(ValueKey('kapy-ai-read-${packing.id}')));
@@ -949,8 +953,8 @@ void main() {
   });
 
   testWidgets('on a phone, a shared note opened from outside the list, by '
-      "Quick find, opens on Notes' Folders heading, and Back from its page "
-      'is Shared', (tester) async {
+      "the ask bar's search, opens on Notes' Folders heading, and Back from "
+      'its page is Shared', (tester) async {
     await signIn(tester);
     await shareWithPriya(tester);
     await priyaShares(tester);
@@ -959,13 +963,7 @@ void main() {
     expect(lit(tester, 'bar-notes'), isTrue);
     expect(listed(tester, 'Packing list'), isFalse);
 
-    await tester.tap(find.byKey(const ValueKey('sidebar-search-field')));
-    await tester.pumpAndSettle();
-    await tester.enterText(
-      find.byKey(const ValueKey('command-menu-field')),
-      'Packing',
-    );
-    await tester.pumpAndSettle();
+    await searchFromAskBar(tester, 'Packing');
     await tester.tap(
       find
           .descendant(
@@ -1077,7 +1075,7 @@ void main() {
     await showList(tester, phone: true);
     expect(foldersDot, findsNothing, reason: 'nothing waits');
     expect(barNotesDot, findsNothing, reason: 'nothing waits');
-    expect(find.bySemanticsLabel('Folders'), findsOneWidget);
+    expect(find.bySemanticsLabel('Notebooks'), findsOneWidget);
 
     final token = await priyaInvites(tester);
     await tester.pumpAndSettle();
@@ -1088,11 +1086,11 @@ void main() {
       waitingMarker,
     );
     expect(tester.getSize(foldersDot), const Size.square(7));
-    expect(find.bySemanticsLabel('Folders, new in Shared'), findsOneWidget);
+    expect(find.bySemanticsLabel('Notebooks, new in Shared'), findsOneWidget);
 
-    final kapyAi = find.byKey(const ValueKey('bar-kapyAi'));
-    if (kapyAi.evaluate().isNotEmpty) {
-      await tester.tap(kapyAi);
+    final calendar = find.byKey(const ValueKey('bar-calendar'));
+    if (calendar.evaluate().isNotEmpty) {
+      await tester.tap(calendar);
       await tester.pumpAndSettle();
       expect(barNotesDot, findsOneWidget);
       expect(foldersDot, findsNothing, reason: 'one dot at a time');
@@ -1396,7 +1394,7 @@ void main() {
       expect(notes.byId(id)!.isTrashed, isTrue);
 
       await openTab(tester, SidebarTab.mine, phone: true);
-      await tester.tap(find.byKey(const ValueKey('phone-filters')));
+      await openPageFilters(tester);
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('sidebar-notes-filter')));
       await tester.pumpAndSettle();
@@ -1434,7 +1432,7 @@ void main() {
       });
       await tester.pumpAndSettle();
       await openTab(tester, SidebarTab.mine, phone: true);
-      await tester.tap(find.byKey(const ValueKey('phone-filters')));
+      await openPageFilters(tester);
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('sidebar-notes-filter')));
       await tester.pumpAndSettle();

@@ -104,6 +104,67 @@ class ControlDeleted extends ControlFace {
   const ControlDeleted();
 }
 
+/// A recording that just ended being written up: small, with how long it
+/// should take [left] when this computer can tell, open while pointed at.
+class ControlWriting extends ControlFace {
+  const ControlWriting({
+    required this.title,
+    required this.left,
+    required this.done,
+    required this.open,
+    this.notes = true,
+  });
+
+  /// A summary is written too; otherwise only the words.
+  final bool notes;
+
+  /// The meeting's, or the call's.
+  final String title;
+  final Duration? left;
+
+  /// How much of the time it should take has gone, 0 to 1; null when that
+  /// can't be told.
+  final double? done;
+  final bool open;
+}
+
+/// What a note that is ready holds.
+enum NotesHold {
+  /// The words, and the summary, decisions and to-dos.
+  notes,
+
+  /// The words, with no summary: no Kapy AI, or none that could write.
+  words,
+
+  /// The recording only: nothing was written down on this computer.
+  recording,
+}
+
+/// A note as complete as it gets on this computer.
+@immutable
+class NotesReady {
+  const NotesReady({
+    required this.noteId,
+    required this.title,
+    required this.length,
+    required this.todos,
+    required this.holds,
+  });
+
+  final String noteId;
+  final String title;
+  final Duration length;
+  final int todos;
+  final NotesHold holds;
+}
+
+/// A recording's note is ready: once, for [MeetingControl.readyFor], longer
+/// while pointed at.
+class ControlReady extends ControlFace {
+  const ControlReady(this.notes);
+  final NotesReady notes;
+}
+
 /// The live control's rules over a [MeetingRecorder]: what it shows, for how
 /// long, and what each button does. The same on every platform; drawing it
 /// and placing it are someone else's.
@@ -152,6 +213,14 @@ class MeetingControl extends ChangeNotifier {
   /// How long "Line copied" shows after More › Copy a line for the chat.
   static const Duration copiedFor = Duration(seconds: 2);
 
+  /// How long Writing stays when it would take longer than that, or when
+  /// nobody can say how long, and how long it waits past a shorter
+  /// estimate: Notes are ready comes anyway.
+  static const Duration writingFor = Duration(seconds: 30);
+
+  /// How long Notes are ready stays, unless pointed at.
+  static const Duration readyFor = Duration(seconds: 10);
+
   ControlFace _face = const ControlHidden();
   ControlFace get face => _face;
 
@@ -176,6 +245,15 @@ class MeetingControl extends ChangeNotifier {
   Timer? _copiedTimer;
   Timer? _ticker;
 
+  ({String title, Duration? left, bool notes, DateTime since})? _writing;
+  Timer? _writingTimer;
+  Timer? _writingTicker;
+
+  /// Writing has stayed its time, and goes once nobody points at it.
+  bool _writingDue = false;
+  NotesReady? _ready;
+  Timer? _readyTimer;
+
   /// Time on the record before the current stretch, and when the current
   /// stretch, on or off the record, began.
   Duration _recordedBefore = Duration.zero;
@@ -187,11 +265,24 @@ class MeetingControl extends ChangeNotifier {
   // ---------------------------------------------------------------------------
   // Buttons
 
+  /// Whether what would be recorded now can have a note; see
+  /// [MeetingRecorder.hasRoom].
+  Future<bool> Function()? hasRoom;
+
+  /// Says why there's no room, as New note does at the limit.
+  VoidCallback? noRoom;
+
   /// Record, from the question. The first recording ever asks about the
-  /// chat line first.
+  /// chat line first. Where the recording could have no note, nothing is
+  /// recorded and [noRoom] says why.
   Future<void> record() async {
+    if (!_canRecord) return;
+    if (hasRoom case final room? when !await room()) {
+      noRoom?.call();
+      return;
+    }
     final state = recorder.value;
-    if (state is! Asked && state is! NotRecording && state is! Ended) return;
+    if (!_canRecord) return;
     if (!prefs.chatLineAsked) {
       _firstTime = true;
       _rebuild();
@@ -223,6 +314,11 @@ class MeetingControl extends ChangeNotifier {
     _firstTime = false;
     await _record(_call);
   }
+
+  bool get _canRecord => switch (recorder.value) {
+    Asked() || NotRecording() || Ended() => true,
+    _ => false,
+  };
 
   CallApp? get _call => switch (recorder.value) {
     Asked(:final call) => call,
@@ -328,6 +424,78 @@ class MeetingControl extends ChangeNotifier {
     _rebuild();
   }
 
+  /// A recording that just ended is being written up, [left] being how long
+  /// that should take. Nothing while a question or another recording is up:
+  /// the part before a Split here says nothing, and its note is in the list.
+  void writing(String title, Duration? left, {bool notes = true}) {
+    if (_busy) return;
+    _clearReady();
+    _open = false;
+    _writing = (title: title, left: left, notes: notes, since: clock.now());
+    _writingTimer?.cancel();
+    _writingDue = false;
+    final short = left != null && left <= writingFor;
+    _writingTimer = Timer(short ? left + writingFor : writingFor, () {
+      _writingDue = true;
+      _letWritingGo();
+      _rebuild();
+    });
+    _writingTicker?.cancel();
+    if (left != null) {
+      _writingTicker = Timer.periodic(
+        const Duration(seconds: 5),
+        (_) => _rebuild(),
+      );
+    }
+    _rebuild();
+  }
+
+  /// The note is as complete as it gets on this computer: says so, once,
+  /// in place of Writing. Null only ends Writing, for a note the person
+  /// already has in front of them.
+  void ready(NotesReady? notes) {
+    _clearWriting();
+    if (notes == null || _busy) {
+      _rebuild();
+      return;
+    }
+    _open = false;
+    _ready = notes;
+    _readyTimer?.cancel();
+    if (!_hovered) _timeReady();
+    _rebuild();
+  }
+
+  /// Closes Notes are ready.
+  void closeReady() {
+    if (_ready == null) return;
+    _clearReady();
+    _rebuild();
+  }
+
+  bool get _busy => recorder.value is InProgress || recorder.value is Asked;
+
+  void _timeReady() {
+    _readyTimer?.cancel();
+    if (_ready != null) _readyTimer = Timer(readyFor, closeReady);
+  }
+
+  void _letWritingGo() {
+    if (_writingDue && !_hovered && !_open) _clearWriting();
+  }
+
+  void _clearWriting() {
+    _writing = null;
+    _writingDue = false;
+    _writingTimer?.cancel();
+    _writingTicker?.cancel();
+  }
+
+  void _clearReady() {
+    _ready = null;
+    _readyTimer?.cancel();
+  }
+
   /// The control couldn't be put on screen, and nothing goes on unseen: a
   /// question is let be, and a recording that started by itself is thrown
   /// away.
@@ -347,8 +515,11 @@ class MeetingControl extends ChangeNotifier {
     if (!over) _menu = false;
     if (over) {
       _failedTimer?.cancel();
+      _readyTimer?.cancel();
     } else {
       _timeFailure();
+      _timeReady();
+      _letWritingGo();
     }
     if (!over && _started && !(_startedTimer?.isActive ?? false)) {
       _started = false;
@@ -368,7 +539,10 @@ class MeetingControl extends ChangeNotifier {
   /// closes it.
   void toggleOpen() {
     _open = !_open;
-    if (!_open) _menu = false;
+    if (!_open) {
+      _menu = false;
+      _letWritingGo();
+    }
     _rebuild();
   }
 
@@ -391,6 +565,8 @@ class MeetingControl extends ChangeNotifier {
         _unhover();
         _stopTicking();
       case Asked():
+        _clearWriting();
+        _clearReady();
         if (last is! Asked || last.call != state.call) {
           unawaited(_lookUp());
           unawaited(_recheckMicrophone());
@@ -432,6 +608,8 @@ class MeetingControl extends ChangeNotifier {
   }
 
   void _beginRecording(Recording state, DateTime now) {
+    _clearWriting();
+    _clearReady();
     _recordedBefore = Duration.zero;
     _since = now;
     _deleted = false;
@@ -514,9 +692,29 @@ class MeetingControl extends ChangeNotifier {
         roomOnly: roomOnly != null,
         callSilent: callSilent,
       ),
+      NotRecording() || Ended() when _ready != null => ControlReady(_ready!),
+      NotRecording() ||
+      Ended() when _writing != null => _writingFace(_writing!),
       _ => const ControlHidden(),
     };
     notifyListeners();
+  }
+
+  ControlWriting _writingFace(
+    ({String title, Duration? left, bool notes, DateTime since}) writing,
+  ) {
+    final left = writing.left;
+    final gone = clock.now().difference(writing.since);
+    final done = left == null || left <= Duration.zero
+        ? null
+        : (gone.inMilliseconds / left.inMilliseconds).clamp(0.0, 1.0);
+    return ControlWriting(
+      title: writing.title,
+      left: left == null || gone >= left ? null : left - gone,
+      done: done,
+      open: _open || _hovered,
+      notes: writing.notes,
+    );
   }
 
   @override
@@ -529,6 +727,9 @@ class MeetingControl extends ChangeNotifier {
     _failedTimer?.cancel();
     _copiedTimer?.cancel();
     _ticker?.cancel();
+    _writingTimer?.cancel();
+    _writingTicker?.cancel();
+    _readyTimer?.cancel();
     super.dispose();
   }
 }

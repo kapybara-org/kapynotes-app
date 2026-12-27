@@ -29,6 +29,7 @@ import '../test/support/store_updates.dart';
 import 'offline_binding.dart';
 import 'rates_support.dart';
 import 'screenshot.dart';
+import '../test/support/ask_bar.dart';
 import 'sharing_support.dart' show pumpUntil, shown;
 
 class _MemoryStore extends LocalStore {
@@ -162,7 +163,7 @@ void main() {
     await pumpUntil(tester, () => moved.evaluate().isEmpty);
     await tester.pumpAndSettle();
 
-    await tap(find.byKey(const ValueKey('phone-filters')));
+    await openPageFilters(tester);
     await tap(find.byKey(const ValueKey('sidebar-notes-filter')));
     final trash = find.byKey(ValueKey('notes-filter-${NotesShow.trash.name}'));
     expect(

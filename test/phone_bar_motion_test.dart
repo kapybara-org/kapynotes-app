@@ -328,11 +328,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(phone.chosen, isEmpty);
 
-      await tester.tap(tabOf(PhoneTab.kapyAi));
+      await tester.tap(tabOf(PhoneTab.calendar));
       await tester.pumpAndSettle();
       await tester.dragFrom(const Offset(300, 300), const Offset(-250, 0));
       await tester.pumpAndSettle();
-      expect(phone.chosen, [PhoneTab.kapyAi]);
+      expect(phone.chosen, [PhoneTab.calendar]);
     });
 
     testWidgets('a long drag flicked back the way it came calls the turn '
@@ -366,10 +366,10 @@ void main() {
       await drag.up();
       await tester.pump(const Duration(milliseconds: 16));
       expect(phone.chosen, isEmpty, reason: 'still settling');
-      await tester.tap(tabOf(PhoneTab.kapyAi));
+      await tester.tap(tabOf(PhoneTab.calendar));
       await tester.pumpAndSettle();
-      expect(phone.chosen, [PhoneTab.kapyAi]);
-      expect(tester.getTopLeft(page(PhoneTab.kapyAi)).dx, 0);
+      expect(phone.chosen, [PhoneTab.calendar]);
+      expect(tester.getTopLeft(page(PhoneTab.calendar)).dx, 0);
     });
 
     testWidgets('a scroll up or down never turns, however it drifts', (
@@ -425,7 +425,7 @@ void main() {
 
       expect(magnified(tester, PhoneTab.tasks), 1);
 
-      await tester.tap(tabOf(PhoneTab.kapyAi));
+      await tester.tap(tabOf(PhoneTab.calendar));
       await tester.pump();
       var widest = 0.0;
       var lifted = 1.0;
@@ -450,7 +450,7 @@ void main() {
       expect(tester.getSize(selection).height, rest.height);
       expect(
         tester.getCenter(selection).dx,
-        closeTo(tester.getCenter(tabOf(PhoneTab.kapyAi)).dx, 0.01),
+        closeTo(tester.getCenter(tabOf(PhoneTab.calendar)).dx, 0.01),
       );
       expect(magnified(tester, PhoneTab.tasks), 1);
       expect(magnified(tester, PhoneTab.calendar), 1);
@@ -459,7 +459,7 @@ void main() {
     testWidgets('under reduce motion, it fades from the tab it left to the '
         'one tapped, with nothing magnified', (tester) async {
       await pump(tester, reduceMotion: true);
-      await tester.tap(tabOf(PhoneTab.kapyAi));
+      await tester.tap(tabOf(PhoneTab.calendar));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 75));
       final capsules = find.descendant(
@@ -642,7 +642,7 @@ void main() {
       ),
       hasLength(2),
     );
-    await tester.tap(tabOf(PhoneTab.kapyAi));
+    await tester.tap(tabOf(PhoneTab.calendar));
     for (var i = 0; i < 10; i++) {
       await tester.pump(const Duration(milliseconds: 16));
       expect(blurs(), 2);
