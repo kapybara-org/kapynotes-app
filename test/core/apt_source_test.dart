@@ -31,8 +31,17 @@ void main() {
     expect(AppPlatform.aptSourceEnabled(_writtenSource()), isTrue);
   });
 
-  test('a source set to Enabled: no is off, however it is written', () {
-    for (final line in ['Enabled: no', 'enabled: No', 'ENABLED:no  ']) {
+  test('a source apt reads as Enabled: no is off, however it is written', () {
+    for (final line in [
+      'Enabled: no',
+      'enabled: No',
+      'ENABLED:no  ',
+      'Enabled: false',
+      'Enabled: off',
+      'Enabled: without',
+      'Enabled: disable',
+      'Enabled: 0',
+    ]) {
       expect(
         AppPlatform.aptSourceEnabled('${_writtenSource()}\n$line\n'),
         isFalse,

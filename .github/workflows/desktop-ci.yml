@@ -333,10 +333,20 @@ jobs:
             ./usr/share/applications/com.kapybara.kapynotes.desktop \
             ./usr/share/metainfo/com.kapybara.kapynotes.metainfo.xml \
             ./usr/share/icons/hicolor/256x256/apps/com.kapybara.kapynotes.png \
-            ./usr/share/doc/kapynotes/copyright; do
+            ./usr/share/doc/kapynotes/copyright \
+            ./usr/share/kapynotes/kapynotes-archive-keyring.asc; do
             grep -q " $path" deb-contents.txt || { echo "::error::$path missing from $deb"; exit 1; }
           done
           ! grep -q 'libdartjni.so' deb-contents.txt
+          # The apt repository's maintainer scripts, filled in and runnable.
+          mkdir -p control
+          dpkg-deb -e "$deb" control
+          for script in postinst postrm; do
+            test -x "control/$script" && sh -n "control/$script"
+            ! grep -q '@[A-Z]*@' "control/$script"
+          done
+          grep -qx "Architectures: $debarch" control/postinst
+          python3 packaging/test_make_apt_key.py
           tar -tzf "$tarball" | grep -qx 'kapynotes/kapynotes'
           tar -tzf "$tarball" | grep -qx 'kapynotes/libexec/ffmpeg'
           # printing's PDFium, which the plugin cannot load without.

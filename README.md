@@ -166,7 +166,10 @@ built on Ubuntu 22.04 so that they run on its glibc (2.35) and anything newer:
   signed with the Ed25519 key in the `APT_SIGNING_KEY` secret, which
   `packaging/linux/make_apt_key.sh` made, with no expiry and no
   `Valid-Until`. Its public half is
-  `packaging/linux/apt/kapynotes-archive-keyring.asc`.
+  `packaging/linux/apt/kapynotes-archive-keyring.asc`. postinst replaces the
+  installed keyring with that file on every upgrade, so a new key takes two
+  releases: one whose .asc holds both keys while InRelease is still signed
+  with the old one, then the switch of `APT_SIGNING_KEY`.
 - **`KapyNotes-<version>-<arch>.AppImage`**: the same bundle behind the static
   type-2 runtime, so it mounts without libfuse2, which Ubuntu 24.04 no longer
   installs, and runs with `APPIMAGE_EXTRACT_AND_RUN=1` where there is no FUSE

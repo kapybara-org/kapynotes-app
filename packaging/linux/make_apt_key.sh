@@ -43,7 +43,7 @@ FROM debian:13
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends sq >/dev/null && rm -rf /var/lib/apt/lists/*
 DOCKERFILE
 in_memory() {
-  docker run --rm -i --network none --read-only --tmpfs /k:mode=0700 \
+  docker run --rm -i --log-driver none --network none --read-only --tmpfs /k:mode=0700 \
     --env HOME=/k --workdir /k "$image" sh -c "$1"
 }
 

@@ -133,6 +133,9 @@ class AppPlatform {
 
   static const aptSourcePath = '/etc/apt/sources.list.d/kapynotes.sources';
 
+  /// What apt's StringToBool reads as false.
+  static const _aptFalse = {'no', 'false', 'without', 'off', 'disable', '0'};
+
   static String? _readOrNull(String path) {
     try {
       return File(path).readAsStringSync();
@@ -141,9 +144,9 @@ class AppPlatform {
     }
   }
 
-  /// Whether a deb822 sources file has a stanza apt uses: one without
-  /// `Enabled: no`. Field names are case-insensitive, and `#` starts a
-  /// comment line.
+  /// Whether a deb822 sources file has a stanza apt uses: one whose
+  /// `Enabled` is missing or not a value apt reads as false. Field names are
+  /// case-insensitive, and `#` starts a comment line.
   @visibleForTesting
   static bool aptSourceEnabled(String? contents) {
     if (contents == null) return false;
@@ -163,7 +166,9 @@ class AppPlatform {
         final colon = field.indexOf(':');
         if (colon < 0) continue;
         if (field.substring(0, colon).trim().toLowerCase() == 'enabled') {
-          return field.substring(colon + 1).trim().toLowerCase() != 'no';
+          return !_aptFalse.contains(
+            field.substring(colon + 1).trim().toLowerCase(),
+          );
         }
       }
       return true;
