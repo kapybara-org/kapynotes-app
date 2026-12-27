@@ -10963,18 +10963,16 @@ void main() {
             reason: 'beside "$shown" in a window $width wide',
           );
         }
-        // On a Mac at 1.0x the 56 rail leaves "0 of 6" its room even in the
-        // smallest window; Windows' caption buttons and larger text don't.
-        final roomy = scale == 1.0 && platform == TargetPlatform.macOS;
-        expect(
-          forms,
-          containsAll([
-            '0 of 6 done today',
-            '0 of 6 done',
-            '0 of 6',
-            if (!roomy) 'gone',
-          ]),
-        );
+        // On a Mac the 56 rail leaves "0 of 6" its room even in the smallest
+        // window, at 1.5x text too, once Today's date has given way
+        // (rc-log741 add.8); Windows' caption buttons don't.
+        final roomy = platform == TargetPlatform.macOS;
+        expect(forms, {
+          '0 of 6 done today',
+          '0 of 6 done',
+          '0 of 6',
+          if (!roomy) 'gone',
+        });
       });
     }
 
