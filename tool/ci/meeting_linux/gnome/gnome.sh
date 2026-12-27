@@ -1,0 +1,105 @@
+#!/bin/bash
+# The live control on GNOME on Wayland (KAP-1009), where it is a notification
+# with buttons: GNOME Shell headless with a virtual monitor, PipeWire, the
+# Linux release bundle, and a stand-in Zoom call.
+#
+#   flutter build linux --release
+#   docker build -t kapy-gnome tool/ci/meeting_linux/gnome
+#   docker run --rm -u 1000 -v $PWD/tool/ci/meeting_linux/gnome:/w:ro \
+#     -v $PWD/linux/runner/resources:/res:ro \
+#     -v $PWD/build/linux/x64/release/bundle:/app:ro -v <dir>:/out \
+#     kapy-gnome dbus-run-session -- bash /w/gnome.sh
+#
+# Buttons are pressed as GNOME's own buttons press them (the notification
+# action's activate()), through Shell's Eval, which --unsafe-mode allows.
+# Screens are saved to /out. Then the app starts again on a session bus with
+# no notification server: nothing can show, so nothing may ask or record.
+set -u
+export XDG_RUNTIME_DIR=/tmp/xdg HOME=/tmp/home WAYLAND_DISPLAY=wayland-0
+mkdir -p $XDG_RUNTIME_DIR $HOME && chmod 700 $XDG_RUNTIME_DIR
+dbus-daemon --session --address=unix:path=/tmp/system_bus --fork --print-pid >/dev/null
+export DBUS_SYSTEM_BUS_ADDRESS=unix:path=/tmp/system_bus
+gnome-shell --headless --wayland --unsafe-mode --virtual-monitor 1440x900 >/out/shell.log 2>&1 &
+for _ in $(seq 30); do [[ -S $XDG_RUNTIME_DIR/wayland-0 ]] && break; sleep 1; done
+sleep 3
+pipewire >/tmp/pw.log 2>&1 & sleep 1
+wireplumber >/tmp/wp.log 2>&1 & sleep 1
+pipewire-pulse >/tmp/pwp.log 2>&1 & sleep 2
+pactl load-module module-null-sink sink_name=speakers >/dev/null
+pactl load-module module-null-sink sink_name=room >/dev/null
+pactl load-module module-remap-source master=room.monitor source_name=mic >/dev/null
+pactl set-default-sink speakers
+pactl set-default-source mic
+# The app as installed: its name and icon on the notification come from here.
+apps=$HOME/.local/share/applications icons=$HOME/.local/share/icons/hicolor/128x128/apps
+mkdir -p $apps $icons /tmp/bin
+sed 's|^Exec=kapynotes|Exec=/app/kapynotes|' /res/com.kapybara.kapynotes.desktop >$apps/com.kapybara.kapynotes.desktop
+cp /res/icons/128.png $icons/com.kapybara.kapynotes.png
+# The call app: a recorder under its own program name, as a real one has.
+cp "$(command -v pacat)" /tmp/bin/zoom
+python3 -c "
+import numpy as np, wave
+t = np.arange(16000 * 150) / 16000
+w = wave.open('/tmp/tone.wav', 'wb'); w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000)
+w.writeframes((0.3 * np.sin(2 * np.pi * 440 * t) * 32767).astype('<i2').tobytes())"
+
+failed=0
+check() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; failed=$((failed + 1)); fi; }
+ev() { gdbus call --session --dest org.gnome.Shell --object-path /org/gnome/Shell --method org.gnome.Shell.Eval "$1"; }
+shot() { gdbus call --session --dest org.gnome.Shell.Screenshot --object-path /org/gnome/Shell/Screenshot --method org.gnome.Shell.Screenshot.Screenshot false false "/out/$1.png" >/dev/null; }
+# Every notification: source: title / body [buttons] resident
+notes() { ev "Main.messageTray.getSources().map(s => s.title + ': ' + s.notifications.map(n => n.title + ' / ' + (n.body || '').split(String.fromCharCode(10)).join(' ¶ ') + ' [' + n.actions.map(a => a.label).join(',') + ']' + (n.resident ? ' resident' : '')).join(' ;; ')).join(' || ')"; }
+press() { ev "(() => { for (const s of Main.messageTray.getSources()) for (const n of s.notifications) for (const a of n.actions) if (a.label === '$1') { a.activate(); if (!n.resident) n.destroy(); return 'pressed $1'; } return 'no $1'; })()"; }
+dismiss() { ev "(() => { for (const s of Main.messageTray.getSources()) for (const n of s.notifications) if (n.resident) { n.destroy(2); return 'dismissed'; } return 'none'; })()"; }
+recording() { pgrep -x ffmpeg >/dev/null || pactl list source-outputs | grep -q 'application.name = "Kapy Notes"'; }
+written() { find $HOME/.local/share -path '*meetings*' -name '*.m4a' -size +0 2>/dev/null | grep -q .; }
+ev "Main.overview.hide(); ''" >/dev/null
+
+start() {
+  env $1 GDK_BACKEND=wayland /app/kapynotes >"/out/app-$2.log" 2>&1 &
+  app=$!
+  sleep 15
+  paplay /tmp/tone.wav & tone=$!
+  /tmp/bin/zoom --record --raw --client-name='Zoom Meeting' /dev/null & zoom=$!
+  sleep 5
+}
+end() { kill $zoom $tone 2>/dev/null; sleep 2; kill $app; wait $app 2>/dev/null; }
+
+echo "=================== GNOME"
+start "" gnome
+n=$(notes); echo "$n"
+check "the call is asked about, with Not now and Record" '[[ $n == *"Kapy Notes: A call in Zoom Meeting"*"[Not now,Record]"* ]]'
+check "nothing records while asking" '! recording'
+ev "(() => { const b = Main.messageTray._banner; if (b) b.expanded = true; return ''; })()" >/dev/null
+sleep 1; shot 1-asked
+press Record >/dev/null; sleep 2
+n=$(notes); echo "$n"; shot 2-first-time
+if [[ $n == *"Copy the line and record"* ]]; then
+  press 'Copy the line and record' >/dev/null
+fi
+sleep 6
+n=$(notes); echo "$n"; shot 3-recording
+check "recording, with a notification that stays, Off the record and Stop" '[[ $n == *"Recording, 0:0"*"[Off the record,Stop] resident"* ]] && recording'
+press 'Off the record' >/dev/null; sleep 3
+n=$(notes); echo "$n"; shot 4-off
+check "off the record: Resume and Stop, and nothing is captured" '[[ $n == *"Off the record, "*"[Resume,Stop] resident"* ]] && ! recording'
+press Resume >/dev/null; sleep 3
+check "Resume records again" 'recording'
+dismiss >/dev/null; sleep 2
+n=$(notes); echo "$n"
+check "a dismissed recording notification comes straight back" '[[ $n == *"Recording, "*"[Off the record,Stop] resident"* ]] && recording'
+press Stop >/dev/null; sleep 4
+n=$(notes); echo "$n"; shot 5-stopped
+check "Stop stops, takes the notification away and keeps the recording" '[[ $n != *"Recording"* ]] && ! recording && written'
+end
+rm -rf $HOME/.local/share/com.kapybara.kapynotes/meetings
+
+echo "=================== no notification server"
+dbus-daemon --session --address=unix:path=/tmp/bare_bus --fork --print-pid >/dev/null
+start DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/bare_bus bare
+sleep 10
+n=$(notes); shot 6-bare
+check "nothing asks and nothing records 15 s into a call" '[[ $n != *"Kapy Notes"* ]] && ! recording && ! written'
+end
+echo "== $failed failed"
+exit $((failed > 0))
