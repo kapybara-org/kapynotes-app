@@ -220,8 +220,8 @@ void main() {
   }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
   testWidgets(
-    'lies flat in a wide page, even with text at 1.5×: words, then the keys, '
-    'Turn on and ×',
+    'lies flat in a wide page, even with text at 1.5×: words, then Turn on, '
+    'its keys and ×',
     (tester) async {
       tester.platformDispatcher.textScaleFactorTestValue = 1.5;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
@@ -231,6 +231,12 @@ void main() {
       final button = tester.getRect(turnOn);
       expect(button.left, greaterThan(words.right));
       expect(button.top, lessThan(words.bottom));
+      final keys = shortcuts.bindingFor(ShortcutAction.focusMode)!;
+      final keycap = tester.getRect(
+        find.descendant(of: tip, matching: find.text(keys.keycapLabel)),
+      );
+      expect(keycap.left, greaterThan(button.right));
+      expect(tester.getRect(close).left, greaterThan(keycap.right));
       expect(
         tester.getRect(tip).bottom,
         lessThanOrEqualTo(tester.getRect(askBar).top),

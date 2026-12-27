@@ -284,9 +284,10 @@ class _RevealEdgesState extends State<RevealEdges> {
 /// Focus mode's one tip (KAP-1032), at the foot of the page where toasts
 /// show ([ToastPlace]): what Focus mode does, its [keys], and a button that
 /// turns it on. In a wide page it lies flat, the words at its start and the
-/// button and × at its end; where that has no room, as in a narrow window or
-/// with large text, the button goes under the words. It rises into place, or
-/// with Reduce Motion fades in, and goes with its ×, Escape, or the button.
+/// button, its keys and × at its end; where that has no room, as in a narrow
+/// window or with large text, the button goes under the words. It rises into
+/// place, or with Reduce Motion fades in, and goes with its ×, Escape, or the
+/// button.
 ///
 /// It takes no keyboard from the note, so typing goes on where it was; its
 /// own keys turn Focus mode on, Escape closes it, Tab reaches its button and
@@ -445,10 +446,10 @@ class _FocusTipState extends State<FocusTip>
                       child: icon,
                     ),
                     Expanded(child: words),
-                    if (keycap != null) ...[const SizedBox(width: 10), keycap],
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 10),
                     turnOn,
-                    const SizedBox(width: 2),
+                    if (keycap != null) ...[const SizedBox(width: 8), keycap],
+                    const SizedBox(width: 4),
                     close,
                   ],
                 ),
