@@ -337,6 +337,20 @@ void main() {
       expect(text.split('\n'), isNot(contains('---')));
     });
 
+    test('a box drawn as code in a markdown note stays as written, whatever '
+        'box the note uses (KAP-1030)', () {
+      const answer =
+          'Steps\n\n- [ ] Book\n\n```\n☐ in code\n- [x] also code\n```\n';
+      for (final box in ['- [ ] ', '☐ ']) {
+        final written = noteTextOf(answer, markdownNote: true, box: box);
+        expect(
+          written.text,
+          contains('```\n☐ in code\n- [x] also code\n```'),
+          reason: box,
+        );
+      }
+    });
+
     test('tasks take the box the note uses, and spaces at the edges stay', () {
       final written = noteTextOf(
         '\n- [ ] **milk**\n- [x] eggs\n',
