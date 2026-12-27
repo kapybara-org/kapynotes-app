@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:clock/clock.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -305,6 +307,43 @@ void main() {
       await closed.refresh();
       closed.dispose();
       expect(host.pending.values.single.at, DateTime.utc(2026, 12, 1, 10));
+    });
+
+    test('a tap that started the app is answered as soon as the system '
+        'says, before its side is ready, and the first pass waits for '
+        'it', () async {
+      final tap = note('a', today, 600).tap;
+      host
+        ..launch = tap.payload(at: now, exact: true)
+        ..initializeHeld = Completer();
+      var readied = false;
+      final s = ReminderScheduler(
+        host: host,
+        store: store,
+        read: () => reminders,
+        ready: () async => readied = true,
+      );
+      final started = s.start();
+      expect(await s.readLaunch(), tap);
+      expect(readied, isFalse, reason: 'the system is not ready yet');
+      host.initializeHeld!.complete();
+      await started;
+      expect(readied, isTrue);
+      s.dispose();
+    });
+
+    test('a tap that comes as the system readies, as an Android activity '
+        'brought back from the background gets it, is the one that started '
+        'the app', () async {
+      final tap = note('a', today, 600).tap;
+      host.initializeHeld = Completer();
+      final s = scheduler();
+      final launched = s.readLaunch();
+      await pumpEventQueue();
+      host.onTap!(tap.payload(at: now, exact: true), null);
+      host.initializeHeld!.complete();
+      expect(await launched, tap);
+      s.dispose();
     });
 
     test('a tap that started the app is offered once, and an older '

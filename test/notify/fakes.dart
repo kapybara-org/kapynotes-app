@@ -60,6 +60,9 @@ class FakeHost implements ReminderHost {
   /// While set and not complete, the system hasn't said what started the
   /// app.
   Completer<void>? launchHeld;
+
+  /// While set and not complete, the system's side isn't ready.
+  Completer<void>? initializeHeld;
   Set<int> refuse = {};
   ReminderResponse? onTap;
   VoidCallback? onClockChanged;
@@ -71,6 +74,7 @@ class FakeHost implements ReminderHost {
   }) async {
     this.onTap = onTap;
     this.onClockChanged = onClockChanged;
+    await initializeHeld?.future;
   }
 
   @override

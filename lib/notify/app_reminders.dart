@@ -75,24 +75,25 @@ ReminderScheduler appReminders({
 }
 
 /// How long a start waits for the system to say which reminder, if any,
-/// started the app. Longer, and it starts as it always does.
+/// started the app, once the notes are read. Longer, and it starts as it
+/// always does.
 const Duration launchTapWait = Duration(milliseconds: 300);
 
-/// The reminder tap that started the app, read before its first page is
-/// built so that page is the tap's note: null when none did, or when the
-/// system hasn't said within [launchTapWait]. A question's tap has the
-/// notes' [days] read too, so its day's entry can be found.
+/// The reminder tap that started the app, read beside the notes so the
+/// first page is the tap's note: null when none did. A question's tap has
+/// the notes' [days] read too, so its day's entry can be found.
 Future<ReminderTap?> launchTap(
   ReminderScheduler reminders,
   NoteDayStore? days,
 ) async {
-  final tap = await reminders.readLaunch().timeout(
-    launchTapWait,
-    onTimeout: () => null,
-  );
+  final tap = await reminders.readLaunch();
   if (tap?.kind == ReminderKind.checkIn) await days?.load();
   return tap;
 }
+
+/// [tap], or null when it isn't there within [launchTapWait] from now.
+Future<ReminderTap?> launchTapSoon(Future<ReminderTap?> tap) =>
+    tap.timeout(launchTapWait, onTimeout: () => null);
 
 /// Hands the system the last plan again in the zone the device is in now,
 /// with the app closed: what Android's time-zone receiver runs. It reads only

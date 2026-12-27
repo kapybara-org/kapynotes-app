@@ -109,7 +109,7 @@ class ReminderScheduler {
   static const Duration _look = Duration(minutes: 1);
 
   final Completer<ReminderTap?> _launched = Completer();
-  bool _launchRead = false;
+  Future<void>? _readying;
   Timer? _settleTimer;
   Timer? _clockTimer;
   Future<void>? _running;
@@ -134,32 +134,46 @@ class ReminderScheduler {
   Stopwatch _awake = clock.stopwatch();
 
   /// Readies the system's side and takes the tap that started the app, once:
-  /// what [start] begins with, and what a desktop asks for ahead of its
-  /// first frame. The tap, once the system has said; null when none did.
+  /// what [start] begins with, and what a start asks for ahead of its first
+  /// page. The tap, as soon as the system has said, which may be before the
+  /// system's side is ready; null when none did.
   Future<ReminderTap?> readLaunch() {
-    if (!_launchRead) {
-      _launchRead = true;
-      unawaited(_readLaunch());
-    }
+    _readying ??= _readySystem();
     return _launched.future;
   }
 
-  Future<void> _readLaunch() async {
-    String? payload;
-    String? action;
+  Future<void> _readySystem() async {
+    final launch = _readLaunchTap();
     try {
-      await _store.load();
-      await host.initialize(
-        onTap: taps.offer,
-        onClockChanged: () => unawaited(refresh()),
-      );
-      payload = await host.launchPayload();
-      if (payload != null) action = await host.launchAction();
+      await Future.wait([
+        _store.load(),
+        host.initialize(
+          onTap: taps.offer,
+          onClockChanged: () => unawaited(refresh()),
+        ),
+      ]);
     } catch (error) {
       debugPrint('KapyNotes: reminders could not start: $error');
     }
-    taps.offer(payload, action);
-    _launched.complete(taps.pending);
+    await launch;
+    // A tap an Android activity brought back from the background gets as a
+    // new intent arrives once the system's side is ready, through onTap.
+    if (!_launched.isCompleted) _launched.complete(taps.pending);
+  }
+
+  /// The tap the system says started the app, offered and answered as soon
+  /// as it says.
+  Future<void> _readLaunchTap() async {
+    try {
+      final payload = await host.launchPayload();
+      if (payload == null) return;
+      taps.offer(payload, await host.launchAction());
+      if (taps.pending case final tap? when !_launched.isCompleted) {
+        _launched.complete(tap);
+      }
+    } catch (error) {
+      debugPrint('KapyNotes: what started the app could not be read: $error');
+    }
   }
 
   /// Takes the tap that started the app (see [readLaunch]) and makes the
@@ -168,7 +182,8 @@ class ReminderScheduler {
   Future<void> start() async {
     if (_started) return;
     _started = true;
-    await readLaunch();
+    unawaited(readLaunch());
+    await _readying;
     await _ready?.call();
     if (_disposed) return;
     _changes?.addListener(_changed);

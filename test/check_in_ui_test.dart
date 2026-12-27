@@ -11,7 +11,8 @@ import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/rates.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
-import 'package:kapy_notes/notify/app_reminders.dart' show launchTap;
+import 'package:kapy_notes/notify/app_reminders.dart'
+    show launchTap, launchTapSoon;
 import 'package:kapy_notes/notify/day_check_in.dart';
 import 'package:kapy_notes/notify/reminder.dart';
 import 'package:kapy_notes/notify/reminder_scheduler.dart';
@@ -100,7 +101,7 @@ Future<_App> _launch(
   );
   addTearDown(reminders.dispose);
   final read = tapped != null && desktop
-      ? await launchTap(reminders, days)
+      ? await launchTapSoon(launchTap(reminders, days))
       : null;
   await tester.pumpWidget(
     KapyNotesApp(

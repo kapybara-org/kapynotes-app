@@ -73,7 +73,7 @@ import 'data/store_updates.dart';
 import 'data/update_checker.dart';
 import 'data/usage_counts.dart';
 import 'images/image_picker.dart';
-import 'notify/app_reminders.dart' show launchTap;
+import 'notify/app_reminders.dart' show launchTap, launchTapSoon;
 import 'notify/day_check_in.dart';
 import 'notify/reminder.dart';
 import 'notify/reminder_scheduler.dart';
@@ -728,7 +728,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     final reminders = widget.reminders;
     final tapped = reminders == null ? null : launchTap(reminders, widget.days);
     await widget.notes.load();
-    final tap = await tapped;
+    final tap = tapped == null ? null : await launchTapSoon(tapped);
     final intent = await launch;
     if (!mounted) return;
     _openOnLaunchTap(tap);

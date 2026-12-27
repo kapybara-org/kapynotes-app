@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show File, Platform;
 
@@ -156,8 +157,23 @@ class PluginReminderHost implements ReminderHost {
   bool get holdsSchedule =>
       AppPlatform.isAndroid || AppPlatform.isIOS || AppPlatform.isMacOS;
 
+  /// Done once [initialize] has run, well or not: Windows says what started
+  /// the app only after.
+  final Completer<void> _initialized = Completer();
+
   @override
   Future<void> initialize({
+    required ReminderResponse onTap,
+    required VoidCallback onClockChanged,
+  }) async {
+    try {
+      await _initialize(onTap: onTap, onClockChanged: onClockChanged);
+    } finally {
+      if (!_initialized.isCompleted) _initialized.complete();
+    }
+  }
+
+  Future<void> _initialize({
     required ReminderResponse onTap,
     required VoidCallback onClockChanged,
   }) async {
@@ -195,10 +211,16 @@ class PluginReminderHost implements ReminderHost {
     return action == null || action == response?.payload ? null : action;
   }
 
-  Future<NotificationResponse?> _launchResponse() async {
+  /// What started the app, asked of the system once.
+  Future<NotificationResponse?> _launchResponse() =>
+      _launch ??= _readLaunchResponse();
+  Future<NotificationResponse?>? _launch;
+
+  Future<NotificationResponse?> _readLaunchResponse() async {
     // Linux cannot start an app from a notification, and the plugin says so
     // by throwing.
     if (AppPlatform.isLinux) return null;
+    if (AppPlatform.isWindows) await _initialized.future;
     final launch = await _plugin.getNotificationAppLaunchDetails();
     if (launch == null || !launch.didNotificationLaunchApp) return null;
     return launch.notificationResponse;

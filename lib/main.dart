@@ -240,6 +240,7 @@ Future<void> main([List<String> args = const []]) async {
   DesktopIntegration? desktopIntegration;
   ReminderTap? tapped;
   if (AppPlatform.isDesktop) {
+    final launch = launchTap(reminders, days);
     // Desktop needs the saved window geometry before its native window is
     // shown, and the geometry lives in the same file as the notes. The window
     // plugin's own handshake needs nothing from that file, so the two run
@@ -251,9 +252,9 @@ Future<void> main([List<String> args = const []]) async {
       notes.load(),
       windowManager.ensureInitialized(),
       RegionTime.refresh(),
-      launchTap(reminders, days).then((tap) => tapped = tap),
     ]);
     StartupLog.mark('notes-loaded');
+    tapped = await launchTapSoon(launch);
     prefs.load();
     shortcuts.load();
     if (WidgetsBinding.instance case final AppZoomBinding binding) {
