@@ -71,7 +71,7 @@ permissions:
   contents: read
 
 env:
-  FLUTTER_VERSION: '3.47.2'
+  FLUTTER_VERSION: '3.47.4'
 
 jobs:
   # Cheap gate. A mismatched tag fails here, before the 10x-billed macOS runner
@@ -165,6 +165,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+
+      # A download unpacks Flutter's zip with unzip, which Git Bash on
+      # GitHub's Windows images lacks, as on a Flutter version this job has
+      # not cached yet.
+      - shell: bash
+        run: command -v unzip >/dev/null || choco install unzip -y --no-progress
 
       - uses: subosito/flutter-action@v2
         with:

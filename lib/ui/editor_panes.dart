@@ -1,12 +1,22 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart'
+    show
+        HapticFeedback,
+        HardwareKeyboard,
+        KeyDownEvent,
+        KeyEvent,
+        LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/theme.dart';
 import '../data/editor_workspace.dart';
+import '../data/folders.dart' show NotebookLook;
 import 'note_picks.dart';
 import 'empty_state.dart';
+import 'notebook_cover.dart' show NotebookMark;
 
 /// A note on its way to a pane or a folder: out of a notes list, or by a
 /// pane's title.
@@ -18,11 +28,15 @@ class NoteDragData {
     this.together = const [],
     this.fileable = const [],
     this.beside = false,
+    this.cover,
   });
 
   /// The note grabbed, which a pane opens.
   final String noteId;
   final String title;
+
+  /// The cover of the notebook the note is in, for the card's mark.
+  final NotebookLook? cover;
 
   /// The notes picked or ticked with [noteId], itself among them, when it
   /// was grabbed from among them; empty when it goes alone.
@@ -46,38 +60,189 @@ class NoteDragData {
 /// drag, so a right click still opens a row's menu, and on touch a drag is
 /// what scrolls the list. Only sideways: dragged up or down the list, the
 /// same press picks the notes it crosses ([NoteSweep]).
-class NoteDraggable extends StatelessWidget {
-  const NoteDraggable({super.key, required this.data, required this.child});
+class NoteDraggable extends StatefulWidget {
+  const NoteDraggable({
+    super.key,
+    required this.data,
+    required this.child,
+    this.onHeld,
+  });
+
+  /// Where a finger takes the note up (KAP-1008, tablets): a hold lifts it,
+  /// and let go where it was held, without moving, the hold opens the
+  /// note's menu there instead. Null takes it up as a mouse does, once it
+  /// moves sideways.
+  final ValueChanged<Offset>? onHeld;
 
   /// The drag under way, if any: every note it carries stays faded where
-  /// it is listed, the ones not under the pointer included.
+  /// it is listed, the ones not under the pointer included. Esc clears it
+  /// before the drop, which then lands nowhere.
   static final ValueNotifier<NoteDragData?> carrying = ValueNotifier(null);
+
+  /// What letting go where the pointer is would do, as "Move to Lisbon",
+  /// said under the card; null says nothing.
+  static final ValueNotifier<String?> label = ValueNotifier(null);
+
+  /// Whether a drop now lands: not once Esc has called the drag off, nor
+  /// while a finger holds the note still where it took it up.
+  static bool get landing => !_calledOff && !_still;
+  static bool _calledOff = false;
+  static bool _still = false;
+
+  static bool _onKey(KeyEvent event) {
+    if (event is! KeyDownEvent ||
+        event.logicalKey != LogicalKeyboardKey.escape ||
+        carrying.value == null) {
+      return false;
+    }
+    _calledOff = true;
+    carrying.value = null;
+    label.value = null;
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    return true;
+  }
+
+  static void _start(NoteDragData data) {
+    _calledOff = false;
+    carrying.value = data;
+    label.value = null;
+    HardwareKeyboard.instance.addHandler(_onKey);
+  }
+
+  static void _end() {
+    _calledOff = false;
+    _still = false;
+    carrying.value = null;
+    label.value = null;
+    HardwareKeyboard.instance.removeHandler(_onKey);
+  }
 
   final NoteDragData data;
   final Widget child;
 
+  /// How far a held note moves before letting go no longer opens its menu.
+  static const double heldStill = 10;
+
+  @override
+  State<NoteDraggable> createState() => _NoteDraggableState();
+}
+
+class _NoteDraggableState extends State<NoteDraggable> {
+  Offset? _heldAt;
+  bool _moved = false;
+
+  void _letGo() {
+    final at = _heldAt;
+    final moved = _moved;
+    _heldAt = null;
+    _moved = false;
+    if (at != null && !moved) widget.onHeld?.call(at);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final data = widget.data;
+    final child = widget.child;
+    final feedback = ListenableBuilder(
+      listenable: Listenable.merge([
+        NoteDraggable.carrying,
+        NoteDraggable.label,
+      ]),
+      builder: (context, _) => switch (NoteDraggable.carrying.value) {
+        null => const SizedBox.shrink(),
+        _ => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            NoteDragFeedback(
+              title: data.title,
+              count: data.notes.length,
+              cover: data.cover,
+            ),
+            if (NoteDraggable.label.value case final said?) NoteDropLabel(said),
+          ],
+        ),
+      },
+    );
+    final faded = ValueListenableBuilder(
+      valueListenable: NoteDraggable.carrying,
+      builder: (context, drag, child) => Opacity(
+        opacity: drag?.notes.contains(data.noteId) ?? false ? 0.45 : 1,
+        child: child,
+      ),
+      child: child,
+    );
+    if (widget.onHeld != null) {
+      return Listener(
+        onPointerDown: (event) {
+          _heldAt = event.position;
+          _moved = false;
+        },
+        child: _HeldDraggable(
+          data: data,
+          dragAnchorStrategy: pointerDragAnchorStrategy,
+          feedback: feedback,
+          onDragStarted: () {
+            unawaited(HapticFeedback.mediumImpact());
+            NoteDraggable._start(data);
+            NoteDraggable._still = true;
+          },
+          onDragUpdate: (details) {
+            final from = _heldAt;
+            if (from != null &&
+                (details.globalPosition - from).distance >
+                    NoteDraggable.heldStill) {
+              _moved = true;
+              NoteDraggable._still = false;
+            }
+          },
+          onDragCompleted: () {
+            NoteDraggable._end();
+            _letGo();
+          },
+          onDraggableCanceled: (_, _) {
+            NoteDraggable._end();
+            _letGo();
+          },
+          child: faded,
+        ),
+      );
+    }
     return _SidewaysDraggable(
       data: data,
       // The drop targets read the pointer, not the card, so the card is set
       // off from it below rather than moved by the anchor.
       dragAnchorStrategy: pointerDragAnchorStrategy,
-      feedback: NoteDragFeedback(title: data.title, count: data.notes.length),
-      onDragStarted: () => carrying.value = data,
+      feedback: feedback,
+      onDragStarted: () => NoteDraggable._start(data),
       // Both of these come even once the list that started the drag is gone.
-      onDragCompleted: () => carrying.value = null,
-      onDraggableCanceled: (_, _) => carrying.value = null,
-      child: ValueListenableBuilder(
-        valueListenable: carrying,
-        builder: (context, drag, child) => Opacity(
-          opacity: drag?.notes.contains(data.noteId) ?? false ? 0.45 : 1,
-          child: child,
-        ),
-        child: child,
-      ),
+      onDragCompleted: NoteDraggable._end,
+      onDraggableCanceled: (_, _) => NoteDraggable._end(),
+      child: faded,
     );
   }
+}
+
+/// A note a finger takes up by holding it.
+class _HeldDraggable extends Draggable<NoteDragData> {
+  const _HeldDraggable({
+    super.data,
+    super.dragAnchorStrategy,
+    required super.feedback,
+    super.onDragStarted,
+    super.onDragUpdate,
+    super.onDragCompleted,
+    super.onDraggableCanceled,
+    required super.child,
+  });
+
+  @override
+  MultiDragGestureRecognizer createRecognizer(
+    GestureMultiDragStartCallback onStart,
+  ) => DelayedMultiDragGestureRecognizer(
+    delay: kLongPressTimeout,
+    allowedButtonsFilter: allowedButtonsFilter,
+  )..onStart = onStart;
 }
 
 class _SidewaysDraggable extends Draggable<NoteDragData> {
@@ -140,10 +305,19 @@ class _SidewaysPointerState extends MultiDragPointerState {
 /// Below and to the right of the pointer, so neither the pointer nor the
 /// highlight under it is covered by the thing being moved.
 class NoteDragFeedback extends StatelessWidget {
-  const NoteDragFeedback({super.key, required this.title, this.count = 1});
+  const NoteDragFeedback({
+    super.key,
+    required this.title,
+    this.count = 1,
+    this.cover,
+  });
 
   final String title;
   final int count;
+
+  /// The cover in the note's mark's place: its notebook's, or the
+  /// notebook's own while one is carried (KAP-1008).
+  final NotebookLook? cover;
 
   @override
   Widget build(BuildContext context) {
@@ -159,11 +333,18 @@ class NoteDragFeedback extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            KapyIcon(
-              KapyIcons.descriptionOutlined,
-              size: AppControlMetrics.iconControl,
-              color: palette.textSecondary,
-            ),
+            switch (cover) {
+              final cover? when count == 1 => SizedBox.square(
+                key: const ValueKey('note-drag-cover'),
+                dimension: AppControlMetrics.iconControl,
+                child: Center(child: NotebookMark(look: cover)),
+              ),
+              _ => KapyIcon(
+                KapyIcons.descriptionOutlined,
+                size: AppControlMetrics.iconControl,
+                color: palette.textSecondary,
+              ),
+            },
             const SizedBox(width: 7),
             ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 220),
@@ -208,6 +389,30 @@ class NoteDragFeedback extends StatelessWidget {
                 card,
               ],
             ),
+    );
+  }
+}
+
+/// What a drop would do, under the card that follows the pointer.
+class NoteDropLabel extends StatelessWidget {
+  const NoteDropLabel(this.said, {super.key});
+
+  final String said;
+
+  @override
+  Widget build(BuildContext context) {
+    final tooltip = Theme.of(context).tooltipTheme;
+    return Transform.translate(
+      offset: const Offset(14, 16),
+      child: Material(
+        type: MaterialType.transparency,
+        child: Container(
+          key: const ValueKey('note-drop-label'),
+          padding: tooltip.padding,
+          decoration: tooltip.decoration,
+          child: Text(said, style: tooltip.textStyle),
+        ),
+      ),
     );
   }
 }
@@ -313,6 +518,7 @@ class _EditorPaneFrameState extends State<EditorPaneFrame> {
   }
 
   void _hover(DragTargetDetails<NoteDragData> details) {
+    if (!NoteDraggable.landing) return _leave();
     final zone = _zoneAt(details);
     final plan = zone == null ? null : widget.planDrop(details.data, zone);
     if (plan == _plan) return;
@@ -334,7 +540,9 @@ class _EditorPaneFrameState extends State<EditorPaneFrame> {
       _plan = null;
       _shown = null;
     });
-    if (zone != null) widget.onDrop(details.data, zone);
+    if (zone != null && NoteDraggable.landing) {
+      widget.onDrop(details.data, zone);
+    }
   }
 
   @override

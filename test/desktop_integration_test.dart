@@ -7,6 +7,7 @@ import 'package:kapy_notes/calendar/next_meetings.dart';
 import 'package:kapy_notes/core/desktop_integration.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/system_shutdown.dart';
+import 'package:kapy_notes/core/window_chrome.dart';
 import 'package:kapy_notes/core/window_pin.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
@@ -501,6 +502,15 @@ void main() {
 
     integration.onWindowFocus();
     expect(opened, 2);
+  });
+
+  test('follows the window into full screen and out, for the bar that steps '
+      "past a Mac's window buttons only outside it", () {
+    addTearDown(() => WindowChrome.fullScreen.value = false);
+    integration.onWindowEnterFullScreen();
+    expect(WindowChrome.fullScreen.value, isTrue);
+    integration.onWindowLeaveFullScreen();
+    expect(WindowChrome.fullScreen.value, isFalse);
   });
 
   test('a tray that will not appear leaves the close button alone', () async {
