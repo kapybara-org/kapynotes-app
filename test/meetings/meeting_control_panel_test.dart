@@ -215,6 +215,8 @@ void main() {
         onOpenNotes: (_) {},
         onOpenNote: (_) {},
         onMicrophoneSettings: () {},
+        increaseContrast: () => false,
+        contrastChanges: const _NoChanges(),
       ),
     );
     recorder.value = const Asked(_zoom);
@@ -267,6 +269,8 @@ void main() {
         onOpenNotes: (_) {},
         onOpenNote: (_) {},
         onMicrophoneSettings: () {},
+        increaseContrast: () => false,
+        contrastChanges: const _NoChanges(),
       ),
     );
     recorder.value = const Asked(_zoom);
@@ -288,4 +292,80 @@ void main() {
       );
     }
   });
+
+  for (final notch in [false, true]) {
+    testWidgets('Increase Contrast draws a clear outline round the control'
+        '${notch ? ', open at the top around the notch' : ''}', (tester) async {
+      native(tester);
+      answers['isSupported'] = (_) => true;
+      answers['screen'] = (_) => notch
+          ? <String, Object>{'notchWidth': 186.0, 'notchHeight': 37.0}
+          : <String, Object>{};
+      answers['show'] = (_) => tester.view.viewId;
+      make();
+      final contrast = ValueNotifier(false);
+      addTearDown(contrast.dispose);
+      await tester.pumpWidget(
+        wrapWithView: false,
+        MeetingControlView(
+          panel: panel,
+          control: control,
+          level: ValueNotifier(0),
+          writtenOnDevice: () => true,
+          onEditLine: () {},
+          onOpenNotes: (_) {},
+          onOpenNote: (_) {},
+          onMicrophoneSettings: () {},
+          increaseContrast: () => contrast.value,
+          contrastChanges: contrast,
+        ),
+      );
+      recorder.value = const Asked(_zoom);
+      await tester.pumpAndSettle();
+      expect(panel.aroundNotch, notch);
+      Border? edge() {
+        final shell = tester
+            .widgetList<Container>(
+              find.descendant(
+                of: find.byType(MeetingControlFace),
+                matching: find.byType(Container),
+              ),
+            )
+            .map((box) => box.decoration)
+            .whereType<BoxDecoration>()
+            .firstWhere((look) => look.color == const Color(0xFF0B0B0C));
+        return shell.border as Border?;
+      }
+
+      if (notch) {
+        expect(edge(), isNull);
+      } else {
+        expect(edge()!.isUniform, isTrue);
+        expect(edge()!.top.width, 0.5);
+      }
+
+      contrast.value = true;
+      await tester.pumpAndSettle();
+      final outline = edge()!;
+      const side = BorderSide(color: Color(0xFFFAFAFA), width: 1.5);
+      expect(outline.left, side);
+      expect(outline.right, side);
+      expect(outline.bottom, side);
+      expect(outline.top, notch ? BorderSide.none : side);
+      expect(tester.takeException(), isNull);
+
+      control.notNow();
+      await tester.pumpAndSettle();
+    });
+  }
+}
+
+class _NoChanges implements Listenable {
+  const _NoChanges();
+
+  @override
+  void addListener(VoidCallback listener) {}
+
+  @override
+  void removeListener(VoidCallback listener) {}
 }

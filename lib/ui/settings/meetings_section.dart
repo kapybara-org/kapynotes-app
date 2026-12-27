@@ -443,15 +443,17 @@ class _MeetingPlaceChoice extends StatelessWidget {
       child: InkWell(
         key: ValueKey('meeting-place-${place.name}'),
         onTap: onTap,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(12),
         child: ExcludeSemantics(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              // The ring shares the picture's centre: its 2 and the 3 inside
+              // it round the picture's 7.
               Container(
                 padding: const EdgeInsets.all(3),
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(12),
                   border: Border.all(
                     color: selected ? palette.accentFill : Colors.transparent,
                     width: 2,
