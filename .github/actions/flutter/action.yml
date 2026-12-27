@@ -72,6 +72,13 @@ runs:
         path: ${{ steps.config.outputs.PUB-CACHE-PATH }}
         key: ${{ steps.config.outputs.PUB-CACHE-KEY }}-${{ inputs.lock-hash || hashFiles('pubspec.lock') }}
 
+    # A download unpacks Flutter's zip with unzip, which Git Bash on GitHub's
+    # Windows images lacks: every Windows job on a Flutter version main has
+    # not cached yet downloads it.
+    - if: runner.os == 'Windows'
+      shell: bash
+      run: command -v unzip >/dev/null || choco install unzip -y --no-progress
+
     # Installs into the restored copy when there is one, and downloads Flutter
     # otherwise.
     - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
