@@ -1003,10 +1003,12 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
                   Expanded(child: Text('Ask at', style: words)),
                   Text(
                     checkInClock(checkIn.minute),
-                    style: words.copyWith(
+                    style: chromeStyle(
+                      size: phone ? 16 : 14,
+                      line: phone ? 20 : 18,
+                      weight: 400,
                       color: p.textSecondary,
-                      fontWeight: FontWeight.w400,
-                      fontFeatures: const [FontFeature.tabularFigures()],
+                      tabular: true,
                     ),
                   ),
                   const SizedBox(width: 6),
