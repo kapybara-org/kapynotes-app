@@ -564,7 +564,10 @@ class _RailItemState extends State<_RailItem> {
       duration: const Duration(milliseconds: 120),
       curve: Curves.easeOutCubic,
       width: 60,
-      height: 60,
+      // At the largest text the tile grows taller rather than spill its
+      // name, which keeps inside its width.
+      constraints: const BoxConstraints(minHeight: 60),
+      padding: const EdgeInsets.symmetric(vertical: 6),
       decoration: BoxDecoration(
         color: selected
             ? palette.selectedBackground
@@ -578,6 +581,7 @@ class _RailItemState extends State<_RailItem> {
         alignment: Alignment.center,
         children: [
           Column(
+            mainAxisSize: MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Stack(
@@ -601,16 +605,23 @@ class _RailItemState extends State<_RailItem> {
                 ],
               ),
               const SizedBox(height: 5),
-              Text(
-                widget.label,
-                maxLines: 1,
-                softWrap: false,
-                overflow: TextOverflow.fade,
-                style: _railLabel(
-                  ink,
-                  weight: widget.touch && selected
-                      ? AppWeight.medium
-                      : AppWeight.regular,
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: StreakMark.railInset,
+                ),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    widget.label,
+                    maxLines: 1,
+                    softWrap: false,
+                    style: _railLabel(
+                      ink,
+                      weight: widget.touch && selected
+                          ? AppWeight.medium
+                          : AppWeight.regular,
+                    ),
+                  ),
                 ),
               ),
             ],

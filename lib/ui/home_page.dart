@@ -7132,10 +7132,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _showSpace(space);
   }
 
-  /// Whether Notebooks is on the rail of a computer, under Notes: where
-  /// there are notebooks.
-  bool get _notebooksOnRail =>
-      widget.folders != null && !_touchLayout && AppPlatform.hasPointer;
+  /// Whether Notebooks is on the rail of a computer or a tablet, under
+  /// Notes: where there are notebooks.
+  bool get _notebooksOnRail => widget.folders != null && !_touchLayout;
 
   /// Notebooks, from the rail or ⌥⌘7: the sidebar becomes the notebooks'
   /// tree, over My notes with nothing narrowed, and shows if it was put
@@ -8067,6 +8066,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       onPinnedOnlyChanged: (value) =>
                           setState(() => _pinnedOnly = value),
                       pinnedInDays: !_pinnedApart,
+                      // A tablet's finger files a note by holding it.
+                      holdsToDrag:
+                          !AppPlatform.hasPointer && widget.folders != null,
                       notebookPins:
                           space == LibrarySpace.notes &&
                               _sidebarTab == SidebarTab.mine &&

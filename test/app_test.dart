@@ -9063,16 +9063,8 @@ void main() {
         folders.file(['Call with Arjun', 'Pricing ideas'], work.id);
         prefs.foldersShown = true;
         await tester.pumpAndSettle();
-        await tap(
-          tester,
-          find.byKey(
-            ValueKey(
-              platform == TargetPlatform.iOS
-                  ? 'folder-${work.id}'
-                  : 'notebook-row-${work.id}',
-            ),
-          ),
-        );
+        // An iPad has the computer's notebooks' tree (KAP-1008).
+        await tap(tester, find.byKey(ValueKey('notebook-row-${work.id}')));
         final page = find.byKey(ValueKey('notebook-page-${work.id}'));
         String pageDate(String title) => tester
             .widget<NoteListRowFace>(

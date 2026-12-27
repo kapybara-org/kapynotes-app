@@ -392,9 +392,7 @@ void main() {
   // rail rather than spilling past its edges (rc-log734 add.12).
   for (final scale in const [2.0, 3.1]) {
     for (final days in const [1, 12, 365]) {
-      // A tablet's rail is 76 wide; past double-size text its own spaces'
-      // names overflow their tiles, which is a matter apart.
-      for (final touch in [false, if (scale <= 2) true]) {
+      for (final touch in [false, true]) {
         final which = touch ? "a tablet's rail" : 'the rail';
         testWidgets('at ${scale}x text, $days-day streak words stay inside '
             '$which', (tester) async {
@@ -456,6 +454,72 @@ void main() {
         });
       }
     }
+  }
+
+  // A touch rail's tiles grow taller with the text rather than spill their
+  // names, which shrink to fit inside the rail's width (KAP-1008).
+  for (final scale in const [1.0, 2.0, 3.1]) {
+    testWidgets('at ${scale}x text, every place on a touch rail keeps its '
+        'name whole inside its tile', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      final bar = TouchRail(
+        space: TouchSpace.folders,
+        onSelected: (_) {},
+        onCreate: () {},
+        onSettings: () {},
+        tasks: true,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.light(),
+          home: MediaQuery(
+            data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+            child: Material(
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(height: 1200, child: bar),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      final edges = tester.getRect(find.byWidget(bar));
+      const places = {
+        TouchSpace.notes: 'Notes',
+        TouchSpace.folders: 'Notebooks',
+        TouchSpace.kapyAi: 'Kapy AI',
+        TouchSpace.tasks: 'Tasks',
+        TouchSpace.calendar: 'Calendar',
+      };
+      for (final MapEntry(key: space, value: name) in places.entries) {
+        final tile = find.byKey(ValueKey('touch-rail-${space.name}'));
+        expect(tile, findsOneWidget, reason: name);
+        final words = find.descendant(of: tile, matching: find.text(name));
+        expect(words, findsOneWidget, reason: name);
+        final tileRect = tester.getRect(tile);
+        final drawn = tester.getRect(words);
+        expect(tileRect.height, greaterThanOrEqualTo(60), reason: name);
+        expect(drawn.left, greaterThanOrEqualTo(edges.left), reason: name);
+        expect(drawn.right, lessThanOrEqualTo(edges.right), reason: name);
+        expect(drawn.top, greaterThanOrEqualTo(tileRect.top), reason: name);
+        expect(
+          drawn.bottom,
+          lessThanOrEqualTo(tileRect.bottom + 1e-6),
+          reason: name,
+        );
+        final paragraph = tester.renderObject<RenderParagraph>(words);
+        expect(
+          paragraph.size.width,
+          greaterThanOrEqualTo(
+            paragraph.getMaxIntrinsicWidth(double.infinity) - 1e-6,
+          ),
+          reason: '$name is shown whole, not cut off',
+        );
+      }
+    });
   }
 
   testWidgets('a run of days shows as a flame, and no run shows nothing', (

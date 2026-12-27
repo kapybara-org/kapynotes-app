@@ -787,6 +787,10 @@ class _OpenArea extends StatelessWidget {
           behavior: HitTestBehavior.opaque,
           onTap: () => onOpen(behind: clickOpensTabBehind()),
           onTertiaryTapUp: (_) => onOpen(behind: true),
+          // A finger's hold is its right click.
+          onLongPressStart: onMenu == null
+              ? null
+              : (details) => onMenu!(context, details.globalPosition),
           child: child,
         ),
       ),

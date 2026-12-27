@@ -2,7 +2,13 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart'
-    show kMiddleMouseButton, kPrimaryButton, kSecondaryButton;
+    show
+        PointerDeviceKind,
+        kLongPressTimeout,
+        kMiddleMouseButton,
+        kPrimaryButton,
+        kSecondaryButton,
+        kTouchSlop;
 import 'package:flutter/semantics.dart' show SemanticsService;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -189,8 +195,14 @@ class NotebookTreeState extends State<NotebookTree> {
   bool _keyboard = false;
 
   /// A notebook pressed with the mouse, carried once the pointer moves off
-  /// it, and where letting go would put it.
-  ({String id, Offset from})? _press;
+  /// it, and where letting go would put it. A finger holds it first
+  /// ([_held]): let go there, the hold opens its menu.
+  ({String id, Offset from, bool touch})? _press;
+
+  /// Whether a finger's press has been held long enough to carry the
+  /// notebook, which stops the list scrolling under it.
+  bool _held = false;
+  Timer? _holding;
   String? _carried;
   Offset? _carriedAt;
   _Landing? _landing;
@@ -251,6 +263,7 @@ class NotebookTreeState extends State<NotebookTree> {
   @override
   void dispose() {
     _unfold?.cancel();
+    _holding?.cancel();
     HardwareKeyboard.instance.removeHandler(_escapeCarry);
     _treeFocus.removeListener(_focusChanged);
     _draft?.dispose();
@@ -625,6 +638,11 @@ class NotebookTreeState extends State<NotebookTree> {
                         ListView(
                           key: const ValueKey('notebooks-tree'),
                           controller: _scroll,
+                          // A finger carrying a notebook moves it, not the
+                          // list.
+                          physics: _held || _carried != null
+                              ? const NeverScrollableScrollPhysics()
+                              : null,
                           padding: const EdgeInsets.fromLTRB(
                             AppSpace.s8,
                             0,
@@ -773,9 +791,12 @@ class NotebookTreeState extends State<NotebookTree> {
     _unfold?.cancel();
     _unfold = null;
     _unfolding = null;
+    _holding?.cancel();
+    _holding = null;
     if (!mounted) return;
     setState(() {
       _press = null;
+      _held = false;
       _carried = null;
       _carriedAt = null;
       _landing = null;
@@ -786,7 +807,13 @@ class NotebookTreeState extends State<NotebookTree> {
     final press = _press;
     if (press == null || event.buttons != kPrimaryButton) return;
     if (_carried == null) {
-      if ((event.position - press.from).distance <= 4) return;
+      final moved = (event.position - press.from).distance;
+      if (press.touch && !_held) {
+        // A finger that moves before the hold scrolls the list instead.
+        if (moved > kTouchSlop) _dropCarry();
+        return;
+      }
+      if (moved <= (press.touch ? NoteDraggable.heldStill : 4)) return;
       _carried = press.id;
       HardwareKeyboard.instance.addHandler(_escapeCarry);
     }
@@ -816,8 +843,20 @@ class NotebookTreeState extends State<NotebookTree> {
   void _carryEnded(FolderTree tree) {
     final carried = _carried;
     final landing = _landing;
+    final press = _press;
+    final held = _held;
     _dropCarry();
-    if (carried == null) return;
+    if (carried == null) {
+      // A finger held and let go in place: the notebook's menu, and no tap.
+      if (press != null && held) {
+        _carryJustEnded = true;
+        scheduleMicrotask(() => _carryJustEnded = false);
+        if (tree.byId(press.id) case final folder?) {
+          widget.onMenu(context, folder, press.from);
+        }
+      }
+      return;
+    }
     // The row's tap comes once this pointer's events are through, and
     // opens nothing after a carry.
     _carryJustEnded = true;
@@ -853,9 +892,20 @@ class NotebookTreeState extends State<NotebookTree> {
         final row = _shown(
           tree,
         ).where((each) => each.$2.contains(event.position)).firstOrNull;
+        final touch =
+            event.kind == PointerDeviceKind.touch ||
+            event.kind == PointerDeviceKind.stylus;
         _press = row == null
             ? null
-            : (id: row.$1.folder!.id, from: event.position);
+            : (id: row.$1.folder!.id, from: event.position, touch: touch);
+        _holding?.cancel();
+        _holding = row == null || !touch
+            ? null
+            : Timer(kLongPressTimeout, () {
+                if (!mounted || _press == null) return;
+                unawaited(HapticFeedback.mediumImpact());
+                setState(() => _held = true);
+              });
       },
       onPointerMove: (event) => _carryMoved(tree, event),
       onPointerUp: (_) => _carryEnded(tree),
@@ -1874,6 +1924,9 @@ class _NotebookPinTileState extends State<NotebookPinTile> {
               behavior: HitTestBehavior.opaque,
               onTap: () => widget.onOpen(behind: clickOpensTabBehind()),
               onTertiaryTapUp: (_) => widget.onOpen(behind: true),
+              // A finger's hold is its right click.
+              onLongPressStart: (details) =>
+                  widget.onMenu(context, details.globalPosition),
               child: Container(
                 key: ValueKey('notebook-pin-${folder.id}'),
                 constraints: BoxConstraints(

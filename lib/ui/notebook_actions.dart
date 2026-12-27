@@ -106,7 +106,11 @@ List<List<KapyMenuAction>> desktopNotebookActions({
       value: 'tab',
       label: 'Open in new tab',
       icon: KapyIcons.openExternalRounded,
-      hint: AppPlatform.isMacOS ? '⌘↵' : 'Ctrl+Enter',
+      hint: AppPlatform.hasPointer
+          ? AppPlatform.isMacOS
+                ? '⌘↵'
+                : 'Ctrl+Enter'
+          : null,
     ),
   ],
   [
@@ -116,11 +120,11 @@ List<List<KapyMenuAction>> desktopNotebookActions({
         label: 'New notebook inside',
         icon: KapyIcons.notebookAdd,
       ),
-    const KapyMenuAction(
+    KapyMenuAction(
       value: 'rename',
       label: 'Rename',
       icon: KapyIcons.editOutlined,
-      hint: 'F2',
+      hint: AppPlatform.hasPointer ? 'F2' : null,
     ),
     const KapyMenuAction(
       value: 'cover',

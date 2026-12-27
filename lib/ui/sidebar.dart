@@ -251,6 +251,7 @@ class Sidebar extends StatelessWidget {
     this.notebookPins = const [],
     this.notebookCards = const [],
     this.liftsNotes = false,
+    this.holdsToDrag = false,
     this.grouping = NotesGrouping.byDate,
     this.previews = false,
     this.ownDay,
@@ -518,6 +519,11 @@ class Sidebar extends StatelessWidget {
   /// Whether a hold that moves lifts a note row, to carry it to a notebook
   /// (see [NoteLift]).
   final bool liftsNotes;
+
+  /// Whether a finger takes a note row up by holding it, to file it in the
+  /// notebooks' tree, as a tablet does (KAP-1008); let go in place, the
+  /// hold opens the row's menu.
+  final bool holdsToDrag;
 
   /// How the list beside the rail groups what Pinned leaves.
   final NotesGrouping grouping;
@@ -1044,7 +1050,7 @@ extension on Sidebar {
   /// of them, which no pane takes and a folder files. Null where there is no
   /// pointer, or nowhere for it to go.
   NoteDragData? _dragOf(Note note) {
-    if (!AppPlatform.hasPointer) return null;
+    if (!AppPlatform.hasPointer && !holdsToDrag) return null;
     if (_picking && picks!.contains(note.id)) {
       final fileable = _fileable();
       return fileable.isEmpty
@@ -1485,6 +1491,7 @@ extension on Sidebar {
     onTap: () => onSelect(note.id),
     onOpenToSide: onOpenToSide == null ? null : () => onOpenToSide!(note.id),
     drag: _dragOf(note),
+    holdsToDrag: holdsToDrag,
     lifts: liftsNotes && _carries(note),
     openElsewhere: openElsewhereIds.contains(note.id),
     changedElsewhere: changedElsewhere?.call(note.id) ?? false,
@@ -4533,6 +4540,7 @@ class NoteRow extends StatefulWidget {
     this.onOpenToSide,
     this.drag,
     this.lifts = false,
+    this.holdsToDrag = false,
     this.openElsewhere = false,
     this.changedElsewhere = false,
     this.onPage = false,
@@ -4668,6 +4676,10 @@ class NoteRow extends StatefulWidget {
   /// Whether a hold that then moves lifts the note to carry it, its menu
   /// gone, towards ☰ and a notebook (see [NoteLift]).
   final bool lifts;
+
+  /// Whether a finger takes [drag] up by holding the row, which opens its
+  /// menu only when let go where it was held ([NoteDraggable.onHeld]).
+  final bool holdsToDrag;
 
   /// The chord that archives the open note, named in the menu beside the
   /// item that does the same thing. Null leaves the item unannotated.
@@ -4909,6 +4921,9 @@ class _NoteRowState extends State<NoteRow> {
   }
 
   /// Right-click on desktop, long-press on touch, or the row's More button.
+  /// Whether a hold takes the row up rather than opening its menu.
+  bool get _heldDrags => widget.holdsToDrag && widget.drag != null;
+
   Future<void> _showContextMenu(BuildContext context, Offset position) async {
     _joinPicks();
     final menu = _menu();
@@ -5260,7 +5275,7 @@ class _NoteRowState extends State<NoteRow> {
           onSecondaryTapDown: !hasMenu
               ? null
               : (details) => _showContextMenu(context, details.globalPosition),
-          onLongPressStart: !hasMenu
+          onLongPressStart: !hasMenu || _heldDrags
               ? null
               : (details) => _held(context, details),
           onLongPressMoveUpdate: !hasMenu || !widget.lifts
@@ -5361,7 +5376,13 @@ class _NoteRowState extends State<NoteRow> {
     // Dragged onto the panes, to open beside a note there or in its place,
     // or onto a folder to file it there.
     return switch (widget.drag) {
-      final drag? => NoteDraggable(data: drag, child: previewed),
+      final drag? => NoteDraggable(
+        data: drag,
+        onHeld: _heldDrags
+            ? (at) => unawaited(_showContextMenu(context, at))
+            : null,
+        child: previewed,
+      ),
       null => previewed,
     };
   }
