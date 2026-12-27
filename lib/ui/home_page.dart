@@ -7237,8 +7237,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
-  /// Cards for [folders], each opening its page and offering its menu on a
-  /// hold: Home's pinned notebooks, or those inside the one open.
   /// The pinned notebooks as tiles leading a computer's pins (KAP-1008).
   List<Widget> _notebookPins() {
     final store = widget.folders;
@@ -7269,6 +7267,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     ];
   }
 
+  /// Cards for [folders], each opening its page and offering its menu on a
+  /// hold: Home's pinned notebooks, or those inside the one open.
   List<Widget> _notebookCards(List<Folder> folders, {required String key}) {
     final tree = widget.folders?.tree;
     if (tree == null) return const [];
@@ -9355,7 +9355,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (_workspace.pin(_tabIndex(tabId), pin: pin)) setState(() {});
   }
 
-  /// The rail's icon for where a tab's note lives.
   /// The cover of the notebook [note] is in, for its tab's mark: null for a
   /// note in none, or one notebooks don't hold.
   NotebookLook? _coverOf(Note note) {
@@ -9376,6 +9375,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     };
   }
 
+  /// The rail's icon for where a tab's note lives.
   static KapyIconData _tabIcon(Note note) => note.isDrawing
       ? KapyIcons.penRounded
       : note.isShared
