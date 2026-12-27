@@ -173,9 +173,10 @@ class LooseNotesPage extends StatelessWidget {
 /// A notebook open in a tab on a computer (KAP-1008): its path from
 /// "Notebooks", its cover, its name, "10 notes · 2 notebooks inside", the
 /// notes list's filter and View, Add notes and ⋯; then the notebooks inside
-/// as cards, with a New notebook card; then its own notes by time. The count
-/// takes in what is listed at any depth, so by day it leaves out a note
-/// given a later day until its day. Notes dropped on the page are filed in
+/// as cards, with a New notebook card; then every note inside it at any
+/// depth, as one list by time, as 1.36's folder page had it. The count takes
+/// in what is listed, so by day it leaves out a note given a later day until
+/// its day. Notes dropped on the page are filed in
 /// the notebook, and on a card in that card's notebook. Add notes stands at
 /// its right until its × puts it away for the page's own Add notes to bring
 /// back; where the page is too narrow for both, it opens only when asked,
@@ -225,8 +226,10 @@ class NotebookPage extends StatelessWidget {
   final List<NoteGroup> Function(BuildContext context, List<Note> notes) group;
 
   /// A note's row, giving only its time under a heading that names its day
-  /// ([clockOnly]).
-  final Widget Function(Note note, {bool clockOnly}) noteTile;
+  /// ([clockOnly]), and for a note from a notebook further in, that
+  /// notebook's name or, where two inside share it, its path from here
+  /// ([inside]).
+  final Widget Function(Note note, {bool clockOnly, String? inside}) noteTile;
 
   /// Shows a notebook in this tab, or with [behind] in a new tab behind it.
   final void Function(String folderId, {required bool behind}) onOpen;
@@ -405,10 +408,11 @@ class NotebookPage extends StatelessWidget {
       tree.notesIn(notes, folderId, deep: true),
     );
     final listed = [for (final each in everything) ...each.notes];
-    final own = tree.notesIn(listed, folderId);
-    // Empty only while it holds no notes of its own at all: one waiting for
-    // a later day is still there, so it is never called empty.
-    final empty = own.isEmpty && tree.notesIn(filed, folderId).isEmpty;
+    // Empty only while nothing is inside at any depth: a note waiting for a
+    // later day is still there, so it is never called empty.
+    final empty =
+        listed.isEmpty && tree.notesIn(filed, folderId, deep: true).isEmpty;
+    final names = _insideNames(folderId);
     final counts = <String, int>{};
     for (final note in listed) {
       for (
@@ -519,9 +523,48 @@ class NotebookPage extends StatelessWidget {
             ),
           )
         else
-          ...NotebookPageLayout.groups(group(context, own), noteTile),
+          ...NotebookPageLayout.groups(
+            everything,
+            (note, {clockOnly = false}) => noteTile(
+              note,
+              clockOnly: clockOnly,
+              inside: switch (tree.folderOf(note.id)) {
+                final at? when at != folderId => names[at],
+                _ => null,
+              },
+            ),
+          ),
       ],
     );
+  }
+
+  /// What a row says of each notebook inside [folderId], at any depth: its
+  /// name, or its path from here where another inside, or this one, has the
+  /// same name.
+  Map<String, String> _insideNames(String folderId) {
+    final inside = <Folder>[];
+    void add(Folder folder) {
+      inside.add(folder);
+      tree.childrenOf(folder.id).forEach(add);
+    }
+
+    tree.childrenOf(folderId).forEach(add);
+    String key(Folder folder) => folder.name.trim().toLowerCase();
+    final named = <String, int>{key(tree.byId(folderId)!): 1};
+    for (final folder in inside) {
+      named.update(key(folder), (count) => count + 1, ifAbsent: () => 1);
+    }
+    return {
+      for (final folder in inside)
+        folder.id: named[key(folder)] == 1
+            ? folder.name
+            : tree
+                  .pathOf(folder.id)
+                  .skipWhile((each) => each.id != folderId)
+                  .skip(1)
+                  .map((each) => each.name)
+                  .join(' › '),
+    };
   }
 
   /// The cover and the gap after it, the View icon, which keeps its width
@@ -893,8 +936,8 @@ class _NewNotebookCard extends StatelessWidget {
       onMenu: null,
       child: Container(
         key: const ValueKey('notebook-card-new'),
-        width: _NotebookCard.width,
         constraints: BoxConstraints(
+          minWidth: _NotebookCard.width,
           minHeight: AppControlMetrics.scaleBar(context, _NotebookCard.height),
         ),
         padding: const EdgeInsets.symmetric(
@@ -906,6 +949,7 @@ class _NewNotebookCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(AppRadii.card),
         ),
         child: Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
             SizedBox(
               width: 24,

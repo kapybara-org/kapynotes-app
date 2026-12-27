@@ -742,16 +742,18 @@ class Sidebar extends StatelessWidget {
   /// A note's row away from the list: on a notebook's page, with the face,
   /// clicks and menu it has here, giving only its time under a heading that
   /// names its day ([clockOnly]). One line, as View › Show previews has it,
-  /// and marked with its kind rather than its notebook's cover, with no path
-  /// before its first words, since the notebook's name and cover would say
-  /// the same on every row.
-  Widget noteTile(Note note, {bool clockOnly = false}) => _row(
+  /// with no path before its first words. One of the page's own notes is
+  /// marked with its kind, since the notebook's name and cover would say the
+  /// same on every row; one from a notebook further in wears that notebook's
+  /// cover and is named [inside] after its title.
+  Widget noteTile(Note note, {bool clockOnly = false, String? inside}) => _row(
     note,
     shared: sharing != null && note.isShared,
     style: NoteRowStyle.row,
     clockOnly: clockOnly,
     placeUnder: folders?.store.tree.folderOf(note.id),
-    covered: false,
+    covered: inside != null,
+    inside: inside,
   );
 }
 
@@ -1414,6 +1416,7 @@ extension on Sidebar {
     String? placeUnder,
     bool reveals = true,
     bool covered = true,
+    String? inside,
   }) => MetaData(
     metaData: NotePickTarget(note.id),
     child: _noteRow(
@@ -1426,6 +1429,7 @@ extension on Sidebar {
       placeUnder: placeUnder,
       reveals: reveals,
       covered: covered,
+      inside: inside,
     ),
   );
 
@@ -1439,6 +1443,7 @@ extension on Sidebar {
     String? placeUnder,
     bool reveals = true,
     bool covered = true,
+    String? inside,
   }) => NoteRow(
     key: ValueKey(note.id),
     note: note,
@@ -1452,6 +1457,7 @@ extension on Sidebar {
     givenDay: clockOnly ? _givenDay(note) : null,
     folders: _files(note) && !note.isTrashed ? folders?.store : null,
     cover: covered && !phone ? _coverOf(note) : null,
+    inside: inside,
     engine: engine,
     now: now,
     query: query,
@@ -4560,6 +4566,7 @@ class NoteRow extends StatefulWidget {
     this.folders,
     this.placeUnder,
     this.cover,
+    this.inside,
   });
 
   final Note note;
@@ -4729,6 +4736,9 @@ class NoteRow extends StatefulWidget {
   /// The cover of the notebook the note is in, for its mark on a computer's
   /// row and pin ([NoteListRowFace.cover]).
   final NotebookLook? cover;
+
+  /// [NoteListRowFace.inside].
+  final String? inside;
 
   @override
   State<NoteRow> createState() => _NoteRowState();
@@ -5099,6 +5109,7 @@ class _NoteRowState extends State<NoteRow> {
       NoteRowStyle.row || NoteRowStyle.touch => NoteListRowFace(
         touch: touch,
         cover: touch ? null : widget.cover,
+        inside: touch ? null : widget.inside,
         timeMark: upcoming && (touch || live == null)
             ? (noteTime.alert ? ReminderIcons.bell : KapyIcons.scheduleRounded)
             : null,
