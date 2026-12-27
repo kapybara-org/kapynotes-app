@@ -45,12 +45,7 @@ system_profiler SPDisplaysDataType | grep -E 'Resolution|Display Type' | head -4
 
 brew install --cask blackhole-2ch >/dev/null && brew install switchaudio-osx whisper-cpp ffmpeg >/dev/null
 curl -sSfL -o "$build/ggml-base.en.bin" https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin || exit 1
-vad=()
-if whisper-cli --help 2>&1 | grep -q -- '--vad'; then
-  curl -sSfL -o "$build/vad.bin" https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin &&
-    vad=(--vad --vad-model "$build/vad.bin")
-fi
-report "words stand-in: $(brew list --versions whisper-cpp), model base.en, VAD ${vad[*]:+on}"
+report "words stand-in: $(brew list --versions whisper-cpp), model base.en, on the CPU"
 output="$(SwitchAudioSource -c -t output)"
 sudo launchctl kickstart -k system/com.apple.audio.coreaudiod
 for _ in $(seq 30); do
@@ -169,7 +164,7 @@ for i in "${!lines[@]}"; do cp "$build/line$i.aiff" "$stage/line$i.aiff"; done
       rm -f "$want"
       started="$(ms)"
       ffmpeg -nostdin -loglevel error -y -i "$track" -ar 16000 -ac 1 -c:a pcm_s16le "$name.wav"
-      whisper-cli -m "$build/ggml-base.en.bin" "${vad[@]}" -np -oj -of "$name.out" -f "$name.wav" > "$name.log" 2>&1
+      whisper-cli -ng -t 3 -m "$build/ggml-base.en.bin" -np -oj -of "$name.out" -f "$name.wav" > "$name.log" 2>&1
       cp "$name.out.json" "$out/words-$(basename "$(dirname "$track")")-$(basename "$track").json" 2>/dev/null
       mv "$name.out.json" "$name.json"
       echo "$(basename "$track") $(($(ms) - started)) ms" >> "$out/words.txt"
@@ -381,7 +376,13 @@ sleep 1.5
 
 open "$app"
 sleep 2
-where="$("$pointer" find 'Call at' 20)"
+# A new install keeps the notes list closed, and the note opens nothing.
+where="$("$pointer" find 'Call at' 3)"
+if [ "$where" = timeout ]; then
+  list="$("$pointer" find 'Show notes' 5)"
+  [ "$list" = timeout ] || "$pointer" click $list
+  where="$("$pointer" find 'Call at' 20)"
+fi
 if [ "$where" = timeout ]; then
   shot no-note
   report "FAIL no meeting note in the list"

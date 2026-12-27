@@ -118,7 +118,7 @@ enum StageHand {
       return -1
     }
     engines.append(engine)
-    player.scheduleFile(file, at: nil) {
+    player.scheduleFile(file, at: nil, completionCallbackType: .dataPlayedBack) { _ in
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
         engine.stop()
         engines.removeAll { $0 === engine }

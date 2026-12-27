@@ -43,7 +43,9 @@ if args.count > 1 {
 }
 try engine.start()
 let done = DispatchSemaphore(value: 0)
-player.scheduleFile(file, at: nil) { done.signal() }
+player.scheduleFile(file, at: nil, completionCallbackType: .dataPlayedBack) { _ in
+  done.signal()
+}
 player.play()
 print(Int(Date().timeIntervalSince1970 * 1000))
 fflush(stdout)
