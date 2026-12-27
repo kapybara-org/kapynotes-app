@@ -4,10 +4,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/calendar/calendar_model.dart';
 import 'package:kapy_notes/core/permissions.dart';
 import 'package:kapy_notes/data/note.dart';
+import 'package:kapy_notes/data/task_board.dart' show TaskItem;
 import 'package:kapy_notes/ui/calendar/calendar_memory.dart';
 import 'package:kapy_notes/ui/calendar/calendar_page.dart';
 import 'package:kapy_notes/ui/calendar/calendar_parts.dart'
-    show CalendarTick, ReminderBell;
+    show CalendarHeading, CalendarTick, ReminderBell;
 import 'package:kapy_notes/ui/calendar/calendar_when.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
 import 'package:kapy_notes/ui/tasks/task_place.dart' show TaskUndo;
@@ -19,6 +20,13 @@ import '../test_fonts.dart';
 import 'calendar_harness.dart';
 
 void main() {
+  Finder heading(String title) => find.ancestor(
+    of: find.text(title),
+    matching: find.byType(CalendarHeading),
+  );
+  Finder dayPane(Finder inside) =>
+      find.ancestor(of: inside, matching: find.byType(Semantics)).first;
+
   setUpAll(loadTestFonts);
 
   Finder key(String name) => find.byKey(ValueKey(name));
@@ -60,15 +68,25 @@ void main() {
 
     final summary = key('calendar-day-summary');
     expect(
-      find.descendant(of: summary, matching: find.text('Thursday 10 December')),
-      findsOneWidget,
-    );
-    expect(
       find.descendant(
         of: summary,
         matching: find.text('Next: Pricing review with Arjun in 20 min'),
       ),
       findsOneWidget,
+    );
+    final pane = dayPane(summary);
+    expect(
+      find.descendant(of: pane, matching: find.text('Thursday 10 December')),
+      findsNothing,
+      reason: 'the page\'s header names the day',
+    );
+    expect(
+      tester.widget<Semantics>(pane).properties.label,
+      'Thursday 10 December',
+    );
+    expect(
+      tester.getTopLeft(heading('Tasks')).dy - tester.getBottomLeft(summary).dy,
+      20,
     );
     expect(key('calendar-page-now'), findsOneWidget);
     expect(find.text("Ana's birthday"), findsOneWidget);
@@ -82,6 +100,41 @@ void main() {
     expect(key('calendar-day-task-standup:Review KAP-598'), findsOneWidget);
     expect(key('calendar-day-note-quote'), findsOneWidget);
     expect(key('calendar-day-empty'), findsNothing);
+  }, variant: onMac);
+
+  testWidgets('Day\'s pane starts at Tasks, or at Notes with only notes, when '
+      'nothing is next, and still names the day for a screen reader', (
+    tester,
+  ) async {
+    final standup = agendaNote(
+      'standup',
+      'Standup notes\nShip it',
+      DateTime(2026, 12, 10, 9),
+    );
+    for (final (tasks, first) in [
+      ([agendaItem(standup, 'Review KAP-598')], 'Tasks'),
+      (<TaskItem>[], 'Notes'),
+    ]) {
+      await pumpCalendarPage(
+        tester,
+        own: (
+          agenda: agendaOf(open: tasks, notes: [standup]),
+          times: FakeCalendarTimes(),
+        ),
+      );
+      expect(key('calendar-day-summary'), findsNothing, reason: first);
+      final top = heading(first);
+      final pane = dayPane(top);
+      expect(
+        tester.widget<Semantics>(pane).properties.label,
+        'Thursday 10 December',
+      );
+      expect(
+        tester.getTopLeft(top).dy,
+        tester.getTopLeft(pane).dy,
+        reason: '$first is the pane\'s first line',
+      );
+    }
   }, variant: onMac);
 
   testWidgets('Day\'s rows end with their time, or Anytime, flush right, '

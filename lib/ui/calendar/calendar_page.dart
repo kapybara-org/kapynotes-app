@@ -1615,140 +1615,134 @@ class _DayLists extends StatelessWidget {
             args.eventsOn(day),
           ).timed.where((item) => item.at.isAfter(args.now)).firstOrNull
         : null;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          key: const ValueKey('calendar-day-summary'),
-          padding: const EdgeInsets.symmetric(horizontal: 4),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 2,
-            children: [
-              Text(
-                longDate(day),
+    // The page's header names the day, so the pane opens on what's next, if
+    // anything is, and names itself only for a screen reader.
+    return Semantics(
+      container: true,
+      label: longDate(day),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (next != null) ...[
+            Padding(
+              key: const ValueKey('calendar-day-summary'),
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Text(
+                'Next: ${switch (next) {
+                  TimedMeeting(:final event) => event.title,
+                  TimedTask(:final task) => task.words,
+                  TimedNote(:final note) => note.note.name,
+                }} ${next.at.difference(args.now).inMinutes < 60 ? inMinutes(next.at.difference(args.now)) : 'at ${region.time(next.at)}'}',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
                 style: chromeStyle(
-                  size: AppTypeScale.title,
-                  line: AppTypeScale.title + 5,
-                  weight: AppWeight.semibold,
-                  color: palette.textPrimary,
+                  size: AppTypeScale.body,
+                  line: AppTypeScale.body + 5,
+                  weight: AppWeight.regular,
+                  color: palette.textSecondary,
                 ),
               ),
-              if (next != null)
-                Text(
-                  'Next: ${switch (next) {
-                    TimedMeeting(:final event) => event.title,
-                    TimedTask(:final task) => task.words,
-                    TimedNote(:final note) => note.note.name,
-                  }} ${next.at.difference(args.now).inMinutes < 60 ? inMinutes(next.at.difference(args.now)) : 'at ${region.time(next.at)}'}',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: chromeStyle(
-                    size: AppTypeScale.body,
-                    line: AppTypeScale.body + 5,
-                    weight: AppWeight.regular,
-                    color: palette.textSecondary,
-                  ),
-                ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 4),
-        if (tasks.isNotEmpty) ...[
-          CalendarHeading(title: 'Tasks', count: tasks.length),
-          CalendarCard(
-            children: [
-              for (final (index, task) in tasks.indexed) ...[
-                if (index > 0) rule(),
-                CalendarDraggable(
-                  drag: TaskDrag(task),
-                  label: task.words,
-                  child: CalendarTap(
-                    key: ValueKey('calendar-day-task-${task.id}'),
-                    onTap: () => args.memory.pickOnPage(TaskPick(task.id)),
-                    onMenu: switch (args.actions.taskMenu) {
-                      final menu? => (at) => menu(
-                        context,
-                        task,
-                        at,
-                        open: () => args.memory.pickOnPage(TaskPick(task.id)),
-                      ),
-                      null => null,
-                    },
+            ),
+            const SizedBox(height: 20),
+          ],
+          if (tasks.isNotEmpty) ...[
+            CalendarHeading(title: 'Tasks', count: tasks.length),
+            CalendarCard(
+              children: [
+                for (final (index, task) in tasks.indexed) ...[
+                  if (index > 0) rule(),
+                  CalendarDraggable(
+                    drag: TaskDrag(task),
                     label: task.words,
-                    radius: 0,
-                    child: Container(
-                      height: 38,
-                      padding: const EdgeInsets.only(left: 12, right: 14),
-                      child: Row(
-                        spacing: 8,
-                        children: [
-                          CalendarTick(
-                            task: task,
-                            onChanged: args.actions.setDone,
-                          ),
-                          Expanded(
-                            child: Text(
-                              task.words,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: taskWordsStyle(
-                                palette,
-                                done: task.done,
-                                ahead: task.ahead,
-                              ),
+                    child: CalendarTap(
+                      key: ValueKey('calendar-day-task-${task.id}'),
+                      onTap: () => args.memory.pickOnPage(TaskPick(task.id)),
+                      onMenu: switch (args.actions.taskMenu) {
+                        final menu? => (at) => menu(
+                          context,
+                          task,
+                          at,
+                          open: () => args.memory.pickOnPage(TaskPick(task.id)),
+                        ),
+                        null => null,
+                      },
+                      label: task.words,
+                      radius: 0,
+                      child: Container(
+                        height: 38,
+                        padding: const EdgeInsets.only(left: 12, right: 14),
+                        child: Row(
+                          spacing: 8,
+                          children: [
+                            CalendarTick(
+                              task: task,
+                              onChanged: args.actions.setDone,
                             ),
-                          ),
-                          if (!task.done)
-                            ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 160),
+                            Expanded(
                               child: Text(
-                                switch (task.time) {
-                                  final time? => region.minute(time.minute),
-                                  null when task.day != null => 'All day',
-                                  null => 'Anytime',
-                                },
+                                task.words,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: chromeStyle(
-                                  size: 12,
-                                  line: 16,
-                                  weight: AppWeight.regular,
-                                  color: task.time == null
-                                      ? palette.textTertiary
-                                      : palette.textSecondary,
-                                  tabular: true,
+                                style: taskWordsStyle(
+                                  palette,
+                                  done: task.done,
+                                  ahead: task.ahead,
                                 ),
                               ),
                             ),
-                          if (task.repeat case final rule?
-                              when !task.done && !task.ahead)
-                            RepeatMark(
-                              rule: rule,
-                              color: palette.textSecondary,
-                            ),
-                        ],
+                            if (!task.done)
+                              ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxWidth: 160,
+                                ),
+                                child: Text(
+                                  switch (task.time) {
+                                    final time? => region.minute(time.minute),
+                                    null when task.day != null => 'All day',
+                                    null => 'Anytime',
+                                  },
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: chromeStyle(
+                                    size: 12,
+                                    line: 16,
+                                    weight: AppWeight.regular,
+                                    color: task.time == null
+                                        ? palette.textTertiary
+                                        : palette.textSecondary,
+                                    tabular: true,
+                                  ),
+                                ),
+                              ),
+                            if (task.repeat case final rule?
+                                when !task.done && !task.ahead)
+                              RepeatMark(
+                                rule: rule,
+                                color: palette.textSecondary,
+                              ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
-                ),
+                ],
               ],
-            ],
-          ),
-          const SizedBox(height: 20),
-        ],
-        if (notes.isNotEmpty) ...[
-          CalendarHeading(title: 'Notes', count: notes.length),
-          CalendarCard(
-            children: [
-              for (final (index, note) in notes.indexed) ...[
-                if (index > 0) rule(),
-                _DayNote(note: note, args: args),
+            ),
+            const SizedBox(height: 20),
+          ],
+          if (notes.isNotEmpty) ...[
+            CalendarHeading(title: 'Notes', count: notes.length),
+            CalendarCard(
+              children: [
+                for (final (index, note) in notes.indexed) ...[
+                  if (index > 0) rule(),
+                  _DayNote(note: note, args: args),
+                ],
               ],
-            ],
-          ),
+            ),
+          ],
         ],
-      ],
+      ),
     );
   }
 }
