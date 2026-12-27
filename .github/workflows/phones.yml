@@ -384,10 +384,16 @@ jobs:
         # suspended (RunningBoard), and the app's sound starting (Runner).
         run: |
           mkdir -p build/screenshots
-          xcrun simctl spawn "$UDID" log stream --style compact --level info --predicate \
+          # At the default level: what's read here is all Default or Error,
+          # and Info would make every process log more while it streams.
+          xcrun simctl spawn "$UDID" log stream --style compact --predicate \
             '(process == "SpringBoard" AND (eventMessage CONTAINS[c] "lock" OR eventMessage CONTAINS[c] "backlight")) OR (process == "runningboardd" AND eventMessage CONTAINS "kapynotes") OR (process == "Runner" AND (category CONTAINS[c] "audio" OR eventMessage CONTAINS "KapyNotes" OR eventMessage CONTAINS[c] "AVAudio"))' \
             > build/screenshots/simulator.log 2>&1 &
-          bash tool/ci/phone_screenshots.sh "$UDID"
+          stream=$!
+          status=0
+          bash tool/ci/phone_screenshots.sh "$UDID" || status=$?
+          kill "$stream" 2>/dev/null || true
+          exit "$status"
 
       - name: List the screenshots
         if: ${{ !cancelled() }}

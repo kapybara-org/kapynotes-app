@@ -273,6 +273,36 @@ Future<String?> _act(String device, String action) async {
     return '${result.stdout}'.trim().endsWith(' 1');
   }
 
+  // Lock, pressed and then waited for: on a busy simulator AXe's press can
+  // reach SpringBoard tens of seconds late, so the screen is asked until it
+  // says locked, and the press is made once more if it hasn't come within
+  // half a minute. Each step's time goes to the run's log.
+  Future<String?> lockSimulator() async {
+    final started = DateTime.now();
+    String took() => '${DateTime.now().difference(started).inSeconds} s';
+    var error = await press('lock');
+    stderr.writeln(
+      'host: lock pressed after ${took()}${error == null ? '' : ': $error'}',
+    );
+    var pressedAgain = false;
+    while (DateTime.now().difference(started) < const Duration(seconds: 150)) {
+      if (await springBoard('lockstate')) {
+        stderr.writeln('host: locked after ${took()}');
+        return null;
+      }
+      if (!pressedAgain &&
+          DateTime.now().difference(started) > const Duration(seconds: 30)) {
+        pressedAgain = true;
+        error = await press('lock');
+        stderr.writeln(
+          'host: lock pressed again after ${took()}${error == null ? '' : ': $error'}',
+        );
+      }
+      await Future<void>.delayed(const Duration(seconds: 2));
+    }
+    return 'still not locked after ${took()}';
+  }
+
   // Sets the simulator's appearance, and reads it back for the run's log.
   Future<String?> appearance(String wanted) async {
     final error = await simctl(['ui', device, 'appearance', wanted]);
@@ -296,7 +326,7 @@ Future<String?> _act(String device, String action) async {
   }
   if (_isSimulator(device)) {
     return switch (action) {
-      'lock' => press('lock'),
+      'lock' => lockSimulator(),
       // Lock again lights a screen that locking turned off, as the side
       // button does.
       'wake' => springBoard(
