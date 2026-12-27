@@ -26,6 +26,7 @@ import '../mobile_data_sheet.dart';
 import '../settings_rows.dart' show SettingsPie;
 import '../store_rating_scope.dart';
 import 'kapy_ai_attach.dart' show KapyAttachedChip;
+import '../billing/talk_time_format.dart';
 import 'kapy_ai_change.dart';
 import 'kapy_ai_links.dart';
 import 'kapy_ai_markdown.dart';
@@ -626,6 +627,11 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
           now: widget.now,
           compact: compact,
           actions: actions,
+          talked: switch (chat.talked) {
+            final talked? when message.id == chat.messages.last.id =>
+              'Talked · ${talkTimeLength(talked)}',
+            _ => null,
+          },
         );
     Widget question(KapyMessage message) => Semantics(
       container: true,
@@ -777,7 +783,8 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
   /// The quiet line under an answer: whether it was stopped or cut off, what
   /// wrote it, and for Kapy AI Cloud what it cost: "Kapy AI Cloud · 1
   /// credit". What is left is the composer's ring to say. The device's model and
-  /// the person's own accounts cost nothing, so their line names them alone.
+  /// the person's own accounts cost nothing, so their line names them alone,
+  /// and so does a talk's answer, which talk time paid for.
   String? _source(KapyMessage message) {
     final model = message.model;
     if (model == null) return null;
@@ -794,7 +801,7 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
     return [
       ?ended,
       named,
-      credits == 1 ? '1 credit' : '$credits credits',
+      if (credits > 0) credits == 1 ? '1 credit' : '$credits credits',
     ].join(' · ');
   }
 }
@@ -1070,11 +1077,15 @@ class _Answer extends StatelessWidget {
     required this.now,
     required this.compact,
     this.actions = const [],
+    this.talked,
   });
 
   final KapyAi kapyAi;
   final KapyMessage message;
   final String sources;
+
+  /// Under a talk's last answer, that it was a talk and how long it went.
+  final String? talked;
   final bool Function(String answer)? onAddToNote;
 
   /// The note Add to note writes into.
@@ -1324,6 +1335,23 @@ class _Answer extends StatelessWidget {
                   ?addToNote,
                   if (said) copy,
                 ],
+              ],
+            ),
+          ),
+        ],
+        if (talked case final talked?) ...[
+          const SizedBox(height: 8),
+          SelectionContainer.disabled(
+            child: Row(
+              key: const ValueKey('kapy-ai-talked'),
+              children: [
+                KapyIcon(
+                  KapyIcons.callOutlined,
+                  size: 12,
+                  color: palette.textTertiary,
+                ),
+                const SizedBox(width: 4),
+                Text(talked, style: kapyText(11.5, 16, palette.textTertiary)),
               ],
             ),
           ),

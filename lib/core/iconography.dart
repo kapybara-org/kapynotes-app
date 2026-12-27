@@ -697,6 +697,25 @@ class KapyIcons {
     0xE0F7,
     HugeIcons.strokeRoundedMessageAdd01,
   );
+
+  /// A chat kept, as the first talk says its words are.
+  static const chatOutlined = KapyIconData(
+    0xE10C,
+    HugeIcons.strokeRoundedBubbleChat,
+  );
+
+  /// Talking with Kapy, as a phone call is: wherever a talk starts or is
+  /// told of.
+  static const callOutlined = KapyIconData(
+    0xE10D,
+    HugeIcons.strokeRoundedCall02,
+  );
+
+  /// Hanging up: the red button that ends a talk.
+  static const callEndOutlined = KapyIconData(
+    0xE10E,
+    HugeIcons.strokeRoundedCallEnd01,
+  );
   static const chatEditOutlined = KapyIconData(
     0xE0DE,
     HugeIcons.strokeRoundedBubbleChatEdit,
@@ -810,6 +829,13 @@ class KapyIcons {
   static const linkDeviceOutlined = KapyIconData(
     0xE109,
     HugeIcons.strokeRoundedLaptopPhoneSync,
+  );
+
+  /// Something on its way: a price being asked for, a payment being waited
+  /// on.
+  static const loadingRounded = KapyIconData(
+    0xE10C,
+    HugeIcons.strokeRoundedLoading03,
   );
 
   /// Kapy AI and the web: asking before the first search, what it searched

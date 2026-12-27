@@ -7,6 +7,7 @@ import 'package:kapy_notes/ai/kapy_memory.dart';
 import 'package:kapy_notes/ai/note_actions.dart' show kapyAiResearch;
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/appearance.dart';
+import 'package:kapy_notes/core/escape_key.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/core/toast.dart';
@@ -735,6 +736,38 @@ void main() {
       await _toggleWithKeys(tester);
       expect(_panel, findsNothing);
     });
+
+    testWidgets('with a tooltip showing in it, one Esc closes the panel', (
+      tester,
+    ) async {
+      EscapeKey.install();
+      notes.create(body: 'Trip budget');
+      await _pump(tester);
+      await _toggleWithKeys(tester);
+      expect(_panel, findsOneWidget);
+
+      final chats = find.descendant(
+        of: _panel,
+        matching: find.byTooltip('New chat'),
+      );
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(chats.first));
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byType(Overlay),
+          matching: find.text('New chat'),
+        ),
+        findsWidgets,
+      );
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(_panel, findsNothing);
+    }, variant: TargetPlatformVariant.desktop());
 
     testWidgets(
       'a click elsewhere in it leaves the panel focused, and Esc then '
@@ -3197,6 +3230,20 @@ void main() {
     String words(WidgetTester tester) => tester
         .widget<Text>(find.byKey(const ValueKey('kapy-ask-bar-words')))
         .data!;
+
+    for (final shows in [true, false]) {
+      testWidgets('Talk is in the box only while the server lets the account '
+          'talk (${shows ? 'it does' : 'it does not'})', (tester) async {
+        ai.talkShows = shows;
+        await pumpPhone(tester);
+        await tap(tester, bar);
+        expect(box, findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('kapy-talk')),
+          shows ? findsOneWidget : findsNothing,
+        );
+      });
+    }
 
     for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
       testWidgets('on ${platform.name}, the bar, its box, the answer and its '

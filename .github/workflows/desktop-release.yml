@@ -71,7 +71,7 @@ permissions:
   contents: read
 
 env:
-  FLUTTER_VERSION: '3.47.4'
+  FLUTTER_VERSION: '3.50.4'
 
 jobs:
   # Cheap gate. A mismatched tag fails here, before the 10x-billed macOS runner
@@ -724,6 +724,8 @@ jobs:
   # the installer, then announced in latest-linux.json, which
   # only Linux builds read: no released build has been shown to ignore a
   # Linux entry in latest.json or the appcasts, so none is ever put there.
+  # The AppImages are signed here, behind the release approval, rather than in
+  # the linux job, which runs without one and so never sees the key.
   linux-publish:
     needs: [verify, linux, publish]
     if: ${{ !inputs.beta }}
@@ -737,6 +739,48 @@ jobs:
           pattern: linux-*
           path: dist
           merge-multiple: true
+
+      # Only the public key, to check the signatures against before anything
+      # is published.
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: windows/runner/resources/dsa_pub.pem
+          sparse-checkout-cone-mode: false
+          path: repo
+
+      # An AppImage replaces itself only with one whose DSA signature verifies
+      # against the key compiled into the app. It is the Windows installer's
+      # key and the same pipeline, so every Linux build already trusts it and
+      # no new secret is needed; the app also checks that the file is an
+      # AppImage for its own processor, so a signed file of another kind is
+      # refused. Each signature is verified against the public key the app
+      # carries, so a secret that no longer matches it fails here and not on
+      # people's computers.
+      - name: Sign the AppImages
+        env:
+          DSA_PRIVATE_KEY: ${{ secrets.WINSPARKLE_DSA_PRIVATE_KEY }}
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [ -z "${DSA_PRIVATE_KEY:-}" ]; then
+            echo "::error::WINSPARKLE_DSA_PRIVATE_KEY is not set — the AppImages would ship with no signature any Linux build can verify"
+            exit 1
+          fi
+          key="$RUNNER_TEMP/dsa_priv.pem"
+          trap 'rm -f "$key"' EXIT
+          (umask 077 && printf '%s' "$DSA_PRIVATE_KEY" > "$key")
+          for arch in x86_64 aarch64; do
+            file="dist/KapyNotes-$VERSION-$arch.AppImage"
+            openssl dgst -sha1 -binary < "$file" \
+              | openssl dgst -sha1 -sign "$key" > "$RUNNER_TEMP/$arch.sig"
+            openssl dgst -sha1 -binary < "$file" \
+              | openssl dgst -sha1 -verify repo/windows/runner/resources/dsa_pub.pem \
+                  -signature "$RUNNER_TEMP/$arch.sig" >/dev/null || {
+              echo "::error::the AppImage signature for $arch does not verify against dsa_pub.pem"
+              exit 1
+            }
+            openssl enc -base64 -A < "$RUNNER_TEMP/$arch.sig" > "$RUNNER_TEMP/$arch.AppImage.sig"
+          done
 
       - name: Upload to R2
         env:
@@ -789,16 +833,35 @@ jobs:
           BUILD: ${{ needs.verify.outputs.build }}
         run: |
           set -euo pipefail
+          downloads="https://dl.kapynotes.com/downloads"
+          appimage() {
+            local file="KapyNotes-$VERSION-$1.AppImage"
+            printf '{"url": "%s", "length": %s, "dsaSignature": "%s"}' \
+              "$downloads/$file" "$(stat -c %s "dist/$file")" "$(cat "$RUNNER_TEMP/$1.AppImage.sig")"
+          }
+          # Every key released builds read is unchanged; appImage is new, and
+          # is what an AppImage downloads and checks before replacing itself.
           cat > latest-linux.json <<JSON
           {
             "version": "$VERSION",
             "build": $BUILD,
             "notesUrl": "https://kapynotes.com/changelog/$VERSION",
             "publishedAt": "$(date -u '+%Y-%m-%dT%H:%M:%SZ')",
-            "downloadUrl": "https://github.com/$GITHUB_REPOSITORY/releases/tag/$GITHUB_REF_NAME"
+            "downloadUrl": "https://github.com/$GITHUB_REPOSITORY/releases/tag/$GITHUB_REF_NAME",
+            "appImage": {
+              "x86_64": $(appimage x86_64),
+              "aarch64": $(appimage aarch64)
+            }
           }
           JSON
-          python3 -c 'import json; m=json.load(open("latest-linux.json")); assert m["version"] and isinstance(m["build"], int) and m["downloadUrl"].startswith("https://"), m'
+          python3 -c '
+          import json
+          m = json.load(open("latest-linux.json"))
+          assert m["version"] and isinstance(m["build"], int) and m["downloadUrl"].startswith("https://"), m
+          for arch in ("x86_64", "aarch64"):
+              a = m["appImage"][arch]
+              assert a["url"].startswith("https://") and a["length"] > 0 and a["dsaSignature"], m
+          '
           npx --yes wrangler@4 r2 object put "kapynotes/latest-linux.json" \
             --file=latest-linux.json --remote \
             --content-type=application/json \

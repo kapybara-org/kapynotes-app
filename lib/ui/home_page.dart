@@ -88,6 +88,7 @@ import '../ai/kapy_actions.dart';
 import '../ai/kapy_ai.dart';
 import '../ai/kapy_attachment.dart' show kapyAttachmentMaxBytes;
 import '../ai/period_scope.dart';
+import '../ai/talk/platform_talk_audio.dart';
 import '../ai/recording_translation.dart' show RecentLanguages;
 import '../recaps/recap_maker.dart';
 import '../recaps/recap_period.dart';
@@ -102,6 +103,7 @@ import '../sync/aead.dart';
 import '../sync/sync_api.dart';
 import '../sync/account.dart';
 import '../sync/key_bundle.dart';
+import 'account/device_places.dart';
 import 'account/encryption_pane.dart';
 import '../sync/presence.dart';
 import '../sync/spaces.dart';
@@ -126,10 +128,12 @@ import 'editor/note_header.dart' show DateLineSaved, NoteFolders;
 import 'editor/image_insertion.dart';
 import 'editor/slash_commands.dart';
 import 'editor_panes.dart';
+import 'app_logo.dart';
 import 'back_entry.dart';
 import 'back_forward.dart';
 import 'billing/note_limit_dialog.dart';
 import 'billing/pro_sheet.dart';
+import 'billing/talk_time_sheet.dart';
 import 'billing/trial_notice_row.dart';
 import 'command_menu.dart';
 import 'compact_icon_button.dart';
@@ -150,6 +154,7 @@ import 'kapy_ai/kapy_ai_mentions.dart' show KapyMentionPlace;
 import 'kapy_ai/kapy_ai_attach.dart' show kapyAttachFiles;
 import 'kapy_ai/kapy_ai_chats_column.dart';
 import 'kapy_ai/kapy_ai_panel.dart';
+import 'kapy_ai/kapy_ai_talk.dart';
 import 'kapy_ai/kapy_ask_bar.dart';
 import 'kapy_ai/kapy_ai_quick.dart';
 import 'kapy_ai/kapy_ai_settings.dart';
@@ -816,6 +821,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (_taskController != null) unawaited(_loadTaskFolds());
     _kapyAiWasOn = _kapyAiOn;
     _kapyAi?.addListener(_onKapyAi);
+    _kapyAi?.checkTalk();
     if (_kapyAi != null) unawaited(_shares.tellKapyAi(on: _kapyAiOn));
     _kapyPanel.addListener(_onKapyPanel);
     _shares.arrivals.addListener(_onShareArrived);
@@ -890,6 +896,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       )..addListener(_onTrialNotice);
       HardwareKeyboard.instance.addHandler(_noteKey);
     }
+    if (widget.account case final account?) {
+      _placesWatch = DevicePlacesWatch(
+        account: account,
+        contextOf: () => mounted ? context : null,
+      )..start();
+      _deviceWaiting = account.billing?.deviceWaiting ?? false;
+      account.billing?.addListener(_onDeviceWaiting);
+    }
     widget.account?.addListener(_offerRecoveryKey);
     widget.account?.addListener(_tellStorageFull);
     widget.account?.addListener(_rememberSignedIn);
@@ -927,6 +941,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     // Keep timers and mascot work behind the first editable frame.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      unawaited(AppLogo.ready(context));
       final selected = _selectedId;
       if (selected != null) widget.prefs.lastOpenedNoteId = selected;
       // After the frame, because both paths act on the editor that frame just
@@ -941,6 +956,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _placesWatch?.stop();
+    widget.account?.billing?.removeListener(_onDeviceWaiting);
     NoteDraggable.carrying.removeListener(_onCarrying);
     widget.reminderTaps?.removeListener(_openReminderTap);
     _tasksScroll.dispose();
@@ -1013,6 +1030,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       _leaveHiddenNotes();
     }
     if (state == AppLifecycleState.resumed) {
+      _kapyAi?.checkTalk();
       _beginOpenSession();
       _startNewDay();
       _watchMidnight();
@@ -5015,6 +5033,33 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
+  /// Follows this device's place: the choice after signing in on a phone,
+  /// and "This iPhone syncs now" once it has one.
+  DevicePlacesWatch? _placesWatch;
+
+  /// Whether this device waits for a place, for the notes list's line.
+  bool _deviceWaiting = false;
+
+  void _onDeviceWaiting() {
+    final now = widget.account?.billing?.deviceWaiting ?? false;
+    if (now != _deviceWaiting && mounted) setState(() => _deviceWaiting = now);
+  }
+
+  /// The notes list's line while this device waits for a place: on a phone
+  /// it opens the choice, beside a pointer Account & sync, where the choice
+  /// and the card are.
+  Widget? _waitingLine() {
+    final account = widget.account;
+    final billing = account?.billing;
+    if (account == null || billing == null || !_deviceWaiting) return null;
+    return WaitingLine(
+      billing: billing,
+      onOpen: AppPlatform.isDesktop
+          ? () => _showSettings(section: SettingsSection.account)
+          : () => unawaited(showDeviceChoice(context, account: account)),
+    );
+  }
+
   /// The trial notice in a list's place for it, and on a phone's Home the
   /// update notice whenever the trial's isn't showing.
   Widget? _listNotice({StoreUpdates? updates}) {
@@ -5814,7 +5859,59 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         now: widget.notes.now,
         mentionPlace: _kapyMentionPlace,
         dictation: _dictation,
+        onTalk: platformTalks && ai.talkOffered
+            ? (noteId) => _startTalk(ai, noteId)
+            : null,
+        onTalkEnded: inSheet || compact
+            ? ({required saved}) => _talkEnded(ai, onClose, saved: saved)
+            : null,
+        addTalkTime: () => addTalkTimeFrom(context, widget.account?.billing),
+        talkTimeChanges: widget.account?.billing,
       ),
+    );
+  }
+
+  /// Starts a talk with Kapy about [noteId], or all the notes: on Free,
+  /// what Pro brings instead, and the first time, what talking does. The
+  /// talk takes Kapy AI's place, beside the page or in a phone's sheet.
+  Future<void> _startTalk(KapyAi ai, String? noteId) async {
+    if (!ai.enabled) return;
+    if (!ai.isPro) {
+      final proSeconds =
+          widget.account?.billing?.entitlements?.talkTime?.proSeconds ?? 0;
+      if (await showKapyTalkPro(context, proSeconds: proSeconds) && mounted) {
+        await _kapyUpgrade?.call();
+      }
+      return;
+    }
+    if (!widget.prefs.talkIntroShown) {
+      if (!await showKapyTalkIntro(context) || !mounted) return;
+      widget.prefs.markTalkIntroShown();
+    }
+    final audio = platformTalkAudio();
+    if (audio == null) return;
+    ai.startTalk(audio, noteId: noteId);
+    _kapyPanel.open(noteId: noteId);
+    if (_windowLayout == WindowLayout.phone && _kapySheet == null) {
+      FocusManager.instance.primaryFocus?.unfocus();
+      _showKapySheet(ai, rest: noteId != null && noteId == _kapyNoteOnScreen);
+    }
+  }
+
+  /// End on a phone's talk folds the sheet back into the bar, and a toast
+  /// points to the chat that keeps what was said (V4).
+  void _talkEnded(KapyAi ai, VoidCallback close, {required bool saved}) {
+    close();
+    if (!saved || !mounted) return;
+    Toast.show(
+      context,
+      'Talk saved in Chats',
+      action: 'Open',
+      onAction: () {
+        if (!mounted || !ai.enabled) return;
+        _kapyPanel.open();
+        _showKapySheet(ai, rest: false);
+      },
     );
   }
 
@@ -6169,9 +6266,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   CalendarSource? get _calendars => CalendarScope.peek(context);
 
   /// Kapy AI and the calendar share the right side: opening one closes the
-  /// other.
+  /// other. Putting Kapy AI away ends a talk, which is never left going
+  /// where it can't be seen.
   void _onKapyPanel() {
-    if (_kapyPanel.isOpen) _calendarMemory.setPanelOpen(false);
+    if (_kapyPanel.isOpen) {
+      _calendarMemory.setPanelOpen(false);
+    } else if (_kapyAi?.talk != null) {
+      _kapyAi!.closeTalk();
+    }
   }
 
   /// The window's buttons leave the page's row in full screen and come
@@ -8012,6 +8114,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       onUnhide: _unhideNote,
                       onTogglePin: _specialMode ? null : _togglePinnedNote,
                       notice: _specialMode ? null : _listNotice(),
+                      waitingLine: _specialMode ? null : _waitingLine(),
                       archiveMode: _archiveMode,
                       hiddenMode: _hiddenMode,
                       trashMode: _trashMode,
@@ -8695,6 +8798,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           : syncProblem(
               account.syncStatus,
               paused: account.sync?.personalNeedsPro ?? false,
+              waitingForPlace: _deviceWaiting,
+              canAddThisDevice: switch (account.billing) {
+                final billing? => devicePlaceWords(billing)?.addLabel != null,
+                null => false,
+              },
               signInAgain:
                   account.state == AccountState.signedOut &&
                   account.signedOutReason != null,
@@ -10242,6 +10350,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         onFilesToNote: _kapyFilesToNote,
         onOpenNote: _openKapySource,
         matches: _askMatches,
+        talks: platformTalks && (ai?.talkOffered ?? false),
       );
     } finally {
       _askOpen = false;
@@ -10252,6 +10361,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         _askFromBar(outcome);
       case KapyAskChats():
         _openKapyChats();
+      case KapyAskTalk(:final noteId):
+        final ai = _kapyAi;
+        if (ai != null) unawaited(_startTalk(ai, noteId));
       case KapyAskView():
         _openPageFilters();
       case KapyAskPicked(:final CommandChoice choice, :final typed):
@@ -10962,6 +11074,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       controls: tree ? null : _notesControls(_space, phone: true),
       searchField: !bare,
       filterChip: bare ? _phoneFilterChip() : null,
+      waitingLine: _phoneHome && !page && !tree && !pinnedPage
+          ? _waitingLine()
+          : null,
       filtersOpen: _phoneFiltersOpen,
       filtersActive: filtersNarrowed(
         show: _show,

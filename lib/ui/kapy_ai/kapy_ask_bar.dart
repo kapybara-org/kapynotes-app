@@ -20,6 +20,7 @@ import 'kapy_ai_attach.dart';
 import 'kapy_ai_parts.dart';
 import 'kapy_ai_picker.dart';
 import 'kapy_ai_quick.dart';
+import 'kapy_ai_talk.dart';
 
 /// What the ask bar's box was closed with, for the page under it to carry
 /// out once the box and the keyboard have gone.
@@ -45,6 +46,14 @@ class KapyAskQuestion extends KapyAskOutcome {
 /// Chats, above the open bar.
 class KapyAskChats extends KapyAskOutcome {
   const KapyAskChats();
+}
+
+/// Talk, in Ask's slot while nothing is typed: a talk with Kapy, about the
+/// box's note when it has one.
+class KapyAskTalk extends KapyAskOutcome {
+  const KapyAskTalk({this.noteId});
+
+  final String? noteId;
 }
 
 /// View on Notes, Filter on Tasks: the page's own filters.
@@ -621,6 +630,7 @@ Future<KapyAskOutcome?> showKapyAskBox(
   Future<void> Function()? onUpgrade,
   KapyFilesToNote? onFilesToNote,
   ValueChanged<String>? onOpenNote,
+  bool talks = false,
 }) {
   final navigator = Navigator.of(context, rootNavigator: true);
   return navigator.push(
@@ -644,6 +654,7 @@ Future<KapyAskOutcome?> showKapyAskBox(
         onUpgrade: onUpgrade,
         onFilesToNote: onFilesToNote,
         onOpenNote: onOpenNote,
+        talks: talks,
         onDone: (outcome) => Navigator.of(context).pop(outcome),
       ),
     ),
@@ -722,10 +733,14 @@ class KapyAskBox extends StatefulWidget {
     this.onUpgrade,
     this.onFilesToNote,
     this.onOpenNote,
+    this.talks = false,
   });
 
   final KapyAi? kapyAi;
   final KapyAskMatchesBuilder matches;
+
+  /// Talk takes Ask's slot while nothing is typed: this device can talk.
+  final bool talks;
   final List<KapyPageSuggestion> suggestions;
   final String? viewLabel;
   final DictationController? dictation;
@@ -1072,7 +1087,8 @@ class _KapyAskBoxState extends State<KapyAskBox> {
             child: Wrap(spacing: 8, children: chips),
           ),
         // At large text with the keyboard up the card can be taller than
-        // the room above the box: it scrolls there, its last row nearest.
+        // the room above the box: it opens at its first row and scrolls
+        // there, fading where more follows.
         if (suggestions.isNotEmpty)
           Flexible(
             child: DecoratedBox(
@@ -1082,8 +1098,7 @@ class _KapyAskBoxState extends State<KapyAskBox> {
                 type: MaterialType.transparency,
                 borderRadius: BorderRadius.circular(20),
                 clipBehavior: Clip.antiAlias,
-                child: SingleChildScrollView(
-                  reverse: true,
+                child: _FadingScroll(
                   padding: const EdgeInsets.symmetric(vertical: 6),
                   child: Column(
                     children: [
@@ -1116,13 +1131,14 @@ class _KapyAskBoxState extends State<KapyAskBox> {
 
   /// Whether the model's name takes a line of its own: even without its icon
   /// and arrow it does not fit in what the attach button and the mic and
-  /// Send leave the row of the box.
+  /// Send, or the call button, leave the row of the box.
   bool _nameAlone(KapyAi ai, {required bool canSend}) {
     final media = MediaQuery.of(context);
     const attach = 28 + 4;
+    final talks = widget.talks && !canSend && _period == null;
     final beside =
-        (widget.dictation != null ? 36 + (canSend ? 8 : 0) : 0) +
-        (canSend || widget.dictation == null ? 36 : 0);
+        (widget.dictation != null ? 36 + (canSend || talks ? 8 : 0) : 0) +
+        (canSend || talks || widget.dictation == null ? 36 : 0);
     // The box's margins and padding, and a gap before the buttons it leaves.
     final room =
         media.size.width -
@@ -1263,7 +1279,18 @@ class _KapyAskBoxState extends State<KapyAskBox> {
                       ),
                       if (ai != null && canSend) const SizedBox(width: 8),
                     ],
-                    if (ai != null && (canSend || dictation == null))
+                    if (ai != null &&
+                        widget.talks &&
+                        !canSend &&
+                        _period == null) ...[
+                      if (dictation != null) const SizedBox(width: 8),
+                      KapyTalkButton(
+                        round: true,
+                        extent: 36,
+                        iconSize: 18,
+                        onPressed: () => _close(KapyAskTalk(noteId: _note?.id)),
+                      ),
+                    ] else if (ai != null && (canSend || dictation == null))
                       KeepsKeyboard(
                         child: Tooltip(
                           message: 'Ask',
@@ -1299,6 +1326,72 @@ class _KapyAskBoxState extends State<KapyAskBox> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// [child] scrolled from its start, fading out at each edge where more of it
+/// lies beyond, and not at all when all of it shows.
+class _FadingScroll extends StatefulWidget {
+  const _FadingScroll({required this.padding, required this.child});
+
+  final EdgeInsets padding;
+  final Widget child;
+
+  @override
+  State<_FadingScroll> createState() => _FadingScrollState();
+}
+
+class _FadingScrollState extends State<_FadingScroll> {
+  static const double _band = 24;
+
+  double _before = 0;
+  double _after = 0;
+
+  bool _measure(ScrollMetrics metrics) {
+    final before = metrics.pixels - metrics.minScrollExtent;
+    final after = metrics.maxScrollExtent - metrics.pixels;
+    if (before != _before || after != _after) {
+      setState(() {
+        _before = before;
+        _after = after;
+      });
+    }
+    return false;
+  }
+
+  Shader _fade(Rect bounds) {
+    const clear = Color(0x00FFFFFF);
+    const solid = Color(0xFFFFFFFF);
+    final start = math.min(_before, _band) / bounds.height;
+    final end = math.min(_after, _band) / bounds.height;
+    return LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: [if (start > 0) clear, solid, solid, if (end > 0) clear],
+      stops: [if (start > 0) 0, start, 1 - end, if (end > 0) 1],
+    ).createShader(bounds);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scroll = SingleChildScrollView(
+      padding: widget.padding,
+      child: widget.child,
+    );
+    return NotificationListener<ScrollMetricsNotification>(
+      onNotification: (note) => _measure(note.metrics),
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (note) => _measure(note.metrics),
+        child: _before == 0 && _after == 0
+            ? scroll
+            : ShaderMask(
+                key: const ValueKey('kapy-ask-suggestions-fade'),
+                blendMode: BlendMode.dstIn,
+                shaderCallback: _fade,
+                child: scroll,
+              ),
       ),
     );
   }

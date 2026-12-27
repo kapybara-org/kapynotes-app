@@ -24,6 +24,7 @@ import 'calendar/upcoming_meetings.dart';
 import 'core/app_zoom.dart';
 import 'core/deep_links.dart';
 import 'core/desktop_integration.dart';
+import 'core/escape_key.dart';
 import 'core/focus_hold.dart';
 import 'core/font_licenses.dart';
 import 'core/platform.dart';
@@ -77,6 +78,7 @@ Future<void> main([List<String> args = const []]) async {
   if (AppPlatform.isMacOS) {
     holdFocusWhileInactive(WidgetsBinding.instance.platformDispatcher);
   }
+  EscapeKey.install();
 
   // Flutter otherwise retains up to 100 MB of decoded images globally. Note
   // previews are durable on disk and cheap to decode again, so a smaller
@@ -93,8 +95,9 @@ Future<void> main([List<String> args = const []]) async {
   final prefs = LayoutPrefs(store);
   final shortcuts = ShortcutPrefs(store);
   final rates = RatesRepository(store);
-  // The desktops only: the phones update through their stores. Linux hears
-  // about a release and links to it; macOS and Windows also install it.
+  // The desktops only: the phones update through their stores. Linux's .deb
+  // and tarball hear about a release and link to it; macOS, Windows and an
+  // AppImage also install it.
   final updates = AppPlatform.isDesktop ? UpdateChecker(store) : null;
 
   // One object owns the session, the key and the sync loop; everything else

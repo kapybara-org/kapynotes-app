@@ -237,6 +237,7 @@ class Sidebar extends StatelessWidget {
     this.onFiltersToggled,
     this.controls,
     this.filterChip,
+    this.waitingLine,
     this.searchField = true,
     this.pinnedOnly = false,
     this.onPinnedOnlyChanged,
@@ -461,6 +462,12 @@ class Sidebar extends StatelessWidget {
   /// [NotesFilterChip]. Null while nothing does.
   final Widget? filterChip;
 
+  /// While this device waits for one of the account's device places, the
+  /// one quiet line that says so (KAP-1002): under the title, first, on a
+  /// phone's list with no search well, with [filterChip] after it; under the
+  /// search well, or the title beside the rail, everywhere else.
+  final Widget? waitingLine;
+
   /// Whether a phone's list has its search well. A phone's Notes has none:
   /// the ask bar over the tabs finds and asks (KAP-1000), and the filter row
   /// opens from it. Beside the rail there is never one: the bar at the
@@ -594,12 +601,13 @@ class Sidebar extends StatelessWidget {
                   else
                     const SizedBox.shrink()
                 else if (!searchField)
-                  if (filterChip case final chip? when !filtersOpen)
+                  if ([?waitingLine, if (!filtersOpen) ?filterChip]
+                      case final under when under.isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
                       child: Align(
                         alignment: Alignment.centerLeft,
-                        child: chip,
+                        child: Wrap(spacing: 8, runSpacing: 8, children: under),
                       ),
                     )
                   else
@@ -642,6 +650,14 @@ class Sidebar extends StatelessWidget {
                         children: buttons,
                       ),
                     },
+                  ),
+                if (waitingLine case final line?
+                    when (searchField || !phone) && !_foldersTab)
+                  Padding(
+                    padding: phone
+                        ? const EdgeInsets.fromLTRB(20, 0, 20, 8)
+                        : const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                    child: Align(alignment: Alignment.centerLeft, child: line),
                   ),
                 if (filterChip case final chip? when !phone && !_foldersTab)
                   Padding(

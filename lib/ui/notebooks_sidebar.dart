@@ -957,7 +957,7 @@ class NotebooksSidebarState extends State<NotebooksSidebar> {
                 child: MediaQuery.withNoTextScaling(
                   child: const AppWordmark(
                     key: ValueKey('sidebar-lockup'),
-                    markSize: 30,
+                    markSize: AppLogo.sidebarSize,
                     fontSize: 18,
                   ),
                 ),

@@ -45,7 +45,13 @@ class UpdateRowStore extends LocalStore {
   void putNow(String key, Object? value) => data[key] = value;
 
   /// The last check found [version], or nothing newer when it is null.
-  void seedCheck({String? version = '1.0.1', bool linux = false}) {
+  /// With [appImage], the notice carries an AppImage for this computer, as
+  /// latest-linux.json does once the AppImage updates itself.
+  void seedCheck({
+    String? version = '1.0.1',
+    bool linux = false,
+    bool appImage = false,
+  }) {
     data['updates.v1'] = {
       'available': version == null
           ? null
@@ -54,6 +60,14 @@ class UpdateRowStore extends LocalStore {
               'build': 2,
               'notesUrl': 'https://example.test/notes',
               if (linux) 'downloadUrl': 'https://example.test/linux',
+              if (appImage)
+                'appImage': {
+                  'x86_64': {
+                    'url': 'https://example.test/KapyNotes-x86_64.AppImage',
+                    'length': 1024,
+                    'dsaSignature': 'c2lnbmF0dXJl',
+                  },
+                },
             },
       'checkedAt': DateTime.now().toIso8601String(),
     };

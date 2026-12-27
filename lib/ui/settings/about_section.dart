@@ -144,9 +144,10 @@ extension _AboutSection on _SettingsDialogState {
     ];
   }
 
-  /// When the update actually happens, which is not the same on the two
-  /// platforms: Sparkle installs a downloaded release whenever the app quits,
-  /// and the Windows installer only runs when asked.
+  /// When the update actually happens, which is not the same everywhere:
+  /// Sparkle installs a downloaded release whenever the app quits, the
+  /// Windows installer and a new AppImage only when asked, and Linux's other
+  /// packages are installed by hand.
   static String _updatesNote(UpdateChecker updates) {
     if (AppPlatform.isFlatpak) {
       return 'Flatpak keeps Kapy Notes up to date, through your software '
@@ -155,7 +156,7 @@ extension _AboutSection on _SettingsDialogState {
     if (AppPlatform.isMicrosoftStore) {
       return 'The Microsoft Store keeps Kapy Notes up to date.';
     }
-    if (AppPlatform.isLinux) {
+    if (AppPlatform.isLinux && !AppPlatform.hasAutoUpdate) {
       return 'Checks for updates daily. Download opens the new version in '
           'your browser, to install the same way as this one.';
     }
@@ -272,7 +273,7 @@ class _UpdateRow extends StatelessWidget {
       return;
     }
     if (updates.available case final available?) {
-      if (AppPlatform.isLinux) {
+      if (AppPlatform.isLinux && !AppPlatform.hasAutoUpdate) {
         await _openLink(context, available.downloadPage);
         return;
       }
@@ -406,7 +407,7 @@ class _AboutTitle extends StatelessWidget {
       padding: const EdgeInsets.only(top: 12),
       child: Column(
         children: [
-          const AppLogo(size: 56, excludeFromSemantics: true),
+          const AppLogo(size: AppLogo.aboutSize, excludeFromSemantics: true),
           const SizedBox(height: 14),
           Text(
             'Kapy Notes',

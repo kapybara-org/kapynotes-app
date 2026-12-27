@@ -126,13 +126,17 @@ class FakeServer {
   /// [announceUsers], the way a purchase or a refund announces itself.
   final Set<String> needsPro = {};
 
+  /// What [needsPro] is refused with: `pro-required`, or `device-waiting`
+  /// for a device waiting for one of the account's places.
+  String holdCode = 'pro-required';
+
   /// Addresses an invitation to is refused, as the real server refuses one
   /// past the daily cap.
   final Set<String> refuseInvitesTo = {};
 
   void _covered(String spaceId) {
     if (needsPro.contains(spaceId)) {
-      _refuse(402, 'pro-required', {'spaceId': spaceId});
+      _refuse(402, holdCode, {'spaceId': spaceId});
     }
   }
 
@@ -467,6 +471,10 @@ class FakeServer {
   /// Set to refuse task pushes as an account at the row cap is refused.
   bool tasksFull = false;
 
+  /// Set to hold the task stream back with this code, as the server holds
+  /// it for want of Pro or for a device waiting for a place.
+  String? tasksHeldWith;
+
   /// Set to keep the task records it matches out of every push, as records
   /// still on their way: neither taken nor returned as a conflict.
   bool Function(String id)? withheld;
@@ -486,6 +494,7 @@ class FakeServer {
     List<WireTaskRecord> records,
   ) {
     if (!tasksServed) _refuse(404, 'not found');
+    if (tasksHeldWith case final code?) _refuse(402, code);
     if (tasksFull) _refuse(413, 'too many tasks', {'limit': 20000});
     taskPushes.add([for (final record in records) record.id]);
     final mine = tasks.putIfAbsent(userId, () => {});
@@ -519,6 +528,7 @@ class FakeServer {
 
   TasksPage pullTasks(String userId, int after) {
     if (!tasksServed) _refuse(404, 'not found');
+    if (tasksHeldWith case final code?) _refuse(402, code);
     final rows =
         (tasks[userId]?.values ?? const <({WireTaskRecord record, int seq})>[])
             .where((row) => row.seq > after)
@@ -1887,8 +1897,8 @@ class FakeSocket implements SyncSocket {
         continue;
       }
       if (server.needsPro.contains(spaceId)) {
-        server.refusals.add('pro-required');
-        _send({'t': 'error', 'spaceId': spaceId, 'error': 'pro-required'});
+        server.refusals.add(server.holdCode);
+        _send({'t': 'error', 'spaceId': spaceId, 'error': server.holdCode});
         continue;
       }
       // Registered before the first page, so nothing that lands during the
@@ -2098,7 +2108,7 @@ class FakeSocket implements SyncSocket {
         _send({'t': 'error', 'spaceId': spaceId, 'error': 'not a member'});
       } else if (server.needsPro.contains(spaceId)) {
         _unsubscribe(spaceId);
-        _send({'t': 'error', 'spaceId': spaceId, 'error': 'pro-required'});
+        _send({'t': 'error', 'spaceId': spaceId, 'error': server.holdCode});
       }
     }
   }

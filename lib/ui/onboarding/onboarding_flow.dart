@@ -1159,7 +1159,11 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
             // The account's own answer, as the Pro sheet reads it: once plans
             // apply here and this device's trial is over, sync is part of Pro.
             line: _account?.planTerms?.limitApplies ?? false
-                ? 'Sign in to use Pro on all your devices.'
+                ? switch (_account?.planTerms?.devicePlaces) {
+                    null => 'Sign in to use Pro on all your devices.',
+                    final devices =>
+                      'Sign in to use Pro on up to $devices devices.',
+                  }
                 : 'Sign in to keep your notes on your phone and computer, and to '
                       'share them.',
             onDevice: _account?.links == null ? null : _withDevice,
