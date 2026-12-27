@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/calendar/calendar_agenda.dart';
 import 'package:kapy_notes/calendar/calendar_model.dart';
@@ -16,6 +17,7 @@ import 'package:kapy_notes/ui/calendar/phone_calendar.dart';
 import 'package:kapy_notes/ui/page_pane.dart';
 import 'package:kapy_notes/ui/page_toolbar.dart';
 import 'package:kapy_notes/ui/sidebar.dart' show SidebarWindowBar;
+import 'package:kapy_notes/ui/tasks/task_sheet.dart' show TaskEditorBack;
 import 'package:material_ui/material_ui.dart';
 
 import '../calendar/agenda_fixtures.dart';
@@ -223,6 +225,14 @@ class ActionLog {
   final List<CalendarWhenFor> whens = [];
   int connects = 0;
 
+  /// The tasks opened in the pane, in a sheet, and whose menus opened.
+  final List<String> panes = [];
+  final List<String> sheets = [];
+  final List<String> menus = [];
+
+  /// The tasks dropped on a day's All day, or on To plan with null.
+  final List<(String, DateTime?)> onDays = [];
+
   CalendarActions get actions => CalendarActions(
     openNote: notes.add,
     openTask: tasks.add,
@@ -231,6 +241,50 @@ class ActionLog {
     connect: () => connects++,
     meetingNote: meetingNotes.add,
     when: (context, request, {anchor}) async => whens.add(request),
+    taskPane: (task, back) {
+      panes.add(task.words);
+      return HarnessTaskPane(task: task, back: back);
+    },
+    taskSheet: (context, task) => sheets.add(task.words),
+    taskMenu: (context, task, at, {open}) => menus.add(task.words),
+    taskOnDay: (context, task, day) => onDays.add((task.words, day)),
+  );
+}
+
+/// A right-click on [finder]'s middle.
+Future<void> rightClick(WidgetTester tester, Finder finder) async {
+  final mouse = await tester.createGesture(
+    kind: PointerDeviceKind.mouse,
+    buttons: kSecondaryMouseButton,
+  );
+  await mouse.addPointer(location: tester.getCenter(finder));
+  await mouse.down(tester.getCenter(finder));
+  await mouse.up();
+  await mouse.removePointer();
+  await tester.pumpAndSettle();
+}
+
+/// What stands in for the Tasks page's own editor in the Calendar's pane,
+/// which needs the whole app: the task's words under its way back.
+class HarnessTaskPane extends StatelessWidget {
+  const HarnessTaskPane({super.key, required this.task, required this.back});
+
+  final AgendaTask task;
+  final TaskEditorBack back;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    key: const ValueKey('harness-task-pane'),
+    crossAxisAlignment: CrossAxisAlignment.start,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      TextButton(
+        key: const ValueKey('calendar-details-back'),
+        onPressed: back.onBack,
+        child: Text('‹ ${back.label}'),
+      ),
+      Text(task.words),
+    ],
   );
 }
 

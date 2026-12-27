@@ -66,13 +66,18 @@ class CalendarDetails extends StatelessWidget {
         key: const ValueKey('calendar-details'),
         child: task == null || pane == null || back == null || onBack == null
             ? const SizedBox.shrink()
-            : FocusScope(
-                autofocus: true,
-                child: Align(
-                  alignment: Alignment.topLeft,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: width),
-                    child: pane(task, (label: back, onBack: onBack)),
+            : CallbackShortcuts(
+                bindings: {
+                  const SingleActivator(LogicalKeyboardKey.escape): onBack,
+                },
+                child: FocusScope(
+                  autofocus: true,
+                  child: Align(
+                    alignment: Alignment.topLeft,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: width),
+                      child: pane(task, (label: back, onBack: onBack)),
+                    ),
                   ),
                 ),
               ),

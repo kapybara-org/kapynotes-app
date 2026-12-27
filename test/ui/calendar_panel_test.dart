@@ -53,8 +53,10 @@ void main() {
     return (memory: memory, log: log);
   }
 
-  testWidgets('All day, Anytime with the ticked task struck through, then the '
-      'hours in order with the Now line before what is next', (tester) async {
+  testWidgets('All day with the day\'s tasks, the ticked one struck through, '
+      'then the hours in order with the Now line before what is next', (
+    tester,
+  ) async {
     final source = await boardSource(tester);
     await panel(tester, source: source);
 
@@ -62,7 +64,15 @@ void main() {
     expect(find.text('Thu 10 Dec'), findsOneWidget);
     expect(find.text('All day'), findsOneWidget);
     expect(find.text("Ana's birthday"), findsOneWidget);
-    expect(find.text('Anytime'), findsOneWidget);
+    expect(find.text('Anytime'), findsNothing);
+    expect(
+      tester.getTopLeft(find.text('Review KAP-598')).dy,
+      greaterThan(tester.getTopLeft(find.text("Ana's birthday")).dy),
+    );
+    expect(
+      tester.getTopLeft(find.text('Review KAP-598')).dy,
+      lessThan(tester.getTopLeft(find.text('Standup')).dy),
+    );
     final ticked = tester.widget<Text>(
       find.text('Move the notes into the release page'),
     );
@@ -153,14 +163,14 @@ void main() {
     expect(find.text('Today · 11:00–11:45 · in 20 min'), findsOneWidget);
     expect(find.text('Arjun Mehta, Nadia Khan and you'), findsOneWidget);
     expect(find.text('Google Meet'), findsOneWidget);
-    expect(find.text('Anytime'), findsNothing);
+    expect(find.text('Review KAP-598'), findsNothing);
     await tester.tap(key('calendar-details-meeting-note'));
     expect(log.meetingNotes.single.title, 'Pricing review with Arjun');
 
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     expect(memory.panelPick, isNull);
-    expect(find.text('Anytime'), findsOneWidget);
+    expect(find.text('Review KAP-598'), findsOneWidget);
 
     await tester.tap(find.text('Pricing review with Arjun'));
     await tester.pumpAndSettle();
@@ -169,20 +179,32 @@ void main() {
     expect(key('calendar-details'), findsNothing);
   }, variant: onMac);
 
-  testWidgets('a task opens its Details with Open in Tasks; ticking it ticks '
-      'it in its note; a note opens in Notes', (tester) async {
+  testWidgets('a task opens the task\'s own pane under "‹ Today", and its '
+      'menu on a right-click; ticking it ticks it in its note; a note opens '
+      'in Notes', (tester) async {
     final (:memory, :log) = await panel(tester);
     await tester.tap(key('calendar-tick-standup:Review KAP-598'));
     expect(log.ticks, [('Review KAP-598', true)]);
 
+    await rightClick(tester, find.text('Send the deck'));
+    expect(log.menus, ['Send the deck']);
+    expect(memory.panelPick, isNull, reason: 'a right-click opens nothing');
+
     await tester.tap(find.text('Send the deck'));
     await tester.pumpAndSettle();
-    expect(find.text('Today · 12:00'), findsOneWidget);
-    expect(find.text('In Call with Arjun'), findsOneWidget);
-    await tester.tap(key('calendar-details-time'));
-    expect(log.whens, hasLength(1));
-    await tester.tap(key('calendar-details-open-in-tasks'));
-    expect(log.tasks, ['call:Send the deck']);
+    expect(memory.panelPick, const TaskPick('call:Send the deck'));
+    expect(key('harness-task-pane'), findsOneWidget);
+    expect(log.panes.last, 'Send the deck');
+    expect(find.text('‹ Today'), findsOneWidget);
+    await tester.tap(key('calendar-details-back'));
+    await tester.pumpAndSettle();
+    expect(memory.panelPick, isNull);
+
+    await tester.tap(find.text('Send the deck'));
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(memory.panelPick, isNull, reason: 'esc goes back to the day');
 
     memory.pickInPanel(null);
     await tester.pumpAndSettle();

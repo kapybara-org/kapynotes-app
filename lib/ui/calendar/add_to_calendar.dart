@@ -9,15 +9,6 @@ import '../context_menu.dart';
 /// What Add to calendar's button says, wherever it is.
 const String addToCalendarLabel = 'Add to calendar';
 
-/// What it says for a task that repeats: only the date shown is added, since
-/// no calendar link can carry the repeat.
-const String addOnceToCalendarLabel = 'Add once to calendar';
-
-/// [addToCalendarLabel], or [addOnceToCalendarLabel] for a task that
-/// [repeats].
-String addToCalendarWords({required bool repeats}) =>
-    repeats ? addOnceToCalendarLabel : addToCalendarLabel;
-
 /// A task's menu line that hands it to another calendar app: the task
 /// stays here, and that calendar gets a copy to save.
 const String copyToCalendarLabel = 'Copy to another calendar…';

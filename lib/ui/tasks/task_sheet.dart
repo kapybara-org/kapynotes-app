@@ -974,14 +974,7 @@ class _TaskEditorState extends State<TaskEditor> {
   }
 
   Widget _panel(BuildContext context) {
-    if (widget.back case final back?) {
-      return CallbackShortcuts(
-        bindings: {
-          const SingleActivator(LogicalKeyboardKey.escape): back.onBack,
-        },
-        child: _pane(context, back),
-      );
-    }
+    if (widget.back case final back?) return _pane(context, back);
     final palette = context.palette;
     final edge = BorderSide(color: palette.railBorder);
     // Over the page, in a pane of its own, its edge is the pane's.
