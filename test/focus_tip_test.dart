@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/testing.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/window_chrome.dart';
@@ -12,8 +13,10 @@ import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/rates.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
+import 'package:kapy_notes/data/update_checker.dart';
 import 'package:kapy_notes/ui/focus_mode.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
 import 'test_fonts.dart';
 
@@ -40,7 +43,7 @@ class _MemoryStore extends LocalStore {
 /// the notes list, when somebody has just hidden the list themselves or
 /// pauses after a long stretch of writing in one note; never in the first
 /// session, during the first-run steps, to somebody who has used Focus
-/// mode, while they type, or over a menu.
+/// mode, while they type, over a menu or Settings, or beside an update.
 void main() {
   setUpAll(loadTestFonts);
 
@@ -66,6 +69,7 @@ void main() {
     WidgetTester tester, {
     int sessionsBefore = 1,
     bool setupDone = true,
+    UpdateChecker? updates,
   }) async {
     AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
@@ -87,6 +91,7 @@ void main() {
         rates: RatesRepository(store),
         prefs: prefs,
         shortcuts: shortcuts,
+        updates: updates,
       ),
     );
     await tester.pumpAndSettle();
@@ -271,4 +276,53 @@ void main() {
     },
     variant: TargetPlatformVariant.only(TargetPlatform.macOS),
   );
+
+  testWidgets(
+    'never over Settings, where What\'s new is: it waits for Settings to close',
+    (tester) async {
+      await pump(tester);
+      await press(tester, ShortcutAction.toggleSidebar);
+      await tester.tap(find.byKey(const ValueKey('rail-settings')));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(tip, findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(tip, findsOneWidget);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+  );
+
+  testWidgets('never beside an update that is waiting', (tester) async {
+    store.data['updates.v1'] = {
+      'available': {
+        'version': '1.0.1',
+        'build': 2,
+        'notesUrl': 'https://example.test/notes',
+      },
+      'checkedAt': DateTime.now().toIso8601String(),
+    };
+    final updates = UpdateChecker(
+      store,
+      client: MockClient(
+        (_) async => throw StateError('no network in this test'),
+      ),
+      packageInfo: PackageInfo(
+        appName: 'Kapy Notes',
+        packageName: 'com.kapybara.kapynotes',
+        version: '1.0.0',
+        buildNumber: '1',
+      ),
+    );
+    await pump(tester, updates: updates);
+    expect(updates.hasUpdate, isTrue);
+    await hideList(tester);
+    await tester.pump(const Duration(seconds: 70));
+    await tester.pumpAndSettle();
+    expect(tip, findsNothing);
+    expect(store.data['focusModeTip.v1'], isNot(isTrue));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 }

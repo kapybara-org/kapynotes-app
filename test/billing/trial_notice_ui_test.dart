@@ -1,4 +1,5 @@
 import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/billing/billing.dart';
@@ -22,6 +23,7 @@ import 'package:kapy_notes/sync/key_store.dart';
 import 'package:kapy_notes/sync/sync_state.dart';
 import 'package:kapy_notes/ui/billing/pro_sheet.dart';
 import 'package:kapy_notes/ui/billing/trial_notice_row.dart';
+import 'package:kapy_notes/ui/focus_mode.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'billing_fakes.dart';
@@ -127,6 +129,7 @@ void main() {
     Duration left = const Duration(days: 2, hours: 4),
     int notes = 7,
     bool listShown = true,
+    Map<String, Object?> seed = const {},
   }) async {
     AppPlatform.debugTargetPlatformOverride = platform;
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
@@ -139,6 +142,7 @@ void main() {
       left: left,
       notes: notes,
     );
+    store.data.addAll(seed);
 
     prefs = LayoutPrefs(store)..load();
     if (prefs.sidebarVisible != listShown) prefs.toggleSidebar();
@@ -206,6 +210,42 @@ void main() {
     expect(find.byKey(const ValueKey('page-show-list-dot')), findsNothing);
     await end(tester);
   }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+  testWidgets(
+    'Focus mode\'s tip never comes beside it, shown or waiting behind the '
+    'list button',
+    (tester) async {
+      await pumpApp(
+        tester,
+        platform: TargetPlatform.macOS,
+        size: const Size(1100, 760),
+        seed: {Onboarding.setupKey: true, 'focusModeTipSessions.v1': 1},
+      );
+      final tip = find.byType(FocusTip);
+      expect(card, findsOneWidget);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyS);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await tester.pumpAndSettle();
+      expect(prefs.sidebarVisible, isFalse);
+      await tester.pump(const Duration(seconds: 70));
+      await tester.pumpAndSettle();
+      expect(tip, findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('page-show-list')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('trial-notice-close')));
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyS);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(tip, findsOneWidget, reason: 'with the notice gone, it may come');
+      await end(tester);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+  );
 
   testWidgets('a phone shows it on Home, and × is the end of it', (
     tester,
