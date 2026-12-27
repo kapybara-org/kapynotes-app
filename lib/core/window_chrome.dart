@@ -26,6 +26,11 @@ class WindowChrome {
   /// True where the OS draws window controls over the app's own content.
   static bool get overlaysContent => AppPlatform.isMacOS;
 
+  /// Whether the window fills its screen, where macOS keeps the window's
+  /// buttons in the menu bar that slides down and draws nothing over the
+  /// app. The desktop integration follows the window's own.
+  static final ValueNotifier<bool> fullScreen = ValueNotifier(false);
+
   /// Whether the app draws the window's own buttons, at its top right: on
   /// Windows, whose title bar is hidden so the toolbar row is the window's
   /// one row. Linux keeps its system title bar above the row, as window

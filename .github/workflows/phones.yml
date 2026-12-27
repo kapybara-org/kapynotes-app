@@ -45,7 +45,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  FLUTTER_VERSION: '3.47.2'
+  FLUTTER_VERSION: '3.47.4'
   PHONE_TESTS: ${{ inputs.tests }}
 
 jobs:

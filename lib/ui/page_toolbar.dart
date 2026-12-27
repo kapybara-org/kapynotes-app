@@ -53,12 +53,17 @@ TextStyle _chrome(double size, double line, FontWeight weight, Color color) =>
     );
 
 /// What decides how much of a page's top the toolbar takes: whether it has
-/// [tabs], and what its row holds before them ([PageToolbar.tabsOwnRow]).
+/// [tabs], and what its row holds before them ([PageToolbar.tabsOwnRow]),
+/// or with a path in their place, whether a day stands at its end
+/// ([PageToolbar.pathOwnRow]); and how far in from the page's left the
+/// toolbar starts, past a Mac's window buttons ([lead]).
 typedef ToolbarLayout = ({
   bool tabs,
   bool listVisible,
   bool underList,
   bool offersNew,
+  bool dated,
+  double lead,
 });
 
 /// A [PageToolbar.crumb] that knows how much of the row it needs whole, as
@@ -66,6 +71,10 @@ typedef ToolbarLayout = ({
 abstract interface class ToolbarCrumb {
   /// The least width that shows it whole, at the text's size.
   double leastWidth(BuildContext context);
+
+  /// The least width of its shortest form, which it takes with less room
+  /// than [leastWidth] gives, before the page's own actions say their least.
+  double shortestWidth(BuildContext context);
 }
 
 /// The window's one toolbar row over the page (Liquid Glass, Final M1): the
@@ -238,22 +247,40 @@ class PageToolbar extends StatelessWidget {
         ChromeCapsule.outer + (height - ChromeCapsule.outer) / 2,
       );
 
-  /// How much of the page's top a toolbar laid out as [toolbar] takes in a
-  /// window [width] wide: its row, and the tabs' own where they take one.
+  /// How much of the page's top a toolbar laid out as [toolbar] takes on a
+  /// page [width] wide: its row, and the tabs' own where they take one.
   static double extentOf(
+    BuildContext context, {
+    required double width,
+    required ToolbarLayout toolbar,
+  }) => _extentOf(
+    context,
+    width: math.max(0.0, width - toolbar.lead),
+    toolbar: toolbar,
+  );
+
+  static double _extentOf(
     BuildContext context, {
     required double width,
     required ToolbarLayout toolbar,
   }) =>
       AppControlMetrics.scaleBar(context, height) +
-      (toolbar.tabs &&
-              tabsOwnRow(
-                context,
-                width: width,
-                listVisible: toolbar.listVisible,
-                underList: toolbar.underList,
-                offersNew: toolbar.offersNew,
-              )
+      ((toolbar.tabs
+              ? tabsOwnRow(
+                  context,
+                  width: width,
+                  listVisible: toolbar.listVisible,
+                  underList: toolbar.underList,
+                  offersNew: toolbar.offersNew,
+                )
+              : pathOwnRow(
+                  context,
+                  width: width,
+                  listVisible: toolbar.listVisible,
+                  underList: toolbar.underList,
+                  offersNew: toolbar.offersNew,
+                  dated: toolbar.dated,
+                ))
           ? tabsRowHeight(context)
           : 0);
 
@@ -286,6 +313,64 @@ class PageToolbar extends StatelessWidget {
   /// the calendar and More, in one capsule.
   static double get _rightEndLeast =>
       2 * ChromeCapsule.side + 64 + 8 + 2 * CapsuleButton.width + 2;
+
+  /// Whether a page with a path in place of tabs, such as a day's own page,
+  /// moves the way back to the list and the path to a row of their own
+  /// under the toolbar's, in a window [width] wide: where even with the path
+  /// given way to nothing, the row can't hold the right end whole, as at
+  /// the smallest window beside Windows' caption buttons, or at the largest
+  /// text (rc-log741 add.2).
+  static bool pathOwnRow(
+    BuildContext context, {
+    required double width,
+    required bool listVisible,
+    required bool underList,
+    required bool offersNew,
+    required bool dated,
+  }) =>
+      _shared(
+        context,
+        width,
+        listVisible: listVisible,
+        offersNew: _offersNew(
+          context,
+          listVisible: listVisible,
+          underList: underList,
+          offersNew: offersNew,
+        ),
+      ) <
+      _pathRightEndLeast(context, dated: dated);
+
+  /// The least the right end takes beside a path: with a [dated] page, the
+  /// day alone in the actions' capsule, as wide as the widest short day,
+  /// "Wed 30", at the reader's text size, and a hairline; then the calendar
+  /// and More.
+  static double _pathRightEndLeast(
+    BuildContext context, {
+    required bool dated,
+  }) {
+    var day = 0.0;
+    if (dated) {
+      final painter = TextPainter(
+        text: TextSpan(
+          text: 'Wed 30',
+          style: chromeStyle(
+            size: 13,
+            line: 16,
+            weight: AppWeight.medium,
+            color: const Color(0xFF000000),
+            tabular: true,
+          ),
+        ),
+        textScaler: MediaQuery.textScalerOf(context),
+        textDirection: TextDirection.ltr,
+        maxLines: 1,
+      )..layout();
+      day = 6 + painter.width + 8 + 5;
+      painter.dispose();
+    }
+    return 2 * ChromeCapsule.side + day + 2 * CapsuleButton.width + 2;
+  }
 
   /// Whether the row offers New beside the way back to the list.
   static bool _offersNew(
@@ -342,15 +427,23 @@ class PageToolbar extends StatelessWidget {
     final folded = RowFold.of(context);
     return LayoutBuilder(
       builder: (context, constraints) {
-        final below =
-            tabs != null &&
-            tabsOwnRow(
-              context,
-              width: constraints.maxWidth,
-              listVisible: listVisible,
-              underList: underList,
-              offersNew: this.create != null,
-            );
+        final below = tabs != null
+            ? tabsOwnRow(
+                context,
+                width: constraints.maxWidth,
+                listVisible: listVisible,
+                underList: underList,
+                offersNew: this.create != null,
+              )
+            : crumb == null &&
+                  pathOwnRow(
+                    context,
+                    width: constraints.maxWidth,
+                    listVisible: listVisible,
+                    underList: underList,
+                    offersNew: this.create != null,
+                    dated: date != null,
+                  );
         final rowHeight = AppControlMetrics.scaleBar(context, height);
         final width = math.max(
           0.0,
@@ -413,9 +506,9 @@ class PageToolbar extends StatelessWidget {
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              // The way back to the list leads the tabs
-                              // here, so the toolbar's row keeps all its
-                              // room for the right end.
+                              // The way back to the list leads the tabs, or
+                              // the path, here, so the toolbar's row keeps
+                              // all its room for the right end.
                               if (!listVisible) ...[
                                 _listButtons(context, create),
                                 const SizedBox(width: 8),
@@ -423,8 +516,17 @@ class PageToolbar extends StatelessWidget {
                               Expanded(
                                 child: unfolds(
                                   Align(
-                                    alignment: Alignment.topLeft,
-                                    child: tabs,
+                                    alignment: tabs == null
+                                        ? Alignment.centerLeft
+                                        : Alignment.topLeft,
+                                    child:
+                                        tabs ??
+                                        SizedBox(
+                                          height: ChromeCapsule.outer,
+                                          child: FadesUnder(
+                                            child: _pathOf(pathWidth),
+                                          ),
+                                        ),
                                   ),
                                 ),
                               ),
@@ -465,6 +567,12 @@ class PageToolbar extends StatelessWidget {
             },
           )
         : 0.0;
+    final crumbShortRoom = switch (crumb) {
+      final ToolbarCrumb measured when tabs == null => measured.shortestWidth(
+        context,
+      ),
+      _ => crumbRoom,
+    };
     final updates = this.updates;
     final folded = RowFold.of(context);
     final right = _right(context);
@@ -486,21 +594,7 @@ class PageToolbar extends StatelessWidget {
                   // The tabs fade their capsule alone.
                   child: below
                       ? const SizedBox.shrink()
-                      : tabs ??
-                            FadesUnder(
-                              child:
-                                  crumb ??
-                                  _Path(
-                                    path: path!,
-                                    form: pathWidth < _shortWidth
-                                        ? _PathForm.last
-                                        : pathWidth >= _fullWidth ||
-                                              path!.levels.length <= 1
-                                        ? _PathForm.full
-                                        : _PathForm.short,
-                                    onOpenFolder: onOpenFolder,
-                                  ),
-                            ),
+                      : tabs ?? FadesUnder(child: crumb ?? _pathOf(pathWidth)),
                 ),
               ),
             ),
@@ -522,7 +616,13 @@ class PageToolbar extends StatelessWidget {
                 reserve: (stage) => below
                     ? 0
                     : tabs == null && crumb != null
-                    ? crumbRoom
+                    ? stage >= _TrailingStage.crumbShort.index
+                          ? crumbShortRoom
+                          : crumbRoom
+                    // A path gives way, its words and then its icon, before
+                    // the calendar does (rc-log741 add.2).
+                    : tabs == null && stage >= _TrailingStage.tabsFolded.index
+                    ? 0
                     : NoteTabRow.leastWidth(
                         folded:
                             folded || stage >= _TrailingStage.tabsFolded.index,
@@ -564,6 +664,17 @@ class PageToolbar extends StatelessWidget {
       ),
     );
   }
+
+  /// The page's path, in the form that suits a row [pathWidth] wide.
+  Widget _pathOf(double pathWidth) => _Path(
+    path: path!,
+    form: pathWidth < _shortWidth
+        ? _PathForm.last
+        : pathWidth >= _fullWidth || path!.levels.length <= 1
+        ? _PathForm.full
+        : _PathForm.short,
+    onOpenFolder: onOpenFolder,
+  );
 
   /// The way back to the list, and New beside it while the list is hidden.
   Widget _listButtons(
@@ -622,9 +733,24 @@ class PageToolbar extends StatelessWidget {
     // A row short of room has the day alone in the actions' capsule, as a
     // folded row does.
     final short = stage.index >= _TrailingStage.dayInCapsule.index;
-    final date = shown == null || folded || !short
-        ? shown
-        : RowFold.asFolded(child: shown);
+    final largest = switch (stage) {
+      _TrailingStage.dayAt175 => 1.75,
+      _ when stage.index >= _TrailingStage.dayAt150.index => 1.5,
+      _ => null,
+    };
+    // Held in the same place at every stage, so the day keeps its state as
+    // its words step down.
+    final sized = shown == null
+        ? null
+        : Builder(
+            builder: (context) => MediaQuery.withClampedTextScaling(
+              maxScaleFactor: largest ?? double.infinity,
+              child: shown,
+            ),
+          );
+    final date = sized == null || folded || !short
+        ? sized
+        : RowFold.asFolded(child: sized);
     folded = folded || short;
     final updateInMore =
         updates != null &&
@@ -639,7 +765,8 @@ class PageToolbar extends StatelessWidget {
         onMore != null && stage.index >= _TrailingStage.toolsInMore.index;
     final room = switch (stage) {
       _TrailingStage.actionsShort => ActionsRoom.short,
-      _TrailingStage.actionsShorter => ActionsRoom.shorter,
+      _TrailingStage.actionsShorter ||
+      _TrailingStage.crumbShort => ActionsRoom.shorter,
       _TrailingStage.actionsLeast => ActionsRoom.least,
       _ => ActionsRoom.whole,
     };
@@ -697,35 +824,41 @@ class PageToolbar extends StatelessWidget {
           child: ChromeCapsule(
             key: const ValueKey('page-actions'),
             shares: split,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (folded && date != null) ...[
-                  date,
-                  if (buttons.isNotEmpty || onMore != null)
-                    const CapsuleDivider(),
+            // The day in it, short of room before it as it opens, takes the
+            // whole capsule; the rest steps out beneath it (rc-log741 add.5).
+            child: GivesCapsule(
+              builder: (context, taken) => Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (folded && date != null) ...[
+                    date,
+                    if (buttons.isNotEmpty || onMore != null)
+                      StepsOut(out: taken, child: const CapsuleDivider()),
+                  ],
+                  for (final (index, button) in buttons.indexed) ...[
+                    if (index > 0) const SizedBox(width: 2),
+                    StepsOut(out: taken, child: button),
+                  ],
+                  if (onMore != null) ...[
+                    if (buttons.isNotEmpty && !folded) const CapsuleDivider(),
+                    StepsOut(
+                      out: taken,
+                      child: updateInMore
+                          ? ListenableBuilder(
+                              listenable: updates,
+                              builder: (context, _) => _more(
+                                onMore,
+                                update: UpdateRestartButton.ready(updates)
+                                    ? updates
+                                    : null,
+                                tools: tools,
+                              ),
+                            )
+                          : _more(onMore, tools: tools),
+                    ),
+                  ],
                 ],
-                for (final (index, button) in buttons.indexed) ...[
-                  if (index > 0) const SizedBox(width: 2),
-                  button,
-                ],
-                if (onMore != null) ...[
-                  if (buttons.isNotEmpty && !folded) const CapsuleDivider(),
-                  if (updateInMore)
-                    ListenableBuilder(
-                      listenable: updates,
-                      builder: (context, _) => _more(
-                        onMore,
-                        update: UpdateRestartButton.ready(updates)
-                            ? updates
-                            : null,
-                        tools: tools,
-                      ),
-                    )
-                  else
-                    _more(onMore, tools: tools),
-                ],
-              ],
+              ),
             ),
           ),
         ),
@@ -1046,7 +1179,31 @@ class _PathState extends State<_Path> {
     final spoken = light
         ? [for (final level in levels) level.name].join(' › ')
         : path.spoken;
-    // Too narrow to read even one name, it steps aside rather than overflow.
+    // The last level alone is whole or not there: short of room for its
+    // name it is its icon alone, and short of that nothing (rc-log741
+    // add.4). Longer paths, too narrow to read even one name, step aside
+    // rather than overflow.
+    if (form == _PathForm.last) {
+      final alone = Tooltip(
+        message: spoken,
+        child: Semantics(
+          label: spoken,
+          child: KeyedSubtree(
+            key: ValueKey('$keyName-icon'),
+            child: icon(
+              last?.folderId == null ? path.icon : KapyIcons.folderOutlined,
+            ),
+          ),
+        ),
+      );
+      return LayoutBuilder(
+        builder: (context, constraints) => fixed + line <= constraints.maxWidth
+            ? (hidden ? Tooltip(message: spoken, child: row) : row)
+            : constraints.maxWidth >= 14
+            ? alone
+            : const SizedBox.shrink(),
+      );
+    }
     return LayoutBuilder(
       builder: (context, constraints) => constraints.maxWidth < fixed + 24
           ? const SizedBox.shrink()
@@ -1354,7 +1511,8 @@ class RowEdge extends StatelessWidget {
 /// into the actions' capsule, Update moves into More, then Kapy AI; the
 /// tabs fold to the open note's name and the count, then the calculations
 /// switch and the calendar move into More, and last of all a page's own
-/// actions say less, then less again, then the least.
+/// actions say less, then less again, and the crumb before them takes its
+/// shortest form, then they say the least.
 enum _TrailingStage {
   whole,
   tabShort,
@@ -1362,9 +1520,18 @@ enum _TrailingStage {
   updateInMore,
   assistantInMore,
   tabsFolded,
+
+  /// The day's words drawn no larger than 1.75×, then 1.5×, the reader's
+  /// text size, before the calendar's button gives way (rc-log741 add.4).
+  dayAt175,
+  dayAt150,
   toolsInMore,
   actionsShort,
   actionsShorter,
+
+  /// A [ToolbarCrumb] in its shortest form, as Tasks' Today without its
+  /// date, so its actions keep their count (rc-log741 add.8).
+  crumbShort,
   actionsLeast,
 }
 

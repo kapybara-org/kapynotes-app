@@ -280,6 +280,19 @@ class KapyIcons {
     0xE0E9,
     HugeIcons.strokeRoundedNotebook01,
   );
+
+  /// Notebooks on a computer's or tablet's rail: a closed book.
+  static const notebooksRail = KapyIconData(
+    0xE110,
+    HugeIcons.strokeRoundedBook02,
+  );
+
+  /// New notebook beside New note over the tree: a book with a plus, so the
+  /// two never read the same.
+  static const notebookAdd = KapyIconData(
+    0xE111,
+    HugeIcons.strokeRoundedBookPlus,
+  );
   static const flashAutoRounded = KapyIconData(
     0xE026,
     HugeIcons.strokeRoundedFlash,
@@ -364,6 +377,12 @@ class KapyIcons {
     0xE03A,
     HugeIcons.strokeRoundedMail01,
   );
+
+  /// ☰, which opens a phone's sidebar of notebooks.
+  static const menuRounded = KapyIconData(
+    0xE10C,
+    HugeIcons.strokeRoundedMenu01,
+  );
   static const menuOpenRounded = KapyIconData(
     0xE03B,
     HugeIcons.strokeRoundedSidebarLeft,
@@ -443,6 +462,10 @@ class KapyIcons {
   );
   static const playRounded = KapyIconData(0xE04A, HugeIcons.strokeRoundedPlay);
   static const pinOutlined = KapyIconData(0xE04C, HugeIcons.strokeRoundedPin);
+  static const pinOffOutlined = KapyIconData(
+    0xE10D,
+    HugeIcons.strokeRoundedPinOff,
+  );
   static const radioCheckedRounded = KapyIconData(
     0xE04E,
     HugeIcons.strokeRoundedRadioButton,
