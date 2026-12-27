@@ -2838,9 +2838,10 @@ class KapyAiController extends KapyAi {
       host: host,
       speed: _store.talkSpeed,
       onSpeed: (speed) => _store.talkSpeed = speed,
-      // Wi-Fi to mobile data and back: the talk rejoins over the new
-      // network at once rather than waiting to notice the old one is gone.
-      networkChanges: connect == null
+      // Wi-Fi to mobile data and back, on a phone: the talk rejoins over
+      // the new network at once rather than waiting to notice the old one is
+      // gone. A computer notices within seconds anyway.
+      networkChanges: connect == null && AppPlatform.isMobile
           ? Connectivity().onConnectivityChanged
                 .map((results) => results.map((r) => r.name).toSet().join(','))
                 .distinct()
