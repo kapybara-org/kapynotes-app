@@ -20,7 +20,9 @@
 // The microphone, BlackHole, is a speaker too, as a headset or AirPods are,
 // and macOS shows an app that only listens on such a device as playing on
 // it. The calls play on another device, as a Mac's speakers are: setup.sh
-// makes that the output.
+// makes that the output. A stand-in browser plays on the microphone's own
+// device, as a browser's call on a headset does, and is asked about only
+// after 10 s.
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -35,6 +37,7 @@ import 'offline_binding.dart';
 const _listener = 'Stand-in Listener';
 const _callA = 'Stand-in Call A';
 const _callB = 'Stand-in Call B';
+const _browser = 'Stand-in Browser';
 
 void main() {
   offlineBinding();
@@ -221,6 +224,66 @@ void main() {
     },
     timeout: const Timeout(Duration(minutes: 4)),
   );
+
+  testWidgets('a browser playing on its microphone\'s own device, as on a '
+      'headset, is not asked about at 5 s but is after 10 s', (tester) async {
+    final started = DateTime.now();
+    String at() =>
+        '${(DateTime.now().difference(started).inMilliseconds / 1000).toStringAsFixed(1)} s';
+    final temp = await Directory.systemTemp.createTemp('kapy-meeting-browser');
+    final audio = MacMeetingAudio();
+    final heard = <String>[];
+    final reports = audio.calls.listen((change) {
+      final line = switch (change) {
+        CallStarted(:final app) => 'listens ${app.name} (${app.bundleId})',
+        CallEnded(:final app) => 'lets go ${app.name}',
+        CallPlaying(:final app, :final playing, :final onItsMicrophoneOnly) =>
+          '${playing ? 'plays' : 'stops playing'} ${app.name}'
+              '${playing && onItsMicrophoneOnly ? ' on its microphone only' : ''}',
+      };
+      heard.add(line);
+      debugPrint('${at()} the Mac says: $line');
+    });
+    final recorder = MeetingRecorder(audio: audio, folders: () async => temp);
+    addTearDown(() async {
+      await stand('stop', 'browser');
+      await reports.cancel();
+      if (recorder.value is InProgress) await recorder.stop();
+      recorder.dispose();
+      await temp.delete(recursive: true);
+    });
+    await recorder.init();
+
+    await stand('open', 'browser');
+    final end = DateTime.now().add(const Duration(seconds: 20));
+    while (!heard.contains('listens $_browser (com.vivaldi.Vivaldi)')) {
+      if (DateTime.now().isAfter(end)) {
+        await dump();
+        fail('no $_browser on the microphone within 20 s; heard: $heard');
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    final listening = DateTime.now();
+    await Future<void>.delayed(const Duration(seconds: 5));
+    expect(heard, contains('plays $_browser on its microphone only'));
+    expect(recorder.value, isA<NotRecording>(), reason: 'asked within 5 s');
+    debugPrint(
+      '${at()} PASS not asked 5 s after $_browser took the microphone',
+    );
+    while (recorder.value is! Asked) {
+      if (DateTime.now().difference(listening) > const Duration(seconds: 15)) {
+        await dump();
+        fail('$_browser not asked about within 15 s; heard: $heard');
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    final after = DateTime.now().difference(listening);
+    expect((recorder.value as Asked).call.name, _browser);
+    expect(after, greaterThanOrEqualTo(const Duration(seconds: 9)));
+    debugPrint(
+      '${at()} PASS $_browser asked about ${after.inMilliseconds} ms after it took the microphone',
+    );
+  }, timeout: const Timeout(Duration(minutes: 2)));
 
   testWidgets('voices are told apart from a tone; with nobody heard it asks Still in '
       'the meeting?, then stops by itself and keeps it', (tester) async {

@@ -200,10 +200,13 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
     this.stopWithCall,
     MeetingFileWriter? write,
     CallSense? sense,
+    Future<bool> Function()? callOnCalendar,
   }) : _audio = audio,
        _folders = folders,
        _write = write,
-       _sense = sense ?? CallSense(comeBack: callEndGrace),
+       _sense =
+           sense ??
+           CallSense(comeBack: callEndGrace, callOnCalendar: callOnCalendar),
        super(const NotRecording());
 
   final MeetingAudio _audio;

@@ -7,10 +7,10 @@
 # APP_ID is the Kapy Notes under test (com.kapybara.kapynotes by default);
 # with APP its grant names its signature too.
 #
-# Builds StandIn.swift into three apps with names of their own (a listener,
-# Stand-in Call A and B), lets each use the microphone, and leaves driver.py
-# on 127.0.0.1:47392 opening and stopping them as the test asks, for as long
-# as the job runs. Like mac_tests.sh it refuses to run anywhere but CI.
+# Builds StandIn.swift into four apps with names of their own (a listener,
+# Stand-in Call A and B, and a browser under a browser's bundle id), lets
+# each use the microphone, and leaves driver.py on 127.0.0.1:47392 opening
+# and stopping them as the test asks, for as long as the job runs. Like mac_tests.sh it refuses to run anywhere but CI.
 set -euo pipefail
 
 if [[ ${CI:-} != true ]]; then
@@ -40,6 +40,8 @@ PLIST
 standin 'Stand-in Listener' com.example.kapy292.listener
 standin 'Stand-in Call A' com.example.kapy292.calla
 standin 'Stand-in Call B' com.example.kapy292.callb
+# Vivaldi's id, which the app counts as a browser; no runner has Vivaldi.
+standin 'Stand-in Browser' com.vivaldi.Vivaldi
 
 # The grants go where the film's did on macos-15, the user's database, as
 # the app and the bundle's signature. That database exists only once
@@ -61,7 +63,8 @@ if [[ -n ${APP:-} ]]; then
   codesign -d -r- "$APP" 2>/dev/null | sed -n 's/^.*designated => //p' | csreq -r- -b "$req"
   app_req="X'$(xxd -p "$req" | tr -d '\n')'"
 fi
-for pair in 'Stand-in Listener|com.example.kapy292.listener' 'Stand-in Call A|com.example.kapy292.calla' 'Stand-in Call B|com.example.kapy292.callb'; do
+for pair in 'Stand-in Listener|com.example.kapy292.listener' 'Stand-in Call A|com.example.kapy292.calla' \
+  'Stand-in Call B|com.example.kapy292.callb' 'Stand-in Browser|com.vivaldi.Vivaldi'; do
   IFS='|' read -r name id <<< "$pair"
   req="$(mktemp)"
   codesign -d -r- "$apps/$name.app" 2>/dev/null | sed -n 's/^.*designated => //p' | csreq -r- -b "$req"
@@ -87,7 +90,7 @@ sleep 8
 # The calls play on a speaker of their own, as on a Mac whose microphone
 # and speakers are two devices; the microphone stays BlackHole, which is a
 # speaker too, like a headset.
-speaker="$(SwitchAudioSource -a -t output | grep -v 'BlackHole 2ch' | head -1)"
+speaker="$(SwitchAudioSource -a -t output | grep -v 'BlackHole 2ch' | head -1 || true)"
 if [[ -n $speaker ]]; then
   SwitchAudioSource -t output -s "$speaker"
 else

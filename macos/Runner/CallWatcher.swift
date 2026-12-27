@@ -192,8 +192,10 @@ final class CallWatcher {
   }
 
   /// The app a process belongs to: the outermost `.app` around it, so
-  /// Google Chrome Helper is Google Chrome. Nil for Kapy Notes' own, which
-  /// includes any helper inside it.
+  /// Google Chrome Helper is Google Chrome. Safari's sound goes through the
+  /// system's WebKit, outside any app, in a process the system names for the
+  /// app it works for, "Safari Graphics and Media": that app. Nil for Kapy
+  /// Notes' own, which includes any helper inside it.
   private func describe(pid: pid_t, process: AudioObjectID) -> MicUser? {
     let running = NSRunningApplication(processIdentifier: pid)
     let reported = CoreAudioQuery.string(process, kAudioProcessPropertyBundleID) ?? ""
@@ -207,11 +209,30 @@ final class CallWatcher {
         bundleId: bundle?.bundleIdentifier ?? running?.bundleIdentifier ?? reported,
         name: name.hasSuffix(".app") ? String(name.dropLast(4)) : name)
     }
+    if (running?.bundleIdentifier ?? reported).hasPrefix("com.apple.WebKit."),
+      let host = Self.webKitHost(running?.localizedName), let id = host.bundleIdentifier
+    {
+      if id == Bundle.main.bundleIdentifier { return nil }
+      return MicUser(pid: pid, bundleId: id, name: host.localizedName ?? "")
+    }
     if reported == Bundle.main.bundleIdentifier { return nil }
     return MicUser(
       pid: pid,
       bundleId: running?.bundleIdentifier ?? reported,
       name: running?.localizedName ?? "")
+  }
+
+  /// The app a WebKit process named "<app> Graphics and Media" or "<app>
+  /// Web Content" works for, if one by that name is running.
+  private static func webKitHost(_ name: String?) -> NSRunningApplication? {
+    guard let name else { return nil }
+    for suffix in [" Graphics and Media", " Web Content"] where name.hasSuffix(suffix) {
+      let host = String(name.dropLast(suffix.count))
+      return NSWorkspace.shared.runningApplications.first {
+        $0.localizedName == host && $0.activationPolicy == .regular
+      }
+    }
+    return nil
   }
 
   private static func outermostApp(_ url: URL) -> URL? {

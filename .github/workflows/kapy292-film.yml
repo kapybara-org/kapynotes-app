@@ -109,6 +109,30 @@ jobs:
           path: calls-out
           retention-days: 3
 
+  # Which process holds the microphone for each browser on the runner, and
+  # under what name; whether a browser's sound shows on its microphone only.
+  # Prints, and fails only if it can't run.
+  browsers:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Each browser on the microphone
+        run: |
+          bash tool/ci/mac_microphone.sh
+          bash tool/ci/meeting_calls/setup.sh
+          bash tool/ci/meeting_calls/probe/browsers.sh
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: probe-browsers
+          path: ${{ runner.temp }}/browsers/*.png
+          retention-days: 3
+
   film:
     needs: [build, calls]
     if: ${{ !cancelled() && needs.build.result == 'success' && contains(github.event.head_commit.message, '[film]') }}

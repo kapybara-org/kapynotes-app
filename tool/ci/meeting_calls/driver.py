@@ -16,6 +16,7 @@ who = {
     'listener': ('Stand-in Listener', 'listen'),
     'a': ('Stand-in Call A', 'call'),
     'b': ('Stand-in Call B', 'call'),
+    'browser': ('Stand-in Browser', 'browser'),
 }
 
 
