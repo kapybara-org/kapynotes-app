@@ -1069,7 +1069,7 @@ class _KapyAskBoxState extends State<KapyAskBox> {
         if (chips.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(bottom: 4),
-            child: Row(spacing: 8, children: chips),
+            child: Wrap(spacing: 8, children: chips),
           ),
         // At large text with the keyboard up the card can be taller than
         // the room above the box: it scrolls there, its last row nearest.
@@ -1104,6 +1104,42 @@ class _KapyAskBoxState extends State<KapyAskBox> {
     );
   }
 
+  Widget _modelButton(KapyAi ai) => KapyAiModelButton(
+    kapyAi: ai,
+    open: _picking,
+    fontSize: _modelFont,
+    whole: true,
+    onPressed: () => setState(() => _picking = !_picking),
+  );
+
+  static const double _modelFont = 13;
+
+  /// Whether the model's name takes a line of its own: even without its icon
+  /// and arrow it does not fit in what the attach button and the mic and
+  /// Send leave the row of the box.
+  bool _nameAlone(KapyAi ai, {required bool canSend}) {
+    final media = MediaQuery.of(context);
+    const attach = 28 + 4;
+    final beside =
+        (widget.dictation != null ? 36 + (canSend ? 8 : 0) : 0) +
+        (canSend || widget.dictation == null ? 36 : 0);
+    // The box's margins and padding, and a gap before the buttons it leaves.
+    final room =
+        media.size.width -
+        (12 + media.padding.left) -
+        (12 + media.padding.right) -
+        (16 + 8) -
+        attach -
+        beside -
+        8;
+    return !KapyAiModelButton.nameFits(
+      context,
+      ai,
+      room: room,
+      fontSize: _modelFont,
+    );
+  }
+
   /// The field, then the attach, the model, the mic and send.
   Widget _box(CalcPalette palette, KapyAi? ai) {
     final canSend =
@@ -1111,6 +1147,7 @@ class _KapyAskBoxState extends State<KapyAskBox> {
         (_typing || _attachments.files.isNotEmpty) &&
         !_attachments.adding;
     final dictation = widget.dictation;
+    final nameAlone = ai != null && _nameAlone(ai, canSend: canSend);
     return GestureDetector(
       key: const ValueKey('kapy-ask-composer'),
       behavior: HitTestBehavior.opaque,
@@ -1186,6 +1223,10 @@ class _KapyAskBoxState extends State<KapyAskBox> {
                 ),
               ),
               const SizedBox(height: 10),
+              if (ai != null && nameAlone) ...[
+                Align(alignment: Alignment.centerLeft, child: _modelButton(ai)),
+                const SizedBox(height: 4),
+              ],
               SizedBox(
                 height: 36,
                 child: Row(
@@ -1200,16 +1241,17 @@ class _KapyAskBoxState extends State<KapyAskBox> {
                         ),
                       ),
                       const SizedBox(width: 4),
-                      Flexible(
-                        child: KapyAiModelButton(
-                          kapyAi: ai,
-                          open: _picking,
-                          fontSize: 13,
-                          onPressed: () => setState(() => _picking = !_picking),
+                      if (nameAlone)
+                        const Spacer()
+                      else
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: _modelButton(ai),
+                          ),
                         ),
-                      ),
-                    ],
-                    const Spacer(),
+                    ] else
+                      const Spacer(),
                     if (dictation != null) ...[
                       DictationButton(
                         dictation: dictation,
