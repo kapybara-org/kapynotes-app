@@ -62,6 +62,18 @@ jobs:
 
       - run: flutter test $(git grep -l matchesGoldenFile -- 'test/*_test.dart')
 
+      # The tests that skip anywhere but a Mac, where the window's buttons are
+      # drawn over the app. Desktop CI's macOS job runs only the menu bar's
+      # engine check.
+      - name: Mac-only tests
+        run: |
+          files=$(git grep -l "tags: 'mac'" -- 'test/*_test.dart' || true)
+          if [ -z "$files" ]; then
+            echo "::error::No test file carries the mac tag"
+            exit 1
+          fi
+          flutter test --tags mac $files
+
       # The expected, actual and diff images for each golden that failed.
       - if: failure()
         uses: actions/upload-artifact@v4

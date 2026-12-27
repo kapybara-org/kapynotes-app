@@ -1324,6 +1324,17 @@ class RowStart extends StatelessWidget {
     return box.localToGlobal(Offset(box.size.width, 0), ancestor: start).dx;
   }
 
+  /// The width of the row [context] is in, to its end; null outside one.
+  static double? widthOf(BuildContext context) {
+    final start = context
+        .getInheritedWidgetOfExactType<_RowStartScope>()
+        ?.start
+        .findRenderObject();
+    return start is RenderBox && start.attached && start.hasSize
+        ? start.size.width
+        : null;
+  }
+
   @override
   Widget build(BuildContext context) =>
       _RowStartScope(start: context, child: child);
@@ -1347,6 +1358,81 @@ class GrowsOpen extends Notification {
 
   /// What it covers now, read each frame while it is open.
   final RenderObject? Function()? cover;
+}
+
+/// A capsule the day navigator in it can take, open and short of room
+/// before it in a folded row: [builder] builds its row, told whether it is
+/// taken, so what else it holds steps out in place beneath the navigator
+/// ([StepsOut]) and comes back as it is given back.
+class GivesCapsule extends StatefulWidget {
+  const GivesCapsule({super.key, required this.builder});
+
+  final Widget Function(BuildContext context, bool taken) builder;
+
+  /// Takes the capsule [context] is in, and returns what gives it back;
+  /// null outside one.
+  static VoidCallback? take(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<_GivesScope>()?.state._take();
+
+  @override
+  State<GivesCapsule> createState() => _GivesCapsuleState();
+}
+
+class _GivesCapsuleState extends State<GivesCapsule> {
+  bool _taken = false;
+
+  VoidCallback _take() {
+    _set(true);
+    return () => _set(false);
+  }
+
+  void _set(bool taken) {
+    if (!mounted || taken == _taken) return;
+    // Given back as the navigator goes, while the tree is being finished.
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      SchedulerBinding.instance.addPostFrameCallback((_) => _set(taken));
+      return;
+    }
+    setState(() => _taken = taken);
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      _GivesScope(state: this, child: widget.builder(context, _taken));
+}
+
+class _GivesScope extends InheritedWidget {
+  const _GivesScope({required this.state, required super.child});
+
+  final _GivesCapsuleState state;
+
+  @override
+  bool updateShouldNotify(_GivesScope oldWidget) => false;
+}
+
+/// One of a [GivesCapsule]'s controls: while [out], faded and taking no
+/// clicks, where it stands, so nothing in the row moves.
+class StepsOut extends StatelessWidget {
+  const StepsOut({super.key, required this.out, required this.child});
+
+  final bool out;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    ignoring: out,
+    child: ExcludeSemantics(
+      excluding: out,
+      child: AnimatedOpacity(
+        opacity: out ? 0 : 1,
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 120),
+        child: child,
+      ),
+    ),
+  );
 }
 
 /// Fades out each [FadesUnder] below it that what grows open covers or
