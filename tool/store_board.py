@@ -139,25 +139,33 @@ def rounded_mask(size, radius):
 
 
 def edges_clear(image, label):
-    """Stops when a run of pure black, or of nothing at all, lies along any
+    """Stops when a run of pure black, or of clear pixels, lies along any
     edge of [image]: what a capture reads where its window reached past
     every screen, or where nothing was painted. A window's rounded corners
-    are clear, so the 16 px at each end of an edge are left out."""
+    are clear, so a clear run that starts at a corner may reach 64 px."""
     rgba = image.convert("RGBA")
     w, h = rgba.size
     px = rgba.load()
-    edges = {"top": [[(x, y) for x in range(16, w - 16)] for y in (0, 1)],
-             "bottom": [[(x, y) for x in range(16, w - 16)] for y in (h - 2, h - 1)],
-             "left": [[(x, y) for y in range(16, h - 16)] for x in (0, 1)],
-             "right": [[(x, y) for y in range(16, h - 16)] for x in (w - 2, w - 1)]}
+    edges = {"top": [[(x, y) for x in range(w)] for y in (0, 1)],
+             "bottom": [[(x, y) for x in range(w)] for y in (h - 2, h - 1)],
+             "left": [[(x, y) for y in range(h)] for x in (0, 1)],
+             "right": [[(x, y) for y in range(h)] for x in (w - 2, w - 1)]}
     for edge, lines in edges.items():
         for points in lines:
-            run = 0
-            for point in points:
-                r, g, b, a = px[point]
-                run = run + 1 if a == 0 or (r, g, b) == (0, 0, 0) else 0
-                if run >= 8:
-                    raise SystemExit(f"{label}: pure black along its {edge} edge, at {point}")
+            for kind, hit in (("pure black", lambda p: p[3] and p[:3] == (0, 0, 0)),
+                              ("clear", lambda p: p[3] == 0)):
+                runs, start = [], None
+                for i, point in enumerate(points + [None]):
+                    if point is not None and hit(px[point]):
+                        start = i if start is None else start
+                    elif start is not None:
+                        runs.append((start, i))
+                        start = None
+                for a, b in runs:
+                    corner = kind == "clear" and (a == 0 or b == len(points))
+                    if b - a >= (65 if corner else 8):
+                        raise SystemExit(f"{label}: {kind} along its {edge} edge, "
+                                         f"{b - a} px from {points[a]}")
 
 
 def framed(board, capture, box, radius, glow):
