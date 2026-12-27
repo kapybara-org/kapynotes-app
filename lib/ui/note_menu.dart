@@ -128,7 +128,7 @@ List<List<KapyMenuAction>> noteMenuGroups(
       if (actions.folders != null)
         const KapyMenuAction(
           value: 'folder',
-          label: 'Move to folder…',
+          label: 'Move to notebook…',
           icon: KapyIcons.folderMoveOutlined,
           submenu: true,
         ),

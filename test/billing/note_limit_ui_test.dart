@@ -449,8 +449,12 @@ void main() {
 
     expect(account.noteLimit!.isLocked(written[0]), isFalse);
     expect(account.noteLimit!.lockedIds, {written[1].id, written[2].id});
-    await tester.tap(find.byKey(ValueKey(written[0].id)));
-    await tester.pumpAndSettle();
-    expect(editor(tester).readOnly, isFalse);
+    // Pinned, it is a tile over the days and a row in its own day; either
+    // opens it to write in.
+    for (final place in [0, 1]) {
+      await tester.tap(find.byKey(ValueKey(written[0].id)).at(place));
+      await tester.pumpAndSettle();
+      expect(editor(tester).readOnly, isFalse);
+    }
   }, variant: onMac);
 }

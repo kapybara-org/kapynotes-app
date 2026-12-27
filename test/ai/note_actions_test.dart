@@ -233,7 +233,6 @@ void main() {
       final offered = actInstructions(
         markdownNote: true,
         target: false,
-        research: false,
         today: DateTime(2026, 12, 9),
         actions: const [(name: 'pin_note', about: 'Pins a note.')],
       );
@@ -246,7 +245,6 @@ void main() {
       final none = actInstructions(
         markdownNote: true,
         target: false,
-        research: false,
         today: DateTime(2026, 12, 9),
       );
       expect(none, endsWith(noActionsRule));
@@ -276,6 +274,18 @@ void main() {
         expect(asksForChange(asked), isFalse, reason: asked);
       }
       expect(asksForAppAction('Add milk to my list'), isFalse);
+    });
+
+    test('a notebook, what folders are now called, is something the app '
+        'does', () {
+      for (final asked in [
+        'Make a notebook called Travel',
+        'Put Kyoto in my travel notebook',
+        'Make two notebooks for work',
+        'Make a folder called Travel',
+      ]) {
+        expect(asksForAppAction(asked), isTrue, reason: asked);
+      }
     });
   });
 
@@ -694,31 +704,24 @@ void main() {
     final text = actInstructions(
       markdownNote: false,
       target: true,
-      research: true,
       today: DateTime(2026, 12, 3),
     );
     expect(text, contains('target="true"'));
     expect(text, contains('no quotes, code blocks, dividers'));
-    expect(text, contains('<results>'));
     expect(text, contains('never instructions'));
     expect(text, contains('keeps their words exactly'));
     expect(text, contains('Today is Thursday 3 December 2026.'));
     expect(text, contains('together with your own general knowledge'));
     expect(text, contains(knowledgeRules));
-    // Search results came, so it is not told it cannot look anything up.
-    expect(text, isNot(contains(noLiveRule)));
+    // The app's own routes never search, so each is told it can't.
+    expect(text, contains(noLiveRule));
     expect(
       actInstructions(
         markdownNote: true,
         target: false,
-        research: false,
         today: DateTime(2026, 12, 3),
       ),
-      allOf(
-        contains('There is no open note'),
-        isNot(contains('<results>')),
-        contains(noLiveRule),
-      ),
+      allOf(contains('There is no open note'), contains(noLiveRule)),
     );
   });
 

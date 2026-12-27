@@ -147,7 +147,7 @@ class _NoteImageViewState extends State<NoteImageView> {
     CalcPalette palette,
   ) => PopupMenuItem(
     value: value,
-    height: 36,
+    height: AppControlMetrics.menuRow(),
     child: Row(
       children: [
         KapyIcon(
@@ -185,7 +185,7 @@ class _NoteImageViewState extends State<NoteImageView> {
         if (widget.onOpen != null)
           PopupMenuItem(
             value: 'open',
-            height: 36,
+            height: AppControlMetrics.menuRow(),
             child: Row(
               children: [
                 KapyIcon(
@@ -211,7 +211,7 @@ class _NoteImageViewState extends State<NoteImageView> {
         if (widget.onCopy != null)
           PopupMenuItem(
             value: 'copy',
-            height: 36,
+            height: AppControlMetrics.menuRow(),
             child: Row(
               children: [
                 KapyIcon(
@@ -238,7 +238,7 @@ class _NoteImageViewState extends State<NoteImageView> {
           for (final entry in noteImageSizeChoices.entries)
             PopupMenuItem(
               value: entry.key,
-              height: 36,
+              height: AppControlMetrics.menuRow(),
               child: Row(
                 children: [
                   // A tick rather than a highlight: the row says which width
@@ -276,7 +276,7 @@ class _NoteImageViewState extends State<NoteImageView> {
         if (widget.onRemove != null)
           PopupMenuItem(
             value: 'remove',
-            height: 36,
+            height: AppControlMetrics.menuRow(),
             child: Row(
               children: [
                 KapyIcon(

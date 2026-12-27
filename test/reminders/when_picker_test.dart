@@ -688,7 +688,7 @@ void main() {
         final glass = tester.widget<FloatingGlass>(popover);
         expect(glass.role, GlassRole.thick);
         expect(glass.look, GlassLook.solid);
-        expect(glass.radius, 20);
+        expect(glass.radius, AppRadii.menu);
         expect(tester.getSize(popover).width, 356);
         expect(find.text('Type 9 or 19:30'), findsOneWidget);
         expect(find.byKey(other), findsNothing);

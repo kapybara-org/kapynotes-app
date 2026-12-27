@@ -13,34 +13,22 @@ import '../core/theme.dart';
 /// it, so the colour looked right and the underline came along — which is
 /// exactly the stray double line that turned up under these panels.
 ///
-/// Flat, like everything else here: the app sets a transparent shadow colour
-/// and zero elevation on dialogs and menus, and a panel that floated on a
-/// shadow would be the one thing in it pretending to have height. A hairline
-/// border does the separating instead.
+/// With a pointer it stands on the raised surface with the one floating
+/// shadow, as the menus do; on touch it is flat, with a hairline ring.
 class FloatingSurface extends StatelessWidget {
   const FloatingSurface({
     super.key,
     required this.child,
     this.padding = const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
     this.constraints,
-    this.color,
-    this.edge,
   });
 
   final Widget child;
   final EdgeInsetsGeometry padding;
   final BoxConstraints? constraints;
 
-  /// A fill other than [CalcPalette.menuBackground], for a panel that floats
-  /// over a page of the same colour and has to stand off it.
-  final Color? color;
-
-  /// A ring other than [CalcPalette.menuEdge], for a [color] it would vanish
-  /// against.
-  final BorderSide? edge;
-
   /// One radius for everything that floats, the menus' (Paper 1TRM-0).
-  static const double radius = AppRadii.menu;
+  static double get radius => AppRadii.menu;
 
   /// The style a floating panel's text starts from.
   ///
@@ -61,9 +49,10 @@ class FloatingSurface extends StatelessWidget {
         constraints: constraints,
         padding: padding,
         decoration: BoxDecoration(
-          color: color ?? palette.menuBackground,
+          color: palette.menuBackground,
           borderRadius: BorderRadius.circular(radius),
-          border: Border.fromBorderSide(edge ?? palette.menuEdge),
+          border: Border.fromBorderSide(palette.menuEdge),
+          boxShadow: palette.menuShadow,
         ),
         child: InkLayer(child: child),
       ),

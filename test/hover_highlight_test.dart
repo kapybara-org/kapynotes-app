@@ -83,20 +83,24 @@ void main() {
         await pump(
           tester,
           brightness,
-          (context) => PopupMenuButton<String>(
+          (context) => TextButton(
             key: const ValueKey('open'),
-            itemBuilder: (_) => const [
-              PopupMenuItem(
-                key: ValueKey('edit'),
-                value: 'edit',
-                child: Text('Can edit'),
-              ),
-              PopupMenuItem(
-                key: ValueKey('view'),
-                value: 'view',
-                child: Text('Can view'),
-              ),
-            ],
+            onPressed: () => showKapyContextMenu<String>(
+              context: context,
+              globalPosition: const Offset(100, 100),
+              items: const [
+                PopupMenuItem(
+                  key: ValueKey('edit'),
+                  value: 'edit',
+                  child: Text('Can edit'),
+                ),
+                PopupMenuItem(
+                  key: ValueKey('view'),
+                  value: 'view',
+                  child: Text('Can view'),
+                ),
+              ],
+            ),
             child: const Text('Who'),
           ),
         );

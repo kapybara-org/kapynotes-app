@@ -71,9 +71,10 @@ Future<void> assistantWrites(
   String body,
   List<TextRange> ranges, {
   Brightness brightness = Brightness.dark,
+  bool hold = false,
 }) async {
   stored = body;
-  ChangeWash.show('note-1', body, ranges);
+  ChangeWash.show('note-1', body, ranges, hold: hold);
   await tester.pumpWidget(harness(body, brightness: brightness));
   await tester.pump();
 }
@@ -156,6 +157,63 @@ void main() {
     );
     await tester.pump();
     expect(driver.state.layout.marks.wash, isNull);
+  });
+
+  group('a section written from a web search', () {
+    const before = 'Lisbon trip\nDay 1: Alfama';
+    const after = '$before\nVisa\nApply 15 days before.';
+    const added = TextRange(start: before.length + 1, end: after.length);
+
+    Future<NoteDriver> written(WidgetTester tester) async {
+      stored = before;
+      await tester.pumpWidget(harness(stored));
+      await tester.pumpAndSettle();
+      await assistantWrites(tester, after, [added], hold: true);
+      return NoteDriver(tester);
+    }
+
+    testWidgets('stays marked whole, never fading, and goes after 30 '
+        'seconds', (tester) async {
+      final driver = await written(tester);
+      expect(driver.state.layout.marks.wash!.ranges, [added]);
+      await tester.pump(const Duration(seconds: 10));
+      expect(driver.state.layout.marks.wash!.color.a, closeTo(0.13, 0.001));
+      await tester.pump(const Duration(seconds: 19));
+      expect(driver.state.layout.marks.wash, isNotNull);
+      await tester.pump(const Duration(seconds: 1));
+      expect(driver.state.layout.marks.wash, isNull);
+      expect(sent, isEmpty, reason: 'the mark is never saved');
+    });
+
+    testWidgets('goes when the person edits the note', (tester) async {
+      final driver = await written(tester);
+      driver.state.userUpdateTextEditingValue(
+        const TextEditingValue(
+          text: '$after!',
+          selection: TextSelection.collapsed(offset: after.length + 1),
+        ),
+        SelectionChangedCause.keyboard,
+      );
+      await tester.pump();
+      expect(driver.state.layout.marks.wash, isNull);
+    });
+
+    testWidgets('goes when Kapy AI closes, which a passing wash outlasts', (
+      tester,
+    ) async {
+      final driver = await written(tester);
+      ChangeWash.letGo();
+      await tester.pump();
+      expect(driver.state.layout.marks.wash, isNull);
+
+      await assistantWrites(tester, '$after\nMore', [
+        const TextRange(start: after.length + 1, end: after.length + 5),
+      ]);
+      ChangeWash.letGo();
+      await tester.pump();
+      expect(driver.state.layout.marks.wash, isNotNull);
+      await tester.pump(const Duration(seconds: 5));
+    });
   });
 
   testWidgets('a change below the fold scrolls into view', (tester) async {
