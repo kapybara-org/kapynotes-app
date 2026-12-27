@@ -166,7 +166,8 @@ built on Ubuntu 22.04 so that they run on its glibc (2.35) and anything newer:
   signed with the Ed25519 key in the `APT_SIGNING_KEY` secret, which
   `packaging/linux/make_apt_key.sh` made, with no expiry and no
   `Valid-Until`. Its public half is
-  `packaging/linux/apt/kapynotes-archive-keyring.asc`. postinst replaces the
+  `packaging/linux/apt/kapynotes-archive-keyring.asc`, fingerprint
+  `0E6D 3195 3490 3A96 6BA6 451D 50A2 9983 884E 927F`. postinst replaces the
   installed keyring with that file on every upgrade, so a new key takes two
   releases: one whose .asc holds both keys while InRelease is still signed
   with the old one, then the switch of `APT_SIGNING_KEY`.
