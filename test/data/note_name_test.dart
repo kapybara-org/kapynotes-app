@@ -155,4 +155,34 @@ void main() {
       );
     });
   });
+
+  // KAP-1030: a pasted code block made notes called "```".
+  group('a note that opens with code', () {
+    test('is named by its first line of code, without the fence', () {
+      for (final fence in ['```', '```dart', '~~~', '  ```text']) {
+        final note = _note('$fence\nflutter pub get\nflutter run\n```');
+        expect(note.title, 'flutter pub get', reason: fence);
+        expect(note.name, 'flutter pub get', reason: fence);
+        expect(note.titleLine, 1, reason: fence);
+        expect(note.body, startsWith(fence), reason: 'nothing rewritten');
+      }
+      expect(_note('```\n\n```\nAfter').title, 'After');
+      expect(_note('```\n```').title, Note.untitled);
+      expect(_note('Setup\n```\nflutter run\n```').title, 'Setup');
+    });
+
+    test('lists its next line under that name, as code', () {
+      final glance = NoteGlance.of(
+        _note('```\nflutter pub get\n2 + 2\n```'),
+        null,
+      );
+      expect(glance.line, '2 + 2');
+    });
+
+    test('is found under that name, and shows another line for it', () {
+      final note = _note('```\nflutter pub get\nflutter run\n```');
+      expect(note.matches('pub get'), isTrue);
+      expect(note.matchSnippet('flutter'), 'flutter run');
+    });
+  });
 }
