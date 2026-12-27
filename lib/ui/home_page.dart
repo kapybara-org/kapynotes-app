@@ -820,6 +820,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       ),
     );
     FocusManager.instance.addListener(_syncStatusBar);
+    if (kapy292Film) {
+      filmLog('home: built');
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => filmLog('home: first frame'),
+      );
+    }
     _wireMeetings();
     if (_taskController != null) unawaited(_loadTaskFolds());
     _kapyAiWasOn = _kapyAiOn;

@@ -1079,6 +1079,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       },
     );
     recorder.addListener(() => _onMeetingRecorder(recorder, writer));
+    if (kapy292Film) filmLog('meetings: writer made, listening');
     _localModels?.addListener(() => unawaited(writer.drain()));
     setState(() {});
     await recorder.init();

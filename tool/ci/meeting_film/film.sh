@@ -139,15 +139,21 @@ launch() { # $1 names the launch's output
 }
 # Somebody who records a meeting has used Kapy Notes before: the first
 # launch, then its first-run steps marked done, as finishing them would.
-launch first
-osascript -e "tell application id \"$id\" to quit"
-for _ in $(seq 30); do pgrep -x "$owner" >/dev/null || break; sleep 0.5; done
-python3 - "$store" <<'PY'
+quit_kapy() {
+  osascript -e "tell application id \"$id\" to quit"
+  for _ in $(seq 30); do pgrep -x "$owner" >/dev/null || break; sleep 0.5; done
+}
+steps_done() {
+  python3 - "$store" <<'PY'
 import json, sys
 data = json.load(open(sys.argv[1]))
 data["setup.v1"] = True
 json.dump(data, open(sys.argv[1], "w"))
 PY
+}
+launch first
+quit_kapy
+steps_done
 launch second
 mkdir -p "$stage"
 for i in "${!lines[@]}"; do cp "$build/line$i.aiff" "$stage/line$i.aiff"; done
@@ -246,6 +252,74 @@ for raw in open(lines_file).read().splitlines():
 print(f"{'PASS' if ok else 'FAIL'} {name}: the note holds what was said")
 PY
 }
+
+# Where a recording's note goes, unfilmed (the Captain's two suspects):
+# 1. the window never shown, the first-run steps done;
+# 2. a fresh install, its first-run steps still up.
+# Each: a short call, then the notes while the window is still hidden, then
+# again once it's shown.
+meetings_now() {
+  python3 - "$store" "$data/Library/Application Support/$id/meeting-notes.json" <<'PY'
+import json, sys
+try:
+    notes = json.load(open(sys.argv[1])).get("notes.v2", {}).get("notes", [])
+except Exception as e:
+    print(f"store unreadable ({e})"); sys.exit()
+refs = [a for n in notes for a in n.get("attachments", []) if str(a.get("hash", "")).startswith("meeting-")]
+try:
+    q = json.load(open(sys.argv[2]))
+    queue = f"{len(q.get('meetingNotes.waiting.v1') or [])} waiting, {len(q.get('meetingNotes.v1') or [])} jobs"
+except Exception:
+    queue = "no queue file"
+print(f"{len(notes)} notes, {len(refs)} with a meeting ({', '.join(r.get('stage', '?') for r in refs)}); queue: {queue}")
+PY
+}
+diag_call() { # $1 its name
+  rm -f "$out/call.txt"
+  open -n --stdout "$out/call.txt" --stderr "$out/call.err" "$call" --args call
+  for _ in $(seq 500); do grep -q 'call started' "$out/call.txt" 2>/dev/null && break; sleep 0.02; done
+  callpid="$(sed -n 's/^call started, pid //p' "$out/call.txt")"
+  record_question "$1" || { kill -TERM "$callpid"; return 1; }
+  sleep 1.5
+  "$pointer" click $(at right 66 top 38)
+  sleep 2
+  panel
+  if [ "$px" != none ] && [ "$ph" -gt 100 ]; then "$pointer" click $(at right 118 bottom 36); fi
+  "$pointer" move 300 760
+  sleep 1
+  for i in 0 1 2 3; do say_line "$i"; sleep 4.5; done
+  kill -TERM "$callpid"
+  "$pointer" gone "$owner" 30 >/dev/null
+  report "$1: recorded, $(ls "$data/Library/Application Support/$id/meetings" 2>/dev/null | wc -l | tr -d ' ') folders"
+  sleep 45
+  report "$1: window hidden, 45 s after the call: $(meetings_now)"
+  shot "diag-$1-hidden"
+  open "$app"
+  sleep 30
+  report "$1: window shown, 30 s on: $(meetings_now)"
+  shot "diag-$1-shown"
+}
+if [ -n "${DIAGNOSE:-}" ]; then
+  report "== unfilmed: where a recording's note goes"
+  diag_call 'steps done, window never shown'
+  quit_kapy
+  cp "$data/tmp/kapy292-app.log" "$out/app-1.log" 2>/dev/null
+  rm -rf "$HOME/Library/Containers/$id"
+  report "fresh install: container removed"
+  launch fresh
+  mkdir -p "$stage"
+  for i in "${!lines[@]}"; do cp "$build/line$i.aiff" "$stage/line$i.aiff"; done
+  report "fresh install: first-run steps due: $(grep -o '"setup.v1": *[a-z]*' "$store")"
+  diag_call 'fresh install, steps up'
+  quit_kapy
+  cp "$data/tmp/kapy292-app.log" "$out/app-2.log" 2>/dev/null
+  cp "$store" "$out/kapy-notes.json"
+  cp "$data/Library/Application Support/$id/meeting-notes.json" "$out/" 2>/dev/null
+  cp "$stage"/*.log "$out/" 2>/dev/null
+  kill "$words_pid" 2>/dev/null
+  echo; cat "$out/report.txt"
+  exit 0
+fi
 
 step 'filming'
 if [ -n "${DIAGNOSE:-}" ]; then
