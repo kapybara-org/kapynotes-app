@@ -269,16 +269,33 @@ platform half is an `UpdateInstaller`:
   that was cut off), checks the same DSA signature WinSparkle checked against
   the key compiled into the app (`lib/data/update_signature.dart`), and on
   the click runs it with WinSparkle's arguments and quits.
-- **Linux: none.** A .deb belongs to the package manager, and an AppImage or a
-  tarball to wherever its owner put it, so the app only says that a release
-  exists. It reads `latest-linux.json` rather than `latest.json`, and
-  Settings → Updates shows a newer version with **Download**, which opens the
-  page the feed's `downloadUrl` names (the GitHub release, for now) to install
-  it the same way as the last one. Nothing downloads, so there is no
-  automatic-download switch and no **Update and restart**. `latest.json` and
-  the appcasts never carry a Linux entry, so no released build has to be
-  trusted to ignore one. The Flatpak does not check at all: Flatpak updates
-  it, and Settings says so.
+- **Linux: the AppImage updates itself, as Windows does.** Linux reads
+  `latest-linux.json` rather than `latest.json`; `latest.json` and the
+  appcasts never carry a Linux entry, so no released build has to be trusted
+  to ignore one. Its `appImage` block names one AppImage per processor
+  (`x86_64`, `aarch64`) with its length and a DSA signature made with the
+  Windows key and pipeline, which every build already trusts.
+  `AppImageUpdateInstaller` downloads the one for this processor into the
+  AppImage's own folder under a hidden `.kapynotes-update-…` name (so it is
+  on the same disk), checks that it is an AppImage for this processor and
+  that its signature verifies, and on **Update and restart** gives it the old
+  file's permissions, renames it over the old file in one step, starts a
+  small `/bin/sh` waiter and quits. The waiter starts the new AppImage once
+  this copy has gone, since the app only runs once. The new file keeps the
+  old one's name, so desktop entries, shortcuts and the autostart entry still
+  start it. It only does this when `RunningAppImage` (`lib/core/app_image.dart`)
+  finds that the app runs from an AppImage (APPIMAGE set by the runtime whose
+  APPDIR the binary runs from) that the person owns and can write, in a folder
+  they can write to. A cut-off download, a full disk, a wrong signature or
+  kind, or an AppImage moved or replaced since launch leaves the old file as
+  it was. Everything else on Linux only hears that a release exists: the
+  .deb belongs to the package manager and the tarball to wherever its owner
+  put it, so Settings → Updates shows a newer version with **Download**,
+  which opens the page the feed's `downloadUrl` names (the GitHub release,
+  for now) to install it the same way as the last one, with no
+  automatic-download switch and no **Update and restart**. The same goes for
+  an AppImage the app can't replace. The Flatpak does not check at all:
+  Flatpak updates it, and Settings says so.
 
 There are two appcasts because the two frameworks disagree about what
 `sparkle:version` means — Sparkle compares it against `CFBundleVersion` (the
