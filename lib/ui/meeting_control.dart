@@ -304,6 +304,7 @@ class MeetingControlFace extends StatelessWidget {
 
   Widget _small(ControlLive live) => Semantics(
     button: true,
+    onTap: control.toggleOpen,
     label: live.offTheRecord
         ? 'Off the record, ${controlTime(live.time)}'
         : 'Recording, ${controlTime(live.time)}',
@@ -1049,6 +1050,7 @@ class _Button extends StatelessWidget {
     return Semantics(
       button: true,
       label: semantics ?? label,
+      onTap: onPressed,
       child: ExcludeSemantics(
         child: Material(
           color: primary ? _Ink.text : _Ink.button,
@@ -1110,6 +1112,7 @@ class _MenuItem extends StatelessWidget {
     return Semantics(
       button: true,
       label: title,
+      onTap: onTap,
       child: ExcludeSemantics(
         child: InkWell(
           onTap: onTap,
