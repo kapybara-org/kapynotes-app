@@ -904,12 +904,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       openTasks: () => _showSpace(LibrarySpace.tasks),
       openTask: _openTask,
       openMeeting: _openMeeting,
+      showMeeting: _showMeeting,
       find: () => unawaited(_openCommandMenu()),
       newTask: _newTask,
       openSettings: _showSettings,
       openKeepRunning: () => _showSettings(
         section: SettingsSection.general,
         reveal: 'keep-running-toggle',
+      ),
+      openMenuBarSettings: () => _showSettings(
+        section: SettingsSection.calendars,
+        reveal: 'calendars-menu-bar',
       ),
       explainNoteLimit: () => unawaited(_explainNoteLimit(creating: true)),
     );

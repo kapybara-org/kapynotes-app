@@ -1,8 +1,9 @@
 import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kapy_notes/core/iconography.dart';
+import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/folders.dart';
+import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/ui/hugged_text.dart';
 import 'package:kapy_notes/ui/note_tabs.dart' show NoteTabRow;
 import 'package:kapy_notes/ui/notebook_actions.dart';
@@ -24,6 +25,67 @@ void main() {
     ).expand((group) => group).singleWhere((action) => action.value == 'cover');
     expect(cover.label, 'Change cover…');
     expect(cover.submenu, isTrue);
+  });
+
+  testWidgets("a notebook's page makes only the rows in sight, under their "
+      'headings, and makes the rest as they scroll in', (tester) async {
+    final made = <String>[];
+    Note note(int i) => Note(
+      id: 'n$i',
+      body: 'Note $i',
+      createdAt: DateTime(2026, 11, 19),
+      updatedAt: DateTime(2026, 11, 19),
+    );
+    final today = [for (var i = 0; i < 500; i++) note(i)];
+    final tagged = [for (var i = 500; i < 1000; i++) note(i)];
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KapyTheme.dark(),
+        home: Material(
+          child: NotebookPageLayout.column(
+            key: const ValueKey('page'),
+            rows: const [Text('Trips')],
+            notes: [
+              (
+                label: 'Today',
+                detail: null,
+                notes: today,
+                day: DateTime(2026, 11, 19),
+              ),
+              (label: 'Travel', detail: null, notes: tagged, day: null),
+            ],
+            noteTile: (note, {clockOnly = false}) {
+              made.add(note.id);
+              return SizedBox(
+                height: 32,
+                child: Text('${note.id}${clockOnly ? ' at a time' : ''}'),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Trips'), findsOneWidget);
+    expect(find.byKey(const ValueKey('notebook-group-Today')), findsOneWidget);
+    expect(find.text('n0 at a time'), findsOneWidget);
+    expect(made.length, lessThan(40), reason: 'only the rows in sight');
+
+    final position = tester
+        .state<ScrollableState>(find.byType(Scrollable).first)
+        .position;
+    while (position.pixels < position.maxScrollExtent) {
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pump();
+    }
+    expect(find.byKey(const ValueKey('notebook-group-Travel')), findsNothing);
+    expect(find.text('n999'), findsOneWidget, reason: 'not on a day: no time');
+    final travel = find.byKey(const ValueKey('notebook-group-Travel'));
+    while (travel.evaluate().isEmpty) {
+      position.jumpTo(position.pixels - 300);
+      await tester.pump();
+    }
+    expect(find.text('n499 at a time'), findsOneWidget);
+    expect(find.text('n500'), findsOneWidget);
   });
 
   group('covers beside the rail (KAP-1008 step 9)', () {
@@ -197,6 +259,55 @@ void main() {
       await rightClick(tester, onPage(ferry.id));
       expect(menu, findsOneWidget, reason: 'its row has its own menu');
       expect(find.text('Move to notebook…'), findsOneWidget);
+    });
+
+    testWidgets('a notebook of a thousand notes, and the notes in none, scroll '
+        'down their pages to every one, a screenful of rows at a time', (
+      tester,
+    ) async {
+      await pumpWindow(tester);
+      final work = goldenFolders.create('Work')!;
+      final filed = {
+        for (var i = 0; i < 1000; i++) goldenNotes.create(body: 'Note $i').id,
+      };
+      goldenFolders.file(filed.toList(), work.id);
+      final loose = {
+        for (var i = 0; i < 1000; i++) goldenNotes.create(body: 'Loose $i').id,
+      };
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'rail-notebooks');
+
+      final page = find.byKey(const ValueKey('notebook-page'));
+      final onPage = find.descendant(of: page, matching: find.byType(NoteRow));
+      Future<void> walk(String row, Set<String> notes) async {
+        await tapKey(tester, row);
+        final seen = <String>{};
+        final position = tester
+            .state<ScrollableState>(
+              find
+                  .descendant(of: page, matching: find.byType(Scrollable))
+                  .first,
+            )
+            .position;
+        while (true) {
+          final built = tester.widgetList<NoteRow>(onPage).toList();
+          expect(built.length, lessThan(60), reason: 'at ${position.pixels}');
+          seen.addAll([for (final each in built) each.note.id]);
+          if (position.pixels >= position.maxScrollExtent) break;
+          position.jumpTo(
+            (position.pixels + position.viewportDimension).clamp(
+              0,
+              position.maxScrollExtent,
+            ),
+          );
+          await tester.pump();
+        }
+        expect(seen.containsAll(notes), isTrue);
+        expect(seen.difference(notes), isEmpty);
+      }
+
+      await walk('notebook-row-${work.id}', filed);
+      await walk('notebooks-loose', loose);
     });
 
     testWidgets("a notebook further in is named by its path where it shares "
