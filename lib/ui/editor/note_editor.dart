@@ -10464,9 +10464,10 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           in noteFolders?.tree.pathOfNote(widget.noteId) ?? const [])
         (name: folder.name, folderId: folder.id),
     ];
-    // Under the row the folders take the room above the title; anywhere
-    // else they make room for themselves.
-    if (folders.isNotEmpty && !underTheRow) {
+    // Under the row, and under a phone's tabs, the folders take the room
+    // above the title; anywhere else they make room for themselves.
+    final roomForFolders = underTheRow || (widget.phone && !widget.cramped);
+    if (folders.isNotEmpty && !roomForFolders) {
       basePadding = basePadding.copyWith(
         top: basePadding.top + EditorMetrics.pathRow + EditorMetrics.pathGap,
       );

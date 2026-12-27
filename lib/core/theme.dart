@@ -1073,10 +1073,11 @@ class EditorMetrics {
   static const double codeChipReach = 6;
 
   /// Round the writing column: a filed note's folders start 48 under the
-  /// bar on the page (2KEM-0), 47 for [pathRow]'s extra line above them, and
-  /// 22 under the tasks line on a phone (2IW2-0).
+  /// bar on the page (2KEM-0), 47 for [pathRow]'s extra line above them. On
+  /// a phone the title stands 32 under the tabs, and a filed note's folders
+  /// take the top of that room, so its title stays where it is.
   static const EdgeInsets padding = EdgeInsets.fromLTRB(28, 47, 28, 20);
-  static const EdgeInsets phonePadding = EdgeInsets.fromLTRB(20, 22, 20, 14);
+  static const EdgeInsets phonePadding = EdgeInsets.fromLTRB(20, 32, 20, 14);
 
   /// The editor's text style.
   ///
