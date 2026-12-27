@@ -95,14 +95,17 @@ void placeTask(
 }
 
 /// Remove time: [item] keeps its day, without an hour, in All day.
-void removeTaskTime(BuildContext context, TasksController tasks, TaskItem item) =>
-    placeTask(
-      context,
-      tasks,
-      item,
-      message: 'Time removed',
-      change: () => tasks.removeTime(item),
-    );
+void removeTaskTime(
+  BuildContext context,
+  TasksController tasks,
+  TaskItem item,
+) => placeTask(
+  context,
+  tasks,
+  item,
+  message: 'Time removed',
+  change: () => tasks.removeTime(item),
+);
 
 /// Remove from calendar: [item] loses its day too, and waits in To plan.
 void removeTaskFromCalendar(

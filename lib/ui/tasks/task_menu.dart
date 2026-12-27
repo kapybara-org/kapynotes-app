@@ -38,17 +38,22 @@ class TaskMenuChoice {
 class TaskMenuPlace {
   const TaskMenuPlace({
     required this.phone,
+    this.done,
     this.onTick,
     this.openTask,
     this.showNote,
     this.openInNotes,
     this.openInTasks,
     this.edit,
-    this.upNext = false,
+    this.upNext,
     this.doingNow = false,
   });
 
   final bool phone;
+
+  /// Whether the row it opens on shows the task done: a tick on a day the
+  /// Calendar keeps for a repeating task. By default, its line's box.
+  final bool? done;
 
   /// Mark done or Not done, as the place's own box does; null keeps the
   /// shared tick.
@@ -69,8 +74,9 @@ class TaskMenuPlace {
   /// Edit: its words changed in place, on a Tasks page row.
   final VoidCallback? edit;
 
-  /// Whether the task is a pick in Up next, so Pick reads Clear pick.
-  final bool upNext;
+  /// Whether the task is a pick in Up next, so Pick reads Clear pick; by
+  /// default, whether it has its dot.
+  final bool? upNext;
 
   /// The Do now card, which leaves out the task's place in the list.
   final bool doingNow;
@@ -87,26 +93,31 @@ List<List<TaskMenuChoice>> taskMenu(
   required TaskMenuPlace place,
 }) {
   final entry = tasks.index.byId(item.id);
-  final done = item.line.done;
+  final done = place.done ?? item.line.done;
   final mine = tasks.canEdit(item.note);
   final timed = entry?.time.v != null;
   final onDay = entry?.onDay != null;
   final phone = place.phone;
   final today = dateOnlyOf(tasks.now());
   final tomorrow = DateTime(today.year, today.month, today.day + 1);
+  final on = entry?.placedDay;
+  // The day a task is on already isn't offered, and a phone's sheet names
+  // where each line moves it, as it shows them in its group.
   final moveTo = [
+    if (on != today)
+      TaskMenuChoice(
+        phone ? 'Move to today' : 'Today',
+        KapyIcons.sunOutlined,
+        () => moveTaskToDay(context, tasks, item, today),
+      ),
+    if (on != tomorrow)
+      TaskMenuChoice(
+        phone ? 'Move to tomorrow' : 'Tomorrow',
+        KapyIcons.sunriseOutlined,
+        () => moveTaskToDay(context, tasks, item, tomorrow),
+      ),
     TaskMenuChoice(
-      'Today',
-      KapyIcons.sunOutlined,
-      () => moveTaskToDay(context, tasks, item, today),
-    ),
-    TaskMenuChoice(
-      'Tomorrow',
-      KapyIcons.sunriseOutlined,
-      () => moveTaskToDay(context, tasks, item, tomorrow),
-    ),
-    TaskMenuChoice(
-      'Choose a day…',
+      phone ? 'Move to another day…' : 'Choose a day…',
       KapyIcons.calendarDateOutlined,
       () => unawaited(chooseTaskDay(context, tasks, item, sheet: phone)),
     ),
@@ -114,7 +125,7 @@ List<List<TaskMenuChoice>> taskMenu(
   final draft = _draft(item, entry?.time.v?.minute, entry?.placedDay);
   return [
     [
-      if (mine)
+      if (mine && (place.onTick != null || place.done == null))
         TaskMenuChoice(
           done ? 'Not done' : 'Mark done',
           done ? KapyIcons.circleOutlined : KapyIcons.checkCircleRounded,
@@ -129,7 +140,8 @@ List<List<TaskMenuChoice>> taskMenu(
         ),
     ],
     [
-      if (place.openTask case final open?)
+      // A tap opens the task on a phone, so its menu leaves this out.
+      if (place.openTask case final open? when !phone)
         TaskMenuChoice('Open task', KapyIcons.descriptionOutlined, open),
       if (place.showNote case final show? when !tasks.read().isHome(item))
         TaskMenuChoice(
@@ -184,7 +196,7 @@ List<List<TaskMenuChoice>> taskMenu(
           KapyIcons.playRounded,
           () => tasks.makeDoNow(item),
         ),
-        if (place.upNext)
+        if (place.upNext ?? entry?.dot.v ?? false)
           TaskMenuChoice(
             'Clear pick',
             KapyIcons.removeRounded,
@@ -225,8 +237,7 @@ List<List<TaskMenuChoice>> taskMenu(
 
 /// What Copy to another calendar… hands over: the task on its day, at its
 /// minute where it has one.
-CalendarDraft? _draft(TaskItem item, int? minute, DateTime? day) =>
-    day == null
+CalendarDraft? _draft(TaskItem item, int? minute, DateTime? day) => day == null
     ? null
     : CalendarDraft(
         title: item.words,
@@ -260,6 +271,7 @@ Future<void> showTaskMenu(
       title: item.words,
       key: key,
       useRootNavigator: true,
+      rowHeight: 44,
     );
     if (choice != null) lines[choice]?.onSelected();
     return;

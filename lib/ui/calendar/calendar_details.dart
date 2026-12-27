@@ -16,8 +16,6 @@ import 'add_to_calendar.dart';
 import 'calendar_parts.dart';
 import 'calendar_when.dart';
 import 'calendar_memory.dart';
-import '../../data/task_repeat.dart';
-import '../tasks/task_marks.dart';
 
 /// Details (F07): one card for a meeting, a task, a note or a reminder, with
 /// one main action each, under a way back to the day. The same in the panel
@@ -58,16 +56,35 @@ class CalendarDetails extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final region = CalendarRegion.of(context);
+    // A task is the Tasks page's own editor, which draws its own way back.
+    if (pick case TaskPick(:final taskId)) {
+      final task = agenda.task(taskId);
+      final pane = actions.taskPane;
+      final back = this.back;
+      final onBack = this.onBack;
+      return KeyedSubtree(
+        key: const ValueKey('calendar-details'),
+        child: task == null || pane == null || back == null || onBack == null
+            ? const SizedBox.shrink()
+            : FocusScope(
+                autofocus: true,
+                child: Align(
+                  alignment: Alignment.topLeft,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: width),
+                    child: pane(task, (label: back, onBack: onBack)),
+                  ),
+                ),
+              ),
+      );
+    }
     final body = switch (pick) {
       MeetingPick(:final event) => _meeting(
         context,
         events.where((e) => e.answersTo(event.key)).firstOrNull ?? event,
         region,
       ),
-      TaskPick(:final taskId) => switch (agenda.task(taskId)) {
-        final task? => _task(context, task, region),
-        null => null,
-      },
+      TaskPick() => null,
       NotePick(:final noteId) => switch (agenda.note(noteId)) {
         final note? => _note(context, note, region),
         null => null,
@@ -213,51 +230,6 @@ class CalendarDetails extends StatelessWidget {
             large: sheet,
             onPressed: () => unawaited(
               launchUrl(link, mode: LaunchMode.externalApplication),
-            ),
-          ),
-      ],
-    );
-  }
-
-  Widget _task(BuildContext context, AgendaTask task, CalendarRegion region) {
-    final note = task.note;
-    return _Card(
-      sheet: sheet,
-      lead: CalendarTick(task: task, onChanged: actions.setDone),
-      title: task.words,
-      rows: [
-        _TimeRow(
-          time: task.time,
-          repeat: task.repeat,
-          region: region,
-          now: now,
-          onPressed: (anchor) =>
-              actions.when(context, WhenForTask(task), anchor: anchor),
-        ),
-        _Row(
-          icon: KapyIcons.noteOutlined,
-          text: 'In ${note.name}',
-          detail: relativeDay(agenda.note(note.id)?.day ?? note.updatedAt, now),
-        ),
-      ],
-      buttons: [
-        CalendarButton(
-          key: const ValueKey('calendar-details-open-in-tasks'),
-          label: 'Open in Tasks',
-          main: true,
-          large: sheet,
-          onPressed: () => actions.openTask(task.id),
-        ),
-        if (task.time case final time? when !task.done)
-          _AddButton(
-            large: sheet,
-            label: addToCalendarWords(repeats: task.repeat != null),
-            draft: CalendarDraft(
-              title: task.words,
-              day: time.day,
-              minute: time.minute,
-              noteName: note.name,
-              sourceId: task.item.id,
             ),
           ),
       ],
@@ -503,16 +475,12 @@ class _Row extends StatelessWidget {
 class _TimeRow extends StatelessWidget {
   const _TimeRow({
     required this.time,
-    this.repeat,
     required this.region,
     required this.now,
     required this.onPressed,
   });
 
   final CalendarTime? time;
-
-  /// How a task repeats: its mark follows the time.
-  final TaskRepeat? repeat;
   final CalendarRegion region;
   final DateTime now;
   final void Function(Rect? anchor) onPressed;
@@ -587,8 +555,6 @@ class _TimeRow extends StatelessWidget {
                       tabular: true,
                     ),
                   ),
-                  if (repeat case final rule? when time != null)
-                    RepeatMark(rule: rule, color: ink),
                 ],
               ),
             ),

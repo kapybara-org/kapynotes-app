@@ -20,6 +20,7 @@ import '../reminders/reminder_time.dart';
 import '../reminders/task_time_row.dart';
 import '../sheet_grabber.dart';
 import '../side_panel.dart';
+import '../touch_sheet.dart';
 import '../window_drag_area.dart';
 import 'task_marks.dart';
 import 'tasks_controller.dart';
@@ -61,6 +62,58 @@ class TaskActions {
 
   /// ⋯: the task's menu (KAP-1031), under the button it was opened from.
   final ValueChanged<BuildContext>? onMenu;
+}
+
+/// A phone's Task sheet (Phone 1), over the page and its bar, with what
+/// [actionsFor] gives it to do. It follows the task as it is changed, here
+/// or in its note, and closes once the task has gone.
+Future<void> showTaskSheet(
+  BuildContext context, {
+  required TasksController tasks,
+  required TaskItem item,
+  required BlobStore? images,
+  required TaskActions Function(
+    TaskItem current, {
+    required VoidCallback close,
+    required ValueChanged<String> follow,
+  })
+  actionsFor,
+}) {
+  final shown = ValueNotifier(item.id);
+  return showTouchSheet<void>(
+    context,
+    useRootNavigator: true,
+    builder: (route) {
+      void close() {
+        if (ModalRoute.of(route)?.isCurrent ?? false) {
+          Navigator.of(route).pop();
+        }
+      }
+
+      return ListenableBuilder(
+        listenable: Listenable.merge([tasks, shown]),
+        builder: (context, _) {
+          final current = tasks.read().byId(shown.value);
+          if (current == null) {
+            WidgetsBinding.instance.addPostFrameCallback((_) => close());
+            return const SizedBox.shrink();
+          }
+          return TaskEditor(
+            item: current,
+            tasks: tasks,
+            images: images,
+            phone: true,
+            onRenamed: (id) => shown.value = id,
+            actions: actionsFor(
+              current,
+              close: close,
+              follow: (id) => shown.value = id,
+            ),
+          );
+        },
+      );
+    },
+  ).whenComplete(shown.dispose);
 }
 
 /// The way back at the top of the Calendar's pane, in place of a panel's
@@ -391,7 +444,10 @@ class _TaskEditorState extends State<TaskEditor> {
         day: day,
         today: dateOnly(tasks.now()),
         phone: widget.phone,
-        onShowInCalendar: switch ((entry.placedDay, widget.actions.onShowInCalendar)) {
+        onShowInCalendar: switch ((
+          entry.placedDay,
+          widget.actions.onShowInCalendar,
+        )) {
           (final day?, final show?) => () => show(day),
           _ => null,
         },
@@ -400,7 +456,9 @@ class _TaskEditorState extends State<TaskEditor> {
         onPlan: !editable || time != null || day != null
             ? null
             : (day) => day == null
-                  ? unawaited(chooseTaskDay(row, tasks, item, sheet: widget.phone))
+                  ? unawaited(
+                      chooseTaskDay(row, tasks, item, sheet: widget.phone),
+                    )
                   : moveTaskToDay(row, tasks, item, day),
         onClear: !editable
             ? null
@@ -430,7 +488,9 @@ class _TaskEditorState extends State<TaskEditor> {
     final taken = takenDays(item.entry.ticks);
     final last = taken.isEmpty ? null : taken.last;
     final canSkip =
-        editable && rule != null && item.entry.skipTo(widget.tasks.now()) != null;
+        editable &&
+        rule != null &&
+        item.entry.skipTo(widget.tasks.now()) != null;
     final opens = editable && !item.line.done;
     final words = _style(
       phone ? 15 : 13,
@@ -769,7 +829,12 @@ class _TaskEditorState extends State<TaskEditor> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
                 child: Row(
-                  children: [_box(), const Spacer(), ?_menuButton(), _doneButton()],
+                  children: [
+                    _box(),
+                    const Spacer(),
+                    ?_menuButton(),
+                    _doneButton(),
+                  ],
                 ),
               ),
               Padding(
@@ -910,7 +975,9 @@ class _TaskEditorState extends State<TaskEditor> {
   Widget _panel(BuildContext context) {
     if (widget.back case final back?) {
       return CallbackShortcuts(
-        bindings: {const SingleActivator(LogicalKeyboardKey.escape): back.onBack},
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.escape): back.onBack,
+        },
         child: _pane(context, back),
       );
     }

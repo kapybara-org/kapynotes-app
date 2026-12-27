@@ -177,6 +177,9 @@ import 'phone_note_header.dart';
 import 'note_day_scope.dart' show withNoteDays;
 import 'tasks/repeat_actions.dart';
 import 'tasks/task_marks.dart';
+import 'tasks/task_menu.dart';
+import 'tasks/task_place.dart';
+import 'tasks/task_sheet.dart';
 import 'tasks/task_note_panel.dart';
 import 'tasks/tasks_controller.dart';
 import 'tasks/tasks_screen.dart';
@@ -6324,6 +6327,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     meetingNote: _meetingNote,
     meetingNoteOf: _meetingNoteOf,
     earlierNoteOf: _earlierNoteOf,
+    taskPane: _calendarTaskPane,
+    taskSheet: _calendarTaskSheet,
+    taskMenu: _calendarTaskMenu,
     when: calendarWhen(
       times: _calendarTimes,
       now: widget.notes.now,
@@ -6337,6 +6343,162 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       noteLimit: () => unawaited(_explainNoteLimit(creating: true)),
     ),
   );
+
+  /// A task in the Calendar's pane (KAP-1031): the Tasks page's own
+  /// editor, under the way back to its day.
+  Widget _calendarTaskPane(AgendaTask task, TaskEditorBack back) {
+    final tasks = _taskController;
+    if (tasks == null) return const SizedBox.shrink();
+    final item = tasks.read().byId(task.item.id) ?? task.item;
+    return TaskEditor(
+      key: ValueKey(item.id),
+      item: item,
+      tasks: tasks,
+      images: widget.notes.blobs,
+      back: back,
+      onRenamed: _followCalendarTask,
+      actions: _calendarTaskActions(
+        tasks,
+        item,
+        close: back.onBack,
+        follow: _followCalendarTask,
+      ),
+    );
+  }
+
+  /// A task from a phone's Calendar: the Tasks page's own sheet.
+  void _calendarTaskSheet(BuildContext context, AgendaTask task) {
+    final tasks = _taskController;
+    if (tasks == null) return;
+    unawaited(
+      showTaskSheet(
+        context,
+        tasks: tasks,
+        item: tasks.read().byId(task.item.id) ?? task.item,
+        images: widget.notes.blobs,
+        actionsFor: (current, {required close, required follow}) =>
+            _calendarTaskActions(tasks, current, close: close, follow: follow),
+      ),
+    );
+  }
+
+  /// The Calendar's task keeps its pane once moving it or new words give
+  /// it a new id.
+  void _followCalendarTask(String id) {
+    final memory = _calendarMemory;
+    if (memory.pagePick is TaskPick) memory.pickOnPage(TaskPick(id));
+    if (memory.panelPick is TaskPick) memory.pickInPanel(TaskPick(id));
+  }
+
+  /// What the Calendar's task pane and sheet do beyond their own fields:
+  /// the Tasks page's, with the task's menu under ⋯.
+  TaskActions _calendarTaskActions(
+    TasksController tasks,
+    TaskItem item, {
+    required VoidCallback close,
+    required ValueChanged<String> follow,
+  }) {
+    final open = !item.line.done;
+    return TaskActions(
+      onDone: close,
+      onOpenNote: () {
+        close();
+        _showTaskInNote(item);
+      },
+      onRemove: () {
+        close();
+        unawaited(deleteTask(context, tasks, item));
+      },
+      onMove: tasks.canMove(item)
+          ? (anchor) => unawaited(
+              moveTaskToNote(
+                anchor,
+                tasks,
+                item,
+                labelOf: _taskNoteLabel,
+              ).then((id) {
+                if (id != null) follow(id);
+              }),
+            )
+          : null,
+      onDoNow: open && !item.doNow ? () => tasks.makeDoNow(item) : null,
+      onMoveToEnd: open && tasks.canEdit(item.note)
+          ? () => tasks.moveToEnd(item)
+          : null,
+      onMenu: (button) {
+        final box = button.findRenderObject() as RenderBox?;
+        _showCalendarTaskMenu(
+          button,
+          tasks.read().byId(item.id) ?? item,
+          box?.localToGlobal(box.size.bottomLeft(Offset.zero)) ?? Offset.zero,
+        );
+      },
+    );
+  }
+
+  /// A task's menu from the Calendar, at [at]: a block's, a row's or a
+  /// line's right-click or long press, which [open] answers with Open task.
+  void _calendarTaskMenu(
+    BuildContext context,
+    AgendaTask task,
+    Offset at, {
+    VoidCallback? open,
+  }) {
+    final tasks = _taskController;
+    if (tasks == null) return;
+    final item = tasks.read().byId(task.item.id) ?? task.item;
+    _showCalendarTaskMenu(
+      context,
+      item,
+      at,
+      open: open,
+      done: task.done,
+      onTick: task.ahead || !tasks.canEdit(item.note)
+          ? null
+          : () => _calendarActions.setDone(task, !task.done),
+    );
+  }
+
+  void _showCalendarTaskMenu(
+    BuildContext context,
+    TaskItem item,
+    Offset at, {
+    VoidCallback? open,
+    bool? done,
+    VoidCallback? onTick,
+  }) {
+    final tasks = _taskController;
+    if (tasks == null) return;
+    final phone = _touchLayout;
+    unawaited(
+      showTaskMenu(
+        context,
+        at,
+        item,
+        taskMenu(
+          context,
+          tasks: tasks,
+          item: item,
+          place: TaskMenuPlace(
+            phone: phone,
+            done: done,
+            onTick: onTick,
+            openTask: open,
+            showNote: () => _showTaskInNote(item),
+            openInNotes: () => _openCalendarNote(item.note.id),
+            openInTasks: () => _openCalendarTask(item.id),
+          ),
+        ),
+        phone: phone,
+      ),
+    );
+  }
+
+  /// Show note (a phone's Open note): the task's note, at its line.
+  void _showTaskInNote(TaskItem item) {
+    widget.prefs.rememberCaret(item.note.id, item.line.end);
+    _openTaskNote(item.note.id);
+  }
 
   /// The note made from [event], this occurrence of it, if one is left.
   String? _meetingNoteOf(CalendarEvent event) => switch (widget.days) {

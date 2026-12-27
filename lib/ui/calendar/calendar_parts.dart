@@ -13,6 +13,7 @@ import '../../core/theme.dart';
 import '../notes_list.dart' show listCardEdge;
 import '../reminders/reminder_notices.dart';
 import '../tasks/task_marks.dart';
+import '../tasks/task_sheet.dart' show TaskEditorBack;
 import 'calendar_when.dart';
 
 /// Where the calendar's items lead, wired by the window.
@@ -27,6 +28,9 @@ class CalendarActions {
     this.meetingNote,
     this.meetingNoteOf,
     this.earlierNoteOf,
+    this.taskPane,
+    this.taskSheet,
+    this.taskMenu,
   });
 
   /// Opens a note in Notes.
@@ -58,6 +62,23 @@ class CalendarActions {
   /// Opens When for a task's or a note's time, or an empty hour's new
   /// task or note.
   final CalendarWhen when;
+
+  /// A task in the pane beside the calendar (KAP-1031): the Tasks page's
+  /// own editor, under [back], the way to the day.
+  final Widget Function(AgendaTask task, TaskEditorBack back)? taskPane;
+
+  /// A task on a phone: the Tasks page's own sheet.
+  final void Function(BuildContext context, AgendaTask task)? taskSheet;
+
+  /// A task's menu at [at], from a right-click, the menu key or a long
+  /// press, which a phone shows as a sheet; [open] is its Open task.
+  final void Function(
+    BuildContext context,
+    AgendaTask task,
+    Offset at, {
+    VoidCallback? open,
+  })?
+  taskMenu;
 }
 
 /// Icons only the calendar draws.

@@ -363,43 +363,51 @@ Future<void> showCalendarDetails(
   required CalendarActions actions,
   required DateTime Function() now,
   Listenable? changes,
-}) => showCalendarSheet<void>(
-  context,
-  key: const ValueKey('phone-calendar-details'),
-  builder: (sheet) {
-    void leave(VoidCallback go) {
-      Navigator.of(sheet).pop();
-      go();
-    }
+}) async {
+  // A task opens in the Tasks page's own sheet.
+  if (pick case TaskPick(:final taskId)) {
+    final task = agenda.task(taskId);
+    if (task != null) actions.taskSheet?.call(context, task);
+    return;
+  }
+  return showCalendarSheet<void>(
+    context,
+    key: const ValueKey('phone-calendar-details'),
+    builder: (sheet) {
+      void leave(VoidCallback go) {
+        Navigator.of(sheet).pop();
+        go();
+      }
 
-    return ListenableBuilder(
-      listenable: Listenable.merge([?changes, ?source]),
-      builder: (sheet, _) => CalendarNow(
-        now: now,
-        builder: (sheet, now) => CalendarDetails(
-          pick: pick,
-          agenda: agenda,
-          events: events,
-          source: source,
+      return ListenableBuilder(
+        listenable: Listenable.merge([?changes, ?source]),
+        builder: (sheet, _) => CalendarNow(
           now: now,
-          sheet: true,
-          actions: CalendarActions(
-            openNote: (id) => leave(() => actions.openNote(id)),
-            openTask: (id) => leave(() => actions.openTask(id)),
-            openInCalendar: actions.openInCalendar,
-            setDone: actions.setDone,
-            connect: actions.connect,
-            meetingNote: (event) =>
-                leave(() => actions.meetingNote?.call(event)),
-            meetingNoteOf: actions.meetingNoteOf,
-            earlierNoteOf: actions.earlierNoteOf,
-            when: actions.when,
+          builder: (sheet, now) => CalendarDetails(
+            pick: pick,
+            agenda: agenda,
+            events: events,
+            source: source,
+            now: now,
+            sheet: true,
+            actions: CalendarActions(
+              openNote: (id) => leave(() => actions.openNote(id)),
+              openTask: (id) => leave(() => actions.openTask(id)),
+              openInCalendar: actions.openInCalendar,
+              setDone: actions.setDone,
+              connect: actions.connect,
+              meetingNote: (event) =>
+                  leave(() => actions.meetingNote?.call(event)),
+              meetingNoteOf: actions.meetingNoteOf,
+              earlierNoteOf: actions.earlierNoteOf,
+              when: actions.when,
+            ),
           ),
         ),
-      ),
-    );
-  },
-);
+      );
+    },
+  );
+}
 
 Future<T?> showCalendarSheet<T>(
   BuildContext context, {

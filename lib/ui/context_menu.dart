@@ -814,13 +814,15 @@ List<PopupMenuEntry<String>> kapyMenuItems(
 /// [menu] as a sheet from the bottom, for a touch screen: [title], what it
 /// acts on unless the menu names its own, over every line of it. [key] names
 /// a line by its action's value, and [useRootNavigator] lays it over the
-/// whole window, a phone's bar too. Returns the value of the line tapped.
+/// whole window, a phone's bar too. [rowHeight] sets each line's height
+/// where a long menu must fit. Returns the value of the line tapped.
 Future<String?> showKapyMenuSheet(
   BuildContext context,
   KapyMenu menu, {
   required String title,
   required String Function(String value) key,
   bool useRootNavigator = false,
+  double? rowHeight,
 }) => showTouchSheet<String>(
   context,
   useRootNavigator: useRootNavigator,
@@ -871,13 +873,20 @@ Future<String?> showKapyMenuSheet(
                   InkWell(
                     key: ValueKey(key(action.value)),
                     onTap: () => Navigator.of(sheetContext).pop(action.value),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 20,
-                        vertical: 14,
-                      ),
-                      child: KapyMenuActionRow(action, touch: true),
-                    ),
+                    child: rowHeight == null
+                        ? Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 20,
+                              vertical: 14,
+                            ),
+                            child: KapyMenuActionRow(action, touch: true),
+                          )
+                        : Container(
+                            height: rowHeight,
+                            alignment: Alignment.centerLeft,
+                            padding: const EdgeInsets.symmetric(horizontal: 20),
+                            child: KapyMenuActionRow(action, touch: true),
+                          ),
                   ),
               ],
             ),

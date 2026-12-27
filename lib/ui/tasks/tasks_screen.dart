@@ -39,10 +39,11 @@ import '../side_panel.dart';
 import '../split_view.dart' show PageStart, PastPane;
 import '../tag_colours.dart' show TagMarks;
 import '../sidebar_timestamp.dart';
-import '../touch_sheet.dart';
 import '../window_pane.dart';
 import 'task_choice.dart';
 import 'task_choice_cards.dart';
+import 'task_menu.dart';
+import 'task_place.dart';
 import 'task_sheet.dart';
 import 'task_marks.dart';
 import 'task_note_panel.dart';
@@ -590,53 +591,10 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
     return top >= viewTop && top + box.size.height <= fold - cover;
   }
 
-  /// Remove, at once, with Undo in the toast: the line comes out of its
-  /// note, or, from a note shared to view only, the task leaves this
-  /// person's list and the line stays.
-  Future<void> _remove(TaskItem item) async {
-    final mine = _tasks.canEdit(item.note);
-    final overlay = Overlay.maybeOf(context, rootOverlay: true);
-    final undo = await _tasks.remove(item);
-    if (undo == null || overlay == null) return;
-    Toast.showOn(
-      overlay,
-      mine ? 'Task removed' : 'Removed from your list',
-      action: 'Undo',
-      onAction: () => unawaited(undo()),
-    );
-  }
-
   /// Move: the note picker under [anchor], then the task goes to the note
-  /// chosen, with Undo in the toast. Returns its id there.
-  Future<String?> _move(BuildContext anchor, TaskItem item) async {
-    final board = _tasks.read();
-    final here = board.isHome(item) ? null : item.note.id;
-    final choice = await pickTaskNote(
-      anchor,
-      choices: [
-        for (final note in _pickerNotes(board))
-          if (note.id != item.note.id) note,
-      ],
-      labelOf: widget.labelOf,
-      leaveOut: here == null ? const {''} : const {},
-    );
-    if (choice == null || !mounted) return null;
-    final to = choice.isEmpty ? null : choice;
-    if (to == here) return null;
-    final overlay = Overlay.maybeOf(context, rootOverlay: true);
-    final moved = await _tasks.moveTo(item, to);
-    if (moved == null || overlay == null) return null;
-    final target = to == null ? null : _tasks.notes.byId(to);
-    Toast.showOn(
-      overlay,
-      target == null
-          ? 'Moved to No note'
-          : 'Moved to “${widget.labelOf(target)}”',
-      action: 'Undo',
-      onAction: () => unawaited(moved.undo()),
-    );
-    return moved.id;
-  }
+  /// chosen. Returns its id there.
+  Future<String?> _move(BuildContext anchor, TaskItem item) =>
+      moveTaskToNote(anchor, _tasks, item, labelOf: widget.labelOf);
 
   /// What a task's sheet or panel offers beyond its own fields. [follow]
   /// keeps it on the task once a move or new words give it a new id.
@@ -657,7 +615,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
       },
       onRemove: () {
         close();
-        unawaited(_remove(item));
+        unawaited(deleteTask(context, _tasks, item));
       },
       onMove: _tasks.canMove(item)
           ? (anchor) => unawaited(
@@ -679,100 +637,55 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
             }
           : null,
       onShowInCalendar: widget.onShowInCalendar,
+      onMenu: (button) => unawaited(
+        showTaskMenu(
+          context,
+          _under(button),
+          item,
+          _menuFor(
+            _tasks.read(),
+            item,
+            upNext: null,
+            onTick: mine ? () => _tick(item, null, 0) : null,
+          ),
+          phone: widget.phone,
+        ),
+      ),
     );
   }
 
-  /// What a row's menu, its ⋮, a right-click or a long press, offers, in
-  /// its groups: where the task is written, its place in the list, what can
-  /// be done to it, and taking it off the list. [onTick] marks it done or
-  /// not, as its box does; null where the note is shared to view only. Do
-  /// now's card leaves out the task's place in the list, which its own Not
-  /// finished already sets ([doingNow]).
+  /// What a row's menu, its ⋮, a right-click or a long press, offers: the
+  /// one task menu (KAP-1031), as the Calendar has it. [onTick] marks it
+  /// done or not, as its box does. Do now's card leaves out the task's place
+  /// in the list, which its own Not finished already sets ([doingNow]), and
+  /// a card offers no Edit.
   List<List<TaskMenuChoice>> _menuFor(
     TaskBoard board,
     TaskItem item, {
-    required bool upNext,
+    required bool? upNext,
     required VoidCallback? onTick,
     bool doingNow = false,
     bool card = false,
-  }) {
-    final done = item.line.done;
-    return [
-      [
-        if (!board.isHome(item))
-          TaskMenuChoice(
-            widget.phone ? 'Open note' : 'Show note',
-            KapyIcons.noteOutlined,
-            () => _openNoteAt(item),
-          ),
-        if (!widget.phone && !board.isHome(item))
-          TaskMenuChoice(
-            'Open in Notes',
-            KapyIcons.openExternalRounded,
-            () => widget.onOpenNote(item.note.id),
-          ),
-      ],
-      if (!done && !doingNow)
-        [
-          TaskMenuChoice(
-            'Do now',
-            KapyIcons.playRounded,
-            () => _tasks.makeDoNow(item),
-          ),
-          if (upNext)
-            TaskMenuChoice(
-              'Clear pick',
-              KapyIcons.removeRounded,
-              () => _tasks.takeOutOfUpNext(item),
-            )
-          else
-            TaskMenuChoice(
-              'Pick',
-              KapyIcons.addRounded,
-              () => _tasks.dot(item),
-            ),
-          TaskMenuChoice(
-            'Move to the end',
-            KapyIcons.forwardRounded,
-            () => _tasks.moveToEnd(item),
-          ),
-        ],
-      [
-        if (onTick != null)
-          TaskMenuChoice(
-            done ? 'Not done' : 'Mark done',
-            done ? KapyIcons.circleOutlined : KapyIcons.checkCircleRounded,
-            onTick,
-          ),
-        if (!done && onTick != null && item.entry.skipTo(_tasks.now()) != null)
-          TaskMenuChoice(
-            'Skip',
-            ReminderIcons.repeat,
-            () => skipTask(context, _tasks, item),
-          ),
-        if (!widget.phone && !card && onTick != null)
-          TaskMenuChoice(
-            'Edit',
-            KapyIcons.editOutlined,
-            () => setState(() => _editingId = item.id),
-          ),
-        TaskMenuChoice('Copy text', KapyIcons.copyRounded, () => _copy(item)),
-        if (!widget.phone && !done)
-          TaskMenuChoice(
-            'Open task',
-            KapyIcons.descriptionOutlined,
-            () => _openSheet(item),
-          ),
-      ],
-      [
-        TaskMenuChoice(
-          _tasks.canEdit(item.note) ? 'Remove' : 'Remove from my list',
-          KapyIcons.deleteOutlined,
-          () => unawaited(_remove(item)),
-          destructive: true,
-        ),
-      ],
-    ];
+  }) => taskMenu(
+    context,
+    tasks: _tasks,
+    item: item,
+    place: TaskMenuPlace(
+      phone: widget.phone,
+      onTick: onTick,
+      openTask: widget.phone || item.line.done ? null : () => _openSheet(item),
+      showNote: () => _openNoteAt(item),
+      openInNotes: () => widget.onOpenNote(item.note.id),
+      edit: card ? null : () => setState(() => _editingId = item.id),
+      upNext: upNext,
+      doingNow: doingNow,
+    ),
+  );
+
+  /// Where a menu opens under [button]: its bottom left.
+  static Offset _under(BuildContext button) {
+    final box = button.findRenderObject() as RenderBox?;
+    return box?.localToGlobal(box.size.bottomLeft(Offset.zero)) ?? Offset.zero;
   }
 
   /// A card's task menu at [at], from a right-click, the menu key or a long
@@ -785,7 +698,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
     required VoidCallback? onTick,
     bool doingNow = false,
   }) => unawaited(
-    _showTaskMenu(
+    showTaskMenu(
       context,
       at,
       item,
@@ -800,12 +713,6 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
       phone: widget.phone,
     ),
   );
-
-  /// Copy text: the task's words, without its box.
-  void _copy(TaskItem item) {
-    unawaited(Clipboard.setData(ClipboardData(text: item.words)));
-    Toast.show(context, 'Copied');
-  }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -1118,58 +1025,31 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
   /// A phone's Task sheet (Phone 1), over the list and its bar. It follows
   /// the task as it is changed, here or in its note, and closes once the
   /// task has gone.
-  Future<void> _openTaskSheet(TaskItem item) {
-    final shown = ValueNotifier(item.id);
-    return showTouchSheet<void>(
-      context,
-      useRootNavigator: true,
-      builder: (route) {
-        void close() {
-          if (ModalRoute.of(route)?.isCurrent ?? false) {
-            Navigator.of(route).pop();
-          }
-        }
-
-        return ListenableBuilder(
-          listenable: Listenable.merge([_tasks, shown]),
-          builder: (context, _) {
-            final current = _tasks.read().byId(shown.value);
-            if (current == null) {
-              WidgetsBinding.instance.addPostFrameCallback((_) => close());
-              return const SizedBox.shrink();
-            }
-            final actions = _actionsFor(
-              current,
-              close: close,
-              follow: (id) => shown.value = id,
-            );
-            return TaskEditor(
-              item: current,
-              tasks: _tasks,
-              images: widget.images,
-              phone: true,
-              onRenamed: (id) => shown.value = id,
-              actions: TaskActions(
-                onDone: actions.onDone,
-                onOpenNote: actions.onOpenNote,
-                onRemove: actions.onRemove,
-                onMove: actions.onMove,
-                onDoNow: actions.onDoNow,
-                onMoveToEnd: actions.onMoveToEnd,
-                onShowInCalendar: switch (widget.onShowInCalendar) {
-                  final show? => (day) {
-                    close();
-                    show(day);
-                  },
-                  null => null,
-                },
-              ),
-            );
+  Future<void> _openTaskSheet(TaskItem item) => showTaskSheet(
+    context,
+    tasks: _tasks,
+    item: item,
+    images: widget.images,
+    actionsFor: (current, {required close, required follow}) {
+      final actions = _actionsFor(current, close: close, follow: follow);
+      return TaskActions(
+        onDone: actions.onDone,
+        onOpenNote: actions.onOpenNote,
+        onRemove: actions.onRemove,
+        onMove: actions.onMove,
+        onDoNow: actions.onDoNow,
+        onMoveToEnd: actions.onMoveToEnd,
+        onMenu: actions.onMenu,
+        onShowInCalendar: switch (widget.onShowInCalendar) {
+          final show? => (day) {
+            close();
+            show(day);
           },
-        );
-      },
-    ).whenComplete(shown.dispose);
-  }
+          null => null,
+        },
+      );
+    },
+  );
 
   /// The end of changing a row's words in place: [words] written, or with
   /// null left as they were. The open task follows a new id.
@@ -1187,6 +1067,9 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
   }
 
   KeyEventResult _listKey(FocusNode node, KeyEvent event) {
+    if (!_reviewing && TaskUndo.isUndoKey(event) && TaskUndo.undo()) {
+      return KeyEventResult.handled;
+    }
     if (event is KeyDownEvent &&
         _reviewing &&
         event.logicalKey == LogicalKeyboardKey.keyZ &&
@@ -2960,6 +2843,43 @@ class _AddButton extends StatelessWidget {
   }
 }
 
+/// Move: the note picker under [anchor], offering the notes [tasks] keeps
+/// tasks in that this person can change, then the task goes to the note
+/// chosen, with Undo in the toast. Returns its id there.
+Future<String?> moveTaskToNote(
+  BuildContext anchor,
+  TasksController tasks,
+  TaskItem item, {
+  required String Function(Note note) labelOf,
+}) async {
+  final board = tasks.read();
+  final here = board.isHome(item) ? null : item.note.id;
+  final seen = <String>{?board.home?.id, item.note.id};
+  final choice = await pickTaskNote(
+    anchor,
+    choices: [
+      for (final task in [...board.open, ...board.done])
+        if (tasks.canEdit(task.note) && seen.add(task.note.id)) task.note,
+    ],
+    labelOf: labelOf,
+    leaveOut: here == null ? const {''} : const {},
+  );
+  if (choice == null || !anchor.mounted) return null;
+  final to = choice.isEmpty ? null : choice;
+  if (to == here) return null;
+  final overlay = Overlay.maybeOf(anchor, rootOverlay: true);
+  final moved = await tasks.moveTo(item, to);
+  if (moved == null || overlay == null) return null;
+  final target = to == null ? null : tasks.notes.byId(to);
+  Toast.showOn(
+    overlay,
+    target == null ? 'Moved to No note' : 'Moved to “${labelOf(target)}”',
+    action: 'Undo',
+    onAction: () => unawaited(moved.undo()),
+  );
+  return moved.id;
+}
+
 /// The notes a task can go into, as a menu under [anchor]: No note, then
 /// [choices]. Returns the note's id, '' for No note, or null when nothing
 /// was picked. [leaveOut] holds the choices not to offer.
@@ -3166,70 +3086,6 @@ class _NotePickerState extends State<_NotePicker> {
   }
 }
 
-/// One line in a row's menu.
-class TaskMenuChoice {
-  const TaskMenuChoice(
-    this.label,
-    this.icon,
-    this.onSelected, {
-    this.destructive = false,
-  });
-
-  final String label;
-  final KapyIconData icon;
-  final VoidCallback onSelected;
-  final bool destructive;
-}
-
-/// Opens a row's or a card's [menu] for [item]: at [position] with a
-/// pointer, as a sheet on a phone. Its groups are set off from each other by
-/// a rule. It takes the keyboard as a note's menu does, so esc closes it and
-/// never reaches the page beneath, where it would stop choosing.
-Future<void> _showTaskMenu(
-  BuildContext context,
-  Offset position,
-  TaskItem item,
-  List<List<TaskMenuChoice>> menu, {
-  required bool phone,
-}) async {
-  final lines = {
-    for (final choice in menu.expand((group) => group)) choice.label: choice,
-  };
-  if (lines.isEmpty) return;
-  final KapyMenu shown = (
-    heading: null,
-    groups: [
-      for (final group in menu)
-        [
-          for (final choice in group)
-            KapyMenuAction(
-              value: choice.label,
-              label: choice.label,
-              icon: choice.icon,
-              destructive: choice.destructive,
-            ),
-        ],
-    ],
-  );
-  String key(String value) => 'task-menu-$value';
-  final choice = phone
-      ? await showKapyMenuSheet(
-          context,
-          shown,
-          title: item.words,
-          key: key,
-          useRootNavigator: true,
-        )
-      : await showKapyContextMenu<String>(
-          context: context,
-          useRootNavigator: true,
-          globalPosition: position,
-          minWidth: KapyContextMenuSurface.rowMenuWidth,
-          items: kapyMenuItems(shown, key: key),
-        );
-  if (choice != null) lines[choice]?.onSelected();
-}
-
 /// One task in the list: its circle, which finishes it, and its words, with
 /// its time, repeat, ↺ and details mark after them and its note quietly at
 /// the end. A click anywhere else on the row opens the task, and a
@@ -3386,7 +3242,7 @@ class _TaskRowState extends State<_TaskRow> {
   }
 
   void _openMenu(Offset at) => unawaited(
-    _showTaskMenu(context, at, widget.item, widget.menu, phone: false),
+    showTaskMenu(context, at, widget.item, widget.menu, phone: false),
   );
 
   @override
@@ -3965,7 +3821,7 @@ class _PhoneTaskRow extends StatelessWidget {
           onTap: onOpen,
           child: GestureDetector(
             onLongPressStart: (details) => unawaited(
-              _showTaskMenu(
+              showTaskMenu(
                 context,
                 details.globalPosition,
                 item,
