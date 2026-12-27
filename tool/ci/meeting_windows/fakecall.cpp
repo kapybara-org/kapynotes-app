@@ -246,6 +246,11 @@ int wmain(int argc, wchar_t** argv) {
                                 window_class.hInstance, nullptr);
   ShowWindow(window, SW_SHOW);
   SetForegroundWindow(window);
+  // Windows may keep another app in front: raised above it all the same.
+  SetWindowPos(window, HWND_TOPMOST, 0, 0, 0, 0,
+               SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+  SetWindowPos(window, HWND_NOTOPMOST, 0, 0, 0, 0,
+               SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 
   // The microphone, held as a call app holds it.
   ComPtr<IMMDevice> mic = DeviceNamed(L"default", true);

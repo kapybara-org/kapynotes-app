@@ -94,6 +94,7 @@ Start-Sleep 2
 $callOut = Join-Path $Out 'call.log'
 # The room is its own process, as a person in the room is.
 $startAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() + 1500
+$watchLog = Start-Process (Join-Path $Bin 'check.exe') -ArgumentList 'watchlog', (Join-Path $env:RUNNER_TEMP 'watchlog') -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $Out 'watch.log')
 $call = Start-Process (Join-Path $Bin 'Call.exe') -ArgumentList '60', $scriptFile, 'call', $startAt -PassThru -RedirectStandardOutput $callOut
 $roomVoice = Start-Process (Join-Path $Bin 'Call.exe') -ArgumentList '60', $scriptFile, 'room', $startAt -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $Out 'room.log')
 while ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() -lt $startAt) { Start-Sleep -Milliseconds 5 }
@@ -251,10 +252,23 @@ while (((Get-Date) - $began).TotalSeconds -lt 75) {
   [KapyScreen]::Shot((Join-Path $Out 'shot-8-ending.png'))
   Start-Sleep -Milliseconds 500
 }
-if ($ended) { Note "control gone $([int](($ended - $began).TotalMilliseconds)) ms after the call started" }
+if ($ended) {
+  Note "control gone $([int](($ended - $began).TotalMilliseconds)) ms after the call started"
+} else {
+  # Stopped by hand, so what was recorded can still be compared.
+  Note "FAIL the recording didn't stop when the call ended"
+  $rect = New-Object KapyScreen+RECT
+  [KapyScreen]::GetWindowRect((Control), [ref] $rect) | Out-Null
+  [KapyPointer]::SetCursorPos([int](($rect.Left + $rect.Right) / 2), [int](($rect.Top + $rect.Bottom) / 2)) | Out-Null
+  Start-Sleep -Milliseconds 800
+  Click-Named 'Stop' 3 | Out-Null
+  [KapyPointer]::SetCursorPos(200, 500) | Out-Null
+  Start-Sleep 3
+}
 Start-Sleep 3
 $recorder.WaitForExit()
 Receive-Job $sampler -Wait | Out-Null
+$watchLog.WaitForExit(15000) | Out-Null
 Note "front at the end: $(Front)"
 
 # What was kept.
