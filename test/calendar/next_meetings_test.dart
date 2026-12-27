@@ -161,6 +161,41 @@ void main() {
       ));
     });
 
+    test('with the time left off, one in its first ten minutes stays now, '
+        'however soon the next one starts', () {
+      final standup = _meeting('Standup', DateTime(2027, 1, 8, 10, 30));
+      final review = _meeting('Design review', DateTime(2027, 1, 8, 10, 40));
+      final now = DateTime(2027, 1, 8, 10, 33);
+      expect(meetingCountdown([standup, review], now, _clock24), (
+        name: 'Design review',
+        count: 1,
+        when: 'in 7m',
+        at: 'in 7 min',
+        now: false,
+        onlyMeetings: false,
+      ), reason: 'with the time left on, the next one takes over');
+      expect(
+        meetingCountdown([standup, review], now, _clock24, choice: noTimeLeft),
+        (
+          name: 'Standup',
+          count: 1,
+          when: 'now',
+          at: 'now',
+          now: true,
+          onlyMeetings: false,
+        ),
+      );
+      expect(
+        meetingCountdown(
+          [standup, review],
+          DateTime(2027, 1, 8, 10, 40),
+          _clock24,
+          choice: noTimeLeft,
+        )?.name,
+        'Design review',
+      );
+    });
+
     test('with the time left off, a meeting shorter than ten minutes is on '
         'now only until it ends', () {
       final quick = _meeting(

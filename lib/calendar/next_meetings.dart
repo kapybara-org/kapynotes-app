@@ -295,7 +295,8 @@ MeetingCountdown? meetingCountdown(
   ];
   final next = timed.where((event) => event.start.isAfter(now)).firstOrNull;
   CalendarEvent? shown;
-  if (next != null &&
+  if (choice.timeLeft &&
+      next != null &&
       running.isNotEmpty &&
       next.start.difference(now) <= NextMeetings.nextSoon) {
     shown = next;
