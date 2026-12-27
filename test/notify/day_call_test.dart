@@ -215,19 +215,31 @@ void main() {
   });
 
   group('the words', () {
-    TalkLine line(bool kapy, String text) =>
-        TalkLine(kapy: kapy, turn: 1, text: text);
+    TalkLine line(bool kapy, String text, [int turn = 1]) =>
+        TalkLine(kapy: kapy, turn: turn, text: text);
 
     test('are the person\'s finished turns alone, one paragraph each', () {
       expect(
         dayCallWords([
-          line(true, 'How was your day?'),
-          line(false, '  Long.  '),
-          line(true, 'Long how?')..cut = true,
-          line(false, ''),
-          line(false, 'Meetings, mostly.'),
+          line(true, 'How was your day?', 1),
+          line(false, '  Long.  ', 2),
+          line(true, 'Long how?', 3)..cut = true,
+          line(false, '', 4),
+          line(false, 'Meetings, mostly.', 4),
         ]),
         'Long.\n\nMeetings, mostly.',
+      );
+    });
+
+    test('pieces of one turn, heard at its pauses, read as one paragraph', () {
+      expect(
+        dayCallWords([
+          line(false, 'Long day.', 2),
+          line(false, 'The deck went out at four.', 2),
+          line(true, 'That sounds like a lot.', 2),
+          line(false, 'Then I walked home.', 4),
+        ]),
+        'Long day. The deck went out at four.\n\nThen I walked home.',
       );
     });
 

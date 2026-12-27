@@ -20,13 +20,19 @@ bool dayCallOffered({
     talkTimeLeft > Duration.zero;
 
 /// What a call from the day's question leaves in the day's entry: the
-/// person's own words, each turn as the listener finished hearing it, in
-/// the order they said them, and never a word of Kapy's. Empty when they
-/// said nothing.
-String dayCallWords(Iterable<TalkLine> lines) => [
-  for (final line in lines)
-    if (!line.kapy && line.text.trim().isNotEmpty) line.text.trim(),
-].join('\n\n');
+/// person's own words as the listener finished hearing them, in the order
+/// they said them, one paragraph a turn (the server sends a turn's pieces
+/// as each pause comes), and never a word of Kapy's. Empty when they said
+/// nothing.
+String dayCallWords(Iterable<TalkLine> lines) {
+  final turns = <int, List<String>>{};
+  for (final line in lines) {
+    final text = line.text.trim();
+    if (line.kapy || text.isEmpty) continue;
+    (turns[line.turn] ??= []).add(text);
+  }
+  return [for (final pieces in turns.values) pieces.join(' ')].join('\n\n');
+}
 
 /// What a call put in a day's entry, to take back with Undo.
 class DayCallKept {
