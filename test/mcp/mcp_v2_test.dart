@@ -520,6 +520,43 @@ void main() {
       },
     );
 
+    test('create_note leaves out a heading that says what the title does, '
+        'as Markdown import does (KAP-1030)', () async {
+      Future<String> body(String title, String text) async {
+        final note =
+            (await ok('create_note', {'title': title, 'body': text}))['note']!
+                as Map<String, Object?>;
+        return f.notes.byId(note['id']! as String)!.body;
+      }
+
+      expect(
+        await body('Trip budget', '# Trip budget\n\nFlights 420\n- [ ] Book'),
+        'Trip budget\nFlights 420\n- [ ] Book',
+      );
+      expect(
+        await body('Trip budget', '\n## **Trip  Budget** ##\nFlights'),
+        'Trip budget\nFlights',
+      );
+      expect(await body('Trip budget', '# Trip budget'), 'Trip budget');
+      // Any other opening stays as the assistant wrote it.
+      expect(
+        await body('Trip budget', '# Costs\nFlights'),
+        'Trip budget\n# Costs\nFlights',
+      );
+      expect(
+        await body('Trip budget', 'Trip budget\nFlights'),
+        'Trip budget\nTrip budget\nFlights',
+      );
+      expect(
+        await body('Trip budget', 'Flights\n# Trip budget'),
+        'Trip budget\nFlights\n# Trip budget',
+      );
+      expect(
+        await body('Trip budget', '#Trip budget\nFlights'),
+        'Trip budget\n#Trip budget\nFlights',
+      );
+    });
+
     test('create_note tags and pins, and list_notes filters by both', () async {
       final note =
           (await ok('create_note', {
