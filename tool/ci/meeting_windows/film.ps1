@@ -275,6 +275,7 @@ Receive-Job $sampler -Wait | Out-Null
 $watchLog.WaitForExit(15000) | Out-Null
 Note "front at the end: $(Front)"
 
+Copy-Item (Join-Path $env:TEMP 'kapy-meeting-debug.txt') $Out -ErrorAction SilentlyContinue
 # What was kept.
 $support = Join-Path $env:APPDATA 'com.kapybara\Kapy Notes\meetings'
 Get-ChildItem $support -Recurse -ErrorAction SilentlyContinue | Format-Table FullName, Length | Out-Host

@@ -383,6 +383,17 @@ class Capture {
   }
 
   ~Capture() {
+    {
+      wchar_t path[MAX_PATH];
+      ::GetTempPathW(MAX_PATH, path);
+      wcscat_s(path, L"kapy-meeting-debug.txt");
+      FILE* f = _wfopen(path, L"a");
+      if (f) {
+        fprintf(f, "capture %d ch: packets %llu silent %llu zero %llu low %llu gaps %llu\n",
+                channels_, debug_packets_, debug_silent_, debug_zero_, debug_low_, debug_gaps_);
+        fclose(f);
+      }
+    }
     Stop();
     if (event_) ::CloseHandle(event_);
   }
@@ -420,6 +431,16 @@ class Capture {
         }
       }
       capture_->ReleaseBuffer(frames);
+      // DEBUG (win-check only)
+      ++debug_packets_;
+      if (silent) ++debug_silent_;
+      if (flags & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY) ++debug_gaps_;
+      {
+        int peak = 0;
+        for (UINT32 i = 0; i < frames; ++i) peak = std::max(peak, std::abs((int)mono_[i]));
+        if (!silent && peak < 400) ++debug_low_;
+        if (peak == 0) ++debug_zero_;
+      }
       if (frames > 0) take(mono_.data(), frames, at, silent);
     }
   }
@@ -459,6 +480,8 @@ class Capture {
   int channels_ = 1;
   bool started_ = false;
   std::vector<int16_t> mono_;
+  unsigned long long debug_packets_ = 0, debug_silent_ = 0, debug_zero_ = 0,
+                     debug_low_ = 0, debug_gaps_ = 0;
 };
 
 // What one capture gave: a copy, mono, and when its first sample was
