@@ -20,6 +20,7 @@ import '../test/support/store_updates.dart';
 import 'offline_binding.dart';
 import 'rates_support.dart';
 import 'screenshot.dart';
+import 'touches.dart';
 
 class _MemoryStore extends LocalStore {
   _MemoryStore() : super(fileName: 'phone-tab-swipe-integration.json');
@@ -49,61 +50,6 @@ const _bodies = [
   'Recipe: dal\nRed lentils, cumin, garlic',
   'Ideas\nA calmer onboarding',
 ];
-
-/// The finger, drawn over the app for the recording: a simulator's own
-/// recording shows no touches, and the test's swipes don't come from it.
-class _Touches extends StatefulWidget {
-  const _Touches({required this.child});
-
-  final Widget child;
-
-  @override
-  State<_Touches> createState() => _TouchesState();
-}
-
-class _TouchesState extends State<_Touches> {
-  final _down = <int, Offset>{};
-
-  void _put(PointerEvent event) =>
-      setState(() => _down[event.pointer] = event.localPosition);
-
-  void _lift(PointerEvent event) => setState(() => _down.remove(event.pointer));
-
-  @override
-  Widget build(BuildContext context) => Directionality(
-    textDirection: TextDirection.ltr,
-    child: Listener(
-      behavior: HitTestBehavior.translucent,
-      onPointerDown: _put,
-      onPointerMove: _put,
-      onPointerUp: _lift,
-      onPointerCancel: _lift,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          widget.child,
-          for (final at in _down.values)
-            Positioned(
-              left: at.dx - 22,
-              top: at.dy - 22,
-              child: const IgnorePointer(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: Color(0x55000000),
-                    border: Border.fromBorderSide(
-                      BorderSide(color: Color(0xCCFFFFFF), width: 2),
-                    ),
-                  ),
-                  child: SizedBox.square(dimension: 44),
-                ),
-              ),
-            ),
-        ],
-      ),
-    ),
-  );
-}
 
 Map<String, Object?> _note(int i) {
   final edited = _now.subtract(Duration(hours: 5 * i + 1));
@@ -139,7 +85,7 @@ void main() {
     await library.reconcileNow();
     final ai = FakeKapyAi(pro: true)..set(model: KapyModel.cloud);
     await tester.pumpWidget(
-      _Touches(
+      Touches(
         child: KapyNotesApp(
           store: store,
           storeUpdates: quietStoreUpdates(store),
@@ -201,7 +147,9 @@ void main() {
     }
 
     Offset row(Finder rows) => tester.getCenter(rows.hitTestable().at(1));
-    final search = tester.getCenter(find.textContaining('Search').first);
+    final title = tester.getRect(
+      find.byKey(const ValueKey('home-title-notes')),
+    );
     final pin = find.byWidgetPredicate(
       (widget) =>
           widget.key is ValueKey<String> &&
@@ -213,9 +161,9 @@ void main() {
       anyOf(isNull, startsWith('no host')),
     );
     addTearDown(() => deviceAction('record-stop'));
-    // Slanted 20° from the search well, a slow drag: on to Tasks.
+    // Slanted 20° from beside the title, a slow drag: on to Tasks.
     await swipe(
-      Offset(size.width * 0.75, search.dy),
+      Offset(size.width * 0.75, title.center.dy + 44),
       -size.width * 0.5,
       20,
       300,
@@ -253,7 +201,7 @@ void main() {
     await swipe(Offset(size.width * 0.8, row(rows).dy), -120, 0, 250);
     expect(tab(), PhoneTab.notes);
     expect(pin.hitTestable(), findsOneWidget);
-    await tester.tapAt(Offset(size.width / 2, search.dy + 60));
+    await tester.tapAt(Offset(size.width / 2, title.bottom + 24));
     await tester.pumpAndSettle();
     expect(pin.hitTestable(), findsNothing);
     // Right along the bar, from Notes' tab, the selection under the finger:
@@ -265,21 +213,30 @@ void main() {
       250,
     );
     expect(tab(), PhoneTab.tasks);
-    // From Tasks' search field, which hasn't the keyboard: on to Calendar.
-    final field = find.byType(EditableText).hitTestable();
-    await swipe(tester.getCenter(field.first), -size.width * 0.4, 0, 250);
+    // From the top of Tasks' list: on to Calendar.
+    await swipe(
+      Offset(size.width * 0.7, size.height * 0.35),
+      -size.width * 0.4,
+      0,
+      250,
+    );
     expect(tab(), PhoneTab.calendar);
-    // From the middle of Calendar's day: on to Kapy AI.
+    // Calendar is the last tab: on from the middle of its day, it stays.
     await swipe(
       Offset(size.width * 0.7, size.height * 0.6),
       -size.width * 0.4,
       0,
       250,
     );
-    expect(tab(), PhoneTab.kapyAi);
-    // From Kapy AI's own field: back to Calendar.
-    await swipe(tester.getCenter(field.last), size.width * 0.4, 0, 250);
     expect(tab(), PhoneTab.calendar);
+    // And back: Tasks.
+    await swipe(
+      Offset(size.width * 0.3, size.height * 0.6),
+      size.width * 0.4,
+      0,
+      250,
+    );
+    expect(tab(), PhoneTab.tasks);
     await deviceAction('record-stop');
     binding.shouldPropagateDevicePointerEvents = false;
   });

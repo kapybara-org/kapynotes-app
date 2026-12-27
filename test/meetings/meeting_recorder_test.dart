@@ -27,12 +27,14 @@ void main() {
   late FakeMeetingAudio audio;
   late MeetingRecorder recorder;
 
-  MeetingRecorder make({MeetingFileWriter? write}) => MeetingRecorder(
-    audio: audio,
-    folders: () async => root,
-    callEndGrace: _grace,
-    write: write,
-  );
+  MeetingRecorder make({MeetingFileWriter? write, Duration? longest}) =>
+      MeetingRecorder(
+        audio: audio,
+        folders: () async => root,
+        callEndGrace: _grace,
+        longest: longest ?? MeetingRecorder.longestRecording,
+        write: write,
+      );
 
   setUp(() async {
     root = await Directory.systemTemp.createTemp('meetings');
@@ -555,6 +557,70 @@ void main() {
     });
   });
 
+  group('a very long recording', () {
+    const longest = Duration(milliseconds: 150);
+
+    /// What the recorder went through up to the next recording, and the
+    /// folders then: taken as that recording starts, so a runner however
+    /// slow can't let a later split in.
+    Future<({List<MeetingRecorderState> seen, List<FileSystemEntity> folders})>
+    untilNext([Future<void> Function()? during]) async {
+      final seen = <MeetingRecorderState>[];
+      final next =
+          Completer<
+            ({List<MeetingRecorderState> seen, List<FileSystemEntity> folders})
+          >();
+      void note() {
+        final state = recorder.value;
+        seen.add(state);
+        if (state is Recording &&
+            seen.any((one) => one is Ended) &&
+            !next.isCompleted) {
+          next.complete((seen: List.of(seen), folders: root.listSync()));
+        }
+      }
+
+      recorder.addListener(note);
+      try {
+        await during?.call();
+        return await next.future.timeout(const Duration(seconds: 10));
+      } finally {
+        recorder.removeListener(note);
+      }
+    }
+
+    test('goes on as the next recording, the first kept whole', () async {
+      recorder.dispose();
+      recorder = make(longest: longest);
+      await recorder.init();
+      await recorder.record(call: _zoom);
+      audio.play(const Duration(seconds: 2));
+      final (:seen, :folders) = await untilNext();
+      final ended = seen.whereType<Ended>().single;
+      expect(ended.reason, EndReason.split);
+      expect(ended.tracks!.room, isNotNull);
+      expect((seen.last as Recording).call, _zoom);
+      expect(folders, hasLength(2));
+    });
+
+    test('off the record, it waits for Resume to start the next', () async {
+      recorder.dispose();
+      recorder = make(longest: longest);
+      await recorder.init();
+      await recorder.record(call: _zoom);
+      audio.play(const Duration(seconds: 1));
+      await recorder.pause();
+      await settle(longest * 2);
+      expect(recorder.value, isA<OffTheRecord>());
+      expect(root.listSync(), hasLength(1));
+
+      final (:seen, :folders) = await untilNext(recorder.resume);
+      expect(seen.whereType<Ended>().single.reason, EndReason.split);
+      expect(seen.last, isA<Recording>());
+      expect(folders, hasLength(2));
+    });
+  });
+
   group('what was recorded is not lost', () {
     test('a full disk ends the recording and keeps it', () async {
       await recorder.record();
@@ -757,6 +823,31 @@ void main() {
       await recorder.stopAndDelete();
       expect(root.listSync(), isEmpty);
     });
+
+    test('record asks instead while its note would have no room', () async {
+      await following((_) => MeetingStart.record);
+      recorder.hasRoom = () async => false;
+      audio.startCall(_zoom);
+      for (var i = 0; i < 400 && recorder.value is! Asked; i++) {
+        await settle();
+      }
+      expect((recorder.value as Asked).call, _zoom);
+      expect(audio.calledLog, isNot(contains('start')));
+    });
+
+    test(
+      'record asks instead when whether there is room cannot be told',
+      () async {
+        await following((_) => MeetingStart.record);
+        recorder.hasRoom = () async => throw StateError('no account yet');
+        audio.startCall(_zoom);
+        for (var i = 0; i < 400 && recorder.value is! Asked; i++) {
+          await settle();
+        }
+        expect((recorder.value as Asked).call, _zoom);
+        expect(audio.calledLog, isNot(contains('start')));
+      },
+    );
 
     test('a call going quiet keeps that it started by itself', () async {
       await following((_) => MeetingStart.record);

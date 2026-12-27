@@ -70,17 +70,19 @@ String meetingMention(
     : meeting.title;
 
 /// The meeting line under a meeting note's title (V08, P04): a quiet chip
-/// with the meeting's time and people that opens its Details. Null for a
-/// note made from no meeting.
+/// with the meeting's time and people that opens its Details, and
+/// [recorded], the meeting's recording, after it. Only [recorded] for a
+/// note made from no meeting, and null without either.
 Widget? noteMeetingLine(
   BuildContext context, {
   required String noteId,
   required String noteTitle,
   required bool phone,
+  Widget? recorded,
 }) {
   final meeting = NoteDayScope.maybeOf(context)?.meetingOf(noteId);
   final scope = MeetingLineScope.maybeOf(context);
-  if (meeting == null || scope == null) return null;
+  if (meeting == null || scope == null) return recorded;
   final line = MeetingLine(
     meeting: meeting,
     noteTitle: noteTitle,
@@ -89,13 +91,15 @@ Widget? noteMeetingLine(
     onTap: () => scope.open(noteId, meeting),
   );
   final recording = scope.recording;
-  if (recording == null) return line;
+  if (recording == null && recorded == null) return line;
   return Row(
     mainAxisSize: MainAxisSize.min,
     spacing: 6,
     children: [
       Flexible(child: line),
-      MeetingNoteRecord(control: recording, meeting: meeting, phone: phone),
+      if (recording != null)
+        MeetingNoteRecord(control: recording, meeting: meeting, phone: phone),
+      ?recorded,
     ],
   );
 }

@@ -7,6 +7,7 @@ import '../../core/theme.dart';
 import '../../core/toast.dart';
 import '../../sync/joining.dart';
 import '../../sync/spaces.dart';
+import '../context_menu.dart';
 import '../control_surface.dart';
 import '../settings_rows.dart' show SettingsSwitch;
 import 'joining_ui.dart';
@@ -96,7 +97,7 @@ class SpaceLinkPanel extends StatefulWidget {
 }
 
 class _SpaceLinkPanelState extends State<SpaceLinkPanel> {
-  final _menu = GlobalKey<PopupMenuButtonState<LinkAccess>>();
+  final _picker = GlobalKey();
 
   @override
   void initState() {
@@ -152,11 +153,33 @@ class _SpaceLinkPanelState extends State<SpaceLinkPanel> {
     if (link == null) {
       // Nothing to copy yet. Which link to make is the owner's to say, and
       // the menu is where they say it.
-      _menu.currentState?.showButtonMenu();
+      unawaited(_openMenu());
       return;
     }
     await _toClipboard(link);
     if (mounted) Toast.show(context, 'Link copied');
+  }
+
+  /// Who the link lets in, in a menu under the field, the one now ticked.
+  Future<void> _openMenu() async {
+    final field = _picker.currentContext;
+    final box = field?.findRenderObject() as RenderBox?;
+    if (field == null || box == null || !widget.enabled) return;
+    final access = LinkAccess.of(_link);
+    final chosen = await showKapyContextMenu<LinkAccess>(
+      context: field,
+      globalPosition: box.localToGlobal(Offset(0, box.size.height)),
+      items: [
+        for (final option in LinkAccess.values)
+          PopupMenuItem<LinkAccess>(
+            key: ValueKey('link-access-${option.name}'),
+            value: option,
+            height: AppControlMetrics.menuRow(touch: kMinInteractiveDimension),
+            child: _AccessRow(access: option, chosen: option == access),
+          ),
+      ],
+    );
+    if (chosen != null && mounted) await _choose(chosen);
   }
 
   Future<void> _choose(LinkAccess access) async {
@@ -264,24 +287,16 @@ class _SpaceLinkPanelState extends State<SpaceLinkPanel> {
         side: BorderSide(color: context.palette.controlBorder),
         borderRadius: BorderRadius.circular(AppRadii.control),
       ),
-      child: PopupMenuButton<LinkAccess>(
-        key: _menu,
-        enabled: enabled,
-        tooltip: 'Who the link lets in',
-        position: PopupMenuPosition.under,
-        onSelected: _choose,
-        itemBuilder: (context) => [
-          for (final option in LinkAccess.values)
-            PopupMenuItem<LinkAccess>(
-              key: ValueKey('link-access-${option.name}'),
-              value: option,
-              child: _AccessRow(access: option, chosen: option == access),
-            ),
-        ],
-        child: _AccessField(
-          key: const ValueKey('link-access'),
-          access: access,
-          enabled: enabled,
+      child: Tooltip(
+        message: 'Who the link lets in',
+        child: InkWell(
+          key: _picker,
+          onTap: enabled ? _openMenu : null,
+          child: _AccessField(
+            key: const ValueKey('link-access'),
+            access: access,
+            enabled: enabled,
+          ),
         ),
       ),
     );

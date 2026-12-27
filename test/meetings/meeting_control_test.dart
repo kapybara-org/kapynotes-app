@@ -292,6 +292,32 @@ void main() {
       });
     });
 
+    test('with no room for its note, Record says so and records nothing', () {
+      fakeAsync((time) {
+        make();
+        var said = 0;
+        control
+          ..hasRoom = (() async => false)
+          ..noRoom = () => said++;
+        recorder.value = const Asked(_zoom);
+        unawaited(control.record());
+        time.flushMicrotasks();
+        expect(said, 1);
+        expect(
+          control.face,
+          isA<ControlAsking>(),
+          reason: 'the question stays',
+        );
+        expect(recorder.value, isA<Asked>());
+
+        control.hasRoom = () async => true;
+        unawaited(control.record());
+        time.flushMicrotasks();
+        expect(said, 1);
+        expect(control.face, isA<ControlFirstTime>());
+      });
+    });
+
     test('Not now from the first-time sheet goes quiet', () {
       fakeAsync((time) {
         make();
@@ -830,6 +856,208 @@ void main() {
     expect(soundLevel(0.0316), closeTo(0.5, 0.01));
     expect(soundLevel(0.316), closeTo(1, 0.01));
     expect(soundLevel(1), 1);
+  });
+
+  group('after the call', () {
+    const ready = NotesReady(
+      noteId: 'n1',
+      title: 'Standup',
+      length: Duration(minutes: 12),
+      todos: 2,
+      holds: NotesHold.notes,
+    );
+
+    late MeetingRecorder recorder;
+    late MeetingControl control;
+
+    void make() {
+      recorder = MeetingRecorder(
+        audio: FakeMeetingAudio(),
+        folders: () => throw StateError('never records here'),
+      );
+      control = MeetingControl(recorder: recorder, prefs: prefs, copy: copy);
+      recorder.value = const Ended(EndReason.callEnded, null);
+    }
+
+    void dispose() {
+      control.dispose();
+      recorder.dispose();
+    }
+
+    test('Writing stays while it should take less than its time', () {
+      fakeAsync((time) {
+        make();
+        control.writing('Standup', const Duration(seconds: 20));
+        expect(control.face, isA<ControlWriting>());
+        time.elapse(const Duration(seconds: 25));
+        expect((control.face as ControlWriting).left, isNull);
+        control.ready(ready);
+        expect(control.face, isA<ControlReady>());
+        dispose();
+      });
+    });
+
+    test('a short Writing that overstays goes in the end', () {
+      fakeAsync((time) {
+        make();
+        control.writing('Standup', const Duration(seconds: 20));
+        time.elapse(const Duration(seconds: 49));
+        expect(control.face, isA<ControlWriting>());
+        time.elapse(const Duration(seconds: 2));
+        expect(control.face, isA<ControlHidden>());
+        dispose();
+      });
+    });
+
+    test('a long Writing, or one nobody can time, goes after its time, but '
+        'not while pointed at', () {
+      fakeAsync((time) {
+        make();
+        control.writing('Standup', const Duration(minutes: 9));
+        time.elapse(MeetingControl.writingFor);
+        expect(control.face, isA<ControlHidden>());
+
+        control.writing('Standup', null);
+        control.hover(true);
+        expect((control.face as ControlWriting).open, isTrue);
+        time.elapse(MeetingControl.writingFor * 2);
+        expect(control.face, isA<ControlWriting>());
+        control.hover(false);
+        expect(control.face, isA<ControlHidden>());
+
+        control.ready(ready);
+        expect(control.face, isA<ControlReady>(), reason: 'it comes anyway');
+        dispose();
+      });
+    });
+
+    test('Notes are ready goes by itself, later while pointed at', () {
+      fakeAsync((time) {
+        make();
+        control.ready(ready);
+        time.elapse(MeetingControl.readyFor ~/ 2);
+        control.hover(true);
+        time.elapse(MeetingControl.readyFor * 2);
+        expect(control.face, isA<ControlReady>());
+        control.hover(false);
+        time.elapse(MeetingControl.readyFor - const Duration(milliseconds: 1));
+        expect(control.face, isA<ControlReady>());
+        time.elapse(const Duration(milliseconds: 1));
+        expect(control.face, isA<ControlHidden>());
+        dispose();
+      });
+    });
+
+    test(
+      'a new call\'s question replaces either, and they don\'t come back',
+      () {
+        fakeAsync((time) {
+          make();
+          control.ready(ready);
+          recorder.value = const Asked(_zoom);
+          expect(control.face, isA<ControlAsking>());
+          control.notNow();
+          expect(control.face, isA<ControlHidden>());
+
+          recorder.value = const Ended(EndReason.callEnded, null);
+          control.writing('Standup', const Duration(seconds: 10));
+          recorder.value = const Asked(_zoom);
+          expect(control.face, isA<ControlAsking>());
+          dispose();
+        });
+      },
+    );
+
+    test('the later of two finished calls shows, never both', () {
+      fakeAsync((time) {
+        make();
+        control.ready(ready);
+        control.writing('Retro', const Duration(seconds: 30));
+        expect((control.face as ControlWriting).title, 'Retro');
+        control.ready(
+          const NotesReady(
+            noteId: 'n2',
+            title: 'Retro',
+            length: Duration(minutes: 30),
+            todos: 0,
+            holds: NotesHold.words,
+          ),
+        );
+        expect((control.face as ControlReady).notes.noteId, 'n2');
+        control.closeReady();
+        expect(control.face, isA<ControlHidden>());
+        dispose();
+      });
+    });
+
+    test('the part before a Split here says nothing while recording goes '
+        'on', () {
+      fakeAsync((time) {
+        make();
+        recorder.value = _recording();
+        control.writing('Standup', const Duration(seconds: 30));
+        control.ready(ready);
+        expect(control.face, isA<ControlStarted>());
+        time.elapse(MeetingControl.startedFor);
+        expect(control.face, isA<ControlLive>());
+        recorder.value = const Ended(EndReason.stopped, null);
+        expect(control.face, isA<ControlHidden>());
+        dispose();
+      });
+    });
+
+    test('a recording that starts puts either away for good', () {
+      fakeAsync((time) {
+        make();
+        control.ready(ready);
+        recorder.value = _recording();
+        time.elapse(MeetingControl.startedFor);
+        recorder.value = const Ended(EndReason.stopped, null);
+        expect(control.face, isA<ControlHidden>());
+
+        control.writing('Standup', null);
+        recorder.value = _recording();
+        time.elapse(MeetingControl.startedFor);
+        recorder.value = const Ended(EndReason.stopped, null);
+        expect(control.face, isA<ControlHidden>());
+        dispose();
+      });
+    });
+
+    test('Writing asked for while recording goes on says nothing after', () {
+      fakeAsync((time) {
+        make();
+        recorder.value = _recording();
+        control.writing('Standup', const Duration(seconds: 30));
+        time.elapse(MeetingControl.startedFor);
+        recorder.value = const Ended(EndReason.stopped, null);
+        expect(control.face, isA<ControlHidden>());
+        dispose();
+      });
+    });
+
+    test('an opened Writing stays past its time until it is closed', () {
+      fakeAsync((time) {
+        make();
+        control.writing('Standup', null);
+        control.toggleOpen();
+        time.elapse(MeetingControl.writingFor * 2);
+        expect((control.face as ControlWriting).open, isTrue);
+        control.toggleOpen();
+        expect(control.face, isA<ControlHidden>());
+        dispose();
+      });
+    });
+
+    test('a note already in front ends Writing and shows nothing', () {
+      fakeAsync((time) {
+        make();
+        control.writing('Standup', const Duration(seconds: 30));
+        control.ready(null);
+        expect(control.face, isA<ControlHidden>());
+        dispose();
+      });
+    });
   });
 }
 

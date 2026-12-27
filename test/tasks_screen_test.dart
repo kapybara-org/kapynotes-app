@@ -197,116 +197,24 @@ void main() {
     Finder phoneRow(String words) =>
         find.byKey(ValueKey('phone-task-${item(words).id}'));
 
-    testWidgets('a phone searches by the task\'s words and its note\'s name, '
-        'across Up next, the pair and the rest of the list', (tester) async {
-      await setUpTasks(tester, errands);
-      await addNotes(['Lisbon trip\n☐ Book the Sintra train\n☐ Pack adapters']);
-      await pumpScreen(tester, phone: true);
-      await tester.tap(find.byKey(const ValueKey('tasks-pair-right')));
-      await settle(tester);
-      expect(find.text('Up next'), findsOneWidget);
-      final upNext = tasks.choiceIn(null).upNext.single.words;
-
-      final field = find.byKey(const ValueKey('tasks-search-field'));
-      await tester.enterText(field, 'lisbon');
-      await settle(tester);
-      expect(phoneRow('Book the Sintra train'), findsOneWidget);
-      expect(phoneRow('Pack adapters'), findsOneWidget);
-      expect(phoneRow('Pay the rent'), findsNothing);
-      expect(
-        find.text('Up next'),
-        findsNothing,
-        reason: 'a search lists matches',
-      );
-      expect(phoneRow(upNext), findsNothing, reason: '$upNext is no match');
-      expect(find.byKey(const ValueKey('tasks-pair')), findsNothing);
-
-      await tester.enterText(field, 'BOOK  sintra');
-      await settle(tester);
-      expect(phoneRow('Book the Sintra train'), findsOneWidget);
-      expect(phoneRow('Pack adapters'), findsNothing);
-
-      await tester.enterText(field, upNext.split(' ').last);
-      await settle(tester);
-      expect(phoneRow(upNext), findsOneWidget);
-      expect(
-        find.text('Up next'),
-        findsNothing,
-        reason: 'a search lists matches',
-      );
-
-      await tester.enterText(field, 'passport');
-      await settle(tester);
-      expect(find.text('No tasks match “passport”.'), findsOneWidget);
-
-      await tester.tap(find.byTooltip('Clear search'));
-      await settle(tester);
-      expect(find.byKey(const ValueKey('tasks-pair')), findsOneWidget);
-      expect(phoneRow('Pack adapters'), findsOneWidget);
-      expect(find.byKey(const ValueKey('tasks-search-empty')), findsNothing);
-    });
-
-    testWidgets('the pair stays while either card matches, and Do now while '
-        'its task does', (tester) async {
-      await setUpTasks(tester, errands);
-      await pumpScreen(tester, phone: true);
-      final field = find.byKey(const ValueKey('tasks-search-field'));
-      await tester.enterText(field, 'flights');
-      await settle(tester);
-      expect(inPair('right', 'Book flights'), findsOneWidget);
-
-      await tester.tap(find.byKey(const ValueKey('tasks-start')));
-      await settle(tester);
-      expect(find.byKey(const ValueKey('tasks-do-now')), findsNothing);
-      await tester.enterText(field, 'report');
-      await settle(tester);
-      expect(find.byKey(const ValueKey('tasks-do-now')), findsOneWidget);
-    });
-
-    testWidgets('on a touch phone, typing never makes the well taller, so the '
-        'list stays put', (tester) async {
-      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
-      await setUpTasks(tester, errands);
-      await pumpScreen(tester, phone: true);
-      final well = find.byKey(const ValueKey('sidebar-search-box'));
-      final empty = tester.getSize(well).height;
-      await tester.enterText(
-        find.byKey(const ValueKey('tasks-search-field')),
-        'sintra',
-      );
-      await settle(tester);
-      expect(find.byTooltip('Clear search'), findsOneWidget);
-      expect(tester.getSize(well).height, empty);
-    });
-
-    testWidgets('the search well is a 44 pt target read as Search tasks, and '
-        'the filter beside it is 44 pt and says what it does', (tester) async {
-      final semantics = tester.ensureSemantics();
+    testWidgets('a phone has no search over the page: the ask bar finds '
+        'tasks (KAP-1000)', (tester) async {
       await setUpTasks(tester, errands);
       await pumpScreen(tester, phone: true, onFilter: (_) {});
-      expect(
-        tester
-            .getSize(find.byKey(const ValueKey('sidebar-search-target')))
-            .height,
-        greaterThanOrEqualTo(44),
-      );
-      expect(find.bySemanticsLabel('Search tasks'), findsOneWidget);
-      expect(
-        tester.getSize(find.byKey(const ValueKey('tasks-filters'))),
-        const Size.square(44),
-      );
-      expect(find.byTooltip('Filter tasks'), findsOneWidget);
+      expect(find.byKey(const ValueKey('tasks-search-field')), findsNothing);
+      expect(find.byType(SidebarSearchField), findsNothing);
+      expect(find.byKey(const ValueKey('tasks-filter-chip')), findsNothing);
       await settle(tester);
-      semantics.dispose();
     });
 
-    testWidgets('a desktop has no search over the page and no filter button', (
-      tester,
-    ) async {
+    testWidgets('a desktop has no Filtered chip over the page', (tester) async {
       await setUpTasks(tester, errands);
-      await pumpScreen(tester, onFilter: (_) {});
-      expect(find.byKey(const ValueKey('tasks-search-field')), findsNothing);
-      expect(find.byKey(const ValueKey('tasks-filters')), findsNothing);
+      await pumpScreen(
+        tester,
+        filter: TaskFilter.note(item('Pay the rent').note.id),
+        onFilter: (_) {},
+      );
+      expect(find.byKey(const ValueKey('tasks-filter-chip')), findsNothing);
       await settle(tester);
     });
 
@@ -334,7 +242,7 @@ void main() {
       ]);
       final picked = <TaskFilter>[];
       await pumpScreen(tester, phone: true, onFilter: picked.add);
-      await tester.tap(find.byKey(const ValueKey('tasks-filters')));
+      tester.state<TasksScreenState>(find.byType(TasksScreen)).openFilters();
       await settle(tester);
 
       String row(String key) => [
@@ -379,7 +287,7 @@ void main() {
         onFilter: picked.add,
       );
       expect(phoneRow('Pay the rent'), findsNothing);
-      await tester.tap(find.byKey(const ValueKey('tasks-filters')));
+      await tester.tap(find.byKey(const ValueKey('tasks-filter-chip-open')));
       await settle(tester);
       await tester.tap(find.byKey(const ValueKey('tasks-filter-menu-done')));
       await settle(tester);
@@ -407,9 +315,7 @@ void main() {
       expect(opened, [item('Renew the domain').note.id]);
     });
 
-    testWidgets('a phone\'s Later is a 44 pt row, and goes while searching', (
-      tester,
-    ) async {
+    testWidgets('a phone\'s Later is a 44 pt row', (tester) async {
       await setUpTasks(tester, errands);
       await addNotes(['Renewal notes\n☐ Renew the domain']);
       final days = await waitingFor('Renewal notes', DateTime(2026, 11, 20));
@@ -418,28 +324,7 @@ void main() {
       await tester.ensureVisible(later);
       expect(find.text('1 task waits for its day'), findsOneWidget);
       expect(tester.getSize(later).height, 44);
-      await tester.enterText(
-        find.byKey(const ValueKey('tasks-search-field')),
-        'rent',
-      );
       await settle(tester);
-      expect(later, findsNothing);
-    });
-
-    testWidgets('while a waiting task matches the search, Later stays with '
-        'the matching count rather than "No tasks match"', (tester) async {
-      await setUpTasks(tester, errands);
-      await addNotes(['Renewal notes\n☐ Renew the domain\n☐ Renew the van']);
-      final days = await waitingFor('Renewal notes', DateTime(2026, 11, 20));
-      await pumpScreen(tester, phone: true, days: days);
-      await tester.enterText(
-        find.byKey(const ValueKey('tasks-search-field')),
-        'domain',
-      );
-      await settle(tester);
-      expect(find.byKey(const ValueKey('tasks-later')), findsOneWidget);
-      expect(find.text('1 task waits for its day'), findsOneWidget);
-      expect(find.byKey(const ValueKey('tasks-search-empty')), findsNothing);
     });
 
     testWidgets('Later with two waiting notes names the soonest day and '
@@ -523,102 +408,6 @@ void main() {
       });
     }
 
-    testWidgets('every typed word must match, not any one of them', (
-      tester,
-    ) async {
-      await setUpTasks(
-        tester,
-        'Errands\n☐ Pay the rent\n☐ Call the bank\n☐ Book flights\n'
-        '☐ Book the Sintra train\n☐ Pack for Sintra',
-      );
-      await pumpScreen(tester, phone: true);
-      await tester.enterText(
-        find.byKey(const ValueKey('tasks-search-field')),
-        'book sintra',
-      );
-      await settle(tester);
-      expect(phoneRow('Book the Sintra train'), findsOneWidget);
-      expect(phoneRow('Book flights'), findsNothing);
-      expect(phoneRow('Pack for Sintra'), findsNothing);
-    });
-
-    testWidgets('"No tasks match" never shows beside a matching pair or Do '
-        'now', (tester) async {
-      await setUpTasks(tester, errands);
-      await pumpScreen(tester, phone: true);
-      final field = find.byKey(const ValueKey('tasks-search-field'));
-      final empty = find.byKey(const ValueKey('tasks-search-empty'));
-      await tester.enterText(field, 'flights');
-      await settle(tester);
-      expect(find.byKey(const ValueKey('tasks-pair')), findsOneWidget);
-      expect(empty, findsNothing);
-
-      await tester.enterText(field, '');
-      await settle(tester);
-      await tester.tap(find.byKey(const ValueKey('tasks-start')));
-      await settle(tester);
-      await tester.enterText(field, 'report');
-      await settle(tester);
-      expect(find.byKey(const ValueKey('tasks-do-now')), findsOneWidget);
-      expect(empty, findsNothing);
-    });
-
-    testWidgets('in the evening, search narrows the card\'s rows, and the card '
-        'goes once none match', (tester) async {
-      await setUpTasks(
-        tester,
-        'Errands\n☐ Done one\n☐ Left one\n☐ Left two',
-        at: DateTime(2026, 11, 19, 18, 30),
-      );
-      await tester.runAsync(
-        () => tasks.setDone(tasks.read().open.first, done: true),
-      );
-      await pumpScreen(tester, phone: true);
-      expect(find.byKey(const ValueKey('tasks-evening')), findsOneWidget);
-      final field = find.byKey(const ValueKey('tasks-search-field'));
-
-      await tester.enterText(field, 'two');
-      await settle(tester);
-      expect(find.byKey(const ValueKey('tasks-evening')), findsOneWidget);
-      expect(phoneRow('Left two'), findsOneWidget);
-      expect(phoneRow('Left one'), findsNothing);
-      expect(find.byKey(const ValueKey('tasks-search-empty')), findsNothing);
-
-      await tester.enterText(field, 'garage');
-      await settle(tester);
-      expect(find.byKey(const ValueKey('tasks-evening')), findsNothing);
-      expect(find.text('No tasks match “garage”.'), findsOneWidget);
-    });
-
-    testWidgets('search narrows Done too, and says so when nothing matches; '
-        'the well and its filter stay', (tester) async {
-      await setUpTasks(tester, errands);
-      for (final words in ['Pay the rent', 'Book flights']) {
-        await tester.runAsync(() => tasks.setDone(item(words), done: true));
-      }
-      await pumpScreen(
-        tester,
-        phone: true,
-        filter: const TaskFilter.done(),
-        onFilter: (_) {},
-      );
-      expect(find.text('Pay the rent'), findsOneWidget);
-      expect(find.text('Book flights'), findsOneWidget);
-      final field = find.byKey(const ValueKey('tasks-search-field'));
-
-      await tester.enterText(field, 'rent');
-      await settle(tester);
-      expect(find.text('Pay the rent'), findsOneWidget);
-      expect(find.text('Book flights'), findsNothing);
-
-      await tester.enterText(field, 'garage');
-      await settle(tester);
-      expect(find.text('Pay the rent'), findsNothing);
-      expect(find.text('No tasks match “garage”.'), findsOneWidget);
-      expect(field, findsOneWidget);
-      expect(find.byKey(const ValueKey('tasks-filters')), findsOneWidget);
-    });
-
     testWidgets("every task's box is the 16 px circle, open or ticked on the "
         'page and ticked in the Done view, on a phone and on the desktop', (
       tester,
@@ -652,46 +441,33 @@ void main() {
       }
     });
 
-    testWidgets('Clear empties the search and keeps the keyboard up, from a '
-        '32 pt button', (tester) async {
+    testWidgets('while a filter is on, a Filtered chip names it, opens the '
+        'filters, and its × clears it', (tester) async {
       await setUpTasks(tester, errands);
-      await pumpScreen(tester, phone: true);
-      final field = find.byKey(const ValueKey('tasks-search-field'));
-      await tester.tap(field);
-      await tester.enterText(field, 'rent');
-      await settle(tester);
-      final focus = tester.widget<TextField>(field).focusNode!;
-      expect(focus.hasFocus, isTrue);
-      final clear = find.byTooltip('Clear search');
-      expect(tester.getSize(clear), const Size.square(32));
-
-      await tester.tap(clear);
-      await settle(tester);
-      expect(tester.widget<TextField>(field).controller!.text, isEmpty);
-      expect(focus.hasFocus, isTrue);
-    });
-
-    testWidgets('the filter button carries its dot while a filter is on', (
-      tester,
-    ) async {
-      await setUpTasks(tester, errands);
-      final dot = find.byKey(const ValueKey('phone-filters-dot'));
-      await pumpScreen(tester, phone: true, onFilter: (_) {});
-      expect(dot, findsNothing);
-      await pumpScreen(
-        tester,
-        phone: true,
-        filter: TaskFilter.note(item('Pay the rent').note.id),
-        onFilter: (_) {},
-      );
-      expect(dot, findsOneWidget);
+      final chip = find.byKey(const ValueKey('tasks-filter-chip'));
+      final picked = <TaskFilter>[];
+      await pumpScreen(tester, phone: true, onFilter: picked.add);
+      expect(chip, findsNothing);
       await pumpScreen(
         tester,
         phone: true,
         filter: const TaskFilter.done(),
-        onFilter: (_) {},
+        onFilter: picked.add,
       );
-      expect(dot, findsOneWidget);
+      expect(chip, findsOneWidget);
+      expect(find.text('Filtered: Done'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('tasks-filter-chip-open')));
+      await settle(tester);
+      expect(
+        find.byKey(const ValueKey('tasks-filter-menu-all')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('tasks-filter-menu-all')));
+      await settle(tester);
+      expect(picked, [const TaskFilter.all()]);
+      await tester.tap(find.byKey(const ValueKey('tasks-filter-chip-clear')));
+      await settle(tester);
+      expect(picked.last, const TaskFilter.all());
     });
 
     testWidgets('a phone marks each pick in Up next with its dot, and the '
@@ -1290,24 +1066,6 @@ void main() {
         await settle(tester);
       });
     }
-
-    testWidgets('a search on a phone keeps the gap under the pair where the '
-        'heading was', (tester) async {
-      await setUpTasks(tester, list(6));
-      await pumpScreen(tester, phone: true);
-      await tester.enterText(
-        find.byKey(const ValueKey('tasks-search-field')),
-        'Errand',
-      );
-      await settle(tester);
-      expect(find.text('Up next'), findsNothing);
-      final first = tasks.choiceIn(null).rest.first;
-      final pair = tester.getRect(find.byKey(const ValueKey('tasks-pair')));
-      final result = tester.getRect(
-        find.byKey(ValueKey('phone-task-${first.id}')),
-      );
-      expect(result.top - pair.bottom, greaterThanOrEqualTo(12));
-    });
 
     for (final narrow in [false, true]) {
       testWidgets(
@@ -2780,19 +2538,12 @@ void main() {
       expect(tester.getCenter(hint).dx, closeTo(screen.center.dx, 0.5));
       final middle =
           (tester.getRect(title).top + tester.getRect(hint).bottom) / 2;
-      final search = tester.getRect(find.byType(SidebarSearchField));
       expect(
         middle,
-        closeTo((search.bottom + screen.bottom - 40) / 2, 1),
+        closeTo((screen.top + screen.bottom - 40) / 2, 1),
         reason:
-            'centred under the search row, over 40 of padding at the '
-            "page's foot (2O9L-0)",
-      );
-      expect(
-        middle + 100,
-        closeTo(483, 1),
-        reason:
-            "a 752 tall page under a 100 tall header: the board's 483 of 852",
+            "centred on the page, with no search row now (KAP-1000), over 40 "
+            "of padding at the page's foot (2O9L-0)",
       );
 
       notes.create(body: 'Chores\n☐ One');
@@ -2821,10 +2572,9 @@ void main() {
       final hint = tester.getRect(find.text('Tap + to add a task.'));
       expect(title.top, greaterThanOrEqualTo(page.top));
       expect(hint.bottom, lessThanOrEqualTo(page.bottom));
-      final search = tester.getRect(find.byType(SidebarSearchField));
       expect(
         (title.top + hint.bottom) / 2,
-        closeTo((search.bottom + page.bottom - 40) / 2, 1),
+        closeTo((page.top + page.bottom - 40) / 2, 1),
       );
       expect(title.center.dx, closeTo(page.center.dx, 0.5));
 

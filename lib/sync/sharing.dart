@@ -487,6 +487,10 @@ class Sharing extends ChangeNotifier {
   Future<Note> _detached(Note note) async {
     final attachments = <NoteAttachmentRef>[];
     for (final ref in note.attachments) {
+      if (ref is NoteMeetingRef) {
+        attachments.add(ref);
+        continue;
+      }
       final hashes = [
         ref.hash,
         if (ref case NoteImageRef(:final thumbHash?)) thumbHash,

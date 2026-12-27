@@ -8,10 +8,11 @@ import '../../ai/task_note.dart';
 import '../../core/theme.dart';
 import '../sidebar_timestamp.dart';
 import 'kapy_ai_parts.dart';
+import 'kapy_ai_web.dart';
 
 /// The card under an answer that changed a note, or suggests a change: what
-/// it did in a line, Undo or Apply, the pages a search read, and Show
-/// changes with each line it took out and put in.
+/// it did in a line, Undo or Apply, what it searched the web for and the
+/// sites it found, and Show changes with each line it took out and put in.
 class KapyAiChange extends StatefulWidget {
   const KapyAiChange({
     super.key,
@@ -287,13 +288,16 @@ class _KapyAiChangeState extends State<KapyAiChange> {
                 padding: const EdgeInsets.fromLTRB(30, 2, 8, 2),
                 child: Text(line, style: quiet),
               ),
-            if (live && act.sources.isNotEmpty) ...[
+            if (live && KapyWebFooter.shows(kapyAi, message))
               Padding(
-                padding: const EdgeInsets.fromLTRB(8, 8, 8, 2),
-                child: Text('Sources', style: quiet),
+                padding: const EdgeInsets.fromLTRB(8, 6, 8, 4),
+                child: KapyWebFooter(
+                  kapyAi: kapyAi,
+                  message: message,
+                  onCard: true,
+                  launch: widget.launch,
+                ),
               ),
-              for (final source in act.sources) _source(source),
-            ],
             if (live && act.lines.isNotEmpty) ...[
               Padding(
                 padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
@@ -436,50 +440,6 @@ class _KapyAiChangeState extends State<KapyAiChange> {
               ),
             ),
           ],
-        ),
-      ),
-    );
-  }
-
-  /// A page the search read, by its site, opening it in the browser.
-  Widget _source(String address) {
-    final palette = context.palette;
-    final uri = Uri.tryParse(address);
-    final site = uri == null || uri.host.isEmpty
-        ? address
-        : uri.host.replaceFirst(RegExp(r'^www\.'), '');
-    return Material(
-      type: MaterialType.transparency,
-      borderRadius: BorderRadius.circular(AppRadii.control),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        hoverColor: palette.kapyMenu,
-        onTap: uri == null || !uri.isScheme('https')
-            ? null
-            : () => unawaited(widget.launch(uri)),
-        child: SizedBox(
-          height: 28,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: Row(
-              children: [
-                KapyIcon(
-                  KapyIcons.linkRounded,
-                  size: 14,
-                  color: palette.textSecondary,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    site,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: kapyText(13, 16, palette.textSubheading),
-                  ),
-                ),
-              ],
-            ),
-          ),
         ),
       ),
     );

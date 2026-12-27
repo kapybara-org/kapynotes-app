@@ -15,6 +15,7 @@ import 'calendar_memory.dart';
 import 'calendar_parts.dart';
 import 'calendar_when.dart';
 import '../tasks/task_marks.dart';
+import '../kapy_ai/kapy_ask_bar.dart' show KapyBarRoom;
 
 /// What can be dragged on the page: a task or a note, never a meeting,
 /// which stays where its calendar puts it.
@@ -538,6 +539,7 @@ class _HoursState extends State<_Hours> {
     final hairline = AppHairline.of(context);
     return SingleChildScrollView(
       controller: _scroll,
+      padding: EdgeInsets.only(bottom: KapyBarRoom.of(context)),
       child: SizedBox(
         height: 24 * _hour + 20,
         child: Padding(
@@ -1193,7 +1195,12 @@ class _DayView extends StatelessWidget {
               child: ColoredBox(
                 color: palette.sidebarBackground,
                 child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
+                  padding: EdgeInsets.fromLTRB(
+                    20,
+                    18,
+                    20,
+                    math.max(24, KapyBarRoom.of(context)),
+                  ),
                   child: pick == null
                       ? _DayLists(args: args, day: day)
                       : CalendarDetails(
@@ -1706,6 +1713,7 @@ class _MonthView extends StatelessWidget {
               ],
             ),
           ),
+        SizedBox(height: KapyBarRoom.of(context)),
       ],
     );
   }
