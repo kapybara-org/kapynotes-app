@@ -176,9 +176,7 @@ Future<String?> showDesktopNotebookMenu(
     inside: folder.depth < folderDepthMax,
   );
   // Change cover…'s Kapy drawings, ready before it opens.
-  for (final asset in NotebookCover.kapyAssets.values) {
-    unawaited(precacheImage(AssetImage(asset), context));
-  }
+  unawaited(NotebookCover.ready(context));
   return showKapyContextMenu<String>(
     context: context,
     globalPosition: at,
