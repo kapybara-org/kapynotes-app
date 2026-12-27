@@ -548,6 +548,7 @@ class NoteListRowFace extends StatelessWidget {
     this.timeHidden = false,
     this.timeMark,
     this.cover,
+    this.inside,
   });
 
   final Note note;
@@ -617,6 +618,11 @@ class NoteListRowFace extends StatelessWidget {
   /// [markOf] (KAP-1008). Null for a note in no notebook, and on a
   /// notebook's own page, where every row's cover would be the same.
   final NotebookLook? cover;
+
+  /// On a notebook's page, the notebook further in that holds the note,
+  /// named quietly after its title (KAP-1008). Null for one of the page's
+  /// own notes.
+  final String? inside;
 
   /// The height of a desktop's one-line row before the reader's text size:
   /// 30 beside a pointer and 44 under a finger, on a tablet's list
@@ -809,7 +815,24 @@ class NoteListRowFace extends StatelessWidget {
               ? mark
               : Center(child: mark),
         ),
-        Expanded(child: name),
+        Expanded(
+          child: switch (inside) {
+            final inside? => Row(
+              spacing: gap,
+              children: [
+                Flexible(child: name),
+                Flexible(
+                  child: HuggedText(
+                    inside,
+                    key: const ValueKey('note-row-inside'),
+                    style: timeStyle(quiet),
+                  ),
+                ),
+              ],
+            ),
+            null => name,
+          },
+        ),
         if (tags.isNotEmpty) TagDots(tags: tags, spacing: 4),
         ...marks,
         Opacity(

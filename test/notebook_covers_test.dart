@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/iconography.dart';
 import 'package:kapy_notes/data/folders.dart';
+import 'package:kapy_notes/ui/hugged_text.dart';
 import 'package:kapy_notes/ui/note_tabs.dart' show NoteTabRow;
 import 'package:kapy_notes/ui/notebook_actions.dart';
 import 'package:kapy_notes/ui/notebook_cover.dart';
@@ -127,6 +128,145 @@ void main() {
         coverIn(find.descendant(of: page, matching: rowOf(call.id))),
         findsNothing,
       );
+    });
+
+    testWidgets("a notebook whose notes are all one level down lists them on "
+        "its page, each with its notebook's cover and name, the path where "
+        'two inside share a name, and never says it is empty', (tester) async {
+      await pumpWindow(tester);
+      final home = goldenFolders.create('Home')!;
+      final trips = goldenFolders.create('Trips', parentId: home.id)!;
+      final garden = goldenFolders.create('Garden', parentId: home.id)!;
+      final tripPlans = goldenFolders.create('Plans', parentId: trips.id)!;
+      final gardenPlans = goldenFolders.create('Plans', parentId: garden.id)!;
+      goldenFolders
+        ..setLook(trips.id, const NotebookLook('wheat', kapy: 'peek'))
+        ..setLook(garden.id, const NotebookLook('moss'))
+        ..setLook(tripPlans.id, const NotebookLook('sea'))
+        ..setLook(gardenPlans.id, const NotebookLook('stone', pattern: 'grid'));
+      final packing = goldenNotes.create(body: 'Packing list');
+      final tomatoes = goldenNotes.create(body: 'Tomatoes');
+      final ferry = goldenNotes.create(body: 'Ferry times');
+      final beds = goldenNotes.create(body: 'Raised beds');
+      goldenFolders
+        ..file([packing.id], trips.id)
+        ..file([tomatoes.id], garden.id)
+        ..file([ferry.id], tripPlans.id)
+        ..file([beds.id], gardenPlans.id);
+      await tester.pumpAndSettle();
+
+      await tapKey(tester, 'rail-notebooks');
+      await tapKey(tester, 'notebook-row-${home.id}');
+      final page = find.byKey(const ValueKey('notebook-page'));
+      Finder onPage(String noteId) =>
+          find.descendant(of: page, matching: rowOf(noteId));
+      String? insideOf(String noteId) => switch (find
+          .descendant(
+            of: onPage(noteId),
+            matching: find.byKey(const ValueKey('note-row-inside')),
+          )
+          .evaluate()
+          .toList()) {
+        [final element] => (element.widget as HuggedText).span.toPlainText(),
+        _ => null,
+      };
+
+      expect(find.text('4 notes · 2 notebooks inside'), findsOneWidget);
+      expect(find.byKey(const ValueKey('notebook-page-empty')), findsNothing);
+      expect(find.text('Nothing here yet'), findsNothing);
+      for (final (note, look, inside) in [
+        (packing, const NotebookLook('wheat', kapy: 'peek'), 'Trips'),
+        (tomatoes, const NotebookLook('moss'), 'Garden'),
+        (ferry, const NotebookLook('sea'), 'Trips › Plans'),
+        (beds, const NotebookLook('stone', pattern: 'grid'), 'Garden › Plans'),
+      ]) {
+        expect(onPage(note.id), findsOneWidget, reason: note.title);
+        expect(markOf(tester, onPage(note.id)), look, reason: note.title);
+        expect(insideOf(note.id), inside, reason: note.title);
+      }
+
+      await tapKey(tester, 'notebook-card-${trips.id}');
+      expect(insideOf(packing.id), isNull, reason: 'one of its own');
+      expect(coverIn(onPage(packing.id)), findsNothing);
+      expect(
+        insideOf(ferry.id),
+        'Plans',
+        reason: 'no other notebook inside Trips is called Plans',
+      );
+
+      await rightClick(tester, onPage(ferry.id));
+      expect(menu, findsOneWidget, reason: 'its row has its own menu');
+      expect(find.text('Move to notebook…'), findsOneWidget);
+    });
+
+    testWidgets("a notebook further in is named by its path where it shares "
+        "a name, in any case, with another inside or with the page's own", (
+      tester,
+    ) async {
+      await pumpWindow(tester);
+      final plans = goldenFolders.create('Plans')!;
+      final trips = goldenFolders.create('Trips', parentId: plans.id)!;
+      final again = goldenFolders.create('Plans', parentId: trips.id)!;
+      final home = goldenFolders.create('Home')!;
+      final work = goldenFolders.create('Work', parentId: home.id)!;
+      final garden = goldenFolders.create('Garden', parentId: home.id)!;
+      final ideas = goldenFolders.create('Ideas', parentId: work.id)!;
+      final more = goldenFolders.create('ideas', parentId: garden.id)!;
+      final ferry = goldenNotes.create(body: 'Ferry times');
+      final pitch = goldenNotes.create(body: 'Pitch');
+      final beds = goldenNotes.create(body: 'Raised beds');
+      goldenFolders
+        ..file([ferry.id], again.id)
+        ..file([pitch.id], ideas.id)
+        ..file([beds.id], more.id);
+      await tester.pumpAndSettle();
+      final page = find.byKey(const ValueKey('notebook-page'));
+      String? insideOf(String noteId) => switch (find
+          .descendant(
+            of: find.descendant(of: page, matching: rowOf(noteId)),
+            matching: find.byKey(const ValueKey('note-row-inside')),
+          )
+          .evaluate()
+          .toList()) {
+        [final element] => (element.widget as HuggedText).span.toPlainText(),
+        _ => null,
+      };
+
+      await tapKey(tester, 'rail-notebooks');
+      await tapKey(tester, 'notebook-row-${plans.id}');
+      expect(insideOf(ferry.id), 'Trips › Plans', reason: "the page's name");
+
+      await tapKey(tester, 'notebook-row-${home.id}');
+      expect(insideOf(pitch.id), 'Work › Ideas');
+      expect(insideOf(beds.id), 'Garden › ideas');
+    });
+
+    testWidgets("a notebook whose only note, further in, waits for a later "
+        "day doesn't say it is empty", (tester) async {
+      await pumpForGolden(
+        tester,
+        size: const Size(1440, 900),
+        brightness: Brightness.dark,
+        withNote: false,
+        withDays: true,
+      );
+      final home = goldenFolders.create('Home')!;
+      final trips = goldenFolders.create('Trips', parentId: home.id)!;
+      final ferry = goldenNotes.create(body: 'Ferry times');
+      goldenFolders.file([ferry.id], trips.id);
+      goldenDays.setDay(ferry.id, DateTime(2026, 9, 5));
+      await tester.pumpAndSettle();
+
+      await tapKey(tester, 'rail-notebooks');
+      await tapKey(tester, 'notebook-row-${home.id}');
+      final page = find.byKey(const ValueKey('notebook-page'));
+      expect(page, findsOneWidget);
+      expect(
+        find.descendant(of: page, matching: rowOf(ferry.id)),
+        findsNothing,
+      );
+      expect(find.byKey(const ValueKey('notebook-page-empty')), findsNothing);
+      expect(find.text('Nothing here yet'), findsNothing);
     });
 
     testWidgets("a tab wears the cover of the notebook it shows or its note "

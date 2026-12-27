@@ -260,6 +260,28 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  // Trips carried over Lisbon, inside it: the pointer refuses and the label
+  // says why.
+  testWidgets('desktop light notebooks, a notebook refused', (tester) async {
+    final made = await seed(tester, brightness: Brightness.light);
+    final drag = await tester.startGesture(
+      tester.getCenter(row(made['trips']!)),
+      kind: PointerDeviceKind.mouse,
+    );
+    await drag.moveBy(const Offset(0, 8));
+    await tester.pump();
+    await drag.moveTo(tester.getCenter(row(made['lisbon']!)));
+    await tester.pump();
+    expect(
+      find.text('Lisbon is inside Trips, so Trips can’t go there'),
+      findsOneWidget,
+    );
+    await drawKapys(tester);
+    await matches('desktop_light_notebook_refused');
+    await drag.up();
+    await tester.pumpAndSettle();
+  });
+
   // What the move says, with Undo: Reading carried into Home.
   testWidgets('desktop dark notebooks, a notebook moved inside another', (
     tester,

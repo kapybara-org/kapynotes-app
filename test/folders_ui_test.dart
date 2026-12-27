@@ -374,11 +374,29 @@ void main() {
         findsOneWidget,
       );
       expect(onPage(rowOf(roadmap.id)), findsOneWidget);
-      for (final note in [call, kickoff]) {
+      expect(
+        find.descendant(
+          of: onPage(rowOf(roadmap.id)),
+          matching: find.byKey(const ValueKey('note-row-inside')),
+        ),
+        findsNothing,
+        reason: 'one of its own says no notebook',
+      );
+      for (final (note, inside) in [(call, 'Clients'), (kickoff, 'Acme')]) {
         expect(
           onPage(rowOf(note.id)),
-          findsNothing,
-          reason: 'its notebook is a card; the page lists its own notes',
+          findsOneWidget,
+          reason: 'a note further in is listed too, as 1.36 listed it',
+        );
+        expect(
+          find.descendant(
+            of: find.descendant(
+              of: onPage(rowOf(note.id)),
+              matching: find.byKey(const ValueKey('note-row-inside')),
+            ),
+            matching: find.text(inside),
+          ),
+          findsOneWidget,
         );
       }
       expect(
@@ -457,7 +475,11 @@ void main() {
           ),
           findsOneWidget,
         );
-        expect(onPage(rowOf(call.id)), findsNothing, reason: 'in Acme');
+        expect(onPage(rowOf(call.id)), findsOneWidget, reason: 'in Acme');
+        expect(
+          onPage(rowOf(renewal.id)),
+          listed ? findsOneWidget : findsNothing,
+        );
       }
 
       counts(listed: false);
