@@ -6016,8 +6016,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// [page] with the bar at its foot, "Search or ask Kapy ⌘K", which opens
   /// ⌘K (KAP-1008, step 4). Drawings has none, so the canvas keeps its foot
-  /// free, and nor does a page too short or, beside a panel, too narrow to
-  /// spare the room. While Kapy AI's panel is open the bar is its composer
+  /// free, and nor does just the note, which puts it away with the rail and
+  /// the list, or a page too short or, beside a panel, too narrow to spare
+  /// the room. While Kapy AI's panel is open the bar is its composer
   /// at the panel's foot instead, so there is one place to ask. The page
   /// keeps its place in the tree
   /// whether the bar shows or not, so nothing on it starts over.
@@ -6029,6 +6030,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           final aside = _barAsides.width;
           final shown =
               _space != LibrarySpace.drawings &&
+              !_justTheNote &&
               !cramped &&
               !_kapyPanel.isOpen &&
               box.maxWidth - aside >= KapyPageBar.leastWidth;
