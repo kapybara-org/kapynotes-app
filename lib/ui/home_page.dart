@@ -35,6 +35,7 @@ import '../billing/trial_notice.dart';
 import '../calc/engine.dart' show LineResult;
 import '../crdt/text_diff.dart';
 import '../data/voice_prefs.dart';
+import '../film/kapy292_film.dart';
 import '../meetings/meeting_prefs.dart';
 import '../meetings/meeting_control.dart';
 import '../meetings/meeting_notes.dart';
@@ -6014,6 +6015,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Hands the meeting recorder what only the window knows: where a kept
   /// recording goes, and whether there is room for its note.
   void _wireMeetings() {
+    if (kapy292Film) {
+      filmLog(
+        'home: wiring, writer ${widget.meetingNotes != null}, '
+        'control ${widget.meetingControl != null}',
+      );
+    }
     if (widget.meetingNotes case final writer?) {
       writer
         ..placer = _placeMeeting
@@ -6072,6 +6079,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     MeetingAbout about,
     CalendarEvent? event,
   ) async {
+    if (kapy292Film) {
+      filmLog('home: placing ${ref.hash}, room ${_noteLimit?.canCreate}');
+    }
     var noteId = event == null ? null : _meetingNoteOf(event);
     final note = noteId == null ? null : widget.notes.byId(noteId);
     if (note == null || !_canWriteNote(note) || note.isDrawing) {
@@ -6115,6 +6125,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       placed.formats,
       placed.attachments,
     );
+    if (kapy292Film) filmLog('home: placed in $noteId');
     return noteId;
   }
 

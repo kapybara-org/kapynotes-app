@@ -78,6 +78,7 @@ jobs:
         env:
           OPENING: 'A made-up call: the computer plays both people. Here another speech tool writes the words down, and the summary was written ahead for the test. Everything else, the recording included, is the real Kapy Notes.'
           CLOSING: 'Checked against the script: everything said on the record is in the note, and nothing said off the record.'
+          DIAGNOSE: '1'
         run: |
           ditto -x -k kapy-notes-film.zip "$RUNNER_TEMP/app"
           APP="$RUNNER_TEMP/app/Kapy Notes.app" OUT="$GITHUB_WORKSPACE/out" bash tool/ci/meeting_film/film.sh

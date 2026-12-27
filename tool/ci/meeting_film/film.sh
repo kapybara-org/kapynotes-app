@@ -128,13 +128,27 @@ launchctl kickstart -k "gui/$(id -u)/com.apple.tccd" 2>/dev/null
 sudo killall tccd 2>/dev/null
 sleep 8
 
-step 'Kapy Notes, hidden, with nothing to sync'
+step 'Kapy Notes, once to set up, then hidden, with nothing to sync'
 defaults write "$id" NSQuitAlwaysKeepsWindows -bool false 2>/dev/null
-open -j -g "$app"
-for _ in $(seq 60); do pgrep -x "$owner" >/dev/null && break; sleep 0.5; done
-kapy="$(pgrep -x "$owner" | head -1)"
-[ -n "$kapy" ] || { report "FAIL Kapy Notes didn't start"; exit 1; }
-sleep 12
+launch() { # $1 names the launch's output
+  open -j -g --stdout "$out/kapy-$1.out" --stderr "$out/kapy-$1.err" "$app"
+  for _ in $(seq 60); do pgrep -x "$owner" >/dev/null && break; sleep 0.5; done
+  kapy="$(pgrep -x "$owner" | head -1)"
+  [ -n "$kapy" ] || { report "FAIL Kapy Notes didn't start"; exit 1; }
+  sleep 12
+}
+# Somebody who records a meeting has used Kapy Notes before: the first
+# launch, then its first-run steps marked done, as finishing them would.
+launch first
+osascript -e "tell application id \"$id\" to quit"
+for _ in $(seq 30); do pgrep -x "$owner" >/dev/null || break; sleep 0.5; done
+python3 - "$store" <<'PY'
+import json, sys
+data = json.load(open(sys.argv[1]))
+data["setup.v1"] = True
+json.dump(data, open(sys.argv[1], "w"))
+PY
+launch second
 mkdir -p "$stage"
 for i in "${!lines[@]}"; do cp "$build/line$i.aiff" "$stage/line$i.aiff"; done
 "$pointer" move 200 700
@@ -234,11 +248,16 @@ PY
 }
 
 step 'filming'
-screencapture -v -C -k -V 170 "$out/film.mov" &
+if [ -n "${DIAGNOSE:-}" ]; then
+  report "unfilmed: a run to find out why, with no film and no cards"
+  sleep 600 &
+else
+  screencapture -v -C -k -V 170 "$out/film.mov" &
+fi
 filming=$!
 film_at="$(ms)"
 sleep 1
-"$call/Contents/MacOS/Video Call" card 10 "${OPENING:?the opening card}" &
+[ -n "${DIAGNOSE:-}" ] || "$call/Contents/MacOS/Video Call" card 10 "${OPENING:?the opening card}" &
 sleep 10.5
 
 open -n --stdout "$out/call.txt" --stderr "$out/call.err" "$call" --args call
@@ -312,7 +331,7 @@ else
 fi
 for _ in $(seq 120); do grep -q '"stage":"done"' "$store" 2>/dev/null && break; sleep 1; done
 check 0 'the filmed call' "$out/lines.txt"
-if grep -q '^PASS the filmed call' "$out/report.txt"; then
+if [ -z "${DIAGNOSE:-}" ] && grep -q '^PASS the filmed call' "$out/report.txt"; then
   "$call/Contents/MacOS/Video Call" card 7 "${CLOSING:?the closing card}" &
   sleep 7.5
 fi
@@ -320,7 +339,7 @@ kill -INT "$filming" 2>/dev/null; wait "$filming"
 event filmed
 
 step 'the same call on loudspeakers, unfilmed'
-screencapture -v -C -k -V 120 "$out/loudspeakers.mov" &
+if [ -n "${DIAGNOSE:-}" ]; then sleep 600 & else screencapture -v -C -k -V 120 "$out/loudspeakers.mov" & fi
 filming=$!
 open -n --stdout "$out/call2.txt" --stderr "$out/call2.err" "$call" --args call
 for _ in $(seq 500); do grep -q 'call started' "$out/call2.txt" 2>/dev/null && break; sleep 0.02; done
@@ -356,5 +375,8 @@ report "the run: $(sw_vers -productVersion), screen $(system_profiler SPDisplays
 report "events (ms since filming began): $(tr '\n' ' ' < "$out/events.txt")"
 report "words written down: $(tr '\n' ';' < "$out/words.txt")"
 cp "$store" "$out/kapy-notes.json"
+cp "$data/Library/Application Support/$id/meeting-notes.json" "$out/" 2>/dev/null
+cp "$data/tmp/kapy292-app.log" "$out/app.log" 2>/dev/null
+cp "$stage"/*.log "$out/" 2>/dev/null
 cp -R "$data/Library/Application Support/$id/meetings" "$out/meetings" 2>/dev/null
 echo; cat "$out/report.txt"

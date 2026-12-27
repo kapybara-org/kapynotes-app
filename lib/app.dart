@@ -1057,7 +1057,11 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     setState(() {
       _meetingPanel = MeetingControlPanel(control: control, prefs: prefs);
     });
+    if (kapy292Film) filmLog('meetings: control ready');
     _meetingDevice = await thisDeviceName() ?? '';
+    if (kapy292Film) {
+      filmLog('meetings: device "$_meetingDevice", mounted $mounted');
+    }
     if (!mounted) return;
     final writer = _meetingNotes = MeetingNotes(
       store: LocalStore(fileName: 'meeting-notes.json'),
@@ -1099,9 +1103,26 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     final event = _recordedMeeting;
     if (state.reason != EndReason.split) _recordedMeeting = null;
     final tracks = state.tracks;
+    if (kapy292Film) {
+      filmLog('ended ${state.reason}, tracks ${tracks?.folder.path}');
+    }
     if (tracks == null) return;
     unawaited(
-      writer.add(tracks, _meetingAbout(tracks.startedAt, event), event: event),
+      writer
+          .add(tracks, _meetingAbout(tracks.startedAt, event), event: event)
+          .then(
+            (_) {
+              if (kapy292Film) {
+                filmLog(
+                  'added: ${writer.waiting.length} waiting, '
+                  '${writer.jobs.length} jobs, placer ${writer.placer != null}',
+                );
+              }
+            },
+            onError: (Object error, StackTrace stack) {
+              if (kapy292Film) filmLog('add failed: $error\n$stack');
+            },
+          ),
     );
   }
 

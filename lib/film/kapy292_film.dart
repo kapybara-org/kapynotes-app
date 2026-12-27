@@ -22,6 +22,19 @@ const bool kapy292Film = bool.fromEnvironment('KAPY292_FILM');
 Directory get filmStage =>
     Directory('${Directory.systemTemp.path}/kapy292-stage');
 
+/// What the film's build did, for the run's report: to stdout, which the run
+/// keeps, and to a log beside the stand-ins.
+void filmLog(String what) {
+  final line = '${DateTime.now().toIso8601String()} $what';
+  // ignore: avoid_print
+  print('KAPY292 $line');
+  try {
+    File(
+      '${Directory.systemTemp.path}/kapy292-app.log',
+    ).writeAsStringSync('$line\n', mode: FileMode.append);
+  } catch (_) {}
+}
+
 class FilmWords implements Transcriber {
   @override
   Future<TranscriberReadiness> readiness() async => filmStage.existsSync()
@@ -35,6 +48,7 @@ class FilmWords implements Transcriber {
     String? language,
   }) async {
     final id = '${DateTime.now().microsecondsSinceEpoch}';
+    filmLog('words: asking for ${audio.path}');
     final want = File('${filmStage.path}/$id.want.part');
     await want.writeAsString(audio.path);
     await want.rename('${filmStage.path}/$id.want');
