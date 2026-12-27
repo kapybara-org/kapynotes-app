@@ -1529,6 +1529,7 @@ class McpTools {
     final before = library.read(id);
     final oldTitle = before.title;
     final oldFirst = before.isDrawing ? before.body : before.firstLine;
+    final codeFirst = !before.isDrawing && Note.isCodeFence(oldFirst);
     final done = <String>[];
     final undos = <McpUndo>[];
     bool live() =>
@@ -1558,6 +1559,8 @@ class McpTools {
                 title: oldFirst,
                 authored: false,
               );
+            } else if (codeFirst) {
+              library.notes.untitleAboveFence(id, newFirst);
             } else {
               library.notes.retitle(id, oldFirst);
             }

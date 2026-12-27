@@ -600,6 +600,27 @@ void main() {
       store.updateDocument(note.id, '$anchor\nGroceries', const [], const []);
       expect(store.byId(note.id)!.title, 'Groceries');
     });
+
+    test('a note that opens with code is named above its fence, with an '
+        'empty line between, and its code stays as it was (KAP-1030)', () {
+      final store = NotesStore(_MemoryStore());
+      const code = '```sh\nflutter run\n```';
+      final note = store.create(body: code);
+      expect(store.byId(note.id)!.title, 'flutter run');
+      expect(store.retitle(note.id, 'Run it'), isTrue);
+      expect(store.byId(note.id)!.body, 'Run it\n\n$code');
+      expect(store.byId(note.id)!.title, 'Run it');
+      // Named again, it is the name that changes.
+      expect(store.retitle(note.id, 'Run the app'), isTrue);
+      expect(store.byId(note.id)!.body, 'Run the app\n\n$code');
+
+      expect(store.untitleAboveFence(note.id, 'Run it'), isFalse);
+      expect(store.untitleAboveFence(note.id, 'Run the app'), isTrue);
+      expect(store.byId(note.id)!.body, code);
+      // Only a name over a fence comes out that way.
+      final plain = store.create(body: 'Plan\n\nwords');
+      expect(store.untitleAboveFence(plain.id, 'Plan'), isFalse);
+    });
   });
   group('a delete held for Undo', () {
     test(

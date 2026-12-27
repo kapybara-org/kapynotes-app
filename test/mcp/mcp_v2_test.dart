@@ -360,6 +360,19 @@ void main() {
       expect(body(f.plain), startsWith('Trip budget\nflights'));
     });
 
+    test('names a note that opens with code above its fence, and Undo '
+        'takes the name out again (KAP-1030)', () async {
+      const code = '```sh\nflutter run\n```';
+      final id = f.notes.create(body: code).id;
+      final result = await call('update_note', {'id': id, 'title': 'Run it'});
+      expect(result.error, isNull);
+      expect(body(id), 'Run it\n\n$code');
+      expect(f.notes.byId(id)!.title, 'Run it');
+      expect(result.undo!.possible(), isTrue);
+      result.undo!.run();
+      expect(body(id), code);
+    });
+
     test('pins and archives, and Undo takes each back', () async {
       final pin = await call('update_note', {'id': f.plain, 'pinned': true});
       expect(f.notes.isPinned(f.plain), isTrue);

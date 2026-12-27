@@ -535,16 +535,47 @@ class NotesStore extends ChangeNotifier {
   /// Puts [title] in place of [id]'s first line, moving the formats and
   /// attachments after it along. The app's own words, so not writing.
   /// Returns whether the note changed.
+  ///
+  /// A note that opens with a code block's fence keeps it, and its code as
+  /// it was: [title] goes in above it, with an empty line between, for
+  /// [untitleAboveFence] to take out again.
   bool retitle(String id, String title) {
     final index = indexOf(id);
     if (index < 0) return false;
     final existing = _notes[index];
-    final old = existing.firstLine.length;
     if (existing.firstLine == title) return false;
-    final body = '$title${existing.body.substring(old)}';
-    final shift = title.length - old;
+    if (Note.isCodeFence(existing.firstLine)) {
+      return _rewriteHead(index, 0, '$title\n\n');
+    }
+    return _rewriteHead(index, existing.firstLine.length, title);
+  }
+
+  /// Takes [title], and the empty line under it, from above the fence
+  /// [retitle] put it over, so the note opens with its code again. Returns
+  /// whether the note changed.
+  bool untitleAboveFence(String id, String title) {
+    final index = indexOf(id);
+    if (index < 0) return false;
+    final head = '$title\n\n';
+    final body = _notes[index].body;
+    if (!body.startsWith(head)) return false;
+    final rest = body.substring(head.length);
+    final end = rest.indexOf('\n');
+    if (!Note.isCodeFence(end < 0 ? rest : rest.substring(0, end))) {
+      return false;
+    }
+    return _rewriteHead(index, head.length, '');
+  }
+
+  /// Writes [written] over [existing]'s first [old] characters, moving the
+  /// formats and attachments after them along.
+  bool _rewriteHead(int index, int old, String written) {
+    final existing = _notes[index];
+    final id = existing.id;
+    final body = '$written${existing.body.substring(old)}';
+    final shift = written.length - old;
     int moved(int offset) => offset < old ? 0 : offset + shift;
-    final edit = (start: 0, oldEnd: old, newEnd: title.length);
+    final edit = (start: 0, oldEnd: old, newEnd: written.length);
     final earlier = _edits[id];
     _edits[id] = earlier == null ? edit : composeEdits(earlier, edit);
     _replace(

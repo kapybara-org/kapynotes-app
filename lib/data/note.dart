@@ -629,11 +629,15 @@ class Note {
   /// [titleLine] for a note whose text is [body].
   static int? titleLineIn(String body) {
     for (final (i, line) in body.split('\n').indexed) {
-      final text = line.replaceAll(NoteAttachmentRef.placeholder, '').trim();
-      if (text.isNotEmpty && !_codeFence.hasMatch(text)) return i;
+      final text = line.replaceAll(NoteAttachmentRef.placeholder, '');
+      if (text.trim().isNotEmpty && !isCodeFence(text)) return i;
     }
     return null;
   }
+
+  /// Whether [line] is a code block's fence, with or without its language
+  /// word: a line with no words of its own.
+  static bool isCodeFence(String line) => _codeFence.hasMatch(line.trim());
 
   Map<String, Object?> toJson() => {
     'id': id,
