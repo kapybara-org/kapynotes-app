@@ -435,8 +435,20 @@ class KapyAiModelButton extends StatelessWidget {
           );
         }
         final room = constraints.maxWidth - _chrome;
-        final text = short == null || nameWidth <= room ? whole : short;
-        return _button(palette, model, text, style);
+        // A name is never cut short: where neither it nor its short form
+        // fits, the icon and the chevron stand alone, and the name stays in
+        // the menu and for a screen reader.
+        final text = nameWidth <= room
+            ? whole
+            : short != null && _width(context, short, style) <= room
+            ? short
+            : null;
+        return text == null
+            ? Semantics(
+                label: whole,
+                child: _button(palette, model, null, style),
+              )
+            : _button(palette, model, text, style);
       },
     );
   }
@@ -462,7 +474,7 @@ class KapyAiModelButton extends StatelessWidget {
   Widget _button(
     CalcPalette palette,
     KapyModel model,
-    String text,
+    String? text,
     TextStyle style, {
     bool icon = true,
     bool arrow = true,
@@ -491,16 +503,17 @@ class KapyAiModelButton extends StatelessWidget {
                   ),
                   const SizedBox(width: 5),
                 ],
-                Flexible(
-                  child: Text(
-                    text,
-                    maxLines: wraps ? null : 1,
-                    overflow: wraps
-                        ? TextOverflow.visible
-                        : TextOverflow.ellipsis,
-                    style: style,
+                if (text != null)
+                  Flexible(
+                    child: Text(
+                      text,
+                      maxLines: wraps ? null : 1,
+                      overflow: wraps
+                          ? TextOverflow.visible
+                          : TextOverflow.ellipsis,
+                      style: style,
+                    ),
                   ),
-                ),
                 if (arrow) ...[
                   const SizedBox(width: 5),
                   KapyIcon(

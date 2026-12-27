@@ -11,6 +11,7 @@ import 'package:kapy_notes/core/escape_key.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/core/toast.dart';
+import 'package:kapy_notes/core/window_chrome.dart';
 import 'package:kapy_notes/data/folders.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
@@ -958,12 +959,40 @@ void main() {
             find.byKey(const ValueKey('kapy-ai-overlay')),
           );
           if (dock.width >= kapyAiTakesPageBelow) continue;
+          // On a Mac it starts under the row, clear of the window's buttons,
+          // and beside the rail rather than under it.
+          final start = tester
+              .widget<PageStart>(
+                find
+                    .ancestor(
+                      of: find.byType(KapyAiDock),
+                      matching: find.byType(PageStart),
+                    )
+                    .first,
+              )
+              .start;
           expect(
-            overlay.left - dock.left,
-            dock.right - overlay.right,
+            overlay.left,
+            moreOrLessEquals(dock.left + start),
             reason: 'over the whole page at $width',
           );
-          expect(overlay.left - dock.left, lessThan(16), reason: 'at $width');
+          expect(
+            dock.right - overlay.right,
+            WindowPane.inset,
+            reason: 'at $width',
+          );
+          expect(
+            overlay.overlaps(
+              Rect.fromLTWH(
+                0,
+                0,
+                WindowChrome.trafficLightsWidth,
+                WindowChrome.rowMiddle.value + WindowChrome.buttonSize / 2,
+              ),
+            ),
+            isFalse,
+            reason: "clear of the window's buttons at $width",
+          );
           expect(find.byTooltip('Back to note'), findsOneWidget);
           expect(find.byTooltip('Close'), findsNothing, reason: 'at $width');
           expect(

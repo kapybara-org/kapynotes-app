@@ -2,6 +2,7 @@ import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/theme.dart';
+import 'package:kapy_notes/core/window_chrome.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ask_bar.dart' show KapyBarEdge;
 import 'package:kapy_notes/ui/side_panel.dart' show RightCut;
 import 'package:material_ui/material_ui.dart';
@@ -259,6 +260,58 @@ void main() {
               at.left < pane.left - 0.5 && at.right > pane.left + 0.5,
               isFalse,
               reason: '$button at $at, the pane from ${pane.left}',
+            );
+          }
+        }
+        await settle(tester);
+      });
+    }
+  }
+
+  for (final (platform, name) in [
+    (TargetPlatform.macOS, 'a Mac'),
+    (TargetPlatform.windows, 'Windows'),
+  ]) {
+    for (final width in [400.0, 480.0, 600.0]) {
+      testWidgets('on $name ${width.toInt()} wide, the pane over the page '
+          'keeps clear of the window\'s buttons, and the row above it keeps '
+          'the way to the list and New', (tester) async {
+        await openTasks(
+          tester,
+          size: Size(width, 720),
+          platform: platform,
+          list: false,
+          clearOfBar: false,
+        );
+        await tester.tap(find.text('Call the bank').first);
+        await tester.pumpAndSettle();
+        final pane = tester.getRect(
+          find.byKey(const ValueKey('task-panel-overlay')),
+        );
+        final buttons = platform == TargetPlatform.macOS
+            ? Rect.fromLTWH(
+                0,
+                0,
+                WindowChrome.trafficLightsWidth,
+                WindowChrome.rowMiddle.value + WindowChrome.buttonSize / 2,
+              )
+            : Rect.fromLTWH(
+                width - WindowChrome.captionWidth,
+                0,
+                WindowChrome.captionWidth,
+                WindowChrome.captionHeight,
+              );
+        expect(
+          pane.overlaps(buttons),
+          isFalse,
+          reason: 'the pane at $pane, the window\'s buttons at $buttons',
+        );
+        if (platform == TargetPlatform.macOS) {
+          for (final button in ['page-show-list', 'page-new']) {
+            expect(
+              find.byKey(ValueKey(button)).hitTestable(),
+              findsOneWidget,
+              reason: button,
             );
           }
         }
