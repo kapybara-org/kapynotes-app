@@ -125,7 +125,7 @@ Future<MenuBarPanelParts> pumpMenuBarPanel(
           now: notes.now,
         ),
       ),
-      child: window,
+      child: WindowBehindPanel(controller: controller, child: window),
     ),
   );
   return (

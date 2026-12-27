@@ -5,6 +5,7 @@ import 'package:kapy_notes/calendar/calendar_model.dart';
 import 'package:kapy_notes/calendar/calendar_prefs.dart';
 import 'package:kapy_notes/calendar/next_meetings.dart';
 import 'package:kapy_notes/core/desktop_integration.dart';
+import 'package:kapy_notes/core/menu_bar_panel.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/system_shutdown.dart';
 import 'package:kapy_notes/core/window_pin.dart';
@@ -502,6 +503,33 @@ void main() {
     integration.onWindowFocus();
     expect(opened, 2);
   });
+
+  test(
+    'the window draws again before it comes back from behind the panel',
+    () async {
+      final panel = _QuietPanel(sequence);
+      final withPanel = DesktopIntegration(layoutPrefs: prefs, panel: panel);
+      addTearDown(withPanel.dispose);
+      window.answers['isVisible'] = false;
+      expect(await panel.windowShown(), isFalse, reason: 'the window asked');
+      window.answers['isVisible'] = true;
+      expect(await panel.windowShown(), isTrue);
+      window.answers['isFocused'] = false;
+
+      await withPanel.toggleWindow();
+      expect(
+        sequence,
+        containsAllInOrder(['panel.wakeWindow', 'window_manager.show']),
+      );
+
+      sequence.clear();
+      await withPanel.openInWindow((_) {});
+      expect(
+        sequence,
+        containsAllInOrder(['panel.wakeWindow', 'window_manager.show']),
+      );
+    },
+  );
 
   test('a tray that will not appear leaves the close button alone', () async {
     // Reported, not thrown: a tray is a convenience and must not take the app
@@ -1230,4 +1258,16 @@ void main() {
       expect(meetings.meetings, isEmpty);
     });
   });
+}
+
+/// A panel open over the hidden window, which says when it is asked to have
+/// the window draw again.
+class _QuietPanel extends MenuBarPanelController {
+  _QuietPanel(this.sequence)
+    : super(channel: const MethodChannel('test/quiet_panel'));
+
+  final List<String> sequence;
+
+  @override
+  Future<void> wakeWindow() async => sequence.add('panel.wakeWindow');
 }

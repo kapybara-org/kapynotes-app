@@ -122,6 +122,13 @@ class MenuBarPanelController extends ChangeNotifier
 
   final MethodChannel _channel;
 
+  /// Asked as the panel opens: whether the window is on screen. A window
+  /// that isn't draws nothing while the panel is open ([quietsWindow]).
+  /// [DesktopIntegration] answers it; left alone, the window counts as shown.
+  Future<bool> Function() windowShown = _shown;
+
+  static Future<bool> _shown() async => true;
+
   /// False only where nothing may take the keyboard: the panel then opens
   /// without becoming key, and a click elsewhere does not close it.
   final bool takesKey;
@@ -139,6 +146,7 @@ class MenuBarPanelController extends ChangeNotifier
   int? _viewId;
   double? _ratio;
   bool _open = false;
+  bool _quiet = false;
   bool _resized = false;
   double _height = 420;
   int _openings = 0;
@@ -148,6 +156,12 @@ class MenuBarPanelController extends ChangeNotifier
   PanelMiss _stalled = PanelMiss.noView;
 
   bool get isOpen => _open;
+
+  /// Whether the window draws nothing for now: while the panel is open over
+  /// a window that was hidden when it opened. Every frame draws every view,
+  /// the hidden window's too, and with Impeller the panel's text sometimes
+  /// came out garbled for a frame when the window drew beside it (KAP-1014).
+  bool get quietsWindow => _open && _quiet;
 
   /// Why the last [click] or [open] left the panel shut, or null when it
   /// showed.
@@ -204,6 +218,7 @@ class MenuBarPanelController extends ChangeNotifier
     }
     _open = true;
     _openings++;
+    _quiet = !await windowShown();
     final first = _viewId == null;
     final id = await _ask<int>('show', {'height': _height, 'key': takesKey});
     if (id == null) {
@@ -223,6 +238,7 @@ class MenuBarPanelController extends ChangeNotifier
     }
     _lastMiss = _stalled;
     _open = false;
+    _quiet = false;
     if (++_failedShows >= maxFailedShows) _supported = Future.value(false);
     notifyListeners();
     await _ask<void>('hide');
@@ -249,9 +265,22 @@ class MenuBarPanelController extends ChangeNotifier
 
   Future<void> close() async {
     if (!_open) return;
+    await wakeWindow();
+    if (!_open) return;
     _open = false;
     notifyListeners();
     await _ask<void>('hide');
+  }
+
+  /// Has the window draw again, before it comes back on screen. While the
+  /// panel is still showing this waits for that frame, which the panel's
+  /// view gets drawn by; once nothing is on screen no frame comes until the
+  /// window shows.
+  Future<void> wakeWindow() async {
+    if (!_quiet) return;
+    _quiet = false;
+    notifyListeners();
+    if (_open) await WidgetsBinding.instance.endOfFrame;
   }
 
   /// The height the panel's content wants, up to [maxHeight].
@@ -278,6 +307,7 @@ class MenuBarPanelController extends ChangeNotifier
   Future<Object?> _onNativeCall(MethodCall call) async {
     if (call.method == 'dismissed' && _open) {
       _open = false;
+      _quiet = false;
       notifyListeners();
     }
     return null;

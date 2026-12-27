@@ -1645,6 +1645,139 @@ void main() {
     });
   });
 
+  group('the window behind it', () {
+    const channel = MethodChannel('test/menubar_panel_window');
+    late List<String> calls;
+    late bool windowShown;
+    late MenuBarPanelController panel;
+
+    setUp(() {
+      calls = [];
+      windowShown = false;
+      panel = MenuBarPanelController(channel: channel)
+        ..windowShown = () async => windowShown;
+      addTearDown(panel.dispose);
+    });
+
+    void answer(WidgetTester tester) => tester.binding.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          final drawn = find
+              .text('the window')
+              .hitTestable()
+              .evaluate()
+              .isNotEmpty;
+          calls.add(switch (call.method) {
+            'hide' => 'hide${drawn ? ' over the window drawn' : ''}',
+            _ => '${call.method}${panel.quietsWindow ? ' quiet' : ''}',
+          });
+          return switch (call.method) {
+            'isSupported' => true,
+            'isControlPressed' => false,
+            'show' => tester.view.viewId,
+            _ => null,
+          };
+        });
+
+    Future<void> open(WidgetTester tester) async {
+      final opened = panel.open();
+      await tester.pump();
+      await tester.pump();
+      expect(await opened, isTrue);
+    }
+
+    Future<void> drawn(WidgetTester tester, Future<void> done) async {
+      await tester.pump();
+      await done;
+    }
+
+    testWidgets('draws nothing while the panel is open over it hidden, and '
+        'draws again before the panel goes', (tester) async {
+      answer(tester);
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: WindowBehindPanel(
+            controller: panel,
+            child: const Text('the window'),
+          ),
+        ),
+      );
+      expect(find.text('the window').hitTestable(), findsOneWidget);
+
+      await open(tester);
+      expect(panel.quietsWindow, isTrue);
+      expect(calls, contains('reveal quiet'));
+      await tester.pump();
+      expect(find.text('the window').hitTestable(), findsNothing);
+      expect(find.text('the window', skipOffstage: false), findsOneWidget);
+
+      await drawn(tester, panel.close());
+      expect(panel.quietsWindow, isFalse);
+      expect(calls.last, 'hide over the window drawn');
+      expect(find.text('the window').hitTestable(), findsOneWidget);
+    });
+
+    testWidgets('leaves a window on screen as it is', (tester) async {
+      answer(tester);
+      windowShown = true;
+      await open(tester);
+      expect(panel.isOpen, isTrue);
+      expect(panel.quietsWindow, isFalse);
+      await panel.close();
+      expect(calls, containsAllInOrder(['show', 'reveal', 'hide']));
+    });
+
+    testWidgets('wakes the window brought back while the panel is open', (
+      tester,
+    ) async {
+      answer(tester);
+      await open(tester);
+      expect(panel.quietsWindow, isTrue);
+      await drawn(tester, panel.wakeWindow());
+      expect(panel.quietsWindow, isFalse);
+      expect(panel.isOpen, isTrue, reason: 'the panel stays');
+    });
+
+    testWidgets('wakes it when a click elsewhere closed the panel', (
+      tester,
+    ) async {
+      answer(tester);
+      await open(tester);
+      expect(panel.quietsWindow, isTrue);
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        channel.name,
+        channel.codec.encodeMethodCall(const MethodCall('dismissed')),
+        (_) {},
+      );
+      expect(panel.isOpen, isFalse);
+      expect(panel.quietsWindow, isFalse);
+
+      windowShown = true;
+      await open(tester);
+      expect(panel.quietsWindow, isFalse, reason: 'asked again each time');
+    });
+
+    testWidgets('a showing that failed leaves the window drawing', (
+      tester,
+    ) async {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+        call,
+      ) async {
+        return switch (call.method) {
+          'isSupported' => true,
+          'show' => 99,
+          _ => null,
+        };
+      });
+      final opened = panel.open();
+      await tester.pump(MenuBarPanelController.firstShowTimeout);
+      expect(await opened, isFalse);
+      expect(panel.quietsWindow, isFalse);
+      await panel.wakeWindow();
+      expect(panel.quietsWindow, isFalse);
+    });
+  });
+
   group('a panel the engine is slow to show', () {
     const channel = MethodChannel('test/menubar_panel_slow');
     late List<String> calls;

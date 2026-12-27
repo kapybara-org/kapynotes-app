@@ -42,6 +42,27 @@ bool panelCanEdit(
   return canEditShared?.call(note) ?? false;
 }
 
+/// The window's content, which draws nothing while the panel is open over the
+/// window hidden away: [MenuBarPanelController.quietsWindow].
+class WindowBehindPanel extends StatelessWidget {
+  const WindowBehindPanel({
+    super.key,
+    required this.controller,
+    required this.child,
+  });
+
+  final MenuBarPanelController controller;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: controller,
+    builder: (context, child) =>
+        Offstage(offstage: controller.quietsWindow, child: child),
+    child: child,
+  );
+}
+
 /// Draws the menu bar panel into its own view, beside the window's.
 ///
 /// Placed as a [ViewAnchor]'s view, so it lives in the same tree, and the same

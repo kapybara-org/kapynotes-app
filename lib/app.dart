@@ -1416,7 +1416,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
           now: widget.notes.now,
         ),
       ),
-      child: scoped,
+      child: WindowBehindPanel(controller: integration.panel, child: scoped),
     );
   }
 }

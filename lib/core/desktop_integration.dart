@@ -36,6 +36,7 @@ class DesktopIntegration extends ChangeNotifier with WindowListener {
     Future<bool> Function(Uri link)? openLink,
   }) : panel = panel ?? MenuBarPanelController(),
        _openLink = openLink ?? _launch {
+    this.panel.windowShown = windowManager.isVisible;
     _tray = AppTray(
       onOpen: () => unawaited(_summon()),
       onNewNote: () => unawaited(_summonForNewNote()),
@@ -609,6 +610,7 @@ class DesktopIntegration extends ChangeNotifier with WindowListener {
   }
 
   Future<void> _summon({bool notifyOpen = true}) async {
+    await panel.wakeWindow();
     await windowManager.show();
     await windowManager.focus();
     if (notifyOpen) onOpenRequested?.call();
