@@ -21,6 +21,16 @@ public static class KapyScreen {
 
   public static void PerMonitorAware() { SetProcessDpiAwarenessContext(new IntPtr(-4)); }
 
+  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
+  [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+  // Brings a window to the front as a click on it would: Windows lets a
+  // process do that just after a key press.
+  public static bool BringToFront(IntPtr hwnd) {
+    keybd_event(0x12, 0, 0, UIntPtr.Zero);
+    keybd_event(0x12, 0, 2, UIntPtr.Zero);
+    return SetForegroundWindow(hwnd);
+  }
+
   public static IntPtr Find(string className) {
     IntPtr found = IntPtr.Zero;
     EnumWindows((hwnd, l) => {

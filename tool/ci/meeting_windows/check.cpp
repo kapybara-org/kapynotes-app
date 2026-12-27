@@ -23,6 +23,7 @@
 // to the default speakers. The room's tone (3 kHz) is played into the
 // microphone's cable by a child of this process, which the call's track
 // leaves out, as it leaves out Kapy Notes' own sounds.
+
 #include <algorithm>
 #include <chrono>
 #include <map>
@@ -266,14 +267,27 @@ void CheckWatch() {
     call = Spawn(L"hold 5");
     WaitForSingleObject(call.hProcess, 15000);
     Wait(3);
+    // A call app that's closed while it holds the microphone.
+    PROCESS_INFORMATION closed = Spawn(L"hold 60");
+    Wait(3);
+    TerminateProcess(closed.hProcess, 1);
+    Say("closed the second stand-in");
+    Wait(4);
     std::lock_guard<std::mutex> lock(mutex);
-    bool started = false, ended = false, own = false;
+    bool started = false, ended = false, own = false, closed_ended = false;
     for (const auto& [change, user] : seen) {
       if (user.pid == call.dwProcessId) {
         (change == CallWatcher::Change::kStarted ? started : ended) = true;
       }
+      if (user.pid == closed.dwProcessId &&
+          change == CallWatcher::Change::kEnded) {
+        closed_ended = true;
+      }
       if (user.pid == GetCurrentProcessId()) own = true;
     }
+    Expect(closed_ended, "a call app closed mid-call ended its call");
+    CloseHandle(closed.hProcess);
+    CloseHandle(closed.hThread);
     const double delay =
         noticed - std::chrono::duration<double>(spawned - began).count();
     Say("noticed " + std::to_string(delay) + " s after the stand-in started");
@@ -295,7 +309,25 @@ void CheckRecord(bool idle) {
     MeetingRecorder recorder([](const MeetingEvent& e) { events.Add(e); });
     Expect(StartNow(recorder).empty(), "the recording started");
     if (idle) {
+      // What recording costs, with nothing else in this process.
+      const auto used = [] {
+        FILETIME created, exited, kernel, user;
+        GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user);
+        const auto value = [](FILETIME t) {
+          return (((uint64_t)t.dwHighDateTime) << 32) | t.dwLowDateTime;
+        };
+        return (value(kernel) + value(user)) / 1e7;
+      };
+      PROCESS_MEMORY_COUNTERS memory{sizeof(memory)};
+      const double before = used();
       Wait(6);
+      const double seconds = used() - before;
+      GetProcessMemoryInfo(GetCurrentProcess(), &memory, sizeof(memory));
+      char line[128];
+      snprintf(line, sizeof(line),
+               "recording used %.1f%% of one core, %.0f MB in memory",
+               seconds / 6 * 100, memory.WorkingSetSize / 1048576.0);
+      Say(line);
     } else {
       Wait(4);
       Call(recorder, &MeetingRecorder::Pause);
@@ -319,15 +351,15 @@ void CheckRecord(bool idle) {
          "the call's sound was never lost");
   const double total = CheckPieces(1000, 3000, idle);
   if (!idle) {
-    // run.ps1 plays 2 kHz into the room's cable from another process: the
-    // call's track hears only the call.
+    // run.ps1 plays 2 kHz from another process: the call's track is all
+    // the computer plays but Kapy Notes' own sound, as on a Mac.
     const Heard call = Decode(Piece(L"call", 1));
     const double other = Loudness(call, 2000, 0.3, Seconds(call) - 0.3);
     char line[128];
     snprintf(line, sizeof(line), "call track, 2 kHz from another app: %.2e",
              other);
     Say(line);
-    Expect(other < 1e-4, "the call's track doesn't hear another app");
+    Expect(other > 1e-3, "the call's track hears other apps too, as on a Mac");
   }
   const double expected = idle ? 6 : 12;
   Say("recorded " + std::to_string(total) + " s");

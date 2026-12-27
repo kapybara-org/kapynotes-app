@@ -10,8 +10,7 @@
 # 250 Hz hum on both throughout (to find holes), a 2 kHz beep on both at four
 # moments (to compare the tracks' timing) and a 5 kHz tone on both while off
 # the record (which must be in neither track), and a 3 kHz tone in the room
-# alone at 8 s (which must not be in the call's track). Needs sound.ps1's
-# devices.
+# alone at 8 s. Needs sound.ps1's devices.
 param(
   [Parameter(Mandatory = $true)] [string] $Exe,
   [Parameter(Mandatory = $true)] [string] $Bin,
@@ -93,15 +92,13 @@ $recorder = Start-Process $ffmpeg -ArgumentList '-y', '-loglevel', 'error', '-f'
 Start-Sleep 2
 
 $callOut = Join-Path $Out 'call.log'
-# The room is its own process, as a person in the room is: the call's own
-# sound is all the call's track may hear.
+# The room is its own process, as a person in the room is.
 $startAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() + 1500
 $call = Start-Process (Join-Path $Bin 'Call.exe') -ArgumentList '60', $scriptFile, 'call', $startAt -PassThru -RedirectStandardOutput $callOut
 $roomVoice = Start-Process (Join-Path $Bin 'Call.exe') -ArgumentList '60', $scriptFile, 'room', $startAt -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $Out 'room.log')
 while ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() -lt $startAt) { Start-Sleep -Milliseconds 5 }
 $began = Get-Date
 Note 'call starting'
-
 function Control { [KapyScreen]::Find('KapyNotesMeetingControl') }
 function Front { [KapyScreen]::Describe([KapyScreen]::GetForegroundWindow()) }
 function Until([double] $seconds) {
@@ -173,6 +170,13 @@ function Click-Named([string] $name, [double] $within = 6, [int[]] $fallback = $
   [KapyPointer]::Click($x, $y)
   Note "clicked where '$name' was last time, $x,$y; front: $(Front)"
   return $false
+}
+
+# The call in front, full screen, as it would be once someone clicked it.
+foreach ($i in 1..40) {
+  $standIn = [KapyScreen]::Find('KapyStandInCall')
+  if ($standIn -ne [IntPtr]::Zero) { Note "call in front: $([KapyScreen]::BringToFront($standIn)); front: $(Front)"; break }
+  Start-Sleep -Milliseconds 50
 }
 
 # The question.

@@ -6,8 +6,8 @@ Reads kept/meeting.json, kept/call.m4a and kept/room.m4a (decoded with
 ffmpeg), call.log and film.log, and checks: the 250 Hz hum is in every
 moment of every piece on both tracks (no holes); the 2 kHz beeps land at the
 same place on both tracks (no drift); the 5 kHz tone played while off the
-record is in neither; the 3 kHz tone played in the room alone is not on
-the call's track; the off-the-record time covers the lines said then.
+record is in neither; the room hears the 3 kHz tone played into it; the
+off-the-record time covers the lines said then.
 Prints PASS and FAIL lines; exits 1 on a FAIL.
 """
 import json
@@ -117,8 +117,10 @@ def main():
         say(max(abs(a) for a in apart) <= 40, "the tracks are in step, within 40 ms")
         say(drift <= 20, f"no drift: {drift} ms from first beep to last")
 
-    # You alone at 8 s, a 3 kHz tone from another process: the room hears it,
-    # the call's track doesn't.
+    # You alone at 8 s, a 3 kHz tone from another process. The room hears
+    # it. The call's track is everything the PC plays but Kapy Notes, as on a
+    # Mac, and the cable "you" speak into is played to, so it hears it too:
+    # printed, not judged.
     lead = started - call_start
     first = pieces["room"][0][1] / 1e6
     if lead < 8 and 8.3 < lead + first:
@@ -126,8 +128,7 @@ def main():
         room_level = goertzel(tracks["room"], at, count, 3000)
         call_level = goertzel(tracks["call"], at, count, 3000)
         print(f"3 kHz at 8 s: room {room_level:.1e}, call {call_level:.1e}")
-        say(room_level > 2e-2 and call_level < 2e-3,
-            "the room alone is not on the call's track")
+        say(room_level > 2e-2, "the room hears you")
     else:
         say(False, f"recording under way at 8 s (started {lead:.2f} s in)")
 

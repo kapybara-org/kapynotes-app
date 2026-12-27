@@ -9,6 +9,7 @@
 #include <mfidl.h>
 #include <mfreadwrite.h>
 #include <mmdeviceapi.h>
+#include <psapi.h>
 #include <wrl/client.h>
 
 #include <cmath>
