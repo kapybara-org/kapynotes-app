@@ -11496,6 +11496,24 @@ class NoteEditorState extends State<NoteEditor>
             ),
           ),
         ),
+        // The lines that slide on under the row and the bar at the foot take
+        // a click there as they do in the field.
+        if (_bleed.top > 0)
+          Positioned(
+            left: padding.left,
+            right: 0,
+            top: padding.top - _bleed.top,
+            height: _bleed.top,
+            child: NoteFieldBleed(field: _fieldKey, around: _pointerOverLines),
+          ),
+        if (_bleed.bottom > 0)
+          Positioned(
+            left: padding.left,
+            right: 0,
+            bottom: padding.bottom - _bleed.bottom,
+            height: _bleed.bottom,
+            child: NoteFieldBleed(field: _fieldKey, around: _pointerOverLines),
+          ),
         Positioned.fill(
           child: ListenableBuilder(
             listenable: _fieldLaidOut,
@@ -11516,6 +11534,17 @@ class NoteEditorState extends State<NoteEditor>
     );
   }
 
+  /// What the page hears of a pointer over the note's lines, in the field or
+  /// in the bleed over and under it.
+  Widget _pointerOverLines(Widget child) => Listener(
+    onPointerDown: _handlePointerDown,
+    onPointerMove: _handlePointerMove,
+    onPointerUp: _handlePointerUp,
+    onPointerCancel: _handlePointerCancel,
+    onPointerSignal: _handlePointerSignal,
+    child: child,
+  );
+
   Widget _textField(
     TextStyle textStyle,
     StrutStyle strut,
@@ -11531,16 +11560,11 @@ class NoteEditorState extends State<NoteEditor>
         // silently overridden.
         onHover: _handleHover,
         onExit: (_) => _handleHoverExit(),
-        child: Listener(
-          onPointerDown: _handlePointerDown,
-          onPointerMove: _handlePointerMove,
-          onPointerUp: _handlePointerUp,
-          onPointerCancel: _handlePointerCancel,
-          onPointerSignal: _handlePointerSignal,
+        child: _pointerOverLines(
           // The field builds its copy and paste with `Action.overridable`, so
           // these take their place: the rich copy, and the paste that brings
           // pictures along.
-          child: Actions(
+          Actions(
             actions: {
               CopySelectionTextIntent: CallbackAction<CopySelectionTextIntent>(
                 onInvoke: (intent) {

@@ -425,7 +425,15 @@ class _RenderRemoteCarets extends RenderBox {
     // Everything below is in this layer's coordinates. The field's own rects
     // already account for its scroll offset.
     final origin = globalToLocal(box.localToGlobal(Offset.zero));
-    final visible = origin & box.size;
+    // With the lines, over and under the field's box where they slide on
+    // under the row and the bar at the foot.
+    final bleed = field.bleed;
+    final visible = Rect.fromLTRB(
+      origin.dx,
+      origin.dy - bleed.top,
+      origin.dx + box.size.width,
+      origin.dy + box.size.height + bleed.bottom,
+    );
     final pointedAt = _hover.value;
     final pointer = pointedAt == null ? null : globalToLocal(pointedAt);
     Rect localFromGlobal(Rect rect) => Rect.fromPoints(
