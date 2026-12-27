@@ -37,6 +37,9 @@ apps=$HOME/.local/share/applications icons=$HOME/.local/share/icons/hicolor/128x
 mkdir -p $apps $icons /tmp/bin
 sed 's|^Exec=kapynotes|Exec=/app/kapynotes|' /res/com.kapybara.kapynotes.desktop >$apps/com.kapybara.kapynotes.desktop
 cp /res/icons/128.png $icons/com.kapybara.kapynotes.png
+# Past the first-run pages, as an everyday install is, so Open shows the note.
+mkdir -p $HOME/.local/share/com.kapybara.kapynotes
+echo '{"onboarding.v1":1,"setup.v1":true}' >$HOME/.local/share/com.kapybara.kapynotes/kapy-notes.json
 # The call app: a recorder under its own program name, as a real one has.
 cp "$(command -v pacat)" /tmp/bin/zoom
 python3 -c "
@@ -97,15 +100,15 @@ if [[ $n == *"Copy the line and record"* ]]; then
 fi
 sleep 6
 n=$(notes); echo "$n"; shot 3-recording
-check "recording, with a notification that stays, Off the record and Stop" '[[ $n == *"Recording, 0:0"*"[Off the record,Stop] resident"* ]] && recording'
+check "recording, with a notification that stays, Off the record and Stop" '[[ $n == *"Recording / Line copied [Off the record,Stop] resident"* ]] && recording'
 press 'Off the record' >/dev/null; sleep 3
 n=$(notes); echo "$n"; shot 4-off
-check "off the record: Resume and Stop, and nothing is captured" '[[ $n == *"Off the record, "*"[Resume,Stop] resident"* ]] && ! recording'
+check "off the record: Resume and Stop, and nothing is captured" '[[ $n == *"Off the record / Nothing is recorded [Resume,Stop] resident"* ]] && ! recording'
 press Resume >/dev/null; sleep 3
 check "Resume records again" 'recording'
 dismiss >/dev/null; sleep 2
 n=$(notes); echo "$n"
-check "a dismissed recording notification comes straight back" '[[ $n == *"Recording, "*"[Off the record,Stop] resident"* ]] && recording'
+check "a dismissed recording notification comes straight back" '[[ $n == *"Recording / "*"[Off the record,Stop] resident"* ]] && recording'
 press Stop >/dev/null; sleep 4
 n=$(notes); echo "$n"; shot 5-stopped
 check "Stop stops, takes the notification away and keeps the recording" '[[ $n != *"Recording"* ]] && ! recording && written'

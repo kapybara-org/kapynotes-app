@@ -89,6 +89,9 @@ abstract class DesktopNotifications {
   Stream<(int, String)> get activationTokens;
 
   Stream<(int, NoticeClosed)> get closed;
+
+  /// The server went away or another took its place: what it showed is gone.
+  Stream<void> get serverChanged;
 }
 
 /// The notification server on the session bus.
@@ -191,6 +194,12 @@ class DbusNotifications implements DesktopNotifications {
           .asBroadcastStream();
 
   @override
+  late final Stream<void> serverChanged = _client.nameOwnerChanged
+      .where((change) => change.name == _interface)
+      .map((_) {})
+      .asBroadcastStream();
+
+  @override
   late final Stream<(int, NoticeClosed)> closed =
       DBusRemoteObjectSignalStream(
             object: _server,
@@ -236,8 +245,9 @@ Future<MeetingSurface> meetingSurface({
 /// - the question, with Not now and Record, kept up with its buttons showing
 ///   until it's answered or its call ends, when it's taken back, as the
 ///   control's question is;
-/// - while recording, one that stays up and never expires, with the time
-///   and Off the record or Resume, and Stop. Dismissed, it comes straight
+/// - while recording, one that stays up and never expires, with Off the
+///   record or Resume, and Stop, and no clock: GNOME keeps titles in its
+///   list, and a screen reader would read a changing one again each second. Dismissed, it comes straight
 ///   back. If it can't be shown, a recording that started by itself is
 ///   thrown away and one the person started is stopped and kept: nothing is
 ///   recorded without something on screen saying so;
@@ -256,6 +266,7 @@ class MeetingNotification {
     _actions = notifications.actions.listen(_onAction);
     _tokens = notifications.activationTokens.listen(_onToken);
     _closed = notifications.closed.listen(_onClosed);
+    _server = notifications.serverChanged.listen(_onServer);
     control.addListener(_follow);
     _follow();
   }
@@ -273,6 +284,7 @@ class MeetingNotification {
 
   late final StreamSubscription<(int, String)> _actions;
   late final StreamSubscription<(int, String)> _tokens;
+  late final StreamSubscription<void> _server;
 
   /// The token handed over for each notice's button, until it's pressed.
   final _tokenFor = <int, String>{};
@@ -341,17 +353,15 @@ class MeetingNotification {
         urgency: NoticeUrgency.critical,
         resident: true,
       ),
-    ControlStarted(:final recorded, :final line) => DesktopNotice(
-      title: 'Recording, ${controlTime(recorded)}',
+    ControlStarted(:final line) => DesktopNotice(
+      title: 'Recording',
       body: line == null ? '' : 'Line copied',
       actions: const [('off-the-record', 'Off the record'), ('stop', 'Stop')],
       urgency: NoticeUrgency.critical,
       resident: true,
     ),
     final ControlLive live => DesktopNotice(
-      title: live.offTheRecord
-          ? 'Off the record, ${controlTime(live.time)}'
-          : 'Recording, ${controlTime(live.time)}',
+      title: live.offTheRecord ? 'Off the record' : 'Recording',
       body: [
         if (live.offTheRecord) 'Nothing is recorded',
         if (live.lineCopied) 'Line copied',
@@ -440,6 +450,15 @@ class MeetingNotification {
     }
   }
 
+  /// The notification server restarted, or is gone: whatever shows now is
+  /// shown again, and if that can't be done, nothing goes on unseen.
+  void _onServer(void _) {
+    _shown = null;
+    _id = 0;
+    _tokenFor.clear();
+    _run(_update);
+  }
+
   void _onToken((int, String) token) {
     final (id, value) = token;
     if (id == _id && _id != 0) _tokenFor[id] = value;
@@ -526,6 +545,7 @@ class MeetingNotification {
     control.removeListener(_follow);
     unawaited(_actions.cancel());
     unawaited(_tokens.cancel());
+    unawaited(_server.cancel());
     unawaited(_closed.cancel());
     final id = _id;
     if (id != 0) unawaited(notifications.close(id));

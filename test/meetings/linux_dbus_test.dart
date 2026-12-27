@@ -88,7 +88,9 @@ void main() {
     final actions = <(int, String)>[];
     final closings = <(int, NoticeClosed)>[];
     final tokens = <(int, String)>[];
+    var serverChanges = 0;
     notifications.actions.listen(actions.add);
+    notifications.serverChanged.listen((_) => serverChanges++);
     notifications.activationTokens.listen(tokens.add);
     notifications.closed.listen(closings.add);
     // Let the match rules reach the bus.
@@ -156,6 +158,11 @@ void main() {
     expect(transient[7].asInt32(), -1);
     await notifications.close(1);
     expect(server.closed, [1]);
+
+    expect(serverChanges, 0);
+    await service.releaseName('org.freedesktop.Notifications');
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(serverChanges, 1, reason: 'the server went away');
   });
 
   test('no notification server: no capabilities, and showing throws', () async {

@@ -27,6 +27,7 @@ class _Notifications implements DesktopNotifications {
   final _actions = StreamController<(int, String)>.broadcast(sync: true);
   final _closed = StreamController<(int, NoticeClosed)>.broadcast(sync: true);
   final _tokens = StreamController<(int, String)>.broadcast(sync: true);
+  final _server = StreamController<void>.broadcast(sync: true);
 
   /// What is on screen now, by number.
   final onScreen = <int, DesktopNotice>{};
@@ -57,6 +58,17 @@ class _Notifications implements DesktopNotifications {
 
   @override
   Stream<(int, String)> get activationTokens => _tokens.stream;
+
+  @override
+  Stream<void> get serverChanged => _server.stream;
+
+  /// The server goes, taking what it showed, and [refuse] says whether
+  /// another came.
+  void serverGone({required bool replaced}) {
+    onScreen.clear();
+    refuse = !replaced;
+    _server.add(null);
+  }
 
   DesktopNotice? get current => onScreen.values.lastOrNull;
   int get currentId => onScreen.keys.last;
@@ -304,8 +316,9 @@ void main() {
   });
 
   group('recording', () {
-    test('a recording stays up, never expiring, with the time, Off the '
-        'record and Stop, updated in place', () {
+    test('a recording stays up, never expiring, with Off the record and '
+        'Stop, and no clock: GNOME keeps the title in its list, and screen '
+        'readers would read it again each second', () {
       fakeAsync((time) {
         make(time);
         recorder.value = const Asked(_zoom);
@@ -315,16 +328,19 @@ void main() {
         time.flushMicrotasks();
         var notice = notifications.current!;
         expect(notifications.currentId, id, reason: 'replaces the question');
-        expect(notice.title, 'Recording, 0:00');
+        expect(notice.title, 'Recording');
         expect(notice.actions, [
           ('off-the-record', 'Off the record'),
           ('stop', 'Stop'),
         ]);
         expect(notice.urgency, NoticeUrgency.critical);
         expect(notice.resident, isTrue);
+        time.elapse(MeetingControl.startedFor + const Duration(seconds: 1));
+        final sent = notifications.shown.length;
         time.elapse(const Duration(seconds: 12));
         notice = notifications.current!;
-        expect(notice.title, 'Recording, 0:12');
+        expect(notice.title, 'Recording');
+        expect(notifications.shown, hasLength(sent), reason: 'not re-sent');
         expect(notifications.onScreen, hasLength(1));
         dispose(time);
       });
@@ -341,7 +357,7 @@ void main() {
         time.elapse(const Duration(seconds: 3));
         final off = notifications.current!;
         expect(recorder.value, isA<OffTheRecord>());
-        expect(off.title, 'Off the record, 0:03');
+        expect(off.title, 'Off the record');
         expect(off.body, 'Nothing is recorded');
         expect(off.actions, [('resume', 'Resume'), ('stop', 'Stop')]);
         notifications.press('resume');
@@ -425,10 +441,26 @@ void main() {
         unawaited(recorder.record(call: _zoom));
         time.flushMicrotasks();
         expect(recorder.value, isA<Recording>());
-        notifications.refuse = true;
-        time.elapse(const Duration(seconds: 1));
+        notifications.serverGone(replaced: false);
+        time.flushMicrotasks();
         expect(recorder.log, ['record', 'stop']);
         expect((recorder.value as Ended).reason, EndReason.stopped);
+        dispose(time);
+      });
+    });
+
+    test('a notification server that restarts shows the recording again at '
+        'once', () {
+      fakeAsync((time) {
+        make(time);
+        unawaited(recorder.record(call: _zoom));
+        time.flushMicrotasks();
+        expect(notifications.onScreen, hasLength(1));
+        notifications.serverGone(replaced: true);
+        time.flushMicrotasks();
+        expect(notifications.current!.title, 'Recording');
+        expect(notifications.current!.resident, isTrue);
+        expect(recorder.value, isA<Recording>());
         dispose(time);
       });
     });
