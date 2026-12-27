@@ -460,6 +460,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// person's own notes when there is none.
   SidebarTab _sidebarTab = SidebarTab.mine;
 
+  /// The notebook whose Add notes… from a menu waits for its page to open
+  /// Add notes ([NotebookPage.askedToAdd]).
+  String? _addNotesAsked;
+
   /// Whether the list beside the rail shows only drawings. Like a tab, a way
   /// of looking at the list rather than a choice of note, and only in the
   /// wide window: the compact list has no rail to leave it by.
@@ -3455,6 +3459,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         );
       case 'add':
         widget.prefs.addNotesShown = true;
+        setState(() => _addNotesAsked = folder.id);
         if (_notebookInFront != folder.id) {
           _openFolder(folder.id, behind: false);
         }
@@ -9387,6 +9392,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           fileNotes(context, folders, noteIds, into, adding: adding),
       addNotes: widget.prefs.addNotesShown,
       onAddNotes: (shown) => widget.prefs.addNotesShown = shown,
+      askedToAdd: _addNotesAsked == folderId,
+      onAskSeen: () {
+        if (mounted && _addNotesAsked != null) {
+          setState(() => _addNotesAsked = null);
+        }
+      },
       dateOf: _changedOn,
     );
   }

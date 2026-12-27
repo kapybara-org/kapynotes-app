@@ -2160,6 +2160,154 @@ void main() {
       expect(page(), findsNothing, reason: "the deleted notebook's tab closed");
     });
 
+    testWidgets("a notebook's page: its path's Notebooks opens the "
+        'Notebooks page, New notebook names one inside, its rows are one '
+        "line, and its ⋯ and More say Unpin for a pinned one", (tester) async {
+      await pumpWindow(tester);
+      final work = goldenFolders.create('Work')!;
+      goldenFolders.setPinned(work.id, pinned: true);
+      final roadmap = goldenNotes.create(body: 'Roadmap\nQ3 launch and hiring');
+      goldenFolders.file([roadmap.id], work.id);
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'rail-notebooks');
+      await tapKey(tester, 'notebook-row-${work.id}');
+      expect(onPage(rowOf(roadmap.id)), findsOneWidget);
+      expect(
+        onPage(find.textContaining('Q3 launch')),
+        findsNothing,
+        reason: 'one line while View › Show previews is off',
+      );
+
+      await tapKey(tester, 'notebook-page-more');
+      expect(
+        find.descendant(
+          of: find.byKey(ValueKey('notebook-pin-${work.id}')),
+          matching: find.text('Unpin'),
+        ),
+        findsOneWidget,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'page-more');
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('page-more-pin')),
+          matching: find.text('Unpin'),
+        ),
+        findsOneWidget,
+        reason: 'More says the same',
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+
+      await tapKey(tester, 'notebook-card-new');
+      await submit(tester, 'Clients');
+      expect(names(work.id), ['Clients']);
+
+      await tapKey(tester, 'notebook-crumb-root');
+      expect(find.byType(NotebooksRootPage), findsOneWidget);
+      expect(pageTitle(tester), 'Notebooks');
+    });
+
+    testWidgets('at the deepest a notebook can go, its ⋯ and More offer '
+        'nothing inside it', (tester) async {
+      await pumpWindow(tester);
+      String? parentId;
+      late Folder deepest;
+      for (var depth = 1; depth <= folderDepthMax; depth++) {
+        deepest = goldenFolders.create('Level $depth', parentId: parentId)!;
+        goldenPrefs.setFolderOpen(deepest.id, true);
+        parentId = deepest.id;
+      }
+      expect(deepest.depth, folderDepthMax);
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'rail-notebooks');
+      await tapKey(tester, 'notebook-row-${deepest.id}');
+      expect(pageTitle(tester), 'Level $folderDepthMax');
+      await tapKey(tester, 'notebook-page-more');
+      expect(find.byKey(ValueKey('notebook-rename-${deepest.id}')), findsOne);
+      expect(
+        find.byKey(ValueKey('notebook-inside-${deepest.id}')),
+        findsNothing,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'page-more');
+      expect(find.byKey(const ValueKey('page-more-rename')), findsOneWidget);
+      expect(find.byKey(const ValueKey('page-more-inside')), findsNothing);
+    });
+
+    testWidgets('a note dropped on a cover on the Notebooks page goes into '
+        'that notebook', (tester) async {
+      await pumpWindow(tester);
+      final work = goldenFolders.create('Work')!;
+      final dentist = goldenNotes.create(body: 'Dentist');
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'rail-notebooks');
+      await tester.tap(find.byKey(const ValueKey('sidebar-space-title')));
+      await tester.pumpAndSettle();
+      expect(find.byType(NotebooksRootPage), findsOneWidget);
+      await tapKey(tester, 'rail-notes');
+      final drag = await tester.startGesture(
+        tester.getCenter(rowOf(dentist.id).first),
+        kind: PointerDeviceKind.mouse,
+      );
+      await drag.moveBy(const Offset(12, 2));
+      await tester.pump();
+      await drag.moveTo(
+        tester.getCenter(find.byKey(ValueKey('notebook-cover-${work.id}'))),
+      );
+      await tester.pump();
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(goldenFolders.tree.folderOf(dentist.id), work.id);
+    });
+
+    for (final width in [1000.0, 1440.0]) {
+      testWidgets('in a ${width.toInt()} wide window, Add notes… from the '
+          "page's ⋯ and from a row's menu opens Add notes on that notebook's "
+          'page', (tester) async {
+        await pumpForGolden(
+          tester,
+          size: Size(width, 800),
+          brightness: Brightness.dark,
+          withNote: false,
+        );
+        final work = goldenFolders.create('Work')!;
+        final home = goldenFolders.create('Home')!;
+        goldenNotes.create(body: 'Dentist');
+        goldenPrefs.addNotesShown = false;
+        await tester.pumpAndSettle();
+        final show = find.byKey(const ValueKey('page-show-list'));
+        if (show.hitTestable().evaluate().isNotEmpty) {
+          await tester.tap(show);
+          await tester.pumpAndSettle();
+        }
+        await tapKey(tester, 'rail-notebooks');
+        await tapKey(tester, 'notebook-row-${work.id}');
+        final panel = find.byKey(const ValueKey('add-notes'));
+        expect(panel, findsNothing);
+
+        await tapKey(tester, 'notebook-page-more');
+        await tapKey(tester, 'notebook-add-${work.id}');
+        expect(panel, findsOneWidget, reason: "from the page's ⋯");
+        expect(
+          find.descendant(of: panel, matching: find.text('Dentist')),
+          findsOneWidget,
+        );
+        await tapKey(tester, 'add-notes-close');
+        expect(panel, findsNothing);
+
+        await rightClick(
+          tester,
+          find.byKey(ValueKey('notebook-row-${home.id}')),
+        );
+        await tapKey(tester, 'notebook-add-${home.id}');
+        expect(pageTitle(tester), 'Home');
+        expect(panel, findsOneWidget, reason: "from Home's row, not in front");
+      });
+    }
+
     testWidgets("the View icon sits in the list's title row before New note, "
         "and at the end of a folder's page header, and Group by is in its "
         "menu, on no day's heading", (tester) async {
