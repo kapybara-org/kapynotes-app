@@ -410,8 +410,16 @@ class CalendarPageBody extends StatelessWidget {
               );
               return switch (memory.view) {
                 CalendarView.day => _DayView(view),
-                CalendarView.week => _WithPane(view, child: _WeekView(view)),
-                CalendarView.month => _WithPane(view, child: _MonthView(view)),
+                CalendarView.week => _WithPane(
+                  view,
+                  labels: _labels,
+                  child: _WeekView(view),
+                ),
+                CalendarView.month => _WithPane(
+                  view,
+                  labels: 0,
+                  child: _MonthView(view),
+                ),
               };
             },
           );
@@ -464,6 +472,24 @@ class _ViewArgs {
   void open(DateTime day, CalendarPick pick) =>
       memory.pickOnPage(pick, on: day);
 
+  /// The pane's way back, named for where the open item is: a task's own
+  /// day, or To plan for one without a day; anything else's [day].
+  String backFor(CalendarPick pick, DateTime day) {
+    if (pick case TaskPick(:final taskId)) {
+      if (agenda.task(taskId) case final task?) {
+        return switch (task.placedDay) {
+          final placed? => shortDate(placed),
+          null => 'To plan',
+        };
+      }
+    }
+    return shortDate(day);
+  }
+
+  /// [day]'s tasks with no hour as the grid draws them: only those put on
+  /// it.
+  List<AgendaTask> allDayOn(DateTime day) => agenda.allDayOn(day);
+
   /// Whether [pick] is open in the pane, to be drawn as the open item.
   bool picked(CalendarPick pick) => memory.pagePick == pick;
 
@@ -473,19 +499,47 @@ class _ViewArgs {
 
 /// Week or Month with the open item's pane beside it (KAP-1031), on the
 /// sidebar's surface, as Day has it right of its divider. In a window too
-/// narrow to keep the view's days readable beside it, the pane lies over
-/// the view's right edge instead, as the side panel does over a note.
+/// narrow to keep the view's days beside it, the pane lies over the days
+/// instead, on whichever side keeps the open item's day in sight, narrowed
+/// when neither side would.
 class _WithPane extends StatelessWidget {
-  const _WithPane(this.args, {required this.child});
+  const _WithPane(this.args, {required this.labels, required this.child});
 
   final _ViewArgs args;
+
+  /// The width of the hours' labels left of the days: Week's, or none.
+  final double labels;
   final Widget child;
 
   static const double _width = CalendarDetails.width + 40;
 
-  /// The least room the view keeps beside the pane: seven days of 56 px
-  /// and the hours' labels.
-  static const double _viewRoom = 7 * 56 + _labels;
+  /// The narrowest the pane gets to keep the open item's day in sight.
+  static const double _narrowest = 320;
+
+  /// The least room a day keeps beside the pane.
+  static const double _dayRoom = 56;
+
+  /// Where the pane lies over a view [width] wide: its side and width.
+  ({bool left, double width}) _over(double width) {
+    final day = args.memory.pickDay;
+    final column =
+        (DateTime(day.year, day.month, day.day).difference(args.from).inHours /
+                24)
+            .round();
+    final full = math.min(_width, width);
+    if (column < 0 || !dateOf(day).isBefore(args.to)) {
+      return (left: false, width: full);
+    }
+    final dayWidth = (width - labels) / 7;
+    final start = labels + column % 7 * dayWidth;
+    final end = start + dayWidth;
+    if (end <= width - full) return (left: false, width: full);
+    if (start >= full) return (left: true, width: full);
+    final right = width - end;
+    final room = math.max(right, start);
+    if (room < _narrowest) return (left: false, width: full);
+    return (left: start > right, width: math.min(room, _width));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -507,38 +561,46 @@ class _WithPane extends StatelessWidget {
         source: args.source,
         actions: args.actions,
         now: args.now,
-        back: shortDate(args.memory.pickDay),
+        back: args.backFor(pick, args.memory.pickDay),
         onBack: () => args.memory.pickOnPage(null),
       ),
     );
     return LayoutBuilder(
       builder: (context, box) {
-        final over = box.maxWidth - _width < _viewRoom;
-        final framed = Container(
-          key: const ValueKey('calendar-pane'),
-          width: _width,
-          decoration: BoxDecoration(
-            color: palette.sidebarBackground,
-            border: Border(
-              left: BorderSide(color: palette.pageBorder, width: hairline),
+        Widget framed({required bool over, bool left = false, double? width}) {
+          final edge = BorderSide(color: palette.pageBorder, width: hairline);
+          return Container(
+            key: const ValueKey('calendar-pane'),
+            width: width ?? _width,
+            decoration: BoxDecoration(
+              color: palette.sidebarBackground,
+              border: left ? Border(right: edge) : Border(left: edge),
+              boxShadow: over
+                  ? [
+                      BoxShadow(
+                        color: palette.shadowAt(0x29),
+                        blurRadius: 24,
+                        offset: Offset(left ? 4 : -4, 0),
+                      ),
+                    ]
+                  : null,
             ),
-            boxShadow: over
-                ? [
-                    BoxShadow(
-                      color: palette.shadowAt(0x29),
-                      blurRadius: 24,
-                      offset: const Offset(-4, 0),
-                    ),
-                  ]
-                : null,
-          ),
-          child: pane,
-        );
-        if (over) {
+            child: pane,
+          );
+        }
+
+        if (box.maxWidth - _width < 7 * _dayRoom + labels) {
+          final (:left, :width) = _over(box.maxWidth);
           return Stack(
             children: [
               Positioned.fill(child: child),
-              Positioned(top: 0, right: 0, bottom: 0, child: framed),
+              Positioned(
+                top: 0,
+                bottom: 0,
+                left: left ? 0 : null,
+                right: left ? null : 0,
+                child: framed(over: true, left: left, width: width),
+              ),
             ],
           );
         }
@@ -546,7 +608,7 @@ class _WithPane extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Expanded(child: child),
-            framed,
+            framed(over: false),
           ],
         );
       },
@@ -920,7 +982,7 @@ class _GridMeeting extends StatelessWidget {
                             ),
                         ],
                       ),
-                      if (box.maxHeight >= 34)
+                      if (box.maxHeight >= 34 && box.maxWidth >= _gridRoomy)
                         Text(
                           region.time(eventStart(event)),
                           maxLines: 1,
@@ -944,14 +1006,20 @@ class _GridMeeting extends StatelessWidget {
   }
 }
 
-/// Narrower than this, a task's block shows its words alone.
-const double _gridTaskRoomy = 120;
+/// Narrower than this, a block on the grid shows its words alone, and its
+/// hour reads from where it sits.
+const double _gridRoomy = 120;
+
+/// With less room inside it than this, as in a day under 96 px (less the
+/// day's 6 and the block's 8 of padding), a task's block gives its
+/// circle's room to its words; the menu and the pane still tick it.
+const double _circleRoom = 82;
 
 /// A task on the grid or in All day (KAP-1031): a raised card, its box,
 /// its words and its time at the end, tinted orange with a ring while it's
 /// open in the pane. A time gone by with the task still open reads in the
 /// danger colour; a done task fades. In a narrow column the words keep
-/// the room, and the hour reads from where the block sits.
+/// the room: the bell and time go first, then the circle.
 class _GridTask extends StatelessWidget {
   const _GridTask({
     required this.task,
@@ -1017,7 +1085,8 @@ class _GridTask extends StatelessWidget {
               builder: (context, box) => Row(
                 spacing: 2,
                 children: [
-                  CalendarTick(task: task, onChanged: actions.setDone),
+                  if (box.maxWidth >= _circleRoom)
+                    CalendarTick(task: task, onChanged: actions.setDone),
                   Expanded(
                     child: Text(
                       task.words,
@@ -1032,7 +1101,7 @@ class _GridTask extends StatelessWidget {
                       ),
                     ),
                   ),
-                  if (box.maxWidth < _gridTaskRoomy)
+                  if (box.maxWidth < _gridRoomy)
                     ...[]
                   else if (time != null) ...[
                     if (time.alert)
@@ -1264,7 +1333,7 @@ class _AllDay extends StatelessWidget {
                               color: eventColor(args.source, event),
                               onTap: () => args.open(day, MeetingPick(event)),
                             ),
-                        for (final task in args.agenda.anytimeOn(day))
+                        for (final task in args.allDayOn(day))
                           CalendarDraggable(
                             drag: TaskDrag(task),
                             label: task.words,
@@ -1389,7 +1458,7 @@ class _DayView extends StatelessWidget {
                           source: args.source,
                           actions: args.actions,
                           now: args.now,
-                          back: shortDate(day),
+                          back: args.backFor(pick, day),
                           onBack: () => args.memory.pickOnPage(null),
                         ),
                 ),
@@ -1489,10 +1558,12 @@ class _DayLists extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final region = args.region;
-    // The day at a glance (KAP-1031): All day first, then by the hour; the
+    // The day at a glance (KAP-1031): All day first, then Anytime on today
+    // alone, as To plan beside it has another day's, then by the hour; the
     // notes with a time by it, then the rest as they were last edited.
     final tasks = [
-      ...args.agenda.anytimeOn(day),
+      ...args.agenda.allDayOn(day),
+      if (sameDay(day, args.now)) ...args.agenda.anytimeOn(day),
       ...args.agenda.timedTasksOn(day),
     ];
     final notes = [
@@ -1634,7 +1705,8 @@ class _DayLists extends StatelessWidget {
                               child: Text(
                                 switch (task.time) {
                                   final time? => region.minute(time.minute),
-                                  null => 'All day',
+                                  null when task.day != null => 'All day',
+                                  null => 'Anytime',
                                 },
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -1863,7 +1935,7 @@ class _MonthView extends StatelessWidget {
           task: null,
           reminds: false,
         ),
-      for (final task in args.agenda.anytimeOn(day))
+      for (final task in args.allDayOn(day))
         (
           order: -2,
           time: null,

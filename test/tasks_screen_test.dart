@@ -1830,7 +1830,7 @@ void main() {
         'Add a time…',
         'Move to Today',
         'Move to Tomorrow',
-        'Move to Choose a day…',
+        'Move to Another day…',
         'Repeat…',
         'Do now',
         'Pick',

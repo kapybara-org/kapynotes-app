@@ -179,7 +179,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(line('Today'), findsNothing, reason: 'it is on today');
       expect(line('Tomorrow'), findsOneWidget);
-      expect(line('Choose a day…'), findsOneWidget);
+      expect(line('Another day…'), findsOneWidget);
       await tester.tap(line('Tomorrow'));
       await tester.pumpAndSettle();
       expect(entry().time.v, TaskTime(tomorrow, 720, alert: false));
@@ -242,13 +242,14 @@ void main() {
       await settle(tester);
     });
 
-    testWidgets('a task on a day with no hour: Change time…, Remove from '
+    testWidgets('a task on a day with no hour: Add a time…, Remove from '
         'calendar and no Remove time; Remove from calendar sends it to plan, '
         'with Undo', (tester) async {
       await setUpTasks();
       tasks.setDay(deck(), friday);
       await openMenu(tester);
-      expect(line('Change time…'), findsOneWidget);
+      expect(line('Add a time…'), findsOneWidget);
+      expect(line('Change time…'), findsNothing);
       expect(line('Remove time'), findsNothing);
       expect(line(copyToCalendarLabel), findsOneWidget);
       await tester.tap(line('Remove from calendar'));

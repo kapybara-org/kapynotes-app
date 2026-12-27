@@ -72,7 +72,7 @@ void main() {
 
       expect(find.text('Today'), findsOneWidget);
       expect(find.text('All day'), findsOneWidget);
-      expect(find.text('Anytime'), findsNothing);
+      expect(find.text('Anytime'), findsOneWidget);
       final order = [
         find.text("Ana's birthday"),
         find.text('Review KAP-598'),

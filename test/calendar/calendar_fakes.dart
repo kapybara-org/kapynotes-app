@@ -350,6 +350,13 @@ class FakeCalendarTimes extends ChangeNotifier implements CalendarTimes {
     return null;
   }
 
+  /// The tasks taken off the calendar, by their words.
+  final Set<String> takenOff = {};
+
+  @override
+  bool tookOff(TaskEntry entry) =>
+      takenOff.any((words) => wordsDigest(words) == entry.words.v);
+
   @override
   CalendarTime? ofNote(String noteId) => notes[noteId];
 
@@ -362,8 +369,10 @@ class FakeCalendarTimes extends ChangeNotifier implements CalendarTimes {
     tasks.remove(task.words);
     if (day == null) {
       days.remove(task.words);
+      takenOff.add(task.words);
     } else {
       days[task.words] = day;
+      takenOff.remove(task.words);
     }
     notifyListeners();
     return true;
@@ -376,8 +385,10 @@ class FakeCalendarTimes extends ChangeNotifier implements CalendarTimes {
     days.remove(task.words);
     if (time == null) {
       tasks.remove(task.words);
+      takenOff.add(task.words);
     } else {
       tasks[task.words] = time;
+      takenOff.remove(task.words);
     }
     notifyListeners();
     return true;

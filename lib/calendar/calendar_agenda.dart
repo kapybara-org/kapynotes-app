@@ -76,11 +76,13 @@ class AgendaNote {
 
 /// The person's own items by day, the same set in the panel and on the page.
 ///
-/// The day's tasks are those given a time on it, those put on it without an
-/// hour, the open ones with neither in its notes, and those ticked on it,
-/// which stay until the day ends. Open tasks with neither in other days'
-/// notes aren't the day's: they wait in [toPlan]. A note is on the day it
-/// sits on in the list, or on its time's.
+/// The calendar's own tasks are those with a day or a time of their own
+/// (KAP-1031): given a time on a day, or put on it without an hour. Those
+/// alone are drawn on the grid. A day's list also has Anytime: the open
+/// tasks with neither in its notes, and those ticked on it, which stay
+/// until the day ends. Open tasks with neither in other days' notes, and
+/// every task taken off the calendar, wait in [toPlan]. A note is on the
+/// day it sits on in the list, or on its time's.
 class CalendarAgenda {
   CalendarAgenda({
     required List<TaskItem> open,
@@ -124,7 +126,9 @@ class CalendarAgenda {
       if (time != null) {
         (_tasks[_key(time.day)] ??= []).add(task);
       } else if (onDay != null) {
-        (_anytime[_key(onDay)] ??= []).add(task);
+        (_allDay[_key(onDay)] ??= []).add(task);
+      } else if (times.tookOff(item.entry)) {
+        _offCalendar.add(task);
       } else if (_noteDays[item.note.id] case final day?) {
         (_anytime[_key(day)] ??= []).add(task);
         _unplanned.add(task);
@@ -141,6 +145,8 @@ class CalendarAgenda {
       final day = dayOfInstant(at);
       if (time != null && _key(time.day) == _key(day)) {
         (_tasks[_key(day)] ??= []).add(task);
+      } else if (onDay != null && _key(onDay) == _key(day)) {
+        (_allDay[_key(day)] ??= []).add(task);
       } else {
         (_ticked[_key(day)] ??= []).add(task);
       }
@@ -181,7 +187,7 @@ class CalendarAgenda {
         undoable: finished == null && day == days.last,
       );
       _taskIndex[task.id] = task;
-      ((time == null ? _ticked : _tasks)[_key(day)] ??= []).add(task);
+      ((time == null ? _allDay : _tasks)[_key(day)] ??= []).add(task);
     }
   }
 
@@ -212,6 +218,7 @@ class CalendarAgenda {
   }
 
   final Map<int, List<AgendaTask>> _tasks = {};
+  final Map<int, List<AgendaTask>> _allDay = {};
   final Map<int, List<AgendaTask>> _anytime = {};
   final Map<int, List<AgendaTask>> _ticked = {};
   final Map<int, List<AgendaNote>> _notes = {};
@@ -219,6 +226,7 @@ class CalendarAgenda {
   final Map<String, AgendaTask> _taskIndex = {};
   final Map<String, AgendaNote> _noteIndex = {};
   final List<AgendaTask> _unplanned = [];
+  final List<AgendaTask> _offCalendar = [];
 
   static int _key(DateTime day) => day.year * 10000 + day.month * 100 + day.day;
 
@@ -246,13 +254,12 @@ class CalendarAgenda {
     }();
   }
 
-  /// [day]'s tasks with no time: those put on it and the open ones in its
-  /// notes, the days ahead of repeating ones that fall on it, then those
-  /// ticked on it.
-  List<AgendaTask> anytimeOn(DateTime day) {
+  /// [day]'s tasks put on it without an hour, the days ahead of repeating
+  /// ones that fall on it among them: the grid's All day.
+  List<AgendaTask> allDayOn(DateTime day) {
     final date = DateTime(day.year, day.month, day.day);
     return [
-      ...?_anytime[_key(day)],
+      ...?_allDay[_key(day)],
       for (final task in _repeatingDays)
         if (date.isAfter(task.day!) && task.repeat!.fallsOn(date))
           AgendaTask(
@@ -262,13 +269,20 @@ class CalendarAgenda {
             done: false,
             kind: AgendaTaskKind.ahead,
           ),
-      ...?_ticked[_key(day)],
     ];
   }
 
-  /// Every task of [day]: those with a time, then those without.
+  /// [day]'s Anytime: the open tasks in its notes with no day or time of
+  /// their own, then those ticked on it. Never on the grid.
+  List<AgendaTask> anytimeOn(DateTime day) => [
+    ...?_anytime[_key(day)],
+    ...?_ticked[_key(day)],
+  ];
+
+  /// Every task of [day]: those with a time, then All day, then Anytime.
   List<AgendaTask> tasksOn(DateTime day) => [
     ...timedTasksOn(day),
+    ...allDayOn(day),
     ...anytimeOn(day),
   ];
 
@@ -287,10 +301,13 @@ class CalendarAgenda {
       _taskIndex[id] ?? _taskIndex[id.split('@').first];
   AgendaNote? note(String id) => _noteIndex[id];
 
-  /// Open tasks with no time whose notes are on other days than [today].
+  /// The open tasks with no day or time of their own: those in notes on
+  /// other days than [today], then every one taken off the calendar,
+  /// whatever day its note is on.
   List<AgendaTask> toPlan(DateTime today) => [
     for (final task in _unplanned)
       if (_key(_noteDays[task.note.id]!) != _key(today)) task,
+    ..._offCalendar,
   ];
 }
 
@@ -325,6 +342,7 @@ class AgendaDay {
   AgendaDay._({
     required this.day,
     required this.allDay,
+    required this.allDayTasks,
     required this.anytime,
     required this.timed,
     required this.notes,
@@ -358,6 +376,7 @@ class AgendaDay {
         for (final event in events)
           if (event.allDay) event,
       ],
+      allDayTasks: agenda.allDayOn(day),
       anytime: agenda.anytimeOn(day),
       timed: timed,
       notes: agenda.notesOn(day),
@@ -370,8 +389,11 @@ class AgendaDay {
   /// The all-day events.
   final List<CalendarEvent> allDay;
 
-  /// The tasks with no time: the open ones in the day's notes, then those
-  /// ticked on it.
+  /// The tasks put on the day without an hour, under All day.
+  final List<AgendaTask> allDayTasks;
+
+  /// Anytime: the open tasks in the day's notes with no day or time of
+  /// their own, then those ticked on it.
   final List<AgendaTask> anytime;
 
   /// Meetings, tasks and notes with a time, soonest first; at the same
@@ -385,7 +407,8 @@ class AgendaDay {
   final Set<String> overlapping;
 
   /// Whether the day has nothing on its hours, All day or Anytime.
-  bool get empty => allDay.isEmpty && anytime.isEmpty && timed.isEmpty;
+  bool get empty =>
+      allDay.isEmpty && allDayTasks.isEmpty && anytime.isEmpty && timed.isEmpty;
 
   /// The next meeting to start after [now], when it starts within the hour:
   /// the one that says "in 20 min".

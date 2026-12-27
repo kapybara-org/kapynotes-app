@@ -6,7 +6,8 @@ import 'package:kapy_notes/core/permissions.dart';
 import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/ui/calendar/calendar_memory.dart';
 import 'package:kapy_notes/ui/calendar/calendar_page.dart';
-import 'package:kapy_notes/ui/calendar/calendar_parts.dart' show ReminderBell;
+import 'package:kapy_notes/ui/calendar/calendar_parts.dart'
+    show CalendarTick, ReminderBell;
 import 'package:kapy_notes/ui/calendar/calendar_when.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
 import 'package:kapy_notes/ui/tasks/task_place.dart' show TaskUndo;
@@ -83,7 +84,7 @@ void main() {
     expect(key('calendar-day-empty'), findsNothing);
   }, variant: onMac);
 
-  testWidgets('Day\'s rows end with their time, or All day, flush right, '
+  testWidgets('Day\'s rows end with their time, or Anytime, flush right, '
       'and a long task gives way before it', (tester) async {
     final standup = agendaNote(
       'standup',
@@ -105,7 +106,7 @@ void main() {
     );
     for (final words in [long, 'Short']) {
       final row = key('calendar-day-task-standup:$words');
-      final name = find.descendant(of: row, matching: find.text('All day'));
+      final name = find.descendant(of: row, matching: find.text('Anytime'));
       expect(
         tester.getTopRight(name).dx,
         closeTo(tester.getTopRight(row).dx - 14, 0.5),
@@ -575,15 +576,14 @@ void main() {
     expect(log.menus, ['Send the deck', 'Send the deck']);
   }, variant: onMac);
 
-  testWidgets('beside a wide Week the pane takes its own room; in a '
-      'narrow window it lies over the days, and a narrow block keeps its '
-      'words without its bell and time', (
-    tester,
-  ) async {
+  testWidgets('the days stay beside the pane, a block under 96 a day giving '
+      'its circle, bell and time to its words; in a narrower window the pane '
+      'lies over the days on the side that keeps the open task\'s day in '
+      'sight', (tester) async {
     final (:memory, log: _, times: _) = await pumpCalendarPage(
       tester,
       view: CalendarView.week,
-      size: const Size(1000, 800),
+      size: const Size(1250, 800),
       own: boardAgenda(
         times: FakeCalendarTimes(
           tasks: {
@@ -596,22 +596,61 @@ void main() {
     await tester.tap(block);
     await tester.pumpAndSettle();
     expect(memory.pagePick, const TaskPick('call:Send the deck'));
-    final pane = tester.getRect(key('calendar-pane'));
-    expect(pane.right, 1000);
     expect(
       tester.getRect(key('calendar-week-day-13')).right,
-      greaterThan(pane.left),
-      reason: 'Sunday keeps its width under the pane',
+      lessThanOrEqualTo(tester.getRect(key('calendar-pane')).left),
+      reason: 'beside, not over',
     );
-    expect(tester.getSize(block).width, lessThan(120));
+    expect(tester.getSize(block).width, lessThan(90));
     expect(
       find.descendant(of: block, matching: find.text('Send the deck')),
       findsOneWidget,
     );
+    for (final type in [CalendarTick, ReminderBell]) {
+      expect(
+        find.descendant(of: block, matching: find.byType(type)),
+        findsNothing,
+        reason: '$type',
+      );
+    }
+
+    tester.view.physicalSize = const Size(1000, 800);
+    await tester.pumpAndSettle();
+    final pane = tester.getRect(key('calendar-pane'));
+    final open = tester.getRect(block);
+    expect(pane.overlaps(open), isFalse, reason: 'Thursday stays in sight');
+    expect(pane.left, 260, reason: 'on the left, over Monday to Wednesday');
     expect(
-      find.descendant(of: block, matching: find.byType(ReminderBell)),
-      findsNothing,
+      open.width,
+      greaterThan(85),
+      reason: 'the days keep their width under it',
     );
+    expect(memory.pagePick, const TaskPick('call:Send the deck'));
+  }, variant: onMac);
+
+  testWidgets('a task with no day or time of its own, To plan\'s Book the '
+      'train in yesterday\'s note, is on no day of Week, Day or Month', (
+    tester,
+  ) async {
+    final (:memory, log: _, times: _) = await pumpCalendarPage(
+      tester,
+      day: DateTime(2026, 12, 9),
+    );
+    expect(key('calendar-plan-call:Book the train'), findsOneWidget);
+    expect(key('calendar-task-call:Book the train'), findsNothing);
+    expect(
+      key('calendar-day-task-call:Book the train'),
+      findsNothing,
+      reason: 'another day\'s list leaves it to To plan beside it',
+    );
+    memory.setView(CalendarView.week);
+    await tester.pumpAndSettle();
+    expect(key('calendar-task-call:Book the train'), findsNothing);
+    expect(key('calendar-task-call:Send the deck'), findsOneWidget);
+    memory.setView(CalendarView.month);
+    await tester.pumpAndSettle();
+    expect(key('calendar-month-task-call:Book the train'), findsNothing);
+    expect(key('calendar-month-task-call:Send the deck'), findsOneWidget);
   }, variant: onMac);
 
   testWidgets('Month shows each day\'s first four, then "+n more"; a day '
@@ -624,7 +663,7 @@ void main() {
     );
     final today = key('calendar-month-day-12-10');
     expect(
-      find.descendant(of: today, matching: find.text('+5 more')),
+      find.descendant(of: today, matching: find.text('+3 more')),
       findsOneWidget,
     );
     expect(key('calendar-month-day-11-30'), findsOneWidget);
@@ -645,6 +684,7 @@ void main() {
       await tester.tap(row);
       await tester.pumpAndSettle();
       expect(memory.pagePick, const TaskPick('call:Book the train'));
+      expect(find.text('‹ To plan'), findsOneWidget, reason: 'its way back');
       expect(log.whens, isEmpty);
       expect(key('calendar-task-selected'), findsOneWidget);
 

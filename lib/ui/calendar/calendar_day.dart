@@ -270,9 +270,20 @@ class CalendarDay extends StatelessWidget {
               ),
             ),
           for (final event in list.allDay) ...notesOf(event),
-          for (final (index, task) in list.anytime.indexed)
+          for (final (index, task) in list.allDayTasks.indexed)
             slot(
               index == 0 && list.allDay.isEmpty ? 'All day' : null,
+              style.rowPad + 2,
+              _DayTask(
+                task: task,
+                actions: actions,
+                style: style,
+                onTap: () => onPick(TaskPick(task.id)),
+              ),
+            ),
+          for (final (index, task) in list.anytime.indexed)
+            slot(
+              index == 0 ? 'Anytime' : null,
               style.rowPad + 2,
               _DayTask(
                 task: task,

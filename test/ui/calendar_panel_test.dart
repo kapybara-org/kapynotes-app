@@ -53,10 +53,8 @@ void main() {
     return (memory: memory, log: log);
   }
 
-  testWidgets('All day with the day\'s tasks, the ticked one struck through, '
-      'then the hours in order with the Now line before what is next', (
-    tester,
-  ) async {
+  testWidgets('All day, Anytime with the ticked task struck through, then the '
+      'hours in order with the Now line before what is next', (tester) async {
     final source = await boardSource(tester);
     await panel(tester, source: source);
 
@@ -64,7 +62,7 @@ void main() {
     expect(find.text('Thu 10 Dec'), findsOneWidget);
     expect(find.text('All day'), findsOneWidget);
     expect(find.text("Ana's birthday"), findsOneWidget);
-    expect(find.text('Anytime'), findsNothing);
+    expect(find.text('Anytime'), findsOneWidget);
     expect(
       tester.getTopLeft(find.text('Review KAP-598')).dy,
       greaterThan(tester.getTopLeft(find.text("Ana's birthday")).dy),

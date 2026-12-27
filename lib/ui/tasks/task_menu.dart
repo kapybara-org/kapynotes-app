@@ -118,7 +118,7 @@ List<List<TaskMenuChoice>> taskMenu(
         () => moveTaskToDay(context, tasks, item, tomorrow),
       ),
     TaskMenuChoice(
-      phone ? 'Move to another day…' : 'Choose a day…',
+      phone ? 'Move to another day…' : 'Another day…',
       KapyIcons.calendarDateOutlined,
       () => unawaited(chooseTaskDay(context, tasks, item, sheet: phone)),
     ),
@@ -159,7 +159,7 @@ List<List<TaskMenuChoice>> taskMenu(
     if (mine && !done)
       [
         TaskMenuChoice(
-          timed || onDay ? 'Change time…' : 'Add a time…',
+          timed ? 'Change time…' : 'Add a time…',
           KapyIcons.scheduleRounded,
           () => unawaited(editTaskWhen(context, tasks, item)),
         ),

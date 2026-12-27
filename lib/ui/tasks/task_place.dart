@@ -178,7 +178,7 @@ void putTaskOnDay(
   );
 }
 
-/// Choose a day…: a month to pick from, then Move to that day.
+/// Another day…: a month to pick from, then Move to that day.
 Future<void> chooseTaskDay(
   BuildContext context,
   TasksController tasks,

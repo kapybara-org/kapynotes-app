@@ -30,6 +30,11 @@ abstract class CalendarTimes implements Listenable {
   /// it has a time or no day.
   DateTime? dayOfTask(TaskEntry entry);
 
+  /// Whether [entry] was taken off the calendar: it had a day or a time,
+  /// and has neither now. Such a task waits in To plan, whatever day its
+  /// note is on.
+  bool tookOff(TaskEntry entry);
+
   /// A note's time. Its day is the note's own.
   CalendarTime? ofNote(String noteId);
 
@@ -73,6 +78,12 @@ class KeptCalendarTimes extends ChangeNotifier implements CalendarTimes {
 
   @override
   DateTime? dayOfTask(TaskEntry entry) => entry.onDay;
+
+  @override
+  bool tookOff(TaskEntry entry) =>
+      entry.time.v == null &&
+      entry.onDay == null &&
+      (entry.time.at > 0 || entry.day.at > 0);
 
   @override
   CalendarTime? ofNote(String noteId) {
