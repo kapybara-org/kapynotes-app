@@ -51,7 +51,8 @@ class Entitlements {
   /// The first instant of the next UTC month, when metered usage resets.
   final DateTime? speechResetsAt;
 
-  /// Bought minutes, spent only once a month's allowance is gone.
+  /// Bought speech-to-text minutes, spent only once the month's
+  /// transcription is gone. Not talk time, which is [talkCreditSeconds].
   final int speechCreditSeconds;
 
   /// Sent rather than derived from [plan]: until plans are enforced every

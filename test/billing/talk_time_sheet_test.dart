@@ -435,7 +435,8 @@ void main() {
         ),
       );
       await pumpPage(tester);
-      expect(find.text('Your trial’s 10 min are used up'), findsOneWidget);
+      expect(find.text('Your trial’s talk time is used up'), findsOneWidget);
+      expect(find.textContaining('10 min'), findsNothing);
     }, variant: _phone);
 
     testWidgets('on the trial, before the server sets what Pro brings, no '
@@ -452,8 +453,13 @@ void main() {
 
       expect(find.text('6 min left in your trial'), findsOneWidget);
       expect(find.byKey(const ValueKey('talk-length')), findsNothing);
-      expect(find.text('Talk time comes with Pro'), findsOneWidget);
+      expect(find.text('Get Pro to buy talk time'), findsOneWidget);
+      expect(
+        find.text('Buy it whenever you need it. It’s kept until you use it.'),
+        findsOneWidget,
+      );
       expect(find.text('with Pro'), findsNothing);
+      expect(find.textContaining('And you can buy more'), findsNothing);
       expect(mainLabel(tester), 'See Pro');
     }, variant: _phone);
 
@@ -467,6 +473,7 @@ void main() {
       expect(find.text('Talking with Kapy comes with Pro'), findsOneWidget);
       expect(length(tester), '1 h 30 min');
       expect(find.text('with Pro'), findsOneWidget);
+      expect(find.text('Get Pro to buy talk time'), findsNothing);
       expect(mainLabel(tester), 'See Pro');
       expect(tester.getSize(find.byType(TalkTimeSheet)).height, 584);
     }, variant: _phone);
@@ -478,7 +485,11 @@ void main() {
       await pumpPage(tester);
       expect(find.text('Talking with Kapy comes with Pro'), findsOneWidget);
       expect(find.byKey(const ValueKey('talk-length')), findsNothing);
-      expect(find.text('Talk time comes with Pro'), findsOneWidget);
+      expect(find.text('Get Pro to buy talk time'), findsOneWidget);
+      expect(
+        find.text('Buy it whenever you need it. It’s kept until you use it.'),
+        findsOneWidget,
+      );
       expect(find.textContaining('min'), findsNothing);
       expect(mainLabel(tester), 'See Pro');
       expect(tester.getSize(find.byType(TalkTimeSheet)).height, lessThan(400));

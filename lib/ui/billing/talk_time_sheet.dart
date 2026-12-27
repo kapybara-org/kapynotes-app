@@ -514,9 +514,7 @@ class _TalkTimeSheetState extends State<TalkTimeSheet> {
       final left = talk.left;
       subtitle = left > Duration.zero
           ? '${talkTimeLength(left)} left in your trial'
-          : 'Your trial’s '
-                '${talkTimeLength(Duration(seconds: talk.quotaSeconds))} '
-                'are used up';
+          : 'Your trial’s talk time is used up';
     } else {
       subtitle = 'Talking with Kapy comes with Pro';
     }
@@ -536,7 +534,7 @@ class _TalkTimeSheetState extends State<TalkTimeSheet> {
           const SizedBox(height: 10),
         ],
         Text(
-          talk.proSeconds > 0 ? 'with Pro' : 'Talk time comes with Pro',
+          fits ? 'Get Pro to buy talk time' : 'with Pro',
           key: const ValueKey('talk-with-pro'),
           textAlign: TextAlign.center,
           style: chromeStyle(
@@ -550,8 +548,10 @@ class _TalkTimeSheetState extends State<TalkTimeSheet> {
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 28),
           child: Text(
-            'And you can buy more whenever you need it. It’s kept until you '
-            'use it.',
+            fits
+                ? 'Buy it whenever you need it. It’s kept until you use it.'
+                : 'And you can buy more whenever you need it. It’s kept until '
+                      'you use it.',
             textAlign: TextAlign.center,
             style: chromeStyle(
               size: _phone ? 15 : 14,
