@@ -176,7 +176,9 @@ void main() {
     final temp = await Directory.systemTemp.createTemp('kapy-meeting-quiet');
     final audio = MacMeetingAudio();
     final voices = <String>[];
+    DateTime? lastVoice;
     final events = audio.events.listen((event) {
+      if (event is VoiceHeard) lastVoice = DateTime.now();
       final line = switch (event) {
         VoicesWatched() => 'watching voices',
         VoiceHeard(:final track) => 'voice on ${track.name}',
@@ -249,8 +251,11 @@ void main() {
     quiet = true;
     final hushed = DateTime.now();
     await until(asking, 'Still in the meeting?');
-    final askedAfter = DateTime.now().difference(hushed);
+    // The quiet is timed from the last voice the recorder heard, which,
+    // at one a track every 5 s, can come up to 5 s before the speech stops.
+    final askedAfter = DateTime.now().difference(lastVoice!);
     expect(askedAfter, greaterThanOrEqualTo(quietFor));
+    expect(lastVoice!.isAfter(hushed.subtract(const Duration(seconds: 7))), isTrue);
     expect(loudest, greaterThan(0.3), reason: 'the tone kept it loud');
     debugPrint(
       '${at()} PASS asked ${askedAfter.inMilliseconds} ms after the voice stopped, with the tone at ${loudest.toStringAsFixed(2)}',
