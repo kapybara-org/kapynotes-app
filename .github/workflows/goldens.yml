@@ -64,7 +64,14 @@ jobs:
 
       # The tests that skip anywhere but a Mac, where the window's buttons are
       # drawn over the app. No other job runs flutter test on a Mac.
-      - run: flutter test --tags mac $(git grep -l "tags: 'mac'" -- 'test/*_test.dart')
+      - name: Mac-only tests
+        run: |
+          files=$(git grep -l "tags: 'mac'" -- 'test/*_test.dart' || true)
+          if [ -z "$files" ]; then
+            echo "::error::No test file carries the mac tag"
+            exit 1
+          fi
+          flutter test --tags mac $files
 
       # The expected, actual and diff images for each golden that failed.
       - if: failure()
