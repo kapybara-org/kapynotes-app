@@ -436,6 +436,9 @@ void main() {
       await made.flush();
       expect(held.onDisk['meetingNotes.v1'], hasLength(1));
       hanging.complete();
+      // Its words go on being written from the folder: Windows can't delete
+      // a file still open.
+      await _until(() => made.jobs.isEmpty);
     });
   });
 
