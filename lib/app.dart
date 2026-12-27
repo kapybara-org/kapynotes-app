@@ -370,6 +370,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   /// control last found it.
   CalendarEvent? _recordedMeeting;
   final _meetingLineEdits = StreamController<void>.broadcast();
+  final _meetingNotesToRead = StreamController<String>.broadcast();
 
   /// Kapy AI, built only in builds that carry it. Held here for the reason
   /// [_localModels] is: closing the panel must not drop a chat mid-answer.
@@ -1224,11 +1225,11 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   }
 
   /// Brings the window forward with [noteId] in it, from the menu bar icon
-  /// alone too.
+  /// alone too, there to be read.
   void _openMeetingNote(String noteId) {
     final integration = widget.desktopIntegration;
     if (integration == null) return;
-    unawaited(integration.openInWindow((window) => window.openNote(noteId)));
+    unawaited(integration.openInWindow((_) => _meetingNotesToRead.add(noteId)));
   }
 
   /// The summon shortcut while Notes are ready shows: its Open, so it can
@@ -1476,6 +1477,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     _meetingControl?.dispose();
     _meetingRecorder?.dispose();
     unawaited(_meetingLineEdits.close());
+    unawaited(_meetingNotesToRead.close());
     _meetingPrefs?.dispose();
     // Not the injected one: whoever passed it in owns it.
     _recaps?.dispose();
@@ -1750,6 +1752,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
                     meetingPrefs: _meetingPrefs,
                     meetingAppIcon: _meetingAudio?.appIcon,
                     meetingLineEdits: _meetingLineEdits.stream,
+                    meetingNotesToRead: _meetingNotesToRead.stream,
                     meetingControl: _meetingControl,
                     meetingNotes: _meetingNotes,
                     meetingKeptDays: () => _meetingPrefs?.keepSound?.inDays,

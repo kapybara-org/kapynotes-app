@@ -1,7 +1,8 @@
 import 'dart:io';
 
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart' show AppLifecycleState, SizedBox;
+import 'package:flutter/widgets.dart'
+    show AppLifecycleState, FocusManager, Scrollable, ScrollableState, SizedBox;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/billing/note_limit.dart';
@@ -28,6 +29,7 @@ import 'package:kapy_notes/meetings/meeting_notes.dart';
 import 'package:kapy_notes/meetings/meeting_outline.dart';
 import 'package:kapy_notes/meetings/meeting_prefs.dart';
 import 'package:kapy_notes/meetings/meeting_recorder.dart' show Asked;
+import 'package:kapy_notes/ui/editor/note_editor.dart';
 import 'package:kapy_notes/ui/home_page.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
@@ -360,6 +362,77 @@ void main() {
       expect(integration.summonInstead!(), isTrue);
       expect(control.face, isA<ControlHidden>());
       await until(tester, () => writer.inFront!(noteId));
+      await quit(tester);
+    });
+
+    testWidgets('Open shows the meeting note from its title with no caret in '
+        'it, and other ways in still open a note to type in', (tester) async {
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      for (final name in [
+        'window_manager',
+        'tray_manager',
+        'kapynotes/menubar_panel',
+      ]) {
+        final channel = MethodChannel(name);
+        messenger.setMockMethodCallHandler(
+          channel,
+          (call) async => call.method.startsWith('is') ? false : null,
+        );
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      }
+      await notes.load();
+      final agenda = notes.create(body: 'Agenda\n').id;
+      final integration = DesktopIntegration(layoutPrefs: prefs);
+      final audio = await launch(tester, desktopIntegration: integration);
+      await until(tester, () => audio.watching);
+      final control = home(tester).meetingControl!;
+      final writer = home(tester).meetingNotes!;
+      await call(tester, audio);
+      await until(tester, () => control.face is ControlReady);
+      final noteId = (control.face as ControlReady).notes.noteId;
+      final note = notes.byId(noteId)!;
+      notes.updateDocument(
+        noteId,
+        [
+          note.body.trimRight(),
+          for (var i = 1; i <= 80; i++) 'Line $i of what was typed',
+          '',
+        ].join('\n'),
+        note.formats,
+        note.attachments,
+      );
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+
+      bool typingIn(String id) =>
+          FocusManager.instance.primaryFocus?.debugLabel == 'note-editor:$id';
+      double scrolled() => tester
+          .state<ScrollableState>(
+            find
+                .descendant(
+                  of: find.byType(NoteEditor),
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          )
+          .position
+          .pixels;
+
+      integration.window!.openNote(agenda);
+      await until(tester, () => writer.inFront!(agenda) && typingIn(agenda));
+
+      expect(integration.summonInstead!(), isTrue);
+      await until(tester, () => writer.inFront!(noteId));
+      await tester.pump();
+      expect(typingIn(noteId), isFalse, reason: 'no caret in the meeting note');
+      expect(scrolled(), 0, reason: 'its title at the top');
+
+      integration.window!.openNote(agenda);
+      await until(tester, () => writer.inFront!(agenda));
+      integration.window!.openNote(noteId);
+      await until(tester, () => writer.inFront!(noteId) && typingIn(noteId));
+      await tester.pump();
+      expect(scrolled(), greaterThan(0), reason: 'the caret at the end');
       await quit(tester);
     });
 

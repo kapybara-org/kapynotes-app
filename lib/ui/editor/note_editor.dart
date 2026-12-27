@@ -1249,6 +1249,16 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// back to this editor.
   void releaseKeyboard() => _focusNode.unfocus();
 
+  /// The note from its title, with the keyboard let go: a note opened to be
+  /// read.
+  void showFromTop() {
+    if (!mounted) return;
+    _focusNode.unfocus();
+    if (!_scrollController.hasClients) return;
+    final position = _scrollController.position;
+    _scrollController.jumpTo(position.minScrollExtent);
+  }
+
   /// Whether what is typed comes here: the note's text has the keyboard, and
   /// with it the platform's text input.
   bool get hasKeyboard => mounted && _focusNode.hasPrimaryFocus;

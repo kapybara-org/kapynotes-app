@@ -284,6 +284,7 @@ class HomePage extends StatefulWidget {
     this.meetingPrefs,
     this.meetingAppIcon,
     this.meetingLineEdits,
+    this.meetingNotesToRead,
     this.meetingControl,
     this.meetingNotes,
     this.meetingKeptDays,
@@ -373,6 +374,10 @@ class HomePage extends StatefulWidget {
   /// on the live control.
   final Stream<void>? meetingLineEdits;
 
+  /// Each event is a meeting note to open from its title, there to be read:
+  /// Open on Notes are ready.
+  final Stream<String>? meetingNotesToRead;
+
   /// The meeting recording the live control shows, on a computer that
   /// records meetings: a meeting note offers Record beside its meeting.
   final MeetingControl? meetingControl;
@@ -460,6 +465,7 @@ Duration untilNextDay(DateTime now) =>
 
 class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   StreamSubscription<void>? _meetingLineEdits;
+  StreamSubscription<String>? _meetingNotesToRead;
   static const String _pendingImageNoteKey = 'pendingImageNote.v1';
 
   final FocusScopeNode _desktopShortcutFocus = FocusScopeNode(
@@ -530,6 +536,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       _pinnedOnly && !_specialMode && widget.notes.pinnedNoteIds.isNotEmpty;
 
   bool _openSessionScheduled = false;
+
+  /// The meeting note Open brought forward to be read: coming back to the
+  /// app leaves it as it is, with no caret put in it, until it takes the
+  /// keyboard or another note is opened.
+  String? _readingNoteId;
 
   /// Whether a phone shows the note's page over the list. A launch opens the
   /// note the opening-note setting chooses, ready to type, with the list
@@ -831,7 +842,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         reveal: 'meeting-edit-line',
       ),
     );
+    _meetingNotesToRead = widget.meetingNotesToRead?.listen(_readMeetingNote);
     FocusManager.instance.addListener(_syncStatusBar);
+    FocusManager.instance.addListener(_endReading);
     _wireMeetings();
     if (_taskController != null) unawaited(_loadTaskFolds());
     _kapyAiWasOn = _kapyAiOn;
@@ -967,6 +980,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void dispose() {
     widget.reminderTaps?.removeListener(_openReminderTap);
     unawaited(_meetingLineEdits?.cancel());
+    unawaited(_meetingNotesToRead?.cancel());
     _unwireMeetings(widget);
     _meetingTranscript.dispose();
     _tasksScroll.dispose();
@@ -975,6 +989,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _namer?.dispose();
     _saveStatus.dispose();
     FocusManager.instance.removeListener(_syncStatusBar);
+    FocusManager.instance.removeListener(_endReading);
     if (_statusBarHidden) unawaited(StatusBar.setHidden(false));
     WidgetsBinding.instance.removeObserver(this);
     widget.notes.removeListener(_onNotesChanged);
@@ -1261,6 +1276,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       // the opposite of that, and on a phone it would raise a keyboard over
       // the half that explains itself.
       if (_selectedId != null && _selectedId == _untouchedWelcomeId) return;
+      if (_selectedId != null && _selectedId == _readingNoteId) return;
       if (!_readyToTypeOnOpen ||
           _readingDay ||
           _editorFocusSuppressed ||
@@ -1279,6 +1295,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         // Coming back to the app on the same day is coming back to the middle
         // of something. Take the focus, and leave the caret where it is.
         final id = _selectedId;
+        if (id != null && id == _readingNoteId) return;
         if (id != null && widget.prefs.caretIn(id) != null) {
           _selectedEditor?.focusHere();
           return;
@@ -2888,6 +2905,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final paneBefore = _workspace.activePane;
     if (!selectionPreview) _readingDay = toRead && _onPhone;
     if (id != _typeAsked) _typeAsked = null;
+    if (id != _readingNoteId) _readingNoteId = null;
     setState(() {
       _setSelectedId(id, selectionPreview: selectionPreview);
       if (!selectionPreview) _phonePageOpen = true;
@@ -3566,7 +3584,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   /// Opens a task's note where it lives, leaving Tasks.
-  void _openTaskNote(String id) {
+  void _openTaskNote(String id, {bool focusEditor = true}) {
     _listReveal = id;
     final note = widget.notes.byId(id);
     final sharing = widget.account?.sharing;
@@ -3574,13 +3592,36 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     // A phone opens it over the list it was asked from, Tasks included, so
     // Back comes back to that list as it was left.
     if (_onPhone) _typeAsked = id;
-    if (_touchLayout && _shownNote(id) != null) return _openFromPage(id);
+    if (_touchLayout && _shownNote(id) != null) {
+      return _select(id, focusEditor: focusEditor);
+    }
     _showSpace(
       sharing != null && sidebarTabOf(note, sharing) == SidebarTab.shared
           ? LibrarySpace.shared
           : LibrarySpace.notes,
     );
-    _select(id);
+    _select(id, focusEditor: focusEditor);
+  }
+
+  /// A meeting note opened after its call, when people come to read it: from
+  /// its title, with no caret put in it. Every other way in opens a note as
+  /// [_openTaskNote] does.
+  void _readMeetingNote(String id) {
+    if (widget.notes.byId(id) == null) return;
+    _scrolled.remove(id);
+    _readingNoteId = id;
+    _openTaskNote(id, focusEditor: false);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _mountedEditorFor(id)?.showFromTop();
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  void _endReading() {
+    final id = _readingNoteId;
+    if (id != null && (_mountedEditorFor(id)?.hasKeyboard ?? false)) {
+      _readingNoteId = null;
+    }
   }
 
   /// Opens Tasks with [taskId]'s Details, as a tapped reminder asks.
