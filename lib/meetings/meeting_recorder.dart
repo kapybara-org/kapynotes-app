@@ -188,7 +188,7 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
   }) : _audio = audio,
        _folders = folders,
        _write = write,
-       _sense = sense ?? CallSense(),
+       _sense = sense ?? CallSense(comeBack: callEndGrace),
        super(const NotRecording());
 
   final MeetingAudio _audio;

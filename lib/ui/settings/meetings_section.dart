@@ -65,9 +65,9 @@ extension _MeetingsSection on _SettingsDialogState {
           for (final app in prefs.apps) _meetingAppRow(prefs, app),
         ],
         note:
-            'An app shows up here the first time Kapy notices a call in it. '
-            'Calls in a browser count only when a meeting on your calendar is '
-            'on.',
+            'An app shows up here the first time Kapy Notes notices a call in '
+            'it. Calls in a browser count only when a meeting on your calendar '
+            'is on.',
       ),
       _Group(
         'While recording',
