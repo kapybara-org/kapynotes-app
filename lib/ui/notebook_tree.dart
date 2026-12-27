@@ -1854,11 +1854,7 @@ class _NotebookPinTileState extends State<NotebookPinTile> {
       builder: (context, over) => Semantics(
         button: true,
         selected: widget.selected,
-        label: [
-          folder.name,
-          ?widget.within,
-          'pinned notebook',
-        ].join(', '),
+        label: [folder.name, ?widget.within, 'pinned notebook'].join(', '),
         excludeSemantics: true,
         onTap: () => widget.onOpen(behind: false),
         child: MouseRegion(
