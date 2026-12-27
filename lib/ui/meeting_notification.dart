@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'dart:io';
+
+import 'package:clock/clock.dart';
 
 import 'package:dbus/dbus.dart';
 import 'package:flutter/foundation.dart';
@@ -92,6 +95,14 @@ abstract class DesktopNotifications {
 
   /// The server went away or another took its place: what it showed is gone.
   Stream<void> get serverChanged;
+
+  /// Whether the desktop shows this app's notifications at all: GNOME lets
+  /// a person switch them off per app, and then draws nothing while still
+  /// answering every call.
+  Future<bool> allowed();
+
+  /// Whether [allowed] may have changed.
+  Stream<void> get allowedChanged;
 }
 
 /// The notification server on the session bus.
@@ -199,6 +210,50 @@ class DbusNotifications implements DesktopNotifications {
       .map((_) {})
       .asBroadcastStream();
 
+  /// GNOME's switch for this app's notifications, by the app's id as the
+  /// desktop-entry hint gives it, made canonical.
+  static const appSettings =
+      'org.gnome.desktop.notifications.application:'
+      '/org/gnome/desktop/notifications/application/com-kapybara-kapynotes/';
+
+  @override
+  Future<bool> allowed() async {
+    try {
+      final read = await Process.run('gsettings', [
+        'get',
+        appSettings,
+        'enable',
+      ]);
+      // No gsettings or no such schema: not GNOME, nothing switched off.
+      if (read.exitCode != 0) return true;
+      return '${read.stdout}'.trim() != 'false';
+    } catch (_) {
+      return true;
+    }
+  }
+
+  /// dconf says on the bus when a setting under the app's path is written.
+  @override
+  late final Stream<void> allowedChanged =
+      DBusSignalStream(
+            _client,
+            interface: 'ca.desrt.dconf.Writer',
+            name: 'Notify',
+            signature: DBusSignature('sass'),
+          )
+          .where((signal) {
+            final prefix = signal.values[0].asString();
+            final changes = signal.values[1].asStringArray();
+            return changes.any(
+              (change) => '$prefix$change'.startsWith(
+                '/org/gnome/desktop/notifications/application/'
+                'com-kapybara-kapynotes/',
+              ),
+            );
+          })
+          .map((_) {})
+          .asBroadcastStream();
+
   @override
   late final Stream<(int, NoticeClosed)> closed =
       DBusRemoteObjectSignalStream(
@@ -267,6 +322,7 @@ class MeetingNotification {
     _tokens = notifications.activationTokens.listen(_onToken);
     _closed = notifications.closed.listen(_onClosed);
     _server = notifications.serverChanged.listen(_onServer);
+    _allowed = notifications.allowedChanged.listen(_onAllowed);
     control.addListener(_follow);
     _follow();
   }
@@ -285,6 +341,15 @@ class MeetingNotification {
   late final StreamSubscription<(int, String)> _actions;
   late final StreamSubscription<(int, String)> _tokens;
   late final StreamSubscription<void> _server;
+  late final StreamSubscription<void> _allowed;
+
+  /// When a recording's notice the person closed was shown again: closed
+  /// again at once, with no button, the desktop won't keep it.
+  DateTime? _cameBackAt;
+
+  /// How soon a notice shown again may be closed before it counts as one
+  /// the desktop won't keep.
+  static const keptFor = Duration(seconds: 2);
 
   /// The token handed over for each notice's button, until it's pressed.
   final _tokenFor = <int, String>{};
@@ -310,7 +375,8 @@ class MeetingNotification {
   static Future<bool> canShow(DesktopNotifications notifications) async {
     final capabilities = await notifications.capabilities();
     return capabilities.contains('actions') &&
-        capabilities.contains('persistence');
+        capabilities.contains('persistence') &&
+        await notifications.allowed();
   }
 
   /// What [face] shows as a notification; null for nothing.
@@ -420,6 +486,12 @@ class MeetingNotification {
       if (id != 0) await notifications.close(id);
       return;
     }
+    // A new notice, as for a call or a recording that started by itself:
+    // the desktop is asked afresh whether it shows this app's at all.
+    if (_id == 0 && !await notifications.allowed()) {
+      _shown = null;
+      return _unseen(face);
+    }
     try {
       _id = await notifications.show(notice, replaces: _id);
       _shown = notice;
@@ -459,6 +531,17 @@ class MeetingNotification {
     _run(_update);
   }
 
+  /// This app's notifications switched off while something shows: it's
+  /// gone from the screen, so nothing goes on unseen.
+  void _onAllowed(void _) => _run(() async {
+    if (_disposed || await notifications.allowed()) return;
+    final id = _id;
+    _shown = null;
+    _id = 0;
+    if (id != 0) await notifications.close(id);
+    await _unseen(control.face);
+  });
+
   void _onToken((int, String) token) {
     final (id, value) = token;
     if (id == _id && _id != 0) _tokenFor[id] = value;
@@ -468,6 +551,7 @@ class MeetingNotification {
     final (id, key) = action;
     if (id != _id || _id == 0) return;
     _acted.add(id);
+    final token = _tokenFor.remove(id);
     switch (key) {
       case 'not-now':
         control.notNow();
@@ -486,7 +570,7 @@ class MeetingNotification {
       case 'stop':
         unawaited(control.stop());
       case 'open':
-        unawaited(_open(_tokenFor.remove(id)));
+        unawaited(_open(token));
     }
   }
 
@@ -519,7 +603,15 @@ class MeetingNotification {
       case ControlFailed():
         control.dismiss();
       case ControlStarted() || ControlLive():
-        _run(_update);
+        final now = clock.now();
+        final back = _cameBackAt;
+        if (back != null && now.difference(back) < keptFor) {
+          _cameBackAt = null;
+          _run(() => _unseen(face));
+        } else {
+          _cameBackAt = now;
+          _run(_update);
+        }
       case ControlReady():
         control.closeReady();
       case ControlWriting():
@@ -546,6 +638,7 @@ class MeetingNotification {
     unawaited(_actions.cancel());
     unawaited(_tokens.cancel());
     unawaited(_server.cancel());
+    unawaited(_allowed.cancel());
     unawaited(_closed.cancel());
     final id = _id;
     if (id != 0) unawaited(notifications.close(id));

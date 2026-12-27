@@ -1055,10 +1055,18 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       return;
     }
     if (!mounted) return;
+    final rule = meetingRule(prefs, readMeetings: _calendars.readMeetings);
+    final notifications = _linuxNotifications();
     final recorder = _meetingRecorder = MeetingRecorder(
       audio: audio,
       folders: _meetingsFolder,
-      rule: meetingRule(prefs, readMeetings: _calendars.readMeetings),
+      // Where a notification is the control, a call is let be while the
+      // desktop has this app's notifications switched off: nothing would
+      // show a question, or a recording that started by itself.
+      rule: surface == MeetingSurface.notification && notifications != null
+          ? (call) async =>
+                await notifications.allowed() ? rule(call) : MeetingStart.never
+          : rule,
       stopWithCall: () => prefs.stopWhenCallEnds,
     );
     final control = _meetingControl = MeetingControl(

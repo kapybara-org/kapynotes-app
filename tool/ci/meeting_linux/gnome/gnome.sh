@@ -17,6 +17,8 @@
 set -u
 export XDG_RUNTIME_DIR=/tmp/xdg HOME=/tmp/home WAYLAND_DISPLAY=wayland-0
 mkdir -p $XDG_RUNTIME_DIR $HOME && chmod 700 $XDG_RUNTIME_DIR
+# dconf, started by the bus, has to write where gsettings reads.
+dbus-update-activation-environment HOME XDG_RUNTIME_DIR
 dbus-daemon --session --address=unix:path=/tmp/system_bus --fork --print-pid >/dev/null
 export DBUS_SYSTEM_BUS_ADDRESS=unix:path=/tmp/system_bus
 MUTTER_DEBUG=focus,startup gnome-shell --headless --wayland --unsafe-mode --virtual-monitor 1440x900 >/out/shell.log 2>&1 &
@@ -140,14 +142,36 @@ check "the next call is asked about" '[[ $n == *"A call in Zoom Meeting"*"[Not n
 kill $zoom; sleep 8
 n=$(notes); echo "$n"
 check "a question whose call ends is taken back" '[[ $n != *"A call in Zoom Meeting"* ]] && ! recording'
+
+# GNOME's Settings › Notifications › Kapy Notes switched off mid-recording:
+# GNOME stops drawing the notification and says nothing, so the recording
+# stops and is kept.
+apps_key=org.gnome.desktop.notifications.application:/org/gnome/desktop/notifications/application/com-kapybara-kapynotes/
+rm -rf $HOME/.local/share/com.kapybara.kapynotes/meetings
+/tmp/bin/zoom --record --raw --client-name='Zoom Meeting' /dev/null & zoom=$!
+sleep 5
+press Record >/dev/null; sleep 4
+check "recording again, from the next call's question" 'recording'
+gsettings set $apps_key enable false
+sleep 3
+n=$(notes); echo "$n"
+check "notifications switched off mid-recording: it stops and keeps what it had" '[[ $n != *"Recording"* ]] && ! recording && written'
 end
 rm -rf $HOME/.local/share/com.kapybara.kapynotes/meetings
+
+echo "=================== notifications switched off"
+start "" off
+sleep 10
+n=$(notes); shot 6-off
+check "switched off for Kapy Notes: nothing asks and nothing records 15 s into a call" '[[ $n != *"Kapy Notes"* ]] && ! recording && ! written'
+end
+gsettings set $apps_key enable true
 
 echo "=================== no notification server"
 dbus-daemon --session --address=unix:path=/tmp/bare_bus --fork --print-pid >/dev/null
 start DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/bare_bus bare
 sleep 10
-n=$(notes); shot 6-bare
+n=$(notes); shot 7-bare
 check "nothing asks and nothing records 15 s into a call" '[[ $n != *"Kapy Notes"* ]] && ! recording && ! written'
 end
 echo "== $failed failed"

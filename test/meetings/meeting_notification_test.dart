@@ -28,6 +28,10 @@ class _Notifications implements DesktopNotifications {
   final _closed = StreamController<(int, NoticeClosed)>.broadcast(sync: true);
   final _tokens = StreamController<(int, String)>.broadcast(sync: true);
   final _server = StreamController<void>.broadcast(sync: true);
+  final _allowedChanges = StreamController<void>.broadcast(sync: true);
+
+  /// GNOME's per-app switch for this app's notifications.
+  bool allow = true;
 
   /// What is on screen now, by number.
   final onScreen = <int, DesktopNotice>{};
@@ -61,6 +65,26 @@ class _Notifications implements DesktopNotifications {
 
   @override
   Stream<void> get serverChanged => _server.stream;
+
+  @override
+  Future<bool> allowed() async => allow;
+
+  @override
+  Stream<void> get allowedChanged => _allowedChanges.stream;
+
+  /// The person switches this app's notifications off in GNOME's Settings:
+  /// what showed is no longer drawn, and nothing says it's closed.
+  void switchOff() {
+    allow = false;
+    _allowedChanges.add(null);
+  }
+
+  /// Closed by the desktop or the app itself, by [why].
+  void closeAs(NoticeClosed why) {
+    final id = currentId;
+    onScreen.remove(id);
+    _closed.add((id, why));
+  }
 
   /// The server goes, taking what it showed, and [refuse] says whether
   /// another came.
@@ -100,9 +124,13 @@ class _Recorder extends MeetingRecorder {
   final log = <String>[];
   MeetingAudioException? refuse;
 
+  /// Holds a Record from starting until completed.
+  Completer<void>? hold;
+
   @override
   Future<void> record({CallApp? call, bool byItself = false}) async {
     log.add('record');
+    await hold?.future;
     if (refuse != null) {
       value = const NotRecording();
       throw refuse!;
@@ -391,12 +419,14 @@ void main() {
       });
     });
 
-    test('dismissed, a recording’s notice comes straight back', () {
+    test('dismissed, a recording’s notice comes straight back, each time '
+        'the person closes it', () {
       fakeAsync((time) {
         make(time);
         unawaited(recorder.record(call: _zoom));
         time.flushMicrotasks();
         for (var i = 0; i < 3; i++) {
+          time.elapse(MeetingNotification.keptFor);
           notifications.dismiss();
           time.flushMicrotasks();
           expect(notifications.onScreen, hasLength(1));
@@ -597,6 +627,123 @@ void main() {
         control.ready(ready);
         time.flushMicrotasks();
         expect(notifications.current!.title, 'Notes are ready');
+        dispose(time);
+      });
+    });
+  });
+
+  group('what GNOME won’t show', () {
+    test(
+      'notifications switched off for this app: they can’t stand in',
+      () async {
+        final off = _Notifications()..allow = false;
+        expect(await MeetingNotification.canShow(off), isFalse);
+      },
+    );
+
+    test('switched off while recording: the notice goes and the recording '
+        'stops, kept', () {
+      fakeAsync((time) {
+        make(time);
+        unawaited(recorder.record(call: _zoom));
+        time.flushMicrotasks();
+        expect(notifications.onScreen, hasLength(1));
+        notifications.switchOff();
+        time.flushMicrotasks();
+        expect(notifications.onScreen, isEmpty);
+        expect(recorder.log, ['record', 'stop']);
+        dispose(time);
+      });
+    });
+
+    test('switched off before a call: its question isn’t sent, and the call '
+        'is let be', () {
+      fakeAsync((time) {
+        make(time);
+        notifications.allow = false;
+        recorder.value = const Asked(_zoom);
+        time.flushMicrotasks();
+        expect(notifications.shown, isEmpty);
+        expect(recorder.value, isA<NotRecording>());
+        dispose(time);
+      });
+    });
+
+    test('a recording’s notice the desktop closes again as soon as it comes '
+        'back: stopped, not shown forever', () {
+      fakeAsync((time) {
+        make(time);
+        unawaited(recorder.record(call: _zoom));
+        time.flushMicrotasks();
+        notifications.dismiss();
+        time.flushMicrotasks();
+        expect(notifications.current!.title, 'Recording', reason: 'back once');
+        expect(recorder.log, ['record']);
+        notifications.closeAs(NoticeClosed.expired);
+        time.flushMicrotasks();
+        expect(recorder.log, ['record', 'stop']);
+        dispose(time);
+      });
+    });
+
+    test(
+      'closed again long after it came back: back again, still recording',
+      () {
+        fakeAsync((time) {
+          make(time);
+          unawaited(recorder.record(call: _zoom));
+          time.flushMicrotasks();
+          notifications.dismiss();
+          time.elapse(MeetingNotification.keptFor + const Duration(seconds: 1));
+          notifications.dismiss();
+          time.flushMicrotasks();
+          expect(notifications.current!.title, 'Recording');
+          expect(recorder.log, ['record']);
+          dispose(time);
+        });
+      },
+    );
+
+    test('the question closed by the desktop as Record is pressed, before '
+        'the recording has started, is no Not now', () {
+      fakeAsync((time) {
+        make(time);
+        recorder.value = const Asked(_zoom);
+        time.flushMicrotasks();
+        recorder.hold = Completer<void>();
+        notifications.press('record');
+        notifications.dismiss();
+        time.flushMicrotasks();
+        expect(recorder.value, isA<Asked>(), reason: 'not declined');
+        recorder.hold!.complete();
+        time.flushMicrotasks();
+        expect(recorder.value, isA<Recording>());
+        dispose(time);
+      });
+    });
+
+    test('a question closed by the app’s own call is no Not now', () {
+      fakeAsync((time) {
+        make(time);
+        recorder.value = const Asked(_zoom);
+        time.flushMicrotasks();
+        notifications.closeAs(NoticeClosed.closedByApp);
+        time.flushMicrotasks();
+        expect(recorder.value, isA<Asked>());
+        dispose(time);
+      });
+    });
+
+    test('Writing closed stays closed when its estimate changes', () {
+      fakeAsync((time) {
+        make(time);
+        control.writing('Weekly design sync', const Duration(minutes: 3));
+        time.flushMicrotasks();
+        notifications.dismiss();
+        time.flushMicrotasks();
+        control.writing('Weekly design sync', const Duration(minutes: 1));
+        time.flushMicrotasks();
+        expect(notifications.onScreen, isEmpty);
         dispose(time);
       });
     });
