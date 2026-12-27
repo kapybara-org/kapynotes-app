@@ -150,6 +150,18 @@ void main() {
       expect(hasDayWords(bare), isFalse);
       expect(bare.isEmpty, isFalse, reason: 'somebody may have typed it');
       expect(bare.isBlank, isFalse, reason: 'so it syncs like any note');
+      expect(
+        bare.isUntouchedDayEntry,
+        isTrue,
+        reason: 'as the question made it',
+      );
+      final typed = Note(
+        id: 'typed',
+        body: Note.dayEntryBody,
+        createdAt: DateTime(2026, 12, 1, 21),
+        updatedAt: DateTime(2026, 12, 1, 21, 0, 4),
+      );
+      expect(typed.isUntouchedDayEntry, isFalse, reason: 'somebody typed it');
       expect(hasDayWords(made('My day\n\n   \n')), isFalse);
 
       final written = made('My day\nLong walk after work.');

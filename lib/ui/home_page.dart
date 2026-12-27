@@ -2744,6 +2744,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         !note.isArchived &&
         !note.isTrashed &&
         (note.isEmpty ||
+            note.isUntouchedDayEntry ||
             (_dayEntryIds.contains(id) &&
                 isDayEntry(note) &&
                 !hasDayWords(note))) &&

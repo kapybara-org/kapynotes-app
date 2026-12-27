@@ -398,6 +398,17 @@ class Note {
   bool get isBlank =>
       body == blankBody && attachments.isEmpty && drawing == null;
 
+  /// A day's entry exactly as the day's question made it, never touched
+  /// since: its name alone, no picture, recording or canvas. Like a blank
+  /// new note it is held back from sync and goes once it is left. A note
+  /// somebody named "My day" themselves was edited after it was made, so it
+  /// is theirs.
+  bool get isUntouchedDayEntry =>
+      body == dayEntryBody &&
+      updatedAt == createdAt &&
+      attachments.isEmpty &&
+      drawing == null;
+
   /// Whether the first line is still the title a new note starts with.
   bool get hasDefaultTitle => firstLine == untitled;
 
