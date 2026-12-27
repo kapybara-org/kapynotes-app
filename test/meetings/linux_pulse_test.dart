@@ -246,6 +246,61 @@ void main() {
       });
     });
 
+    test('an app starting and stopping playing sound, after pactl subscribe '
+        'says a sink input changed', () {
+      fakeAsync((time) {
+        final sound = FakeLinuxSound()..sources = _sources;
+        final changes = <CallChange>[];
+        sound.pulse().calls().listen(changes.add);
+        time.elapse(const Duration(seconds: 1));
+        sound.sinkInputs = _input(70, pid: '3424');
+        sound.serverEvent("Event 'new' on sink-input #70");
+        time.elapse(const Duration(milliseconds: 200));
+        final started = changes.single as CallPlaying;
+        expect(
+          (started.app.pid, started.app.bundleId, started.playing),
+          (3424, 'zoom', true),
+        );
+        sound.sinkInputs = _input(70, pid: '3424', corked: true);
+        sound.serverEvent("Event 'change' on sink-input #70");
+        time.elapse(const Duration(milliseconds: 200));
+        final stopped = changes.last as CallPlaying;
+        expect((stopped.app.pid, stopped.playing), (3424, false));
+        expect(changes, hasLength(2));
+      });
+    });
+
+    test('where who plays can’t be read, a browser on the microphone counts '
+        'as playing, and no other app does', () {
+      fakeAsync((time) {
+        final sound = FakeLinuxSound()
+          ..sources = _sources
+          ..sinkInputsFail = true
+          ..sourceOutputs = [
+            _output(82, pid: '500', binary: 'chrome', name: 'Google Chrome'),
+            _output(83, pid: '600', binary: 'obs', name: 'OBS'),
+          ].join('\n');
+        final changes = <CallChange>[];
+        sound.pulse().calls().listen(changes.add);
+        time.elapse(const Duration(seconds: 1));
+        expect(changes.whereType<CallStarted>().map((c) => c.app.pid).toSet(), {
+          500,
+          600,
+        });
+        expect(
+          changes.whereType<CallPlaying>().map((c) => (c.app.pid, c.playing)),
+          [(500, true)],
+        );
+        sound.sourceOutputs = _output(83, pid: '600', binary: 'obs');
+        sound.serverEvent("Event 'remove' on source-output #82");
+        time.elapse(const Duration(milliseconds: 200));
+        expect(
+          changes.whereType<CallPlaying>().map((c) => (c.app.pid, c.playing)),
+          [(500, true), (500, false)],
+        );
+      });
+    });
+
     test('a sound server that restarts is watched again', () {
       fakeAsync((time) {
         final sound = FakeLinuxSound()..sources = _sources;

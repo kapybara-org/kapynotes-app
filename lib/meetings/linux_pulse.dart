@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'meeting_audio.dart';
+import 'meeting_rules.dart';
 
 /// Runs a command to its end: what the Linux meeting recorder asks the sound
 /// server through. Tests answer in its place.
@@ -286,8 +287,11 @@ class Pulse {
     return out.stream;
   }
 
-  /// Apps starting and stopping use of a microphone, looked up again
-  /// [settle] after each change to a recording stream, while listened to.
+  /// Apps starting and stopping use of a microphone, and starting and
+  /// stopping playing sound, looked up again [settle] after each change to
+  /// a stream, while listened to. Where who plays can't be read, a browser
+  /// on the microphone counts as playing too, so its call isn't lost: it
+  /// still needs a meeting on the calendar.
   /// Looked up once `pactl subscribe` has started, and again a moment
   /// later, since it may have started after a change it then never hears
   /// of; and watched again [retry] after it ends, as when the sound server
@@ -299,6 +303,7 @@ class Pulse {
     StreamSubscription<String>? events;
     Timer? timer;
     var known = <CallApp>{};
+    var playing = <CallApp>{};
     var looking = false;
     var again = false;
     var listening = false;
@@ -313,6 +318,7 @@ class Pulse {
       do {
         again = false;
         final now = (await micHolders())?.toSet();
+        final players = await this.players();
         if (!listening || now == null) continue;
         for (final app in known.difference(now)) {
           out.add(CallEnded(app));
@@ -321,6 +327,19 @@ class Pulse {
           out.add(CallStarted(app));
         }
         known = now;
+        final playingNow =
+            players?.toSet() ??
+            {
+              for (final app in now)
+                if (linuxBrowsers.contains(app.bundleId)) app,
+            };
+        for (final app in playing.difference(playingNow)) {
+          out.add(CallPlaying(app, playing: false));
+        }
+        for (final app in playingNow.difference(playing)) {
+          out.add(CallPlaying(app, playing: true));
+        }
+        playing = playingNow;
       } while (again && listening);
       looking = false;
     }
@@ -337,6 +356,7 @@ class Pulse {
             unawaited(look());
             lookSoon(const Duration(milliseconds: 500));
           } else if (line.contains('source-output') ||
+              line.contains('sink-input') ||
               line.contains('source #')) {
             lookSoon(settle);
           }
@@ -356,6 +376,7 @@ class Pulse {
       onListen: () {
         listening = true;
         known = {};
+        playing = {};
         watch();
       },
       onCancel: () {

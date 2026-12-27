@@ -108,6 +108,9 @@ class FakeLinuxSound {
   String sources = '';
   String ffmpegSources = '';
   bool pactlMissing = false;
+
+  /// pactl answers everything but who plays.
+  bool sinkInputsFail = false;
   int freeBytes = 1 << 40;
 
   /// Processes that are Kapy Notes or its children.
@@ -132,6 +135,9 @@ class FakeLinuxSound {
     if (executable == 'pactl') {
       if (pactlMissing) {
         throw ProcessException(executable, arguments, 'not found', 2);
+      }
+      if (sinkInputsFail && arguments.join(' ') == 'list sink-inputs') {
+        return ProcessResult(0, 1, '', 'Failure: Not supported');
       }
       final out = switch (arguments.join(' ')) {
         'info' => info,
