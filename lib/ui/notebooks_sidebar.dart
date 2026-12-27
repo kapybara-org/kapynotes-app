@@ -317,7 +317,9 @@ class _NotebooksSidebarHostState extends State<NotebooksSidebarHost>
       fit: StackFit.passthrough,
       children: [
         widget.child,
-        if (widget.edgePull && !shown) EdgePull(pull: widget.controller),
+        // Kept as the sidebar comes in, so the drag that pulls it goes on to
+        // its end; the dim over it takes every touch once it shows.
+        if (widget.edgePull) EdgePull(pull: widget.controller),
         if (shown) ...[
           Positioned.fill(
             child: Semantics(

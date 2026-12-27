@@ -14,6 +14,7 @@ import 'package:flutter/gestures.dart' show kLongPressTimeout;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/core/toast.dart' show Toast;
 import 'package:kapy_notes/data/folders.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
@@ -26,6 +27,7 @@ import '../test/support/store_updates.dart';
 import 'offline_binding.dart';
 import 'rates_support.dart';
 import 'screenshot.dart';
+import 'sharing_support.dart' show pumpUntil, shown;
 import 'touches.dart';
 
 class _MemoryStore extends LocalStore {
@@ -180,6 +182,19 @@ Future<void> notebooksSidebarFilm(WidgetTester tester) async {
     await tester.pumpAndSettle();
   }
 
+  /// A beat with a toast up. On a device a toast's lifetime is an
+  /// animation, which pumpAndSettle would run all the way out, so this waits
+  /// on the real clock with [text] showing whole, then lets the toast go as
+  /// its time running out does.
+  Future<void> toastBeat(Finder text, [int ms = 1000]) async {
+    await pumpUntil(tester, () => shown(tester, text));
+    expect(text, findsOneWidget);
+    await tester.runAsync(
+      () => Future<void>.delayed(Duration(milliseconds: ms)),
+    );
+    await tester.pump();
+  }
+
   /// The finger carried from where it is to [to], over about [ms].
   Future<void> carry(TestGesture finger, Offset from, Offset to, int ms) async {
     const steps = 20;
@@ -247,12 +262,11 @@ Future<void> notebooksSidebarFilm(WidgetTester tester) async {
   );
   await tester.pump(const Duration(milliseconds: 300));
   await finger.up();
-  await tester.pump();
-  expect(find.text('Moved to Home'), findsOneWidget);
+  await toastBeat(find.text('Moved to Home'), 1200);
+  Toast.debugTimeUp();
   await tester.pumpAndSettle();
   expect(now(recipes).parentId, home.id);
   expect(row(recipes), findsOneWidget, reason: 'Home unfolds to show it');
-  await beat(1200);
 
   // 4. Home held: Change cover, a Kapy picture, Done.
   await hold(row(home));
@@ -276,11 +290,14 @@ Future<void> notebooksSidebarFilm(WidgetTester tester) async {
   expect(find.text('Delete “Recipes”?'), findsOneWidget);
   expect(find.text('Its note moves to Home.'), findsOneWidget);
   await beat();
-  await press(key('notebook-delete-confirm'));
-  expect(find.text('Deleted “Recipes”'), findsOneWidget);
+  final confirm = await tester.startGesture(
+    tester.getCenter(key('notebook-delete-confirm')),
+  );
+  await tester.pump(const Duration(milliseconds: 160));
+  await confirm.up();
   expect(folders.tree.byId(recipes.id), isNull);
   expect(folders.tree.folderOf('shakshuka'), home.id);
-  await beat();
+  await toastBeat(find.text('Deleted “Recipes”'));
   await press(key('toast-action'));
   expect(folders.tree.byId(recipes.id)?.parentId, home.id);
   expect(folders.tree.folderOf('shakshuka'), recipes.id);
@@ -288,11 +305,11 @@ Future<void> notebooksSidebarFilm(WidgetTester tester) async {
   await beat(1200);
 
   // 6. A tap on the page beside it closes it.
-  final shown = tester.getRect(panel);
+  final opened = tester.getRect(panel);
   final size = tester.view.physicalSize / tester.view.devicePixelRatio;
-  expect(shown.right, lessThan(size.width - 40));
+  expect(opened.right, lessThan(size.width - 40));
   final tap = await tester.startGesture(
-    Offset((shown.right + size.width) / 2, size.height * 0.4),
+    Offset((opened.right + size.width) / 2, size.height * 0.4),
   );
   await tester.pump(const Duration(milliseconds: 160));
   await tap.up();
