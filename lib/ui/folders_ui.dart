@@ -2212,10 +2212,21 @@ List<String> _contents(int notes, int folders) => [
 /// KAP-726). Add notes open beside a page that then narrows stays open over
 /// it, as [seenBeside] records.
 class AskedAddNotes extends StatefulWidget {
-  const AskedAddNotes({super.key, required this.builder});
+  const AskedAddNotes({
+    super.key,
+    required this.builder,
+    this.ask = false,
+    this.onAskSeen,
+  });
 
   final Widget Function(AskedAddNotesState asked, ValueChanged<bool> onAdding)
   builder;
+
+  /// Whether Add notes… from a menu asks for it, which opens it as the
+  /// page's own Add notes does; [onAskSeen] then puts the ask away, so the
+  /// page opens to its notes the next time.
+  final bool ask;
+  final VoidCallback? onAskSeen;
 
   @override
   State<AskedAddNotes> createState() => AskedAddNotesState();
@@ -2223,6 +2234,25 @@ class AskedAddNotes extends StatefulWidget {
 
 class AskedAddNotesState extends State<AskedAddNotes> {
   bool _adding = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.ask) _asked();
+  }
+
+  @override
+  void didUpdateWidget(AskedAddNotes oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.ask && !oldWidget.ask) _asked();
+  }
+
+  void _asked() {
+    _adding = true;
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => widget.onAskSeen?.call(),
+    );
+  }
 
   /// Whether Add notes is open over the page.
   bool get adding => _adding;
