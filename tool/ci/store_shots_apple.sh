@@ -32,7 +32,8 @@ for pair in "iphone:iPhone 17 Pro Max" "ipad:iPad Pro 13-inch (M5)"; do
       --dart-define=KAPYNOTES_SYNC=false \
       --dart-define=KAPYNOTES_DEVICE_SHOTS="$udid" \
       --dart-define=KAPYNOTES_PHONE_TEST_FILE="$RUNNER_TEMP/phone-test" \
-      --dart-define=KAPYNOTES_STORE_SET="$set_name"; then built=true; break; fi
+      --dart-define=KAPYNOTES_STORE_SET="$set_name" \
+      --dart-define=KAPYNOTES_STORE_SHOT="${STORE_SHOT:-}"; then built=true; break; fi
     echo "::warning::the $set_name build failed on try $try"
     sleep 20
   done
@@ -51,12 +52,18 @@ for pair in "iphone:iPhone 17 Pro Max" "ipad:iPad Pro 13-inch (M5)"; do
     sudo date 010810152027 || status=1
     date
   fi
-  rm -rf build/screenshots
-  PHONE_APP=build/ios/iphonesimulator/Runner.app PHONE_TEST_FILE="$RUNNER_TEMP/phone-test" \
-    PHONE_TESTS=store_shots_137 PHONE_FIRST_FILE_MINUTES=40 PHONE_FILE_MINUTES=12 \
-    bash tool/ci/phone_screenshots.sh "$udid" || status=1
-  mkdir -p "build/store/$set_name"
-  cp -R build/screenshots/. "build/store/$set_name/" 2>/dev/null
+  # STORE_PASSES takes the set more than once, each into pass-<n>/.
+  passes=${STORE_PASSES:-1}
+  for pass in $(seq 1 "$passes"); do
+    rm -rf build/screenshots
+    PHONE_APP=build/ios/iphonesimulator/Runner.app PHONE_TEST_FILE="$RUNNER_TEMP/phone-test" \
+      PHONE_TESTS=store_shots_137 PHONE_FIRST_FILE_MINUTES=40 PHONE_FILE_MINUTES=12 \
+      bash tool/ci/phone_screenshots.sh "$udid" || status=1
+    out="build/store/$set_name"
+    [[ $passes == 1 ]] || out="$out/pass-$pass"
+    mkdir -p "$out"
+    cp -R build/screenshots/. "$out/" 2>/dev/null
+  done
   if [[ $set_name == ipad ]]; then
     sudo sntp -sS time.apple.com >/dev/null 2>&1 || sudo systemsetup -setusingnetworktime on >/dev/null 2>&1 || true
     date
