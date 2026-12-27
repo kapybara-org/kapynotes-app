@@ -404,8 +404,8 @@ class CalendarPageBody extends StatelessWidget {
               );
               return switch (memory.view) {
                 CalendarView.day => _DayView(view),
-                CalendarView.week => _WeekView(view),
-                CalendarView.month => _MonthView(view),
+                CalendarView.week => _WithPane(view, child: _WeekView(view)),
+                CalendarView.month => _WithPane(view, child: _MonthView(view)),
               };
             },
           );
@@ -453,17 +453,69 @@ class _ViewArgs {
     ];
   }
 
-  /// Opens [pick]'s Details: beside the day in Day, and from Week by
-  /// opening its day in Day.
-  void open(DateTime day, CalendarPick pick) => memory.view == CalendarView.day
-      ? memory.pickOnPage(pick)
-      : memory.showDay(day, inDay: true, pick: pick);
+  /// Opens [pick] in the pane beside the view, Day's, Week's or Month's
+  /// (KAP-1031), so the view stays where it was.
+  void open(DateTime day, CalendarPick pick) =>
+      memory.pickOnPage(pick, on: day);
 
   /// Whether [pick] is open in the pane, to be drawn as the open item.
   bool picked(CalendarPick pick) => memory.pagePick == pick;
 
   void drop(CalendarDrag drag, DateTime day, {int? minute}) =>
       dropOnCalendar(times, drag, day, minute: minute);
+}
+
+/// Week or Month with the open item's pane beside it (KAP-1031), on the
+/// sidebar's surface, as Day has it right of its divider.
+class _WithPane extends StatelessWidget {
+  const _WithPane(this.args, {required this.child});
+
+  final _ViewArgs args;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final pick = args.memory.pagePick;
+    if (pick == null) return child;
+    final palette = context.palette;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(child: child),
+        Container(
+          key: const ValueKey('calendar-pane'),
+          width: CalendarDetails.width + 40,
+          decoration: BoxDecoration(
+            color: palette.sidebarBackground,
+            border: Border(
+              left: BorderSide(
+                color: palette.pageBorder,
+                width: AppHairline.of(context),
+              ),
+            ),
+          ),
+          child: SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(
+              20,
+              18,
+              20,
+              math.max(24, KapyBarRoom.of(context)),
+            ),
+            child: CalendarDetails(
+              pick: pick,
+              agenda: args.agenda,
+              events: args.events,
+              source: args.source,
+              actions: args.actions,
+              now: args.now,
+              back: shortDate(args.memory.pickDay),
+              onBack: () => args.memory.pickOnPage(null),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 const double _hour = 46;
@@ -1681,6 +1733,14 @@ typedef _MonthLine = ({
   bool reminds,
 });
 
+/// What a month's task line does: open in the pane, its menu, and whether
+/// it's the open item.
+typedef _MonthTask = ({
+  VoidCallback open,
+  void Function(BuildContext context, Offset at)? menu,
+  bool selected,
+});
+
 /// Month (V06): each day's first four things, then "+n more"; a day opens
 /// in Day.
 class _MonthView extends StatelessWidget {
@@ -1706,6 +1766,15 @@ class _MonthView extends StatelessWidget {
           title: event.title,
           dot: eventColor(args.source, event),
           task: null,
+          reminds: false,
+        ),
+      for (final task in args.agenda.anytimeOn(day))
+        (
+          order: -2,
+          time: null,
+          title: task.words,
+          dot: null,
+          task: task,
           reminds: false,
         ),
       for (final task in args.agenda.timedTasksOn(day))
@@ -1798,6 +1867,19 @@ class _MonthView extends StatelessWidget {
                         today: sameDay(day, args.now),
                         lines: _lines(day),
                         onTap: () => args.memory.showDay(day, inDay: true),
+                        taskOf: (task) => (
+                          open: () => args.open(day, TaskPick(task.id)),
+                          menu: switch (args.actions.taskMenu) {
+                            final menu? => (context, at) => menu(
+                              context,
+                              task,
+                              at,
+                              open: () => args.open(day, TaskPick(task.id)),
+                            ),
+                            null => null,
+                          },
+                          selected: args.picked(TaskPick(task.id)),
+                        ),
                       ),
                     ),
                   ),
@@ -1817,6 +1899,7 @@ class _MonthDay extends StatelessWidget {
     required this.today,
     required this.lines,
     required this.onTap,
+    required this.taskOf,
   });
 
   final DateTime day;
@@ -1824,6 +1907,7 @@ class _MonthDay extends StatelessWidget {
   final bool today;
   final List<_MonthLine> lines;
   final VoidCallback onTap;
+  final _MonthTask Function(AgendaTask task) taskOf;
 
   @override
   Widget build(BuildContext context) {
@@ -1879,7 +1963,10 @@ class _MonthDay extends StatelessWidget {
               ),
               const SizedBox(height: 4),
               for (final line in lines.take(_MonthView.shown))
-                _MonthItem(line: line),
+                switch (line.task) {
+                  final task? => _MonthItem(line: line, task: taskOf(task)),
+                  null => _MonthItem(line: line),
+                },
               if (more > 0)
                 Padding(
                   padding: const EdgeInsets.only(left: 2, top: 1),
@@ -1902,12 +1989,49 @@ class _MonthDay extends StatelessWidget {
 }
 
 class _MonthItem extends StatelessWidget {
-  const _MonthItem({required this.line});
+  const _MonthItem({required this.line, this.task});
 
   final _MonthLine line;
 
+  /// A task's line opens it in the pane, offers its menu, and is tinted
+  /// while it's open.
+  final _MonthTask? task;
+
   @override
   Widget build(BuildContext context) {
+    final item = _line(context);
+    final task = this.task;
+    final agendaTask = line.task;
+    if (task == null || agendaTask == null) return item;
+    final palette = context.palette;
+    return CalendarDraggable(
+      drag: TaskDrag(agendaTask),
+      label: line.title,
+      child: CalendarTap(
+        key: ValueKey('calendar-month-task-${agendaTask.id}'),
+        onTap: task.open,
+        onMenu: switch (task.menu) {
+          final menu? => (at) => menu(context, at),
+          null => null,
+        },
+        label: line.title,
+        radius: 4,
+        child: task.selected
+            ? DecoratedBox(
+                key: const ValueKey('calendar-task-selected'),
+                decoration: BoxDecoration(
+                  color: palette.accentFill.withAlpha(0x2E),
+                  borderRadius: BorderRadius.circular(4),
+                  border: Border.all(color: palette.accentFill, width: 1.5),
+                ),
+                child: item,
+              )
+            : item,
+      ),
+    );
+  }
+
+  Widget _line(BuildContext context) {
     final palette = context.palette;
     final dot = line.dot;
     final task = line.task;

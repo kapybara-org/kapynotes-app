@@ -112,7 +112,7 @@ class CalendarAgenda {
     }
     for (final item in open) {
       final time = times.ofTask(item.entry);
-      final onDay = time == null ? item.entry.onDay : null;
+      final onDay = time == null ? times.dayOfTask(item.entry) : null;
       final task = AgendaTask(item, time: time, day: onDay, done: false);
       _taskIndex[task.id] = task;
       if (time != null && item.entry.repeating != null) _repeating.add(task);
@@ -134,7 +134,7 @@ class CalendarAgenda {
       final at = item.doneAt;
       if (at == null) continue;
       final time = times.ofTask(item.entry);
-      final onDay = time == null ? item.entry.onDay : null;
+      final onDay = time == null ? times.dayOfTask(item.entry) : null;
       final task = AgendaTask(item, time: time, day: onDay, done: true);
       _taskIndex[task.id] = task;
       _addTicks(item, time, onDay, at);

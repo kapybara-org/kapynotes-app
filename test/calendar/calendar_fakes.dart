@@ -313,12 +313,17 @@ class FakeCalendarTimes extends ChangeNotifier implements CalendarTimes {
   FakeCalendarTimes({
     Map<String, CalendarTime>? tasks,
     Map<String, CalendarTime>? notes,
+    Map<String, DateTime>? days,
     this.keeps = true,
   }) : tasks = tasks ?? {},
-       notes = notes ?? {};
+       notes = notes ?? {},
+       days = days ?? {};
 
   /// By the task's words.
   final Map<String, CalendarTime> tasks;
+
+  /// The days tasks sit on without an hour, by their words.
+  final Map<String, DateTime> days;
 
   /// By the note's id.
   final Map<String, CalendarTime> notes;
@@ -338,12 +343,37 @@ class FakeCalendarTimes extends ChangeNotifier implements CalendarTimes {
   }
 
   @override
+  DateTime? dayOfTask(TaskEntry entry) {
+    for (final MapEntry(:key, :value) in days.entries) {
+      if (wordsDigest(key) == entry.words.v) return value;
+    }
+    return null;
+  }
+
+  @override
   CalendarTime? ofNote(String noteId) => notes[noteId];
+
+  final List<(String, DateTime?)> dayWrites = [];
+
+  @override
+  bool setTaskDay(TaskItem task, DateTime? day) {
+    dayWrites.add((task.words, day));
+    if (!keeps) return false;
+    tasks.remove(task.words);
+    if (day == null) {
+      days.remove(task.words);
+    } else {
+      days[task.words] = day;
+    }
+    notifyListeners();
+    return true;
+  }
 
   @override
   bool setTask(TaskItem task, CalendarTime? time) {
     taskWrites.add((task.words, time));
     if (!keeps) return false;
+    days.remove(task.words);
     if (time == null) {
       tasks.remove(task.words);
     } else {

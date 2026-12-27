@@ -26,6 +26,10 @@ DateTime calendarTimeStart(CalendarTime time) => DateTime(
 abstract class CalendarTimes implements Listenable {
   CalendarTime? ofTask(TaskEntry entry);
 
+  /// The day a task sits on without an hour (TaskEntry `day`), null while
+  /// it has a time or no day.
+  DateTime? dayOfTask(TaskEntry entry);
+
   /// A note's time. Its day is the note's own.
   CalendarTime? ofNote(String noteId);
 
@@ -66,6 +70,9 @@ class KeptCalendarTimes extends ChangeNotifier implements CalendarTimes {
     final time? => (day: time.day, minute: time.minute, alert: time.alert),
     null => null,
   };
+
+  @override
+  DateTime? dayOfTask(TaskEntry entry) => entry.onDay;
 
   @override
   CalendarTime? ofNote(String noteId) {
