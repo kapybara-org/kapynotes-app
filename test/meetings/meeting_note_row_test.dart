@@ -6,6 +6,7 @@ import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/ui/busy_pie.dart';
 import 'package:kapy_notes/ui/notes_list.dart';
+import 'package:kapy_notes/ui/settings_rows.dart' show SettingsPie;
 import 'package:material_ui/material_ui.dart';
 
 import '../kapy_icon_finder.dart';
@@ -90,17 +91,29 @@ void main() {
     expect(find.byType(BusyPie), findsNothing);
   });
 
-  for (final stage in [MeetingNoteStage.words, MeetingNoteStage.outline]) {
+  for (final (stage, says) in [
+    (MeetingNoteStage.words, 'Writing down what was said'),
+    (MeetingNoteStage.outline, 'Writing the notes'),
+  ]) {
     testWidgets('while its notes are written (${stage.name}) the mark is the '
-        'writing pie, and says so', (tester) async {
+        'writing pie, never empty, and says "$says"', (tester) async {
       final semantics = tester.ensureSemantics();
       await pumpRow(tester, _meetingNote(stage), touch: false);
+      final pie = find.descendant(of: mark, matching: find.byType(BusyPie));
+      expect(pie, findsOneWidget);
+      expect(tester.widget<BusyPie>(pie).least, greaterThanOrEqualTo(1 / 12));
+      final face = find.descendant(of: pie, matching: find.byType(SettingsPie));
       expect(
-        find.descendant(of: mark, matching: find.byType(BusyPie)),
-        findsOneWidget,
+        tester.widget<SettingsPie>(face).fraction,
+        greaterThanOrEqualTo(1 / 12),
+        reason: 'a wedge from its first frame, not an empty ring',
       );
       expect(findKapyIcon(KapyIcons.audioWaveOutlined), findsNothing);
-      expect(find.bySemanticsLabel(RegExp('Notes being written')), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp(says)), findsOneWidget);
+      expect(
+        find.byWidgetPredicate((w) => w is Tooltip && w.message == says),
+        findsOneWidget,
+      );
       semantics.dispose();
     });
   }

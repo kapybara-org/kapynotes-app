@@ -7,7 +7,11 @@ import 'settings_rows.dart' show SettingsPie;
 /// The app's 14 px clock face, filling round while the work goes on. Still,
 /// a quarter full, when the system asks for less motion.
 class BusyPie extends StatefulWidget {
-  const BusyPie({super.key});
+  const BusyPie({super.key, this.least = 0});
+
+  /// The smallest wedge it turns from, so that where an empty face would
+  /// read as something else, such as a box in a row, it never shows one.
+  final double least;
 
   @override
   State<BusyPie> createState() => _BusyPieState();
@@ -43,7 +47,9 @@ class _BusyPieState extends State<BusyPie> with SingleTickerProviderStateMixin {
     // Short of full: a full face is the allowance pie's "used up".
     return AnimatedBuilder(
       animation: _turn,
-      builder: (context, _) => SettingsPie(fraction: _turn.value * 0.95),
+      builder: (context, _) => SettingsPie(
+        fraction: widget.least + _turn.value * (0.95 - widget.least),
+      ),
     );
   }
 }

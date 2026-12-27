@@ -102,8 +102,9 @@ class NoteGlance {
   final int boxes;
   final Set<NoteMedia> media;
 
-  /// A meeting's words or summary are still being written into the note.
-  final bool writing;
+  /// What is still being written into the note from a meeting, in the
+  /// words its pie says it with, or null.
+  final String? writing;
 
   static final _read = Expando<(CalcEngine?, NoteGlance)>();
 
@@ -190,12 +191,18 @@ class NoteGlance {
       done: tasks.where((task) => task.done).length,
       boxes: tasks.length,
       media: NoteMedia.inNote(note),
-      writing: note.attachments.any(
-        (ref) =>
-            ref is NoteMeetingRef &&
-            (ref.stage == MeetingNoteStage.words ||
-                ref.stage == MeetingNoteStage.outline),
-      ),
+      writing: note.attachments
+          .map(
+            (ref) => switch (ref) {
+              NoteMeetingRef(stage: MeetingNoteStage.words) =>
+                'Writing down what was said',
+              NoteMeetingRef(stage: MeetingNoteStage.outline) =>
+                'Writing the notes',
+              _ => null,
+            },
+          )
+          .nonNulls
+          .firstOrNull,
     );
     _read[note] = (engine, glance);
     return glance;
@@ -658,13 +665,18 @@ class NoteListRowFace extends StatelessWidget {
     NoteGlance glance, {
     required double size,
     required Color color,
-  }) => glance.writing
-      ? Semantics(
-          key: const ValueKey('note-row-writing'),
-          label: 'Notes being written',
-          child: const BusyPie(),
-        )
-      : KapyIcon(markOf(note, glance), size: size, color: color);
+  }) => switch (glance.writing) {
+    final writing? => Tooltip(
+      key: const ValueKey('note-row-writing'),
+      message: writing,
+      excludeFromSemantics: true,
+      child: Semantics(
+        label: writing,
+        child: const BusyPie(least: 1 / 12),
+      ),
+    ),
+    null => KapyIcon(markOf(note, glance), size: size, color: color),
+  };
 
   /// What a note's mark says it is, at a desktop row's start: a drawing, a
   /// recording, or words.
