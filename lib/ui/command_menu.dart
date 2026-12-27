@@ -868,6 +868,22 @@ class _CommandMenuState extends State<CommandMenu> {
     ];
   }
 
+  /// How well [name] fits the words being typed ([lowered], whole, and
+  /// [terms], each): 3 where it is those words, 2 where it starts with
+  /// them, 1 where every word starts a word of it, else 0. A trailing …
+  /// is not part of a name.
+  static int _nameFit(String name, String lowered, List<String> terms) {
+    final named = name.toLowerCase().replaceAll('…', '').trim();
+    if (lowered.isEmpty) return 0;
+    if (named == lowered) return 3;
+    if (named.startsWith(lowered)) return 2;
+    final words = named.split(RegExp(r'[^\p{L}\p{N}]+', unicode: true));
+    return terms.isNotEmpty &&
+            terms.every((term) => words.any((word) => word.startsWith(term)))
+        ? 1
+        : 0;
+  }
+
   /// The notes list's search as it always matched: every word, in any order,
   /// quoted phrases kept together, across My notes and Shared, and Hidden
   /// while it is unlocked. Up to [CommandMenu.perKind] of each kind, then what
@@ -880,10 +896,19 @@ class _CommandMenuState extends State<CommandMenu> {
       ...notes.search(text),
       if (widget.hiddenUnlocked) ...notes.searchHidden(text),
     ];
-    final written = found.where((note) => !note.isDrawing);
-    final listed = _listsAsNote;
-    final drawings = found.where((note) => note.isDrawing);
     final terms = noteSearchTerms(text);
+    final lowered = text.trim().toLowerCase();
+    int fit(String name) => _nameFit(name, lowered, terms);
+    // A name being typed comes first, pinned still first among its like;
+    // past that, the list's own order.
+    List<Note> byName(Iterable<Note> notes) => [
+      for (final level in const [3, 2, 1, 0])
+        for (final note in notes)
+          if (fit(note.name) == level) note,
+    ];
+    final written = byName(found.where((note) => !note.isDrawing));
+    final listed = _listsAsNote;
+    final drawings = byName(found.where((note) => note.isDrawing));
     final tasks = [
       for (final task in widget.tasks?.open ?? const <TaskItem>[])
         if (terms.every(task.words.toLowerCase().contains)) task,
@@ -916,7 +941,6 @@ class _CommandMenuState extends State<CommandMenu> {
       ))
         if (entry.elsewhere == null) entry,
     ].take(CommandMenu.perKind);
-    final lowered = text.toLowerCase();
     final tagNote = widget.tagNote;
     final fileNote = widget.fileNote;
     final timeNote = widget.timeNote;
@@ -966,9 +990,29 @@ class _CommandMenuState extends State<CommandMenu> {
           choice: NoteTimeChoice(timeNote.note),
         ),
     ];
+    // Actions and settings lead only where their name fits the words
+    // better than everything of the person's own that was found; at a tie
+    // the person's own things win.
+    final shown = <int>[
+      if (_shows(_Scope.meetings))
+        for (final meeting in meetings.take(CommandMenu.perKind))
+          fit(meeting.event.title),
+      if (_shows(_Scope.notes))
+        for (final note in written.take(CommandMenu.perKind)) fit(note.name),
+      if (tree != null)
+        for (final folder in folders.take(CommandMenu.perKind))
+          fit(folder.name),
+      if (_shows(_Scope.tasks))
+        for (final task in tasks) fit(task.words),
+      if (_shows(_Scope.drawings))
+        for (final note in drawings.take(CommandMenu.perKind)) fit(note.name),
+    ];
+    final ownFit = shown.fold(-1, math.max);
+    final actionsFirst =
+        actions.isNotEmpty &&
+        actions.map((line) => fit(line.title)).reduce(math.max) > ownFit;
     final settingsFirst =
-        settings.isNotEmpty &&
-        settings.first.title.toLowerCase().contains(lowered);
+        settings.isNotEmpty && fit(settings.first.title) > ownFit;
     final settingsLines = [
       if (settings.isNotEmpty) ...[
         const _Line.heading('Settings'),
@@ -985,11 +1029,11 @@ class _CommandMenuState extends State<CommandMenu> {
         (_shows(_Scope.meetings) && meetings.isNotEmpty) ||
         (_shows(_Scope.tasks) && tasks.isNotEmpty) ||
         (_shows(_Scope.drawings) && drawings.isNotEmpty);
+    final actionLines = [
+      if (actions.isNotEmpty) ...[const _Line.heading('Actions'), ...actions],
+    ];
     return [
-      if (all && actions.isNotEmpty) ...[
-        const _Line.heading('Actions'),
-        ...actions,
-      ],
+      if (all && actionsFirst) ...actionLines,
       if (all && settingsFirst) ...settingsLines,
       if (_shows(_Scope.meetings) && meetings.isNotEmpty) ...[
         const _Line.heading('Meetings'),
@@ -1024,6 +1068,7 @@ class _CommandMenuState extends State<CommandMenu> {
         const _Line.heading('Drawings'),
         for (final note in drawings.take(CommandMenu.perKind)) _noteRow(note),
       ],
+      if (all && !actionsFirst) ...actionLines,
       if (all && !settingsFirst) ...settingsLines,
       if (!anything)
         _Line.heading(switch (_scope) {
