@@ -1,6 +1,9 @@
 # One-off (KAPY-292, KAP-1009): builds the meeting note's branch for the Mac,
 # with the film's two stand-ins, and films it recording a made-up call and
-# writing its note on GitHub's macos-15 runner.
+# writing its note on GitHub's macos-15 runner. First, on another macos-15
+# runner, integration_test/meeting_calls_test.dart checks which apps count
+# as calls and the quiet question; the film runs whatever that check says,
+# and the check doesn't wait on the film.
 # Started only by a push to its own branch; ships nothing and uses no
 # secrets. Deleted with the branch.
 name: KAPY-292 meeting film
@@ -61,8 +64,53 @@ jobs:
           path: kapy-notes-film.zip
           retention-days: 3
 
-  film:
+      # The call check is a test app of its own, under its own bundle id.
+      - name: Build the call check
+        env:
+          FLUTTER_XCODE_CODE_SIGN_IDENTITY: '-'
+          FLUTTER_XCODE_CODE_SIGN_STYLE: Manual
+          FLUTTER_XCODE_DEVELOPMENT_TEAM: ''
+        run: |
+          set -euo pipefail
+          sed -i '' 's/^PRODUCT_BUNDLE_IDENTIFIER = .*/PRODUCT_BUNDLE_IDENTIFIER = com.kapybara.kapynotes.kapy292calls/' macos/Runner/Configs/AppInfo.xcconfig
+          flutter build macos --profile -t integration_test/meeting_calls_test.dart --dart-define=KAPYNOTES_SYNC=false
+          cd build/macos/Build/Products/Profile
+          ditto -c -k --keepParent "Kapy Notes.app" "$GITHUB_WORKSPACE/kapy-notes-calls.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kapy-notes-calls-app
+          path: kapy-notes-calls.zip
+          retention-days: 3
+
+  calls:
     needs: build
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: kapy-notes-calls-app
+
+      - name: Which apps count as calls, and the quiet question
+        run: |
+          ditto -x -k kapy-notes-calls.zip "$RUNNER_TEMP/calls"
+          APP="$RUNNER_TEMP/calls/Kapy Notes.app" OUT="$GITHUB_WORKSPACE/calls-out" bash tool/ci/meeting_calls/run.sh
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: meeting-calls
+          path: calls-out
+          retention-days: 3
+
+  film:
+    needs: [build, calls]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: macos-15
     timeout-minutes: 40
     steps:

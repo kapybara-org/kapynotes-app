@@ -286,8 +286,6 @@ diag_call() { # $1 its name
   sleep 1.5
   "$pointer" click $(at right 66 top 38)
   sleep 2
-  panel
-  if [ "$px" != none ] && [ "$ph" -gt 100 ]; then "$pointer" click $(at right 118 bottom 36); fi
   "$pointer" move 300 760
   sleep 1
   for i in 0 1 2 3; do say_line "$i"; sleep 4.5; done
@@ -353,9 +351,6 @@ event question
 sleep 2.5
 shot 1-question
 "$pointer" click $(at right 66 top 38)
-sleep 2.5
-shot 2-first-time
-"$pointer" click $(at right 118 bottom 36)
 event recording
 sleep 0.8
 "$pointer" move 300 760
@@ -471,8 +466,6 @@ if record_question loudspeakers; then
   sleep 1.5
   "$pointer" click $(at right 66 top 38)
   sleep 1.5
-  panel
-  [ "$px" != none ] && [ "$ph" -gt 100 ] && "$pointer" click $(at right 118 bottom 36)
   "$pointer" move 300 760
   sleep 1
   for i in "${!lines[@]}"; do

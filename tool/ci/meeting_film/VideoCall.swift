@@ -106,6 +106,16 @@ func call() {
 
   let audio = AVAudioEngine()
   audio.inputNode.installTap(onBus: 0, bufferSize: 1024, format: audio.inputNode.outputFormat(forBus: 0)) { _, _ in }
+  // A call plays the others' sound the whole time, silence while nobody
+  // speaks: Kapy Notes asks about an app that listens and plays.
+  let others = AVAudioSourceNode { _, _, _, buffers in
+    for buffer in UnsafeMutableAudioBufferListPointer(buffers) {
+      if let data = buffer.mData { memset(data, 0, Int(buffer.mDataByteSize)) }
+    }
+    return noErr
+  }
+  audio.attach(others)
+  audio.connect(others, to: audio.mainMixerNode, format: nil)
   do {
     try audio.start()
     print("call started, pid \(getpid())")

@@ -2,7 +2,10 @@
 # The stand-in apps for integration_test/meeting_calls_test.dart, on a macOS
 # runner after mac_microphone.sh has given it a microphone:
 #
-#   bash tool/ci/meeting_calls/setup.sh
+#   [APP_ID=<bundle id> APP=<its .app>] bash tool/ci/meeting_calls/setup.sh
+#
+# APP_ID is the Kapy Notes under test (com.kapybara.kapynotes by default);
+# with APP its grant names its signature too.
 #
 # Builds StandIn.swift into three apps with names of their own (a listener,
 # Stand-in Call A and B), lets each use the microphone, and leaves driver.py
@@ -51,6 +54,13 @@ fi
 grant() { # $1 database, $2 service, $3 client, $4 client type, $5 csreq hex or NULL
   sudo sqlite3 "$1" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, csreq, indirect_object_identifier_type, indirect_object_identifier, flags, last_modified) VALUES ('$2', '$3', $4, 2, 3, 1, $5, 0, 'UNUSED', 0, $(date +%s));"
 }
+app_id="${APP_ID:-com.kapybara.kapynotes}"
+app_req=NULL
+if [[ -n ${APP:-} ]]; then
+  req="$(mktemp)"
+  codesign -d -r- "$APP" 2>/dev/null | sed -n 's/^.*designated => //p' | csreq -r- -b "$req"
+  app_req="X'$(xxd -p "$req" | tr -d '\n')'"
+fi
 for pair in 'Stand-in Listener|com.example.kapy292.listener' 'Stand-in Call A|com.example.kapy292.calla' 'Stand-in Call B|com.example.kapy292.callb'; do
   IFS='|' read -r name id <<< "$pair"
   req="$(mktemp)"
@@ -62,9 +72,8 @@ for pair in 'Stand-in Listener|com.example.kapy292.listener' 'Stand-in Call A|co
 done
 for db in "$system_db" "$user_db"; do
   [[ -f $db ]] || continue
-  # Kapy Notes itself, as mac_microphone.sh grants it, now that the user's
-  # database is there too.
-  grant "$db" kTCCServiceMicrophone com.kapybara.kapynotes 0 NULL
+  # Kapy Notes itself, now that the user's database is there too.
+  grant "$db" kTCCServiceMicrophone "$app_id" 0 "$app_req"
   for c in /bin/bash /opt/hca/hosted-compute-agent /usr/local/opt/runner/provisioner/provisioner; do
     grant "$db" kTCCServiceMicrophone "$c" 1 NULL
   done
