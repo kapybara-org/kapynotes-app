@@ -3988,10 +3988,10 @@ class TasksTodayCrumb extends StatelessWidget implements ToolbarCrumb {
   );
 
   static TextStyle _name(Color color) =>
-      TextRole.headline.inColor(color, touch: false);
+      TextRole.body.inColor(color, weight: AppWeight.semibold, touch: false);
 
   static TextStyle _date(Color color) =>
-      TextRole.headline.inColor(color, weight: AppWeight.regular, touch: false);
+      TextRole.body.inColor(color, touch: false);
 
   double _width(BuildContext context, String text, [TextStyle? style]) {
     final painter = TextPainter(
