@@ -102,6 +102,12 @@ var _goldenTaskNow = _goldenNow;
 /// one after another keep that order in a day's first row rather than tying
 /// and falling back to their random ids.
 var _goldenNotesNow = _goldenNow;
+
+/// Moves the notes' and notebooks' clock on by a moment, so what a fixture
+/// makes or pins one after another never ties on when it changed and always
+/// lists in one order.
+void goldenMomentLater() =>
+    _goldenNotesNow = _goldenNotesNow.add(const Duration(milliseconds: 1));
 final _goldenRatesFetchedAt = DateTime(2026, 9, 2, 12);
 
 /// Renders the whole app at a fixed size for visual review.
@@ -335,7 +341,7 @@ Future<void> pumpForGolden(
   goldenNotes = notes;
   goldenTags = TagStore(store);
   await goldenTags.load();
-  goldenFolders = FolderStore(store);
+  goldenFolders = FolderStore(store, now: () => _goldenNotesNow);
   await goldenFolders.load();
   if (withDays) {
     goldenDays = NoteDayStore(store, now: () => _goldenNow);
@@ -2899,7 +2905,10 @@ void main() {
 
   testWidgets('desktop dark, sidebar collapsed', (tester) async {
     // The page starts a margin in from the rail, as in Paper's window with
-    // the list hidden.
+    // the list hidden. The caret stays put, shown, rather than blink into or
+    // out of the picture.
+    EditableText.debugDeterministicCursor = true;
+    addTearDown(() => EditableText.debugDeterministicCursor = false);
     await pumpForGolden(
       tester,
       size: const Size(760, 520),

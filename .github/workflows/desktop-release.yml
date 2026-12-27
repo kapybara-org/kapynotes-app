@@ -166,6 +166,12 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      # A download unpacks Flutter's zip with unzip, which Git Bash on
+      # GitHub's Windows images lacks, as on a Flutter version this job has
+      # not cached yet.
+      - shell: bash
+        run: command -v unzip >/dev/null || choco install unzip -y --no-progress
+
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
