@@ -82,11 +82,20 @@ class ControlLive extends ControlFace {
 }
 
 /// Nobody has been heard for a while: "Still in the call?", with Keep
-/// recording and Stop. The recording stops by itself, keeping what it has,
-/// if nobody answers or speaks.
+/// recording and Stop. The recording stops by itself at [stopsAt], keeping
+/// what it has, if nobody answers or speaks.
 class ControlStillThere extends ControlFace {
-  const ControlStillThere({required this.recorded});
+  const ControlStillThere({
+    required this.recorded,
+    required this.stopsAt,
+    required this.inCall,
+  });
   final Duration recorded;
+  final DateTime stopsAt;
+
+  /// A call app is part of the recording; otherwise it is a meeting in a
+  /// room.
+  final bool inCall;
 }
 
 /// A recording couldn't start, for [error]: nothing was recorded. After
@@ -220,6 +229,9 @@ class MeetingControl extends ChangeNotifier {
 
   /// How long Notes are ready stays, unless pointed at.
   static const Duration readyFor = Duration(seconds: 10);
+
+  /// When an unanswered "Still in the call?" stops the recording.
+  DateTime? _stopsAt;
 
   ControlFace _face = const ControlHidden();
   ControlFace get face => _face;
@@ -544,6 +556,9 @@ class MeetingControl extends ChangeNotifier {
           unawaited(_recheckMicrophone());
         }
       case Recording():
+        _stopsAt = state.stillThere
+            ? (_stopsAt ?? now.add(recorder.stillThereFor))
+            : null;
         if (last is Ended && _splitting) {
           _recordedBefore = Duration.zero;
           _since = now;
@@ -643,7 +658,11 @@ class MeetingControl extends ChangeNotifier {
       ),
       _ when _deleted && state is! InProgress => const ControlDeleted(),
       Asked(:final call) => ControlAsking(call, _meeting),
-      Recording(stillThere: true) => ControlStillThere(recorded: _recorded),
+      Recording(stillThere: true, :final call) => ControlStillThere(
+        recorded: _recorded,
+        stopsAt: _stopsAt ?? clock.now().add(recorder.stillThereFor),
+        inCall: call != null,
+      ),
       Recording() when _started => ControlStarted(
         byItself: _byItself,
         line: _line,

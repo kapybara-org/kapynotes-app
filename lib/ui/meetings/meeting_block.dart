@@ -342,7 +342,7 @@ class _Parts {
 
 /// Where a meeting's note says its recording stopped by itself, at [clock].
 String meetingStoppedQuiet(String clock) =>
-    'Stopped by itself at $clock, after 10 minutes with nobody heard';
+    'Recording stopped at $clock, after 10 minutes with nobody heard';
 
 class _Heading extends StatelessWidget {
   const _Heading(this.text, {required this.height});

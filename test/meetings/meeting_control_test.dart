@@ -324,6 +324,15 @@ void main() {
           asked.recorded,
           MeetingControl.startedFor + Duration(seconds: 3),
         );
+        expect(asked.inCall, isTrue);
+        final stops = asked.stopsAt;
+        expect(stops, clock.now().add(recorder.stillThereFor));
+        time.elapse(const Duration(seconds: 30));
+        expect(
+          (control.face as ControlStillThere).stopsAt,
+          stops,
+          reason: 'a time, not a countdown',
+        );
         control.keepRecording();
         expect(control.face, isA<ControlLive>());
         expect((recorder.value as Recording).stillThere, isFalse);

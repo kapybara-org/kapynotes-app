@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../calendar/calendar_model.dart';
 import '../core/meeting_control_panel.dart';
 import '../core/platform.dart';
+import '../core/region_time.dart';
 import '../core/theme.dart';
 import '../meetings/call_sense.dart';
 import '../meetings/meeting_audio.dart';
@@ -137,13 +138,17 @@ List<String> meetingPeople(CalendarEvent? meeting) {
   return [?named, if (count > 1) '$count people'];
 }
 
-/// What the control asks after a long quiet, and the line under it: the
-/// longest that fits.
-const String stillThereTitle = 'Still in the call?';
-const List<String> stillThereSubs = [
-  'Nobody has been heard for 10 minutes. Recording stops in 2 minutes.',
-  'Nobody heard for 10 minutes · stops in 2 min',
-  'Recording stops in 2 minutes',
+/// What the control asks after a long quiet: about the call, or about a
+/// meeting in a room when no call app is part of the recording.
+String stillThereTitle({required bool inCall}) =>
+    inCall ? 'Still in the call?' : 'Still in the meeting?';
+
+/// The line under it, the longest that fits: when the recording stops,
+/// [stops] on the region's clock, and why when there's room.
+List<String> stillThereLines(String stops) => [
+  'Nobody has been heard for 10 minutes. Recording stops at $stops.',
+  'Nobody heard for 10 minutes · stops at $stops',
+  'Recording stops at $stops',
 ];
 
 /// The question's title: the meeting on, or the app holding the
@@ -430,7 +435,7 @@ class MeetingControlFace extends StatelessWidget {
     ControlStarted(:final recorded, :final line) => _started(recorded, line),
     ControlLive(menu: true) => _menu(),
     final ControlLive live => _open(live),
-    ControlStillThere() => _stillThere(),
+    final ControlStillThere still => _stillThere(still),
     ControlDeleted() => _deleted(),
     ControlFailed(:final error, :final splitKept) => _failed(error, splitKept),
     final ControlWriting writing => _writing(writing),
@@ -566,16 +571,16 @@ class MeetingControlFace extends StatelessWidget {
     );
   }
 
-  Widget _stillThere() => Row(
+  Widget _stillThere(ControlStillThere still) => Row(
     children: [
       const AppLogo(size: _logoSize),
       const SizedBox(width: 12),
       Expanded(
         child: Semantics(
           liveRegion: true,
-          child: const _FittedWords(
-            title: stillThereTitle,
-            subs: stillThereSubs,
+          child: _FittedWords(
+            title: stillThereTitle(inCall: still.inCall),
+            subs: stillThereLines(clockTime(still.stopsAt)),
           ),
         ),
       ),

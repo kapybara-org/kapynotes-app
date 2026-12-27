@@ -5,6 +5,7 @@ import 'package:kapy_notes/calendar/calendar_model.dart';
 import 'package:flutter/rendering.dart';
 import 'package:kapy_notes/core/meeting_control_panel.dart';
 import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/core/region_time.dart';
 import 'package:kapy_notes/meetings/meeting_audio.dart';
 import 'package:kapy_notes/meetings/meeting_control.dart';
 import 'package:kapy_notes/meetings/meeting_prefs.dart';
@@ -236,10 +237,11 @@ void main() {
       stillThere: true,
     );
     await pump(tester);
-    expect(find.text(stillThereTitle), findsOneWidget);
+    expect(find.text('Still in the call?'), findsOneWidget);
+    final stops = clockTime((control.face as ControlStillThere).stopsAt);
     expect(
       find.byWidgetPredicate(
-        (w) => w is Text && stillThereSubs.contains(w.data),
+        (w) => w is Text && stillThereLines(stops).contains(w.data),
       ),
       findsOneWidget,
     );
@@ -247,7 +249,22 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('meeting-keep-recording')));
     await tester.pump();
     expect((recorder.value as Recording).stillThere, isFalse);
-    expect(find.text(stillThereTitle), findsNothing);
+    expect(find.text('Still in the call?'), findsNothing);
+    await end(tester);
+  });
+
+  testWidgets('a meeting in a room is asked about as a meeting', (
+    tester,
+  ) async {
+    recorder.value = Recording(
+      call: null,
+      startedAt: _quietStart,
+      hearing: MeetingHearing.roomOnly,
+      stillThere: true,
+    );
+    await pump(tester);
+    expect(find.text('Still in the meeting?'), findsOneWidget);
+    expect(find.text('Still in the call?'), findsNothing);
     await end(tester);
   });
 
