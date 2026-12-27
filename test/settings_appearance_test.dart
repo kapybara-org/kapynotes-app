@@ -616,6 +616,10 @@ void main() {
       final tags = TagStore(_Store());
       await open(tester, SettingsSection.notes, tags: tags);
       expect(find.text('No tags yet'), findsOneWidget);
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('settings-new-tag')),
+      );
+      await tester.pumpAndSettle();
       final heading = tester.getRect(find.text('Tags'));
       final action = tester.getRect(
         find.byKey(const ValueKey('settings-new-tag')),

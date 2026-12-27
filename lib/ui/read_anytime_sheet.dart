@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/platform.dart';
 import '../core/theme.dart';
 import 'sharing_sheet.dart';
+import 'tonal_button.dart';
 
 /// One folder in the choice, after its parent.
 typedef ReadAnytimeFolder = ({
@@ -144,7 +145,7 @@ class _ReadAnytimeState extends State<_ReadAnytime> {
           ),
         ),
         actions: [
-          TextButton(
+          QuietTextButton(
             key: const ValueKey('read-anytime-not-now'),
             onPressed: () => Navigator.of(context).pop(),
             child: const Text('Not now'),

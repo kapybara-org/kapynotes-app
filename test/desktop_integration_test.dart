@@ -1092,6 +1092,7 @@ void main() {
         openTasks: () {},
         openTask: (_) {},
         openMeeting: (_) {},
+        openDayEntry: (_) {},
         showMeeting: (event) => asked.add(event.title),
         find: () {},
         newTask: () {},

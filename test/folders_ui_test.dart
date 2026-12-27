@@ -638,6 +638,7 @@ void main() {
       expect(openNoteBody(tester), 'Dentist');
       expect(line, findsNothing);
       expect(find.byKey(const ValueKey('page-path')), findsNothing);
+      final unfiledMeta = tester.getRect(find.byType(NoteMetaRow));
 
       await tester.tap(find.text('Call with Arjun').first);
       await tester.pumpAndSettle();
@@ -659,6 +660,9 @@ void main() {
       final meta = tester.getRect(find.byType(NoteMetaRow));
       expect(path.height, EditorMetrics.pathRow);
       expect(path.left, meta.left);
+      // The folders take the room above the title, which stands where an
+      // unfiled note's does.
+      expect(meta.top, unfiledMeta.top);
       expect(
         meta.top - path.bottom,
         EditorMetrics.pathGap + EditorMetrics.titleRow + EditorMetrics.metaGap,
@@ -667,6 +671,12 @@ void main() {
       await tester.tap(onLine('Work'));
       await tester.pumpAndSettle();
       expect(pageTitle(tester), 'Work');
+      // A notebook's page keeps its path line where a filed note keeps its
+      // folders, so the title under it stands at the same height.
+      expect(
+        tester.getRect(find.byKey(const ValueKey('notebook-page-path'))).top,
+        closeTo(path.top, 0.5),
+      );
       await press(tester, ShortcutAction.goBack);
       expect(openNoteBody(tester), 'Call with Arjun\nAgenda');
 

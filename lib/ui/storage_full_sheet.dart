@@ -5,6 +5,7 @@ import '../core/theme.dart';
 import '../data/note_attachment.dart';
 import 'sharing_sheet.dart';
 import 'store_rating_scope.dart';
+import 'tonal_button.dart';
 
 /// Says once that something just added can't sync, because the account has
 /// reached its storage limit, and that it stays in the note meanwhile. A sheet
@@ -60,7 +61,7 @@ class _StorageFullDialog extends StatelessWidget {
       ),
     ),
     actions: [
-      TextButton(
+      QuietTextButton(
         key: const ValueKey('storage-full-ok'),
         onPressed: () => Navigator.of(context).pop(false),
         child: const Text('OK'),

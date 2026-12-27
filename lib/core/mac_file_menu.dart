@@ -45,14 +45,14 @@ class MacFileMenu extends StatelessWidget {
 
 /// The Mac menu bar's View menu, above its Enter Full Screen (ViewMenu in
 /// macos/Runner/FileMenu.swift): Show or Hide Notes List, as Apple's own
-/// apps name a pane, and Just the Note with a tick while it is on.
+/// apps name a pane, and Focus Mode with a tick while it is on.
 class MacViewMenu extends StatelessWidget {
   const MacViewMenu({
     super.key,
     required this.shortcuts,
     required this.commands,
     required this.listShown,
-    required this.justTheNote,
+    required this.focusMode,
     required this.child,
   });
 
@@ -65,12 +65,12 @@ class MacViewMenu extends StatelessWidget {
   final bool listShown;
 
   /// Whether only the note shows, which the menu ticks.
-  final bool justTheNote;
+  final bool focusMode;
   final Widget child;
 
   static const Map<ShortcutAction, String> items = {
     ShortcutAction.toggleSidebar: 'toggleSidebar',
-    ShortcutAction.justTheNote: 'justTheNote',
+    ShortcutAction.focusMode: 'focusMode',
   };
 
   @override
@@ -79,8 +79,8 @@ class MacViewMenu extends StatelessWidget {
     items: items,
     shortcuts: shortcuts,
     commands: commands,
-    checked: {if (justTheNote) ShortcutAction.justTheNote},
-    ticks: const {ShortcutAction.justTheNote},
+    checked: {if (focusMode) ShortcutAction.focusMode},
+    ticks: const {ShortcutAction.focusMode},
     titles: {
       ShortcutAction.toggleSidebar: listShown
           ? 'Hide Notes List'

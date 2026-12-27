@@ -5,6 +5,7 @@ import '../core/toast.dart';
 import '../data/voice_prefs.dart';
 import '../speech/speech_api.dart';
 import '../speech/speech_errors.dart';
+import 'tonal_button.dart';
 
 /// What leaves the device, said once, without naming who does the work.
 ///
@@ -140,7 +141,7 @@ class _SpeechSheet extends StatelessWidget {
         ),
       ),
       actions: [
-        TextButton(
+        QuietTextButton(
           onPressed: () => Navigator.of(context).pop(false),
           child: Text(decline),
         ),

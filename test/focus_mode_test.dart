@@ -2,10 +2,12 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/core/theme.dart' show EditorMetrics;
 import 'package:kapy_notes/core/window_chrome.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
@@ -15,8 +17,9 @@ import 'package:kapy_notes/data/rates.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/ui/command_menu.dart';
 import 'package:kapy_notes/ui/editor/note_field.dart';
-import 'package:kapy_notes/ui/just_the_note.dart';
+import 'package:kapy_notes/ui/focus_mode.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ask_bar.dart';
+import 'package:kapy_notes/ui/page_toolbar.dart' show RowEdge, TopEdge;
 import 'package:kapy_notes/ui/sidebar.dart';
 import 'package:kapy_notes/ui/spaces_rail.dart';
 import 'package:material_ui/material_ui.dart';
@@ -24,7 +27,7 @@ import 'package:material_ui/material_ui.dart';
 import 'test_fonts.dart';
 
 class _MemoryStore extends LocalStore {
-  _MemoryStore() : super(fileName: 'just-the-note-test.json');
+  _MemoryStore() : super(fileName: 'focus-mode-test.json');
 
   @override
   Future<void> load() async {}
@@ -42,10 +45,10 @@ class _MemoryStore extends LocalStore {
   }
 }
 
-/// Just the note (KAP-990): one command puts away the rail, the notes list
-/// and the row over the note, and brings back exactly what was there. The
-/// rail and the list come back over the note from the window's left edge,
-/// the row from its top, and both leave again on their own.
+/// Focus mode (KAP-990, named in KAP-1032): one command puts away the rail,
+/// the notes list and the row over the note, and brings back exactly what was
+/// there. The rail and the list come back over the note from the window's
+/// left edge, the row from its top, and both leave again on their own.
 void main() {
   setUpAll(loadTestFonts);
 
@@ -73,6 +76,7 @@ void main() {
     Size size = const Size(1100, 760),
     bool listShown = true,
     bool fresh = true,
+    String body = 'Groceries\nMilk and bread',
   }) async {
     AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
@@ -83,7 +87,7 @@ void main() {
     addTearDown(tester.view.reset);
     if (fresh) {
       await notes.load();
-      notes.create(body: 'Groceries\nMilk and bread');
+      notes.create(body: body);
     }
     prefs.load();
     if (fresh && prefs.sidebarVisible != listShown) prefs.toggleSidebar();
@@ -173,8 +177,8 @@ void main() {
       expect(rowShown(tester), isTrue);
       expect(bar, findsOneWidget);
 
-      await press(tester, ShortcutAction.justTheNote);
-      expect(prefs.justTheNote, isTrue);
+      await press(tester, ShortcutAction.focusMode);
+      expect(prefs.focusMode, isTrue);
       expect(rail, findsNothing);
       expect(listOnScreen(tester), isFalse);
       expect(rowShown(tester), isFalse);
@@ -182,8 +186,8 @@ void main() {
       // The list beside the page is still the person's choice underneath.
       expect(prefs.sidebarVisible, isTrue);
 
-      await press(tester, ShortcutAction.justTheNote);
-      expect(prefs.justTheNote, isFalse);
+      await press(tester, ShortcutAction.focusMode);
+      expect(prefs.focusMode, isFalse);
       expect(rail, findsOneWidget);
       expect(listOnScreen(tester), isTrue);
       expect(rowShown(tester), isTrue);
@@ -193,15 +197,15 @@ void main() {
   );
 
   testWidgets(
-    'with the bar put away, its keys still open search over just the note',
+    'with the bar put away, its keys still open search in Focus mode',
     (tester) async {
       await pump(tester);
-      await press(tester, ShortcutAction.justTheNote);
+      await press(tester, ShortcutAction.focusMode);
       expect(bar, findsNothing);
 
       await press(tester, ShortcutAction.findNotes);
       expect(find.byType(CommandMenu), findsOneWidget);
-      expect(prefs.justTheNote, isTrue);
+      expect(prefs.focusMode, isTrue);
     },
     variant: TargetPlatformVariant.desktop(),
   );
@@ -212,8 +216,8 @@ void main() {
       await pump(tester, listShown: false);
       expect(listOnScreen(tester), isFalse);
 
-      await press(tester, ShortcutAction.justTheNote);
-      await press(tester, ShortcutAction.justTheNote);
+      await press(tester, ShortcutAction.focusMode);
+      await press(tester, ShortcutAction.focusMode);
       expect(rail, findsOneWidget);
       expect(listOnScreen(tester), isFalse);
       expect(prefs.sidebarVisible, isFalse);
@@ -228,13 +232,13 @@ void main() {
       final before = words(tester);
       expect(noteHasKeyboard(), isTrue);
 
-      await press(tester, ShortcutAction.justTheNote);
+      await press(tester, ShortcutAction.focusMode);
       final alone = words(tester);
       expect(alone.left, lessThan(before.left));
-      expect(alone.top, before.top);
+      expect(alone.top, lessThan(before.top), reason: 'up where the row was');
       expect(noteHasKeyboard(), isTrue);
 
-      await press(tester, ShortcutAction.justTheNote);
+      await press(tester, ShortcutAction.focusMode);
       expect(words(tester), before);
       expect(noteHasKeyboard(), isTrue);
     },
@@ -246,7 +250,7 @@ void main() {
     'which does not move, and they leave after the pointer does',
     (tester) async {
       await pump(tester);
-      await press(tester, ShortcutAction.justTheNote);
+      await press(tester, ShortcutAction.focusMode);
       final alone = words(tester);
 
       final mouse = await mouseAt(tester, const Offset(600, 400));
@@ -274,7 +278,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(rail, findsNothing);
       expect(words(tester), alone);
-      expect(prefs.justTheNote, isTrue);
+      expect(prefs.focusMode, isTrue);
     },
     variant: TargetPlatformVariant.desktop(),
   );
@@ -283,7 +287,7 @@ void main() {
     tester,
   ) async {
     await pump(tester);
-    await press(tester, ShortcutAction.justTheNote);
+    await press(tester, ShortcutAction.focusMode);
     final mouse = await mouseAt(tester, const Offset(600, 400));
     await mouse.down(const Offset(600, 400));
     await mouse.moveTo(const Offset(4, 400));
@@ -298,7 +302,7 @@ void main() {
     'after the pointer does',
     (tester) async {
       await pump(tester);
-      await press(tester, ShortcutAction.justTheNote);
+      await press(tester, ShortcutAction.focusMode);
       final alone = words(tester);
 
       final mouse = await mouseAt(tester, const Offset(600, 400));
@@ -323,7 +327,7 @@ void main() {
     'typing sends them away and goes on in the note; Escape does too',
     (tester) async {
       await pump(tester);
-      await press(tester, ShortcutAction.justTheNote);
+      await press(tester, ShortcutAction.focusMode);
       final mouse = await mouseAt(tester, const Offset(600, 400));
       await mouse.moveTo(const Offset(600, 20));
       await tester.pumpAndSettle();
@@ -362,7 +366,7 @@ void main() {
     'a press on the note sends them away at once, a press on them keeps them',
     (tester) async {
       await pump(tester);
-      await press(tester, ShortcutAction.justTheNote);
+      await press(tester, ShortcutAction.focusMode);
       final mouse = await mouseAt(tester, const Offset(600, 400));
       await railBack(tester, mouse);
 
@@ -395,7 +399,7 @@ void main() {
     tester,
   ) async {
     await pump(tester);
-    await press(tester, ShortcutAction.justTheNote);
+    await press(tester, ShortcutAction.focusMode);
     final mouse = await mouseAt(tester, const Offset(600, 400));
     await mouse.moveTo(const Offset(600, 20));
     await tester.pumpAndSettle();
@@ -411,7 +415,7 @@ void main() {
     'Ctrl, and typing inside them, leave them where they are',
     (tester) async {
       await pump(tester);
-      await press(tester, ShortcutAction.justTheNote);
+      await press(tester, ShortcutAction.focusMode);
       final mouse = await mouseAt(tester, const Offset(600, 400));
       await railBack(tester, mouse);
 
@@ -456,7 +460,7 @@ void main() {
     tester,
   ) async {
     await pump(tester);
-    await press(tester, ShortcutAction.justTheNote);
+    await press(tester, ShortcutAction.focusMode);
     final mouse = await mouseAt(tester, const Offset(600, 400));
     await mouse.moveTo(const Offset(600, 20));
     await tester.pumpAndSettle();
@@ -465,12 +469,12 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await tester.pumpAndSettle();
     expect(rowShown(tester), isTrue);
-    expect(find.text('Just the note'), findsOneWidget);
+    expect(find.text('Focus mode'), findsOneWidget);
   }, variant: TargetPlatformVariant.desktop());
 
   testWidgets('the row put away takes no clicks', (tester) async {
     await pump(tester);
-    await press(tester, ShortcutAction.justTheNote);
+    await press(tester, ShortcutAction.focusMode);
     expect(find.byKey(const ValueKey('page-more')).hitTestable(), findsNothing);
   }, variant: TargetPlatformVariant.desktop());
 
@@ -479,7 +483,7 @@ void main() {
     await pump(tester);
     notes.create(body: 'Trip\nPack the tent');
     await tester.pumpAndSettle();
-    await press(tester, ShortcutAction.justTheNote);
+    await press(tester, ShortcutAction.focusMode);
     final mouse = await mouseAt(tester, const Offset(600, 400));
     await mouse.moveTo(const Offset(4, 400));
     await tester.pump(RevealEdges.rest);
@@ -501,13 +505,13 @@ void main() {
     tester,
   ) async {
     await pump(tester);
-    await press(tester, ShortcutAction.justTheNote);
+    await press(tester, ShortcutAction.focusMode);
     final mouse = await mouseAt(tester, const Offset(600, 400));
     await mouse.moveTo(const Offset(600, 20));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('page-more')));
     await tester.pumpAndSettle();
-    expect(find.text('Just the note'), findsOneWidget);
+    expect(find.text('Focus mode'), findsOneWidget);
 
     await mouse.moveTo(const Offset(600, 600));
     await tester.pump(const Duration(seconds: 1));
@@ -516,7 +520,7 @@ void main() {
 
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
-    expect(find.text('Just the note'), findsNothing);
+    expect(find.text('Focus mode'), findsNothing);
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
     expect(rowShown(tester), isFalse);
@@ -527,13 +531,13 @@ void main() {
     'turns it off',
     (tester) async {
       await pump(tester);
-      final keys = shortcuts.bindingFor(ShortcutAction.justTheNote)!;
+      final keys = shortcuts.bindingFor(ShortcutAction.focusMode)!;
       await tester.tap(find.byKey(const ValueKey('page-more')));
       await tester.pumpAndSettle();
       expect(find.text(keys.keycapLabel), findsOneWidget);
-      await tester.tap(find.text('Just the note'));
+      await tester.tap(find.text('Focus mode'));
       await tester.pumpAndSettle();
-      expect(prefs.justTheNote, isTrue);
+      expect(prefs.focusMode, isTrue);
 
       final mouse = await mouseAt(tester, const Offset(600, 400));
       await mouse.moveTo(const Offset(600, 20));
@@ -545,7 +549,7 @@ void main() {
       expect(tooltip.message, 'Show everything  ${keys.keycapLabel}');
       await tester.tap(first);
       await tester.pumpAndSettle();
-      expect(prefs.justTheNote, isFalse);
+      expect(prefs.focusMode, isFalse);
       expect(rail, findsOneWidget);
       expect(listOnScreen(tester), isTrue);
     },
@@ -556,31 +560,78 @@ void main() {
     tester,
   ) async {
     await pump(tester);
-    final keys = shortcuts.bindingFor(ShortcutAction.justTheNote)!;
-    final toast = find.text('${keys.keycapLabel} brings everything back');
+    final keys = shortcuts.bindingFor(ShortcutAction.focusMode)!;
+    final toast = find.text('${keys.keycapLabel} turns Focus mode off');
 
-    await press(tester, ShortcutAction.justTheNote);
+    await press(tester, ShortcutAction.focusMode);
     expect(toast, findsOneWidget);
     await tester.tap(find.text('Undo'));
     await tester.pumpAndSettle();
-    expect(prefs.justTheNote, isFalse);
+    expect(prefs.focusMode, isFalse);
     expect(toast, findsNothing);
 
-    await press(tester, ShortcutAction.justTheNote);
+    await press(tester, ShortcutAction.focusMode);
     expect(toast, findsOneWidget);
-    await press(tester, ShortcutAction.justTheNote);
+    await press(tester, ShortcutAction.focusMode);
     expect(toast, findsNothing, reason: 'coming back withdraws it');
 
-    await press(tester, ShortcutAction.justTheNote);
+    await press(tester, ShortcutAction.focusMode);
     expect(toast, findsNothing, reason: 'only the first two times');
-    expect(prefs.justTheNote, isTrue);
+    expect(prefs.focusMode, isTrue);
   }, variant: TargetPlatformVariant.desktop());
+
+  /// The words of [text] on each line it is drawn on.
+  List<String> linesOf(WidgetTester tester, String text) {
+    final paragraph = tester.renderObject<RenderParagraph>(find.text(text));
+    final lines = <int, String>{};
+    for (var i = 0; i < text.length; i++) {
+      final boxes = paragraph.getBoxesForSelection(
+        TextSelection(baseOffset: i, extentOffset: i + 1),
+      );
+      if (boxes.isEmpty) continue;
+      final top = boxes.first.top.round();
+      lines[top] = (lines[top] ?? '') + text[i];
+    }
+    return [for (final line in lines.values) line.trim()];
+  }
+
+  testWidgets('the toast fits on one line in a window 1,100 wide', (
+    tester,
+  ) async {
+    await pump(tester);
+    final keys = shortcuts.bindingFor(ShortcutAction.focusMode)!;
+    await press(tester, ShortcutAction.focusMode);
+    final toast = '${keys.keycapLabel} turns Focus mode off';
+    expect(linesOf(tester, toast), [toast]);
+  }, variant: TargetPlatformVariant.desktop());
+
+  testWidgets(
+    'with its keys cleared, the toast points at the left edge instead',
+    (tester) async {
+      await pump(tester);
+      shortcuts.clear(ShortcutAction.focusMode);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('page-more')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Focus mode'));
+      await tester.pumpAndSettle();
+      expect(prefs.focusMode, isTrue);
+      const toast = 'Focus mode is on. Point at the left edge for your notes';
+      expect(find.text(toast), findsOneWidget);
+      expect(
+        linesOf(tester, toast).every((line) => line.contains(' ')),
+        isTrue,
+        reason: 'no word left alone on a line',
+      );
+    },
+    variant: TargetPlatformVariant.desktop(),
+  );
 
   testWidgets(
     'the notes list key opens the list over the note and closes it again',
     (tester) async {
       await pump(tester);
-      await press(tester, ShortcutAction.justTheNote);
+      await press(tester, ShortcutAction.focusMode);
 
       await press(tester, ShortcutAction.toggleSidebar);
       expect(listOnScreen(tester), isTrue);
@@ -592,28 +643,28 @@ void main() {
       expect(listOnScreen(tester), isFalse);
       expect(rail, findsNothing);
       expect(noteHasKeyboard(), isTrue);
-      expect(prefs.justTheNote, isTrue);
+      expect(prefs.focusMode, isTrue);
       expect(prefs.sidebarVisible, isTrue);
     },
     variant: TargetPlatformVariant.desktop(),
   );
 
-  testWidgets('it is remembered: the next launch opens on just the note', (
+  testWidgets('it is remembered: the next launch opens in Focus mode', (
     tester,
   ) async {
     await pump(tester);
-    await press(tester, ShortcutAction.justTheNote);
+    await press(tester, ShortcutAction.focusMode);
     expect(store.data['justTheNote.v1'], isTrue);
 
     prefs = LayoutPrefs(store);
     await tester.pumpWidget(const SizedBox());
     await pump(tester, fresh: false);
-    expect(prefs.justTheNote, isTrue);
+    expect(prefs.focusMode, isTrue);
     expect(rail, findsNothing);
     expect(listOnScreen(tester), isFalse);
     expect(rowShown(tester), isFalse);
 
-    await press(tester, ShortcutAction.justTheNote);
+    await press(tester, ShortcutAction.focusMode);
     expect(rail, findsOneWidget);
     expect(listOnScreen(tester), isTrue);
   }, variant: TargetPlatformVariant.desktop());
@@ -622,7 +673,7 @@ void main() {
     'turned on from anywhere else, the window follows, edges and all',
     (tester) async {
       await pump(tester);
-      prefs.justTheNote = true;
+      prefs.focusMode = true;
       await tester.pumpAndSettle();
       expect(rail, findsNothing);
       expect(rowShown(tester), isFalse);
@@ -631,7 +682,7 @@ void main() {
       await tester.pump(RevealEdges.rest);
       await tester.pumpAndSettle();
       expect(rail, findsOneWidget);
-      prefs.justTheNote = false;
+      prefs.focusMode = false;
       await tester.pumpAndSettle();
       expect(rail, findsOneWidget);
       expect(listOnScreen(tester), isTrue);
@@ -642,7 +693,7 @@ void main() {
 
   testWidgets('Drawings keep their own row', (tester) async {
     await pump(tester);
-    await press(tester, ShortcutAction.justTheNote);
+    await press(tester, ShortcutAction.focusMode);
     await press(tester, ShortcutAction.showDrawings);
     expect(rail, findsNothing);
     expect(rowShown(tester), isTrue);
@@ -652,7 +703,7 @@ void main() {
 
   testWidgets('it works in the smallest window', (tester) async {
     await pump(tester, size: LayoutPrefs.minimumWindowSize);
-    await press(tester, ShortcutAction.justTheNote);
+    await press(tester, ShortcutAction.focusMode);
     expect(rail, findsNothing);
     final mouse = await mouseAt(tester, const Offset(200, 300));
     await mouse.moveTo(const Offset(3, 300));
@@ -666,7 +717,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(rail, findsNothing);
     expect(rowShown(tester), isTrue);
-    await press(tester, ShortcutAction.justTheNote);
+    await press(tester, ShortcutAction.focusMode);
     expect(rail, findsOneWidget);
     expect(tester.takeException(), isNull);
   }, variant: TargetPlatformVariant.desktop());
@@ -680,7 +731,7 @@ void main() {
         (call) async => calls.add(call.arguments),
       );
       await pump(tester);
-      await press(tester, ShortcutAction.justTheNote);
+      await press(tester, ShortcutAction.focusMode);
       expect(calls, [false]);
 
       final mouse = await mouseAt(tester, const Offset(600, 400));
@@ -692,11 +743,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(calls, [false, true, false]);
 
-      await press(tester, ShortcutAction.justTheNote);
+      await press(tester, ShortcutAction.focusMode);
       expect(calls, [false, true, false, true]);
 
       // And with the rail that comes in at the left edge, which they sit on.
-      await press(tester, ShortcutAction.justTheNote);
+      await press(tester, ShortcutAction.focusMode);
       await mouse.moveTo(const Offset(4, 400));
       await tester.pump(RevealEdges.rest);
       await tester.pumpAndSettle();
@@ -726,25 +777,304 @@ void main() {
           .firstWhere((entry) => entry['id'] == id);
 
       await pump(tester);
-      expect(item('justTheNote')['checked'], isFalse);
+      expect(item('focusMode')['checked'], isFalse);
       expect(item('toggleSidebar')['title'], 'Hide Notes List');
 
-      await press(tester, ShortcutAction.justTheNote);
-      expect(item('justTheNote')['checked'], isTrue);
+      await press(tester, ShortcutAction.focusMode);
+      expect(item('focusMode')['checked'], isTrue);
       expect(item('toggleSidebar')['title'], 'Show Notes List');
 
       await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
         channel.name,
-        channel.codec.encodeMethodCall(
-          const MethodCall('choose', 'justTheNote'),
-        ),
+        channel.codec.encodeMethodCall(const MethodCall('choose', 'focusMode')),
         (_) {},
       );
       await tester.pumpAndSettle();
-      expect(prefs.justTheNote, isFalse);
+      expect(prefs.focusMode, isFalse);
       expect(rail, findsOneWidget);
-      expect(item('justTheNote')['checked'], isFalse);
+      expect(item('focusMode')['checked'], isFalse);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.macOS),
   );
+
+  /// A note long enough to scroll well past the row.
+  final long = [
+    'Long note',
+    for (var i = 1; i <= 120; i++) 'Line $i of the long note',
+  ].join('\n');
+
+  NoteFieldState field(WidgetTester tester) =>
+      tester.state<NoteFieldState>(find.byType(NoteField).first);
+
+  /// Where [line] of the open note is drawn in the window.
+  double lineAt(WidgetTester tester, int line) =>
+      words(tester).top + field(tester).lineTop(line)!;
+
+  ScrollController scrollOf(WidgetTester tester) =>
+      tester.widget<NoteField>(find.byType(NoteField).first).scrollController;
+
+  for (final size in const [Size(1100, 760), Size(400, 760)]) {
+    testWidgets(
+      'at ${size.width.toInt()} wide the note starts at one margin from the '
+      "window's top, where its lines fade out instead of stopping short",
+      (tester) async {
+        await pump(tester, size: size);
+        await press(tester, ShortcutAction.focusMode);
+        final top = TopEdge.windowEdge + EditorMetrics.headRoom(size);
+        expect(words(tester).top, top);
+        final edge = find.byType(TopEdge);
+        expect(edge, findsOneWidget);
+        expect(tester.getRect(edge).top, 0);
+        expect(tester.getRect(edge).height, top);
+        expect(
+          tester.widget<NoteField>(find.byType(NoteField).first).bleed.top,
+          top,
+          reason: 'the lines go on being drawn up to the window\'s edge',
+        );
+
+        await press(tester, ShortcutAction.focusMode);
+        expect(edge, findsNothing);
+        expect(words(tester).top, greaterThan(top));
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+  }
+
+  testWidgets(
+    'in a scrolled note the words on screen stay where they are, both ways, '
+    'and many times over',
+    (tester) async {
+      await pump(tester, body: long);
+      scrollOf(tester).jumpTo(600);
+      await tester.pumpAndSettle();
+      final line = field(tester).layout.length ~/ 2;
+      final before = lineAt(tester, line);
+      final rowTop = words(tester).top;
+
+      await press(tester, ShortcutAction.focusMode);
+      expect(lineAt(tester, line), before);
+      expect(words(tester).top, lessThan(rowTop), reason: 'more lines above');
+
+      for (var i = 0; i < 7; i++) {
+        await press(tester, ShortcutAction.focusMode);
+        expect(lineAt(tester, line), before);
+      }
+      expect(prefs.focusMode, isFalse);
+      expect(scrollOf(tester).offset, 600);
+    },
+    variant: TargetPlatformVariant.desktop(),
+  );
+
+  testWidgets('at the top of a note the title moves to its place in one short '
+      'movement, and comes back to exactly where it was', (tester) async {
+    await pump(tester, body: long);
+    scrollOf(tester).jumpTo(0);
+    await tester.pumpAndSettle();
+    final rest = lineAt(tester, 0);
+
+    await press(tester, ShortcutAction.focusMode);
+    final place = lineAt(tester, 0);
+    expect(place, lessThan(rest));
+    expect(scrollOf(tester).offset, 0);
+
+    await press(tester, ShortcutAction.focusMode);
+    expect(lineAt(tester, 0), rest);
+
+    // Partly scrolled under the row: as far as it can, the note moves
+    // up, and turning it off again puts it back where it was.
+    scrollOf(tester).jumpTo(20);
+    await tester.pumpAndSettle();
+    final partway = lineAt(tester, 3);
+    await press(tester, ShortcutAction.focusMode);
+    expect(scrollOf(tester).offset, 0);
+    await press(tester, ShortcutAction.focusMode);
+    expect(scrollOf(tester).offset, 20);
+    expect(lineAt(tester, 3), partway);
+  }, variant: TargetPlatformVariant.desktop());
+
+  testWidgets('the movement is short, and drawn at once with Reduce Motion', (
+    tester,
+  ) async {
+    await pump(tester, body: long);
+    scrollOf(tester).jumpTo(0);
+    await tester.pumpAndSettle();
+    final rest =
+        tester.getTopLeft(find.byType(NoteField).first).dy +
+        field(tester).lineTop(0)!;
+
+    Future<double> drawnAfter(Duration time) async {
+      final binding = shortcuts.bindingFor(ShortcutAction.focusMode)!;
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyDownEvent(
+        binding.meta
+            ? LogicalKeyboardKey.metaLeft
+            : LogicalKeyboardKey.controlLeft,
+      );
+      await tester.sendKeyEvent(binding.logicalKey);
+      await tester.sendKeyUpEvent(
+        binding.meta
+            ? LogicalKeyboardKey.metaLeft
+            : LogicalKeyboardKey.controlLeft,
+      );
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pump();
+      await tester.pump(time);
+      final box = tester.renderObject<RenderBox>(find.byType(NoteField).first);
+      return box.localToGlobal(Offset(0, field(tester).lineTop(0)!)).dy;
+    }
+
+    final midway = await drawnAfter(const Duration(milliseconds: 60));
+    await tester.pumpAndSettle();
+    final place = lineAt(tester, 0);
+    expect(midway, lessThan(rest));
+    expect(midway, greaterThan(place));
+    await press(tester, ShortcutAction.focusMode);
+
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await tester.pumpAndSettle();
+    expect(await drawnAfter(Duration.zero), place);
+  }, variant: TargetPlatformVariant.desktop());
+
+  testWidgets('the caret never ends up under the row as it comes back', (
+    tester,
+  ) async {
+    await pump(tester, body: long);
+    await press(tester, ShortcutAction.focusMode);
+    scrollOf(tester).jumpTo(600);
+    await tester.pumpAndSettle();
+    // The caret on the first line in view, where the row is about to go.
+    final state = field(tester);
+    final first = List.generate(
+      state.layout.length,
+      (i) => i,
+    ).firstWhere((i) => state.lineTop(i)! >= 0);
+    final text = state.widget.controller.text;
+    var offset = 0;
+    for (var i = 0; i < first; i++) {
+      offset = text.indexOf('\n', offset) + 1;
+    }
+    state.widget.controller.selection = TextSelection.collapsed(offset: offset);
+    await tester.pumpAndSettle();
+
+    await press(tester, ShortcutAction.focusMode);
+    final caret = field(tester).caretRectAt(TextPosition(offset: offset))!;
+    expect(caret.top, greaterThanOrEqualTo(0), reason: 'below the row');
+    expect(noteHasKeyboard(), isTrue);
+  }, variant: TargetPlatformVariant.desktop());
+
+  testWidgets(
+    'pointing at the top brings the row over the note with its own soft '
+    'edge, and the scrolled words stay put',
+    (tester) async {
+      await pump(tester, body: long);
+      await press(tester, ShortcutAction.focusMode);
+      scrollOf(tester).jumpTo(600);
+      await tester.pumpAndSettle();
+      final line = field(tester).layout.length ~/ 2;
+      final before = lineAt(tester, line);
+
+      final mouse = await mouseAt(tester, const Offset(600, 400));
+      await mouse.moveTo(const Offset(600, 20));
+      await tester.pumpAndSettle();
+      expect(rowShown(tester), isTrue);
+      expect(find.byType(RowEdge), findsOneWidget);
+      expect(find.byType(TopEdge), findsOneWidget);
+      expect(lineAt(tester, line), before);
+    },
+    variant: TargetPlatformVariant.desktop(),
+  );
+
+  testWidgets(
+    'search finds it by its name, its old name and the words for it',
+    (tester) async {
+      await pump(tester);
+      final keys = shortcuts.bindingFor(ShortcutAction.focusMode)!;
+      for (final words in [
+        'focus',
+        'Focus mode',
+        'just the note',
+        'distraction',
+        'full',
+        'zen',
+      ]) {
+        await press(tester, ShortcutAction.findNotes);
+        await tester.enterText(
+          find.descendant(
+            of: find.byType(CommandMenu),
+            matching: find.byType(EditableText),
+          ),
+          words,
+        );
+        await tester.pumpAndSettle();
+        // Its row, with its keys beside it.
+        final row = find.ancestor(
+          of: find.descendant(
+            of: find.byType(CommandMenu),
+            matching: find.text(keys.keycapLabel),
+          ),
+          matching: find.byWidgetPredicate(
+            (widget) => find
+                .descendant(
+                  of: find.byWidget(widget),
+                  matching: find.text('Focus mode'),
+                )
+                .evaluate()
+                .isNotEmpty,
+          ),
+        );
+        expect(row, findsWidgets, reason: words);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+      }
+    },
+    variant: TargetPlatformVariant.desktop(),
+  );
+
+  group('from 1.37.0, where it was called Just the note', () {
+    testWidgets('it opens on or off as it was left', (tester) async {
+      store.data['justTheNote.v1'] = true;
+      await pump(tester);
+      expect(prefs.focusMode, isTrue);
+      expect(rail, findsNothing);
+    }, variant: TargetPlatformVariant.desktop());
+
+    test('keys the person set for it stay theirs', () {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      const own = ShortcutBinding(
+        logicalKey: LogicalKeyboardKey.keyF,
+        physicalKey: PhysicalKeyboardKey.keyF,
+        meta: true,
+        alt: true,
+      );
+      store.data['shortcuts.v1'] = {'justTheNote': own.toJson()};
+      shortcuts.load();
+      expect(shortcuts.bindingFor(ShortcutAction.focusMode), own);
+
+      // Written back under its new name, and still found after that.
+      shortcuts.clear(ShortcutAction.toggleResults);
+      final saved = store.data['shortcuts.v1']! as Map;
+      expect(saved['focusMode'], own.toJson());
+      final again = ShortcutPrefs(store)..load();
+      expect(again.bindingFor(ShortcutAction.focusMode), own);
+    });
+
+    test('keys the person took away stay away, and the shipped ones stay', () {
+      store.data['shortcuts.v1'] = {'justTheNote': 'unbound'};
+      shortcuts.load();
+      expect(shortcuts.bindingFor(ShortcutAction.focusMode), isNull);
+
+      store.data['shortcuts.v1'] = <String, Object?>{};
+      shortcuts.load();
+      expect(
+        shortcuts.bindingFor(ShortcutAction.focusMode),
+        ShortcutPrefs.defaultFor(ShortcutAction.focusMode),
+      );
+      final keys = shortcuts.bindingFor(ShortcutAction.focusMode)!;
+      expect(keys.logicalKey, LogicalKeyboardKey.keyS);
+      expect(keys.shift, isTrue);
+    });
+  });
 }

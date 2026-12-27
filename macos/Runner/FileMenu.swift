@@ -94,7 +94,7 @@ final class FileMenu: NSObject, NSMenuItemValidation {
   }
 }
 
-/// The menu bar's View menu: Show or Hide Notes List, and Just the Note,
+/// The menu bar's View menu: Show or Hide Notes List, and Focus Mode,
 /// ticked while it is on, above the Enter Full Screen that MainMenu.xib gives it. They
 /// work as the File menu's items do: Flutter owns what each does, its keys
 /// and its tick, and sends them as "update"; a click comes back as "choose".
@@ -103,7 +103,7 @@ final class ViewMenu: NSObject, NSMenuItemValidation {
 
   private static let entries: [(title: String, id: String)] = [
     ("Show Notes List", "toggleSidebar"),
-    ("Just the Note", "justTheNote"),
+    ("Focus Mode", "focusMode"),
   ]
 
   private let channel: FlutterMethodChannel

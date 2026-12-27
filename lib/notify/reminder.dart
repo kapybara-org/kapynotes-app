@@ -11,6 +11,11 @@ import '../data/note_days.dart';
 /// at the next start, resume or sync.
 const int reminderWindow = 60;
 
+/// How many days of the day's question the system holds at once, out of
+/// [reminderWindow]: two weeks, so it keeps asking while the app goes
+/// unopened. While it is on, the other reminders share what is left.
+const int checkInWindow = 14;
+
 /// How far back a reminder this device never showed still shows when the
 /// app starts, late, where nothing held it while the app was closed (Linux,
 /// and Windows while the app keeps the schedule itself).
@@ -24,9 +29,26 @@ const int repeatReminders = 8;
 const String hiddenReminderTitle = 'Reminder';
 const String hiddenReminderBody = 'From a hidden note';
 
-/// What a reminder reminds of: a note's time, a task's, or a meeting
-/// (MeetingReminders), which lives in memory alone and has no note.
-enum ReminderKind { note, task, meeting }
+/// What a reminder reminds of: a note's time, a task's, a meeting
+/// (MeetingReminders), which lives in memory alone and has no note, or the
+/// day's question (DayCheckIn), which has no note until it is answered.
+enum ReminderKind { note, task, meeting, checkIn }
+
+/// A button a notification offers beside its tap: the day's question
+/// offers Write.
+enum ReminderAction {
+  write('Write');
+
+  const ReminderAction(this.label);
+
+  /// The button's words.
+  final String label;
+
+  /// The id a pressed button comes back with, or null for a plain tap or a
+  /// button this build did not offer.
+  static ReminderAction? ofId(String? id) =>
+      id == null || id.isEmpty ? null : values.asNameMap()[id];
+}
 
 /// One reminder: what it reminds of, when on the person's own clock, and the
 /// words its notification shows.
@@ -42,6 +64,7 @@ class Reminder {
     required this.body,
     this.repeats = false,
     this.immediate = false,
+    this.actions = const [],
   });
 
   final ReminderKind kind;
@@ -69,6 +92,10 @@ class Reminder {
   /// A meeting's reminder found after it was due, which shows as soon as it
   /// is read rather than at its time. Never written down.
   final bool immediate;
+
+  /// The buttons its notification offers, in order; none for a reminder of
+  /// a note, a task or a meeting.
+  final List<ReminderAction> actions;
 
   /// The system's id for it, the same on every pass and every device, so a
   /// pass replaces or cancels what an earlier one handed over.
@@ -100,6 +127,7 @@ class Reminder {
     'title': title,
     'body': body,
     if (repeats) 'repeats': true,
+    if (actions.isNotEmpty) 'actions': [for (final a in actions) a.name],
   };
 
   /// Null for anything this build did not write.
@@ -114,7 +142,15 @@ class Reminder {
     final title = raw['title'];
     final body = raw['body'];
     final repeats = raw['repeats'] ?? false;
+    final names = raw['actions'] ?? const <Object?>[];
+    final actions = names is List
+        ? [
+            for (final name in names)
+              ?ReminderAction.ofId(name is String ? name : null),
+          ]
+        : null;
     if (kind == null ||
+        actions == null ||
         repeats is! bool ||
         recordId is! String ||
         noteId is! String ||
@@ -135,6 +171,7 @@ class Reminder {
       title: title,
       body: body,
       repeats: repeats,
+      actions: actions,
     );
   }
 
@@ -146,10 +183,19 @@ class Reminder {
       other.immediate == immediate &&
       other.noteId == noteId &&
       other.title == title &&
-      other.body == body;
+      other.body == body &&
+      listEquals(other.actions, actions);
 
   @override
-  int get hashCode => Object.hash(key, repeats, immediate, noteId, title, body);
+  int get hashCode => Object.hash(
+    key,
+    repeats,
+    immediate,
+    noteId,
+    title,
+    body,
+    Object.hashAll(actions),
+  );
 }
 
 /// [kind] and [recordId] as a notification id: FNV-1a over both, kept to 31
@@ -162,29 +208,47 @@ int reminderId(ReminderKind kind, String recordId) {
   return hash & 0x7fffffff;
 }
 
-/// Where a tap on a reminder goes: the note, or the task in Tasks.
+/// Where a tap on a reminder goes: the note, the task in Tasks, the
+/// meeting's note, or for the day's question today's entry or the call,
+/// as [action] says.
 @immutable
 class ReminderTap {
-  const ReminderTap(this.kind, {required this.recordId, required this.noteId});
+  const ReminderTap(
+    this.kind, {
+    required this.recordId,
+    required this.noteId,
+    this.action,
+  });
 
   final ReminderKind kind;
   final String recordId;
   final String noteId;
 
-  /// What the notification carries. [at] and [exact] change whenever the
-  /// system has to be handed it again: a new zone moves the instant, and
-  /// Android granting alarm access makes it exact. A tap reads neither.
-  String payload({required DateTime at, required bool exact}) => jsonEncode({
+  /// The button pressed, or null for a plain tap.
+  final ReminderAction? action;
+
+  /// What the notification carries. [at], [exact] and [actions] change
+  /// whenever the system has to be handed it again: a new zone moves the
+  /// instant, Android granting alarm access makes it exact, and a call
+  /// that can or can't be made changes the buttons. A tap reads none of
+  /// them.
+  String payload({
+    required DateTime at,
+    required bool exact,
+    List<ReminderAction> actions = const [],
+  }) => jsonEncode({
     'kind': kind.name,
     'id': recordId,
     'note': noteId,
     'at': at.millisecondsSinceEpoch,
     'exact': exact,
+    if (actions.isNotEmpty) 'actions': [for (final a in actions) a.name],
   });
 
   /// Null for a payload this build did not write, an older or another
   /// notification's included: a tap on it opens the app and nothing more.
-  static ReminderTap? parse(String? payload) {
+  /// [action] is the id of the button pressed, if one was.
+  static ReminderTap? parse(String? payload, {String? action}) {
     if (payload == null || payload.isEmpty) return null;
     final Object? raw;
     try {
@@ -197,7 +261,17 @@ class ReminderTap {
     final recordId = raw['id'];
     final noteId = raw['note'];
     if (kind == null || recordId is! String || noteId is! String) return null;
-    return ReminderTap(kind, recordId: recordId, noteId: noteId);
+    return ReminderTap(
+      kind,
+      recordId: recordId,
+      noteId: noteId,
+      action:
+          ReminderAction.ofId(action) ??
+          switch (raw['pressed']) {
+            final String pressed => ReminderAction.ofId(pressed),
+            _ => null,
+          },
+    );
   }
 
   @override
@@ -205,10 +279,11 @@ class ReminderTap {
       other is ReminderTap &&
       other.kind == kind &&
       other.recordId == recordId &&
-      other.noteId == noteId;
+      other.noteId == noteId &&
+      other.action == action;
 
   @override
-  int get hashCode => Object.hash(kind, recordId, noteId);
+  int get hashCode => Object.hash(kind, recordId, noteId, action);
 }
 
 /// Taps on reminders, held until something opens them: a tap can arrive
@@ -218,9 +293,10 @@ class ReminderTaps extends ChangeNotifier {
 
   ReminderTap? get pending => _pending;
 
-  /// A tapped notification's payload. Anything not a reminder's is ignored.
-  void offer(String? payload) {
-    final tap = ReminderTap.parse(payload);
+  /// A tapped notification's payload, and the id of the button pressed if
+  /// one was. Anything not a reminder's is ignored.
+  void offer(String? payload, [String? action]) {
+    final tap = ReminderTap.parse(payload, action: action);
     if (tap == null) return;
     _pending = tap;
     notifyListeners();

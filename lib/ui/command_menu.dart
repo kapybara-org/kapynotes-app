@@ -116,9 +116,9 @@ class FilterTagChoice extends CommandChoice {
   final String tagId;
 }
 
-/// Just the note, turned on or off.
-class JustTheNoteChoice extends CommandChoice {
-  const JustTheNoteChoice();
+/// Focus mode, turned on or off.
+class FocusModeChoice extends CommandChoice {
+  const FocusModeChoice();
 }
 
 class OpenSettingsChoice extends CommandChoice {
@@ -190,7 +190,7 @@ Future<CommandChoice?> showCommandMenu(
   Note? tagNote,
   Note? fileNote,
   ({Note note, String action})? timeNote,
-  bool? justTheNote,
+  bool? focusMode,
   List<TagMark> Function(String noteId)? marksOf,
   bool phone = false,
   bool drawings = false,
@@ -219,7 +219,7 @@ Future<CommandChoice?> showCommandMenu(
       tagNote: tagNote,
       fileNote: fileNote,
       timeNote: timeNote,
-      justTheNote: justTheNote,
+      focusMode: focusMode,
       phone: phone,
       drawings: drawings,
       field: field,
@@ -289,7 +289,7 @@ class CommandMenu extends StatefulWidget {
     this.tagNote,
     this.fileNote,
     this.timeNote,
-    this.justTheNote,
+    this.focusMode,
     this.phone = false,
     this.drawings = false,
     this.field,
@@ -305,7 +305,7 @@ class CommandMenu extends StatefulWidget {
 
   /// Whether only the note shows, for the action that turns it on or off.
   /// Null where there is nothing around the note to put away.
-  final bool? justTheNote;
+  final bool? focusMode;
 
   /// Inside the ask bar's box (KAP-1000): the results alone, under the box's
   /// own [field], in one card that lists from the bottom, with Ask Kapy last,
@@ -454,13 +454,15 @@ class _Line {
   );
 }
 
-/// What someone might type for Just the note: its name, and the words for
-/// what it does.
-const _justTheNoteWords = [
+/// What someone might type for Focus mode: its name, what it was called in
+/// 1.37.0, and the words for what it does or other apps call it.
+const _focusModeWords = [
+  'focus mode',
   'just the note',
-  'focus',
   'hide everything',
   'distraction free',
+  'full screen',
+  'zen mode',
   'show everything',
 ];
 
@@ -945,14 +947,14 @@ class _CommandMenuState extends State<CommandMenu> {
           trailing: fileNote.name,
           choice: MoveToFolderChoice(fileNote),
         ),
-      if (widget.justTheNote case final on?
-          when named && _justTheNoteWords.any((w) => w.startsWith(lowered)))
+      if (widget.focusMode case final on?
+          when named && _focusModeWords.any((w) => w.startsWith(lowered)))
         _Line.row(
           icon: KapyIcons.fullScreenRounded,
-          title: 'Just the note',
+          title: 'Focus mode',
           trailing: on ? 'On' : null,
-          keycap: _keycap(ShortcutAction.justTheNote),
-          choice: const JustTheNoteChoice(),
+          keycap: _keycap(ShortcutAction.focusMode),
+          choice: const FocusModeChoice(),
         ),
       if (timeNote != null &&
           named &&

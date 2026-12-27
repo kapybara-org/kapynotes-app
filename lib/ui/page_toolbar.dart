@@ -103,6 +103,7 @@ class PageToolbar extends StatelessWidget {
     this.showListShortcut,
     this.showListLabel = 'Show notes',
     this.listNoticeWaiting = false,
+    this.listLink,
     this.create,
     this.underList = false,
     this.onOpenFolder,
@@ -156,6 +157,10 @@ class PageToolbar extends StatelessWidget {
   /// Whether a notice waits at the top of the hidden list, such as the one
   /// before a Pro trial ends: the way back to the list wears a dot.
   final bool listNoticeWaiting;
+
+  /// Where a tip about the way to the list, such as Focus mode's, points
+  /// from: the capsule that holds it.
+  final LayerLink? listLink;
 
   /// The list's New, as a + beside the way back to the list while the list
   /// and its New are hidden: [label] is what a screen reader hears. Left out
@@ -963,7 +968,7 @@ class PageToolbar extends StatelessWidget {
     ({String label, String tooltip, VoidCallback onPressed})? create,
   ) {
     final showListShortcut = this.showListShortcut;
-    return FadesUnder(
+    final buttons = FadesUnder(
       child: ChromeCapsule(
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -987,7 +992,7 @@ class PageToolbar extends StatelessWidget {
                 tooltip: create.tooltip,
                 semanticLabel: create.label,
                 icon: KapyIcons.addRounded,
-                color: context.palette.accentText,
+                prominent: true,
                 onPressed: create.onPressed,
               ),
             ],
@@ -995,6 +1000,10 @@ class PageToolbar extends StatelessWidget {
         ),
       ),
     );
+    final link = listLink;
+    return link == null
+        ? buttons
+        : CompositedTransformTarget(link: link, child: buttons);
   }
 
   /// The count of pictures that didn't load, the collaborators, giving way
@@ -1707,19 +1716,39 @@ class PageBackButton extends StatelessWidget {
 /// How much of the page's top lies under the toolbar row. A page that
 /// scrolls, such as a note, starts its words below it and slides under the
 /// row's soft edge; anything else stands below it with [below].
+///
+/// While Focus mode has put the row away, nothing lies under it: a note
+/// starts at its own margin from the window's top and its lines fade out
+/// at that edge instead ([focus], [TopEdge]).
 class RowInset extends InheritedWidget {
-  const RowInset({super.key, required this.top, required super.child});
+  const RowInset({
+    super.key,
+    required this.top,
+    this.focus = false,
+    required super.child,
+  });
 
   final double top;
+
+  /// Whether Focus mode has put the row away from over the page.
+  final bool focus;
 
   static double of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<RowInset>()?.top ?? 0;
 
+  /// Whether Focus mode has put away the row over the page in [context].
+  static bool focusOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<RowInset>()?.focus ?? false;
+
   /// [child] under the [toolbar], which covers as much of its top as the
   /// toolbar takes there: its row, and the tabs' own where they take one.
-  static Widget under(ToolbarLayout? toolbar, {required Widget child}) =>
-      toolbar == null
-      ? RowInset(top: 0, child: child)
+  /// While Focus mode has put the row away ([focus]), none of it.
+  static Widget under(
+    ToolbarLayout? toolbar, {
+    bool focus = false,
+    required Widget child,
+  }) => toolbar == null || focus
+      ? RowInset(top: 0, focus: focus && toolbar != null, child: child)
       : LayoutBuilder(
           builder: (context, box) => RowInset(
             top: PageToolbar.extentOf(
@@ -1742,11 +1771,29 @@ class RowInset extends InheritedWidget {
   }
 
   @override
-  bool updateShouldNotify(RowInset oldWidget) => top != oldWidget.top;
+  bool updateShouldNotify(RowInset oldWidget) =>
+      top != oldWidget.top || focus != oldWidget.focus;
 }
 
-/// The paper's soft edge under the toolbar row, which the page slides under
-/// as it scrolls: the page's colour at 82%, then 40% halfway, then nothing.
+/// The page's colour, solid from the top for [solid] of its height, then
+/// fading to nothing at its foot: what a scrolling page's lines fade out
+/// under at its top edge.
+BoxDecoration _topFade(Color paper, {double solid = RowEdge.solid}) =>
+    BoxDecoration(
+      gradient: LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        stops: [0, solid, 1],
+        colors: [paper, paper, paper.withMultipliedAlpha(0)],
+      ),
+    );
+
+/// The page's soft edge under the toolbar row, which a note slides under as
+/// it scrolls (Liquid Glass's scroll edge): the page's colour, solid behind
+/// the top of the row, then fading to nothing where a note's words start at
+/// rest, so nothing is cut off flat and what passes under the row's glass is
+/// faint. It covers the page only, never the pane beside it, and draws the
+/// same on glass and on the solid looks.
 class RowEdge extends StatelessWidget {
   const RowEdge({super.key, required this.toolbar});
 
@@ -1754,8 +1801,13 @@ class RowEdge extends StatelessWidget {
   /// row too, where they take one.
   final ToolbarLayout toolbar;
 
-  /// How far down the edge reaches.
-  static const double height = 68;
+  /// Below the row, where a note's first words stand at rest and the edge
+  /// has faded out.
+  static const double gap = 12;
+
+  /// How much of the edge, from the top, is the page's colour at full
+  /// strength.
+  static const double solid = 0.3;
 
   @override
   Widget build(BuildContext context) {
@@ -1763,29 +1815,49 @@ class RowEdge extends StatelessWidget {
     return IgnorePointer(
       child: LayoutBuilder(
         builder: (context, box) => Container(
+          margin: EdgeInsets.only(left: PageStart.of(context)),
           height:
-              AppControlMetrics.scaleBar(context, height) +
               PageToolbar.extentOf(
                 context,
                 width: box.maxWidth,
                 toolbar: toolbar,
-              ) -
-              AppControlMetrics.scaleBar(context, PageToolbar.height),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                paper.withMultipliedAlpha(0.82),
-                paper.withMultipliedAlpha(0.4),
-                paper.withMultipliedAlpha(0),
-              ],
-            ),
-          ),
+              ) +
+              gap,
+          decoration: _topFade(paper),
         ),
       ),
     );
   }
+}
+
+/// A note's soft edge at the window's top while Focus mode has put the row
+/// away: [height] tall, down to where its first words, the path or the
+/// title, stand at rest, in the page's [color]. Its lines fade out under it
+/// as they scroll off, as they do under the row's [RowEdge], so none is cut
+/// off flat at the window's edge.
+class TopEdge extends StatelessWidget {
+  const TopEdge({super.key, required this.height, required this.color});
+
+  final double height;
+  final Color color;
+
+  /// Between the window's top and where a note's head room starts
+  /// ([EditorMetrics.headRoom]), as the row's foot is when the row is
+  /// there: room for the window's own buttons, which come back with it.
+  static const double windowEdge = 28;
+
+  /// How much of the edge, from the top, is the page's colour at full
+  /// strength: the window's edge itself, where a line is all but gone.
+  static const double solid = 0.25;
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    child: Container(
+      key: const ValueKey('top-edge'),
+      height: height,
+      decoration: _topFade(color, solid: solid),
+    ),
+  );
 }
 
 /// How far the right end of the row has given way, in the order it does:
