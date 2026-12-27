@@ -241,6 +241,15 @@ inline double Loudness(const Heard& heard, double hertz, double from, double to)
   return Goertzel(heard.samples.data() + start, end - start, heard.rate, hertz);
 }
 
+// How long a track is silent of |hertz| from its start, in seconds.
+inline double Leading(const Heard& heard, double hertz) {
+  const double length = heard.rate > 0 ? heard.samples.size() / heard.rate : 0;
+  for (double at = 0; at + 0.05 <= length; at += 0.05) {
+    if (Loudness(heard, hertz, at, at + 0.05) > 0.02) return at;
+  }
+  return length;
+}
+
 // The ADTS frames in a file, and whether the last one is whole.
 inline std::pair<int, bool> Frames(const std::wstring& path) {
   FILE* file = _wfopen(path.c_str(), L"rb");
