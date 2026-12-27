@@ -312,6 +312,9 @@ class _PasteChipLayout extends MultiChildLayoutDelegate {
   /// Between the chip and its menu.
   static const double _gap = 6;
 
+  /// The least room either keeps from the page's edges.
+  static const double _inset = 8;
+
   @override
   void performLayout(Size size) {
     final loose = BoxConstraints.loose(size);
@@ -325,16 +328,22 @@ class _PasteChipLayout extends MultiChildLayoutDelegate {
     if (!hasChild(_Part.menu)) return;
     final menu = layoutChild(_Part.menu, loose);
     final under = top + chip.height + _gap;
+    // Under the chip from its left, or from its right where that would run
+    // past the page's edge.
+    final from = left + menu.width <= size.width - _inset
+        ? left
+        : left + chip.width - menu.width;
     positionChild(
       _Part.menu,
       Offset(
-        _within(left, size.width - menu.width),
+        _within(from, size.width - menu.width),
         under + menu.height <= size.height ? under : top - _gap - menu.height,
       ),
     );
   }
 
-  static double _within(double x, double max) => math.max(0, math.min(x, max));
+  static double _within(double x, double max) =>
+      math.max(_inset, math.min(x, max - _inset));
 
   @override
   bool shouldRelayout(_PasteChipLayout oldDelegate) =>

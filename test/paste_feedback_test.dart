@@ -365,6 +365,35 @@ void main() {
     await _finish(tester);
   });
 
+  testWidgets('a paste that ends in a table keeps its chip and menu 8 px '
+      'inside the page', (tester) async {
+    tester.view.physicalSize = const Size(500, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final editor = await _pumpEditor(
+      tester,
+      body: 'Planning\n',
+      clipboard: const ClipboardSnapshot(
+        text: 'Item\tCost\nHotel\t300',
+        html:
+            '<table><tr><th>Item</th><th>Cost</th></tr>'
+            '<tr><td>Hotel</td><td>300</td></tr></table>',
+      ),
+    );
+    await _paste(tester, editor);
+    await tester.tap(_chip);
+    await tester.pump();
+    final page = tester.getRect(find.byType(NoteEditor));
+    final chip = tester.getRect(_chip);
+    final menu = tester.getRect(find.byKey(const ValueKey('paste-menu')));
+    expect(chip.right, greaterThan(page.center.dx));
+    expect(chip.right, lessThanOrEqualTo(page.right - 8));
+    expect(menu.right, lessThanOrEqualTo(page.right - 8));
+    expect(menu.left, greaterThanOrEqualTo(page.left + 8));
+    expect(menu.right, moreOrLessEquals(chip.right));
+    await _finish(tester);
+  });
+
   group('a raw markdown page (KAP-1030)', () {
     // What Chrome on Linux put on the clipboard for a raw .md file.
     const page =
