@@ -5,6 +5,7 @@ import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/page_suggestions.dart';
+import 'package:kapy_notes/audio/dictation.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/recaps/recap_period.dart';
@@ -12,6 +13,7 @@ import 'package:kapy_notes/ui/kapy_ai/kapy_ai_attach.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ask_bar.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'audio/dictation_test.dart' show FakeMicrophone, FakeTranscriber;
 import 'fake_kapy_ai.dart';
 import 'test_fonts.dart';
 
@@ -64,6 +66,7 @@ Future<Future<KapyAskOutcome?>> _open(
   double textScale = 1,
   double keyboard = 0,
   Size size = const Size(393, 852),
+  DictationController? dictation,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -100,6 +103,7 @@ Future<Future<KapyAskOutcome?>> _open(
     kapyAi: ai,
     suggestions: suggestions,
     viewLabel: viewLabel,
+    dictation: dictation,
     note: note,
     period: period,
     words: words,
@@ -840,5 +844,95 @@ void main() {
       await tester.pump();
       expect(asides.width, 0);
     });
+  });
+  // KAP-1010: the model's name is the one thing in the box's last row that
+  // never gives way to the buttons beside it. Where it cannot fit with its
+  // icon and arrow it drops them, and where even the bare name cannot fit it
+  // takes a line of its own, wrapping before it cuts.
+  group('the model button', () {
+    const opus = KapyModel(
+      kind: KapyModelKind.claudeCode,
+      id: 'opus',
+      label: 'Claude Opus 5.5',
+    );
+    final models = <(String, FakeKapyAi Function())>[
+      (
+        'Apple Intelligence',
+        () => FakeKapyAi(pro: true)..set(model: FakeKapyAi.appleIntelligence),
+      ),
+      ('Claude Code, deeper', () => FakeKapyAi(pro: true)..set(model: opus)),
+      (
+        'Kapy AI Cloud · 0 left',
+        () => FakeKapyAi(
+          pro: true,
+          usage: CloudUsage(
+            remaining: 0,
+            limit: 500,
+            resetsAt: DateTime(2027, 1),
+          ),
+        )..set(model: KapyModel.cloud),
+      ),
+    ];
+
+    for (final width in [320.0, 375.0, 390.0, 430.0]) {
+      for (final scale in [1.0, 1.3, 2.0, 3.0]) {
+        for (final (name, make) in models) {
+          testWidgets(
+            'shows ${name.split(' · ').first} whole at ${width.round()} wide, '
+            '$scale× text',
+            (tester) async {
+              final dictation = DictationController(
+                recorder: FakeMicrophone.new,
+                device: FakeTranscriber('device'),
+              );
+              addTearDown(dictation.dispose);
+              await _open(
+                tester,
+                ai: make(),
+                dictation: dictation,
+                viewLabel: null,
+                textScale: scale,
+                size: Size(width, 852),
+              );
+              await tester.enterText(_field, 'What is on my list?');
+              await tester.pumpAndSettle();
+              expect(tester.takeException(), isNull);
+
+              final button = find.byKey(const ValueKey('kapy-ai-model-button'));
+              final words = find.descendant(
+                of: button,
+                matching: find.byType(Text),
+              );
+              expect(tester.widget<Text>(words).data, name);
+              final paragraph = tester.renderObject<RenderParagraph>(words);
+              expect(paragraph.didExceedMaxLines, isFalse);
+              expect(
+                paragraph.getBoxesForSelection(
+                  TextSelection(baseOffset: 0, extentOffset: name.length),
+                ),
+                isNotEmpty,
+              );
+
+              final composer = tester.getRect(
+                find.byKey(const ValueKey('kapy-ask-composer')),
+              );
+              final box = tester.getRect(button);
+              expect(box.left, greaterThanOrEqualTo(composer.left));
+              expect(box.right, lessThanOrEqualTo(composer.right));
+              for (final other in [
+                find.byKey(const ValueKey('dictation-mic')),
+                find.byKey(const ValueKey('kapy-ask-send')),
+              ]) {
+                expect(
+                  box.overlaps(tester.getRect(other)),
+                  isFalse,
+                  reason: 'the name keeps clear of the mic and Send',
+                );
+              }
+            },
+          );
+        }
+      }
+    }
   });
 }
