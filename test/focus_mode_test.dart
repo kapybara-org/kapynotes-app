@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/app.dart';
@@ -560,9 +561,7 @@ void main() {
   ) async {
     await pump(tester);
     final keys = shortcuts.bindingFor(ShortcutAction.focusMode)!;
-    final toast = find.text(
-      'Focus mode is on. ${keys.keycapLabel} turns it off',
-    );
+    final toast = find.text('${keys.keycapLabel} turns Focus mode off');
 
     await press(tester, ShortcutAction.focusMode);
     expect(toast, findsOneWidget);
@@ -580,6 +579,53 @@ void main() {
     expect(toast, findsNothing, reason: 'only the first two times');
     expect(prefs.focusMode, isTrue);
   }, variant: TargetPlatformVariant.desktop());
+
+  /// The words of [text] on each line it is drawn on.
+  List<String> linesOf(WidgetTester tester, String text) {
+    final paragraph = tester.renderObject<RenderParagraph>(find.text(text));
+    final lines = <int, String>{};
+    for (var i = 0; i < text.length; i++) {
+      final boxes = paragraph.getBoxesForSelection(
+        TextSelection(baseOffset: i, extentOffset: i + 1),
+      );
+      if (boxes.isEmpty) continue;
+      final top = boxes.first.top.round();
+      lines[top] = (lines[top] ?? '') + text[i];
+    }
+    return [for (final line in lines.values) line.trim()];
+  }
+
+  testWidgets('the toast fits on one line in a window 1,100 wide', (
+    tester,
+  ) async {
+    await pump(tester);
+    final keys = shortcuts.bindingFor(ShortcutAction.focusMode)!;
+    await press(tester, ShortcutAction.focusMode);
+    final toast = '${keys.keycapLabel} turns Focus mode off';
+    expect(linesOf(tester, toast), [toast]);
+  }, variant: TargetPlatformVariant.desktop());
+
+  testWidgets(
+    'with its keys cleared, the toast points at the left edge instead',
+    (tester) async {
+      await pump(tester);
+      shortcuts.clear(ShortcutAction.focusMode);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('page-more')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Focus mode'));
+      await tester.pumpAndSettle();
+      expect(prefs.focusMode, isTrue);
+      const toast = 'Focus mode is on. Point at the left edge for your notes';
+      expect(find.text(toast), findsOneWidget);
+      expect(
+        linesOf(tester, toast).every((line) => line.contains(' ')),
+        isTrue,
+        reason: 'no word left alone on a line',
+      );
+    },
+    variant: TargetPlatformVariant.desktop(),
+  );
 
   testWidgets(
     'the notes list key opens the list over the note and closes it again',

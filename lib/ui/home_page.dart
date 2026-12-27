@@ -2564,7 +2564,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       context,
       keys == null
           ? 'Focus mode is on. Point at the left edge for your notes'
-          : 'Focus mode is on. $keys turns it off',
+          : '$keys turns Focus mode off',
       icon: KapyIcons.fullScreenRounded,
       action: 'Undo',
       onAction: _endFocusMode,
