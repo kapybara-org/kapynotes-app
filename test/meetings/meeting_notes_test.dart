@@ -29,8 +29,14 @@ class _Words implements Transcriber {
   /// Runs while each track is written down: time passing, say.
   void Function()? during;
 
+  /// Runs each time it's asked whether it's ready.
+  void Function()? asked;
+
   @override
-  Future<TranscriberReadiness> readiness() async => ready;
+  Future<TranscriberReadiness> readiness() async {
+    asked?.call();
+    return ready;
+  }
 
   @override
   Future<TranscriptDraft> transcribe({
@@ -171,7 +177,7 @@ void main() {
     if (await root.exists()) await root.delete(recursive: true);
   });
 
-  MeetingNotes writer() {
+  MeetingNotes writer({bool disposedAfter = true}) {
     final made = MeetingNotes(
       store: store,
       notes: notes,
@@ -190,7 +196,7 @@ void main() {
       ]);
       return note.id;
     };
-    addTearDown(made.dispose);
+    if (disposedAfter) addTearDown(made.dispose);
     return made;
   }
 
@@ -554,6 +560,38 @@ void main() {
       expect(settled.noteId, writing.noteId);
       expect(settled.ref.outline!.todos, hasLength(2));
       expect(settled.ref.durationMs, 28826 + 29760);
+    });
+
+    test('the app going while a recording is written down: nothing more is '
+        'told or saved', () async {
+      final made = writer(disposedAfter: false);
+      final news = told(made);
+      String? saved;
+      words.during = () {
+        if (saved != null) return;
+        saved = jsonEncode(store.data);
+        made.dispose();
+      };
+      await record(made);
+      expect(saved, isNotNull);
+      expect(news.whereType<MeetingNoteSettled>(), isEmpty);
+      expect(jsonEncode(store.data), saved);
+    });
+
+    test('the app going as a recording is placed: no Writing, and nothing '
+        'is written down', () async {
+      final made = writer(disposedAfter: false);
+      final news = told(made);
+      var gone = false;
+      words.asked = () {
+        if (gone) return;
+        gone = true;
+        made.dispose();
+      };
+      await record(made);
+      expect(gone, isTrue);
+      expect(news, isEmpty);
+      expect(words.heard, isEmpty);
     });
 
     test('the next one says how long, from how long the last took', () async {
