@@ -236,6 +236,11 @@ int wmain(int argc, wchar_t** argv) {
     return 0;
   }
 
+  // KAPY_CALL_WINDOW=0: no window, for the check that looks for what keeps
+  // a call's microphone session alive.
+  wchar_t window_flag[8] = L"1";
+  GetEnvironmentVariableW(L"KAPY_CALL_WINDOW", window_flag, 8);
+  const bool windowed = window_flag[0] != L'0';
   WNDCLASSW window_class{};
   window_class.lpfnWndProc = WindowProc;
   window_class.hInstance = GetModuleHandleW(nullptr);
@@ -246,9 +251,11 @@ int wmain(int argc, wchar_t** argv) {
   // borderless window over the whole monitor, not topmost.
   const int width = GetSystemMetrics(SM_CXSCREEN);
   const int height = GetSystemMetrics(SM_CYSCREEN);
-  HWND window = CreateWindowExW(0, L"KapyStandInCall", L"Weekly design sync",
-                                WS_POPUP, 0, 0, width, height, nullptr, nullptr,
-                                window_class.hInstance, nullptr);
+  HWND window =
+      !windowed ? nullptr
+                : CreateWindowExW(0, L"KapyStandInCall", L"Weekly design sync",
+                                  WS_POPUP, 0, 0, width, height, nullptr,
+                                  nullptr, window_class.hInstance, nullptr);
   ShowWindow(window, SW_SHOW);
   SetForegroundWindow(window);
   // Windows may keep another app in front: raised above it all the same.
@@ -325,9 +332,10 @@ int wmain(int argc, wchar_t** argv) {
   std::thread a([&] {
     if (plays_speakers) out_speakers.Run(total, &stop);
   });
-  SetTimer(window, 1, (UINT)(seconds * 1000), nullptr);
+  if (!windowed) Sleep((DWORD)(seconds * 1000));
+  if (windowed) SetTimer(window, 1, (UINT)(seconds * 1000), nullptr);
   MSG message;
-  while (GetMessageW(&message, nullptr, 0, 0)) {
+  while (windowed && GetMessageW(&message, nullptr, 0, 0)) {
     if (message.message == WM_TIMER) DestroyWindow(window);
     TranslateMessage(&message);
     DispatchMessageW(&message);
