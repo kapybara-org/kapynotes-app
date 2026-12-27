@@ -84,6 +84,10 @@ enum MeetingAudio {
         message = ["type": "callSilent", "silent": silent]
       case .level(let level):
         message = ["type": "level", "value": Double(level)]
+      case .voicesWatched:
+        message = ["type": "voicesWatched"]
+      case .voice(let onCall):
+        message = ["type": "voice", "track": onCall ? "call" : "room"]
       case .diskFull:
         message = ["type": "diskFull"]
       case .failed(let code):
@@ -118,7 +122,8 @@ private final class MeetingEvents: NSObject, FlutterStreamHandler {
   }
 }
 
-/// Calls starting and ending, watched only while Dart listens. On a Mac
+/// Apps starting and stopping using the microphone or playing sound,
+/// watched only while Dart listens. On a Mac
 /// before 14.2 the stream stays empty.
 private final class MeetingCalls: NSObject, FlutterStreamHandler {
   private var watcher: AnyObject?
@@ -136,6 +141,11 @@ private final class MeetingCalls: NSObject, FlutterStreamHandler {
         message = ["type": "started", "pid": Int(user.pid), "bundleId": user.bundleId, "name": user.name]
       case .ended(let user):
         message = ["type": "ended", "pid": Int(user.pid), "bundleId": user.bundleId, "name": user.name]
+      case .playing(let user, let playing):
+        message = [
+          "type": "playing", "pid": Int(user.pid), "bundleId": user.bundleId, "name": user.name,
+          "playing": playing,
+        ]
       }
       DispatchQueue.main.async { self?.sink?(message) }
     }

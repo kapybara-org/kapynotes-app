@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:clock/clock.dart';
@@ -8,6 +9,7 @@ import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../data/note_attachment.dart';
 import '../../meetings/meeting_timeline.dart';
+import '../busy_pie.dart';
 import '../tonal_button.dart';
 
 /// What a meeting's note can do beyond showing itself, wired by the window.
@@ -18,6 +20,8 @@ class MeetingNoteScope extends InheritedWidget {
     required this.addTodos,
     required this.thisDevice,
     this.setUpSpeech,
+    this.writeAgain,
+    this.hasSound,
     this.displayTime = _local,
     required super.child,
   });
@@ -46,6 +50,13 @@ class MeetingNoteScope extends InheritedWidget {
   /// Settings, where this computer gets what it needs to write words down.
   final VoidCallback? setUpSpeech;
 
+  /// Writes a recording that couldn't be written down up again from its
+  /// sound; false when the sound isn't on this computer any more.
+  final Future<bool> Function(String noteId, NoteMeetingRef ref)? writeAgain;
+
+  /// Whether a recording's sound is still on this computer.
+  final Future<bool> Function(NoteMeetingRef ref)? hasSound;
+
   static MeetingNoteScope? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<MeetingNoteScope>();
 
@@ -54,6 +65,8 @@ class MeetingNoteScope extends InheritedWidget {
       openTranscript != oldWidget.openTranscript ||
       addTodos != oldWidget.addTodos ||
       setUpSpeech != oldWidget.setUpSpeech ||
+      writeAgain != oldWidget.writeAgain ||
+      hasSound != oldWidget.hasSound ||
       displayTime != oldWidget.displayTime;
 }
 
@@ -148,6 +161,7 @@ class MeetingBlock extends StatelessWidget {
     if (parts.timeline.isNotEmpty) {
       height += m.heading + parts.timeline.length * m.row + m.section;
     }
+    if (parts.stoppedQuiet) height += m.row + m.section;
     return height == 0 ? m.row + m.bottom : height - m.section + m.bottom;
   }
 
@@ -171,7 +185,12 @@ class MeetingBlock extends StatelessWidget {
       section([
         SizedBox(
           height: m.row,
-          child: _Status(ref: ref, scope: scope, readOnly: readOnly),
+          child: _Status(
+            ref: ref,
+            noteId: noteId,
+            scope: scope,
+            readOnly: readOnly,
+          ),
         ),
       ]);
     }
@@ -251,6 +270,23 @@ class MeetingBlock extends StatelessWidget {
           ),
       ]);
     }
+    if (parts.stoppedQuiet) {
+      section([
+        SizedBox(
+          height: m.row,
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Text(
+              meetingStoppedQuiet(timeOf(ref.durationMs)),
+              key: const ValueKey('meeting-stopped-quiet'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: _rowStyle(palette, color: palette.textTertiary),
+            ),
+          ),
+        ),
+      ]);
+    }
     if (children.isEmpty) {
       children.add(SizedBox(height: m.row));
     }
@@ -276,6 +312,7 @@ class _Parts {
     required this.decisions,
     required this.todos,
     required this.timeline,
+    required this.stoppedQuiet,
   });
 
   factory _Parts.of(NoteMeetingRef ref) {
@@ -291,6 +328,7 @@ class _Parts {
       decisions: outline?.decisions ?? const [],
       todos: outline?.todos ?? const [],
       timeline: said ? timeline : const [],
+      stoppedQuiet: ref.stoppedQuiet,
     );
   }
 
@@ -299,7 +337,12 @@ class _Parts {
   final List<MeetingMoment> decisions;
   final List<MeetingTodo> todos;
   final List<MeetingRow> timeline;
+  final bool stoppedQuiet;
 }
+
+/// Where a meeting's note says its recording stopped by itself, at [clock].
+String meetingStoppedQuiet(String clock) =>
+    'Recording stopped at $clock, after 10 minutes with nobody heard';
 
 class _Heading extends StatelessWidget {
   const _Heading(this.text, {required this.height});
@@ -326,11 +369,13 @@ class _Heading extends StatelessWidget {
 class _Status extends StatelessWidget {
   const _Status({
     required this.ref,
+    required this.noteId,
     required this.scope,
     required this.readOnly,
   });
 
   final NoteMeetingRef ref;
+  final String noteId;
   final MeetingNoteScope? scope;
   final bool readOnly;
 
@@ -361,12 +406,9 @@ class _Status extends StatelessWidget {
       spacing: 10,
       children: [
         if (busy)
-          SizedBox.square(
+          const SizedBox.square(
             dimension: 14,
-            child: CircularProgressIndicator(
-              strokeWidth: 1.6,
-              color: palette.textTertiary,
-            ),
+            child: BusyPie(least: 1 / 12, stepped: true),
           )
         else
           KapyIcon(KapyIcons.micRounded, size: 16, color: palette.textTertiary),
@@ -388,9 +430,62 @@ class _Status extends StatelessWidget {
             style: _compact,
             child: const Text('Set up'),
           ),
+        if (ref.stage == MeetingNoteStage.unwritten && here && !readOnly)
+          if ((scope?.writeAgain, scope?.hasSound) case (
+            final again?,
+            final sound?,
+          ))
+            _TryAgain(
+              ref: ref,
+              hasSound: sound,
+              onPressed: () => again(noteId, ref),
+            ),
       ],
     );
   }
+}
+
+/// Try again, for a recording that couldn't be written down, shown once
+/// its sound is known to be on this computer still.
+class _TryAgain extends StatefulWidget {
+  const _TryAgain({
+    required this.ref,
+    required this.hasSound,
+    required this.onPressed,
+  });
+
+  final NoteMeetingRef ref;
+  final Future<bool> Function(NoteMeetingRef ref) hasSound;
+  final Future<bool> Function() onPressed;
+
+  @override
+  State<_TryAgain> createState() => _TryAgainState();
+}
+
+class _TryAgainState extends State<_TryAgain> {
+  late Future<bool> _sound = widget.hasSound(widget.ref);
+
+  @override
+  void didUpdateWidget(_TryAgain oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.ref.hash != widget.ref.hash ||
+        oldWidget.hasSound != widget.hasSound) {
+      _sound = widget.hasSound(widget.ref);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<bool>(
+    future: _sound,
+    builder: (context, sound) => sound.data ?? false
+        ? TextButton(
+            key: const ValueKey('meeting-try-again'),
+            onPressed: () => unawaited(widget.onPressed()),
+            style: _compact,
+            child: const Text('Try again'),
+          )
+        : const SizedBox.shrink(),
+  );
 }
 
 class _Row extends StatelessWidget {

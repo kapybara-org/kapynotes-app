@@ -109,6 +109,7 @@ class MacMeetingAudio implements MeetingAudio {
     return switch (event['type']) {
       'started' => CallStarted(app),
       'ended' => CallEnded(app),
+      'playing' => CallPlaying(app, playing: event['playing'] == true),
       _ => null,
     };
   }
@@ -124,6 +125,12 @@ class MacMeetingAudio implements MeetingAudio {
       'callSilent' => CallSilence(event['silent'] == true),
       'level' => switch (event['value']) {
         final num rms => SoundLevel(rms.toDouble()),
+        _ => null,
+      },
+      'voicesWatched' => const VoicesWatched(),
+      'voice' => switch (event['track']) {
+        'call' => const VoiceHeard(MeetingTrack.call),
+        'room' => const VoiceHeard(MeetingTrack.room),
         _ => null,
       },
       'diskFull' => const DiskFull(),

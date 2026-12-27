@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
@@ -13,6 +14,7 @@ import '../../recaps/recap_period.dart';
 import '../dictation_button.dart';
 import '../editor/editor_context_menu.dart';
 import '../floating_glass.dart';
+import '../keycap.dart';
 import '../touch_reach.dart';
 import 'kapy_ai_attach.dart';
 import 'kapy_ai_parts.dart';
@@ -171,7 +173,12 @@ class KapyAskBar extends StatelessWidget {
                                 ),
                             ],
                           ),
-                          Expanded(child: _Words(asks: asks)),
+                          Expanded(
+                            child: _Words(
+                              asks: asks,
+                              style: wordsStyle(palette.textTertiary),
+                            ),
+                          ),
                         ],
                       ),
                     ),
@@ -188,15 +195,252 @@ class KapyAskBar extends StatelessWidget {
   }
 }
 
-/// The bar's words, the shorter ones where the whole would be cut.
-class _Words extends StatelessWidget {
-  const _Words({required this.asks});
+/// The bar at the foot of a computer's or a tablet's page (KAP-1008, step
+/// 4): quiet glass with the magnifier, its words and, with a keyboard, the
+/// chord that opens it too. A click anywhere on it opens ⌘K, where Tab asks
+/// Kapy.
+class KapyPageBar extends StatelessWidget {
+  const KapyPageBar({
+    super.key,
+    required this.asks,
+    required this.onOpen,
+    this.shortcut,
+  });
 
+  /// Whether Kapy AI can be asked; without it the bar only searches.
   final bool asks;
+  final VoidCallback onOpen;
+
+  /// The chord that opens it, as the keycap prints it. Null leaves the
+  /// keycap out, as on a tablet without a keyboard.
+  final String? shortcut;
+
+  static const double height = 40;
+
+  /// As wide as a note's writing at most, as the boards draw it.
+  static const double maxWidth = 680;
+
+  /// From the page's foot and its sides.
+  static const double margin = 16;
+
+  /// The narrowest page the bar stands on, its margins included.
+  static const double leastWidth = 240;
+
+  /// The largest text the bar grows to.
+  static const double maxTextScale = 1.3;
+
+  static TextStyle wordsStyle(Color color) => kapyText(14, 18, color);
+
+  /// How much of the page's foot the bar covers, with the gap above it that
+  /// the last line keeps, at the reader's text size.
+  static double roomOf(BuildContext context) {
+    final scale = MediaQuery.textScalerOf(
+      context,
+    ).clamp(maxScaleFactor: maxTextScale);
+    return margin + math.max(height, scale.scale(18) + 22) + 12;
+  }
 
   @override
   Widget build(BuildContext context) {
-    final style = KapyAskBar.wordsStyle(context.palette.textTertiary);
+    final palette = context.palette;
+    final shortcut = this.shortcut;
+    final words = kapyAskWords(asks: asks, short: false);
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: maxTextScale,
+      child: Tooltip(
+        message: shortcut == null ? words : '$words  $shortcut',
+        excludeFromSemantics: true,
+        child: FloatingGlass(
+          key: const ValueKey('kapy-page-bar'),
+          role: GlassRole.bar,
+          look: GlassLook.of(context),
+          radius: AppRadii.surface,
+          child: Material(
+            type: MaterialType.transparency,
+            child: Semantics(
+              button: true,
+              label: words,
+              hint: shortcut,
+              excludeSemantics: true,
+              onTap: onOpen,
+              child: InkWell(
+                key: const ValueKey('kapy-page-bar-open'),
+                borderRadius: BorderRadius.circular(AppRadii.surface),
+                mouseCursor: SystemMouseCursors.click,
+                onTap: onOpen,
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: height),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  child: LayoutBuilder(
+                    builder: (context, box) {
+                      // The chord gives way before the words do.
+                      final painter = TextPainter(
+                        text: TextSpan(
+                          text: words,
+                          style: wordsStyle(palette.textTertiary),
+                        ),
+                        textDirection: Directionality.of(context),
+                        textScaler: MediaQuery.textScalerOf(context),
+                        maxLines: 1,
+                      )..layout();
+                      final keycap =
+                          shortcut != null &&
+                          16 +
+                                  10 +
+                                  painter.width +
+                                  10 +
+                                  Keycap.widthOf(
+                                    context,
+                                    shortcut,
+                                    plain: true,
+                                  ) <=
+                              box.maxWidth;
+                      painter.dispose();
+                      return Row(
+                        spacing: 10,
+                        children: [
+                          KapyIcon(
+                            KapyIcons.searchRounded,
+                            size: 16,
+                            color: palette.textSecondary,
+                          ),
+                          Expanded(
+                            child: _Words(
+                              asks: asks,
+                              style: wordsStyle(palette.textTertiary),
+                            ),
+                          ),
+                          if (keycap)
+                            Keycap(
+                              shortcut,
+                              key: const ValueKey('kapy-page-bar-keycap'),
+                              plain: true,
+                            ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// How much of the page's foot [KapyPageBar] covers, for what scrolls under
+/// it to keep its last line, row or total clear of it. Zero where the bar
+/// isn't over the page.
+class KapyBarRoom extends InheritedWidget {
+  const KapyBarRoom({super.key, required this.room, required super.child});
+
+  final double room;
+
+  static double of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<KapyBarRoom>()?.room ?? 0;
+
+  @override
+  bool updateShouldNotify(KapyBarRoom old) => room != old.room;
+}
+
+/// What stands at the page's right down to its foot, by who put it there,
+/// for the bar to centre on what is left of the page.
+class KapyBarAsides extends ChangeNotifier {
+  final _widths = <Object, double>{};
+
+  /// The widest of them, or zero with none.
+  double get width => _widths.values.fold(0.0, math.max);
+
+  bool _gone = false;
+
+  void _set(Object owner, double? width) {
+    if (_gone) return;
+    final before = this.width;
+    width == null ? _widths.remove(owner) : _widths[owner] = width;
+    if (this.width != before) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _gone = true;
+    super.dispose();
+  }
+}
+
+/// Hands [KapyBarAside] the page's [KapyBarAsides].
+class KapyBarScope extends InheritedWidget {
+  const KapyBarScope({super.key, required this.asides, required super.child});
+
+  final KapyBarAsides asides;
+
+  static KapyBarAsides? maybeOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<KapyBarScope>()?.asides;
+
+  @override
+  bool updateShouldNotify(KapyBarScope old) => asides != old.asides;
+}
+
+/// A panel standing at the page's right down to its foot, as a notebook's
+/// Add notes does: the bar at the page's foot keeps left of its [width]
+/// while it is there.
+class KapyBarAside extends StatefulWidget {
+  const KapyBarAside({super.key, required this.width, required this.child});
+
+  final double width;
+  final Widget child;
+
+  @override
+  State<KapyBarAside> createState() => _KapyBarAsideState();
+}
+
+class _KapyBarAsideState extends State<KapyBarAside> {
+  KapyBarAsides? _asides;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final asides = KapyBarScope.maybeOf(context);
+    if (asides != _asides) _say(null);
+    _asides = asides;
+    _say(widget.width);
+  }
+
+  @override
+  void didUpdateWidget(KapyBarAside old) {
+    super.didUpdateWidget(old);
+    if (old.width != widget.width) _say(widget.width);
+  }
+
+  @override
+  void dispose() {
+    _say(null);
+    super.dispose();
+  }
+
+  /// After the frame, since the bar is built beside this, not under it.
+  void _say(double? width) {
+    final asides = _asides;
+    if (asides == null) return;
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => asides._set(this, width),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
+/// The bar's words, the shorter ones where the whole would be cut.
+class _Words extends StatelessWidget {
+  const _Words({required this.asks, required this.style});
+
+  final bool asks;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
         final whole = kapyAskWords(asks: asks, short: false);
@@ -1144,6 +1388,82 @@ class _Chip extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// What a page suggests asking, as a row of chips just above its bar: on a
+/// meeting's note, the questions about that meeting (board 2). Each chip
+/// is one question; the row shortens its words before it ever wraps.
+class KapyBarSuggestions extends StatelessWidget {
+  const KapyBarSuggestions({
+    super.key,
+    required this.suggestions,
+    required this.onPick,
+  });
+
+  final List<KapyPageSuggestion> suggestions;
+  final ValueChanged<KapyPageSuggestion> onPick;
+
+  static const double height = 28;
+
+  /// Between the chips and the bar.
+  static const double gap = 8;
+
+  static TextStyle wordsStyle(Color color) => kapyText(13, 16, color);
+
+  /// How much more of the page's foot the chips cover, their gap included,
+  /// at the reader's text size.
+  static double roomOf(BuildContext context) {
+    final scale = MediaQuery.textScalerOf(
+      context,
+    ).clamp(maxScaleFactor: KapyPageBar.maxTextScale);
+    return math.max(height, scale.scale(16) + 12) + gap;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: KapyPageBar.maxTextScale,
+      child: Row(
+        key: const ValueKey('kapy-bar-suggestions'),
+        spacing: 6,
+        children: [
+          for (final suggestion in suggestions)
+            Flexible(
+              child: Tooltip(
+                message: suggestion.text,
+                excludeFromSemantics: true,
+                child: FloatingGlass(
+                  role: GlassRole.bar,
+                  look: GlassLook.of(context),
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: InkWell(
+                      key: ValueKey('kapy-bar-suggestion-${suggestion.text}'),
+                      borderRadius: BorderRadius.circular(height / 2),
+                      mouseCursor: SystemMouseCursors.click,
+                      onTap: () => onPick(suggestion),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: (height - 16) / 2,
+                        ),
+                        child: Text(
+                          suggestion.text,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: wordsStyle(palette.textSecondary),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

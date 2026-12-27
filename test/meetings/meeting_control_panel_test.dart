@@ -233,11 +233,59 @@ void main() {
 
     final question = placed();
     expect(question, drawn());
-    await tester.tap(find.byKey(const ValueKey('meeting-record')));
+    prefs.offerChatLine = true;
+    recorder.value = Recording(
+      call: _zoom,
+      startedAt: DateTime.now(),
+      hearing: MeetingHearing.callAndRoom,
+    );
     await tester.pumpAndSettle();
-    expect(control.face, isA<ControlFirstTime>());
-    final sheet = placed();
-    expect(sheet.height, greaterThan(question.height));
-    expect(sheet, drawn());
+    expect(control.face, isA<ControlStarted>());
+    final started = placed();
+    expect(started.height, greaterThan(question.height));
+    expect(started, drawn());
+    await tester.pump(MeetingControl.startedFor);
+    recorder.value = const NotRecording();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('a face shown again after the control was hidden is never '
+      'placed at no size', (tester) async {
+    native(tester);
+    answers['isSupported'] = (_) => true;
+    answers['screen'] = (_) => <String, Object>{};
+    answers['show'] = (_) => tester.view.viewId;
+    make();
+    await tester.pumpWidget(
+      wrapWithView: false,
+      MeetingControlView(
+        panel: panel,
+        control: control,
+        level: ValueNotifier(0),
+        writtenOnDevice: () => true,
+        onEditLine: () {},
+        onOpenNotes: (_) {},
+        onOpenNote: (_) {},
+        onMicrophoneSettings: () {},
+      ),
+    );
+    recorder.value = const Asked(_zoom);
+    await tester.pumpAndSettle();
+    control.notNow();
+    await tester.pumpAndSettle();
+    expect(methods().last, 'hide');
+    calls.clear();
+    recorder.value = const Asked(_zoom);
+    await tester.pumpAndSettle();
+    expect(methods(), containsAllInOrder(['show', 'reveal']));
+    for (final call in calls) {
+      if (call.method != 'show' && call.method != 'place') continue;
+      final size = call.arguments as Map;
+      expect(
+        Size(size['width'] as double, size['height'] as double).isEmpty,
+        isFalse,
+        reason: '${call.method} at no size',
+      );
+    }
   });
 }

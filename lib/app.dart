@@ -35,6 +35,7 @@ import 'audio/noise_removals.dart';
 import 'audio/recording_file.dart';
 import 'audio/voice_player.dart';
 import 'data/voice_prefs.dart';
+import 'meetings/call_sense.dart';
 import 'meetings/mac_meeting_audio.dart';
 import 'meetings/meeting_audio.dart';
 import 'meetings/meeting_control.dart';
@@ -353,6 +354,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   MeetingPrefs? _meetingPrefs;
   MacMeetingAudio? _meetingAudio;
   StreamSubscription<CallChange>? _meetingCalls;
+  CallSense? _meetingSense;
 
   /// Recording meetings, with the live control that shows it: only where
   /// the control can be shown, since nothing asks or records unseen.
@@ -371,6 +373,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   /// control last found it.
   CalendarEvent? _recordedMeeting;
   final _meetingLineEdits = StreamController<void>.broadcast();
+  final _meetingNotesToRead = StreamController<String>.broadcast();
 
   /// Kapy AI, built only in builds that carry it. Held here for the reason
   /// [_localModels] is: closing the panel must not drop a chat mid-answer.
@@ -1037,7 +1040,9 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   Future<void> _startMeetings(MeetingPrefs prefs, MacMeetingAudio audio) async {
     if (!await MeetingControlPanel.supported()) {
       if (!mounted) return;
-      _meetingCalls = audio.calls.listen((change) {
+      final sense = _meetingSense = CallSense();
+      _meetingCalls = audio.calls.listen(sense.add);
+      sense.calls.listen((change) {
         if (change is CallStarted) {
           prefs.sawApp(change.app.bundleId, change.app.name, DateTime.now());
         }
@@ -1107,9 +1112,17 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     if (!mounted) return;
     final folder = await _meetingsFolder();
     for (final tracks in await recorder.recover()) {
-      unawaited(writer.add(tracks, _meetingAbout(tracks.startedAt, null)));
+      unawaited(
+        writer.add(
+          tracks,
+          _meetingAbout(tracks.startedAt, null),
+          announce: false,
+        ),
+      );
     }
-    unawaited(writer.placerReady());
+    // What a note says is still being written is picked up once the notes
+    // are read.
+    unawaited(Future(() => _hydration).then((_) => writer.placerReady()));
     await MeetingFolder.sweepSound(
       folder,
       prefs.keepSound,
@@ -1246,11 +1259,11 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   }
 
   /// Brings the window forward with [noteId] in it, from the menu bar icon
-  /// alone too.
+  /// alone too, there to be read.
   void _openMeetingNote(String noteId) {
     final integration = widget.desktopIntegration;
     if (integration == null) return;
-    unawaited(integration.openInWindow((window) => window.openNote(noteId)));
+    unawaited(integration.openInWindow((_) => _meetingNotesToRead.add(noteId)));
   }
 
   /// The summon shortcut while Notes are ready shows: its Open, so it can
@@ -1361,6 +1374,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
 
   Future<void> _finishRecordingThenFlush() async {
     await _meetingRecorder?.stop();
+    await _meetingNotes?.flush();
     await _recording.finishRecordingAndFlush();
     await _flushAfterHydration();
   }
@@ -1494,11 +1508,13 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       widget.desktopIntegration?.summonInstead = null;
     }
     _meetingLimit?.removeListener(_meetingRoomChanged);
+    _meetingSense?.dispose();
     _meetingPanel?.dispose();
     _meetingNotes?.dispose();
     _meetingControl?.dispose();
     _meetingRecorder?.dispose();
     unawaited(_meetingLineEdits.close());
+    unawaited(_meetingNotesToRead.close());
     _meetingPrefs?.dispose();
     // Not the injected one: whoever passed it in owns it.
     _recaps?.dispose();
@@ -1773,6 +1789,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
                     meetingPrefs: _meetingPrefs,
                     meetingAppIcon: _meetingAudio?.appIcon,
                     meetingLineEdits: _meetingLineEdits.stream,
+                    meetingNotesToRead: _meetingNotesToRead.stream,
                     meetingControl: _meetingControl,
                     meetingNotes: _meetingNotes,
                     meetingKeptDays: () => _meetingPrefs?.keepSound?.inDays,

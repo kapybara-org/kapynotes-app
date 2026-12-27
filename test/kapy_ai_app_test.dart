@@ -4,7 +4,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/kapy_memory.dart';
+import 'package:kapy_notes/ai/note_actions.dart' show kapyAiResearch;
 import 'package:kapy_notes/app.dart';
+import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/core/toast.dart';
@@ -12,6 +14,8 @@ import 'package:kapy_notes/data/folders.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/note_drawing.dart';
+import 'package:kapy_notes/data/note.dart';
+import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/rates.dart';
@@ -25,11 +29,14 @@ import 'package:kapy_notes/sync/key_store.dart';
 import 'package:kapy_notes/sync/sync_state.dart';
 import 'package:kapy_notes/ui/billing/pro_sheet.dart';
 import 'package:kapy_notes/ui/editor/note_field.dart';
+import 'package:kapy_notes/ui/editor/results_gutter.dart' show ResultChip;
 import 'package:kapy_notes/ui/floating_glass.dart';
+import 'package:kapy_notes/ui/hidden_notes_gate.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_conversation.dart'
     show KapyAiEmpty, KapySuggestion;
 import 'package:kapy_notes/sync/device_name.dart' show thisDeviceWord;
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_picker.dart';
+import 'package:kapy_notes/ui/kapy_ai/kapy_ask_bar.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_panel.dart';
 import 'package:kapy_notes/ui/window_pane.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_settings.dart';
@@ -42,6 +49,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'billing/billing_fakes.dart';
 import 'fake_kapy_ai.dart';
+import 'support/note_driver.dart';
 import 'sync/fake_server.dart';
 import 'test_fonts.dart';
 
@@ -77,6 +85,7 @@ Future<void> _pump(
   bool sidebar = false,
   FolderStore? folders,
   Account? account,
+  HiddenNotesGate? hiddenNotesGate,
 }) async {
   AppPlatform.debugTargetPlatformOverride = platform;
   addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
@@ -98,14 +107,33 @@ Future<void> _pump(
       kapyAi: ai,
       folders: folders,
       account: account,
+      hiddenNotesGate: hiddenNotesGate,
     ),
   );
   await tester.pumpAndSettle();
 }
 
+/// Hidden Notes open at once, as after Touch ID.
+class _OpenHiddenGate implements HiddenNotesGate {
+  @override
+  Future<bool> ensureConfigured(BuildContext context) async => true;
+
+  @override
+  Future<bool> isConfigured() async => true;
+
+  @override
+  Future<bool> unlock(BuildContext context) async => true;
+
+  @override
+  Future<bool> usesPin() async => false;
+
+  @override
+  Future<bool> changePin(BuildContext context) async => false;
+}
+
 Finder get _button => find.byKey(const ValueKey('page-kapy-ai'));
 Finder get _panel => find.byKey(const ValueKey('kapy-ai-panel'));
-Finder get _ask => find.byKey(const ValueKey('sidebar-ask-kapy'));
+Finder get _bar => find.byKey(const ValueKey('kapy-page-bar'));
 
 /// On a phone, Kapy AI about the note on screen: its pill opens the ask box
 /// (KAP-1000), and Sum it up asks there, the answer resting over the note.
@@ -400,45 +428,25 @@ void main() {
       expect(_panel, findsNothing);
     });
 
-    testWidgets('Ask Kapy, left of New note in the list, opens the panel', (
-      tester,
-    ) async {
+    testWidgets('the list has no sparkle of its own: the page asks, with '
+        'the list shown and no note open too', (tester) async {
       await _pump(tester, sidebar: true);
 
-      expect(_ask, findsOneWidget);
-      expect(_button, findsNothing, reason: 'no second one beside it');
-      final newNote = find.byKey(const ValueKey('sidebar-new-note'));
-      expect(tester.getRect(_ask).right, tester.getRect(newNote).left);
-      expect(
-        tester.getCenter(_ask).dy,
-        closeTo(tester.getCenter(newNote).dy, 0.5),
-      );
-      final tip = tester.widget<Tooltip>(
-        find.descendant(of: _ask, matching: find.byType(Tooltip)),
-      );
-      expect(
-        tip.message,
-        'Ask Kapy  ${AppPlatform.isMacOS ? '⌘J' : 'Ctrl+J'}',
-        reason: 'KAP-547: a Mac reads ⌘J, not Cmd + J',
-      );
-
-      await tester.tap(_ask);
-      await tester.pumpAndSettle();
-      expect(_panel, findsOneWidget);
-
-      // Asking again keeps the panel open, where the page's button would
-      // close it.
-      await tester.tap(_ask);
+      expect(find.byKey(const ValueKey('sidebar-ask-kapy')), findsNothing);
+      expect(_button, findsOneWidget);
+      expect(_bar, findsOneWidget);
+      await tester.tap(_button);
       await tester.pumpAndSettle();
       expect(_panel, findsOneWidget);
     });
 
-    testWidgets('with a note open, the list and the page both ask, as the '
-        'board draws them', (tester) async {
+    testWidgets('with a note open, the bar and the page both ask', (
+      tester,
+    ) async {
       notes.create(body: 'Trip budget');
       await _pump(tester, sidebar: true);
 
-      expect(_ask, findsOneWidget);
+      expect(_bar, findsOneWidget);
       expect(_button, findsOneWidget);
       await tester.tap(_button);
       await tester.pumpAndSettle();
@@ -557,27 +565,176 @@ void main() {
     ) async {
       await _pump(tester);
 
-      expect(
-        _ask.hitTestable(),
-        findsNothing,
-        reason: 'the list is out of sight',
-      );
+      expect(_bar.hitTestable(), findsOneWidget);
       expect(_button, findsOneWidget);
     });
 
-    testWidgets('Ask Kapy stays in the Notes views, out of Drawings', (
-      tester,
-    ) async {
+    testWidgets('the bar stays in the Notes views, out of Drawings, whose '
+        'canvas keeps its foot free', (tester) async {
       await _pump(tester, sidebar: true);
-      expect(_ask, findsOneWidget);
+      expect(_bar, findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('rail-drawings')));
       await tester.pumpAndSettle();
-      expect(_ask, findsNothing);
+      expect(_bar, findsNothing);
 
       await tester.tap(find.byKey(const ValueKey('rail-notes')));
       await tester.pumpAndSettle();
-      expect(_ask, findsOneWidget);
+      expect(_bar, findsOneWidget);
+    });
+
+    testWidgets('on a tablet the bar stands down while the keyboard leaves '
+        'the page cramped, and comes back when it goes', (tester) async {
+      await _pump(
+        tester,
+        size: const Size(1180, 820),
+        platform: TargetPlatform.iOS,
+        sidebar: true,
+      );
+      expect(_bar, findsOneWidget);
+
+      tester.view.viewInsets = const FakeViewPadding(bottom: 620);
+      await tester.pumpAndSettle();
+      expect(_bar, findsNothing);
+
+      tester.view.resetViewInsets();
+      await tester.pumpAndSettle();
+      expect(_bar, findsOneWidget);
+    });
+
+    testWidgets("while the panel is open the bar is its composer, at the "
+        "panel's foot, so there is one place to ask", (tester) async {
+      notes.create(body: 'Trip budget');
+      await _pump(tester, sidebar: true);
+      expect(_bar, findsOneWidget);
+
+      await _toggleWithKeys(tester);
+      expect(_panel, findsOneWidget);
+      expect(_bar, findsNothing);
+      final composer = find.byKey(const ValueKey('kapy-ai-field'));
+      expect(composer, findsOneWidget);
+      expect(
+        tester.getRect(composer).bottom,
+        greaterThan(tester.getRect(_panel).bottom - 120),
+      );
+
+      await _toggleWithKeys(tester);
+      expect(_panel, findsNothing);
+      expect(_bar, findsOneWidget);
+    });
+
+    testWidgets("the bar names itself and its chord to a screen reader, and "
+        'is a button', (tester) async {
+      await _pump(tester, sidebar: true);
+      expect(
+        tester.getSemantics(find.byKey(const ValueKey('kapy-page-bar-open'))),
+        isSemantics(
+          label: 'Search or ask Kapy',
+          hint: AppPlatform.isMacOS ? '⌘K' : 'Ctrl+K',
+          isButton: true,
+          hasTapAction: true,
+        ),
+      );
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+    testWidgets("a long note's last line scrolls clear of the bar, and "
+        'typing at its end never moves the bar', (tester) async {
+      notes.create(
+        body: [
+          'Trip budget',
+          for (var line = 1; line <= 60; line++) 'line $line = $line',
+          'total',
+        ].join('\n'),
+      );
+      await _pump(tester, sidebar: true);
+      await tester.tap(find.text('Trip budget').first);
+      await tester.pumpAndSettle();
+      final bar = tester.getRect(_bar);
+      final field = find.byType(NoteField);
+      expect(
+        tester.getRect(field).bottom,
+        lessThanOrEqualTo(bar.top),
+        reason:
+            'the lines scroll inside a page that ends above the bar, so '
+            'the caret kept in sight is never under it',
+      );
+      final scroll = tester.widget<NoteField>(field).scrollController;
+      scroll.jumpTo(scroll.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      final driver = NoteDriver(tester, field);
+      final end = driver.toGlobal(
+        driver
+            .caretRect(TextPosition(offset: driver.controller.text.length))
+            .bottomLeft,
+      );
+      expect(end.dy, lessThan(bar.top), reason: 'total sits above the bar');
+
+      driver.controller.text = '${driver.controller.text}\neach = total / 2';
+      await tester.pumpAndSettle();
+      expect(tester.getRect(_bar), bar);
+    });
+
+    for (final scale in const [2.0, 3.1]) {
+      testWidgets("at the largest text ($scale× and Large), a long note's last "
+          'line and its total still scroll clear of the bar', (tester) async {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        notes.create(
+          body: [
+            'Trip budget',
+            for (var line = 1; line <= 30; line++) 'cost$line = $line',
+            'total',
+          ].join('\n'),
+        );
+        for (final size in const [Size(1500, 800), Size(1000, 640)]) {
+          await _pump(tester, sidebar: true, size: size);
+          prefs.appTextSize = AppTextSize.large;
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Trip budget').first);
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          expect(_bar, findsOneWidget, reason: '$size');
+          final bar = tester.getRect(_bar);
+          final field = find.byType(NoteField);
+          expect(tester.getRect(field).bottom, lessThanOrEqualTo(bar.top));
+          final scroll = tester.widget<NoteField>(field).scrollController;
+          scroll.jumpTo(scroll.position.maxScrollExtent);
+          await tester.pumpAndSettle();
+          final driver = NoteDriver(tester, field);
+          final end = driver.toGlobal(
+            driver
+                .caretRect(TextPosition(offset: driver.controller.text.length))
+                .bottomLeft,
+          );
+          expect(end.dy, lessThan(bar.top), reason: '$size: total');
+          final chips = find.byType(ResultChip);
+          expect(chips, findsWidgets, reason: '$size: results are drawn');
+          final last = tester
+              .widgetList(chips)
+              .map((chip) => tester.getRect(find.byWidget(chip)))
+              .reduce((a, b) => a.bottom > b.bottom ? a : b);
+          expect(
+            last.bottom,
+            lessThan(bar.top),
+            reason: "$size: the total's result sits above the bar",
+          );
+        }
+      });
+    }
+
+    testWidgets('a toast rises above the bar rather than under it', (
+      tester,
+    ) async {
+      notes.create(body: 'Trip budget');
+      await _pump(tester, sidebar: true);
+      Toast.show(tester.element(_bar), 'Archived “Trip budget”');
+      await tester.pumpAndSettle();
+      expect(
+        tester.getRect(find.text('Archived “Trip budget”')).bottom,
+        lessThan(tester.getRect(_bar).top),
+      );
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pumpAndSettle();
     });
 
     testWidgets('⌘J opens it, Esc and ✕ close it', (tester) async {
@@ -1007,7 +1164,7 @@ void main() {
       await _pump(tester);
 
       expect(_button, findsNothing);
-      expect(_ask, findsNothing);
+      expect(_bar, findsOneWidget, reason: 'it still searches');
       await _toggleWithKeys(tester);
       expect(_panel, findsNothing);
     });
@@ -1018,7 +1175,17 @@ void main() {
       await _pump(tester);
 
       expect(_button, findsNothing);
-      expect(_ask, findsNothing);
+      expect(
+        find.descendant(of: _bar, matching: find.text('Search or ask Kapy')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: _bar,
+          matching: find.text('Search notes, tasks and events'),
+        ),
+        findsOneWidget,
+      );
       await _toggleWithKeys(tester);
       expect(_panel, findsNothing);
     });
@@ -1747,14 +1914,12 @@ void main() {
   });
 
   group('in ⌘K', () {
-    Finder sidebarField(String words) => find.descendant(
-      of: find.byKey(const ValueKey('sidebar-search-field')),
-      matching: find.text(words),
-    );
+    Finder barWords(String words) =>
+        find.descendant(of: _bar, matching: find.text(words));
     final menuField = find.byKey(const ValueKey('command-menu-field'));
     final menu = find.byKey(const ValueKey('command-menu'));
     final askRow = find.byKey(
-      const ValueKey('command-menu-row-Ask Kapy AI: sintra'),
+      const ValueKey('command-menu-row-Ask Kapy: sintra'),
     );
 
     Future<String> openMenuOverNote(WidgetTester tester) async {
@@ -1770,17 +1935,46 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets("the list's field says just Search, in Drawings too, even "
-        'with Kapy AI on', (tester) async {
+    testWidgets('a click on the bar opens ⌘K, whose Tab asks Kapy with the '
+        'words typed so far, about the note on screen', (tester) async {
+      final note = notes.create(body: 'Trip budget\n900 flights');
       await _pump(tester, sidebar: true);
-      await tester.tap(find.byKey(const ValueKey('rail-drawings')));
+      expect(barWords('Search or ask Kapy'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: _bar,
+          matching: find.text(AppPlatform.isMacOS ? '⌘K' : 'Ctrl+K'),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(_bar);
       await tester.pumpAndSettle();
-      expect(sidebarField('Search'), findsOneWidget);
-      expect(sidebarField('Search or ask Kapy AI'), findsNothing);
+      expect(menu, findsOneWidget);
+      expect(find.text('Search or ask Kapy…'), findsOneWidget);
 
-      await tester.tap(find.byKey(const ValueKey('rail-notes')));
+      await type(tester, 'sintra');
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.pumpAndSettle();
-      expect(sidebarField('Search'), findsOneWidget);
+      expect(menu, findsNothing);
+      expect(_panel, findsOneWidget);
+      expect(ai.calls, ['newChat', 'ask:sintra:${note.id}']);
+    });
+
+    testWidgets('Tab with nothing typed asks nothing, and Esc leaves the bar '
+        'as it was', (tester) async {
+      notes.create(body: 'Trip budget');
+      await _pump(tester, sidebar: true);
+      final before = tester.getRect(_bar);
+      await tester.tap(_bar);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      expect(ai.calls.where((call) => call.startsWith('ask:')), isEmpty);
+      expect(_panel, findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(menu, findsNothing);
+      expect(tester.getRect(_bar), before);
     });
 
     testWidgets('K opens Search from inside the Kapy AI composer, and leaves '
@@ -1824,45 +2018,11 @@ void main() {
       expect(menu, findsOneWidget);
     }
 
-    void findsEverything() {
-      expect(noteRow, findsOneWidget);
-      expect(drawingRow, findsOneWidget);
-      expect(askRow, findsOneWidget);
-    }
-
     void findsDrawingsAlone() {
       expect(drawingRow, findsOneWidget);
       expect(noteRow, findsNothing);
       expect(askRow, findsNothing);
     }
-
-    testWidgets('Drawings\' field searches drawings alone, where Notes\' '
-        'searches everything', (tester) async {
-      tripAndMap();
-      await _pump(tester, sidebar: true);
-      await tester.tap(find.byKey(const ValueKey('rail-drawings')));
-      await tester.pumpAndSettle();
-      await searchFromField(tester);
-      expect(find.text('Search or Ask Kapy AI…'), findsNothing);
-      expect(find.text('Search drawings…'), findsOneWidget);
-      await type(tester, 'sintra');
-      findsDrawingsAlone();
-      expect(
-        find.descendant(of: menu, matching: find.text('Ask Kapy AI')),
-        findsNothing,
-      );
-      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-      await tester.pumpAndSettle();
-      expect(ai.calls.where((call) => call.startsWith('ask:')), isEmpty);
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.byKey(const ValueKey('rail-notes')));
-      await tester.pumpAndSettle();
-      await searchFromField(tester);
-      await type(tester, 'sintra');
-      findsEverything();
-    });
 
     testWidgets('on a phone, Drawings\' field opens on the Drawings pill', (
       tester,
@@ -1901,12 +2061,11 @@ void main() {
       );
     });
 
-    testWidgets('⌘K offers to ask, the list’s field reads as D01 draws it, '
-        'and Tab asks with the note’s chip', (tester) async {
+    testWidgets('⌘K offers to ask, and Tab asks with the note’s chip', (
+      tester,
+    ) async {
       final id = await openMenuOverNote(tester);
-      expect(sidebarField('Search'), findsOneWidget);
-      expect(sidebarField('Search or ask Kapy AI'), findsNothing);
-      expect(find.text('Search or Ask Kapy AI…'), findsOneWidget);
+      expect(find.text('Search or ask Kapy…'), findsOneWidget);
 
       await type(tester, 'sintra');
       expect(askRow, findsOneWidget);
@@ -2033,31 +2192,75 @@ void main() {
     testWidgets('turned off in Settings, it is only Search', (tester) async {
       ai.enabled = false;
       await openMenuOverNote(tester);
-      expect(sidebarField('Search'), findsOneWidget);
-      expect(sidebarField('Search or ask Kapy AI'), findsNothing);
+      expect(barWords('Search notes, tasks and events'), findsOneWidget);
+      expect(barWords('Search or ask Kapy'), findsNothing);
       expect(find.text('Search…'), findsOneWidget);
 
       await type(tester, 'sintra');
       expect(askRow, findsNothing);
-      expect(find.text('Ask Kapy AI'), findsNothing);
+      expect(find.text('Ask Kapy'), findsNothing);
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.pumpAndSettle();
       expect(ai.calls, ['enabled:false']);
       expect(_panel, findsNothing);
     });
 
-    testWidgets('the list’s field reads the same as the switch flips, and '
-        '⌘K follows it', (tester) async {
+    testWidgets("turned off, nothing about the bar promises asking: not its "
+        'words wide or narrow, its tooltip, nor its name to a screen reader', (
+      tester,
+    ) async {
+      ai.enabled = false;
+      notes.create(body: 'Trip budget');
+      final askWord = RegExp(r'\bask', caseSensitive: false);
+      for (final size in const [Size(1500, 800), Size(760, 600)]) {
+        await _pump(tester, sidebar: size.width > 1000, size: size);
+        expect(_bar, findsOneWidget, reason: '$size');
+        for (final text
+            in tester
+                .widgetList<Text>(
+                  find.descendant(of: _bar, matching: find.byType(Text)),
+                )
+                .map((text) => text.data ?? '')) {
+          expect(text, isNot(contains(askWord)), reason: '$size');
+        }
+        final tip = tester
+            .widget<Tooltip>(
+              find.ancestor(of: _bar, matching: find.byType(Tooltip)).first,
+            )
+            .message!;
+        expect(tip, startsWith('Search notes, tasks and events'));
+        expect(tip, isNot(contains(askWord)));
+        expect(
+          tester.getSemantics(find.byKey(const ValueKey('kapy-page-bar-open'))),
+          isSemantics(
+            label: 'Search notes, tasks and events',
+            isButton: true,
+            hasTapAction: true,
+          ),
+        );
+      }
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+    testWidgets('the bar says so as the switch flips, and ⌘K follows it', (
+      tester,
+    ) async {
       notes.create(body: 'Trip budget');
       await _pump(tester, sidebar: true);
-      expect(sidebarField('Search'), findsOneWidget);
+      expect(barWords('Search or ask Kapy'), findsOneWidget);
 
       ai.enabled = false;
       await tester.pumpAndSettle();
-      expect(sidebarField('Search'), findsOneWidget);
-      await _search(tester);
+      expect(barWords('Search notes, tasks and events'), findsOneWidget);
+      await tester.tap(_bar);
+      await tester.pumpAndSettle();
       expect(find.text('Search…'), findsOneWidget);
-      expect(find.text('Search or Ask Kapy AI…'), findsNothing);
+      expect(find.text('Search or ask Kapy…'), findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+
+      ai.enabled = true;
+      await tester.pumpAndSettle();
+      expect(barWords('Search or ask Kapy'), findsOneWidget);
     });
 
     testWidgets('in a build without Kapy AI, ⌘K is exactly as it was', (
@@ -2065,12 +2268,12 @@ void main() {
     ) async {
       kapyAiAvailable = false;
       await openMenuOverNote(tester);
-      expect(sidebarField('Search'), findsOneWidget);
+      expect(barWords('Search notes, tasks and events'), findsOneWidget);
       expect(find.text('Search…'), findsOneWidget);
 
       await type(tester, 'sintra');
       expect(askRow, findsNothing);
-      expect(find.text('Ask Kapy AI'), findsNothing);
+      expect(find.text('Ask Kapy'), findsNothing);
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.pumpAndSettle();
       expect(ai.calls, isEmpty);
@@ -2089,7 +2292,7 @@ void main() {
       matching: find.text(text),
     );
 
-    testWidgets('the Search shortcut says Ask Kapy AI while it is on', (
+    testWidgets('the Search shortcut says Ask Kapy while it is on', (
       tester,
     ) async {
       await _openSettings(
@@ -2097,7 +2300,7 @@ void main() {
         kapyAi: ai,
         section: SettingsSection.shortcuts,
       );
-      expect(shortcutLabel('Search or Ask Kapy AI'), findsOneWidget);
+      expect(shortcutLabel('Search or ask Kapy'), findsOneWidget);
       expect(shortcutLabel('Search'), findsNothing);
 
       await tester.enterText(searchField, 'ask kapy');
@@ -2115,7 +2318,7 @@ void main() {
         section: SettingsSection.shortcuts,
       );
       expect(shortcutLabel('Search'), findsOneWidget);
-      expect(shortcutLabel('Search or Ask Kapy AI'), findsNothing);
+      expect(shortcutLabel('Search or ask Kapy'), findsNothing);
 
       await tester.enterText(searchField, 'ask kapy');
       await tester.pumpAndSettle();
@@ -2134,7 +2337,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Shortcuts'));
       await tester.pumpAndSettle();
-      expect(shortcutLabel('Search or Ask Kapy AI'), findsNothing);
+      expect(shortcutLabel('Search or ask Kapy'), findsNothing);
       expect(shortcutLabel('Search'), findsOneWidget);
     });
 
@@ -2148,7 +2351,7 @@ void main() {
         section: SettingsSection.shortcuts,
       );
       expect(shortcutLabel('Search'), findsOneWidget);
-      expect(shortcutLabel('Search or Ask Kapy AI'), findsNothing);
+      expect(shortcutLabel('Search or ask Kapy'), findsNothing);
     });
     testWidgets('Pro: both groups, and their rows', (tester) async {
       ai = FakeKapyAi(
@@ -2209,6 +2412,46 @@ void main() {
       expect(find.text('Your own AI account'), findsOneWidget);
       expect(find.text('Key ending 4f2a'), findsOneWidget);
       expect(find.textContaining('ChatGPT sign'), findsNothing);
+    });
+
+    testWidgets('Search the web: on by default under Answers come from on '
+        'Pro, off with a tap, and not there on Free', (tester) async {
+      ai = FakeKapyAi(pro: true);
+      await _openSettings(tester, kapyAi: ai);
+      expect(
+        find.text('Search the web'),
+        findsNothing,
+        reason: 'searching the web is held',
+      );
+
+      kapyAiResearch = true;
+      addTearDown(() => kapyAiResearch = false);
+      ai = FakeKapyAi(pro: true);
+      await _openSettings(tester, kapyAi: ai);
+      final row = find.byWidgetPredicate(
+        (w) => w is SettingsToggleRow && w.title == 'Search the web',
+      );
+      expect(row, findsOneWidget);
+      expect(
+        find.text(
+          'When a question needs it. Only a few search words go to the web '
+          'search; your notes never do.',
+        ),
+        findsOneWidget,
+      );
+      expect(tester.widget<SettingsToggleRow>(row).value, isTrue);
+      expect(
+        tester.getTopLeft(row).dy,
+        greaterThan(tester.getTopLeft(find.text('Answers come from')).dy),
+      );
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      expect(ai.calls, contains('webSearch:false'));
+      expect(ai.webSearch, isFalse);
+
+      ai = FakeKapyAi();
+      await _openSettings(tester, kapyAi: ai);
+      expect(find.text('Search the web'), findsNothing);
     });
 
     testWidgets('Free: Cloud is part of Pro, and the model downloads', (
@@ -3267,7 +3510,7 @@ void main() {
       );
       await pumpPhone(tester, folders: FolderStore(store));
       await tap(tester, find.byKey(const ValueKey('home-title-folders')));
-      expect(well('Search folders'), findsOneWidget);
+      expect(well('Search notebooks'), findsOneWidget);
       await tap(tester, find.byKey(const ValueKey('folders-drawings-tile')));
       expect(well('Search drawings'), findsOneWidget);
     });
@@ -3328,6 +3571,184 @@ void main() {
       expect(ai.calls.first, 'newChat');
       expect(ai.calls[1], startsWith('ask:Sum it up:'));
       expect(sheet, findsOneWidget);
+    });
+  });
+
+  group("a meeting's note asks about itself, above the bar (KAP-1009)", () {
+    final chips = find.byKey(const ValueKey('kapy-bar-suggestions'));
+
+    /// A note holding a meeting's recording, what was said written down or
+    /// not.
+    Note meetingNote({bool words = true, bool hidden = false}) {
+      final note = notes.create(
+        body: 'Weekly design sync\n${NoteAttachmentRef.placeholder}\nAgenda',
+      );
+      notes.updateDocument(note.id, note.body, note.formats, [
+        NoteMeetingRef(
+          offset: note.body.indexOf(NoteAttachmentRef.placeholder),
+          hash: 'meeting-20261117T160000-a9ee088e',
+          key: Uint8List(32),
+          startedAt: DateTime(2026, 11, 17, 16).millisecondsSinceEpoch,
+          durationMs: 30 * 60000,
+          stage: words ? MeetingNoteStage.done : MeetingNoteStage.needsSpeech,
+          device: 'Mac',
+          transcript: words
+              ? VoiceTranscript(
+                  lang: 'en',
+                  engine: 'e',
+                  at: 1,
+                  segments: const [
+                    TranscriptSegment(
+                      s: 0,
+                      e: 2000,
+                      t: 'Then the launch moves.',
+                      speaker: 1,
+                    ),
+                  ],
+                )
+              : null,
+        ),
+      ]);
+      if (hidden) notes.hide(note.id);
+      return notes.byId(note.id)!;
+    }
+
+    testWidgets('three questions over the bar, and one pressed is asked '
+        'about that note', (tester) async {
+      final note = meetingNote();
+      await _pump(tester);
+
+      expect(chips, findsOneWidget);
+      expect(_bar, findsOneWidget);
+      expect(
+        tester.getBottomLeft(chips).dy,
+        lessThan(tester.getTopLeft(_bar).dy),
+        reason: 'just above the bar',
+      );
+      for (final text in [
+        'Write the follow-up',
+        'What did we agree on?',
+        'Anything I missed?',
+      ]) {
+        expect(
+          find.descendant(of: chips, matching: find.text(text)),
+          findsOneWidget,
+        );
+      }
+      expect(ai.calls.where((call) => call.startsWith('ask')), isEmpty);
+
+      await tester.tap(find.text('Anything I missed?'));
+      await tester.pumpAndSettle();
+      expect(ai.calls, contains('ask:Anything I missed?:${note.id}'));
+      expect(_panel, findsOneWidget);
+      expect(chips, findsNothing, reason: 'the panel is where to ask now');
+    });
+
+    testWidgets("the page's foot makes room for the chips too", (tester) async {
+      meetingNote();
+      await _pump(tester);
+      final room = tester
+          .widget<KapyBarRoom>(find.byType(KapyBarRoom).first)
+          .room;
+      final context = tester.element(_bar);
+      expect(
+        room,
+        KapyPageBar.roomOf(context) + KapyBarSuggestions.roomOf(context),
+      );
+    });
+
+    testWidgets('none on a plain note', (tester) async {
+      notes.create(body: 'Trip budget');
+      await _pump(tester);
+      expect(_bar, findsOneWidget);
+      expect(chips, findsNothing);
+    });
+
+    testWidgets('none before what was said is written down', (tester) async {
+      meetingNote(words: false);
+      await _pump(tester);
+      expect(_bar, findsOneWidget);
+      expect(chips, findsNothing);
+    });
+
+    testWidgets('none on a Hidden note', (tester) async {
+      meetingNote(hidden: true);
+      notes.create(body: 'Trip budget');
+      await _pump(tester, hiddenNotesGate: _OpenHiddenGate());
+      final toggle = shortcuts.bindingFor(ShortcutAction.toggleHiddenFolder)!;
+      final keys = [
+        if (toggle.meta) LogicalKeyboardKey.metaLeft,
+        if (toggle.control) LogicalKeyboardKey.controlLeft,
+        if (toggle.alt) LogicalKeyboardKey.altLeft,
+        if (toggle.shift) LogicalKeyboardKey.shiftLeft,
+      ];
+      for (final key in keys) {
+        await tester.sendKeyDownEvent(key);
+      }
+      await tester.sendKeyEvent(toggle.logicalKey);
+      for (final key in keys.reversed) {
+        await tester.sendKeyUpEvent(key);
+      }
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Weekly design sync'),
+        findsWidgets,
+        reason: 'the meeting note open in Hidden Notes',
+      );
+      expect(_bar, findsOneWidget);
+      expect(chips, findsNothing);
+    });
+
+    testWidgets("on a phone, the note's own ask box offers the same three", (
+      tester,
+    ) async {
+      final note = meetingNote();
+      await _pump(
+        tester,
+        size: const Size(390, 844),
+        platform: TargetPlatform.iOS,
+      );
+      final pill = find.byKey(const ValueKey('kapy-note-pill-ask'));
+      if (pill.evaluate().isEmpty) {
+        await tester.tap(find.text('Weekly design sync').first);
+        await tester.pumpAndSettle();
+      }
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      await tester.tap(pill);
+      await tester.pumpAndSettle();
+      final box = find.byKey(const ValueKey('kapy-ask-box'));
+      for (final text in [
+        'Write the follow-up',
+        'What did we agree on?',
+        'Anything I missed?',
+      ]) {
+        expect(
+          find.descendant(of: box, matching: find.text(text)),
+          findsOneWidget,
+        );
+      }
+      expect(find.text('Sum it up'), findsNothing);
+      ai.calls.clear();
+      await tester.tap(find.text('What did we agree on?'));
+      await tester.pumpAndSettle();
+      expect(ai.calls, contains('ask:What did we agree on?:${note.id}'));
+    });
+
+    testWidgets('nothing promised while Kapy AI is off, or while nothing can '
+        'answer', (tester) async {
+      meetingNote();
+      ai.enabled = false;
+      await _pump(tester);
+      expect(_bar, findsOneWidget);
+      expect(chips, findsNothing);
+
+      ai.enabled = true;
+      ai.set(
+        device: const DeviceModelState(status: DeviceModelStatus.notDownloaded),
+      );
+      await _pump(tester);
+      expect(chips, findsNothing);
     });
   });
 }

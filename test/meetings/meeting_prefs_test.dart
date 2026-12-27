@@ -20,9 +20,9 @@ void main() {
     expect(prefs.place, MeetingPlace.topEdge);
     expect(prefs.calendarOnly, isFalse);
     expect(prefs.stopWhenCallEnds, isTrue);
-    expect(prefs.offerChatLine, isTrue);
+    expect(prefs.offerChatLine, isFalse);
     expect(prefs.chatLine, meetingChatLineByDefault);
-    expect(prefs.tellVoicesApart, isFalse);
+    expect(prefs.everyCallAsked, isFalse);
     expect(prefs.keepSound, const Duration(days: 30));
     expect(prefs.apps, isEmpty);
   });
@@ -33,16 +33,16 @@ void main() {
       ..place = MeetingPlace.corner
       ..calendarOnly = true
       ..stopWhenCallEnds = false
-      ..offerChatLine = false
-      ..tellVoicesApart = true
+      ..offerChatLine = true
+      ..everyCallAsked = true
       ..keepSound = null;
     final again = MeetingPrefs(store);
     expect(again.start, MeetingStart.record);
     expect(again.place, MeetingPlace.corner);
     expect(again.calendarOnly, isTrue);
     expect(again.stopWhenCallEnds, isFalse);
-    expect(again.offerChatLine, isFalse);
-    expect(again.tellVoicesApart, isTrue);
+    expect(again.offerChatLine, isTrue);
+    expect(again.everyCallAsked, isTrue);
     expect(again.keepSound, isNull);
     expect(changes, 7);
   });
@@ -134,6 +134,29 @@ void main() {
       prefs.sawApp('', 'Helper', DateTime(2026, 12, 3));
       expect(prefs.apps, isEmpty);
       expect(changes, 0);
+    });
+
+    test('the system’s listeners, and apps it gives no name, are never '
+        'listed, even ones an earlier version kept', () {
+      prefs
+        ..sawApp('com.apple.CoreSpeech', '', DateTime(2026, 12, 27))
+        ..sawApp('com.example.helper', 'com.example.helper', DateTime(2026))
+        ..sawApp('com.apple.FaceTime', 'FaceTime', DateTime(2026, 12, 2));
+      expect(prefs.apps.map((app) => app.name), ['FaceTime']);
+
+      store.data[MeetingPrefs.storeKey] = {
+        'apps': {
+          'com.apple.CoreSpeech': {
+            'name': 'com.apple.CoreSpeech',
+            'used': DateTime(2026, 12, 27).millisecondsSinceEpoch,
+          },
+          'us.zoom.xos': {
+            'name': 'zoom.us',
+            'used': DateTime(2026, 12, 1).millisecondsSinceEpoch,
+          },
+        },
+      };
+      expect(MeetingPrefs(store).apps.map((app) => app.name), ['zoom.us']);
     });
 
     test('an app never seen can\'t be switched', () {

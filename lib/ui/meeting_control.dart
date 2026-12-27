@@ -9,7 +9,9 @@ import 'package:material_ui/material_ui.dart';
 import '../calendar/calendar_model.dart';
 import '../core/meeting_control_panel.dart';
 import '../core/platform.dart';
+import '../core/region_time.dart';
 import '../core/theme.dart';
+import '../meetings/call_sense.dart';
 import '../meetings/meeting_audio.dart';
 import '../meetings/meeting_control.dart';
 import '../meetings/meeting_prefs.dart';
@@ -136,6 +138,62 @@ List<String> meetingPeople(CalendarEvent? meeting) {
   return [?named, if (count > 1) '$count people'];
 }
 
+/// What the control asks after a long quiet: about the call, or about a
+/// meeting in a room when no call app is part of the recording.
+String stillThereTitle({required bool inCall}) =>
+    inCall ? 'Still in the call?' : 'Still in the meeting?';
+
+/// The line under it, the longest that fits: when the recording stops,
+/// [stops] on the region's clock, and why when there's room.
+List<String> stillThereLines(String stops) => [
+  'Nobody has been heard for 10 minutes. Recording stops at $stops.',
+  'Nobody heard for 10 minutes · stops at $stops',
+  'Recording stops at $stops',
+];
+
+/// The question's title: the meeting on, or the app holding the
+/// microphone. Linux's notification asks with the same words.
+String askingTitle(String app, CalendarEvent? meeting) =>
+    meeting?.title.trim().isNotEmpty ?? false
+    ? meeting!.title.trim()
+    : app.isEmpty
+    ? 'A call'
+    : 'A call in $app';
+
+/// The question's lines under its title: who is in the meeting, and where
+/// its words are written down.
+List<String> askingLines(
+  CalendarEvent? meeting, {
+  required bool writtenOnDevice,
+}) {
+  final where = writtenOnDevice ? 'written down on $kapyThisDevice' : '';
+  final people = meetingPeople(meeting);
+  return [
+    for (final one in people)
+      [one, where].where((part) => part.isNotEmpty).join(' · '),
+    if (people.isEmpty) where,
+  ];
+}
+
+/// Why a recording couldn't start, and what was kept.
+String failureWords(MeetingAudioError error, {required bool splitKept}) {
+  final why = switch (error) {
+    MeetingAudioError.microphoneRefused when AppPlatform.isLinux =>
+      'Kapy Notes couldn’t use the microphone.',
+    MeetingAudioError.microphoneRefused =>
+      'Kapy Notes isn’t allowed to use the microphone.',
+    MeetingAudioError.noMicrophone =>
+      'There’s no microphone on $kapyThisDevice to record from.',
+    MeetingAudioError.noSpace =>
+      'There isn’t enough space left on $kapyThisDevice.',
+    MeetingAudioError.other => 'Something on $kapyThisDevice stopped it.',
+  };
+  final kept = splitKept
+      ? 'What was recorded before the split is kept.'
+      : 'Nothing was recorded.';
+  return '$why $kept';
+}
+
 /// The live control in its view: the panel's size is whatever this
 /// measures.
 class MeetingControlView extends StatelessWidget {
@@ -252,6 +310,9 @@ class _Measured extends StatelessWidget {
   @override
   Widget build(BuildContext context) => UnconstrainedBox(
     alignment: Alignment.topCenter,
+    // Until a window that resizes on its own time (X11's) has taken a new
+    // face's size, what doesn't fit yet is cut off rather than overflowing.
+    clipBehavior: Clip.hardEdge,
     child: _SizeReporter(onSize: onSize, child: child),
   );
 }
@@ -363,8 +424,10 @@ class MeetingControlFace extends StatelessWidget {
   );
 
   Widget _body(BuildContext context) => switch (face) {
-    ControlAsking(:final call, :final meeting) => _asking(call.name, meeting),
-    ControlFirstTime() => _firstTime(),
+    ControlAsking(:final call, :final meeting) => _asking(
+      callAppName(call) ?? '',
+      meeting,
+    ),
     ControlStarted(byItself: true, :final meeting, :final line) => _byItself(
       meeting,
       line,
@@ -372,6 +435,7 @@ class MeetingControlFace extends StatelessWidget {
     ControlStarted(:final recorded, :final line) => _started(recorded, line),
     ControlLive(menu: true) => _menu(),
     final ControlLive live => _open(live),
+    final ControlStillThere still => _stillThere(still),
     ControlDeleted() => _deleted(),
     ControlFailed(:final error, :final splitKept) => _failed(error, splitKept),
     final ControlWriting writing => _writing(writing),
@@ -480,17 +544,8 @@ class MeetingControlFace extends StatelessWidget {
   }
 
   Widget _asking(String app, CalendarEvent? meeting) {
-    final where = writtenOnDevice ? 'written down on $kapyThisDevice' : '';
-    final subs = [
-      for (final people in meetingPeople(meeting))
-        [people, where].where((part) => part.isNotEmpty).join(' · '),
-      if (meetingPeople(meeting).isEmpty) where,
-    ];
-    final title = meeting?.title.trim().isNotEmpty ?? false
-        ? meeting!.title.trim()
-        : app.isEmpty
-        ? 'A call'
-        : 'A call in $app';
+    final subs = askingLines(meeting, writtenOnDevice: writtenOnDevice);
+    final title = askingTitle(app, meeting);
     return Row(
       children: [
         const AppLogo(size: _logoSize),
@@ -516,45 +571,32 @@ class MeetingControlFace extends StatelessWidget {
     );
   }
 
-  Widget _firstTime() => Column(
-    mainAxisSize: MainAxisSize.min,
-    crossAxisAlignment: CrossAxisAlignment.stretch,
+  Widget _stillThere(ControlStillThere still) => Row(
     children: [
-      const Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          AppLogo(size: _logoSize),
-          SizedBox(width: 12),
-          Expanded(
-            child: _Words(
-              title: 'Before your first recording',
-              sub:
-                  'In many places everyone on a call has to agree to be '
-                  'recorded. Kapy can copy a short line for you to paste in '
-                  'the chat, each time.',
-              wraps: true,
-            ),
+      const AppLogo(size: _logoSize),
+      const SizedBox(width: 12),
+      Expanded(
+        child: Semantics(
+          liveRegion: true,
+          child: _FittedWords(
+            title: stillThereTitle(inCall: still.inCall),
+            subs: stillThereLines(clockTime(still.stopsAt)),
           ),
-        ],
+        ),
       ),
-      const SizedBox(height: 14),
-      Row(
-        mainAxisAlignment: MainAxisAlignment.end,
-        children: [
-          _Button(
-            'Record without it',
-            key: const ValueKey('meeting-record-without-line'),
-            onPressed: () => unawaited(_quietly(control.recordWithoutLine)),
-          ),
-          const SizedBox(width: 8),
-          _Button(
-            'Copy the line and record',
-            key: const ValueKey('meeting-copy-and-record'),
-            icon: KapyIcons.copyRounded,
-            primary: true,
-            onPressed: () => unawaited(_quietly(control.copyLineAndRecord)),
-          ),
-        ],
+      const SizedBox(width: 12),
+      _Button(
+        'Stop',
+        key: const ValueKey('meeting-quiet-stop'),
+        onPressed: () => unawaited(control.stop()),
+      ),
+      const SizedBox(width: 8),
+      _Button(
+        'Keep recording',
+        key: const ValueKey('meeting-keep-recording'),
+        dot: _Ink.red,
+        primary: true,
+        onPressed: control.keepRecording,
       ),
     ],
   );
@@ -769,20 +811,6 @@ class MeetingControlFace extends StatelessWidget {
   );
 
   Widget _failed(MeetingAudioError error, bool splitKept) {
-    final why = switch (error) {
-      MeetingAudioError.microphoneRefused when AppPlatform.isLinux =>
-        'Kapy Notes couldn’t use the microphone.',
-      MeetingAudioError.microphoneRefused =>
-        'Kapy Notes isn’t allowed to use the microphone.',
-      MeetingAudioError.noMicrophone =>
-        'There’s no microphone on $kapyThisDevice to record from.',
-      MeetingAudioError.noSpace =>
-        'There isn’t enough space left on $kapyThisDevice.',
-      MeetingAudioError.other => 'Something on $kapyThisDevice stopped it.',
-    };
-    final kept = splitKept
-        ? 'What was recorded before the split is kept.'
-        : 'Nothing was recorded.';
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -811,7 +839,7 @@ class MeetingControlFace extends StatelessWidget {
             Expanded(
               child: _Words(
                 title: 'Couldn’t start recording',
-                sub: '$why $kept',
+                sub: failureWords(error, splitKept: splitKept),
                 wraps: true,
               ),
             ),
@@ -1155,37 +1183,112 @@ class _PiePainter extends CustomPainter {
 }
 
 /// Bars that move with how loud the meeting is, never flat while it records.
-class _Level extends StatelessWidget {
+/// One painter, which moves at most [step] apart and only while the bars are
+/// still on their way to the level: a call that lasts an hour doesn't keep
+/// the window drawing every frame.
+class _Level extends StatefulWidget {
   const _Level({required this.level, required this.scale, required this.bars});
 
   final ValueListenable<double> level;
   final double scale;
   final List<double> bars;
 
+  static const step = Duration(milliseconds: 80);
+
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder<double>(
-    valueListenable: level,
-    builder: (context, loud, _) => SizedBox(
-      height: 14 * scale,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (var i = 0; i < bars.length; i++) ...[
-            if (i > 0) SizedBox(width: 2.5 * scale),
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 110),
-              width: 2.5 * scale,
-              height: math.max(3, bars[i] * (0.25 + 0.75 * loud)) * scale,
-              decoration: BoxDecoration(
-                color: _Ink.text,
-                borderRadius: BorderRadius.circular(2 * scale),
-              ),
-            ),
-          ],
-        ],
+  State<_Level> createState() => _LevelState();
+}
+
+class _LevelState extends State<_Level> {
+  late final _shown = ValueNotifier<double>(widget.level.value);
+  Timer? _moving;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.level.addListener(_follow);
+  }
+
+  @override
+  void didUpdateWidget(_Level old) {
+    super.didUpdateWidget(old);
+    if (old.level == widget.level) return;
+    old.level.removeListener(_follow);
+    widget.level.addListener(_follow);
+    _follow();
+  }
+
+  @override
+  void dispose() {
+    widget.level.removeListener(_follow);
+    _moving?.cancel();
+    _shown.dispose();
+    super.dispose();
+  }
+
+  void _follow() => _moving ??= Timer.periodic(_Level.step, (_) => _move());
+
+  void _move() {
+    final gap = widget.level.value - _shown.value;
+    if (gap.abs() < 0.02) {
+      _shown.value = widget.level.value;
+      _moving?.cancel();
+      _moving = null;
+    } else {
+      _shown.value += gap * 0.7;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => RepaintBoundary(
+    child: CustomPaint(
+      key: const ValueKey('meeting-level'),
+      size: Size(
+        (2 * widget.bars.length - 1) * 2.5 * widget.scale,
+        14 * widget.scale,
+      ),
+      painter: _LevelPainter(
+        loud: _shown,
+        bars: widget.bars,
+        scale: widget.scale,
       ),
     ),
   );
+}
+
+class _LevelPainter extends CustomPainter {
+  _LevelPainter({required this.loud, required this.bars, required this.scale})
+    : super(repaint: loud);
+
+  final ValueListenable<double> loud;
+  final List<double> bars;
+  final double scale;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final ink = Paint()..color = _Ink.text;
+    final width = 2.5 * scale;
+    for (var i = 0; i < bars.length; i++) {
+      final height =
+          math.max(3.0, bars[i] * (0.25 + 0.75 * loud.value)) * scale;
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(
+            i * 2 * width,
+            (size.height - height) / 2,
+            width,
+            height,
+          ),
+          Radius.circular(2 * scale),
+        ),
+        ink,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_LevelPainter old) =>
+      old.loud != loud || old.bars != bars || old.scale != scale;
 }
 
 class _Dot extends StatelessWidget {

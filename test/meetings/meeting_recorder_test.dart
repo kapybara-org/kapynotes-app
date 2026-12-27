@@ -4,11 +4,15 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/audio/mp4_duration.dart';
+import 'package:kapy_notes/meetings/call_sense.dart';
 import 'package:kapy_notes/meetings/meeting_audio.dart';
 import 'package:kapy_notes/meetings/meeting_folder.dart';
+import 'package:kapy_notes/calendar/calendar_model.dart';
 import 'package:kapy_notes/meetings/meeting_prefs.dart';
 import 'package:kapy_notes/meetings/meeting_recorder.dart';
+import 'package:kapy_notes/meetings/meeting_rules.dart';
 
+import '../calendar/calendar_fakes.dart';
 import 'fake_meeting_audio.dart';
 
 const _zoom = CallApp(pid: 501, bundleId: 'us.zoom.xos', name: 'zoom.us');
@@ -30,6 +34,7 @@ void main() {
         folders: () async => root,
         callEndGrace: _grace,
         longest: longest ?? MeetingRecorder.longestRecording,
+        sense: CallSense(hold: Duration.zero),
         write: write,
       );
 
@@ -519,7 +524,8 @@ void main() {
       expect((recorder.value as Asked).call, helper);
     });
 
-    test('two apps with no bundle id are two calls, not one', () async {
+    test('two apps with no bundle id are two calls, not one, and the '
+        'recording goes on while either is', () async {
       const first = CallApp(pid: 901, bundleId: '', name: 'Call');
       const second = CallApp(pid: 902, bundleId: '', name: 'Other');
       audio.startCall(first);
@@ -530,6 +536,9 @@ void main() {
       expect((recorder.value as Recording).call, first);
 
       audio.endCall(first);
+      await Future<void>.delayed(_grace * 2);
+      expect((recorder.value as Recording).call, second);
+      audio.endCall(second);
       expect((await whenEnded()).reason, EndReason.callEnded);
     });
 
@@ -604,6 +613,237 @@ void main() {
       expect(seen.whereType<Ended>().single.reason, EndReason.split);
       expect(seen.last, isA<Recording>());
       expect(folders, hasLength(2));
+    });
+  });
+
+  group('two calls, and what isn’t a call', () {
+    const teams = CallApp(
+      pid: 620,
+      bundleId: 'com.microsoft.teams2',
+      name: 'Microsoft Teams',
+    );
+    const siri = CallApp(pid: 872, bundleId: 'com.apple.CoreSpeech', name: '');
+
+    test('a call that starts while another is asked about is asked about '
+        'next', () async {
+      audio.startCall(_zoom);
+      await settle();
+      audio.startCall(teams);
+      await settle();
+      expect((recorder.value as Asked).call, _zoom);
+      recorder.decline();
+      expect((recorder.value as Asked).call, teams);
+    });
+
+    test('a call takes the place of an ask whose app has let go of the '
+        'microphone', () async {
+      audio.startCall(_zoom);
+      await settle();
+      audio.endCall(_zoom);
+      audio.startCall(teams);
+      await settle();
+      expect((recorder.value as Asked).call, teams);
+      await settle(_grace * 2);
+      expect((recorder.value as Asked).call, teams);
+    });
+
+    test('once an ask closes as its call ends, a call still on is asked '
+        'about', () async {
+      audio.startCall(_zoom);
+      await settle();
+      audio.startCall(teams);
+      await settle();
+      audio.endCall(_zoom);
+      await settle(_grace * 2);
+      expect((recorder.value as Asked).call, teams);
+    });
+
+    test(
+      'Siri’s listener is never asked about, nor what Spokenly hears',
+      () async {
+        audio
+          ..listen(siri)
+          ..playing(siri)
+          ..listen(const CallApp(pid: 9, bundleId: 'app.spokenly', name: 'S'));
+        await settle();
+        expect(recorder.value, isA<NotRecording>());
+      },
+    );
+
+    test('a recording made while Siri’s listener is on ends with the call, '
+        'the listener staying on', () async {
+      audio.listen(siri);
+      audio.startCall(_zoom);
+      await settle();
+      await recorder.record();
+      audio.play(const Duration(seconds: 1));
+      final started = DateTime.now();
+      audio.endCall(_zoom);
+      expect((await whenEnded()).reason, EndReason.callEnded);
+      expect(
+        DateTime.now().difference(started),
+        lessThan(_grace + const Duration(seconds: 1)),
+      );
+    });
+  });
+
+  test('a call that lets go of the microphone for a moment, longer than '
+      'the sense waits to judge it but inside the grace, records on', () async {
+    final rejoin = MeetingRecorder(
+      audio: audio,
+      folders: () async => root,
+      callEndGrace: const Duration(milliseconds: 600),
+      sense: CallSense(hold: const Duration(milliseconds: 400)),
+    );
+    addTearDown(rejoin.dispose);
+    await rejoin.init();
+    audio.startCall(_zoom);
+    await settle(const Duration(milliseconds: 450));
+    expect((rejoin.value as Asked).call, _zoom);
+    await rejoin.record();
+    expect(rejoin.value, isA<Recording>());
+
+    audio.endCall(_zoom);
+    await settle(const Duration(milliseconds: 350));
+    audio.startCall(_zoom);
+    await settle(const Duration(milliseconds: 1000));
+    expect(
+      (rejoin.value as Recording).call,
+      _zoom,
+      reason: 'back inside the grace, so the same recording goes on',
+    );
+  });
+
+  group('nobody heard for a while', () {
+    const quiet = Duration(milliseconds: 400);
+    const answer = Duration(milliseconds: 300);
+    late MeetingRecorder quietly;
+
+    setUp(() async {
+      audio.watchesVoices = true;
+      quietly = MeetingRecorder(
+        audio: audio,
+        folders: () async => root,
+        callEndGrace: _grace,
+        quietFor: quiet,
+        stillThereFor: answer,
+        sense: CallSense(hold: Duration.zero),
+      );
+      addTearDown(quietly.dispose);
+      await quietly.init();
+    });
+
+    bool asking() => switch (quietly.value) {
+      Recording(:final stillThere) => stillThere,
+      _ => false,
+    };
+
+    Future<Ended> ended() async {
+      final done = Completer<Ended>();
+      void check() {
+        if (quietly.value case final Ended state when !done.isCompleted) {
+          done.complete(state);
+        }
+      }
+
+      quietly.addListener(check);
+      check();
+      try {
+        return await done.future.timeout(const Duration(seconds: 10));
+      } finally {
+        quietly.removeListener(check);
+      }
+    }
+
+    test('asks "Still in the call?", then stops by itself and keeps what '
+        'it has, saying why', () async {
+      await quietly.record(call: _zoom);
+      audio.play(const Duration(seconds: 2));
+      await settle(quiet ~/ 2);
+      expect(asking(), isFalse);
+      await settle(quiet ~/ 2 + const Duration(milliseconds: 60));
+      expect(asking(), isTrue);
+      expect(quietly.value, isA<Recording>(), reason: 'still recording');
+
+      final end = await ended();
+      expect(end.reason, EndReason.quiet);
+      expect(end.tracks, isNotNull);
+      expect(end.tracks!.stoppedQuiet, isTrue);
+      expect(audio.calledLog.last, 'stop');
+    });
+
+    test('voices on either track keep it from asking; loudness alone '
+        'does not', () async {
+      await quietly.record(call: _zoom);
+      audio.play(const Duration(seconds: 2));
+      for (var i = 0; i < 6; i++) {
+        await settle(const Duration(milliseconds: 80));
+        audio.soundLevel(0.5);
+        audio.voice(i.isEven ? MeetingTrack.call : MeetingTrack.room);
+      }
+      expect(asking(), isFalse);
+      for (var i = 0; i < 8; i++) {
+        await settle(const Duration(milliseconds: 60));
+        audio.soundLevel(0.8);
+      }
+      expect(asking(), isTrue, reason: 'a fan is loud, and nobody');
+    });
+
+    test('someone speaking, or Keep recording, answers it and times the '
+        'quiet again', () async {
+      await quietly.record(call: _zoom);
+      audio.play(const Duration(seconds: 2));
+      await settle(quiet + const Duration(milliseconds: 60));
+      expect(asking(), isTrue);
+      audio.voice(MeetingTrack.room);
+      await settle();
+      expect(asking(), isFalse);
+
+      await settle(quiet + const Duration(milliseconds: 60));
+      expect(asking(), isTrue);
+      quietly.keepRecording();
+      expect(asking(), isFalse);
+      await settle(answer + const Duration(milliseconds: 20));
+      expect(quietly.value, isA<Recording>(), reason: 'not stopped');
+      expect(asking(), isFalse, reason: 'the quiet is timed from the answer');
+      await settle(quiet - answer + const Duration(milliseconds: 60));
+      expect(asking(), isTrue);
+    });
+
+    test('Stop while asked keeps it as stopped by the person', () async {
+      await quietly.record(call: _zoom);
+      audio.play(const Duration(seconds: 2));
+      await settle(quiet + const Duration(milliseconds: 60));
+      expect(asking(), isTrue);
+      await quietly.stop();
+      final end = quietly.value as Ended;
+      expect(end.reason, EndReason.stopped);
+      expect(end.tracks!.stoppedQuiet, isFalse);
+    });
+
+    test('off the record never counts as quiet; back on it, the quiet is '
+        'timed from then', () async {
+      await quietly.record(call: _zoom);
+      audio.play(const Duration(seconds: 1));
+      await settle(quiet ~/ 2);
+      await quietly.pause();
+      await settle(quiet + answer + const Duration(milliseconds: 50));
+      expect(quietly.value, isA<OffTheRecord>());
+      await quietly.resume();
+      audio.play(const Duration(seconds: 1));
+      await settle(quiet ~/ 2 + const Duration(milliseconds: 60));
+      expect(asking(), isFalse);
+      await settle(quiet ~/ 2 + const Duration(milliseconds: 60));
+      expect(asking(), isTrue);
+    });
+
+    test('where voices aren\'t told apart, it never asks', () async {
+      audio.watchesVoices = false;
+      await quietly.record(call: _zoom);
+      audio.play(const Duration(seconds: 2));
+      await settle(quiet + answer + const Duration(milliseconds: 80));
+      expect(quietly.value, isA<Recording>());
+      expect(asking(), isFalse);
     });
   });
 
@@ -720,6 +960,7 @@ void main() {
         audio: audio,
         folders: () async => root,
         callEndGrace: _grace,
+        sense: CallSense(hold: Duration.zero),
         rule: rule,
         stopWithCall: stopWithCall,
       );
@@ -734,6 +975,44 @@ void main() {
       }
       return recorder.value as Recording;
     }
+
+    test('a meeting joined from Kapy Notes, in the browser its link opens, '
+        'is asked about like any other call, and records by itself only when '
+        'that meeting is set to Record', () async {
+      final prefs = MeetingPrefs(MemoryLocalStore());
+      final one = event(
+        calendar(googleAccount(), 'sam@rivera.studio', 'Work'),
+        'sync',
+        DateTime.now().subtract(const Duration(minutes: 2)),
+      );
+      final sync = CalendarEvent(
+        kind: one.kind,
+        accountId: one.accountId,
+        calendarId: one.calendarId,
+        eventId: one.eventId,
+        title: 'Weekly design sync',
+        start: one.start,
+        end: one.end,
+        videoLink: Uri.parse('https://meet.google.com/abc-defg-hij'),
+      );
+      await following(meetingRule(prefs, readMeetings: (_, _) async => [sync]));
+      audio.startCall(_chrome);
+      for (var i = 0; i < 400 && recorder.value is! Asked; i++) {
+        await settle();
+      }
+      expect((recorder.value as Asked).call, _chrome);
+      expect(audio.calledLog, isNot(contains('start')));
+      recorder.decline();
+      audio.endCall(_chrome);
+      await Future<void>.delayed(_grace * 2);
+
+      prefs.setMeetingStart(meetingSeriesKeys(sync), MeetingStart.record);
+      audio.startCall(_chrome);
+      final state = await started();
+      expect(state.byItself, isTrue);
+      expect(state.call, _chrome);
+      await recorder.stopAndDelete();
+    });
 
     test('ask asks, and records nothing', () async {
       await following((_) => MeetingStart.ask);

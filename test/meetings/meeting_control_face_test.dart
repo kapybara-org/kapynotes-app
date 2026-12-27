@@ -5,6 +5,7 @@ import 'package:kapy_notes/calendar/calendar_model.dart';
 import 'package:flutter/rendering.dart';
 import 'package:kapy_notes/core/meeting_control_panel.dart';
 import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/core/region_time.dart';
 import 'package:kapy_notes/meetings/meeting_audio.dart';
 import 'package:kapy_notes/meetings/meeting_control.dart';
 import 'package:kapy_notes/meetings/meeting_prefs.dart';
@@ -31,6 +32,8 @@ CalendarEvent _meeting(String title, List<String> people) => CalendarEvent(
   ],
 );
 
+final _quietStart = DateTime(2026, 12, 26, 10);
+
 Recording _recording({bool byItself = false}) => Recording(
   call: _zoom,
   startedAt: clock.now(),
@@ -52,7 +55,7 @@ void main() {
   CalendarEvent? meetingNow;
 
   setUp(() {
-    prefs = MeetingPrefs(MemoryLocalStore());
+    prefs = MeetingPrefs(MemoryLocalStore())..offerChatLine = true;
     recorder = MeetingRecorder(
       audio: FakeMeetingAudio(),
       folders: () => throw StateError('never records here'),
@@ -225,21 +228,44 @@ void main() {
     expect(find.byType(Text), findsNothing);
   });
 
-  testWidgets('the first Record shows the sheet about telling the others', (
-    tester,
-  ) async {
-    recorder.value = const Asked(_zoom);
+  testWidgets('after a long quiet: Still in the call?, and Keep recording '
+      'goes back to recording', (tester) async {
+    recorder.value = Recording(
+      call: _zoom,
+      startedAt: _quietStart,
+      hearing: MeetingHearing.callAndRoom,
+      stillThere: true,
+    );
     await pump(tester);
-    await tester.tap(find.byKey(const ValueKey('meeting-record')));
-    await tester.pump();
-    expect(find.text('Before your first recording'), findsOneWidget);
+    expect(find.text('Still in the call?'), findsOneWidget);
+    final stops = clockTime((control.face as ControlStillThere).stopsAt);
     expect(
-      find.textContaining('everyone on a call has to agree'),
+      find.byWidgetPredicate(
+        (w) => w is Text && stillThereLines(stops).contains(w.data),
+      ),
       findsOneWidget,
     );
-    expect(find.text('Record without it'), findsOneWidget);
-    expect(find.text('Copy the line and record'), findsOneWidget);
-    expect(recorder.value, isA<Asked>());
+    expect(find.byKey(const ValueKey('meeting-quiet-stop')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('meeting-keep-recording')));
+    await tester.pump();
+    expect((recorder.value as Recording).stillThere, isFalse);
+    expect(find.text('Still in the call?'), findsNothing);
+    await end(tester);
+  });
+
+  testWidgets('a meeting in a room is asked about as a meeting', (
+    tester,
+  ) async {
+    recorder.value = Recording(
+      call: null,
+      startedAt: _quietStart,
+      hearing: MeetingHearing.roomOnly,
+      stillThere: true,
+    );
+    await pump(tester);
+    expect(find.text('Still in the meeting?'), findsOneWidget);
+    expect(find.text('Still in the call?'), findsNothing);
+    await end(tester);
   });
 
   testWidgets('a started recording shows the line to paste', (tester) async {
@@ -268,6 +294,32 @@ void main() {
     );
     expect(find.byKey(const ValueKey('meeting-dont-record')), findsOneWidget);
     await tester.pump(MeetingControl.startedFor);
+    await end(tester);
+  });
+
+  testWidgets('the level bars move a dozen times a second at most, and '
+      'not at all while the level holds', (tester) async {
+    recorder.value = _recording();
+    await pump(tester);
+    await tester.pump(MeetingControl.startedFor);
+    final bars = tester.renderObject<RenderCustomPaint>(
+      find.byKey(const ValueKey('meeting-level')),
+    );
+    var moves = 0;
+    bars.painter!.addListener(() => moves++);
+
+    // As loud and as quiet in turn, as often as the recorder says it.
+    for (var ms = 0; ms < 2000; ms += 10) {
+      if (ms % 120 == 0) recorder.level.value = (ms ~/ 120).isEven ? 0.9 : 0.1;
+      await tester.pump(const Duration(milliseconds: 10));
+    }
+    expect(moves, inInclusiveRange(16, 25));
+
+    recorder.level.value = 0.5;
+    await tester.pump(const Duration(seconds: 1));
+    moves = 0;
+    await tester.pump(const Duration(seconds: 2));
+    expect(moves, 0);
     await end(tester);
   });
 
@@ -319,13 +371,6 @@ void main() {
     canPress('Record');
     await press('Not now');
     expect(recorder.value, isA<NotRecording>());
-
-    recorder.value = const Asked(_zoom);
-    await pump(tester);
-    await press('Record');
-    expect(find.text('Before your first recording'), findsOneWidget);
-    canPress('Copy the line and record');
-    canPress('Record without it');
 
     recorder.value = _recording();
     await pump(tester);
@@ -404,7 +449,7 @@ void main() {
       control.dispose();
       control = MeetingControl(
         recorder: refusing,
-        prefs: prefs..chatLineAsked = true,
+        prefs: prefs,
         copy: (text) async => copied.add(text),
         microphoneSettings: microphoneSettingsUrl() != null,
       );
@@ -434,7 +479,7 @@ void main() {
     control.dispose();
     control = MeetingControl(
       recorder: refusing,
-      prefs: prefs..chatLineAsked = true,
+      prefs: prefs,
       copy: (text) async => copied.add(text),
       microphoneSettings: microphoneSettingsUrl() != null,
     );
@@ -523,6 +568,11 @@ void main() {
       expect(find.text('Writing the notes'), findsNothing);
       control.ready(null);
       await tester.pump();
+    });
+
+    test('how long is said in whole minutes, never under one', () {
+      expect(writingLeft(const Duration(seconds: 20)), 'about 1 min');
+      expect(writingLeft(const Duration(seconds: 61)), 'about 2 min');
     });
 
     testWidgets('Writing with no estimate says only that', (tester) async {

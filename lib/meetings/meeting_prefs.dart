@@ -4,6 +4,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 
 import '../data/local_store.dart';
+import 'call_sense.dart';
 
 /// What happens when a call starts, for every meeting or for one.
 enum MeetingStart {
@@ -138,16 +139,10 @@ class MeetingPrefs extends ChangeNotifier {
       _setFlag('stopWithCall', value, byDefault: true);
 
   /// A line to copy into the call's chat is offered when recording starts.
-  /// It is never posted.
-  bool get offerChatLine => _flag('offerChatLine', true);
+  /// It is never posted. Off until the person turns it on in Settings.
+  bool get offerChatLine => _flag('offerChatLine', false);
   set offerChatLine(bool value) =>
-      _setFlag('offerChatLine', value, byDefault: true);
-
-  /// Whether the person has answered the question before their first
-  /// recording: record with the chat line, or without it.
-  bool get chatLineAsked => _flag('lineAsked', false);
-  set chatLineAsked(bool value) =>
-      _setFlag('lineAsked', value, byDefault: false);
+      _setFlag('offerChatLine', value, byDefault: false);
 
   /// The line offered: the person's own, or [meetingChatLineByDefault].
   String get chatLine => switch (_data['chatLine']) {
@@ -171,11 +166,11 @@ class MeetingPrefs extends ChangeNotifier {
     _put(data);
   }
 
-  /// The voices in the call are told apart by name online, with Pro. Off:
-  /// You and The others.
-  bool get tellVoicesApart => _flag('voices', false);
-  set tellVoicesApart(bool value) =>
-      _setFlag('voices', value, byDefault: false);
+  /// Whether the person was asked, once, before Record by itself with any
+  /// call counting recorded every call without a question.
+  bool get everyCallAsked => _flag('everyCallAsked', false);
+  set everyCallAsked(bool value) =>
+      _setFlag('everyCallAsked', value, byDefault: false);
 
   /// How long the sound is kept: one of [meetingSoundKeeps].
   Duration? get keepSound => switch (_data['keepDays']) {
@@ -195,11 +190,16 @@ class MeetingPrefs extends ChangeNotifier {
 
   Map<String, Object?> get _apps => _map(_data['apps']);
 
-  /// The apps that have used the microphone, the latest first.
+  /// The apps calls were in, the latest first: none of the system's
+  /// listeners, nor one without a name a person would know, which an
+  /// earlier version kept.
   List<MeetingApp> get apps {
     final apps = [
       for (final MapEntry(:key, :value) in _apps.entries)
-        ?_appOf(key, _map(value)),
+        if (!isSystemListener(key))
+          if (_appOf(key, _map(value)) case final app?
+              when personName(app.name, key) != null)
+            app,
     ];
     apps.sort((a, b) => b.lastUsed.compareTo(a.lastUsed));
     return apps;
@@ -220,12 +220,16 @@ class MeetingPrefs extends ChangeNotifier {
   /// [id] by itself, or null when it hasn't used the microphone yet.
   MeetingApp? app(String id) => _appOf(id, _map(_apps[id]));
 
-  /// [id], named [name], used the microphone at [at]. A new app is on.
+  /// [id], named [name], was in a call at [at]. A new app is on. One the
+  /// system gives no name a person would know isn't kept: it would show
+  /// as an id such as com.apple.CoreSpeech.
   void sawApp(String id, String name, DateTime at) {
-    if (id.isEmpty) return;
+    if (id.isEmpty || isSystemListener(id)) return;
     final apps = _apps;
     final before = _map(apps[id]);
-    final label = name.trim().isEmpty ? (before['name'] ?? id) : name.trim();
+    final label =
+        personName(name, id) ?? personName('${before['name'] ?? ''}', id);
+    if (label == null) return;
     apps[id] = {...before, 'name': label, 'used': at.millisecondsSinceEpoch};
     if (apps.length > appsMax) {
       final oldest = apps.entries.toList()

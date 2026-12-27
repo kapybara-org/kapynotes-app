@@ -44,6 +44,9 @@ class FakeMeetingAudio implements MeetingAudio {
 
   MeetingHearing hearingAnswer;
 
+  /// Tells voices apart, as a Mac does: each [start] says so first.
+  bool watchesVoices = false;
+
   /// Thrown by the next [start].
   MeetingAudioException? startError;
 
@@ -91,6 +94,7 @@ class FakeMeetingAudio implements MeetingAudio {
     elapsed = Duration.zero;
     callSound = hearingAnswer == MeetingHearing.callAndRoom;
     _open();
+    if (watchesVoices) _events.add(const VoicesWatched());
   }
 
   /// Held open by the next [pause] or [resume] until completed, the way a
@@ -128,11 +132,30 @@ class FakeMeetingAudio implements MeetingAudio {
     if (callSound) _append(MeetingTrack.call, 'CALL', frames);
   }
 
+  /// Someone speaks on [track].
+  void voice(MeetingTrack track) => _events.add(VoiceHeard(track));
+
   /// The meeting's loudness, as the recorder would say it.
   void soundLevel(double rms) => _events.add(SoundLevel(rms));
 
-  void startCall(CallApp app) => _calls.add(CallStarted(app));
-  void endCall(CallApp app) => _calls.add(CallEnded(app));
+  /// A call: [app] takes the microphone and plays sound.
+  void startCall(CallApp app) => _calls
+    ..add(CallStarted(app))
+    ..add(CallPlaying(app, playing: true));
+
+  /// [app] lets go of the microphone and goes quiet.
+  void endCall(CallApp app) => _calls
+    ..add(CallPlaying(app, playing: false))
+    ..add(CallEnded(app));
+
+  /// [app] takes the microphone without playing anything, as dictation and
+  /// Siri's listener do, or lets go of it.
+  void listen(CallApp app, {bool on = true}) =>
+      _calls.add(on ? CallStarted(app) : CallEnded(app));
+
+  /// [app] starts or stops playing sound.
+  void playing(CallApp app, {bool on = true}) =>
+      _calls.add(CallPlaying(app, playing: on));
 
   /// The call's sound can't be got, and its track stops.
   void loseCallSound() {

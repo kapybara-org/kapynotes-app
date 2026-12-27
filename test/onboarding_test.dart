@@ -183,10 +183,7 @@ void main() {
       await _skip(tester);
       expect(_flow, findsNothing);
       expect(store.data[Onboarding.setupKey], isTrue);
-      expect(
-        find.textContaining('This note is also a calculator'),
-        findsWidgets,
-      );
+      expect(find.text('Welcome to Kapy Notes'), findsWidgets);
 
       await tester.pumpWidget(const SizedBox());
       await _launch(tester, store);
@@ -351,7 +348,7 @@ void main() {
       expect(
         find.text(
           'Bring in notes from ${drawn.join(', ')} and more, with their '
-          'folders and tags.',
+          'notebooks and tags.',
         ),
         findsOneWidget,
       );

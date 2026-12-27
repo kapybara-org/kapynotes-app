@@ -313,4 +313,25 @@ void main() {
       }
     });
   }
+
+  testWidgets("the rail's tooltips name each space's keys, as Settings has "
+      'them', (tester) async {
+    await pump(tester, TargetPlatform.macOS);
+    String tooltip(String name) => tester
+        .widget<Tooltip>(
+          find.descendant(
+            of: find.byKey(ValueKey('rail-$name')),
+            matching: find.byType(Tooltip),
+          ),
+        )
+        .message!;
+    for (final (name, label, action) in [
+      ('notes', 'Notes', ShortcutAction.showNotes),
+      ('drawings', 'Drawings', ShortcutAction.showDrawings),
+    ]) {
+      final keys = shortcuts.hintFor(action)!.keycapLabel;
+      expect(keys, isNotEmpty);
+      expect(tooltip(name), '$label  $keys');
+    }
+  });
 }

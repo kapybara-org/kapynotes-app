@@ -122,12 +122,18 @@ List<KapyMentionOffer> kapyMentionOffers(
   }
   final inFolder = place.notesInFolder;
   if (inFolder != null) {
+    final kind = namesNotebooks(wanted) ? 100 : 0;
+    int fit(Folder folder) {
+      final byName = _fit(folder.name, wanted);
+      return byName > kind ? byName : kind;
+    }
+
     final named =
         [
           for (final (i, folder) in place.folders.indexed)
-            if (_fit(folder.name, wanted) > 0) (i, folder),
+            if (fit(folder) > 0) (i, folder),
         ]..sort((a, b) {
-          final by = _fit(b.$2.name, wanted).compareTo(_fit(a.$2.name, wanted));
+          final by = fit(b.$2).compareTo(fit(a.$2));
           return by != 0 ? by : a.$1.compareTo(b.$1);
         });
     for (final (_, folder) in named) {
@@ -139,7 +145,7 @@ List<KapyMentionOffer> kapyMentionOffers(
         noteIds: [for (final note in notes.take(KapyMention.notesMax)) note.id],
         beyond: notes.length - KapyMention.notesMax,
       );
-      if (!add(mention, 'Folder · ${_count(notes)}')) return out;
+      if (!add(mention, 'Notebook · ${_count(notes)}')) return out;
     }
   }
   for (final note in place.notes) {
@@ -290,7 +296,7 @@ class KapyMentionList extends StatelessWidget {
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         child: Text(
-          empty ?? 'No notes, days or folders match',
+          empty ?? 'No notes, days or notebooks match',
           style: kapyText(12.5, 18, palette.textTertiary),
         ),
       );
@@ -390,7 +396,7 @@ class _MentionSheetState extends State<_MentionSheet> {
           const SizedBox(height: 10),
           KapyAiSearchField(
             fieldKey: const ValueKey('kapy-ai-mention-search'),
-            hint: 'A note, a day or a folder',
+            hint: 'A note, a day or a notebook',
             autofocus: true,
             onChanged: (value) => setState(() => _query = value),
           ),

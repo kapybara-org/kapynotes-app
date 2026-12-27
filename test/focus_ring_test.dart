@@ -23,6 +23,7 @@ import 'package:kapy_notes/ui/sidebar.dart';
 import 'package:kapy_notes/ui/spaces_rail.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'kapy_icon_finder.dart';
 import 'test_fonts.dart';
 
 class _Store extends LocalStore {
@@ -288,7 +289,7 @@ void main() {
       testWidgets(
         '${platform.name}, notes list ${listShown ? 'shown' : 'hidden'}: Tab '
         'takes the rail, then the row left to right, the tabs first, then the '
-        'note, each '
+        "note, then the bar at the page's foot, each "
         'in sight with the ring around it but the note, which has its caret, '
         'and Shift+Tab goes back the same way',
         (tester) async {
@@ -297,7 +298,15 @@ void main() {
 
           final rail = tester.getRect(find.byType(SpacesRail));
           bool onRail(FocusNode node) => rail.contains(node.rect.center);
-          final railStops = stops.takeWhile(onRail).toList();
+          final bar = tester.getRect(
+            find.byKey(const ValueKey('kapy-page-bar')),
+          );
+          expect(
+            bar.contains(stops.first.rect.center),
+            isTrue,
+            reason: "the bar at the page's foot comes after the note",
+          );
+          final railStops = stops.skip(1).takeWhile(onRail).toList();
           expect(railStops.length, greaterThanOrEqualTo(3));
           expect(_runs(stops, onRail), 1, reason: 'the rail in one go');
           for (var i = 1; i < railStops.length; i++) {
@@ -311,7 +320,7 @@ void main() {
           expect(note.contains(stops.last.rect.center), isTrue);
           expect(stops.last, isA<NoRingFocusNode>());
           final listStops = stops
-              .skip(railStops.length)
+              .skip(1 + railStops.length)
               .takeWhile(_inList)
               .toList();
           expect(
@@ -325,7 +334,7 @@ void main() {
           final tabRow = tester.getRect(find.byType(NoteTabRow));
           bool onTabs(FocusNode node) => tabRow.contains(node.rect.center);
           final inRow = stops.sublist(
-            railStops.length + listStops.length,
+            1 + railStops.length + listStops.length,
             stops.length - 1,
           );
           expect(inRow.where(onTabs), isNotEmpty, reason: 'the open tab');
@@ -605,21 +614,14 @@ void main() {
     expect(_painted(tester), isNotNull);
   }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
-  testWidgets('on the rail the ring goes round the tile of a space, with its '
-      'name inside', (tester) async {
+  testWidgets('on the rail the ring goes round the square of a space, its '
+      'icon inside', (tester) async {
     await _pump(tester);
-    final name = find.descendant(
-      of: find.byType(SpacesRail),
-      matching: find.text('Notes'),
-    );
+    final notes = find.byKey(const ValueKey('rail-notes'));
     final tile = tester.getRect(
-      find
-          .descendant(
-            of: find.ancestor(of: name, matching: find.byType(InkWell)).first,
-            matching: find.byType(AnimatedContainer),
-          )
-          .first,
+      find.descendant(of: notes, matching: find.byType(AnimatedContainer)),
     );
+    expect(tile.size, const Size.square(SpacesRail.itemExtent));
     for (var i = 0; i < 20; i++) {
       await _press(tester);
       if (FocusManager.instance.primaryFocus!.rect.contains(tile.center)) break;
@@ -629,13 +631,15 @@ void main() {
       ring.outerRect,
       rectMoreOrLessEquals(tile.inflate(FocusRing.gap + paint.strokeWidth / 2)),
     );
-    expect(
-      ring.tlRadius,
-      const Radius.circular(AppRadii.control + FocusRing.gap),
+    expect(ring.tlRadius, Radius.circular(AppRadii.control + FocusRing.gap));
+    final icon = tester.getRect(
+      find.descendant(
+        of: notes,
+        matching: findKapyIcon(KapyIcons.noteOutlined),
+      ),
     );
-    final label = tester.getRect(name);
-    expect(ring.outerRect.contains(label.topLeft), isTrue);
-    expect(ring.outerRect.contains(label.bottomRight), isTrue);
+    expect(ring.outerRect.contains(icon.topLeft), isTrue);
+    expect(ring.outerRect.contains(icon.bottomRight), isTrue);
   });
 
   testWidgets('in a drawing, Tab takes the canvas with no ring around it, and '

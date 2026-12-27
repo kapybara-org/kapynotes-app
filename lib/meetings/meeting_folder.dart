@@ -35,6 +35,7 @@ class MeetingTracks {
     required this.room,
     required this.callPieces,
     required this.roomPieces,
+    this.stoppedQuiet = false,
   });
 
   final Directory folder;
@@ -57,6 +58,10 @@ class MeetingTracks {
 
   /// [room]'s audio is these pieces back to back.
   final List<MeetingPiece> roomPieces;
+
+  /// It stopped by itself: nobody was heard for a long while and nobody
+  /// said they were still in the call.
+  final bool stoppedQuiet;
 }
 
 /// Writes [bytes] to [file] in full, or throws with the file absent or
@@ -117,6 +122,15 @@ class MeetingFolder {
     final manifest = await _read();
     if (manifest == null) return;
     (manifest['pieces'] as Map<String, dynamic>)['$index'] = at.inMilliseconds;
+    await _save(manifest);
+  }
+
+  /// Notes that the recording stopped by itself after a long quiet, for
+  /// its note to say so: [MeetingTracks.stoppedQuiet].
+  Future<void> noteStoppedQuiet() async {
+    final manifest = await _read();
+    if (manifest == null) return;
+    manifest['stoppedQuiet'] = true;
     await _save(manifest);
   }
 
@@ -283,6 +297,7 @@ class MeetingFolder {
       room: file(MeetingTrack.room),
       callPieces: pieces(MeetingTrack.call),
       roomPieces: pieces(MeetingTrack.room),
+      stoppedQuiet: manifest['stoppedQuiet'] == true,
     );
   }
 

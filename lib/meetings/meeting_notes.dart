@@ -151,6 +151,7 @@ class MeetingNotes extends ChangeNotifier {
     required MeetingNoteAi ai,
     required this.device,
     this.folders,
+    this.wordsTakeAtMost = wordsTakeAtMostHere,
     DateTime Function()? now,
   }) : _store = store,
        _notes = notes,
@@ -169,6 +170,15 @@ class MeetingNotes extends ChangeNotifier {
 
   /// Where this computer keeps its meeting recordings.
   final Future<Directory> Function()? folders;
+
+  /// The longest writing down a track of so many milliseconds may take
+  /// before it is given up on and tried again.
+  final Duration Function(int soundMs) wordsTakeAtMost;
+
+  /// Far more than the minute and a half two hours take on a computer at
+  /// rest.
+  static Duration wordsTakeAtMostHere(int soundMs) =>
+      const Duration(minutes: 10) + Duration(milliseconds: soundMs);
 
   /// How [MeetingFolder.create] names a folder. A note's meeting names one
   /// that may have come from another device, so nothing else is looked for.
@@ -233,9 +243,14 @@ class MeetingNotes extends ChangeNotifier {
   final List<({MeetingTracks tracks, MeetingAbout about, CalendarEvent? event})>
   _waiting = [];
   bool _loaded = false;
+  bool _pickedUp = false;
   bool _placing = false;
   bool _draining = false;
   bool _again = false;
+
+  /// Disposed with the app: a piece of work under way ends there, saving
+  /// and telling nothing; the next launch picks its job up again.
+  bool _disposed = false;
   Timer? _wakeup;
 
   List<MeetingNoteJob> get jobs => List.unmodifiable(_jobs);
@@ -282,6 +297,7 @@ class MeetingNotes extends ChangeNotifier {
   }
 
   void _save() {
+    if (_disposed) return;
     _store.put(_key, [for (final job in _jobs) job.toJson()]);
     _store.put(_waitingKey, [
       for (final held in _waiting)
@@ -305,6 +321,36 @@ class MeetingNotes extends ChangeNotifier {
     MeetingTracks tracks,
     MeetingAbout about, {
     CalendarEvent? event,
+    bool announce = true,
+  }) async {
+    final placing = _place(tracks, about, event: event, announce: announce);
+    _beingPlaced.add(placing);
+    try {
+      await placing;
+    } finally {
+      _beingPlaced.remove(placing);
+    }
+    await drain();
+  }
+
+  /// Recordings being placed: a quit waits for them to have their jobs,
+  /// not for them to be written up.
+  final Set<Future<void>> _beingPlaced = {};
+
+  /// Writes the jobs to disk once every recording being placed has its
+  /// own, before the app quits: left on the store's timer, a quit straight
+  /// after a recording ended kept the note at "Writing down what was said"
+  /// with no job to write it.
+  Future<void> flush() async {
+    await Future.wait([..._beingPlaced]);
+    await _store.flush();
+  }
+
+  Future<void> _place(
+    MeetingTracks tracks,
+    MeetingAbout about, {
+    CalendarEvent? event,
+    required bool announce,
   }) async {
     await open();
     if (!_waiting.any(
@@ -313,8 +359,7 @@ class MeetingNotes extends ChangeNotifier {
       _waiting.add((tracks: tracks, about: about, event: event));
       _save();
     }
-    await _placeWaiting(fresh: tracks.folder.path);
-    await drain();
+    await _placeWaiting(fresh: announce ? tracks.folder.path : null);
   }
 
   /// Places recordings that waited for a window. The one in [fresh] just
@@ -349,6 +394,7 @@ class MeetingNotes extends ChangeNotifier {
         stage: MeetingNoteStage.words,
         gaps: meetingGapsOf(tracks),
         device: device(),
+        stoppedQuiet: tracks.stoppedQuiet,
       );
       final noteId = await placer(ref, about, event);
       // No room for a note yet: it waits for the next [placerReady].
@@ -372,7 +418,10 @@ class MeetingNotes extends ChangeNotifier {
       _save();
       if (tracks.folder.path == fresh && !waited) {
         _announced.add(hash);
-        if (await _canWrite(tracks)) {
+        // A drain that settled it meanwhile has said Ready already.
+        if (await _canWrite(tracks) &&
+            _announced.contains(hash) &&
+            !_disposed) {
           onNews?.call(
             MeetingNoteWriting(
               noteId,
@@ -414,7 +463,7 @@ class MeetingNotes extends ChangeNotifier {
 
   /// Remembers how long writing [sound] milliseconds down took.
   void _paced(int sound, Duration took) {
-    if (sound <= 0) return;
+    if (sound <= 0 || _disposed) return;
     final now = took.inMilliseconds / sound;
     final before = _store.data[_paceKey];
     _store.put(
@@ -426,17 +475,120 @@ class MeetingNotes extends ChangeNotifier {
   /// Tells [onNews], once, that [job]'s note is as complete as it gets
   /// here for now.
   void _settled(MeetingNoteJob job) {
-    if (!_announced.remove(job.hash)) return;
+    if (!_announced.remove(job.hash) || _disposed) return;
     final ref = _ref(job);
     if (ref == null) return;
     onNews?.call(MeetingNoteSettled(job.noteId, job.about, ref));
   }
 
-  /// The window's [placer] is there now: what waited for it is placed.
+  /// The window's [placer] is there now: what waited for it is placed,
+  /// and what a note says is still being written gets its job back.
   Future<void> placerReady() async {
     await open();
+    await _pickUp();
     await _placeWaiting();
     await drain();
+  }
+
+  /// Once the notes are loaded: a recording a note says is still being
+  /// written on this computer, with no job for it, as a quit before the
+  /// jobs reached the disk left one, gets its job again while its sound is
+  /// here, and says it couldn't be written down once it isn't.
+  Future<void> _pickUp() async {
+    final folders = this.folders;
+    if (_pickedUp || folders == null || !_notes.isLoaded) return;
+    _pickedUp = true;
+    final String root;
+    try {
+      root = (await folders()).path;
+    } catch (_) {
+      return;
+    }
+    var changed = false;
+    for (final note in [..._notes.allNotes]) {
+      for (final ref in note.attachments.whereType<NoteMeetingRef>()) {
+        if (!_stillWriting(ref) ||
+            _jobs.any((job) => job.hash == ref.hash) ||
+            !_folderName.hasMatch(ref.folder)) {
+          continue;
+        }
+        final folder = Directory('$root/${ref.folder}');
+        if (await folder.exists()) {
+          _jobs.add(
+            MeetingNoteJob(
+              folder: folder.path,
+              noteId: note.id,
+              hash: ref.hash,
+              about: MeetingAbout(
+                title: note.title,
+                startedAt: DateTime.fromMillisecondsSinceEpoch(ref.startedAt),
+              ),
+            ),
+          );
+          changed = true;
+        } else if (ref.device == device()) {
+          _notes.updateAttachment(
+            note.id,
+            ref.hash,
+            (current) => current is NoteMeetingRef
+                ? current.copyWith(stage: MeetingNoteStage.unwritten)
+                : current,
+            touch: true,
+          );
+        }
+      }
+    }
+    if (changed) _save();
+  }
+
+  static bool _stillWriting(NoteMeetingRef ref) => switch (ref.stage) {
+    MeetingNoteStage.words || MeetingNoteStage.outline => true,
+    _ => false,
+  };
+
+  /// Whether [ref]'s sound is still on this computer, so that what
+  /// couldn't be written down can be tried again.
+  Future<bool> hasSound(NoteMeetingRef ref) async {
+    final folders = this.folders;
+    if (folders == null || !_folderName.hasMatch(ref.folder)) return false;
+    try {
+      return await Directory(
+        '${(await folders()).path}/${ref.folder}',
+      ).exists();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Writes [ref], in [noteId], up again from its sound: Try again, where
+  /// it couldn't be. False when the sound isn't here any more.
+  Future<bool> writeAgain(String noteId, NoteMeetingRef ref) async {
+    await open();
+    if (_jobs.any((job) => job.hash == ref.hash)) return true;
+    if (!await hasSound(ref)) return false;
+    final note = _notes.byId(noteId);
+    if (note == null) return false;
+    final job = MeetingNoteJob(
+      folder: '${(await folders!()).path}/${ref.folder}',
+      noteId: noteId,
+      hash: ref.hash,
+      about: MeetingAbout(
+        title: note.title,
+        startedAt: DateTime.fromMillisecondsSinceEpoch(ref.startedAt),
+      ),
+    );
+    _jobs.add(job);
+    _update(
+      job,
+      (ref) => ref.copyWith(
+        stage: ref.transcript == null
+            ? MeetingNoteStage.words
+            : MeetingNoteStage.outline,
+      ),
+    );
+    _save();
+    unawaited(drain());
+    return true;
   }
 
   /// Works through every job that is due, one at a time.
@@ -451,6 +603,7 @@ class MeetingNotes extends ChangeNotifier {
       do {
         _again = false;
         for (final job in [..._jobs]) {
+          if (_disposed) return;
           if (job.nextAt > _now().millisecondsSinceEpoch) continue;
           await _work(job);
         }
@@ -463,7 +616,7 @@ class MeetingNotes extends ChangeNotifier {
 
   void _scheduleWakeup() {
     _wakeup?.cancel();
-    if (_jobs.isEmpty) return;
+    if (_jobs.isEmpty || _disposed) return;
     final next = _jobs.map((job) => job.nextAt).reduce((a, b) => a < b ? a : b);
     final wait = next - _now().millisecondsSinceEpoch;
     if (wait <= 0) return;
@@ -569,13 +722,15 @@ class MeetingNotes extends ChangeNotifier {
     }
     final started = _now();
     try {
+      // Words that never come are tried again, and in the end said to be
+      // unwritten with Try again, rather than written forever.
+      final longest = wordsTakeAtMost(meetingLengthOf(tracks));
       Future<TranscriptDraft?> words(File? file, String track) async =>
           file == null
           ? null
-          : await transcriber.transcribe(
-              audio: file,
-              requestId: '${job.hash}-$track',
-            );
+          : await transcriber
+                .transcribe(audio: file, requestId: '${job.hash}-$track')
+                .timeout(longest);
       final room = await words(tracks.room, 'room');
       final call = await words(tracks.call, 'call');
       _paced(_soundOf(tracks), _now().difference(started));
@@ -665,6 +820,7 @@ class MeetingNotes extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     _wakeup?.cancel();
     super.dispose();
   }

@@ -1,7 +1,8 @@
 import 'dart:io';
 
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart' show AppLifecycleState, SizedBox;
+import 'package:flutter/widgets.dart'
+    show AppLifecycleState, FocusManager, Scrollable, ScrollableState, SizedBox;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/billing/note_limit.dart';
@@ -13,6 +14,7 @@ import 'package:kapy_notes/sync/account.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/sync/key_store.dart';
 import 'package:kapy_notes/sync/sync_state.dart';
+import 'package:kapy_notes/core/desktop_integration.dart';
 import 'package:kapy_notes/core/meeting_control_panel.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
@@ -23,8 +25,11 @@ import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/meetings/mac_meeting_audio.dart';
 import 'package:kapy_notes/meetings/meeting_audio.dart';
 import 'package:kapy_notes/meetings/meeting_control.dart';
+import 'package:kapy_notes/meetings/meeting_notes.dart';
+import 'package:kapy_notes/meetings/meeting_outline.dart';
 import 'package:kapy_notes/meetings/meeting_prefs.dart';
 import 'package:kapy_notes/meetings/meeting_recorder.dart' show Asked;
+import 'package:kapy_notes/ui/editor/note_editor.dart';
 import 'package:kapy_notes/ui/home_page.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
@@ -96,7 +101,11 @@ void main() {
     if (await root.exists()) await root.delete(recursive: true);
   });
 
-  Future<_MacAudio> launch(WidgetTester tester, {Account? account}) async {
+  Future<_MacAudio> launch(
+    WidgetTester tester, {
+    Account? account,
+    DesktopIntegration? desktopIntegration,
+  }) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(1100, 760);
     addTearDown(tester.view.reset);
@@ -115,6 +124,7 @@ void main() {
         account: account,
         calendars: calendars,
         meetingAudio: audio,
+        desktopIntegration: desktopIntegration,
       ),
     );
     return audio;
@@ -170,6 +180,14 @@ void main() {
       () => Future<void>.delayed(const Duration(milliseconds: 100)),
     );
     await tester.pump(MeetingControlPanel.showTimeout);
+    // A read of a meeting's folder still under way holds its file open, and
+    // Windows deletes no open file: let each step of it finish.
+    for (var i = 0; i < 10; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+    }
   }
 
   HomePage home(WidgetTester tester) =>
@@ -255,6 +273,177 @@ void main() {
       await quit(tester);
     });
 
+    testWidgets('the control says nothing about a note in front or in Hidden '
+        'Notes, and says what the rest hold', (tester) async {
+      await notes.load();
+      final kept = notes.create(body: 'Standup\n').id;
+      final hidden = notes.create(body: 'Private\n').id;
+      notes.hide(hidden);
+      final open = notes.create(body: 'Agenda\n').id;
+      final audio = await launch(tester);
+      await until(tester, () => audio.watching);
+      final writer = home(tester).meetingNotes!;
+      final control = home(tester).meetingControl!;
+      final about = MeetingAbout(
+        title: 'Standup',
+        startedAt: DateTime(2027, 1, 8, 10),
+        people: const [],
+      );
+      final ref = NoteMeetingRef(
+        offset: 0,
+        hash: '${NoteMeetingRef.hashPrefix}20270108T100000-a9ee088e',
+        key: Uint8List(32),
+        startedAt: 0,
+        durationMs: const Duration(minutes: 12).inMilliseconds,
+        stage: MeetingNoteStage.done,
+        outline: MeetingOutline(
+          engine: 'cloud',
+          at: 0,
+          summary: 'The launch moves.',
+          todos: const [MeetingTodo('Confirm'), MeetingTodo('Send')],
+        ),
+      );
+      void tell(MeetingNoteNews news) {
+        writer.onNews!(news);
+      }
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      expect(writer.inFront!(open), isTrue);
+      tell(MeetingNoteWriting(open, about, left: null, notes: true));
+      expect(control.face, isA<ControlHidden>(), reason: 'the note in front');
+      tell(MeetingNoteWriting(hidden, about, left: null, notes: true));
+      expect(control.face, isA<ControlHidden>(), reason: 'in Hidden Notes');
+
+      tell(MeetingNoteWriting(kept, about, left: null, notes: false));
+      expect((control.face as ControlWriting).notes, isFalse);
+      tell(MeetingNoteSettled(kept, about, ref));
+      final ready = (control.face as ControlReady).notes;
+      expect(ready.noteId, kept);
+      expect(ready.holds, NotesHold.notes);
+      expect(ready.todos, 2);
+      control.closeReady();
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tell(MeetingNoteWriting(open, about, left: null, notes: true));
+      expect(
+        control.face,
+        isA<ControlWriting>(),
+        reason: 'another app in front',
+      );
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      tell(MeetingNoteSettled(open, about, ref));
+      expect(
+        control.face,
+        isA<ControlHidden>(),
+        reason: 'Writing ends, and nothing is said of the note in front',
+      );
+      await quit(tester);
+    });
+
+    testWidgets('the summon shortcut opens the note Notes are ready names, '
+        'and puts it away', (tester) async {
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      for (final name in [
+        'window_manager',
+        'tray_manager',
+        'kapynotes/menubar_panel',
+      ]) {
+        final channel = MethodChannel(name);
+        messenger.setMockMethodCallHandler(
+          channel,
+          (call) async => call.method.startsWith('is') ? false : null,
+        );
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      }
+      final integration = DesktopIntegration(layoutPrefs: prefs);
+      final audio = await launch(tester, desktopIntegration: integration);
+      await until(tester, () => audio.watching);
+      final control = home(tester).meetingControl!;
+      final writer = home(tester).meetingNotes!;
+      expect(integration.summonInstead!(), isFalse, reason: 'nothing to open');
+      await call(tester, audio);
+      await until(tester, () => control.face is ControlReady);
+      final noteId = (control.face as ControlReady).notes.noteId;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      expect(writer.inFront!(noteId), isFalse);
+      expect(integration.summonInstead!(), isTrue);
+      expect(control.face, isA<ControlHidden>());
+      await until(tester, () => writer.inFront!(noteId));
+      await quit(tester);
+    });
+
+    testWidgets('Open shows the meeting note from its title with no caret in '
+        'it, and other ways in still open a note to type in', (tester) async {
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      for (final name in [
+        'window_manager',
+        'tray_manager',
+        'kapynotes/menubar_panel',
+      ]) {
+        final channel = MethodChannel(name);
+        messenger.setMockMethodCallHandler(
+          channel,
+          (call) async => call.method.startsWith('is') ? false : null,
+        );
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      }
+      await notes.load();
+      final agenda = notes.create(body: 'Agenda\n').id;
+      final integration = DesktopIntegration(layoutPrefs: prefs);
+      final audio = await launch(tester, desktopIntegration: integration);
+      await until(tester, () => audio.watching);
+      final control = home(tester).meetingControl!;
+      final writer = home(tester).meetingNotes!;
+      await call(tester, audio);
+      await until(tester, () => control.face is ControlReady);
+      final noteId = (control.face as ControlReady).notes.noteId;
+      final note = notes.byId(noteId)!;
+      notes.updateDocument(
+        noteId,
+        [
+          note.body.trimRight(),
+          for (var i = 1; i <= 80; i++) 'Line $i of what was typed',
+          '',
+        ].join('\n'),
+        note.formats,
+        note.attachments,
+      );
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+
+      bool typingIn(String id) =>
+          FocusManager.instance.primaryFocus?.debugLabel == 'note-editor:$id';
+      double scrolled() => tester
+          .state<ScrollableState>(
+            find
+                .descendant(
+                  of: find.byType(NoteEditor),
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          )
+          .position
+          .pixels;
+
+      integration.window!.openNote(agenda);
+      await until(tester, () => writer.inFront!(agenda) && typingIn(agenda));
+
+      expect(integration.summonInstead!(), isTrue);
+      await until(tester, () => writer.inFront!(noteId));
+      await tester.pump();
+      expect(typingIn(noteId), isFalse, reason: 'no caret in the meeting note');
+      expect(scrolled(), 0, reason: 'its title at the top');
+
+      integration.window!.openNote(agenda);
+      await until(tester, () => writer.inFront!(agenda));
+      integration.window!.openNote(noteId);
+      await until(tester, () => writer.inFront!(noteId) && typingIn(noteId));
+      await tester.pump();
+      expect(scrolled(), greaterThan(0), reason: 'the caret at the end');
+      await quit(tester);
+    });
+
     testWidgets('once, when the app quits as it ends', (tester) async {
       final audio = await launch(tester);
       await call(tester, audio);
@@ -271,6 +460,123 @@ void main() {
       );
       await tester.pump(const Duration(seconds: 1));
       expect(meetingNotes(), hasLength(1));
+      await quit(tester);
+    });
+
+    testWidgets('Open shows the meeting note from its title even where it was '
+        'open and typed in, and coming back leaves it be until it is typed in '
+        'or left', (tester) async {
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      for (final name in [
+        'window_manager',
+        'tray_manager',
+        'kapynotes/menubar_panel',
+      ]) {
+        final channel = MethodChannel(name);
+        messenger.setMockMethodCallHandler(
+          channel,
+          (call) async => call.method.startsWith('is') ? false : null,
+        );
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      }
+      await notes.load();
+      final agenda = notes.create(body: 'Agenda\n').id;
+      final integration = DesktopIntegration(layoutPrefs: prefs);
+      final audio = await launch(tester, desktopIntegration: integration);
+      await until(tester, () => audio.watching);
+      final control = home(tester).meetingControl!;
+      final writer = home(tester).meetingNotes!;
+      await call(tester, audio);
+      await until(tester, () => control.face is ControlReady);
+      final noteId = (control.face as ControlReady).notes.noteId;
+      final note = notes.byId(noteId)!;
+      notes.updateDocument(
+        noteId,
+        [
+          note.body.trimRight(),
+          for (var i = 1; i <= 80; i++) 'Line $i of what was typed',
+          '',
+        ].join('\n'),
+        note.formats,
+        note.attachments,
+      );
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+
+      bool typingIn(String id) =>
+          FocusManager.instance.primaryFocus?.debugLabel == 'note-editor:$id';
+      double scrolled() => tester
+          .state<ScrollableState>(
+            find
+                .descendant(
+                  of: find.byType(NoteEditor),
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          )
+          .position
+          .pixels;
+      Future<void> frames() async {
+        for (var i = 0; i < 5; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+      }
+
+      // Open and typed in, to its end: Open still shows its title.
+      integration.window!.openNote(noteId);
+      await until(tester, () => writer.inFront!(noteId) && typingIn(noteId));
+      await frames();
+      expect(scrolled(), greaterThan(0));
+      expect(integration.summonInstead!(), isTrue);
+      await frames();
+      expect(typingIn(noteId), isFalse, reason: 'already open, no caret');
+      expect(scrolled(), 0, reason: 'already open, its title at the top');
+
+      // Scrolled down and left for another note: Open shows its title.
+      tester
+          .state<ScrollableState>(
+            find
+                .descendant(
+                  of: find.byType(NoteEditor),
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          )
+          .position
+          .jumpTo(400);
+      await frames();
+      expect(scrolled(), 400);
+      integration.window!.openNote(agenda);
+      await until(tester, () => writer.inFront!(agenda));
+      control.ready(
+        NotesReady(
+          noteId: noteId,
+          title: 'Call',
+          length: const Duration(seconds: 2),
+          todos: 0,
+          holds: NotesHold.recording,
+        ),
+      );
+      expect(integration.summonInstead!(), isTrue);
+      await until(tester, () => writer.inFront!(noteId));
+      await frames();
+      expect(scrolled(), 0, reason: 'not where it was left');
+
+      // Coming back to the window leaves it be.
+      integration.onWindowFocus();
+      await frames();
+      expect(typingIn(noteId), isFalse, reason: 'still being read');
+
+      // Typed in once, coming back is coming back to the middle of it.
+      final editor = tester.state<NoteEditorState>(find.byType(NoteEditor));
+      editor.focusHere();
+      await frames();
+      expect(typingIn(noteId), isTrue);
+      FocusManager.instance.primaryFocus?.unfocus();
+      await frames();
+      integration.onWindowFocus();
+      await frames();
+      expect(typingIn(noteId), isTrue, reason: 'it was typed in');
       await quit(tester);
     });
   });

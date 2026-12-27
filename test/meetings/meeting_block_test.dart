@@ -11,6 +11,7 @@ import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/meetings/meeting_folder.dart';
 import 'package:kapy_notes/meetings/meeting_player.dart';
+import 'package:kapy_notes/ui/busy_pie.dart';
 import 'package:kapy_notes/ui/meetings/meeting_block.dart';
 import 'package:kapy_notes/ui/meetings/meeting_transcript.dart';
 import 'package:material_ui/material_ui.dart';
@@ -24,7 +25,9 @@ NoteMeetingRef _ref({
   MeetingOutline? outline,
   bool words = true,
   String device = _device,
+  bool stoppedQuiet = false,
 }) => NoteMeetingRef(
+  stoppedQuiet: stoppedQuiet,
   offset: 0,
   hash: 'meeting-20270108T101500-a9ee088e',
   key: Uint8List(32),
@@ -93,6 +96,7 @@ class _Opened {
   final transcripts = <(String, int?)>[];
   final todos = <List<int>>[];
   var setUp = 0;
+  final again = <String>[];
 }
 
 class _Backend implements VoicePlayerBackend {
@@ -131,6 +135,7 @@ void main() {
     WidgetTester tester,
     Widget child, {
     String thisDevice = _device,
+    bool soundHere = true,
   }) async {
     final opened = _Opened();
     await tester.pumpWidget(
@@ -143,6 +148,11 @@ void main() {
             addTodos: (noteId, ref, indices) async => opened.todos.add(indices),
             thisDevice: () => thisDevice,
             setUpSpeech: () => opened.setUp++,
+            writeAgain: (noteId, ref) async {
+              opened.again.add(noteId);
+              return soundHere;
+            },
+            hasSound: (ref) async => soundHere,
             child: Align(alignment: Alignment.topLeft, child: child),
           ),
         ),
@@ -166,6 +176,8 @@ void main() {
         _ref(stage: MeetingNoteStage.needsSpeech, words: false),
         _ref(stage: MeetingNoteStage.nothingSaid, words: false),
         _ref(stage: MeetingNoteStage.unwritten, words: false),
+        _ref(outline: _outline, stoppedQuiet: true),
+        _ref(stage: MeetingNoteStage.words, words: false, stoppedQuiet: true),
       ]) {
         for (final width in [320.0, 560.0]) {
           await pump(tester, block(ref, width: width));
@@ -202,6 +214,17 @@ void main() {
       await tester.tap(find.text('Keep today’s price'));
       await tester.tap(find.text('Where the launch stands'));
       expect(opened.transcripts, [('n', 29 * 60000), ('n', 0)]);
+    });
+
+    testWidgets('one that stopped by itself says when', (tester) async {
+      await pump(tester, block(_ref(outline: _outline, stoppedQuiet: true)));
+      expect(
+        find.text(meetingStoppedQuiet('10:57 AM')),
+        findsOneWidget,
+        reason: '42 min 10 s after 10:15',
+      );
+      await pump(tester, block(_ref(outline: _outline)));
+      expect(find.byKey(const ValueKey('meeting-stopped-quiet')), findsNothing);
     });
 
     testWidgets('every time follows the one clock and the notes’ time zone', (
@@ -297,6 +320,43 @@ void main() {
       expect(
         find.text('What was said couldn’t be written down'),
         findsOneWidget,
+      );
+    });
+
+    testWidgets('couldn’t be written down offers Try again while its sound '
+        'is here', (tester) async {
+      final ref = _ref(stage: MeetingNoteStage.unwritten, words: false);
+      final opened = await pump(tester, block(ref));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('meeting-try-again')));
+      expect(opened.again, ['n']);
+
+      await pump(tester, block(ref), soundHere: false);
+      await tester.pump();
+      expect(find.text('Try again'), findsNothing);
+
+      await pump(tester, block(ref), thisDevice: 'Sanjay’s iPhone');
+      await tester.pump();
+      expect(find.text('Try again'), findsNothing);
+
+      await pump(tester, block(_ref(stage: MeetingNoteStage.words)));
+      await tester.pump();
+      expect(find.text('Try again'), findsNothing);
+    });
+
+    testWidgets('while it’s written, the pie turns a few times a second, '
+        'not every frame', (tester) async {
+      await pump(tester, block(_ref(stage: MeetingNoteStage.words)));
+      expect(tester.widget<BusyPie>(find.byType(BusyPie)).stepped, isTrue);
+      var asked = 0;
+      for (var i = 0; i < 120; i++) {
+        if (tester.binding.hasScheduledFrame) asked++;
+        await tester.pump(const Duration(microseconds: 8333));
+      }
+      expect(
+        asked,
+        lessThanOrEqualTo(6),
+        reason: 'a frame a step, not one at every 120 Hz refresh',
       );
     });
 

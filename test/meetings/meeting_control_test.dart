@@ -5,6 +5,7 @@ import 'package:clock/clock.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/calendar/calendar_model.dart';
+import 'package:kapy_notes/meetings/call_sense.dart';
 import 'package:kapy_notes/meetings/meeting_audio.dart';
 import 'package:kapy_notes/meetings/meeting_control.dart';
 import 'package:kapy_notes/meetings/meeting_prefs.dart';
@@ -56,7 +57,7 @@ void main() {
       final recorder = _Refusing();
       final control = MeetingControl(
         recorder: recorder,
-        prefs: prefs..chatLineAsked = true,
+        prefs: prefs,
         copy: copy,
       );
       recorder.value = const Asked(_zoom);
@@ -77,7 +78,7 @@ void main() {
       final recorder = _RefusingOnce();
       final control = MeetingControl(
         recorder: recorder,
-        prefs: prefs..chatLineAsked = true,
+        prefs: prefs,
         copy: copy,
       );
       recorder.value = const Asked(_zoom);
@@ -108,7 +109,7 @@ void main() {
           var checks = 0;
           final control = MeetingControl(
             recorder: recorder,
-            prefs: prefs..chatLineAsked = true,
+            prefs: prefs,
             copy: copy,
             microphoneSettings: true,
             microphoneRefused: () async {
@@ -146,7 +147,7 @@ void main() {
       final answer = Completer<bool>();
       final control = MeetingControl(
         recorder: recorder,
-        prefs: prefs..chatLineAsked = true,
+        prefs: prefs,
         copy: copy,
         microphoneSettings: true,
         microphoneRefused: () => answer.future,
@@ -171,7 +172,7 @@ void main() {
       final recorder = _Refusing();
       final control = MeetingControl(
         recorder: recorder,
-        prefs: prefs..chatLineAsked = true,
+        prefs: prefs,
         copy: copy,
         microphoneSettings: true,
       );
@@ -193,7 +194,7 @@ void main() {
       final recorder = _Refusing();
       final control = MeetingControl(
         recorder: recorder,
-        prefs: prefs..chatLineAsked = true,
+        prefs: prefs,
         copy: copy,
       );
       recorder.value = const Asked(_zoom);
@@ -218,7 +219,7 @@ void main() {
       final recorder = _Refusing();
       final control = MeetingControl(
         recorder: recorder,
-        prefs: prefs..chatLineAsked = true,
+        prefs: prefs,
         copy: copy,
       );
       recorder.value = const Asked(_zoom);
@@ -280,18 +281,6 @@ void main() {
       });
     });
 
-    test('the first Record ever asks about the line and records nothing', () {
-      fakeAsync((time) {
-        make();
-        recorder.value = const Asked(_zoom);
-        unawaited(control.record());
-        time.flushMicrotasks();
-        expect(control.face, isA<ControlFirstTime>());
-        expect((control.face as ControlFirstTime).call, _zoom);
-        expect(recorder.value, isA<Asked>());
-      });
-    });
-
     test('with no room for its note, Record says so and records nothing', () {
       fakeAsync((time) {
         make();
@@ -311,28 +300,48 @@ void main() {
         expect(recorder.value, isA<Asked>());
 
         control.hasRoom = () async => true;
-        unawaited(control.record());
+        Object? tried;
+        unawaited(control.record().catchError((Object error) => tried = error));
         time.flushMicrotasks();
         expect(said, 1);
-        expect(control.face, isA<ControlFirstTime>());
+        expect(tried, isA<StateError>(), reason: 'it went on to record');
       });
     });
 
-    test('Not now from the first-time sheet goes quiet', () {
+    test('after a long quiet it asks Still in the call?, and an answer '
+        'takes it back to the recording', () {
       fakeAsync((time) {
         make();
-        recorder.value = const Asked(_zoom);
-        unawaited(control.record());
-        time.flushMicrotasks();
-        control.notNow();
-        expect(recorder.value, isA<NotRecording>());
-        expect(control.face, isA<ControlHidden>());
-        expect(prefs.chatLineAsked, isFalse);
+        recorder.value = _recording();
+        time.elapse(MeetingControl.startedFor);
+        expect(control.face, isA<ControlLive>());
+        time.elapse(const Duration(seconds: 3));
+        recorder.value = (recorder.value as Recording).copyWith(
+          stillThere: true,
+        );
+        final asked = control.face as ControlStillThere;
+        expect(
+          asked.recorded,
+          MeetingControl.startedFor + Duration(seconds: 3),
+        );
+        expect(asked.inCall, isTrue);
+        final stops = asked.stopsAt;
+        expect(stops, clock.now().add(recorder.stillThereFor));
+        time.elapse(const Duration(seconds: 30));
+        expect(
+          (control.face as ControlStillThere).stopsAt,
+          stops,
+          reason: 'a time, not a countdown',
+        );
+        control.keepRecording();
+        expect(control.face, isA<ControlLive>());
+        expect((recorder.value as Recording).stillThere, isFalse);
       });
     });
 
     test('a recording opens with the line copied, then shrinks', () {
       fakeAsync((time) {
+        prefs.offerChatLine = true;
         make();
         recorder.value = _recording();
         final started = control.face as ControlStarted;
@@ -347,6 +356,15 @@ void main() {
         expect(live.open, isFalse);
         expect(live.offTheRecord, isFalse);
         expect(live.time, MeetingControl.startedFor);
+      });
+    });
+
+    test('by default no line is offered, and nothing is copied', () {
+      fakeAsync((time) {
+        make();
+        recorder.value = _recording();
+        expect((control.face as ControlStarted).line, isNull);
+        expect(copied, isEmpty);
       });
     });
 
@@ -578,6 +596,7 @@ void main() {
         audio: audio,
         folders: () async => root,
         callEndGrace: const Duration(milliseconds: 60),
+        sense: CallSense(hold: Duration.zero),
       );
       await recorder.init();
       control = MeetingControl(recorder: recorder, prefs: prefs, copy: copy);
@@ -607,44 +626,27 @@ void main() {
       expect(control.face, isA<ControlAsking>());
     }
 
+    test('Record records the call at once, the first time too', () async {
+      await asked();
+      await control.record();
+      expect((recorder.value as Recording).call, _zoom);
+      expect(faces.whereType<ControlStarted>(), isNotEmpty);
+      expect(copied, isEmpty);
+    });
+
     test(
-      'Copy the line and record records the call and offers it again',
+      'with the line on, Record copies it as the recording starts',
       () async {
+        prefs.offerChatLine = true;
         await asked();
         await control.record();
-        expect(audio.calledLog, isNot(contains('start')));
-        await control.copyLineAndRecord();
-        expect(prefs.chatLineAsked, isTrue);
-        expect(prefs.offerChatLine, isTrue);
-        expect((recorder.value as Recording).call, _zoom);
+        expect(recorder.value, isA<Recording>());
         expect(copied, [prefs.chatLine]);
         expect((control.face as ControlStarted).line, prefs.chatLine);
       },
     );
 
-    test('Record without it records and never offers the line', () async {
-      await asked();
-      await control.record();
-      await control.recordWithoutLine();
-      expect(prefs.chatLineAsked, isTrue);
-      expect(prefs.offerChatLine, isFalse);
-      expect(recorder.value, isA<Recording>());
-      expect(copied, isEmpty);
-    });
-
-    test(
-      'once the line was asked about, Record records straight away',
-      () async {
-        prefs.chatLineAsked = true;
-        await asked();
-        await control.record();
-        expect(recorder.value, isA<Recording>());
-        expect(faces.whereType<ControlFirstTime>(), isEmpty);
-      },
-    );
-
     test('a recorder that cannot start keeps nothing', () async {
-      prefs.chatLineAsked = true;
       await asked();
       audio.startError = const MeetingAudioException(
         MeetingAudioError.microphoneRefused,
@@ -658,7 +660,6 @@ void main() {
     });
 
     test('Don\'t record throws the recording away and says Deleted', () async {
-      prefs.chatLineAsked = true;
       await recorder.record(call: _zoom, byItself: true);
       audio.play(const Duration(seconds: 2));
       await control.dontRecord();
@@ -668,7 +669,6 @@ void main() {
     });
 
     test('Stop and delete keeps nothing', () async {
-      prefs.chatLineAsked = true;
       await recorder.record(call: _zoom);
       audio.play(const Duration(seconds: 2));
       control.toggleMenu();
@@ -690,6 +690,7 @@ void main() {
     test(
       'Split here keeps the first part and goes on recording the call',
       () async {
+        prefs.offerChatLine = true;
         final ends = <Ended>[];
         recorder.addListener(() {
           if (recorder.value case final Ended ended) ends.add(ended);
@@ -744,7 +745,6 @@ void main() {
     );
 
     test('a Record that can\'t start says why, until closed', () async {
-      prefs.chatLineAsked = true;
       await asked();
       audio.startError = const MeetingAudioException(MeetingAudioError.noSpace);
       await expectLater(
@@ -756,22 +756,6 @@ void main() {
       expect(face.splitKept, isFalse);
       control.dismiss();
       expect(control.face, isA<ControlHidden>());
-    });
-
-    test('the first-time sheet\'s Record that can\'t start says why', () async {
-      await asked();
-      await control.record();
-      audio.startError = const MeetingAudioException(
-        MeetingAudioError.microphoneRefused,
-      );
-      await expectLater(
-        control.copyLineAndRecord(),
-        throwsA(isA<MeetingAudioException>()),
-      );
-      expect(control.face, isA<ControlFailed>());
-      await control.recordWithoutLine();
-      expect(control.face, isA<ControlStarted>());
-      await control.stop();
     });
 
     test('Split here keeps the meeting it was of', () async {
@@ -1001,6 +985,49 @@ void main() {
         time.elapse(MeetingControl.startedFor);
         expect(control.face, isA<ControlLive>());
         recorder.value = const Ended(EndReason.stopped, null);
+        expect(control.face, isA<ControlHidden>());
+        dispose();
+      });
+    });
+
+    test('a recording that starts puts either away for good', () {
+      fakeAsync((time) {
+        make();
+        control.ready(ready);
+        recorder.value = _recording();
+        time.elapse(MeetingControl.startedFor);
+        recorder.value = const Ended(EndReason.stopped, null);
+        expect(control.face, isA<ControlHidden>());
+
+        control.writing('Standup', null);
+        recorder.value = _recording();
+        time.elapse(MeetingControl.startedFor);
+        recorder.value = const Ended(EndReason.stopped, null);
+        expect(control.face, isA<ControlHidden>());
+        dispose();
+      });
+    });
+
+    test('Writing asked for while recording goes on says nothing after', () {
+      fakeAsync((time) {
+        make();
+        recorder.value = _recording();
+        control.writing('Standup', const Duration(seconds: 30));
+        time.elapse(MeetingControl.startedFor);
+        recorder.value = const Ended(EndReason.stopped, null);
+        expect(control.face, isA<ControlHidden>());
+        dispose();
+      });
+    });
+
+    test('an opened Writing stays past its time until it is closed', () {
+      fakeAsync((time) {
+        make();
+        control.writing('Standup', null);
+        control.toggleOpen();
+        time.elapse(MeetingControl.writingFor * 2);
+        expect((control.face as ControlWriting).open, isTrue);
+        control.toggleOpen();
         expect(control.face, isA<ControlHidden>());
         dispose();
       });

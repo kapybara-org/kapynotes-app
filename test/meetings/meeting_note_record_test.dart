@@ -1,5 +1,6 @@
 import 'package:clock/clock.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/note_days.dart';
@@ -53,6 +54,12 @@ class _Recorder extends MeetingRecorder {
     asked.add('stop');
     value = const Ended(EndReason.stopped, null);
   }
+
+  @override
+  Future<void> stopAndDelete() async {
+    asked.add('delete');
+    value = const Ended(EndReason.deleted, null);
+  }
 }
 
 NoteMeeting _meeting({Duration endsIn = const Duration(minutes: 20)}) {
@@ -75,7 +82,7 @@ void main() {
   late MeetingControl control;
 
   setUp(() {
-    prefs = MeetingPrefs(MemoryLocalStore())..chatLineAsked = true;
+    prefs = MeetingPrefs(MemoryLocalStore());
     recorder = _Recorder();
     control = MeetingControl(
       recorder: recorder,
@@ -132,18 +139,6 @@ void main() {
     await end(tester);
   });
 
-  testWidgets('the first recording asks about the line first, up top', (
-    tester,
-  ) async {
-    prefs.chatLineAsked = false;
-    await pump(tester, _meeting());
-    await tester.tap(key('note-meeting-record'));
-    await tester.pump();
-    expect(recorder.asked, isEmpty);
-    expect(control.face, isA<ControlFirstTime>());
-    expect(key('note-meeting-record'), findsNothing);
-  });
-
   testWidgets('off the record and back, then Stop', (tester) async {
     recorder.value = Recording(
       call: null,
@@ -175,6 +170,72 @@ void main() {
     await tester.pump();
     expect(recorder.asked, ['pause', 'resume', 'stop']);
     expect(find.text('Record'), findsOneWidget);
+    await tester.pump(MeetingControl.startedFor);
+  });
+
+  testWidgets('Stop and delete, with the control\'s words, keeps nothing', (
+    tester,
+  ) async {
+    recorder.value = Recording(
+      call: null,
+      startedAt: clock.now(),
+      hearing: MeetingHearing.callAndRoom,
+    );
+    await pump(tester, _meeting());
+    expect(find.text('Stop and delete'), findsOneWidget);
+    expect(
+      find.byTooltip('Deletes the recording and its notes'),
+      findsOneWidget,
+    );
+    expect(
+      find.bySemanticsLabel(
+        'Stop and delete. Deletes the recording and its notes',
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(key('note-meeting-stop-and-delete'));
+    await tester.pump();
+    expect(recorder.asked, ['delete']);
+    expect(control.face, isA<ControlDeleted>());
+    await tester.pump(MeetingControl.startedFor);
+    await tester.pump(const Duration(seconds: 10));
+  });
+
+  testWidgets('without a mouse: Tab reaches Off the record, Stop and Stop '
+      'and delete, and Enter presses them', (tester) async {
+    recorder.value = Recording(
+      call: null,
+      startedAt: clock.now(),
+      hearing: MeetingHearing.callAndRoom,
+    );
+    await pump(tester, _meeting());
+    Future<void> press(LogicalKeyboardKey key) async {
+      await tester.sendKeyEvent(key);
+      await tester.pump();
+    }
+
+    bool focused(String name) => Focus.of(
+      tester.element(
+        find.descendant(of: key(name), matching: find.byType(Text)).first,
+      ),
+    ).hasFocus;
+
+    await press(LogicalKeyboardKey.tab);
+    expect(focused('note-meeting-off-the-record'), isTrue);
+    await press(LogicalKeyboardKey.enter);
+    expect(recorder.asked, ['pause']);
+    await press(LogicalKeyboardKey.space);
+    expect(recorder.asked, ['pause', 'resume']);
+    await press(LogicalKeyboardKey.tab);
+    expect(focused('note-meeting-stop'), isTrue);
+    await press(LogicalKeyboardKey.tab);
+    expect(focused('note-meeting-stop-and-delete'), isTrue);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shift);
+    await press(LogicalKeyboardKey.tab);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shift);
+    expect(focused('note-meeting-stop'), isTrue);
+    await press(LogicalKeyboardKey.enter);
+    expect(recorder.asked, ['pause', 'resume', 'stop']);
     await tester.pump(MeetingControl.startedFor);
   });
 

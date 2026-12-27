@@ -26,14 +26,6 @@ class ControlAsking extends ControlFace {
   final CalendarEvent? meeting;
 }
 
-/// Before the person's first recording: record with the chat line or
-/// without it. Shown once.
-class ControlFirstTime extends ControlFace {
-  const ControlFirstTime(this.call, this.meeting);
-  final CallApp? call;
-  final CalendarEvent? meeting;
-}
-
 /// A recording just started: open for [MeetingControl.startedFor], longer while
 /// pointed at, then it shrinks to [ControlLive].
 class ControlStarted extends ControlFace {
@@ -87,6 +79,23 @@ class ControlLive extends ControlFace {
 
   /// The call's track hears only silence while others play.
   final bool callSilent;
+}
+
+/// Nobody has been heard for a while: "Still in the call?", with Keep
+/// recording and Stop. The recording stops by itself at [stopsAt], keeping
+/// what it has, if nobody answers or speaks.
+class ControlStillThere extends ControlFace {
+  const ControlStillThere({
+    required this.recorded,
+    required this.stopsAt,
+    required this.inCall,
+  });
+  final Duration recorded;
+  final DateTime stopsAt;
+
+  /// A call app is part of the recording; otherwise it is a meeting in a
+  /// room.
+  final bool inCall;
 }
 
 /// A recording couldn't start, for [error]: nothing was recorded. After
@@ -221,13 +230,15 @@ class MeetingControl extends ChangeNotifier {
   /// How long Notes are ready stays, unless pointed at.
   static const Duration readyFor = Duration(seconds: 10);
 
+  /// When an unanswered "Still in the call?" stops the recording.
+  DateTime? _stopsAt;
+
   ControlFace _face = const ControlHidden();
   ControlFace get face => _face;
 
   CalendarEvent? _meeting;
   int _lookup = 0;
 
-  bool _firstTime = false;
   bool _started = false;
   bool _byItself = false;
   String? _line;
@@ -272,57 +283,27 @@ class MeetingControl extends ChangeNotifier {
   /// Says why there's no room, as New note does at the limit.
   VoidCallback? noRoom;
 
-  /// Record, from the question. The first recording ever asks about the
-  /// chat line first. Where the recording could have no note, nothing is
-  /// recorded and [noRoom] says why.
+  /// Record, from the question: it starts at once. With "Offer a line for
+  /// the chat" on in Settings, the line is copied as it starts. Where the
+  /// recording could have no note, nothing is recorded and [noRoom] says
+  /// why.
   Future<void> record() async {
     if (!_canRecord) return;
     if (hasRoom case final room? when !await room()) {
       noRoom?.call();
       return;
     }
-    final state = recorder.value;
     if (!_canRecord) return;
-    if (!prefs.chatLineAsked) {
-      _firstTime = true;
-      _rebuild();
-      return;
-    }
+    final state = recorder.value;
     await _record(state is Asked ? state.call : null);
   }
 
   /// Not now: quiet until the next call.
-  void notNow() {
-    _firstTime = false;
-    recorder.decline();
-  }
-
-  /// From the first-time sheet: record, offering the line from now on.
-  Future<void> copyLineAndRecord() async {
-    prefs
-      ..offerChatLine = true
-      ..chatLineAsked = true;
-    _firstTime = false;
-    await _record(_call);
-  }
-
-  /// From the first-time sheet: record, and offer no line from now on.
-  Future<void> recordWithoutLine() async {
-    prefs
-      ..offerChatLine = false
-      ..chatLineAsked = true;
-    _firstTime = false;
-    await _record(_call);
-  }
+  void notNow() => recorder.decline();
 
   bool get _canRecord => switch (recorder.value) {
     Asked() || NotRecording() || Ended() => true,
     _ => false,
-  };
-
-  CallApp? get _call => switch (recorder.value) {
-    Asked(:final call) => call,
-    _ => null,
   };
 
   Future<void> _record(CallApp? call) async {
@@ -379,6 +360,10 @@ class MeetingControl extends ChangeNotifier {
   Future<void> dontRecord() => recorder.stopAndDelete();
 
   Future<void> offTheRecord() => recorder.pause();
+
+  /// Keep recording: the answer to "Still in the call?".
+  void keepRecording() => recorder.keepRecording();
+
   Future<void> resume() => recorder.resume();
   Future<void> stop() async {
     _menu = false;
@@ -561,7 +546,6 @@ class MeetingControl extends ChangeNotifier {
     final now = clock.now();
     switch (state) {
       case NotRecording():
-        _firstTime = false;
         _unhover();
         _stopTicking();
       case Asked():
@@ -572,6 +556,9 @@ class MeetingControl extends ChangeNotifier {
           unawaited(_recheckMicrophone());
         }
       case Recording():
+        _stopsAt = state.stillThere
+            ? (_stopsAt ?? now.add(recorder.stillThereFor))
+            : null;
         if (last is Ended && _splitting) {
           _recordedBefore = Duration.zero;
           _since = now;
@@ -670,10 +657,12 @@ class MeetingControl extends ChangeNotifier {
         splitKept: failure.splitKept,
       ),
       _ when _deleted && state is! InProgress => const ControlDeleted(),
-      Asked(:final call) when _firstTime => ControlFirstTime(call, _meeting),
-      NotRecording() ||
-      Ended() when _firstTime => ControlFirstTime(null, _meeting),
       Asked(:final call) => ControlAsking(call, _meeting),
+      Recording(stillThere: true, :final call) => ControlStillThere(
+        recorded: _recorded,
+        stopsAt: _stopsAt ?? clock.now().add(recorder.stillThereFor),
+        inCall: call != null,
+      ),
       Recording() when _started => ControlStarted(
         byItself: _byItself,
         line: _line,

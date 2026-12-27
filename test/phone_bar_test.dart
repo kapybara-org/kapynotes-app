@@ -647,7 +647,7 @@ void main() {
           ),
           KapyMenuAction(
             value: 'folder',
-            label: 'New folder',
+            label: 'New notebook',
             icon: KapyIcons.addRounded,
             enabled: false,
           ),
@@ -672,7 +672,7 @@ void main() {
       expect(
         node('phone-new-folder'),
         isSemantics(
-          label: 'New folder',
+          label: 'New notebook',
           isButton: true,
           hasEnabledState: true,
           isEnabled: false,
