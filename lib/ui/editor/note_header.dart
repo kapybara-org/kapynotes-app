@@ -416,7 +416,9 @@ class NoteMetaRow extends StatelessWidget {
     }
     return _MetaLine(
       width: width,
-      row: EditorMetrics.metaRow,
+      // As tall as its words at the reader's text size, as the editor's room
+      // for it is, so larger text never cuts the line in half.
+      row: MediaQuery.textScalerOf(context).scale(EditorMetrics.metaRow),
       reserveLast:
           save != null &&
           (save.problem != null || save.status.phase == SavePhase.failed),
