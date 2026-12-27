@@ -406,7 +406,7 @@ class _AboutTitle extends StatelessWidget {
       padding: const EdgeInsets.only(top: 12),
       child: Column(
         children: [
-          const AppLogo(size: 56, excludeFromSemantics: true),
+          const AppLogo(size: AppLogo.aboutSize, excludeFromSemantics: true),
           const SizedBox(height: 14),
           Text(
             'Kapy Notes',

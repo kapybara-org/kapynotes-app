@@ -721,7 +721,58 @@ void main() {
     final last = find.byKey(
       ValueKey('kapy-ask-suggestion-${_suggestions.last.text}'),
     );
-    expect(last.hitTestable(), findsOneWidget, reason: 'nearest the box');
+    await tester.ensureVisible(last);
+    await tester.pumpAndSettle();
+    expect(last.hitTestable(), findsOneWidget, reason: 'the end is reachable');
+  });
+
+  // KAP-1018: on an iPhone with 2× text and the keyboard up the card opened
+  // scrolled to its end, the first suggestion cut through its first line.
+  group('the suggestions', () {
+    final fade = find.byKey(const ValueKey('kapy-ask-suggestions-fade'));
+    final first = find.byKey(
+      ValueKey('kapy-ask-suggestion-${_suggestions.first.text}'),
+    );
+    final last = find.byKey(
+      ValueKey('kapy-ask-suggestion-${_suggestions.last.text}'),
+    );
+
+    Future<void> openCramped(WidgetTester tester) => _open(
+      tester,
+      ai: _ai(),
+      textScale: 2,
+      keyboard: 291,
+      size: const Size(375, 667),
+    );
+
+    testWidgets('open at the first one, whole, where they do not all fit', (
+      tester,
+    ) async {
+      await openCramped(tester);
+      expect(tester.takeException(), isNull);
+      final card = tester.getRect(
+        find.byKey(const ValueKey('kapy-ask-suggestions')),
+      );
+      expect(tester.getRect(first).top, greaterThanOrEqualTo(card.top));
+      expect(first.hitTestable(), findsOneWidget);
+      expect(last.hitTestable(), findsNothing, reason: 'the card is cut');
+    });
+
+    testWidgets('fade where more follows, and only where they do not fit', (
+      tester,
+    ) async {
+      await openCramped(tester);
+      expect(fade, findsOneWidget);
+      await tester.ensureVisible(last);
+      await tester.pumpAndSettle();
+      expect(last.hitTestable(), findsOneWidget);
+      expect(fade, findsOneWidget, reason: 'the first now follows above');
+
+      await _open(tester, ai: _ai());
+      expect(fade, findsNothing);
+      expect(first.hitTestable(), findsOneWidget);
+      expect(last.hitTestable(), findsOneWidget);
+    });
   });
 
   // What a screen reader and phone_v2's check find: each button's own node,
