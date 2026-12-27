@@ -351,11 +351,23 @@ void main() {
     await check('back from the smallest window');
 
     // Full screen, where macOS shows its buttons in the menu bar, and back.
+    // ignore: avoid_print
+    print(
+      'BUTTONS bounds before full screen ${await windowManager.getBounds()}',
+    );
     await windowManager.setFullScreen(true);
     await Future<void>.delayed(const Duration(seconds: 2));
     await check('full screen');
     await windowManager.setFullScreen(false);
+    // ignore: avoid_print
+    print(
+      'BUTTONS bounds leaving full screen ${await windowManager.getBounds()}',
+    );
     await Future<void>.delayed(const Duration(seconds: 2));
+    // ignore: avoid_print
+    print(
+      'BUTTONS bounds 2 s after full screen ${await windowManager.getBounds()}',
+    );
     await check('back from full screen');
 
     // Just the note, with its keys, and back.

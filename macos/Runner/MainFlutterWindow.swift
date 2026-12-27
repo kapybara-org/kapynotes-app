@@ -236,6 +236,11 @@ final class WindowButtons {
   /// From the window's top edge to the buttons' middle line: the row's.
   private var middle: CGFloat = 32
 
+  /// From one button's left to the next's, as AppKit first lays them out,
+  /// before they are moved: it differs between macOS versions, and read
+  /// later it could catch one moved and the next not yet.
+  private var pitch: CGFloat?
+
   /// How long they take to fade, as the row does.
   static let fade: TimeInterval = 0.18
 
@@ -376,6 +381,11 @@ final class WindowButtons {
       let zoom = window.standardWindowButton(.zoomButton),
       let container = close.superview?.superview
     else { return }
+    if pitch == nil {
+      let first = minimise.frame.origin.x - close.frame.origin.x
+      if first > close.frame.width { pitch = first }
+    }
+    guard let pitch = self.pitch else { return }
     let height = middle * 2
     var bar = container.frame
     if bar.size.height != height || bar.origin.y != window.frame.height - height {
@@ -383,7 +393,6 @@ final class WindowButtons {
       bar.origin.y = window.frame.height - height
       container.frame = bar
     }
-    let pitch = minimise.frame.origin.x - close.frame.origin.x
     for (index, button) in [close, minimise, zoom].enumerated() {
       let origin = NSPoint(
         x: WindowButtons.left + CGFloat(index) * pitch,
