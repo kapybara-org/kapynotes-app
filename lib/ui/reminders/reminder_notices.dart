@@ -138,10 +138,15 @@ class CantRemindLine extends StatelessWidget {
     required this.syncOn,
     required this.onAskPermission,
     required this.onOpenSettings,
+    this.question = false,
   });
 
   final ReminderDevice device;
   final bool hasAsked;
+
+  /// Whether it speaks of the day's question rather than a reminder: what
+  /// this device can't do is ask.
+  final bool question;
 
   /// Whether another device can still remind: "Your other devices still
   /// will." shows only then, its last two words held together so "will."
@@ -156,12 +161,21 @@ class CantRemindLine extends StatelessWidget {
     if (!hasAsked && device != ReminderDevice.linux) {
       return ReminderNotice(
         icon: ReminderIcons.bell,
-        text: 'Kapy Notes needs your OK to show reminders on ${device.words}.',
+        text: question
+            ? 'Kapy Notes needs your OK to ask on ${device.words}.'
+            : 'Kapy Notes needs your OK to show reminders on ${device.words}.',
         action: 'Allow notifications',
         onAction: onAskPermission,
       );
     }
     final text = switch (device) {
+      ReminderDevice.phone when question =>
+        'Notifications are off for Kapy Notes, so ${device.words} can’t ask.',
+      ReminderDevice.linux when question =>
+        'Kapy Notes needs to be running on this computer to ask.',
+      _ when question =>
+        'Notifications are off for Kapy Notes on ${device.words}, so it '
+            'can’t ask.',
       ReminderDevice.phone =>
         'Notifications are off for Kapy Notes, so ${device.words} won’t '
             'show the reminder.$others',

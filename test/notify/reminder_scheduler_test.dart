@@ -320,7 +320,7 @@ void main() {
       s.taps.offer('note-42');
       s.taps.offer(null);
       expect(s.taps.pending, isNull);
-      host.onTap!(tap.payload(at: now, exact: false));
+      host.onTap!(tap.payload(at: now, exact: false), null);
       expect(s.taps.take(), tap);
       s.dispose();
     });

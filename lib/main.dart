@@ -46,6 +46,7 @@ import 'data/task_library.dart';
 import 'data/update_checker.dart';
 import 'data/usage_counts.dart';
 import 'notify/app_reminders.dart';
+import 'notify/day_check_in.dart';
 import 'notify/meeting_reminders.dart';
 import 'speech/sherpa_transcriber.dart';
 import 'speech/speech_api.dart';
@@ -134,6 +135,12 @@ Future<void> main([List<String> args = const []]) async {
       switchChanges: calendars.prefs,
       lastRead: () => calendars.prefs.meetingsRead,
       onRead: calendars.prefs.markMeetingsRead,
+    ),
+    checkIn: DayCheckIn(
+      prefs: prefs.checkIn,
+      notes: notes,
+      days: days,
+      displayTime: prefs.displayTime,
     ),
   );
   // Kapy AI's chats: on this device, and synced while signed in with Pro.

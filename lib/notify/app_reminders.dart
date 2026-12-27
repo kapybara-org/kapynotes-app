@@ -7,6 +7,7 @@ import '../data/note.dart';
 import '../data/note_days.dart';
 import '../data/notes_store.dart';
 import '../data/task_library.dart';
+import 'day_check_in.dart';
 import 'meeting_reminders.dart';
 import 'plugin_reminder_host.dart';
 import 'reminder_host.dart';
@@ -18,13 +19,14 @@ import 'reminder_source.dart';
 const String remindersFileName = 'reminders.json';
 
 /// The app's scheduler: the plugin, fed the notes, their days, the tasks and,
-/// while its switch is on, the meetings starting in the next day, and run
-/// again whenever any of them changes.
+/// while their switches are on, the meetings starting in the next day and
+/// the day's question, and run again whenever any of them changes.
 ReminderScheduler appReminders({
   required NotesStore notes,
   required NoteDayStore days,
   TaskLibrary? tasks,
   MeetingReminders? meetings,
+  DayCheckIn? checkIn,
   @visibleForTesting ReminderHost? host,
   @visibleForTesting LocalStore? store,
 }) {
@@ -44,7 +46,14 @@ ReminderScheduler appReminders({
         unawaited(meetings.start(heldBySystem: system.holdsSchedule));
       }
     },
-    changes: Listenable.merge([notes, days, ?tasks, ?meetings]),
+    changes: Listenable.merge([
+      notes,
+      days,
+      ?tasks,
+      ?meetings,
+      ?checkIn?.prefs,
+    ]),
+    stale: checkIn == null ? null : () => checkIn.stale,
     read: () {
       final byId = <String, Note>{
         for (final note in notes.allNotes) note.id: note,
@@ -58,6 +67,7 @@ ReminderScheduler appReminders({
           docOf: (id) => library?.docs.get(id)?.doc,
         ),
         ...?meetings?.reminders,
+        ...?checkIn?.reminders,
       ];
     },
   );
@@ -76,7 +86,7 @@ Future<void> rescheduleSavedReminders() async {
     read: () => plan,
   );
   try {
-    await scheduler.host.initialize(onTap: (_) {}, onClockChanged: () {});
+    await scheduler.host.initialize(onTap: (_, _) {}, onClockChanged: () {});
     await scheduler.refresh();
     await store.flush();
   } finally {

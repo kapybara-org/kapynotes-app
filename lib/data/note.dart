@@ -127,6 +127,13 @@ class Note {
   /// text, so every surface, device and older build lists it the same way.
   static const String blankBody = '$untitled\n';
 
+  /// The name of the note a day's question is answered in, and what one
+  /// starts as: its name, and the line the cursor waits on. Until something
+  /// is written under the name it is as empty and as blank as a new note,
+  /// so it is held back from sync and goes when it is left.
+  static const String dayEntryTitle = 'My day';
+  static const String dayEntryBody = '$dayEntryTitle\n';
+
   /// How many characters of a first line a title holds, give or take the
   /// word it ends in; see [titleCut].
   static const int titleLimit = 60;
@@ -385,13 +392,17 @@ class Note {
   /// No words, and no strokes if it is a drawing. A blank canvas is as empty
   /// as a blank page.
   bool get isEmpty =>
-      (body.trim().isEmpty || body.trim() == untitled) &&
+      (body.trim().isEmpty ||
+          body.trim() == untitled ||
+          body.trim() == dayEntryTitle) &&
       (drawing?.isEmpty ?? true);
 
-  /// Exactly as "new note" starts it: [blankBody], with no picture,
-  /// recording or canvas.
+  /// Exactly as "new note" starts it: [blankBody], or [dayEntryBody] as the
+  /// day's question starts one, with no picture, recording or canvas.
   bool get isBlank =>
-      body == blankBody && attachments.isEmpty && drawing == null;
+      (body == blankBody || body == dayEntryBody) &&
+      attachments.isEmpty &&
+      drawing == null;
 
   /// Whether the first line is still the title a new note starts with.
   bool get hasDefaultTitle => firstLine == untitled;

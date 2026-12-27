@@ -59,17 +59,21 @@ class ReminderScope extends InheritedNotifier<Listenable> {
   /// elsewhere in the app first calls [leave], which closes When. Settings,
   /// already open, passes [keepRunning] to take Linux's link to Keep running
   /// itself. With [synced] false, for what only this device reminds of, the
-  /// line never says the other devices will.
+  /// line never says the other devices will. With [question], for the
+  /// day's question, it says this device can't ask, and says nothing of a
+  /// late alarm: a question a few minutes late is still asked that day.
   Widget? notice({
     required VoidCallback leave,
     VoidCallback? keepRunning,
     bool synced = true,
+    bool question = false,
   }) {
     if (cantRemind) {
       return CantRemindLine(
         device: device,
         hasAsked: reminders.hasAsked,
-        syncOn: synced && syncOn(),
+        question: question,
+        syncOn: !question && synced && syncOn(),
         onAskPermission: askPermission,
         onOpenSettings: device != ReminderDevice.linux
             ? () => unawaited(_openSettings())
@@ -83,7 +87,7 @@ class ReminderScope extends InheritedNotifier<Listenable> {
                   },
       );
     }
-    if (reminders.mayComeLate.value) {
+    if (reminders.mayComeLate.value && !question) {
       return MayComeLateLine(onAllow: () => unawaited(reminders.allowOnTime()));
     }
     return null;

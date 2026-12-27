@@ -41,7 +41,14 @@ extension SettingsSectionCopy on SettingsSection {
   List<String> get keywords => switch (this) {
     SettingsSection.general => const ['window', 'startup', 'running'],
     SettingsSection.appearance => const ['theme', 'look', 'dark mode'],
-    SettingsSection.notes => const ['typing', 'paper', 'font', 'tags'],
+    SettingsSection.notes => const [
+      'typing',
+      'paper',
+      'font',
+      'tags',
+      'how was your day',
+      'notification',
+    ],
     SettingsSection.calendars => const [
       'meetings',
       'events',
@@ -84,7 +91,7 @@ extension SettingsSectionCopy on SettingsSection {
           ? 'Opening, numbers, time zone'
           : 'Startup, window, opening, numbers',
     SettingsSection.appearance => 'Light or dark, theme, size',
-    SettingsSection.notes => 'Paper, font, typing, tags',
+    SettingsSection.notes => 'Each day, paper, font, typing, tags',
     SettingsSection.calendars => 'Your calendars, and what they show',
     SettingsSection.voice => 'Recording, speech to text, translation',
     SettingsSection.kapyAi =>

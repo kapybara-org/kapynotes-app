@@ -59,6 +59,8 @@ import '../data/daily_separator.dart';
 import '../data/editor_workspace.dart';
 import '../data/folders.dart';
 import '../data/note_days.dart';
+import '../notify/check_in_offer.dart';
+import '../notify/day_check_in.dart';
 import '../notify/reminder.dart' show ReminderKind, ReminderTaps;
 import '../data/layout_prefs.dart';
 import '../data/local_store.dart';
@@ -161,7 +163,9 @@ import 'note_hover_preview.dart';
 import 'note_picks.dart';
 import 'note_tabs.dart';
 import 'notes_grouping.dart';
+import 'check_in/check_in_offer_row.dart';
 import 'reminders/reminder_notices.dart' show ReminderIcons;
+import 'reminders/reminder_scope.dart';
 import 'reminders/when_route.dart'
     show addChosen, editNoteTime, globalRectOf, noteTimeAction;
 import 'notes_list.dart';
@@ -893,8 +897,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         store: widget.store,
         calm: _calmForTrialNotice,
       )..addListener(_onTrialNotice);
-      HardwareKeyboard.instance.addHandler(_noteKey);
     }
+    _checkInOffer = CheckInOffer(
+      prefs: widget.prefs.checkIn,
+      calm: _calmForCheckInOffer,
+    )..addListener(_onTrialNotice);
+    HardwareKeyboard.instance.addHandler(_noteKey);
     if (widget.account case final account?) {
       _placesWatch = DevicePlacesWatch(
         account: account,
@@ -917,6 +925,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       openTasks: () => _showSpace(LibrarySpace.tasks),
       openTask: _openTask,
       openMeeting: _openMeeting,
+      openDayEntry: _openDayEntry,
       showMeeting: _showMeeting,
       find: () => unawaited(_openCommandMenu()),
       newTask: _newTask,
@@ -976,8 +985,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     widget.tags?.removeListener(_onTopicsChanged);
     widget.folders?.removeListener(_onTopicsChanged);
     widget.account?.noteLimit?.removeListener(_onNoteLimitChanged);
-    if (_trialNotice != null) HardwareKeyboard.instance.removeHandler(_noteKey);
+    HardwareKeyboard.instance.removeHandler(_noteKey);
     _trialNotice?.dispose();
+    _checkInOffer?.dispose();
     widget.account?.removeListener(_offerRecoveryKey);
     widget.account?.removeListener(_rememberSignedIn);
     widget.account?.removeListener(_tellStorageFull);
@@ -3862,7 +3872,51 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         _openTask(tap.recordId);
       case ReminderKind.meeting:
         _openMeeting(tap.recordId);
+      case ReminderKind.checkIn:
+        _openDayEntry();
     }
+  }
+
+  /// The day's question, tapped or answered with Write: today's entry with
+  /// the cursor at its end, or a new one under its name, which goes again
+  /// if it's left with nothing written. A new one is made in no notebook,
+  /// never hidden, and on today whatever day is on screen.
+  void _openDayEntry() {
+    if (!mounted) return;
+    final checkIn = DayCheckIn(
+      prefs: widget.prefs.checkIn,
+      notes: widget.notes,
+      days: widget.days,
+      displayTime: widget.prefs.displayTime,
+    );
+    if (checkIn.todaysEntry case final entry?) {
+      _openTaskNote(entry.id);
+      _focusSelectedEditorAtEnd();
+      return;
+    }
+    if (!(_noteLimit?.canCreate ?? true)) {
+      unawaited(_explainNoteLimit(creating: true));
+      return;
+    }
+    final note = widget.notes.create(body: Note.dayEntryBody, authored: false);
+    _freshNoteIds.add(note.id);
+    widget.days?.startOn(note.id, checkIn.today);
+    setState(() {
+      _archiveQuery = '';
+      _archiveMode = false;
+      _trashMode = false;
+      _leaveTasks();
+      _hiddenMode = false;
+      _sidebarTab = SidebarTab.mine;
+      _leavePinned();
+      _setDrawingsOnly(false);
+      _listOverlaid = false;
+      _showSpace(LibrarySpace.notes);
+      _showMade(note.id);
+      _phonePageOpen = true;
+    });
+    widget.prefs.lastOpenedNoteId = note.id;
+    _focusSelectedEditorAtEnd();
   }
 
   /// Opens a note made outside the page, as the menu bar panel's capture field
@@ -5018,6 +5072,33 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             focus.findAncestorWidgetOfExactType<EditableText>() == null);
   }
 
+  /// The offer of the day's question to somebody who had the app before
+  /// it, in the trial notice's place. See [CheckInOffer].
+  CheckInOffer? _checkInOffer;
+
+  /// The trial notice's calm, with no other notice in the list's place or
+  /// beside it, and reminders on this device to ask with.
+  bool _calmForCheckInOffer() =>
+      _calmForTrialNotice() &&
+      _trialNotice?.showing == null &&
+      !(widget.storeUpdates?.noticeShown ?? false) &&
+      !_deviceWaiting &&
+      ReminderScope.maybeOf(context) != null;
+
+  void _askEachDayFromOffer() {
+    final offer = _checkInOffer;
+    final reminders = ReminderScope.maybeOf(context)?.reminders;
+    if (offer == null || reminders == null) return;
+    unawaited(
+      askEachDayFromOffer(
+        context,
+        offer: offer,
+        prefs: widget.prefs.checkIn,
+        reminders: reminders,
+      ),
+    );
+  }
+
   /// The page that sells Pro, with what somebody came for first, and back.
   /// The future ends when the page closes.
   Future<void> _seePro([ProFocus focus = ProFocus.notes]) async {
@@ -5058,20 +5139,32 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
-  /// The trial notice in a list's place for it, and on a phone's Home the
-  /// update notice whenever the trial's isn't showing.
+  /// The trial notice in a list's place for it; on a phone's Home the
+  /// update notice whenever the trial's isn't showing; and the offer of the
+  /// day's question when neither is.
   Widget? _listNotice({StoreUpdates? updates}) {
     _trialNoticeSlotShown = true;
     final notice = _trialNotice;
-    if (notice == null) {
-      return updates == null ? null : StoreUpdateRow(updates: updates);
-    }
-    WidgetsBinding.instance.addPostFrameCallback((_) => notice.look());
+    final offer = _checkInOffer;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      notice?.look();
+      offer?.look();
+    });
     return ListenableBuilder(
-      listenable: notice,
-      builder: (context, _) => notice.showing == null && updates != null
-          ? StoreUpdateRow(updates: updates)
-          : TrialNoticeRow(notice: notice, onSeePro: _seePro),
+      listenable: Listenable.merge([notice, offer, updates]),
+      builder: (context, _) {
+        if (notice != null && notice.showing != null) {
+          return TrialNoticeRow(notice: notice, onSeePro: _seePro);
+        }
+        if (offer != null && offer.showing) {
+          return CheckInOfferRow(offer: offer, onAsk: _askEachDayFromOffer);
+        }
+        if (updates != null) return StoreUpdateRow(updates: updates);
+        if (notice != null) {
+          return TrialNoticeRow(notice: notice, onSeePro: _seePro);
+        }
+        return const SizedBox(width: double.infinity);
+      },
     );
   }
 
