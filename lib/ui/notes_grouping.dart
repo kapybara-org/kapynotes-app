@@ -87,6 +87,24 @@ DateTime noteDay(
   DateTime? ownDay,
 }) => ownDay ?? dayShown(note.updatedAt, displayTime);
 
+/// [noteDay] for many notes in a row. Making a local midnight asks the
+/// system for its time zone, so each day's is made once however many notes
+/// it holds: a notebook's page and the week's dots go through every note on
+/// each redraw.
+DateTime Function(Note note, {DateTime? ownDay}) noteDays(
+  DateTime Function(DateTime) displayTime,
+) {
+  final midnights = <int, DateTime>{};
+  return (note, {ownDay}) {
+    if (ownDay != null) return ownDay;
+    final shown = displayTime(note.updatedAt);
+    return midnights.putIfAbsent(
+      (shown.year * 100 + shown.month) * 100 + shown.day,
+      () => DateTime(shown.year, shown.month, shown.day),
+    );
+  };
+}
+
 /// Whether a note given the day [own] waits for a day after [today]: it stays
 /// off the lists until that day, found by its day in the week or the month,
 /// or by search.
@@ -120,23 +138,29 @@ List<NoteGroup> groupNotes(
   DateTime? Function(Note note)? ownDay,
 }) {
   final groups = <Object?, NoteGroup>{};
-  void add(Object? key, String label, Note note, {DateTime? day}) => groups
-      .putIfAbsent(
-        key,
-        () => (label: label, detail: null, notes: <Note>[], day: day),
-      )
-      .notes
-      .add(note);
+  void add(Object? key, String Function() label, Note note, {DateTime? day}) =>
+      groups
+          .putIfAbsent(
+            key,
+            () => (label: label(), detail: null, notes: <Note>[], day: day),
+          )
+          .notes
+          .add(note);
 
   switch (grouping) {
     case NotesGrouping.byDate:
+      final dayOf = noteDays(displayTime);
       for (final note in notes) {
         final own = ownDay?.call(note);
         if (waitsForLaterDay(own, today)) continue;
-        final day = noteDay(note, displayTime, ownDay: own);
+        final day = dayOf(note, ownDay: own);
         // The page's week already says which day Today and Yesterday are.
-        final (label, _) = SidebarTimestamp.dayHeading(day, today: today);
-        add(day, label, note, day: day);
+        add(
+          day,
+          () => SidebarTimestamp.dayHeading(day, today: today).$1,
+          note,
+          day: day,
+        );
       }
       final days = groups.keys.cast<DateTime>().toList()
         ..sort((a, b) => b.compareTo(a));
@@ -144,7 +168,7 @@ List<NoteGroup> groupNotes(
     case NotesGrouping.byTag:
       for (final note in notes) {
         final tag = firstTag(note);
-        add(tag?.toLowerCase(), tag ?? 'No tag', note);
+        add(tag?.toLowerCase(), () => tag ?? 'No tag', note);
       }
       final names = groups.keys.whereType<String>().toList()..sort();
       return [for (final name in names) groups[name]!, ?groups[null]];
@@ -157,7 +181,7 @@ List<NoteGroup> groupNotes(
             ? null
             : String.fromCharCode(first).toUpperCase();
         final key = letter != null && _letter.hasMatch(letter) ? letter : null;
-        add(key, key ?? '#', note);
+        add(key, () => key ?? '#', note);
       }
       return [
         for (final entry in groups.entries)

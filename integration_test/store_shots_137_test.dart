@@ -1038,15 +1038,23 @@ void main() {
   }, skip: _skip('phone-voice'));
 
   /// The window at [size], centred, as the app's own start sets it up
-  /// (main.dart's _configureWindow): the toolbar row is the title bar.
-  Future<void> window(Size size, {bool corner = false}) async {
+  /// (main.dart's _configureWindow): the toolbar row is the title bar. A
+  /// [corner] window has its top left corner at [corner] instead. Either is
+  /// in place before the scene opens: what lies past every screen while the
+  /// app draws stays black when it comes into view, so the window is never
+  /// moved after it.
+  Future<void> window(Size size, {Offset? corner}) async {
     if (!Platform.isMacOS && !Platform.isWindows && !Platform.isLinux) return;
     await windowManager.ensureInitialized();
-    if (corner) {
-      await windowManager.setBounds(Offset.zero & size);
+    if (corner != null) {
+      await windowManager.setBounds(corner & size);
     } else {
       await windowManager.setSize(size);
       await windowManager.center();
+      final bounds = await windowManager.getBounds();
+      if (bounds.top < 0) {
+        await windowManager.setPosition(Offset(bounds.left, 0));
+      }
     }
     await windowManager.setTitleBarStyle(
       TitleBarStyle.hidden,
@@ -1058,9 +1066,17 @@ void main() {
   /// Presses the toolbar button [name] if it's there. Toolbar buttons sit
   /// in the window's title bar, so they are pressed rather than tapped
   /// through its drag area.
+  ///
+  /// On a Mac the list button leads a row across the window and hides the
+  /// list while it shows ("Hide notes"), so it is pressed to show the list
+  /// only when the list is hidden.
   Future<void> press(WidgetTester tester, String name) async {
     if (key(name).evaluate().isEmpty) return;
-    (tester.widget(key(name)) as dynamic).onPressed();
+    final button = tester.widget(key(name)) as dynamic;
+    if (name == 'page-show-list' && '${button.tooltip}'.startsWith('Hide')) {
+      return;
+    }
+    button.onPressed();
     await tester.pumpAndSettle();
   }
 
@@ -1112,11 +1128,15 @@ void main() {
     }, skip: _skip('mac-readme-${look.name}'));
   }
 
-  /// The Microsoft Store's window, in the top left corner of a 150% screen,
-  /// a little past 1920 by 1080 once Windows takes its frame off, so
-  /// tool/store_board.py cuts it to the screen as the listing's pictures
-  /// show it.
-  Future<void> storeWindow() => window(const Size(1291, 730), corner: true);
+  /// The Microsoft Store's window, a little past 1920 by 1080 on a 150%
+  /// screen once Windows takes its frame off, its 2 px frame just past the
+  /// screen's left and top edges. Windows' invisible border at 150% is 6 px
+  /// on the left and none at the top under the app's own title bar, and
+  /// window_manager drops the fraction of a pixel, so -5.4 and -1.4 put the
+  /// window's corner 8 and 2 px past them. The driver reads the screen: the
+  /// listing's 1920 by 1080.
+  Future<void> storeWindow() =>
+      window(const Size(1291, 730), corner: const Offset(-5.4, -1.4));
 
   /// [title] opened from Notes, with the notes list beside it.
   Future<void> deskNote(WidgetTester tester, String title) async {
@@ -1250,7 +1270,9 @@ void main() {
     tester,
   ) async {
     await storeWindow();
-    final day = await open(tester, openNote: 'budget');
+    // Arjun's note too, so Work holds the four notes it holds in every
+    // other picture.
+    final day = await open(tester, meetingNote: true, openNote: 'budget');
     await deskNote(tester, 'Lisbon trip budget');
     await tap(tester, key('rail-notebooks'));
     final trips = day.notebook('Trips');
@@ -1277,9 +1299,19 @@ void main() {
     // Claude Code and Codex, each given its setup by the app and then used
     // once with it, as either app's first call would.
     for (final kind in ['claudeCode', 'codex']) {
+      await Clipboard.setData(const ClipboardData(text: ''));
       await tap(tester, key('mcp-connect-$kind'));
-      final setup = await Clipboard.getData(Clipboard.kTextPlain);
-      await tester.runAsync(() => _mcpHello(setup?.text ?? ''));
+      // The app copies the setup once it has made the key, which can come
+      // after the frames settle.
+      var setup = '';
+      for (var wait = 0; wait < 40 && !setup.contains('Bearer'); wait++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 250)),
+        );
+        await tester.pump();
+        setup = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
+      }
+      await tester.runAsync(() => _mcpHello(setup));
       // Away and back, which folds the setup that was shown.
       await tap(tester, key('settings-section-general'));
       await tap(tester, key('settings-section-connectedApps'));

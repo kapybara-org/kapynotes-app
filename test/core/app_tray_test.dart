@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/app_tray.dart';
 import 'package:kapy_notes/core/platform.dart';
+import 'package:tray_manager/tray_manager.dart';
 
 /// The tray icon's menu, which is easy to break and impossible to notice.
 ///
@@ -42,21 +43,24 @@ void main() {
   Object? frontArgOf(MethodCall call) =>
       (call.arguments as Map)['bringAppToFront'];
 
-  test('a right-click on Windows opens a menu that a click elsewhere closes', () async {
-    AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
+  test(
+    'a right-click on Windows opens a menu that a click elsewhere closes',
+    () async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
 
-    tray().onTrayIconRightMouseDown();
-    await Future<void>.delayed(Duration.zero);
+      tray().onTrayIconRightMouseDown();
+      await Future<void>.delayed(Duration.zero);
 
-    expect(calls.single.method, 'popUpContextMenu');
-    // The whole fix. `TrackPopupMenu` ignores clicks outside itself unless the
-    // owning window is foreground, and this is what asks for that.
-    expect(
-      frontArgOf(calls.single),
-      isTrue,
-      reason: 'without this the Windows tray menu cannot be dismissed',
-    );
-  });
+      expect(calls.single.method, 'popUpContextMenu');
+      // The whole fix. `TrackPopupMenu` ignores clicks outside itself unless the
+      // owning window is foreground, and this is what asks for that.
+      expect(
+        frontArgOf(calls.single),
+        isTrue,
+        reason: 'without this the Windows tray menu cannot be dismissed',
+      );
+    },
+  );
 
   test('macOS is left alone, since the parameter is Windows-only', () async {
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
@@ -134,7 +138,7 @@ void main() {
     final items = ((menu.arguments as Map)['menu'] as Map)['items'] as List;
     expect(
       [for (final item in items) (item as Map)['label']],
-      ['Open Kapy Notes', 'New Note', '', 'Quit Kapy Notes'],
+      ['Open Kapy Notes', 'New note', '', 'Quit Kapy Notes'],
     );
   });
 
@@ -205,7 +209,10 @@ void main() {
 
       await press();
       expect(clicks, 1);
-      expect(calls.map((call) => call.method), isNot(contains('popUpContextMenu')));
+      expect(
+        calls.map((call) => call.method),
+        isNot(contains('popUpContextMenu')),
+      );
     });
 
     test('opens the menu where there is no panel', () async {
@@ -234,6 +241,372 @@ void main() {
       await tray().setVisible(true);
       await Future<void>.delayed(Duration.zero);
       expect(iconCalls, isEmpty);
+    });
+  });
+
+  group('the meetings on the icon', () {
+    const icon = MethodChannel('kapynotes/menubar_icon');
+    late List<MethodCall> iconCalls;
+
+    setUp(() {
+      iconCalls = [];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(icon, (call) async {
+            iconCalls.add(call);
+            return true;
+          });
+    });
+
+    tearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(icon, null);
+    });
+
+    const soon = (
+      name: 'Standup',
+      count: 1,
+      when: 'in 12m',
+      at: 'in 12 min',
+      now: false,
+      onlyMeetings: false,
+    );
+    const TrayMeetings meetings = (
+      countdown: soon,
+      rows: ['Standup · in 12 min', 'R&D review · 14:00'],
+      join: 'Join Standup',
+    );
+
+    List<Object?> menuLabels(MethodCall call) => [
+      for (final item
+          in ((call.arguments as Map)['menu'] as Map)['items'] as List)
+        (item as Map)['type'] == 'separator' ? '—' : item['label'],
+    ];
+
+    test('on a Mac: beside the icon only, the menu as it was', () async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      final subject = tray();
+      await subject.setMeetings(meetings);
+      await subject.setVisible(true);
+      final menu = calls.lastWhere((call) => call.method == 'setContextMenu');
+      expect(menuLabels(menu), isNot(contains('Standup · in 12 min')));
+      expect(menuLabels(menu), isNot(contains('Join Standup')));
+      expect(menuLabels(menu).first, 'Open Kapy Notes');
+      expect(iconCalls.map((call) => call.method), contains('setCountdown'));
+    });
+
+    test('on Windows: at the top of the menu, and the countdown in the '
+        'tooltip', () async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
+      final subject = tray();
+      await subject.setVisible(true);
+      calls.clear();
+
+      await subject.setMeetings(meetings);
+
+      final menu = calls.firstWhere((call) => call.method == 'setContextMenu');
+      expect(menuLabels(menu), [
+        'Standup · in 12 min',
+        // An ampersand alone would underline the next letter instead.
+        'R&&D review · 14:00',
+        '—',
+        'Join Standup',
+        '—',
+        'Open Kapy Notes',
+        'New note',
+        '—',
+        'Quit Kapy Notes',
+      ]);
+      final tip = calls.lastWhere((call) => call.method == 'setToolTip');
+      expect(
+        (tip.arguments as Map)['toolTip'],
+        'Kapy Notes · Standup in 12 min',
+      );
+      expect(iconCalls, isEmpty);
+    });
+
+    test('on Windows the tooltip keeps what the caller set before the '
+        'countdown', () async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
+      final subject = tray();
+      await subject.setMeetings(meetings);
+      await subject.setVisible(true, toolTip: 'Kapy Notes');
+      final tip = calls.firstWhere((call) => call.method == 'setToolTip');
+      expect(
+        (tip.arguments as Map)['toolTip'],
+        'Kapy Notes · Standup in 12 min',
+      );
+      calls.clear();
+      await subject.setMeetings((countdown: null, rows: [], join: null));
+      expect(menuLabels(calls.first), [
+        'Open Kapy Notes',
+        'New note',
+        '—',
+        'Quit Kapy Notes',
+      ]);
+      expect((calls.last.arguments as Map)['toolTip'], 'Kapy Notes');
+    });
+
+    test('on Linux: the label beside the icon, cut by characters, and the '
+        'menu', () async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
+      final subject = tray();
+      await subject.setVisible(true);
+      calls.clear();
+
+      await subject.setMeetings(meetings);
+      expect(menuLabels(calls.first).first, 'Standup · in 12 min');
+      expect((calls.last.arguments as Map)['title'], 'Standup • in 12m');
+      expect(calls.map((call) => call.method), isNot(contains('setToolTip')));
+
+      await subject.setMeetings((
+        countdown: (
+          name: 'Quarterly planning with the whole design team',
+          count: 1,
+          when: 'now',
+          at: 'now',
+          now: true,
+          onlyMeetings: false,
+        ),
+        rows: meetings.rows,
+        join: meetings.join,
+      ));
+      expect((calls.last.arguments as Map)['title'], 'Quarter… • now');
+
+      await subject.setMeetings((
+        countdown: (
+          name: null,
+          count: 2,
+          when: '9:30',
+          at: '9:30',
+          now: false,
+          onlyMeetings: true,
+        ),
+        rows: meetings.rows,
+        join: meetings.join,
+      ));
+      expect(
+        (calls.last.arguments as Map)['title'],
+        '2 meetings • 9:30',
+        reason: 'only meetings with someone else count',
+      );
+
+      await subject.setMeetings((
+        countdown: (
+          name: null,
+          count: 1,
+          when: '9:30',
+          at: '9:30',
+          now: false,
+          onlyMeetings: false,
+        ),
+        rows: meetings.rows,
+        join: meetings.join,
+      ));
+      expect((calls.last.arguments as Map)['title'], '9:30');
+
+      await subject.setMeetings((
+        countdown: (
+          name: null,
+          count: 2,
+          when: 'in 2h 10m',
+          at: '12:30',
+          now: false,
+          onlyMeetings: false,
+        ),
+        rows: meetings.rows,
+        join: meetings.join,
+      ));
+      expect(
+        (calls.last.arguments as Map)['title'],
+        '2 events • in 2h 10m',
+        reason: 'the label counts down, as the Mac does',
+      );
+
+      await subject.setMeetings((
+        countdown: (
+          name: null,
+          count: 1,
+          when: 'in 19h',
+          at: 'tomorrow 9:30',
+          now: false,
+          onlyMeetings: false,
+        ),
+        rows: meetings.rows,
+        join: meetings.join,
+      ));
+      expect((calls.last.arguments as Map)['title'], 'in 19h');
+
+      await subject.setMeetings((countdown: null, rows: const [], join: null));
+      expect((calls.last.arguments as Map)['title'], '');
+    });
+
+    test('on the Mac: the countdown goes to the icon, which cuts it to fit, '
+        'and the menu stays as it was', () async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      final subject = tray();
+      await subject.setVisible(true);
+      calls.clear();
+      iconCalls.clear();
+
+      await subject.setMeetings(meetings);
+      expect(calls, isEmpty);
+      final countdown = iconCalls.singleWhere(
+        (call) => call.method == 'setCountdown',
+      );
+      expect(countdown.arguments, {
+        'label': 'Standup',
+        'when': 'in 12m',
+        'spoken': 'Standup, in 12 minutes',
+      });
+
+      await subject.setMeetings((
+        countdown: (
+          name: 'Bengaluru sync',
+          count: 1,
+          when: '53m left',
+          at: '53 min left',
+          now: true,
+          onlyMeetings: false,
+        ),
+        rows: meetings.rows,
+        join: meetings.join,
+      ));
+      expect(iconCalls.last.arguments, {
+        'label': 'Bengalu…',
+        'when': '53m left',
+        'spoken': 'Bengaluru sync, 53 minutes left',
+      });
+
+      await subject.setMeetings((
+        countdown: (
+          name: null,
+          count: 1,
+          when: '53m left',
+          at: '53 min left',
+          now: true,
+          onlyMeetings: false,
+        ),
+        rows: meetings.rows,
+        join: meetings.join,
+      ));
+      expect(iconCalls.last.arguments, {
+        'when': '53m left',
+        'spoken': 'Next event, 53 minutes left',
+      }, reason: 'only the time: nothing before it');
+
+      await subject.setMeetings((countdown: null, rows: [], join: null));
+      expect(iconCalls.last.method, 'setCountdown');
+      expect(iconCalls.last.arguments, isNull);
+    });
+
+    test('meetings set before the icon shows appear with it', () async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
+      final subject = tray();
+      await subject.setMeetings(meetings);
+      expect(calls, isEmpty);
+
+      await subject.setVisible(true);
+      expect(menuLabels(calls[1]).first, 'Standup · in 12 min');
+      expect((calls.last.arguments as Map)['title'], 'Standup • in 12m');
+    });
+
+    test('the way to what the icon shows: on a Mac beside Settings, on '
+        'Windows and Linux under the meetings', () async {
+      var chosen = 0;
+      AppTray subject() => AppTray(
+        onOpen: () {},
+        onNewNote: () {},
+        onNewTask: () {},
+        onSettings: () {},
+        onQuit: () {},
+        onClick: () async => false,
+        onChooseMeetings: () => chosen++,
+      );
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      await subject().setVisible(true);
+      expect(menuLabels(calls.lastWhere((c) => c.method == 'setContextMenu')), [
+        'Open Kapy Notes',
+        'New Note',
+        'New Task',
+        '—',
+        'Choose What Shows Here…',
+        'Settings…',
+        'Quit Kapy Notes',
+      ]);
+
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
+      final windows = subject();
+      await windows.setVisible(true);
+      expect(
+        menuLabels(calls.lastWhere((c) => c.method == 'setContextMenu')),
+        isNot(contains('Choose what shows here…')),
+        reason: 'with no meetings listed, there is nothing to choose from',
+      );
+      await windows.setMeetings(meetings);
+      expect(menuLabels(calls.lastWhere((c) => c.method == 'setContextMenu')), [
+        'Standup · in 12 min',
+        'R&&D review · 14:00',
+        '—',
+        'Join Standup',
+        '—',
+        'Choose what shows here…',
+        '—',
+        'Open Kapy Notes',
+        'New note',
+        '—',
+        'Quit Kapy Notes',
+      ]);
+      windows.onTrayMenuItemClick(MenuItem(key: 'choose-meetings', label: ''));
+      expect(chosen, 1);
+    });
+
+    test('a meeting row opens that meeting, and Join its call', () async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
+      final opened = <int>[];
+      var joined = 0;
+      final subject = AppTray(
+        onOpen: () {},
+        onNewNote: () {},
+        onNewTask: () {},
+        onSettings: () {},
+        onQuit: () {},
+        onClick: () async => false,
+        onMeeting: opened.add,
+        onJoin: () => joined++,
+      );
+      await subject.setVisible(true);
+      await subject.setMeetings(meetings);
+
+      subject.onTrayMenuItemClick(MenuItem(key: 'meeting-1', label: ''));
+      subject.onTrayMenuItemClick(MenuItem(key: 'join', label: ''));
+      expect(opened, [1]);
+      expect(joined, 1);
+    });
+
+    test('the Mac waking, or its clock changing, is passed on', () async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      var changed = 0;
+      final subject = AppTray(
+        onOpen: () {},
+        onNewNote: () {},
+        onNewTask: () {},
+        onSettings: () {},
+        onQuit: () {},
+        onClick: () async => false,
+        onTimeChanged: () => changed++,
+      );
+      await subject.setVisible(true);
+      await Future<void>.delayed(Duration.zero);
+
+      await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .handlePlatformMessage(
+            icon.name,
+            const StandardMethodCodec().encodeMethodCall(
+              const MethodCall('timeChanged'),
+            ),
+            (_) {},
+          );
+      expect(changed, 1);
     });
   });
 }

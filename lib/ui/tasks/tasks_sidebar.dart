@@ -297,12 +297,16 @@ class _MethodLineState extends State<_MethodLine> {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    'Based on FVP by Mark Forster',
-                    style: taskText(
-                      12,
-                      16,
-                      open ? palette.textSecondary : palette.textTertiary,
+                  // At the largest text it wraps rather than run past the
+                  // sidebar's edge.
+                  Flexible(
+                    child: Text(
+                      'Based on FVP by Mark Forster',
+                      style: taskText(
+                        12,
+                        16,
+                        open ? palette.textSecondary : palette.textTertiary,
+                      ),
                     ),
                   ),
                   const SizedBox(width: 6),

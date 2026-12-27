@@ -27,7 +27,6 @@ import 'package:kapy_notes/sync/sync_state.dart';
 import 'package:kapy_notes/ui/editor/note_field.dart';
 import 'package:kapy_notes/ui/member_avatars.dart' show AvatarStack;
 import 'package:kapy_notes/ui/chrome_capsule.dart' show ChromeCapsule;
-import 'package:kapy_notes/ui/day_strip.dart' show DayNavigator;
 import 'package:kapy_notes/ui/note_tabs.dart' show NoteTabRow;
 import 'package:kapy_notes/ui/notes_list.dart' show NoteListRowFace, NotesShow;
 import 'package:kapy_notes/ui/phone_home_header.dart';
@@ -514,10 +513,10 @@ void main() {
     await pumpApp(tester, phone: false);
 
     final avatars = find.byKey(const ValueKey('toolbar-members'));
-    // Whatever follows the avatars: the date, or the note's actions.
+    // Whatever follows the avatars: the note's actions, the date leading the
+    // row (Sanjay, 27 Dec).
     double nextLeft() =>
         [
-              find.byType(DayNavigator),
               find.ancestor(
                 of: find.byKey(const ValueKey('page-more')),
                 matching: find.byType(ChromeCapsule),

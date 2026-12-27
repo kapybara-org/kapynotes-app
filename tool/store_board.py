@@ -138,9 +138,40 @@ def rounded_mask(size, radius):
     return mask
 
 
+def edges_clear(image, label):
+    """Stops when a run of pure black, or of clear pixels, lies along any
+    edge of [image]: what a capture reads where its window reached past
+    every screen, or where nothing was painted. A window's rounded corners
+    are clear, so a clear run that starts at a corner may reach 64 px."""
+    rgba = image.convert("RGBA")
+    w, h = rgba.size
+    px = rgba.load()
+    edges = {"top": [[(x, y) for x in range(w)] for y in (0, 1)],
+             "bottom": [[(x, y) for x in range(w)] for y in (h - 2, h - 1)],
+             "left": [[(x, y) for y in range(h)] for x in (0, 1)],
+             "right": [[(x, y) for y in range(h)] for x in (w - 2, w - 1)]}
+    for edge, lines in edges.items():
+        for points in lines:
+            for kind, hit in (("pure black", lambda p: p[3] and p[:3] == (0, 0, 0)),
+                              ("clear", lambda p: p[3] == 0)):
+                runs, start = [], None
+                for i, point in enumerate(points + [None]):
+                    if point is not None and hit(px[point]):
+                        start = i if start is None else start
+                    elif start is not None:
+                        runs.append((start, i))
+                        start = None
+                for a, b in runs:
+                    corner = kind == "clear" and (a == 0 or b == len(points))
+                    if b - a >= (65 if corner else 8):
+                        raise SystemExit(f"{label}: {kind} along its {edge} edge, "
+                                         f"{b - a} px from {points[a]}")
+
+
 def framed(board, capture, box, radius, glow):
     """[capture] scaled to the frame's inside width, in a frame at [box]
     (left, top, right, bottom; bottom past the board cuts it off)."""
+    edges_clear(capture, "a capture")
     left, top, right, bottom = box
     halo = Image.new("RGB", board.size, (0, 0, 0))
     ImageDraw.Draw(halo).rounded_rectangle(box, radius, fill=(32, 18, 7))
@@ -279,13 +310,14 @@ def signoff(key):
               fill=QUIET, anchor="mt")
     top = y + at(110)
     window = Image.open(desk / f"{computer}-device.png").convert("RGBA")
+    if computer == "windows-calendar":
+        # Less the window's 2 px border at 150%, which the board's frame
+        # draws instead.
+        window = window.crop((2, 2, window.width - 2, window.height - 2))
+    edges_clear(window, f"{computer}-device.png")
     # The window's own rounded corners are clear: on the board's ground.
     ground = Image.new("RGBA", window.size, (*GROUND, 255))
     window = Image.alpha_composite(ground, window).convert("RGB")
-    if computer == "windows-calendar":
-        # DWM's frame bounds at 150% reach 2 px past the window's sides and
-        # foot, onto the desktop, and 6 px over its top, past the screen.
-        window = window.crop((2, 6, window.width - 2, window.height - 2))
     hand = Image.open(shots / f"{phone}-device.png").convert("RGB")
     width = at(1000)
     height = round(window.height * (width - 4) / window.width) + 4
@@ -349,15 +381,14 @@ MS_STORE = ["1-calendar", "2-meeting-note", "3-notes", "4-tasks", "5-voice",
 
 
 def ms_store(key):
-    """The window as Windows drew it at 150%, less DWM's frame bounds past
-    its side and top, cut to the 1920 x 1080 screen it fills."""
+    """The 1920 x 1080 screen at 150%, as the driver read it with the window
+    over all of it, its border just past the screen's edges."""
     name = key.removeprefix("ms-store-")
     window = Image.open(ROOT / "build" / "screenshots" / "windows" / f"windows-store-{name}-device.png")
-    if window.width < 1924 or window.height < 1088:
-        raise SystemExit(f"{key}: the window is {window.width} x {window.height}, under 1924 x 1088")
-    # The screen's 1920 x 1080 from the window's top left corner, as the
-    # window filling the screen shows it.
-    window = window.convert("RGB").crop((2, 6, 2 + 1920, 6 + 1080))
+    if window.size != (1920, 1080):
+        raise SystemExit(f"{key}: the screen is {window.width} x {window.height}, not 1920 x 1080")
+    window = window.convert("RGB")
+    edges_clear(window, key)
     out = ROOT / "build" / "store-assets" / "microsoft-store" / f"{name}.png"
     out.parent.mkdir(parents=True, exist_ok=True)
     window.save(out, optimize=True)
