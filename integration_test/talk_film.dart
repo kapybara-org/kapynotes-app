@@ -303,9 +303,9 @@ void main() {
 
     Future<Process?> say(String clip) async {
       if (_mic.isEmpty) return null;
-      final file = Directory(
-        _clips,
-      ).listSync().whereType<File>().firstWhere((f) => f.path.contains(clip));
+      final file = Directory(_clips).listSync().whereType<File>().firstWhere(
+        (f) => f.uri.pathSegments.last.startsWith(clip),
+      );
       _mark('clip-start', clip);
       final process = await Process.start('ffmpeg', [
         '-nostdin',
