@@ -119,8 +119,10 @@ class LayoutPrefs extends ChangeNotifier {
   static const String _oldTasksAskedKey = 'oldTasksAsked.v1';
   static const String _hiddenFolderVisibleKey = 'hiddenFolderVisible.v1';
   static const String _sidebarVisibleKey = 'sidebarVisible.v2';
-  static const String _justTheNoteKey = 'justTheNote.v1';
-  static const String _justTheNoteHintsKey = 'justTheNoteHints.v1';
+  // Focus mode was "Just the note" in 1.37.0; its keys keep that name, so
+  // the update finds it on or off as it was left.
+  static const String _focusModeKey = 'justTheNote.v1';
+  static const String _focusModeHintsKey = 'justTheNoteHints.v1';
   static const String _settingsSuggestionsDismissedKey =
       'settingsSuggestionsDismissed.v1';
   static const String _askBeforeDeletingKey = 'askBeforeDeleting.v1';
@@ -200,8 +202,8 @@ class LayoutPrefs extends ChangeNotifier {
   double _taskNoteWidth = defaultTaskNoteWidth;
   int? _oldTasksAsked;
   bool _sidebarVisible = false;
-  bool _justTheNote = false;
-  int _justTheNoteHints = 0;
+  bool _focusMode = false;
+  int _focusModeHints = 0;
   Set<String> _settingsSuggestionsDismissed = const {};
   bool _hiddenFolderVisible = true;
   bool _askBeforeDeleting = true;
@@ -294,14 +296,15 @@ class LayoutPrefs extends ChangeNotifier {
   };
   bool get sidebarVisible => _sidebarVisible;
 
-  /// Whether a desktop window shows just the note: the rail, the notes list
-  /// and the row over the note hidden, each a movement of the pointer away.
+  /// Whether a desktop window is in Focus mode, showing just the note: the
+  /// rail, the notes list and the row over the note hidden, each a movement
+  /// of the pointer away.
   /// What [sidebarVisible] says is kept underneath, for when it ends.
-  bool get justTheNote => _justTheNote;
+  bool get focusMode => _focusMode;
 
   /// How many times the window has said how to come back from
-  /// [justTheNote]. It says so the first two times only.
-  int get justTheNoteHints => _justTheNoteHints;
+  /// [focusMode]. It says so the first two times only.
+  int get focusModeHints => _focusModeHints;
   bool get hiddenFolderVisible => _hiddenFolderVisible;
 
   /// Whether deleting one note asks first. Turned off by the question's own
@@ -594,8 +597,8 @@ class LayoutPrefs extends ChangeNotifier {
     );
     _oldTasksAsked = _store.read<int>(_oldTasksAskedKey);
     _sidebarVisible = _store.read<bool>(_sidebarVisibleKey) ?? false;
-    _justTheNote = _store.read<bool>(_justTheNoteKey) ?? false;
-    _justTheNoteHints = _store.read<int>(_justTheNoteHintsKey) ?? 0;
+    _focusMode = _store.read<bool>(_focusModeKey) ?? false;
+    _focusModeHints = _store.read<int>(_focusModeHintsKey) ?? 0;
     _settingsSuggestionsDismissed = Set.unmodifiable(
       _store
               .read<List<Object?>>(_settingsSuggestionsDismissedKey)
@@ -1322,18 +1325,18 @@ class LayoutPrefs extends ChangeNotifier {
     notifyListeners();
   }
 
-  set justTheNote(bool value) {
-    if (value == _justTheNote) return;
-    _justTheNote = value;
-    _store.putNow(_justTheNoteKey, value);
+  set focusMode(bool value) {
+    if (value == _focusMode) return;
+    _focusMode = value;
+    _store.putNow(_focusModeKey, value);
     notifyListeners();
   }
 
-  void toggleJustTheNote() => justTheNote = !_justTheNote;
+  void toggleFocusMode() => focusMode = !_focusMode;
 
-  void countJustTheNoteHint() {
-    _justTheNoteHints++;
-    _store.putNow(_justTheNoteHintsKey, _justTheNoteHints);
+  void countFocusModeHint() {
+    _focusModeHints++;
+    _store.putNow(_focusModeHintsKey, _focusModeHints);
   }
 
   /// The suggestions in Settings › General that were closed with ×, by id.

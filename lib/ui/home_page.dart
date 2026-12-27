@@ -212,7 +212,7 @@ import 'touch_sheet.dart';
 import 'regular_width.dart';
 import 'spaces_rail.dart';
 import 'window_pane.dart';
-import 'just_the_note.dart';
+import 'focus_mode.dart';
 import 'split_view.dart';
 import 'import/import_drop_target.dart';
 import 'import/import_notes.dart';
@@ -578,9 +578,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   final _railReveal = EdgeReveal();
   final _rowReveal = EdgeReveal();
 
-  /// What [LayoutPrefs.justTheNote] said when the window last looked, so a
+  /// What [LayoutPrefs.focusMode] said when the window last looked, so a
   /// change from anywhere lays the window out again.
-  late bool _justTheNoteWas;
+  late bool _focusModeWas;
 
   bool _settingsOpen = false;
 
@@ -869,8 +869,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     widget.notes.addListener(_onNotesChanged);
     _onTopWas = widget.prefs.alwaysOnTop;
     widget.prefs.addListener(_onTopChanged);
-    _justTheNoteWas = widget.prefs.justTheNote;
-    widget.prefs.addListener(_justTheNoteChanged);
+    _focusModeWas = widget.prefs.focusMode;
+    widget.prefs.addListener(_focusModeChanged);
     for (final reveal in [_railReveal, _rowReveal]) {
       reveal
         ..holds = _somethingOver
@@ -972,7 +972,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     widget.notes.removeListener(_onNotesChanged);
     widget.prefs.removeListener(_onTopChanged);
-    widget.prefs.removeListener(_justTheNoteChanged);
+    widget.prefs.removeListener(_focusModeChanged);
     _railReveal.dispose();
     _rowReveal.dispose();
     widget.folders?.removeListener(_onFoldersChanged);
@@ -2481,25 +2481,25 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     WindowLayout.phone => false,
     WindowLayout.regular => true,
     WindowLayout.desktop =>
-      !_justTheNote &&
+      !_focusMode &&
           zoomedSizeOf(
                 WidgetsBinding.instance.platformDispatcher.views.first,
               ).width >=
               kTwoPaneBreakpoint,
   };
 
-  /// Whether the window shows just the note: the rail, the notes list and
-  /// the row over the note put away, each a movement of the pointer away. A
-  /// desktop window only. The list opens over the note then, as in a window
+  /// Whether the window is in Focus mode, showing just the note: the rail,
+  /// the notes list and the row over the note put away, each a movement of
+  /// the pointer away. A desktop window only. The list opens over the note then, as in a window
   /// too narrow for it beside the page.
-  bool get _justTheNote =>
-      AppPlatform.isDesktop && !_touchLayout && widget.prefs.justTheNote;
+  bool get _focusMode =>
+      AppPlatform.isDesktop && !_touchLayout && widget.prefs.focusMode;
 
   /// Whether the row over the page goes with the rest while only the note
   /// shows. Tasks, Calendar and Drawings keep theirs, which is part of the
   /// page.
   bool get _rowHides =>
-      _justTheNote &&
+      _focusMode &&
       switch (_space) {
         LibrarySpace.tasks ||
         LibrarySpace.calendar ||
@@ -2511,10 +2511,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// which keeps what was brought back over the note where it is.
   bool _somethingOver() => !(ModalRoute.of(context)?.isCurrent ?? true);
 
-  void _justTheNoteChanged() {
-    final on = widget.prefs.justTheNote;
-    if (on == _justTheNoteWas || !mounted) return;
-    _justTheNoteWas = on;
+  void _focusModeChanged() {
+    final on = widget.prefs.focusMode;
+    if (on == _focusModeWas || !mounted) return;
+    _focusModeWas = on;
     _railReveal.hide();
     _rowReveal.hide();
     setState(() => _listOverlaid = false);
@@ -2535,45 +2535,42 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// Puts away everything but the note, or brings back all of it as it was,
   /// the notes list included. The first two times it says how to come back.
-  void _toggleJustTheNote() {
+  void _toggleFocusMode() {
     if (!AppPlatform.isDesktop || _touchLayout) return;
-    final on = !widget.prefs.justTheNote;
-    widget.prefs.justTheNote = on;
+    final on = !widget.prefs.focusMode;
+    widget.prefs.focusMode = on;
     _placeWindowButtons();
     _focusSelectedEditorHere();
-    if (!on) return Toast.withdraw(_endJustTheNote);
-    if (widget.prefs.justTheNoteHints >= 2 || !mounted) return;
-    widget.prefs.countJustTheNoteHint();
+    if (!on) return Toast.withdraw(_endFocusMode);
+    if (widget.prefs.focusModeHints >= 2 || !mounted) return;
+    widget.prefs.countFocusModeHint();
     final keys = widget.shortcuts
-        .hintFor(ShortcutAction.justTheNote)
+        .hintFor(ShortcutAction.focusMode)
         ?.keycapLabel;
     Toast.show(
       context,
       keys == null
-          ? 'Point at the left edge for your notes'
-          : '$keys brings everything back',
+          ? 'Focus mode is on. Point at the left edge for your notes'
+          : 'Focus mode is on. $keys brings everything back',
       icon: KapyIcons.fullScreenRounded,
       action: 'Undo',
-      onAction: _endJustTheNote,
+      onAction: _endFocusMode,
     );
   }
 
-  void _endJustTheNote() {
-    if (widget.prefs.justTheNote) _toggleJustTheNote();
+  void _endFocusMode() {
+    if (widget.prefs.focusMode) _toggleFocusMode();
   }
 
-  /// Just the note as More offers it beside Keep on top, ticked while on.
-  KapyMenuAction? get _justTheNoteAction =>
-      !AppPlatform.isDesktop || _touchLayout
+  /// Focus mode as More offers it beside Keep on top, ticked while on.
+  KapyMenuAction? get _focusModeAction => !AppPlatform.isDesktop || _touchLayout
       ? null
       : KapyMenuAction(
-          value: 'just-the-note',
-          label: 'Just the note',
+          value: 'focus-mode',
+          label: 'Focus mode',
           icon: KapyIcons.fullScreenRounded,
-          hint: widget.shortcuts
-              .hintFor(ShortcutAction.justTheNote)
-              ?.keycapLabel,
-          checked: widget.prefs.justTheNote,
+          hint: widget.shortcuts.hintFor(ShortcutAction.focusMode)?.keycapLabel,
+          checked: widget.prefs.focusMode,
         );
 
   /// Whether the regular layout shows its list. Shown on every launch and
@@ -5325,14 +5322,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// What the button leading a page's row does: shows the notes list, or
   /// while only the note shows, brings back everything.
   VoidCallback get _rowListAction =>
-      _justTheNote ? _toggleJustTheNote : _toggleList;
-  String get _rowListLabel => _justTheNote
+      _focusMode ? _toggleFocusMode : _toggleList;
+  String get _rowListLabel => _focusMode
       ? 'Show everything'
       : WindowChrome.rowAcross && _listShown
       ? 'Hide notes'
       : 'Show notes';
-  String? get _rowListShortcut => _justTheNote
-      ? widget.shortcuts.hintFor(ShortcutAction.justTheNote)?.keycapLabel
+  String? get _rowListShortcut => _focusMode
+      ? widget.shortcuts.hintFor(ShortcutAction.focusMode)?.keycapLabel
       : _sidebarShortcut;
 
   /// A page's row on a Mac, starting past the window's own buttons wherever
@@ -5348,7 +5345,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// row runs across the whole window, so the same in every state.
   double get _pastWindowButtons {
     if (WindowChrome.rowAcross) return PageToolbar.lead;
-    final pageStart = _justTheNote ? 0.0 : WindowPane.inset + SpacesRail.width;
+    final pageStart = _focusMode ? 0.0 : WindowPane.inset + SpacesRail.width;
     final under =
         WindowChrome.overlaysContent &&
         !WindowChrome.fullScreen.value &&
@@ -6197,7 +6194,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// [page] with the bar at its foot, "Search or ask Kapy ⌘K", which opens
   /// ⌘K (KAP-1008, step 4). Drawings has none, so the canvas keeps its foot
-  /// free, and nor does just the note, which puts it away with the rail and
+  /// free, and nor does Focus mode, which puts it away with the rail and
   /// the list, or a page too short or, beside a panel, too narrow to spare
   /// the room. While Kapy AI's panel is open the bar is its composer
   /// at the panel's foot instead, so there is one place to ask. The page
@@ -6212,7 +6209,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           final start = PageStart.of(context);
           final shown =
               _space != LibrarySpace.drawings &&
-              !_justTheNote &&
+              !_focusMode &&
               !cramped &&
               !_kapyPanel.isOpen &&
               box.maxWidth - start - aside >= KapyPageBar.leastWidth;
@@ -6998,8 +6995,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       timeNote: timed == null
           ? null
           : (note: timed, action: noteTimeAction(days!.timeOf(timed.id))),
-      justTheNote: AppPlatform.isDesktop && !_touchLayout
-          ? widget.prefs.justTheNote
+      focusMode: AppPlatform.isDesktop && !_touchLayout
+          ? widget.prefs.focusMode
           : null,
       phone: _touchLayout,
       drawings: field && _space == LibrarySpace.drawings,
@@ -7053,8 +7050,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         }
       case NoteTimeChoice(:final note):
         unawaited(_editNoteTime(note));
-      case JustTheNoteChoice():
-        _toggleJustTheNote();
+      case FocusModeChoice():
+        _toggleFocusMode();
       case OpenFolderChoice(:final folderId)
           when _touchLayout && _windowLayout != WindowLayout.regular:
         _openNotebook(folderId);
@@ -7956,9 +7953,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             ),
             onRecordVoice: () => unawaited(_startVoiceRecording()),
             onToggleSidebar: _toggleList,
-            onJustTheNote: _touchLayout ? null : _toggleJustTheNote,
+            onFocusMode: _touchLayout ? null : _toggleFocusMode,
             listShown: _listShown,
-            justTheNote: widget.prefs.justTheNote,
+            focusMode: widget.prefs.focusMode,
             onToggleHiddenFolder: () => unawaited(_toggleHiddenFromShortcut()),
             onToggleResults: widget.prefs.toggleResults,
             onToggleAlwaysOnTop: AppPlatform.isDesktop
@@ -8006,7 +8003,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           ? Colors.transparent
           : context.palette.paperColor,
       child: RevealEdges(
-        rail: _justTheNote && !_listOverlaid ? _railReveal : null,
+        rail: _focusMode && !_listOverlaid ? _railReveal : null,
         row: _rowHides && !_listOverlaid ? _rowReveal : null,
         rowHeight: AppControlMetrics.scaleBar(context, PageToolbar.height),
         rowExtent: PageToolbar.extentOf(
@@ -8033,7 +8030,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     final moreActions = notebook == null
                         ? _pageActions(selected)
                         : [
-                            ?_justTheNoteAction,
+                            ?_focusModeAction,
                             ?_onTopAction,
                             for (final group in desktopNotebookActions(
                               pinned: notebook.pinned,
@@ -8305,8 +8302,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                             MediaQuery.paddingOf(context).left,
                         sidebarVisible: listShown,
                         overlay: !listFits,
-                        railHidden: _justTheNote,
-                        reveal: _justTheNote ? _railReveal : null,
+                        railHidden: _focusMode,
+                        reveal: _focusMode ? _railReveal : null,
                         onRevealGone: _focusSelectedEditorHere,
                         sidebarWidth: widget.prefs.sidebarWidth,
                         minSidebarWidth: LayoutPrefs.minSidebarWidth,
@@ -8869,7 +8866,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             : null,
         enabled: canSplit,
       ),
-      ?_justTheNoteAction,
+      ?_focusModeAction,
       ?_onTopAction,
       ?_calculationsAction(note, phone: false),
       if (note != null && !_specialMode)
@@ -9140,8 +9137,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         _onTopQuiet = true;
         _pinToggle?.call();
         _onTopQuiet = false;
-      case 'just-the-note':
-        _toggleJustTheNote();
+      case 'focus-mode':
+        _toggleFocusMode();
       case 'show-calendar':
         _calendarMemory.togglePanel();
       case 'kapy-ai':
@@ -12309,9 +12306,9 @@ class _DesktopShortcuts extends StatelessWidget {
     required this.onInsertImage,
     required this.onRecordVoice,
     required this.onToggleSidebar,
-    required this.onJustTheNote,
+    required this.onFocusMode,
     this.listShown = false,
-    this.justTheNote = false,
+    this.focusMode = false,
     required this.onToggleHiddenFolder,
     required this.onToggleResults,
     required this.onToggleAlwaysOnTop,
@@ -12411,12 +12408,12 @@ class _DesktopShortcuts extends StatelessWidget {
 
   /// Puts away everything but the note, or brings it back. Null where
   /// there is nothing to put away.
-  final VoidCallback? onJustTheNote;
+  final VoidCallback? onFocusMode;
 
   /// Whether the notes list shows and whether only the note does, for the
   /// Mac's View menu.
   final bool listShown;
-  final bool justTheNote;
+  final bool focusMode;
   final VoidCallback onToggleHiddenFolder;
   final VoidCallback onToggleResults;
   final VoidCallback? onToggleAlwaysOnTop;
@@ -12486,8 +12483,7 @@ class _DesktopShortcuts extends StatelessWidget {
         onRecordVoice,
     ?shortcuts.bindingFor(ShortcutAction.toggleSidebar)?.activator:
         onToggleSidebar,
-    ?shortcuts.bindingFor(ShortcutAction.justTheNote)?.activator:
-        ?onJustTheNote,
+    ?shortcuts.bindingFor(ShortcutAction.focusMode)?.activator: ?onFocusMode,
     ?shortcuts.bindingFor(ShortcutAction.toggleHiddenFolder)?.activator:
         onToggleHiddenFolder,
     ?shortcuts.bindingFor(ShortcutAction.toggleResults)?.activator:
@@ -12551,10 +12547,10 @@ class _DesktopShortcuts extends StatelessWidget {
                   shortcuts: shortcuts,
                   commands: {
                     ShortcutAction.toggleSidebar: onToggleSidebar,
-                    ShortcutAction.justTheNote: onJustTheNote,
+                    ShortcutAction.focusMode: onFocusMode,
                   },
                   listShown: listShown,
-                  justTheNote: justTheNote,
+                  focusMode: focusMode,
                   child: child,
                 ),
               )

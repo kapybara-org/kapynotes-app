@@ -48,7 +48,7 @@ import 'package:kapy_notes/images/note_image_provider.dart';
 import 'package:kapy_notes/ui/page_toolbar.dart' show RowInset;
 import 'package:kapy_notes/ui/calendar/calendar_panel.dart'
     show CalendarPanelButton;
-import 'package:kapy_notes/ui/just_the_note.dart';
+import 'package:kapy_notes/ui/focus_mode.dart';
 import 'package:kapy_notes/ui/phone_tab_row.dart';
 import 'package:kapy_notes/ui/app_logo.dart';
 import 'package:kapy_notes/ui/editor/note_editor.dart';
@@ -1170,22 +1170,20 @@ void main() {
   });
 
   for (final brightness in Brightness.values) {
-    // Just the note (KAP-990): the window with only the note, then the rail
+    // Focus mode (KAP-990): the window with only the note, then the rail
     // and the list slid in over it from the left edge, then the row back
     // over it from the top. The note's words stay where they are.
-    testWidgets('desktop ${brightness.name} just the note', (tester) async {
+    testWidgets('desktop ${brightness.name} focus mode', (tester) async {
       await pumpForGolden(
         tester,
         size: const Size(1000, 640),
         brightness: brightness,
       );
-      goldenPrefs.justTheNote = true;
+      goldenPrefs.focusMode = true;
       await tester.pumpAndSettle();
       await expectLater(
         find.byType(KapyNotesApp),
-        matchesGoldenFile(
-          'goldens/desktop_${brightness.name}_just_the_note.png',
-        ),
+        matchesGoldenFile('goldens/desktop_${brightness.name}_focus_mode.png'),
       );
 
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
@@ -1197,7 +1195,7 @@ void main() {
       await expectLater(
         find.byType(KapyNotesApp),
         matchesGoldenFile(
-          'goldens/desktop_${brightness.name}_just_the_note_rail.png',
+          'goldens/desktop_${brightness.name}_focus_mode_rail.png',
         ),
       );
 
@@ -1207,7 +1205,7 @@ void main() {
       await expectLater(
         find.byType(KapyNotesApp),
         matchesGoldenFile(
-          'goldens/desktop_${brightness.name}_just_the_note_row.png',
+          'goldens/desktop_${brightness.name}_focus_mode_row.png',
         ),
       );
     });

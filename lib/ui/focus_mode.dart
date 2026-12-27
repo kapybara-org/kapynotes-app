@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// One part of the window that Just the note hides, brought back over the
+/// One part of the window that Focus mode hides, brought back over the
 /// note for a while, as the Dock comes back when it hides: the rail with the
 /// notes list at the window's left edge, or the row over the note at its top.
 ///
@@ -155,7 +155,7 @@ class HidingPart extends StatelessWidget {
   );
 }
 
-/// Watches the pointer over the whole window for Just the note: resting at
+/// Watches the pointer over the whole window for Focus mode: resting at
 /// the left edge brings back [rail], coming into the row's height at the top
 /// brings back [row], and moving away or pressing elsewhere sends them off.
 /// A part that is null stays as it is.
