@@ -45,7 +45,14 @@ system_profiler SPDisplaysDataType | grep -E 'Resolution|Display Type' | head -4
 
 brew install --cask blackhole-2ch >/dev/null && brew install switchaudio-osx whisper-cpp ffmpeg >/dev/null
 curl -sSfL -o "$build/ggml-base.en.bin" https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin || exit 1
-report "words stand-in: $(brew list --versions whisper-cpp), model base.en, on the CPU"
+# The room's track is split where the speech pauses, line by line as the
+# Mac's own speech does; whisper.cpp alone runs a loudspeaker room's lines
+# together. The call's is written whole: split, its lines run together.
+room_vad=()
+whisper-cli --help 2>&1 | grep -q -- '--vad' &&
+  curl -sSfL -o "$build/vad.bin" https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin &&
+  room_vad=(--vad --vad-model "$build/vad.bin")
+report "words stand-in: $(brew list --versions whisper-cpp), model base.en, on the CPU, the room split at pauses: $([ ${#room_vad[@]} -gt 0 ] && echo yes || echo no)"
 output="$(SwitchAudioSource -c -t output)"
 sudo launchctl kickstart -k system/com.apple.audio.coreaudiod
 for _ in $(seq 30); do
@@ -164,7 +171,8 @@ for i in "${!lines[@]}"; do cp "$build/line$i.aiff" "$stage/line$i.aiff"; done
       rm -f "$want"
       started="$(ms)"
       ffmpeg -nostdin -loglevel error -y -i "$track" -ar 16000 -ac 1 -c:a pcm_s16le "$name.wav"
-      whisper-cli -ng -t 3 -m "$build/ggml-base.en.bin" -np -oj -of "$name.out" -f "$name.wav" > "$name.log" 2>&1
+      vad=(); case "$(basename "$track")" in room*) vad=(${room_vad[@]+"${room_vad[@]}"}) ;; esac
+      whisper-cli -ng -t 3 -m "$build/ggml-base.en.bin" ${vad[@]+"${vad[@]}"} -np -oj -of "$name.out" -f "$name.wav" > "$name.log" 2>&1
       cp "$name.out.json" "$out/words-$(basename "$(dirname "$track")")-$(basename "$track").json" 2>/dev/null
       mv "$name.out.json" "$name.json"
       echo "$(basename "$track") $(($(ms) - started)) ms" >> "$out/words.txt"
@@ -369,39 +377,57 @@ done
 sleep 1.5
 kill -TERM "$callpid"
 event ended
-gone="$("$pointer" gone "$owner" 30)"
-[ "$gone" = timeout ] && report "FAIL the recording didn't stop within 30 s of the call ending" ||
-  report "PASS the recording stopped by itself $gone ms after the call ended"
-sleep 1.5
-
-open "$app"
-sleep 2
-# A new install keeps the notes list closed, and the note opens nothing.
-where="$("$pointer" find 'Call at' 3)"
-if [ "$where" = timeout ]; then
-  list="$("$pointer" find 'Show notes' 5)"
-  [ "$list" = timeout ] || "$pointer" click $list
-  where="$("$pointer" find 'Call at' 20)"
-fi
-if [ "$where" = timeout ]; then
-  shot no-note
-  report "FAIL no meeting note in the list"
+ended_at="$(ms)"
+# The recording stops by itself and the control turns to Writing; then, once
+# the note is as complete as it gets here, Notes are ready, whose Open brings
+# the window forward with the note in it. Nothing searches for the note.
+if [ "$("$pointer" find 'Writing' 30)" = timeout ]; then
+  shot no-writing
+  report "FAIL no Writing within 30 s of the call ending"
 else
-  "$pointer" click $where
-  event note
-  sleep 1
-  shot 4-note-writing
-  done_at="$("$pointer" find 'Decisions' 600)"
-  event written
-  [ "$done_at" = timeout ] && report "FAIL the note wasn't written within 10 minutes" || report "PASS the note was written"
-  sleep 3
-  shot 5-note
-  chip="$("$pointer" find 'Recording' 10)"
-  if [ "$chip" != timeout ]; then
-    "$pointer" click $chip
-    event transcript
-    sleep 6
-    shot 6-transcript
+  event writing
+  report "PASS the recording stopped by itself and Writing showed $(($(ms) - ended_at)) ms after the call ended"
+  sleep 1.5
+  shot 4-writing
+  panel
+  [ "$px" != none ] && "$pointer" move $((px + pw / 2)) $((py + ph / 2))
+  sleep 2.5
+  shot 4-writing-open
+  "$pointer" move 300 760
+fi
+if [ "$("$pointer" find 'Notes are ready' 600)" = timeout ]; then
+  shot no-ready
+  report "FAIL no Notes are ready within 10 minutes"
+else
+  event ready
+  report "PASS Notes are ready showed $(($(ms) - ended_at)) ms after the call ended"
+  # Pointed at, it stays past its 10 s.
+  panel
+  [ "$px" != none ] && "$pointer" move $((px + pw / 3)) $((py + ph - 40))
+  sleep 1.5
+  shot 5-ready
+  open_at="$("$pointer" find 'Open' 3)"
+  read -r ox oy <<< "$open_at"
+  if [ "$open_at" = timeout ] || [ "$px" = none ] || [ "$oy" -lt "$py" ] || [ "$oy" -gt $((py + ph)) ] || [ "$ox" -lt "$px" ]; then
+    open_at="$(at right 71 bottom 40)"
+  fi
+  "$pointer" click $open_at
+  event open
+  if [ "$("$pointer" find 'Decisions' 20)" = timeout ]; then
+    shot no-note
+    report "FAIL Open didn't land in the note"
+  else
+    event note
+    report "PASS Open brought the window forward with the note in it"
+    sleep 3
+    shot 6-note
+    chip="$("$pointer" find 'Recording' 10)"
+    if [ "$chip" != timeout ]; then
+      "$pointer" click $chip
+      event transcript
+      sleep 6
+      shot 7-transcript
+    fi
   fi
 fi
 for _ in $(seq 120); do grep -q '"stage":"done"' "$store" 2>/dev/null && break; sleep 1; done
@@ -434,7 +460,6 @@ if record_question loudspeakers; then
   done
   sleep 1.5
   kill -TERM "$callpid"
-  "$pointer" gone "$owner" 30 >/dev/null
   for _ in $(seq 300); do
     [ "$(grep -o '"stage":"done"' "$store" 2>/dev/null | wc -l)" -ge 2 ] && break
     sleep 1
