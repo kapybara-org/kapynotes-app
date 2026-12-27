@@ -1,0 +1,96 @@
+# KAPY-301 trial branch only, never merged: 1.37.0's Windows windows from
+# integration_test/store_shots_137_test.dart under flutter drive on a Windows
+# runner, read off its 150% screen: Google Play's sign-off window and the
+# Microsoft Store's nine, on Fri 8 Jan 2027 at 10:15.
+name: Store shots (Windows)
+
+on:
+  push:
+    branches: [kapy301/windows-shots-trial]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: store-shots-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: '3.47.4'
+
+jobs:
+  shots:
+    runs-on: windows-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: ./.github/actions/flutter
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+
+      - run: flutter pub get --enforce-lockfile
+
+      - shell: bash
+        run: bash tool/ci/gemma_natives.sh
+
+      - name: Build first, so the clock moves only for the shots
+        run: flutter build windows --debug --no-pub --target integration_test/store_shots_137_test.dart --dart-define=KAPYNOTES_SYNC=false --dart-define=KAPYNOTES_DEVICE_SHOTS=windows --dart-define=KAPYNOTES_STORE_SET=windows
+
+      - name: A 150% screen in light, no taskbar, and the shots' day
+        run: |
+          .\tool\ci\windows_mixed_scale.ps1
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+          New-Item -Path $key -Force | Out-Null
+          Set-ItemProperty -Path $key -Name AppsUseLightTheme -Value 1 -Type DWord
+          Set-ItemProperty -Path $key -Name SystemUsesLightTheme -Value 1 -Type DWord
+          Add-Type @"
+          using System;
+          using System.Runtime.InteropServices;
+          public static class Tray {
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string cls, string title);
+            [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int show);
+          }
+          "@
+          foreach ($name in 'Shell_TrayWnd', 'Shell_SecondaryTrayWnd') {
+            $tray = [Tray]::FindWindow($name, $null)
+            if ($tray -ne [IntPtr]::Zero) { [Tray]::ShowWindow($tray, 0) | Out-Null }
+          }
+          foreach ($name in 'w32time', 'vmictimesync') { Stop-Service $name -Force -ErrorAction SilentlyContinue }
+          Set-TimeZone -Id 'GMT Standard Time'
+          Set-Date (Get-Date -Year 2027 -Month 1 -Day 8 -Hour 10 -Minute 15 -Second 0) | Out-Null
+          Write-Host "Clock: $((Get-Date).ToString('ddd d MMM yyyy HH:mm'))"
+
+      - name: The windows
+        shell: bash
+        env:
+          KAPYNOTES_DEVICE_SHOTS: windows
+        run: >-
+          flutter drive --no-pub -d windows
+          --driver test_driver/integration_test.dart
+          --target integration_test/store_shots_137_test.dart
+          --dart-define=KAPYNOTES_SYNC=false
+          --dart-define=KAPYNOTES_DEVICE_SHOTS=windows
+          --dart-define=KAPYNOTES_STORE_SET=windows
+          --timeout=900
+
+      - name: Put the clock back
+        if: ${{ always() }}
+        run: |
+          foreach ($name in 'w32time', 'vmictimesync') { Start-Service $name -ErrorAction SilentlyContinue }
+          w32tm /resync /force
+          Write-Host "Clock: $((Get-Date).ToUniversalTime().ToString('u'))"
+
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-store-shots
+          path: build/screenshots/
+          if-no-files-found: error
