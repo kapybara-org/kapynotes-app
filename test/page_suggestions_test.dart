@@ -165,7 +165,7 @@ void main() {
   test("a meeting's note: the follow-up, what was agreed, what was missed", () {
     expect(texts(kapyMeetingSuggestions(person: ' Priya ')), [
       'Write the follow-up to Priya',
-      'What did Priya agree to?',
+      'What did we agree on?',
       'Anything I missed?',
     ]);
     expect(texts(kapyMeetingSuggestions()), [

@@ -181,7 +181,8 @@ List<KapyPageSuggestion> kapyNoteSuggestions({String? person}) => [
 /// What a meeting's note suggests once what was said is written down,
 /// asked about that note only: the follow-up, what was agreed, and what was
 /// missed. [person] is the first of the others by first name, when the
-/// meeting names anyone.
+/// meeting names anyone, whom the follow-up is to; what was agreed is
+/// everyone's.
 List<KapyPageSuggestion> kapyMeetingSuggestions({String? person}) {
   final name = person?.trim() ?? '';
   return [
@@ -189,10 +190,7 @@ List<KapyPageSuggestion> kapyMeetingSuggestions({String? person}) {
       name.isEmpty ? 'Write the follow-up' : 'Write the follow-up to $name',
       KapySuggestionMark.write,
     ),
-    KapyPageSuggestion(
-      name.isEmpty ? 'What did we agree on?' : 'What did $name agree to?',
-      KapySuggestionMark.note,
-    ),
+    const KapyPageSuggestion('What did we agree on?', KapySuggestionMark.note),
     const KapyPageSuggestion('Anything I missed?', KapySuggestionMark.catchUp),
   ];
 }
