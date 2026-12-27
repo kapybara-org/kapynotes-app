@@ -62,7 +62,9 @@ launch() { # $1 app path
       echo "Safari's question: ${at:-none}"
       if [[ $at =~ ^([0-9]+)\ ([0-9]+)$ ]]; then
         within "$pointer" click "${BASH_REMATCH[1]}" "$((BASH_REMATCH[2] - 34))"
-      fi ;;
+      fi
+      # The page says "capturing" once it has the microphone.
+      echo "Safari's page: $(within "$pointer" find capturing 10)" ;;
     Firefox)
       local profile="$work/firefox"; mkdir -p "$profile"
       cat > "$profile/user.js" <<JS
