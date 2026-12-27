@@ -534,7 +534,9 @@ class _KapyTalkViewState extends State<KapyTalkView> {
                     onPressed: widget.onType,
                     child: _mark(
                       context,
-                      day ? KapyIcons.penRounded : KapyIcons.keyboardOutlined,
+                      day
+                          ? KapyIcons.pencilEditRounded
+                          : KapyIcons.keyboardOutlined,
                     ),
                   ),
                 if (stop == null) ...[

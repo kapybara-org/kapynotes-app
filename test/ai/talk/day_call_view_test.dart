@@ -126,7 +126,8 @@ void main() {
       find.descendant(
         of: find.byKey(const ValueKey('kapy-talk-type')),
         matching: find.byWidgetPredicate(
-          (widget) => widget is KapyIcon && widget.icon == KapyIcons.penRounded,
+          (widget) =>
+              widget is KapyIcon && widget.icon == KapyIcons.pencilEditRounded,
         ),
       ),
       findsOneWidget,

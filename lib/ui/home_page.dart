@@ -3981,6 +3981,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (ai == null || !ai.enabled || !platformTalks) {
       return _openDayEntry(day);
     }
+    // Pressed on the question with the app closed: who is signed in, and
+    // with it Pro and the note limit, is known only once the account has
+    // been read.
+    await _accountRead();
+    if (!mounted) return;
     final checkIn = DayCheckIn(
       prefs: widget.prefs.checkIn,
       notes: widget.notes,
@@ -4020,6 +4025,26 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (_windowLayout == WindowLayout.phone && _kapySheet == null) {
       FocusManager.instance.primaryFocus?.unfocus();
       _showKapySheet(ai, rest: false);
+    }
+  }
+
+  /// Once the account the last run left behind has been read, at once when
+  /// it already has.
+  Future<void> _accountRead() async {
+    final account = widget.account;
+    if (account == null || account.state != AccountState.restoring) return;
+    final read = Completer<void>();
+    void changed() {
+      if (account.state != AccountState.restoring && !read.isCompleted) {
+        read.complete();
+      }
+    }
+
+    account.addListener(changed);
+    try {
+      await read.future;
+    } finally {
+      account.removeListener(changed);
     }
   }
 

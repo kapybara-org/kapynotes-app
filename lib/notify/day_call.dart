@@ -87,14 +87,24 @@ class DayCallKeeper {
   /// yet: kept when the talk lets it go, as a lost connection does.
   String _unfinished = '';
   int _said = 0;
+  String _hearing = '';
 
   void _changed() {
     final said = talk.lines.where((line) => !line.kapy).length;
+    final hearing = talk.hearing.trim();
     if (said != _said) {
       _said = said;
       _unfinished = '';
+    } else if (hearing.isEmpty &&
+        _hearing.isNotEmpty &&
+        !talk.reconnecting &&
+        talk.stopped == null) {
+      // The listener took those words back; a lost connection would have
+      // cleared them while reconnecting.
+      _unfinished = '';
     }
-    if (talk.hearing.trim().isNotEmpty) _unfinished = talk.hearing;
+    _hearing = hearing;
+    if (hearing.isNotEmpty) _unfinished = talk.hearing;
     if (talk.stopped == null) return;
     dispose();
     final kept = keep(dayCallWords(talk.lines, unfinished: _unfinished));

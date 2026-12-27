@@ -273,6 +273,20 @@ void main() {
       expect(kept(), 'And that was my day');
     });
 
+    test('words the listener took back are not kept', () async {
+      final ai = await build();
+      final talk = await dayCall(ai);
+      keeping(talk);
+      kapySays(1, _kapy[0]);
+      connection
+        ..say({'t': 'final', 'turn': 2, 'text': 'Work was long.'})
+        ..say({'t': 'partial', 'text': 'Hmm'})
+        ..say({'t': 'partial', 'text': ''});
+      await pumpEventQueue();
+      ai.closeTalk();
+      expect(kept(), 'Work was long.');
+    });
+
     test('End in the middle of a long sentence ends that turn\'s paragraph '
         'with what was heard of it', () async {
       final ai = await build();
