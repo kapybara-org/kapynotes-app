@@ -239,6 +239,28 @@ void main() {
     });
   });
 
+  test('a call started while one is going keeps the first call\'s words '
+      'too', () async {
+    final ai = await build();
+    final first = await dayCall(ai);
+    keeping(first);
+    kapySays(1, _kapy[0]);
+    connection.say({'t': 'final', 'turn': 2, 'text': _said[0]});
+    await pumpEventQueue();
+
+    final again = FakeConnection();
+    final second = await dayCall(ai, connect: () async => again);
+    keeping(second);
+    expect(first.stopped, isNotNull);
+    expect(kept(), _said[0]);
+
+    again.say({'t': 'say', 'turn': 1, 'text': _kapy[0]});
+    again.say({'t': 'final', 'turn': 2, 'text': _said[1]});
+    await pumpEventQueue();
+    ai.closeTalk();
+    expect(kept(), '${_said[0]}\n\n${_said[1]}');
+  });
+
   group('words the screen showed as heard when the call stops', () {
     test('a sentence still being heard at End is kept', () async {
       final ai = await build();
@@ -385,13 +407,11 @@ void main() {
       onKept: (_) {},
     );
 
-    test('makes the entry when the day has none, and Undo takes it away', () {
+    test('makes the entry when the day has none', () {
       final kept = keeper().keep('A quiet day.')!;
       final entry = notes.byId(kept.noteId)!;
       expect(entry.body, 'My day\nA quiet day.');
       expect(checkIn.entryOf(today)!.id, entry.id);
-      kept.undo();
-      expect(notes.byId(kept.noteId), isNull);
     });
 
     test('writes under the name of an entry nobody wrote in', () {
@@ -399,28 +419,16 @@ void main() {
       final kept = keeper().keep('A quiet day.')!;
       expect(kept.noteId, made.id);
       expect(notes.byId(made.id)!.body, 'My day\nA quiet day.');
-      kept.undo();
-      expect(notes.byId(made.id)!.body, Note.dayEntryBody);
     });
 
-    test('goes after what was already written, and Undo takes back only '
-        'that', () {
+    test('goes after what was already written', () {
       final made = checkIn.makeEntry(today);
       notes.updateBody(made.id, 'My day\nWrote this at lunch.\n');
-      final kept = keeper().keep('And then it rained.')!;
+      expect(keeper().keep('And then it rained.')!.noteId, made.id);
       expect(
         notes.byId(made.id)!.body,
         'My day\nWrote this at lunch.\n\nAnd then it rained.',
       );
-      kept.undo();
-      expect(notes.byId(made.id)!.body, 'My day\nWrote this at lunch.\n');
-    });
-
-    test('Undo leaves an entry changed since alone', () {
-      final kept = keeper().keep('A quiet day.')!;
-      notes.updateBody(kept.noteId, 'My day\nA quiet day. Then more.');
-      kept.undo();
-      expect(notes.byId(kept.noteId)!.body, 'My day\nA quiet day. Then more.');
     });
 
     test('nothing said makes nothing', () {

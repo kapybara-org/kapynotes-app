@@ -398,6 +398,12 @@ class _KapyTalkViewState extends State<KapyTalkView> {
               said: dayCallWords(lines).isNotEmpty,
             )
           : kapyTalkProblem(stop, talk.usage, canAddTime: widget.canAddTime);
+      // With no connection, writing still works and calling again mostly
+      // doesn't: Write instead is the main way on, Try again the quiet one.
+      final writeFirst =
+          day &&
+          problem?.way == KapyTalkWayOn.again &&
+          (stop == TalkStop.offline || stop == TalkStop.notNow);
       _follow(
         lines.fold<int>(0, (sum, line) => sum + line.text.length + 1) +
             talk.hearing.length,
@@ -490,7 +496,12 @@ class _KapyTalkViewState extends State<KapyTalkView> {
                   ),
           ),
           if (problem?.way case final way?)
-            _WayOn(way: way, onWayOn: widget.onWayOn, day: day)
+            _WayOn(
+              way: way,
+              onWayOn: widget.onWayOn,
+              day: day,
+              onWrite: writeFirst ? widget.onType : null,
+            )
           else if (problem == null)
             AnimatedOpacity(
               opacity: _choosingSpeed ? 0 : 1,
@@ -504,17 +515,28 @@ class _KapyTalkViewState extends State<KapyTalkView> {
               crossAxisAlignment: CrossAxisAlignment.start,
               spacing: 12,
               children: [
-                _CallButton(
-                  key: const ValueKey('kapy-talk-type'),
-                  caption: switch ((day, problem == null)) {
-                    (true, true) => 'Write',
-                    (true, false) => 'Write instead',
-                    (false, true) => 'Type',
-                    (false, false) => 'Type instead',
-                  },
-                  onPressed: widget.onType,
-                  child: _mark(context, KapyIcons.keyboardOutlined),
-                ),
+                if (writeFirst)
+                  _CallButton(
+                    key: const ValueKey('kapy-talk-way-again'),
+                    caption: dayCallWayLabel(KapyTalkWayOn.again),
+                    onPressed: () => widget.onWayOn(KapyTalkWayOn.again),
+                    child: _mark(context, KapyIcons.refreshRounded),
+                  )
+                else
+                  _CallButton(
+                    key: const ValueKey('kapy-talk-type'),
+                    caption: switch ((day, problem == null)) {
+                      (true, true) => 'Write',
+                      (true, false) => 'Write instead',
+                      (false, true) => 'Type',
+                      (false, false) => 'Type instead',
+                    },
+                    onPressed: widget.onType,
+                    child: _mark(
+                      context,
+                      day ? KapyIcons.penRounded : KapyIcons.keyboardOutlined,
+                    ),
+                  ),
                 if (stop == null) ...[
                   _CallButton(
                     key: const ValueKey('kapy-talk-mute'),
@@ -885,13 +907,21 @@ class _Problem extends StatelessWidget {
 
 /// The one way on from what stopped the talk, always in view.
 class _WayOn extends StatelessWidget {
-  const _WayOn({required this.way, required this.onWayOn, this.day = false});
+  const _WayOn({
+    required this.way,
+    required this.onWayOn,
+    this.day = false,
+    this.onWrite,
+  });
 
   final KapyTalkWayOn way;
   final ValueChanged<KapyTalkWayOn> onWayOn;
 
   /// Worded for a call from the day's question.
   final bool day;
+
+  /// In its place, Write instead, for a call that couldn't reach Kapy.
+  final VoidCallback? onWrite;
 
   @override
   Widget build(BuildContext context) {
@@ -901,8 +931,12 @@ class _WayOn extends StatelessWidget {
       child: SizedBox(
         height: 24 + MediaQuery.textScalerOf(context).scale(20),
         child: TextButton(
-          key: ValueKey('kapy-talk-way-${way.name}'),
-          onPressed: () => onWayOn(way),
+          key: ValueKey(
+            onWrite == null
+                ? 'kapy-talk-way-${way.name}'
+                : 'kapy-talk-write-instead',
+          ),
+          onPressed: onWrite ?? () => onWayOn(way),
           style: TextButton.styleFrom(
             backgroundColor: palette.totalPillBackground,
             foregroundColor: palette.totalPillText,
@@ -914,7 +948,13 @@ class _WayOn extends StatelessWidget {
               weight: FontWeight.w600,
             ),
           ),
-          child: Text(day ? dayCallWayLabel(way) : kapyTalkWayLabel(way)),
+          child: Text(
+            onWrite != null
+                ? 'Write instead'
+                : day
+                ? dayCallWayLabel(way)
+                : kapyTalkWayLabel(way),
+          ),
         ),
       ),
     );
@@ -1149,7 +1189,7 @@ class _TalkIntro extends StatelessWidget {
         ? [
             (
               KapyIcons.micRounded,
-              'Listens only while this is open',
+              'Listens only during the call',
               'The mic stays on until you end the call. You can mute it any '
                   'time.',
             ),
@@ -1201,7 +1241,7 @@ class _TalkIntro extends StatelessWidget {
         Text(
           day
               ? 'Tell Kapy about your day out loud. Kapy listens, and asks a '
-                    'little.'
+                    'question or two.'
               : 'Ask out loud and hear the answer. Talk it through, cut in any '
                     'time, and ask Kapy to add tasks or change notes.',
           style: kapyText(15, 22, palette.textSecondary),

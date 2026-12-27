@@ -3958,8 +3958,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         ],
       );
 
-  /// The call from the day's question under way, until it stops and what
-  /// the person said is in the day's entry.
+  /// The latest call from the day's question. Each keeper lets go once its
+  /// call stops and what the person said is in the day's entry, also when a
+  /// new call takes its place.
   DayCallKeeper? _dayCall;
 
   /// The day the last call from the question asked about, for its Call
@@ -4005,7 +4006,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
     final audio = platformTalkAudio();
     if (audio == null) return;
-    _dayCall?.dispose();
     _dayCallDay = asked;
     final talk = ai.startTalk(audio, opening: TalkOpening.day);
     if (talk == null) return;
@@ -4023,19 +4023,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
   }
 
-  /// A call's words went into the day's entry: a toast with Undo and Open,
-  /// unless the entry is already in front of the person.
+  /// A call's words went into the day's entry: a toast with Open, unless
+  /// the entry is already in front of the person.
   void _dayCallKept(DayCallKept kept) {
-    _dayCall = null;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _selectedId == kept.noteId) return;
       Toast.show(
         context,
         'Added to My day',
-        action: 'Undo',
-        onAction: kept.undo,
-        secondAction: 'Open',
-        onSecondAction: () {
+        action: 'Open',
+        onAction: () {
           if (!mounted || widget.notes.byId(kept.noteId) == null) return;
           _openTaskNote(kept.noteId);
           _focusSelectedEditorAtEnd();

@@ -122,6 +122,15 @@ void main() {
     expect(find.text('Talking · All notes'), findsNothing);
     expect(find.text('Write'), findsOneWidget);
     expect(find.text('Type'), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('kapy-talk-type')),
+        matching: find.byWidgetPredicate(
+          (widget) => widget is KapyIcon && widget.icon == KapyIcons.penRounded,
+        ),
+      ),
+      findsOneWidget,
+    );
 
     connection.say({'t': 'final', 'turn': 2, 'text': 'Long day, but good.'});
     await tester.pump();
@@ -133,8 +142,8 @@ void main() {
     expect(talk.stopped, TalkStop.ended);
   });
 
-  testWidgets('no connection says so plainly: Try again calls again, Write '
-      'instead writes', (tester) async {
+  testWidgets('no connection says so plainly: Write instead is the main way '
+      'on, Try again the quiet one', (tester) async {
     asDesktop();
     final talk = await dayCall(connect: () async => throw const TalkOffline());
     final ai = FakeKapyAi(pro: true)..talkShown = talk;
@@ -142,9 +151,18 @@ void main() {
     expect(find.text('Kapy can’t be reached right now'), findsOneWidget);
     expect(find.textContaining('type to Kapy'), findsNothing);
     expect(find.text('Write instead'), findsOneWidget);
+    expect(find.text('Try again'), findsOneWidget);
+    expect(find.byKey(const ValueKey('kapy-talk-type')), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('kapy-talk-write-instead')),
+        matching: find.text('Write instead'),
+      ),
+      findsOneWidget,
+    );
     await tester.tap(find.byKey(const ValueKey('kapy-talk-way-again')));
     expect(calls, ['day call']);
-    await tester.tap(find.byKey(const ValueKey('kapy-talk-type')));
+    await tester.tap(find.byKey(const ValueKey('kapy-talk-write-instead')));
     await tester.pump();
     expect(calls, ['day call', 'ended', 'day write']);
   });

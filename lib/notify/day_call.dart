@@ -47,31 +47,12 @@ String dayCallWords(Iterable<TalkLine> lines, {String unfinished = ''}) {
   return paragraphs.join('\n\n');
 }
 
-/// What a call put in a day's entry, to take back with Undo.
+/// Where a call's words went.
 class DayCallKept {
-  DayCallKept._(this._notes, this.noteId, this._before, this._after);
-
-  final NotesStore _notes;
+  const DayCallKept._(this.noteId);
 
   /// The entry the words went into.
   final String noteId;
-
-  /// The entry's words before the call, or null when the call made it.
-  final String? _before;
-  final String _after;
-
-  /// Takes back exactly what the call added: the entry as it was, or no
-  /// entry when the call made it. Nothing once the entry was changed since.
-  void undo() {
-    final note = _notes.byId(noteId);
-    if (note == null || note.body != _after) return;
-    final before = _before;
-    if (before == null) {
-      _notes.delete(noteId);
-    } else {
-      _notes.updateBody(noteId, before);
-    }
-  }
 }
 
 /// Keeps a call from the day's question in [day]'s entry once it stops,
@@ -129,14 +110,14 @@ class DayCallKeeper {
       final made = _checkIn.makeEntry(day);
       final body = '${Note.dayEntryTitle}\n$words';
       _notes.updateBody(made.id, body);
-      return DayCallKept._(_notes, made.id, null, body);
+      return DayCallKept._(made.id);
     }
     final before = entry.body;
     final body = hasDayWords(entry)
         ? '${before.trimRight()}\n\n$words'
         : '${Note.dayEntryTitle}\n$words';
     _notes.updateBody(entry.id, body);
-    return DayCallKept._(_notes, entry.id, before, body);
+    return DayCallKept._(entry.id);
   }
 
   /// Stops waiting for the call to stop.
