@@ -92,7 +92,7 @@ void main() {
         prefs.keepRunningInBackground = true;
         final up = await shown('$round on');
         expect(desktop.showsTrayIcon, isTrue);
-        expect(up?['title'], matches(RegExp(r'^Standup · in 1[23]m$')));
+        expect(up?['title'], matches(RegExp(r'^Standup • in 1[23]m$')));
         expect(up?['covered'], isTrue);
 
         expect(
