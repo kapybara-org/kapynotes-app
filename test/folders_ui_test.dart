@@ -943,6 +943,17 @@ void main() {
         ),
         findsOneWidget,
       );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('folder-pick-top')),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is KapyIcon && widget.icon == KapyIcons.notebooksRail,
+          ),
+        ),
+        findsOneWidget,
+        reason: 'the top level is Notebooks, so its mark is too',
+      );
 
       await tapKey(tester, 'folder-pick-${clients.id}');
       expect(find.byKey(const ValueKey('folder-picker')), findsOneWidget);

@@ -2029,7 +2029,9 @@ class _FolderPickerState extends State<_FolderPicker> {
             null => row(
               index,
               key: const ValueKey('folder-pick-top'),
-              icon: KapyIcons.noteOutlined,
+              icon: widget.moving != null && AppPlatform.hasPointer
+                  ? KapyIcons.notebooksRail
+                  : KapyIcons.noteOutlined,
               label: _topLabel,
               detail: !AppPlatform.hasPointer
                   ? null
