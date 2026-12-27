@@ -3,6 +3,8 @@ import 'dart:io' show File, Platform;
 
 import 'package:flutter/foundation.dart';
 
+import 'app_image.dart';
+
 /// Platform questions the UI actually needs answered, in one place.
 class AppPlatform {
   const AppPlatform._();
@@ -15,6 +17,9 @@ class AppPlatform {
 
   @visibleForTesting
   static bool? debugIsMicrosoftStoreOverride;
+
+  @visibleForTesting
+  static bool? debugIsReplaceableAppImageOverride;
 
   @visibleForTesting
   static int? debugAppleVersionOverride;
@@ -113,11 +118,19 @@ class AppPlatform {
   /// nor offers a download there.
   static bool get isUpdatedByStore => isFlatpak || isMicrosoftStore;
 
-  /// Where the app updates itself: Sparkle on macOS, and on Windows the
-  /// app's own download of the signed installer, except in the Microsoft
-  /// Store's copy. Linux has no equivalent, and the stores update the
-  /// phones.
-  static bool get hasAutoUpdate => isMacOS || (isWindows && !isMicrosoftStore);
+  /// An AppImage the app may put a newer release in place of: see
+  /// [RunningAppImage]. Not the .deb, the tarball or the Flatpak.
+  static bool get isReplaceableAppImage =>
+      isLinux &&
+      !isFlatpak &&
+      (debugIsReplaceableAppImageOverride ?? RunningAppImage.current != null);
+
+  /// Where the app updates itself: Sparkle on macOS, on Windows the app's
+  /// own download of the signed installer, except in the Microsoft Store's
+  /// copy, and on Linux the same for an AppImage it may replace. The .deb
+  /// and the tarball have no equivalent, and the stores update the phones.
+  static bool get hasAutoUpdate =>
+      isMacOS || (isWindows && !isMicrosoftStore) || isReplaceableAppImage;
 
   /// Widget tests render without a native window behind transparent surfaces,
   /// so they keep the opaque fallback used on non-vibrant platforms.

@@ -11,6 +11,7 @@ class MainFlutterWindow: NSWindow {
   private var summariesChannel: FlutterMethodChannel?
   private var transcriptionChannel: FlutterMethodChannel?
   private var liveTranslationChannel: FlutterMethodChannel?
+  private var talkAudio: TalkAudio?
   private var audioDecodeChannel: FlutterMethodChannel?
   private var aiMediaChannel: FlutterMethodChannel?
   private var windowMaterialChannel: FlutterMethodChannel?
@@ -40,6 +41,22 @@ class MainFlutterWindow: NSWindow {
   /// the last keys typed still waiting to be written. Taken here, they quit
   /// the way the menu's Quit does: the app saves, then goes.
   private var quitSignals: [DispatchSourceSignal] = []
+
+  /// The window's size and place from before full screen, which it gets
+  /// back as full screen ends (KAP-1024).
+  private let fullScreenFrame = FullScreenFrame()
+
+  override func setFrame(_ frameRect: NSRect, display flag: Bool) {
+    super.setFrame(fullScreenFrame.frame(for: frameRect, of: self), display: flag)
+  }
+
+  override func setFrame(
+    _ frameRect: NSRect, display displayFlag: Bool, animate animateFlag: Bool
+  ) {
+    super.setFrame(
+      fullScreenFrame.frame(for: frameRect, of: self), display: displayFlag,
+      animate: animateFlag)
+  }
 
   override func awakeFromNib() {
     let flutterViewController = KapyFlutterViewController()
@@ -93,6 +110,9 @@ class MainFlutterWindow: NSWindow {
     liveTranslationChannel = LiveTranslation.register(
       with: flutterViewController.engine.binaryMessenger
     )
+    talkAudio = TalkAudio.register(
+      with: flutterViewController.engine.binaryMessenger
+    )
     audioDecodeChannel = AudioDecode.register(
       with: flutterViewController.engine.binaryMessenger
     )
@@ -140,6 +160,7 @@ class MainFlutterWindow: NSWindow {
       with: flutterViewController.engine.binaryMessenger
     )
 
+    fullScreenFrame.watch(self)
     windowButtons = WindowButtons(
       window: self, messenger: flutterViewController.engine.binaryMessenger)
     #if DEBUG
@@ -217,11 +238,13 @@ final class WindowRootView: NSVisualEffectView {
   }
 }
 
-/// Puts the close, minimise and zoom buttons inside the sidebar's pane, as
-/// Liquid Glass Final M1 draws them: the first 26 in from the window's left,
-/// and all three centred on the toolbar row's middle line, 32 down. AppKit
-/// lays the title bar out again on a resize, a full-screen change or a style
-/// change, so they are placed again after each.
+/// Puts the close, minimise and zoom buttons at the start of the window's
+/// row, which runs across the whole window (KAP-1008): the first 25 in from
+/// the window's left, and all three centred on the row's middle line, 32
+/// down, lower while the row grows with larger text, as Flutter says on the
+/// `kapynotes/window_buttons` channel. AppKit lays the title bar out again on
+/// a resize, a full-screen change or a style change, so they are placed again
+/// after each.
 ///
 /// While only the note shows, they go with the row over it and come back
 /// with it, on the `kapynotes/window_buttons` channel. In full screen they
@@ -235,10 +258,15 @@ final class WindowButtons {
   private var shown = true
 
   /// From the window's left edge to the close button's.
-  static let left: CGFloat = 26
+  static let left: CGFloat = 25
 
-  /// From the window's top edge to the buttons' middle line.
-  static let middle: CGFloat = 32
+  /// From the window's top edge to the buttons' middle line: the row's.
+  private var middle: CGFloat = 32
+
+  /// From one button's left to the next's, as AppKit first lays them out,
+  /// before they are moved: it differs between macOS versions, and read
+  /// later it could catch one moved and the next not yet.
+  private var pitch: CGFloat?
 
   /// How long they take to fade, as the row does.
   static let fade: TimeInterval = 0.18
@@ -267,13 +295,41 @@ final class WindowButtons {
         forName: NSWindow.willEnterFullScreenNotification, object: window, queue: .main
       ) { [weak self] _ in self?.show(animated: false, always: true) })
     channel.setMethodCallHandler { [weak self] call, result in
-      guard call.method == "setShown", let shown = call.arguments as? Bool else {
+      switch call.method {
+      case "setShown":
+        guard let shown = call.arguments as? Bool else {
+          result(FlutterMethodNotImplemented)
+          return
+        }
+        self?.shown = shown
+        self?.show(animated: true)
+        self?.place()
+        DispatchQueue.main.async { self?.place() }
+        result(nil)
+      case "setMiddle":
+        guard let middle = call.arguments as? Double, middle > 0 else {
+          result(FlutterMethodNotImplemented)
+          return
+        }
+        self?.middle = CGFloat(middle)
+        self?.place()
+        result(nil)
+      #if DEBUG
+        // For integration_test/window_buttons_test.dart: where each button
+        // is, from the content's top left, whether it shows, and the
+        // window's own corner radius where AppKit says (-1 where it won't).
+        case "debugFrames":
+          result(self?.debugFrames())
+        case "debugMoveKeptFrame":
+          let args = call.arguments as? [Double] ?? []
+          let size = args.count == 3 ? NSSize(width: args[1], height: args[2]) : nil
+          result(
+            FullScreenFrame.debugCurrent?.debugMoveKept(dx: CGFloat(args.first ?? 0), size: size)
+              ?? false)
+      #endif
+      default:
         result(FlutterMethodNotImplemented)
-        return
       }
-      self?.shown = shown
-      self?.show(animated: true)
-      result(nil)
     }
   }
 
@@ -283,6 +339,46 @@ final class WindowButtons {
       NotificationCenter.default.removeObserver(observer)
     }
   }
+
+  #if DEBUG
+    private func debugFrames() -> [String: Any] {
+      guard let window, let content = window.contentView else { return [:] }
+      let height = content.bounds.height
+      // The visible part of the window's screen, from the top left of the
+      // first screen, as window_manager gives bounds.
+      var visible: [Double] = []
+      if let area = window.screen?.visibleFrame, let first = NSScreen.screens.first {
+        visible = [
+          Double(area.minX), Double(first.frame.maxY - area.maxY),
+          Double(area.width), Double(area.height),
+        ]
+      }
+      let frames: [[Double]] = buttons.map { button in
+        let frame = button.convert(button.bounds, to: content)
+        let top = content.isFlipped ? frame.minY : height - frame.maxY
+        return [
+          Double(frame.minX), Double(top), Double(frame.width), Double(frame.height),
+          button.isHidden || button.alphaValue < 0.5 ? 0 : 1,
+          Double(button.alphaValue),
+          Double(button.layer?.presentation()?.opacity ?? button.layer?.opacity ?? -1),
+        ]
+      }
+      var corner = -1.0
+      let key = NSSelectorFromString("_cornerRadius")
+      if window.responds(to: key), let radius = window.value(forKey: "_cornerRadius") as? NSNumber {
+        corner = radius.doubleValue
+      }
+      return [
+        "buttons": frames,
+        "corner": corner,
+        "fullScreenLog": FullScreenFrame.debugLog,
+        "visible": visible,
+        "fullScreen": window.styleMask.contains(.fullScreen),
+        "size": [Double(content.bounds.width), Double(height)],
+        "toolbar": window.toolbar != nil,
+      ]
+    }
+  #endif
 
   private var buttons: [NSButton] {
     guard let window else { return [] }
@@ -297,11 +393,19 @@ final class WindowButtons {
     guard let window else { return }
     let visible = always || shown || window.styleMask.contains(.fullScreen)
     let buttons = self.buttons
+    var unhidden = false
     if visible {
       for button in buttons where button.isHidden {
         button.alphaValue = 0
         button.isHidden = false
+        unhidden = true
       }
+    }
+    // Shown again, AppKit lays them out at its own place: have it do that
+    // now, while they are still clear, and move them before they fade in.
+    if unhidden, shown {
+      buttons.first?.superview?.superview?.layoutSubtreeIfNeeded()
+      place()
     }
     NSAnimationContext.runAnimationGroup(
       { context in
@@ -309,7 +413,10 @@ final class WindowButtons {
         for button in buttons { button.animator().alphaValue = visible ? 1 : 0 }
       },
       completionHandler: { [weak self] in
-        guard let self, !visible, !self.shown else { return }
+        guard let self else { return }
+        // Shown again, AppKit has laid them out at its own place.
+        if visible, self.shown { self.place() }
+        guard !visible, !self.shown else { return }
         for button in buttons { button.isHidden = true }
       })
   }
@@ -322,14 +429,18 @@ final class WindowButtons {
       let zoom = window.standardWindowButton(.zoomButton),
       let container = close.superview?.superview
     else { return }
-    let height = WindowButtons.middle * 2
+    if pitch == nil {
+      let first = minimise.frame.origin.x - close.frame.origin.x
+      if first > close.frame.width { pitch = first }
+    }
+    guard let pitch = self.pitch else { return }
+    let height = middle * 2
     var bar = container.frame
     if bar.size.height != height || bar.origin.y != window.frame.height - height {
       bar.size.height = height
       bar.origin.y = window.frame.height - height
       container.frame = bar
     }
-    let pitch = minimise.frame.origin.x - close.frame.origin.x
     for (index, button) in [close, minimise, zoom].enumerated() {
       let origin = NSPoint(
         x: WindowButtons.left + CGFloat(index) * pitch,
@@ -338,6 +449,172 @@ final class WindowButtons {
       if button.frame.origin != origin { button.setFrameOrigin(origin) }
     }
     if !shown { show(animated: false) }
+  }
+}
+
+/// Gives the window back its size and place from before full screen as full
+/// screen ends (KAP-1024). Left to itself, AppKit brought it back at the frame
+/// in MainMenu.xib, 600 × 630 and centred, whatever it had been since. The
+/// frame it had as full screen began is kept, and whatever AppKit sets while
+/// full screen ends, other than the screen's own, becomes that frame, so the
+/// window lands there rather than jumping to it after.
+final class FullScreenFrame {
+  /// The frame as full screen began, until it has ended.
+  private var normal: NSRect?
+  private var leaving = false
+  private var exits = 0
+  private var observers: [NSObjectProtocol] = []
+
+  /// Where the window goes back to as full screen ends: the frame from
+  /// before, or, when the screen it was on has gone or shrunk meanwhile, its
+  /// size on the screen the window is on.
+  private func target(of window: NSWindow) -> NSRect? {
+    normal.map { FullScreenFrame.placed($0, fallback: window.screen) }
+  }
+
+  /// [frame] where its title area is still on a connected screen, the rule
+  /// lib/core/window_placement.dart has for a launch, and made to fit that
+  /// screen; otherwise its size, made to fit, in the middle of [fallback].
+  /// A screen unplugged, rearranged or made smaller during full screen
+  /// would otherwise have the window come back where nobody sees it.
+  static func placed(_ frame: NSRect, fallback: NSScreen?) -> NSRect {
+    let chromeHeight = min(frame.height, 48)
+    let chrome = NSRect(
+      x: frame.minX, y: frame.maxY - chromeHeight, width: frame.width, height: chromeHeight)
+    let home = NSScreen.screens.first { screen in
+      let shown = chrome.intersection(screen.visibleFrame)
+      return shown.width >= min(frame.width, 80) && shown.height >= min(chromeHeight, 24)
+    }
+    guard let screen = home ?? fallback ?? NSScreen.main else { return frame }
+    // While full screen ends the visible part can still be the whole
+    // screen; the net on didExit places it again in the screen's own.
+    let area = screen.visibleFrame
+    let size = NSSize(width: min(frame.width, area.width), height: min(frame.height, area.height))
+    if home != nil && size == frame.size { return frame }
+    var placed = NSRect(origin: frame.origin, size: size)
+    if home == nil {
+      placed.origin = NSPoint(x: area.midX - size.width / 2, y: area.midY - size.height / 2)
+    } else {
+      placed.origin.y = frame.maxY - size.height
+      placed.origin.x = min(max(placed.minX, area.minX), area.maxX - size.width)
+      placed.origin.y = min(max(placed.minY, area.minY), area.maxY - size.height)
+    }
+    return placed
+  }
+
+  #if DEBUG
+    /// The window's, for the test's channel.
+    static weak var debugCurrent: FullScreenFrame?
+
+    /// Moves the frame kept from before full screen by [dx] and gives it
+    /// [size], as a screen unplugged or made smaller would leave it.
+    func debugMoveKept(dx: CGFloat, size: NSSize?) -> Bool {
+      guard var kept = normal else { return false }
+      kept.origin.x += dx
+      if let size {
+        kept.origin.y = kept.maxY - size.height
+        kept.size = size
+      }
+      normal = kept
+      note("kept moved to \(NSStringFromRect(kept))")
+      return true
+    }
+
+    /// For integration_test/window_buttons_test.dart: each step of full
+    /// screen and each frame set while it begins or ends, with who set it,
+    /// the last 1000.
+    static var debugLog: [String] = []
+    private var inside = false
+
+    private func note(_ what: String) {
+      FullScreenFrame.debugLog.append(what)
+      if FullScreenFrame.debugLog.count > 1000 {
+        FullScreenFrame.debugLog.removeFirst(FullScreenFrame.debugLog.count - 1000)
+      }
+    }
+  #endif
+
+  deinit {
+    for observer in observers {
+      NotificationCenter.default.removeObserver(observer)
+    }
+  }
+
+  func watch(_ window: NSWindow) {
+    #if DEBUG
+      FullScreenFrame.debugCurrent = self
+    #endif
+    func on(_ name: Notification.Name, _ body: @escaping (FullScreenFrame, NSWindow) -> Void) {
+      observers.append(
+        NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) {
+          [weak self, weak window] _ in
+          guard let self, let window else { return }
+          body(self, window)
+        })
+    }
+    on(NSWindow.willEnterFullScreenNotification) { this, window in
+      if !window.styleMask.contains(.fullScreen) { this.normal = window.frame }
+      #if DEBUG
+        this.inside = true
+        this.note("will enter at \(NSStringFromRect(window.frame))")
+      #endif
+    }
+    on(NSWindow.didEnterFullScreenNotification) { this, window in
+      #if DEBUG
+        this.inside = false
+        this.note("did enter at \(NSStringFromRect(window.frame))")
+      #endif
+    }
+    on(NSWindow.willExitFullScreenNotification) { this, window in
+      this.leaving = true
+      // An exit that fails says so only to the window's delegate: the
+      // longest transition is long over by then.
+      this.exits += 1
+      let exit = this.exits
+      DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak this] in
+        if let this, this.exits == exit { this.leaving = false }
+      }
+      #if DEBUG
+        this.inside = true
+        this.note(
+          "will exit at \(NSStringFromRect(window.frame)) for "
+            + (this.target(of: window).map { NSStringFromRect($0) } ?? "nothing"))
+      #endif
+    }
+    on(NSWindow.didExitFullScreenNotification) { this, window in
+      this.leaving = false
+      #if DEBUG
+        this.inside = false
+        this.note("did exit at \(NSStringFromRect(window.frame))")
+      #endif
+      // Placed again, now the screen's visible part is its own again.
+      if let target = this.target(of: window), window.frame != target {
+        window.setFrame(target, display: true)
+      }
+      this.normal = nil
+    }
+  }
+
+  /// What to set for [proposed]: the frame from before full screen while it
+  /// ends, short of the screen's own frame.
+  func frame(for proposed: NSRect, of window: NSWindow) -> NSRect {
+    var frame = proposed
+    if leaving, let target = target(of: window), proposed != window.screen?.frame {
+      frame = target
+    }
+    #if DEBUG
+      if inside {
+        let caller = Thread.callStackSymbols.dropFirst(2).prefix(4).map { line in
+          line.split(separator: " ", omittingEmptySubsequences: true).dropFirst(3)
+            .joined(separator: " ")
+        }
+        note(
+          "set \(NSStringFromRect(proposed))"
+            + (frame == proposed ? "" : " as \(NSStringFromRect(frame))")
+            + " by \(caller.joined(separator: " < "))")
+      }
+    #endif
+    return frame
   }
 }
 

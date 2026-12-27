@@ -742,6 +742,7 @@ void main() {
             files: const ['card.jpg'],
             media: () => media(['$_fixtures/card.jpg']),
             timeTask: null,
+            talk: false,
           ),
     );
 

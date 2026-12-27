@@ -30,6 +30,8 @@ import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/speech/live_translation.dart';
 import 'package:kapy_notes/speech/moments.dart';
 import 'package:kapy_notes/sync/key_store.dart';
+import 'package:kapy_notes/sync/sync_api.dart'
+    show protocolHeader, protocolVersion;
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_panel.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -134,6 +136,7 @@ void main() {
     LiveTranslationEngine? translator,
     NoteMediaReader? media,
     KapyAttachmentStore? attachments,
+    DateTime Function()? now,
   }) async {
     final controller = KapyAiController(
       store: local ?? store,
@@ -156,7 +159,7 @@ void main() {
       codex: realTools ? null : codex,
       claudeCode: realTools ? null : claude,
       apiBaseUrl: Uri.parse('https://api.test/'),
-      now: () => testNow,
+      now: now ?? () => testNow,
       environment: environment,
       toolHelper: toolHelper ?? FakeToolHelper(answers: false),
       media: media,
@@ -165,6 +168,144 @@ void main() {
     addTearDown(controller.dispose);
     return controller;
   }
+
+  group('whether this account may talk', () {
+    test('Talk shows once the server answers for the account, and hides '
+        'on its 404', () async {
+      var answer = http.Response('{"error":"voice-off"}', 404);
+      server = (request) => request.url.path.endsWith('/voice/usage')
+          ? answer
+          : http.Response('{}', 200);
+      var now = testNow;
+      final ai = await build(
+        billing: await billingOn(pro: true),
+        now: () => now,
+      );
+      expect(ai.talkOffered, isFalse);
+      ai.checkTalk();
+      await settle();
+      final asked = sent.where((r) => r.url.path.endsWith('/voice/usage'));
+      expect(asked, hasLength(1));
+      expect(asked.single.headers['authorization'], 'Bearer session-token');
+      expect(ai.talkOffered, isFalse);
+
+      // Switched on: not asked again within a few hours, then asked again.
+      answer = http.Response('{"usedSeconds":0}', 200);
+      now = now.add(const Duration(hours: 2));
+      ai.checkTalk();
+      await settle();
+      expect(ai.talkOffered, isFalse);
+      now = now.add(const Duration(hours: 2));
+      ai.checkTalk();
+      await settle();
+      expect(ai.talkOffered, isTrue);
+
+      // Offline, or the server failing, leaves it as it was.
+      answer = http.Response('{}', 502);
+      now = now.add(const Duration(hours: 4));
+      ai.checkTalk();
+      await settle();
+      expect(ai.talkOffered, isTrue);
+      server = (request) => throw const SocketException('offline');
+      now = now.add(const Duration(hours: 4));
+      ai.checkTalk();
+      await settle();
+      expect(ai.talkOffered, isTrue);
+    });
+
+    test('a server error while talking is off leaves it off; a change is '
+        'told; a sign-out forgets it, and a sign-in asks at once', () async {
+      var answer = http.Response('{"error":"voice-off"}', 404);
+      var offline = false;
+      server = (request) {
+        if (!request.url.path.endsWith('/voice/usage')) {
+          return http.Response('{}', 200);
+        }
+        if (offline) throw const SocketException('offline');
+        return answer;
+      };
+      var now = testNow;
+      final session = FakeSession()..signIn('user-1');
+      final ai = await build(
+        billing: billingFor(session, FakeBillingApi()),
+        token: () => session.userId == null ? null : 'session-token',
+        now: () => now,
+      );
+      Iterable<http.BaseRequest> asked() =>
+          sent.where((r) => r.url.path.endsWith('/voice/usage'));
+      await settle();
+      ai.checkTalk();
+      await settle();
+      expect(ai.talkOffered, isFalse);
+      expect(asked().last.headers[protocolHeader], '$protocolVersion');
+
+      answer = http.Response('{}', 502);
+      now = now.add(const Duration(hours: 4));
+      ai.checkTalk();
+      await settle();
+      expect(ai.talkOffered, isFalse, reason: 'a 5xx says nothing');
+
+      var told = 0;
+      ai.addListener(() => told++);
+      answer = http.Response('{"usedSeconds":0}', 200);
+      now = now.add(const Duration(hours: 4));
+      ai.checkTalk();
+      await settle();
+      expect(ai.talkOffered, isTrue);
+      expect(told, greaterThan(0));
+
+      offline = true;
+      session.signOut();
+      await settle();
+      expect(ai.talkOffered, isFalse);
+      session.signIn('user-2');
+      await settle();
+      expect(
+        ai.talkOffered,
+        isFalse,
+        reason: "the last account's answer is not this one's",
+      );
+      offline = false;
+      ai.checkTalk();
+      await settle();
+      expect(
+        ai.talkOffered,
+        isTrue,
+        reason: 'a sign-in whose ask failed is asked again, not hours later',
+      );
+
+      session.signOut();
+      await settle();
+      final before = asked().length;
+      session.signIn('user-3');
+      await settle();
+      expect(asked().length, before + 1, reason: 'a sign-in asks at once');
+      expect(ai.talkOffered, isTrue);
+    });
+
+    test('Pro needed or a sign-in needed still means talking is on', () async {
+      server = (request) => request.url.path.endsWith('/voice/usage')
+          ? http.Response('{"error":"pro-required"}', 402)
+          : http.Response('{}', 200);
+      final ai = await build(billing: await billingOn(pro: false));
+      ai.checkTalk();
+      await settle();
+      expect(ai.talkOffered, isTrue);
+    });
+
+    test('signed out there is no Talk, and none is asked about', () async {
+      server = (request) => http.Response('{"usedSeconds":0}', 200);
+      store.data['kapyAi.v1'] = {
+        'talkOffered': true,
+        'talkAskedAt': testNow.millisecondsSinceEpoch,
+      };
+      final ai = await build(token: () => null);
+      ai.checkTalk();
+      await settle();
+      expect(ai.talkOffered, isFalse);
+      expect(sent.where((r) => r.url.path.endsWith('/voice/usage')), isEmpty);
+    });
+  });
 
   group('plans', () {
     test('Pro starts on Kapy AI Cloud and shows its usage', () async {

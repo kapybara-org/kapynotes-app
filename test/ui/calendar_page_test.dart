@@ -321,7 +321,7 @@ void main() {
   }, variant: onMac);
 
   testWidgets('the keys keep working after a click anywhere on the page: '
-      'the sidebar\'s toggle, a day in the small month, a calendar\'s box, '
+      'the sidebar\'s title, a day in the small month, a calendar\'s box, '
       'a meeting and the divider', (tester) async {
     final source = await boardSource(tester);
     final (:memory, log: _, times: _) = await pumpCalendarPage(
@@ -340,9 +340,9 @@ void main() {
       }
     }
 
-    await tester.tap(find.byKey(const ValueKey('sidebar-hide')));
+    await tester.tap(find.byKey(const ValueKey('sidebar-space-title')));
     await tester.pumpAndSettle();
-    await keys('the toggle');
+    await keys('the title');
     await tester.tap(key('calendar-small-12-17'));
     await tester.pumpAndSettle();
     expect(memory.day, DateTime(2026, 12, 17));

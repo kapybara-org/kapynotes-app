@@ -18,4 +18,6 @@
     <!-- A recording's notification: the orange the app records in, behind a
          white microphone. -->
     <color name="recording_orange">#E8772E</color>
+    <!-- A talk's hang-up, the app's danger red. -->
+    <color name="talk_end_red">#C0332E</color>
 </resources>

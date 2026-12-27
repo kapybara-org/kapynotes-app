@@ -122,9 +122,9 @@ void main() {
     await tap(tester, 'bar-tasks');
     await check('tasks');
     await tap(tester, 'bar-notes');
-    await tap(tester, 'home-title-folders');
-    await check('folders');
-    await tap(tester, 'folders-drawings-tile');
+    await tap(tester, 'sidebar-menu');
+    await check('notebooks sidebar');
+    await tap(tester, 'sidebar-place-drawings');
     await check('drawings');
     await tap(tester, 'phone-account');
     await check('settings');
@@ -175,14 +175,11 @@ void main() {
     if (skip.evaluate().isNotEmpty) await tap(tester, 'onboarding-skip');
     for (final key in [
       'note-back',
-      // Notes' tab opens on the heading it was left on.
-      'home-title-notes',
       'bar-tasks',
       'bar-notes',
-      'home-title-folders',
-      'folders-drawings-tile',
+      'sidebar-menu',
+      'sidebar-place-drawings',
       'bar-notes',
-      'home-title-notes',
       'kapy-ask-bar',
     ]) {
       await tap(tester, key);

@@ -36,6 +36,7 @@ import '../reminders/reminder_time.dart';
 import '../reminders/when_picker.dart' show WhenFor;
 import '../reminders/when_route.dart';
 import '../side_panel.dart';
+import '../split_view.dart' show PageStart, PastPane;
 import '../tag_colours.dart' show TagMarks;
 import '../sidebar_timestamp.dart';
 import '../touch_sheet.dart';
@@ -940,6 +941,10 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
       final note = _panelNote(board);
       return LayoutBuilder(
         builder: (context, box) {
+          // Under a Mac's row across the window, the body starts under the
+          // list's pane too, and the page past it ([PageStart]).
+          final start = PageStart.of(context);
+          final room = box.maxWidth - start;
           final noteAsked =
               panel != null &&
               note != null &&
@@ -948,7 +953,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
           final noteBeside =
               panel != null &&
               noteAsked &&
-              box.maxWidth - panel.width >= _listBesideNote;
+              room - panel.width >= _listBesideNote;
           // One panel holds the right edge at a time. A task's Details or Kapy
           // AI, opened over the note, take it while they are open, and the
           // note comes back as they close.
@@ -961,7 +966,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
           final inNotesPlace = details != null && noteBeside;
           final column =
               inNotesPlace ||
-              details != null && _pageRoomBeside(box.maxWidth, _detailsWidth);
+              details != null && _pageRoomBeside(room, _detailsWidth);
           final columnWidth = panel != null && inNotesPlace
               ? panel.width
               : _detailsWidth;
@@ -974,7 +979,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
               onShow: () => _showNote(),
               onToggle: noteShown ? _hideNote : () => _showNote(),
               child: toolbar == null
-                  ? page
+                  ? PastPane(child: page)
                   : Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
@@ -984,7 +989,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
                           ),
                           child: toolbar,
                         ),
-                        Expanded(child: page),
+                        Expanded(child: PastPane(child: page)),
                       ],
                     ),
             ),
@@ -1038,12 +1043,11 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
             return listed;
           }
           final fill =
-              box.maxWidth - _detailsWidth - 2 * WindowPane.inset <
-              _leastBesideDetails;
+              room - _detailsWidth - 2 * WindowPane.inset < _leastBesideDetails;
           _detailsFill = details != null && !column && fill;
           final body = SidePanelDock(
             beside: false,
-            width: fill ? box.maxWidth : _detailsWidth + WindowPane.inset,
+            width: fill ? room : _detailsWidth + WindowPane.inset,
             overlayKey: const ValueKey('task-panel-overlay'),
             hidesUnder: true,
             panel: column ? null : _takesSecondClick(editor),
@@ -4047,7 +4051,9 @@ class _PhoneTaskRow extends StatelessWidget {
 }
 
 /// The band over Today on a window: "Today" or the note's name, then the
-/// date, which stays whole while a note's name shortens.
+/// date, which stays whole while a note's name shortens, as far as "Today"
+/// is wide. With less room than that, the date gives way: "Today" says the
+/// day already (rc-log741 add.8).
 class TasksTodayCrumb extends StatelessWidget implements ToolbarCrumb {
   const TasksTodayCrumb({
     super.key,
@@ -4067,27 +4073,35 @@ class TasksTodayCrumb extends StatelessWidget implements ToolbarCrumb {
 
   /// "Today", or as much of a note's name as "Today" takes, then the date.
   @override
-  double leastWidth(BuildContext context) {
-    final style = DefaultTextStyle.of(
-      context,
-    ).style.merge(taskText(13, 18, const Color(0xFF000000)));
-    final scaler = MediaQuery.textScalerOf(context);
-    double width(String text) {
-      final painter = TextPainter(
-        text: TextSpan(text: text, style: style),
-        textDirection: TextDirection.ltr,
-        textScaler: scaler,
-        maxLines: 1,
-      )..layout();
-      final width = painter.width;
-      painter.dispose();
-      return width;
-    }
+  double leastWidth(BuildContext context) =>
+      (_shortest(context) +
+              _gap +
+              _width(context, SidebarTimestamp.dayAndDate(now)))
+          .ceilToDouble();
 
-    return (math.min(width(title), width('Today')) +
-            _gap +
-            width(SidebarTimestamp.dayAndDate(now)))
-        .ceilToDouble();
+  /// "Today", or as much of a note's name as "Today" takes.
+  @override
+  double shortestWidth(BuildContext context) =>
+      _shortest(context).ceilToDouble();
+
+  double _shortest(BuildContext context) =>
+      math.min(_width(context, title), _width(context, 'Today'));
+
+  double _width(BuildContext context, String text) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: text,
+        style: DefaultTextStyle.of(
+          context,
+        ).style.merge(taskText(13, 18, const Color(0xFF000000))),
+      ),
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    final width = painter.width;
+    painter.dispose();
+    return width;
   }
 
   @override
@@ -4100,38 +4114,45 @@ class TasksTodayCrumb extends StatelessWidget implements ToolbarCrumb {
       overflow: TextOverflow.ellipsis,
       style: taskText(13, 18, ink.text),
     );
-    return Row(
-      key: const ValueKey('tasks-band-title'),
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.baseline,
-      textBaseline: TextBaseline.alphabetic,
-      children: [
-        Flexible(
-          child: Semantics(
-            header: true,
-            child: scope == null || !scope.available
-                ? name
-                : Tooltip(
-                    message: 'Show note',
-                    child: MouseRegion(
-                      cursor: SystemMouseCursors.click,
-                      child: GestureDetector(
-                        key: const ValueKey('tasks-band-note'),
-                        behavior: HitTestBehavior.opaque,
-                        onTap: scope.onShow,
-                        child: name,
+    return LayoutBuilder(
+      builder: (context, box) {
+        final dated = box.maxWidth >= leastWidth(context);
+        return Row(
+          key: const ValueKey('tasks-band-title'),
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+          children: [
+            Flexible(
+              child: Semantics(
+                header: true,
+                child: scope == null || !scope.available
+                    ? name
+                    : Tooltip(
+                        message: 'Show note',
+                        child: MouseRegion(
+                          cursor: SystemMouseCursors.click,
+                          child: GestureDetector(
+                            key: const ValueKey('tasks-band-note'),
+                            behavior: HitTestBehavior.opaque,
+                            onTap: scope.onShow,
+                            child: name,
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
-          ),
-        ),
-        const SizedBox(width: _gap),
-        Text(
-          SidebarTimestamp.dayAndDate(now),
-          maxLines: 1,
-          style: taskText(13, 18, ink.quiet),
-        ),
-      ],
+              ),
+            ),
+            if (dated) ...[
+              const SizedBox(width: _gap),
+              Text(
+                SidebarTimestamp.dayAndDate(now),
+                maxLines: 1,
+                style: taskText(13, 18, ink.quiet),
+              ),
+            ],
+          ],
+        );
+      },
     );
   }
 }

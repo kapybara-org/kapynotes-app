@@ -352,6 +352,34 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  for (final shows in [true, false]) {
+    testWidgets('Talk is in the panel only while the server lets the account '
+        'talk (${shows ? 'it does' : 'it does not'}); the window asks at '
+        'launch and each time it comes back', (tester) async {
+      ai.talkShows = shows;
+      await _pump(tester, _sideways);
+      expect(ai.talkChecks, 1);
+      await tester.tap(find.byKey(const ValueKey('page-kapy-ai')));
+      await tester.pumpAndSettle();
+      expect(_panel, findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('kapy-talk')),
+        shows ? findsOneWidget : findsNothing,
+      );
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(ai.talkChecks, 2);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+    });
+  }
+
   testWidgets("the rail's Kapy AI moves the panel's chat into the main pane", (
     tester,
   ) async {
@@ -381,8 +409,9 @@ void main() {
     expect(tester.getRect(_panel).right, 951 - 84);
     tester.view.viewInsets = const FakeViewPadding(bottom: 228);
     await tester.pumpAndSettle();
+    // With nothing typed, Talk holds Ask's place at the field's end.
     expect(
-      tester.getRect(find.byKey(const ValueKey('kapy-ai-send'))).bottom,
+      tester.getRect(find.byKey(const ValueKey('kapy-talk'))).bottom,
       lessThanOrEqualTo(669 - 228),
     );
     tester.view.resetViewInsets();

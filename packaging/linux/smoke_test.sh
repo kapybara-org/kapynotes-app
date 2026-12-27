@@ -254,7 +254,7 @@ run_app() {
   fi
 
   say "$kind: starting $*"
-  env HOME="$home" XDG_RUNTIME_DIR="$runtime" XDG_CONFIG_HOME="$home/.config" \
+  env CI=true HOME="$home" XDG_RUNTIME_DIR="$runtime" XDG_CONFIG_HOME="$home/.config" \
     XDG_DATA_HOME="$home/.local/share" XDG_CACHE_HOME="$home/.cache" \
     DISPLAY="$display" DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime/bus" \
     "$@" >"$log" 2>&1 &

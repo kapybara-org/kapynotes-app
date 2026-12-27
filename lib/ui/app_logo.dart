@@ -16,6 +16,27 @@ class AppLogo extends StatelessWidget {
   final double size;
   final bool excludeFromSemantics;
 
+  /// The sizes the Notebooks sidebar and About draw it at.
+  static const sidebarSize = 30.0;
+  static const aboutSize = 56.0;
+
+  /// Reads the mark at those sizes, so each draws it on its first frame
+  /// rather than a moment after. Each is a cache entry of its own.
+  static Future<void> ready(BuildContext context) {
+    final scale = MediaQuery.devicePixelRatioOf(context);
+    return Future.wait([
+      for (final size in const [sidebarSize, aboutSize])
+        precacheImage(
+          ResizeImage(
+            const AssetImage(assetPath),
+            width: (size * scale).ceil(),
+            height: (size * scale).ceil(),
+          ),
+          context,
+        ),
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) {
     // Decoded at the size it is drawn. The asset is 512 px square and this

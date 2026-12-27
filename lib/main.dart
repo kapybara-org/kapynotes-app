@@ -16,11 +16,15 @@ import 'billing/note_limit.dart';
 import 'billing/plan_terms.dart';
 import 'billing/purchase_store.dart';
 import 'billing/revenuecat_store.dart';
+import 'calendar/calendar_prefs.dart';
+import 'calendar/calendar_region.dart';
 import 'calendar/calendar_source.dart';
+import 'calendar/next_meetings.dart';
 import 'calendar/upcoming_meetings.dart';
 import 'core/app_zoom.dart';
 import 'core/deep_links.dart';
 import 'core/desktop_integration.dart';
+import 'core/escape_key.dart';
 import 'core/focus_hold.dart';
 import 'core/font_licenses.dart';
 import 'core/platform.dart';
@@ -74,6 +78,7 @@ Future<void> main([List<String> args = const []]) async {
   if (AppPlatform.isMacOS) {
     holdFocusWhileInactive(WidgetsBinding.instance.platformDispatcher);
   }
+  EscapeKey.install();
 
   // Flutter otherwise retains up to 100 MB of decoded images globally. Note
   // previews are durable on disk and cheap to decode again, so a smaller
@@ -90,8 +95,9 @@ Future<void> main([List<String> args = const []]) async {
   final prefs = LayoutPrefs(store);
   final shortcuts = ShortcutPrefs(store);
   final rates = RatesRepository(store);
-  // The desktops only: the phones update through their stores. Linux hears
-  // about a release and links to it; macOS and Windows also install it.
+  // The desktops only: the phones update through their stores. Linux's .deb
+  // and tarball hear about a release and link to it; macOS, Windows and an
+  // AppImage also install it.
   final updates = AppPlatform.isDesktop ? UpdateChecker(store) : null;
 
   // One object owns the session, the key and the sync loop; everything else
@@ -236,6 +242,7 @@ Future<void> main([List<String> args = const []]) async {
     // side by side rather than one behind the other. Mobile starts Flutter
     // immediately and hydrates behind an editable first frame inside
     // KapyNotesApp.
+    MainWindowScreens.install();
     await Future.wait([
       notes.load(),
       windowManager.ensureInitialized(),
@@ -260,7 +267,32 @@ Future<void> main([List<String> args = const []]) async {
       ),
     );
     StartupLog.mark('show-requested');
-    desktopIntegration = DesktopIntegration(layoutPrefs: prefs);
+    final integration = desktopIntegration = DesktopIntegration(
+      layoutPrefs: prefs,
+    );
+    // The meetings on now and in the next 24 hours, beside the icon, in its
+    // panel and in its menu: read only while the icon is up and Settings ›
+    // Calendars doesn't say Off, and only from the calendars ticked there.
+    final meetings = NextMeetings(
+      read: (from, to) => calendars.readMeetings(
+        from,
+        to,
+        running: true,
+        only: calendars.prefs.inMenuBar,
+      ),
+      choice: () => calendars.prefs.menuBarChoice,
+      isOn: () =>
+          integration.showsTrayIcon &&
+          calendars.prefs.menuBarMeetings != MenuBarMeetings.off,
+      switchChanges: Listenable.merge([calendars.prefs, integration]),
+      readAgain: calendars.prefs,
+      region: () => CalendarRegion(
+        firstWeekday: DateTime.monday,
+        use24Hour: RegionTime.clock24,
+      ),
+    );
+    RegionTime.current.addListener(meetings.redraw);
+    integration.showMeetings(meetings, calendars.prefs);
   } else {
     // One channel call, so the first frame already writes times and weeks
     // the way the phone is set.
@@ -309,6 +341,7 @@ Future<void> main([List<String> args = const []]) async {
           .initialize(shortcuts)
           .whenComplete(() => StartupLog.mark('desktop-ready')),
     );
+    unawaited(desktopIntegration.meetings?.start());
   }
   unawaited(tags.load());
   unawaited(folders.load());
