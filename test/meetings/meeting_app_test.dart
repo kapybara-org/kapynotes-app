@@ -13,6 +13,7 @@ import 'package:kapy_notes/sync/account.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/sync/key_store.dart';
 import 'package:kapy_notes/sync/sync_state.dart';
+import 'package:kapy_notes/core/desktop_integration.dart';
 import 'package:kapy_notes/core/meeting_control_panel.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
@@ -23,6 +24,8 @@ import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/meetings/mac_meeting_audio.dart';
 import 'package:kapy_notes/meetings/meeting_audio.dart';
 import 'package:kapy_notes/meetings/meeting_control.dart';
+import 'package:kapy_notes/meetings/meeting_notes.dart';
+import 'package:kapy_notes/meetings/meeting_outline.dart';
 import 'package:kapy_notes/meetings/meeting_prefs.dart';
 import 'package:kapy_notes/meetings/meeting_recorder.dart' show Asked;
 import 'package:kapy_notes/ui/home_page.dart';
@@ -96,7 +99,11 @@ void main() {
     if (await root.exists()) await root.delete(recursive: true);
   });
 
-  Future<_MacAudio> launch(WidgetTester tester, {Account? account}) async {
+  Future<_MacAudio> launch(
+    WidgetTester tester, {
+    Account? account,
+    DesktopIntegration? desktopIntegration,
+  }) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(1100, 760);
     addTearDown(tester.view.reset);
@@ -115,6 +122,7 @@ void main() {
         account: account,
         calendars: calendars,
         meetingAudio: audio,
+        desktopIntegration: desktopIntegration,
       ),
     );
     return audio;
@@ -252,6 +260,106 @@ void main() {
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       expect(writer.inFront!(open), isFalse, reason: 'another app in front');
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await quit(tester);
+    });
+
+    testWidgets('the control says nothing about a note in front or in Hidden '
+        'Notes, and says what the rest hold', (tester) async {
+      await notes.load();
+      final kept = notes.create(body: 'Standup\n').id;
+      final hidden = notes.create(body: 'Private\n').id;
+      notes.hide(hidden);
+      final open = notes.create(body: 'Agenda\n').id;
+      final audio = await launch(tester);
+      await until(tester, () => audio.watching);
+      final writer = home(tester).meetingNotes!;
+      final control = home(tester).meetingControl!;
+      final about = MeetingAbout(
+        title: 'Standup',
+        startedAt: DateTime(2027, 1, 8, 10),
+        people: const [],
+      );
+      final ref = NoteMeetingRef(
+        offset: 0,
+        hash: '${NoteMeetingRef.hashPrefix}20270108T100000-a9ee088e',
+        key: Uint8List(32),
+        startedAt: 0,
+        durationMs: const Duration(minutes: 12).inMilliseconds,
+        stage: MeetingNoteStage.done,
+        outline: MeetingOutline(
+          engine: 'cloud',
+          at: 0,
+          summary: 'The launch moves.',
+          todos: const [MeetingTodo('Confirm'), MeetingTodo('Send')],
+        ),
+      );
+      void tell(MeetingNoteNews news) {
+        writer.onNews!(news);
+      }
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      expect(writer.inFront!(open), isTrue);
+      tell(MeetingNoteWriting(open, about, left: null, notes: true));
+      expect(control.face, isA<ControlHidden>(), reason: 'the note in front');
+      tell(MeetingNoteWriting(hidden, about, left: null, notes: true));
+      expect(control.face, isA<ControlHidden>(), reason: 'in Hidden Notes');
+
+      tell(MeetingNoteWriting(kept, about, left: null, notes: false));
+      expect((control.face as ControlWriting).notes, isFalse);
+      tell(MeetingNoteSettled(kept, about, ref));
+      final ready = (control.face as ControlReady).notes;
+      expect(ready.noteId, kept);
+      expect(ready.holds, NotesHold.notes);
+      expect(ready.todos, 2);
+      control.closeReady();
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tell(MeetingNoteWriting(open, about, left: null, notes: true));
+      expect(
+        control.face,
+        isA<ControlWriting>(),
+        reason: 'another app in front',
+      );
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      tell(MeetingNoteSettled(open, about, ref));
+      expect(
+        control.face,
+        isA<ControlHidden>(),
+        reason: 'Writing ends, and nothing is said of the note in front',
+      );
+      await quit(tester);
+    });
+
+    testWidgets('the summon shortcut opens the note Notes are ready names, '
+        'and puts it away', (tester) async {
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      for (final name in [
+        'window_manager',
+        'tray_manager',
+        'kapynotes/menubar_panel',
+      ]) {
+        final channel = MethodChannel(name);
+        messenger.setMockMethodCallHandler(
+          channel,
+          (call) async => call.method.startsWith('is') ? false : null,
+        );
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      }
+      final integration = DesktopIntegration(layoutPrefs: prefs);
+      final audio = await launch(tester, desktopIntegration: integration);
+      await until(tester, () => audio.watching);
+      final control = home(tester).meetingControl!;
+      final writer = home(tester).meetingNotes!;
+      expect(integration.summonInstead!(), isFalse, reason: 'nothing to open');
+      await call(tester, audio);
+      await until(tester, () => control.face is ControlReady);
+      final noteId = (control.face as ControlReady).notes.noteId;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      expect(writer.inFront!(noteId), isFalse);
+      expect(integration.summonInstead!(), isTrue);
+      expect(control.face, isA<ControlHidden>());
+      await until(tester, () => writer.inFront!(noteId));
       await quit(tester);
     });
 

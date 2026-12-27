@@ -1006,6 +1006,49 @@ void main() {
       });
     });
 
+    test('a recording that starts puts either away for good', () {
+      fakeAsync((time) {
+        make();
+        control.ready(ready);
+        recorder.value = _recording();
+        time.elapse(MeetingControl.startedFor);
+        recorder.value = const Ended(EndReason.stopped, null);
+        expect(control.face, isA<ControlHidden>());
+
+        control.writing('Standup', null);
+        recorder.value = _recording();
+        time.elapse(MeetingControl.startedFor);
+        recorder.value = const Ended(EndReason.stopped, null);
+        expect(control.face, isA<ControlHidden>());
+        dispose();
+      });
+    });
+
+    test('Writing asked for while recording goes on says nothing after', () {
+      fakeAsync((time) {
+        make();
+        recorder.value = _recording();
+        control.writing('Standup', const Duration(seconds: 30));
+        time.elapse(MeetingControl.startedFor);
+        recorder.value = const Ended(EndReason.stopped, null);
+        expect(control.face, isA<ControlHidden>());
+        dispose();
+      });
+    });
+
+    test('an opened Writing stays past its time until it is closed', () {
+      fakeAsync((time) {
+        make();
+        control.writing('Standup', null);
+        control.toggleOpen();
+        time.elapse(MeetingControl.writingFor * 2);
+        expect((control.face as ControlWriting).open, isTrue);
+        control.toggleOpen();
+        expect(control.face, isA<ControlHidden>());
+        dispose();
+      });
+    });
+
     test('a note already in front ends Writing and shows nothing', () {
       fakeAsync((time) {
         make();

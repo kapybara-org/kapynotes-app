@@ -609,6 +609,44 @@ void main() {
       expect(settled.ref.outline, isNull);
     });
 
+    test('given up on: ready once, with only the recording', () async {
+      words.fail = Exception('decoder fell over');
+      final made = writer();
+      final news = told(made);
+      await record(made);
+      expect(news.whereType<MeetingNoteSettled>(), isEmpty);
+      for (var i = 1; i < MeetingNotes.maxAttempts; i++) {
+        now = now.add(MeetingNotes.longestWait);
+        await made.drain();
+      }
+      expect(made.jobs, isEmpty);
+      final settled = news.whereType<MeetingNoteSettled>().single;
+      expect(settled.ref.stage, MeetingNoteStage.unwritten);
+    });
+
+    test('how long counts every track, and keeps the earlier times in '
+        'mind', () async {
+      final made = writer();
+      final news = told(made);
+      words.during = () => now = now.add(const Duration(seconds: 6));
+      await record(made);
+      words.during = () => now = now.add(const Duration(seconds: 18));
+      await record(
+        made,
+        folder: await _finishedFolder(root, name: '20270108T110000-b9ee088e'),
+      );
+      await record(
+        made,
+        folder: await _finishedFolder(
+          root,
+          room: false,
+          name: '20270108T120000-c9ee088e',
+        ),
+      );
+      final timed = news.whereType<MeetingNoteWriting>().last;
+      expect(timed.left, const Duration(seconds: 12));
+    });
+
     test(
       'a recording that waited for room is written up without a word',
       () async {

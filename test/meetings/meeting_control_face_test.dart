@@ -551,6 +551,11 @@ void main() {
       await tester.pump();
     });
 
+    test('how long is said in whole minutes, never under one', () {
+      expect(writingLeft(const Duration(seconds: 20)), 'about 1 min');
+      expect(writingLeft(const Duration(seconds: 61)), 'about 2 min');
+    });
+
     testWidgets('Writing with no estimate says only that', (tester) async {
       recorder.value = const Ended(EndReason.callEnded, null);
       control.writing('Call at 10:15', null);
