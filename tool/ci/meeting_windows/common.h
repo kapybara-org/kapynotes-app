@@ -94,8 +94,15 @@ inline std::vector<Endpoint> Endpoints() {
   return all;
 }
 
-// The active endpoint whose name contains |part| exactly as written (so
-// "CABLE Input" isn't "CABLE-A Input"), of the given direction.
+// Whether |part| names this endpoint: its id (as sound.ps1 passes, since
+// Device Manager's names aren't the sound system's), or a part of its name
+// exactly as written (so "CABLE Input" isn't "CABLE-A Input").
+inline bool Names(const Endpoint& endpoint, const std::wstring& part) {
+  return _wcsicmp(endpoint.id.c_str(), part.c_str()) == 0 ||
+         endpoint.name.find(part) != std::wstring::npos;
+}
+
+// The active endpoint |part| names, of the given direction.
 inline ComPtr<IMMDevice> DeviceNamed(const std::wstring& part, bool capture) {
   ComPtr<IMMDeviceEnumerator> devices;
   ComPtr<IMMDevice> device;
@@ -109,8 +116,7 @@ inline ComPtr<IMMDevice> DeviceNamed(const std::wstring& part, bool capture) {
     return device;
   }
   for (const Endpoint& endpoint : Endpoints()) {
-    if (endpoint.capture == capture &&
-        endpoint.name.find(part) != std::wstring::npos) {
+    if (endpoint.capture == capture && Names(endpoint, part)) {
       devices->GetDevice(endpoint.id.c_str(), &device);
       return device;
     }
@@ -151,8 +157,7 @@ inline bool SetDefault(const std::wstring& part, bool capture) {
     return false;
   }
   for (const Endpoint& endpoint : Endpoints()) {
-    if (endpoint.capture != capture ||
-        endpoint.name.find(part) == std::wstring::npos) {
+    if (endpoint.capture != capture || !Names(endpoint, part)) {
       continue;
     }
     bool ok = true;
