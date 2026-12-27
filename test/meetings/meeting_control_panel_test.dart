@@ -123,6 +123,35 @@ void main() {
     expect(panel.isShown, isFalse);
   });
 
+  testWidgets('a panel gone while it is still being shown does nothing more', (
+    tester,
+  ) async {
+    native(tester);
+    answers['isSupported'] = (_) => true;
+    answers['show'] = (_) => 99;
+    final recorder = MeetingRecorder(
+      audio: FakeMeetingAudio(),
+      folders: () => throw StateError('never records here'),
+    );
+    final prefs = MeetingPrefs(MemoryLocalStore());
+    final control = MeetingControl(
+      recorder: recorder,
+      prefs: prefs,
+      copy: (_) async {},
+    );
+    addTearDown(() {
+      control.dispose();
+      recorder.dispose();
+    });
+    final panel = MeetingControlPanel(control: control, prefs: prefs);
+    recorder.value = const Asked(_zoom);
+    await tester.pump();
+    panel.dispose();
+    await tester.pump(MeetingControlPanel.showTimeout);
+    expect(tester.takeException(), isNull);
+    expect(recorder.value, isA<Asked>());
+  });
+
   testWidgets('a question answered while it is still being shown is hidden '
       'at once', (tester) async {
     native(tester);
