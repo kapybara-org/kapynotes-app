@@ -153,7 +153,7 @@ void main() {
       expect(find.text('Add talk time'), findsOneWidget);
       expect(find.text('0 min left'), findsOneWidget);
       expect(length(tester), '5 h');
-      expect(mainLabel(tester), r'Buy for $14.99');
+      expect(mainLabel(tester), r'Buy for $9.99');
       expect(mainButton(tester).onPressed, isNotNull);
       expect(find.byKey(const ValueKey('talk-in-all')), findsNothing);
       expect(
@@ -188,7 +188,7 @@ void main() {
 
       store.offersGate!.complete();
       await tester.pumpAndSettle();
-      expect(mainLabel(tester), r'Buy for $14.99');
+      expect(mainLabel(tester), r'Buy for $9.99');
     }, variant: _phone);
 
     testWidgets('offline: says so, and Buy waits for the connection', (
@@ -216,7 +216,7 @@ void main() {
       store.offersFailure = null;
       await tester.tap(main());
       await tester.pumpAndSettle();
-      expect(mainLabel(tester), r'Buy for $14.99');
+      expect(mainLabel(tester), r'Buy for $9.99');
       expect(line(), findsNothing);
     }, variant: _phone);
 
@@ -314,7 +314,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text(TalkTimeSheet.didntGoThrough), findsOneWidget);
-        expect(mainLabel(tester), r'Buy for $14.99');
+        expect(mainLabel(tester), r'Buy for $9.99');
         expect(ruler(tester).enabled, isTrue);
 
         store.next = const PurchaseCompleted();
@@ -368,7 +368,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(line(), findsNothing);
-      expect(mainLabel(tester), r'Buy for $14.99');
+      expect(mainLabel(tester), r'Buy for $9.99');
       expect(ruler(tester).enabled, isTrue);
     }, variant: _phone);
 
@@ -495,7 +495,7 @@ void main() {
       await billing.refresh();
       await tester.pumpAndSettle();
       expect(find.byType(TalkTimeRuler), findsOneWidget);
-      expect(mainLabel(tester), r'Buy for $14.99');
+      expect(mainLabel(tester), r'Buy for $9.99');
     }, variant: _phone);
   });
 
@@ -505,7 +505,7 @@ void main() {
     ) async {
       await pumpPage(tester, size: const Size(1200, 900));
 
-      expect(mainLabel(tester), r'Buy for US$14.99');
+      expect(mainLabel(tester), r'Buy for US$9.99');
       expect(find.text('Opens checkout in your browser.'), findsOneWidget);
       expect(find.text('Drag, scroll, or use the arrow keys'), findsOneWidget);
       expect(find.byType(Dialog), findsOneWidget);
@@ -613,7 +613,7 @@ void main() {
       await gesture.up();
       await tester.pumpAndSettle();
       expect(length(tester), '15 h');
-      expect(mainLabel(tester), r'Buy for $44.99');
+      expect(mainLabel(tester), r'Buy for $29.99');
       expect(
         haptics.where((kind) => kind == 'HapticFeedbackType.selectionClick'),
         hasLength(2),
@@ -685,8 +685,8 @@ void main() {
         tester.getSemantics(find.byType(TalkTimeRuler)),
         matchesSemantics(
           label: 'Talk time',
-          value: r'5 hours, $14.99',
-          increasedValue: r'10 hours, $29.99',
+          value: r'5 hours, $9.99',
+          increasedValue: r'10 hours, $19.99',
           isSlider: true,
           isEnabled: true,
           hasEnabledState: true,
@@ -700,8 +700,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(length(tester), '10 h');
       final stepped = tester.getSemantics(find.byType(TalkTimeRuler));
-      expect(stepped.increasedValue, r'15 hours, $44.99');
-      expect(stepped.decreasedValue, r'5 hours, $14.99');
+      expect(stepped.increasedValue, r'15 hours, $29.99');
+      expect(stepped.decreasedValue, r'5 hours, $9.99');
       semantics.dispose();
     }, variant: _phone);
   });
@@ -727,11 +727,11 @@ void main() {
       cache.put('billing.talk.v1', {'minutes': 3000});
       await pumpPage(tester);
       expect(length(tester), '50 h');
-      expect(mainLabel(tester), r'Buy for $149.99');
+      expect(mainLabel(tester), r'Buy for $99.99');
 
       final node = tester.getSemantics(find.byType(TalkTimeRuler));
       expect(node.increasedValue, isEmpty);
-      expect(node.decreasedValue, r'45 hours, $134.99');
+      expect(node.decreasedValue, r'45 hours, $89.99');
       expect(
         node.getSemanticsData().hasAction(SemanticsAction.increase),
         isFalse,
@@ -751,7 +751,7 @@ void main() {
       await pumpPage(tester);
 
       expect(length(tester), '50 h');
-      expect(mainLabel(tester), 'Buy for £119.99');
+      expect(mainLabel(tester), 'Buy for £79.99');
       expect(ruler(tester).lengths, isNot(contains(1200)));
       expect(ruler(tester).lengths, isNot(contains(2400)));
       expect(ruler(tester).lengths, isNot(contains(2700)));
@@ -774,7 +774,7 @@ void main() {
       cache.put('billing.talk.v1', {'minutes': 900});
       await pumpPage(tester);
       expect(length(tester), '20 h');
-      expect(mainLabel(tester), r'Buy for $59.99');
+      expect(mainLabel(tester), r'Buy for $39.99');
     }, variant: _phone);
 
     testWidgets('a step or a drag goes past them', (tester) async {
@@ -788,9 +788,9 @@ void main() {
         tester.getSemantics(find.byType(TalkTimeRuler)),
         matchesSemantics(
           label: 'Talk time',
-          value: '15 hours, £35.99',
-          increasedValue: '25 hours, £59.99',
-          decreasedValue: '10 hours, £23.99',
+          value: '15 hours, £23.99',
+          increasedValue: '25 hours, £39.99',
+          decreasedValue: '10 hours, £15.99',
           isSlider: true,
           isEnabled: true,
           hasEnabledState: true,
@@ -821,7 +821,7 @@ void main() {
       expect(length(tester), '25 h');
 
       final node = tester.getSemantics(find.byType(TalkTimeRuler));
-      expect(node.decreasedValue, '15 hours, £35.99');
+      expect(node.decreasedValue, '15 hours, £23.99');
       node.owner!.performAction(node.id, SemanticsAction.decrease);
       await tester.pumpAndSettle();
       expect(length(tester), '15 h');
@@ -860,7 +860,7 @@ void main() {
 
       store.offersGate!.complete();
       await tester.pumpAndSettle();
-      expect(mainLabel(tester), r'Buy for $14.99');
+      expect(mainLabel(tester), r'Buy for $9.99');
       expect(find.byType(TurningWhileWaiting), findsNothing);
     }, variant: _phone);
 

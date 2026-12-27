@@ -58,15 +58,16 @@ TalkTime talkTimeFor({
 Entitlements proWithTalk({Duration balance = Duration.zero}) =>
     entitlementsFor(pro: true, talkTime: talkTimeFor(balance: balance));
 
-/// Each length's price at $3 an hour, as `/plans` and the stores say it.
-int talkCents(int minutes) => (300 * minutes / 60).round() - 1;
+/// Each length's price at $2 an hour less a cent, as `/plans` and the stores
+/// say it: $9.99 for 5 h.
+int talkCents(int minutes) => (200 * minutes / 60).round() - 1;
 
 String talkPriceLabel(int minutes) {
   final cents = talkCents(minutes);
   return '\$${cents ~/ 100}.${(cents % 100).toString().padLeft(2, '0')}';
 }
 
-/// The store's offer for every length of talk time, at $3 an hour.
+/// The store's offer for every length of talk time, at $2 an hour.
 List<StoreOffer> talkOffers() => [
   for (final sku in Sku.talkLengths)
     StoreOffer(
@@ -88,7 +89,7 @@ List<StoreOffer> unevenTalkOffers() => [
 ];
 
 StoreOffer unevenTalkOffer(Sku sku, int pricedLike) {
-  final pence = 240 * pricedLike ~/ 60 - 1;
+  final pence = 160 * pricedLike ~/ 60 - 1;
   return StoreOffer(
     sku: sku,
     price: '£${pence ~/ 100}.${(pence % 100).toString().padLeft(2, '0')}',
@@ -96,7 +97,7 @@ StoreOffer unevenTalkOffer(Sku sku, int pricedLike) {
   );
 }
 
-/// `/plans`'s web prices for every length, at $3 an hour.
+/// `/plans`'s web prices for every length, at $2 an hour.
 Map<int, WebPrice> talkWebPrices() => {
   for (final sku in Sku.talkLengths)
     sku.talkMinutes!: WebPrice(

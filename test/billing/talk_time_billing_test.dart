@@ -191,11 +191,11 @@ void main() {
                 'talkWebPrices': [
                   {
                     'minutes': 300,
-                    'price': {'amount': 1499, 'currency': 'USD'},
+                    'price': {'amount': 999, 'currency': 'USD'},
                   },
                   {
                     'minutes': 1500,
-                    'price': {'amount': 7499, 'currency': 'USD'},
+                    'price': {'amount': 4999, 'currency': 'USD'},
                   },
                   {
                     'minutes': 600,
@@ -210,7 +210,7 @@ void main() {
         );
         final answer = await api.fetch();
         expect(answer.talkWebPrices.keys, [300, 1500]);
-        expect(answer.talkWebPrices[1500]!.label, r'US$74.99');
+        expect(answer.talkWebPrices[1500]!.label, r'US$49.99');
       },
     );
 
@@ -230,7 +230,7 @@ void main() {
       final api = FakePlanTermsApi(talkPrices: talkWebPrices());
       final terms = PlanTerms(store: store, api: api, now: () => clock);
       await terms.refreshIfStale();
-      expect(terms.talkWebPrices[300]!.label, r'US$14.99');
+      expect(terms.talkWebPrices[300]!.label, r'US$9.99');
 
       // A later launch reads them from the cache without asking.
       final later = PlanTerms(store: store, api: api, now: () => clock);
@@ -532,8 +532,8 @@ void main() {
       test('the store’s prices are the talk prices', () async {
         await signIn();
         await billing.loadTalkPrices();
-        expect(billing.talkPrice(Sku.talk300), r'$14.99');
-        expect(billing.talkPrice(Sku.talk3000), r'$149.99');
+        expect(billing.talkPrice(Sku.talk300), r'$9.99');
+        expect(billing.talkPrice(Sku.talk3000), r'$99.99');
         expect(billing.talkPricesOffline, isFalse);
         expect(billing.canBuyTalkTime, isTrue);
         expect(billing.talkLengths, [for (var m = 300; m <= 3000; m += 300) m]);
@@ -649,8 +649,8 @@ void main() {
       test('the server’s prices are the talk prices', () async {
         await signIn();
         await billing.loadTalkPrices();
-        expect(billing.talkPrice(Sku.talk300), r'US$14.99');
-        expect(billing.talkPrice(Sku.talk3000), r'US$149.99');
+        expect(billing.talkPrice(Sku.talk300), r'US$9.99');
+        expect(billing.talkPrice(Sku.talk3000), r'US$99.99');
         expect(billing.canBuyTalkTime, isTrue);
         expect(billing.talkLengths, [for (var m = 300; m <= 3000; m += 300) m]);
       });
