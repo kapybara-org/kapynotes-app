@@ -135,7 +135,7 @@ void main() {
       }
     }
 
-    /// The buttons at 25 in and on the row's middle line, 25 down at this
+    /// The buttons at 25 in and on the row's middle line, 32 down at this
     /// text size, and nothing of ours within 8 of them.
     Future<void> check(String where) async {
       await settle();
@@ -162,7 +162,13 @@ void main() {
         moreOrLessEquals(WindowChrome.rowMiddle.value, epsilon: 0.5),
         reason: '$where: off the row\'s middle line',
       );
-      expect(close[1], moreOrLessEquals(25, epsilon: 0.5), reason: where);
+      // 32 down at this text size: 25 above the 14 pt light, whatever the
+      // height of the frame AppKit gives the button round it.
+      expect(
+        close[1] + close[3] / 2,
+        moreOrLessEquals(WindowChrome.buttonsMiddle, epsilon: 0.5),
+        reason: where,
+      );
       var clear = Rect.zero;
       for (final button in buttons) {
         final rect = Rect.fromLTWH(
