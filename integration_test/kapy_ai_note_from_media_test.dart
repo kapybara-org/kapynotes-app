@@ -31,6 +31,7 @@ import 'package:kapy_notes/ai/task_note.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/calc/engine.dart';
 import 'package:kapy_notes/core/appearance.dart';
+import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/data/blob_store.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
@@ -45,6 +46,7 @@ import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/sync/key_store.dart';
 import 'package:kapy_notes/ui/editor/note_field.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:window_manager/window_manager.dart';
 
 import '../test/ai/ai_fakes.dart';
 import 'rates_support.dart';
@@ -150,6 +152,14 @@ void main() {
     );
     addTearDown(ai.dispose);
 
+    // A window wide enough for the sparkle in the row over an empty day,
+    // inside the runner's screen; below about 640 it waits in More.
+    if (AppPlatform.isDesktop) {
+      await windowManager.ensureInitialized();
+      await windowManager.setBounds(
+        const ui.Offset(8, 36) & const ui.Size(1000, 660),
+      );
+    }
     await tester.pumpWidget(
       KapyNotesApp(
         store: store,
