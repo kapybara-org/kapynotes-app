@@ -1141,9 +1141,10 @@ class NoteEditorState extends State<NoteEditor>
   double? _topWas;
 
   /// Where turning Focus mode on stopped at the note's top, short of keeping
-  /// the words still, and by how much the words moved: turning it off again
-  /// from there puts the note back exactly where it was.
-  ({double at, double by})? _focusOwed;
+  /// the words still, and where the note was before: turning it off again
+  /// from there puts the note back exactly where it was, whatever the
+  /// window's size has done meanwhile to the row it comes back under.
+  ({double at, double from})? _focusOwed;
 
   /// The words' one short movement to their new place, when Focus mode
   /// turns on or off at the note's top.
@@ -8271,12 +8272,11 @@ class NoteEditorState extends State<NoteEditor>
     if (change < 0) {
       to = math.max(0.0, at + change);
     } else {
-      final back = owed != null && (owed.at - at).abs() < 0.5
-          ? owed.by
+      to = owed != null && (owed.at - at).abs() < 0.5
+          ? owed.from
           : at <= 0
-          ? change
-          : 0.0;
-      to = at + change - back;
+          ? at
+          : at + change;
       final selection = _controller.selection;
       final caret = selection.isValid && _focusNode.hasFocus
           ? _field?.caretRectAt(selection.extent)
@@ -8285,7 +8285,7 @@ class NoteEditorState extends State<NoteEditor>
       to = math.max(0.0, to);
     }
     final moved = change - (to - at);
-    if (change < 0 && moved < 0) _focusOwed = (at: to, by: -moved);
+    if (change < 0 && moved < 0) _focusOwed = (at: to, from: at);
     if (to != at) position.correctPixels(to);
     if (moved == 0 || (MediaQuery.maybeDisableAnimationsOf(context) ?? false)) {
       _focusMove.value = 1;

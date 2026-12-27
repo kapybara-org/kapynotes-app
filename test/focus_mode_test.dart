@@ -19,7 +19,8 @@ import 'package:kapy_notes/ui/command_menu.dart';
 import 'package:kapy_notes/ui/editor/note_field.dart';
 import 'package:kapy_notes/ui/focus_mode.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ask_bar.dart';
-import 'package:kapy_notes/ui/page_toolbar.dart' show RowEdge, TopEdge;
+import 'package:kapy_notes/ui/page_toolbar.dart'
+    show RowEdge, RowInset, TopEdge;
 import 'package:kapy_notes/ui/sidebar.dart';
 import 'package:kapy_notes/ui/spaces_rail.dart';
 import 'package:material_ui/material_ui.dart';
@@ -891,6 +892,57 @@ void main() {
     expect(scrollOf(tester).offset, 20);
     expect(lineAt(tester, 3), partway);
   }, variant: TargetPlatformVariant.desktop());
+
+  testWidgets(
+    'turned on at the top in a wide window and off again in a narrow one, '
+    'the note is back at its top under the taller row',
+    (tester) async {
+      await pump(tester, size: const Size(1280, 860), body: long);
+      scrollOf(tester).jumpTo(0);
+      await tester.pumpAndSettle();
+      await press(tester, ShortcutAction.focusMode);
+      tester.view.physicalSize = const Size(400, 720);
+      await tester.pumpAndSettle();
+      await press(tester, ShortcutAction.focusMode);
+      expect(scrollOf(tester).offset, 0);
+      expect(
+        words(tester).top,
+        RowInset.of(tester.element(find.byType(NoteField).first)) +
+            EditorMetrics.headRoom(const Size(400, 720)),
+      );
+    },
+    variant: TargetPlatformVariant.desktop(),
+  );
+
+  testWidgets(
+    'in a small window a note taller than it opens in Focus mode as it does '
+    'without, at its caret, and scrolled to its top the title sits whole one '
+    'margin below the edge',
+    (tester) async {
+      const size = Size(400, 520);
+      await pump(tester, size: size, body: long);
+      // The app opens a note with the caret where it was left, at the end
+      // of one just written, and scrolls it into view: Focus mode or not.
+      void caretInView() {
+        final last = field(tester).layout.length - 1;
+        expect(scrollOf(tester).offset, greaterThan(0));
+        expect(lineAt(tester, last), inInclusiveRange(0, size.height));
+      }
+
+      caretInView();
+      await tester.pumpWidget(const SizedBox());
+      store.data['justTheNote.v1'] = true;
+      await pump(tester, size: size, fresh: false);
+      expect(prefs.focusMode, isTrue);
+      caretInView();
+      scrollOf(tester).jumpTo(0);
+      await tester.pumpAndSettle();
+      final top = TopEdge.windowEdge + EditorMetrics.headRoom(size);
+      expect(top, 56);
+      expect(lineAt(tester, 0), top);
+    },
+    variant: TargetPlatformVariant.desktop(),
+  );
 
   testWidgets('the movement is short, and drawn at once with Reduce Motion', (
     tester,

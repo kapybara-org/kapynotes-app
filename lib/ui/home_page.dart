@@ -1,9 +1,9 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:clock/clock.dart';
 import 'package:file_selector/file_selector.dart' show XFile;
 import 'package:flutter/rendering.dart' show ScrollDirection;
+import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:flutter/services.dart'
     show
         Clipboard,
@@ -130,7 +130,6 @@ import 'desktop_camera_window.dart';
 import 'editor/note_editor.dart';
 import 'editor/note_field.dart' show NoteFieldState, ScrollSpot;
 import 'editor/note_header.dart' show DateLineSaved, NoteFolders;
-import 'editor/note_sliver.dart' show RenderNoteLine;
 import 'editor/image_insertion.dart';
 import 'editor/slash_commands.dart';
 import 'editor_panes.dart';
@@ -896,6 +895,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (AppPlatform.isDesktop) {
       _focusTip.countSession();
       HardwareKeyboard.instance.addHandler(_watchWriting);
+      Toast.up.addListener(_toastCame);
     }
     for (final reveal in [_railReveal, _rowReveal]) {
       reveal
@@ -1006,6 +1006,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     widget.prefs.removeListener(_onTopChanged);
     widget.prefs.removeListener(_focusModeChanged);
     HardwareKeyboard.instance.removeHandler(_watchWriting);
+    Toast.up.removeListener(_toastCame);
     _focusTipWait?.cancel();
     _railReveal.dispose();
     _rowReveal.dispose();
@@ -2601,20 +2602,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   /// Focus mode's one tip (KAP-1032): whether it is still due on this
-  /// device, and whether it is on screen under the way to the list.
+  /// device, and whether it is on screen at the page's foot.
   late final FocusTipOffer _focusTip = FocusTipOffer(
     widget.store,
     used: () => widget.prefs.focusMode || widget.prefs.focusModeHints > 0,
   );
   bool _focusTipShown = false;
-
-  /// The capsule holding the way to the list, which the tip points from.
-  final LayerLink _listLink = LayerLink();
-
-  /// The tip, and how far left of the capsule it starts so that it never
-  /// starts right of the note's words, which would show beside it.
-  final GlobalKey _focusTipKey = GlobalKey();
-  double _focusTipShift = 0;
 
   /// Waits for the moment to show the tip.
   Timer? _focusTipWait;
@@ -2678,41 +2671,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     setState(() => _focusTipShown = true);
   }
 
-  /// Moves the tip left to where the open note's words start, when the
-  /// capsule it hangs from is right of them: in a narrow window, where the
-  /// note's column starts at the page's edge.
-  void _alignFocusTip() {
-    if (!mounted || !_focusTipShown) return;
-    final tip = _focusTipKey.currentContext?.findRenderObject();
-    final id = _selectedId;
-    final editor = id == null
-        ? null
-        : _paneEditorKeys[id]?.currentContext?.findRenderObject();
-    if (tip is! RenderBox || !tip.hasSize || editor == null) return;
-    RenderNoteLine? words;
-    void find(RenderObject child) {
-      if (words != null) return;
-      if (child is RenderNoteLine) {
-        words = child;
-      } else {
-        child.visitChildren(find);
-      }
-    }
-
-    editor.visitChildren(find);
-    final field = words;
-    if (field == null || !field.attached || !field.hasSize) return;
-    final hung = tip.localToGlobal(Offset.zero).dx - _focusTipShift;
-    final shift = math.min(0.0, field.localToGlobal(Offset.zero).dx - hung);
-    if ((shift - _focusTipShift).abs() > 0.5) {
-      setState(() => _focusTipShift = shift);
-    }
-  }
-
   /// Nothing in the way of the tip: a desktop window past its first-run
-  /// steps, in front, with nothing open over it, nothing recording, no other
-  /// notice showing, nobody typing just now, and the way to the list on
-  /// screen to point from. After the list was hidden, the list still hidden.
+  /// steps, in front, on a note, with nothing open over it, nothing
+  /// recording, no toast or other notice showing, and nobody typing just
+  /// now. After the list was hidden, the list still hidden.
   bool _calmForFocusTip(FocusTipMoment moment) {
     if (!AppPlatform.isDesktop || _touchLayout || _focusMode) return false;
     if (Onboarding(widget.store).setupDue) return false;
@@ -2726,6 +2688,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       return false;
     }
     if (_checkInOffer?.showing ?? false) return false;
+    if (Toast.up.value) return false;
     if (widget.updates case final updates?
         when updates.hasUpdate || updates.isReadyToInstall) {
       return false;
@@ -2740,11 +2703,23 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (typed != null && clock.now().difference(typed) < quiet) {
       return false;
     }
-    return _listLink.leaderSize != null;
+    return _shownNote(_selectedId) != null &&
+        (_space == LibrarySpace.notes || _space == LibrarySpace.shared);
   }
 
   void _closeFocusTip() {
     if (_focusTipShown && mounted) setState(() => _focusTipShown = false);
+  }
+
+  /// A toast takes the tip's place rather than standing over it.
+  void _toastCame() {
+    if (!Toast.up.value || !_focusTipShown) return;
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _closeFocusTip());
+    } else {
+      _closeFocusTip();
+    }
   }
 
   /// Focus mode as More offers it beside Keep on top, ticked while on.
@@ -8432,9 +8407,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   Widget _buildWide(BuildContext context) {
     final selected = _shownNote(_selectedId);
-    if (_focusTipShown) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _alignFocusTip());
-    }
     // A tablet reaches this layout too, and it has no Scaffold to resize
     // around the software keyboard. Desktop reports zero here.
     final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
@@ -8900,7 +8872,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                             listVisible: listFits && listShown,
                                             underList: !listFits && listShown,
                                             onShowList: _rowListAction,
-                                            listLink: _listLink,
                                             showListShortcut: _rowListShortcut,
                                             showListLabel: _rowListLabel,
                                             actions: [
@@ -9072,8 +9043,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                                                   _trialNotice
                                                                       ?.waiting ??
                                                                   false,
-                                                              listLink:
-                                                                  _listLink,
                                                               create: create,
                                                               unloadedPictures:
                                                                   unloaded
@@ -9224,25 +9193,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 ),
               ),
             if (_focusTipShown)
-              Positioned(
-                left: 0,
-                top: 0,
-                child: CompositedTransformFollower(
-                  link: _listLink,
-                  showWhenUnlinked: false,
-                  targetAnchor: Alignment.bottomLeft,
-                  offset: Offset(_focusTipShift, 8),
-                  child: FocusTip(
-                    key: _focusTipKey,
-                    keys: widget.shortcuts
-                        .hintFor(ShortcutAction.focusMode)
-                        ?.keycapLabel,
-                    onTurnOn: () {
-                      _closeFocusTip();
-                      if (!widget.prefs.focusMode) _toggleFocusMode();
-                    },
-                    onClose: _closeFocusTip,
-                  ),
+              ToastPlace(
+                child: FocusTip(
+                  keys: widget.shortcuts
+                      .hintFor(ShortcutAction.focusMode)
+                      ?.keycapLabel,
+                  onTurnOn: () {
+                    _closeFocusTip();
+                    if (!widget.prefs.focusMode) _toggleFocusMode();
+                  },
+                  onClose: _closeFocusTip,
                 ),
               ),
           ],
@@ -9904,7 +9864,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               listVisible: listVisible,
               underList: underList,
               onShowList: _rowListAction,
-              listLink: _listLink,
               showListShortcut: _rowListShortcut,
               showListLabel: _rowListLabel,
               create: create,
