@@ -198,6 +198,8 @@ class NotebookPage extends StatelessWidget {
     required this.onFile,
     required this.addNotes,
     required this.onAddNotes,
+    this.askedToAdd = false,
+    this.onAskSeen,
     required this.dateOf,
   });
 
@@ -247,6 +249,12 @@ class NotebookPage extends StatelessWidget {
   /// Add notes set.
   final bool addNotes;
   final ValueChanged<bool> onAddNotes;
+
+  /// Whether Add notes… from a menu asks for Add notes, which a page too
+  /// narrow to keep it beside the notes opens over them
+  /// ([AskedAddNotes.ask]).
+  final bool askedToAdd;
+  final VoidCallback? onAskSeen;
 
   /// When a note in Add notes was last changed, as the notes list says it.
   final String Function(Note note) dateOf;
@@ -298,6 +306,8 @@ class NotebookPage extends StatelessWidget {
     );
     return AskedAddNotes(
       key: ValueKey(folderId),
+      ask: askedToAdd,
+      onAskSeen: onAskSeen,
       builder: (asked, onAsked) => LayoutBuilder(
         builder: (context, constraints) {
           if (constraints.maxWidth >= _panelWidth + _pageLeast) {
