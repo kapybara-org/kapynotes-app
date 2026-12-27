@@ -387,8 +387,8 @@ class Capture {
       wchar_t path[MAX_PATH];
       ::GetTempPathW(MAX_PATH, path);
       wcscat_s(path, L"kapy-meeting-debug.txt");
-      FILE* f = _wfopen(path, L"a");
-      if (f) {
+      FILE* f = nullptr;
+      if (_wfopen_s(&f, path, L"a") == 0 && f) {
         fprintf(f, "capture %d ch: packets %llu silent %llu zero %llu low %llu gaps %llu\n",
                 channels_, debug_packets_, debug_silent_, debug_zero_, debug_low_, debug_gaps_);
         fclose(f);
