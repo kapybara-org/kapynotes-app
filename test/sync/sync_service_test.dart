@@ -1202,6 +1202,93 @@ void main() {
     });
   });
 
+  group('a device waiting for a place', () {
+    test('is held like a space that needs Pro, and never called '
+        'a want of Pro', () async {
+      final device = Device(server, name: 'a');
+      await device.boot();
+      await device.goLive();
+      final note = device.notes.create(body: 'Before');
+      await settle(server);
+      var asked = 0;
+      device.sync.onPlacesMayHaveChanged = () => asked++;
+
+      server.holdCode = deviceWaitingCode;
+      server.needsPro.add(device.personalId);
+      server.announceUsers([device.api.userId]);
+      await settle(server);
+
+      expect(device.sync.waitingForPlace, isTrue);
+      expect(device.sync.holdsForPlace, isTrue);
+      expect(device.sync.personalNeedsPro, isFalse);
+      expect(device.sync.spacesNeedingPro, isEmpty);
+      expect(device.sync.status, SyncStatus.idle);
+      expect(asked, greaterThan(0));
+
+      // Not asked again in a loop.
+      final refused = server.refusals
+          .where((r) => r == deviceWaitingCode)
+          .length;
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      await settle(server);
+      expect(
+        server.refusals.where((r) => r == deviceWaitingCode),
+        hasLength(refused),
+      );
+
+      // Writing still works; it waits, unsent.
+      device.notes.updateBody(note.id, 'Written while waiting');
+      await settle(server);
+      expect(device.notes.byId(note.id)!.isDirty, isTrue);
+      device.dispose();
+    });
+
+    test('a place freed elsewhere syncs what was written while '
+        'waiting', () async {
+      final device = Device(server, name: 'a');
+      await device.boot();
+      await device.goLive();
+      final note = device.notes.create(body: 'Before');
+      await settle(server);
+      server.holdCode = deviceWaitingCode;
+      server.needsPro.add(device.personalId);
+      server.announceUsers([device.api.userId]);
+      await settle(server);
+      device.notes.updateBody(note.id, 'Written while waiting');
+      await settle(server);
+      var asked = 0;
+      device.sync.onPlacesMayHaveChanged = () => asked++;
+
+      // Another device signed out: the server announces it.
+      server.needsPro.clear();
+      server.announceUsers([device.api.userId]);
+      await settle(server);
+
+      expect(asked, 1);
+      expect(device.sync.waitingForPlace, isFalse);
+      expect(device.sync.holdsForPlace, isFalse);
+      expect(device.notes.byId(note.id)!.isDirty, isFalse);
+      final other = Device(server, name: 'b');
+      await other.boot();
+      await other.goLive();
+      expect(other.bodyOf(note.id), 'Written while waiting');
+      device.dispose();
+      other.dispose();
+    });
+
+    test('over HTTP the refusal holds the space too', () async {
+      final device = Device(server, name: 'a');
+      await device.boot();
+      device.notes.create(body: 'Kept here');
+      server.holdCode = deviceWaitingCode;
+      server.needsPro.add(device.personalId);
+      await device.sync.syncNow();
+      expect(device.sync.waitingForPlace, isTrue);
+      expect(device.sync.status, isNot(SyncStatus.failed));
+      device.dispose();
+    });
+  });
+
   group('a space that needs Pro', () {
     // The builds before this one answered the refusal by resubscribing at
     // once, and the server answered that with the refusal again.

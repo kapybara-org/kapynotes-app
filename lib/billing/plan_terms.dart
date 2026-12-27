@@ -59,12 +59,22 @@ class PlanTermsAnswer {
     required this.enforced,
     required this.trialDays,
     required this.freeNoteLimit,
+    this.devicePlaces,
+    this.deviceWebPrice,
     this.proWebPrice,
   });
 
   final bool enforced;
   final int trialDays;
   final int freeNoteLimit;
+
+  /// How many devices Pro syncs on, present only while the server limits
+  /// devices; null while it doesn't, and from a server older than the limit.
+  final int? devicePlaces;
+
+  /// One more device on the web, present only while the server limits
+  /// devices.
+  final WebPrice? deviceWebPrice;
 
   /// Pro Lifetime on the web, or null from a server older than it.
   final WebPrice? proWebPrice;
@@ -97,12 +107,15 @@ class HttpPlanTermsApi implements PlanTermsApi {
     if (body is! Map) throw const FormatException('plans: not an object');
     final days = body['trialDays'];
     final limit = body['freeNoteLimit'];
+    final places = body['devicePlaces'];
     return PlanTermsAnswer(
       enforced: body['enforced'] == true,
       trialDays: days is int && days > 0 ? days : PlanTerms.defaultTrialDays,
       freeNoteLimit: limit is int && limit > 0
           ? limit
           : PlanTerms.defaultFreeNoteLimit,
+      devicePlaces: places is int && places > 0 ? places : null,
+      deviceWebPrice: WebPrice.tryParse(body['deviceWebPrice']),
       proWebPrice: WebPrice.tryParse(body['proWebPrice']),
     );
   }
@@ -154,6 +167,8 @@ class PlanTerms extends ChangeNotifier {
   int _trialDays = defaultTrialDays;
   int _freeNoteLimit = defaultFreeNoteLimit;
   DateTime? _checkedAt;
+  int? _devicePlaces;
+  WebPrice? _deviceWebPrice;
   WebPrice? _proWebPrice;
   Future<void>? _asking;
 
@@ -162,6 +177,21 @@ class PlanTerms extends ChangeNotifier {
 
   int get freeNoteLimit => _freeNoteLimit;
   int get trialDays => _trialDays;
+
+  /// How many devices Pro syncs on, while the server limited devices when
+  /// this device last heard; null while it didn't. For saying so with no
+  /// account to ask: signed in, the account's own answer says it.
+  int? get devicePlaces => _devicePlaces;
+
+  /// What one more device costs on the web, as the server last said within
+  /// [priceKeptFor], or null.
+  WebPrice? get deviceWebPrice {
+    final checked = _checkedAt;
+    if (checked == null || _now().difference(checked) >= priceKeptFor) {
+      return null;
+    }
+    return _deviceWebPrice;
+  }
 
   /// What Pro Lifetime costs on the web, as the server last said within
   /// [priceKeptFor], or null.
@@ -197,6 +227,9 @@ class PlanTerms extends ChangeNotifier {
     final limit = raw['freeNoteLimit'];
     if (days is int && days > 0) _trialDays = days;
     if (limit is int && limit > 0) _freeNoteLimit = limit;
+    final places = raw['devicePlaces'];
+    _devicePlaces = places is int && places > 0 ? places : null;
+    _deviceWebPrice = WebPrice.tryParse(raw['deviceWebPrice']);
     _proWebPrice = WebPrice.tryParse(raw['proWebPrice']);
     notifyListeners();
   }
@@ -218,6 +251,8 @@ class PlanTerms extends ChangeNotifier {
       _checkedAt = _now();
       _trialDays = answer.trialDays;
       _freeNoteLimit = answer.freeNoteLimit;
+      _devicePlaces = answer.devicePlaces;
+      _deviceWebPrice = answer.deviceWebPrice;
       _proWebPrice = answer.proWebPrice;
       _record(answer.enforced);
     } catch (error) {
@@ -247,6 +282,8 @@ class PlanTerms extends ChangeNotifier {
     'checkedAt': _checkedAt?.millisecondsSinceEpoch,
     'trialDays': _trialDays,
     'freeNoteLimit': _freeNoteLimit,
+    'devicePlaces': ?_devicePlaces,
+    'deviceWebPrice': ?_deviceWebPrice?.toJson(),
     'proWebPrice': ?_proWebPrice?.toJson(),
   });
 

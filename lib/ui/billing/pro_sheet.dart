@@ -97,13 +97,19 @@ Future<void> buyAndSay(
   Sku sku, {
   bool inSheet = true,
 }) async {
+  // A device bought its own place hears "This iPhone syncs now" from
+  // whatever watches its place, the moment it has one.
+  final placeForThis = sku == Sku.device1 && billing.deviceWaiting;
   final outcome = await billing.buy(sku);
   if (!context.mounted) return;
   final notice = billing.notice;
   switch (outcome) {
+    case PurchaseCompleted() when notice == null && placeForThis:
+      break;
     case PurchaseCompleted() when notice == null:
       Toast.show(context, switch (sku) {
         Sku.proLifetime => 'Pro Lifetime is yours. Thank you.',
+        Sku.device1 => 'One more device added.',
         Sku.storage5gb => '5 GB added to your storage.',
         Sku.voice1000 => '1,000 minutes added.',
       });
@@ -266,7 +272,7 @@ class _ProSheetState extends State<ProSheet> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _Hero(isPro: isPro),
+                _Hero(isPro: isPro, devices: _billing.devicesPromised),
                 const SizedBox(height: 24),
                 if (isPro)
                   const _Owned()
@@ -316,8 +322,18 @@ class _ProSheetState extends State<ProSheet> {
   }
 
   String _syncDetail(Entitlements? now) {
+    // Once the server limits devices, what Pro buys says how many: the
+    // store's price on a phone, US dollars on a computer.
+    final devices = _billing.devicesPromised;
+    final price = _billing.devicePrice;
+    final limited = devices == null
+        ? null
+        : price == null
+        ? 'Sync on $devices devices. Add more, each paid once.'
+        : 'Sync on $devices devices. Add more for $price each, paid once.';
     if (now == null) {
-      return 'Keep every note on every device, and invite others in.';
+      return limited ??
+          'Keep every note on every device, and invite others in.';
     }
     if (now.isPro) return 'Available on every signed-in device.';
     if (_billing.trialRunning) {
@@ -326,7 +342,8 @@ class _ProSheetState extends State<ProSheet> {
     if (now.sync) {
       return 'Included for now. Pro keeps it active.';
     }
-    return 'Write unlimited notes, sync them, and share with others.';
+    return limited ??
+        'Write unlimited notes, sync them, and share with others.';
   }
 
   /// Buying with no account, which is allowed because one part of Pro works
@@ -351,8 +368,14 @@ class _ProSheetState extends State<ProSheet> {
         const SizedBox(height: 10),
         Text(
           web
-              ? 'Sign in to use Pro on every device. Payment opens in your '
-                    'browser.'
+              ? switch (_billing.devicesPromised) {
+                  null =>
+                    'Sign in to use Pro on every device. Payment opens in '
+                        'your browser.',
+                  final devices =>
+                    'Sign in to use Pro on up to $devices devices. Payment '
+                        'opens in your browser.',
+                }
               : owned
               ? 'Sign in to use Pro on other devices and enable cloud features.'
               : 'Unlimited notes unlock on this device immediately. Sign in '
@@ -755,9 +778,12 @@ class _Header extends StatelessWidget {
 }
 
 class _Hero extends StatelessWidget {
-  const _Hero({required this.isPro});
+  const _Hero({required this.isPro, this.devices});
 
   final bool isPro;
+
+  /// How many devices Pro syncs on, once the server limits them.
+  final int? devices;
 
   @override
   Widget build(BuildContext context) {
@@ -809,7 +835,10 @@ class _Hero extends StatelessWidget {
           child: Text(
             isPro
                 ? 'Every Pro feature is available on your signed-in devices.'
-                : 'One purchase unlocks every Pro feature on all your devices.',
+                : devices == null
+                ? 'One purchase unlocks every Pro feature on all your devices.'
+                : 'One purchase unlocks every Pro feature on $devices of your '
+                      'devices.',
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: AppTypeScale.body,

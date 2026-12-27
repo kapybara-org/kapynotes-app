@@ -126,13 +126,17 @@ class FakeServer {
   /// [announceUsers], the way a purchase or a refund announces itself.
   final Set<String> needsPro = {};
 
+  /// What [needsPro] is refused with: `pro-required`, or `device-waiting`
+  /// for a device waiting for one of the account's places.
+  String holdCode = 'pro-required';
+
   /// Addresses an invitation to is refused, as the real server refuses one
   /// past the daily cap.
   final Set<String> refuseInvitesTo = {};
 
   void _covered(String spaceId) {
     if (needsPro.contains(spaceId)) {
-      _refuse(402, 'pro-required', {'spaceId': spaceId});
+      _refuse(402, holdCode, {'spaceId': spaceId});
     }
   }
 
@@ -1887,8 +1891,8 @@ class FakeSocket implements SyncSocket {
         continue;
       }
       if (server.needsPro.contains(spaceId)) {
-        server.refusals.add('pro-required');
-        _send({'t': 'error', 'spaceId': spaceId, 'error': 'pro-required'});
+        server.refusals.add(server.holdCode);
+        _send({'t': 'error', 'spaceId': spaceId, 'error': server.holdCode});
         continue;
       }
       // Registered before the first page, so nothing that lands during the
@@ -2098,7 +2102,7 @@ class FakeSocket implements SyncSocket {
         _send({'t': 'error', 'spaceId': spaceId, 'error': 'not a member'});
       } else if (server.needsPro.contains(spaceId)) {
         _unsubscribe(spaceId);
-        _send({'t': 'error', 'spaceId': spaceId, 'error': 'pro-required'});
+        _send({'t': 'error', 'spaceId': spaceId, 'error': server.holdCode});
       }
     }
   }

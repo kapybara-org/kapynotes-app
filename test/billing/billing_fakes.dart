@@ -116,6 +116,9 @@ class FakeBillingApi implements BillingApi {
   Object? checkoutFailure;
   int checkoutCalls = 0;
 
+  /// What each checkout was asked to sell.
+  final List<Sku> checkoutSkus = [];
+
   /// Set to fail asking for the account's plan, as being offline would.
   Object? entitlementsFailure;
 
@@ -140,8 +143,9 @@ class FakeBillingApi implements BillingApi {
   }
 
   @override
-  Future<Uri> webCheckout() async {
+  Future<Uri> webCheckout({Sku sku = Sku.proLifetime}) async {
     checkoutCalls++;
+    checkoutSkus.add(sku);
     final failure = checkoutFailure;
     if (failure != null) throw failure;
     return checkoutUrl;

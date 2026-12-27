@@ -21,6 +21,8 @@ class Entitlements {
     this.speechResetsAt,
     required this.sync,
     required this.sharing,
+    this.devices,
+    this.deviceLimitOn = false,
     this.noteLimit,
     this.trialEndsAt,
   });
@@ -53,6 +55,17 @@ class Entitlements {
   final bool sync;
   final bool sharing;
 
+  /// The account's device places as this device sees them, or null when
+  /// nothing limits its devices: the limit is off, the plan doesn't sync, or
+  /// the server predates the limit. See [DevicePlaces].
+  final DevicePlaces? devices;
+
+  /// Whether the server limits devices at all, whatever it says of this
+  /// account: it sent `devices`, if only as null for a plan that doesn't
+  /// sync. What a free account's Pro page goes by, because what it would
+  /// buy is Pro with the limit.
+  final bool deviceLimitOn;
+
   /// How many notes may be kept editable, or null for no limit. Past it the
   /// rest turn read-only; see `NoteLimit` for which.
   ///
@@ -84,6 +97,7 @@ class Entitlements {
       _ => 0,
     };
     final limit = raw['noteLimit'];
+    final devices = DevicePlaces.tryParse(raw['devices']);
     final trial = raw['trialEndsAt'];
     final plan = raw['plan'] == 'pro' ? 'pro' : 'free';
     final summaryLimit = raw.containsKey('summaryGenerationsPerMonth')
@@ -110,6 +124,8 @@ class Entitlements {
       },
       sync: raw['sync'] == true,
       sharing: raw['sharing'] == true,
+      devices: devices,
+      deviceLimitOn: raw.containsKey('devices'),
       noteLimit: limit is int && limit > 0 ? limit : null,
       trialEndsAt: trial is String ? DateTime.tryParse(trial) : null,
     );
@@ -128,18 +144,23 @@ class Entitlements {
     'speechResetsAt': speechResetsAt?.toUtc().toIso8601String(),
     'sync': sync,
     'sharing': sharing,
+    if (deviceLimitOn) 'devices': devices?.toJson(),
     'noteLimit': noteLimit,
     'trialEndsAt': trialEndsAt?.toUtc().toIso8601String(),
   };
 }
 
-/// The three things that can be bought, by the server's name for them.
+/// The things that can be bought, by the server's name for them.
 ///
 /// Mirrors `PRODUCTS` in the contract. The server maps store ids onto these
 /// same names, so a purchase and the entitlement it turns into are spoken of
 /// the same way at both ends.
 enum Sku {
   proLifetime('pro_lifetime', 'com.kapybara.kapynotes.pro_lifetime'),
+
+  /// One more device that may sync, for life. Sold only to an account that
+  /// owns Pro and whose devices are limited: see [DevicePlaces.canAdd].
+  device1('device_1', 'com.kapybara.kapynotes.device_1'),
   storage5gb('storage_5gb', 'com.kapybara.kapynotes.storage_5gb'),
   voice1000('voice_1000', 'com.kapybara.kapynotes.voice_1000');
 
@@ -159,6 +180,86 @@ enum Sku {
     return null;
   }
 }
+
+/// The account's device places, as the device asking sees them. Mirrors
+/// `DevicePlaces` in the contract.
+///
+/// Pro, and its trial, sync on [proDevicePlaces] devices plus every extra one
+/// bought; places go to devices in the order they first synced, so the newest
+/// waits. Absent, rather than all-permitting, whenever the server limits
+/// nothing, which is how every screen knows to look exactly as it did before.
+class DevicePlaces {
+  const DevicePlaces({
+    required this.places,
+    this.extraPlaces = 0,
+    required this.used,
+    required this.waiting,
+    required this.canAdd,
+  });
+
+  /// How many devices may sync, or null for no limit: Pro bought before the
+  /// limit began, or given by us.
+  final int? places;
+
+  /// How many of [places] were bought as [Sku.device1].
+  final int extraPlaces;
+
+  /// How many devices hold a place.
+  final int used;
+
+  /// This device holds none, so the account's own notes and tasks do not sync
+  /// on it. Everything else still works.
+  final bool waiting;
+
+  /// One more device can be bought for this account: it owns Pro and the
+  /// limit applies. False on a trial and with no limit.
+  final bool canAdd;
+
+  bool get limited => places != null;
+
+  /// Null for anything that isn't an object with the counts in it.
+  static DevicePlaces? tryParse(Object? raw) {
+    if (raw is! Map) return null;
+    int? count(Object? value) => switch (value) {
+      final int value when value >= 0 => value,
+      final double value when value >= 0 => value.round(),
+      _ => null,
+    };
+    final used = count(raw['used']);
+    if (used == null) return null;
+    return DevicePlaces(
+      places: count(raw['places']),
+      extraPlaces: count(raw['extraPlaces']) ?? 0,
+      used: used,
+      waiting: raw['waiting'] == true,
+      canAdd: raw['canAdd'] == true,
+    );
+  }
+
+  Map<String, Object?> toJson() => {
+    'places': places,
+    'extraPlaces': extraPlaces,
+    'used': used,
+    'waiting': waiting,
+    'canAdd': canAdd,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is DevicePlaces &&
+      other.places == places &&
+      other.extraPlaces == extraPlaces &&
+      other.used == used &&
+      other.waiting == waiting &&
+      other.canAdd == canAdd;
+
+  @override
+  int get hashCode => Object.hash(places, extraPlaces, used, waiting, canAdd);
+}
+
+/// How many devices Pro syncs on before one more has to be bought. From the
+/// contract's `PRO_DEVICE_PLACES`, for words where no answer says it.
+const int proDevicePlaces = 3;
 
 /// What Pro gives on its own, before any pack. From the contract's
 /// `PLAN_ENTITLEMENTS`; used only to tell bought storage from the plan's.

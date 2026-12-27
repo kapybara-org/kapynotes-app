@@ -102,6 +102,7 @@ import '../sync/aead.dart';
 import '../sync/sync_api.dart';
 import '../sync/account.dart';
 import '../sync/key_bundle.dart';
+import 'account/device_places.dart';
 import 'account/encryption_pane.dart';
 import '../sync/presence.dart';
 import '../sync/spaces.dart';
@@ -890,6 +891,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       )..addListener(_onTrialNotice);
       HardwareKeyboard.instance.addHandler(_noteKey);
     }
+    if (widget.account case final account?) {
+      _placesWatch = DevicePlacesWatch(
+        account: account,
+        contextOf: () => mounted ? context : null,
+      )..start();
+      _deviceWaiting = account.billing?.deviceWaiting ?? false;
+      account.billing?.addListener(_onDeviceWaiting);
+    }
     widget.account?.addListener(_offerRecoveryKey);
     widget.account?.addListener(_tellStorageFull);
     widget.account?.addListener(_rememberSignedIn);
@@ -936,6 +945,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _placesWatch?.stop();
+    widget.account?.billing?.removeListener(_onDeviceWaiting);
     NoteDraggable.carrying.removeListener(_onCarrying);
     widget.reminderTaps?.removeListener(_openReminderTap);
     _tasksScroll.dispose();
@@ -5010,6 +5021,33 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
+  /// Follows this device's place: the choice after signing in on a phone,
+  /// and "This iPhone syncs now" once it has one.
+  DevicePlacesWatch? _placesWatch;
+
+  /// Whether this device waits for a place, for the notes list's line.
+  bool _deviceWaiting = false;
+
+  void _onDeviceWaiting() {
+    final now = widget.account?.billing?.deviceWaiting ?? false;
+    if (now != _deviceWaiting && mounted) setState(() => _deviceWaiting = now);
+  }
+
+  /// The notes list's line while this device waits for a place: on a phone
+  /// it opens the choice, beside a pointer Account & sync, where the choice
+  /// and the card are.
+  Widget? _waitingLine() {
+    final account = widget.account;
+    final billing = account?.billing;
+    if (account == null || billing == null || !_deviceWaiting) return null;
+    return WaitingLine(
+      billing: billing,
+      onOpen: AppPlatform.isDesktop
+          ? () => _showSettings(section: SettingsSection.account)
+          : () => unawaited(showDeviceChoice(context, account: account)),
+    );
+  }
+
   /// The trial notice in a list's place for it, and on a phone's Home the
   /// update notice whenever the trial's isn't showing.
   Widget? _listNotice({StoreUpdates? updates}) {
@@ -8000,6 +8038,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       onUnhide: _unhideNote,
                       onTogglePin: _specialMode ? null : _togglePinnedNote,
                       notice: _specialMode ? null : _listNotice(),
+                      waitingLine: _specialMode ? null : _waitingLine(),
                       archiveMode: _archiveMode,
                       hiddenMode: _hiddenMode,
                       trashMode: _trashMode,
@@ -8671,6 +8710,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           : syncProblem(
               account.syncStatus,
               paused: account.sync?.personalNeedsPro ?? false,
+              waitingForPlace: _deviceWaiting,
               signInAgain:
                   account.state == AccountState.signedOut &&
                   account.signedOutReason != null,
@@ -10938,6 +10978,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       controls: tree ? null : _notesControls(_space, phone: true),
       searchField: !bare,
       filterChip: bare ? _phoneFilterChip() : null,
+      waitingLine: _phoneHome && !page && !tree && !pinnedPage
+          ? _waitingLine()
+          : null,
       filtersOpen: _phoneFiltersOpen,
       filtersActive: filtersNarrowed(
         show: _show,

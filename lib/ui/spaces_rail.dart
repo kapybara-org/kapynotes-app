@@ -1172,7 +1172,17 @@ class AccountAvatar extends StatelessWidget {
   };
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => switch (billing) {
+    // Listened to here, not only for the crown: a device waiting for a
+    // place has the dot too.
+    final billing? when signedOut == null && user != null => ListenableBuilder(
+      listenable: billing,
+      builder: (context, _) => _build(context),
+    ),
+    _ => _build(context),
+  };
+
+  Widget _build(BuildContext context) {
     final palette = context.palette;
     final user = this.user;
     final name = user == null
@@ -1180,11 +1190,16 @@ class AccountAvatar extends StatelessWidget {
         : user.name.isNotEmpty
         ? user.name
         : user.email;
-    final status = _status;
+    final waiting =
+        this.signedOut == null &&
+        user != null &&
+        (billing?.deviceWaiting ?? false);
+    final status = waiting ? 'Not syncing yet' : _status;
     // Nothing while notes are going where they should, grey while sync
     // waits on the network or a new passphrase, and the theme's error once
     // it needs the reader.
     final dot = switch (syncStatus) {
+      _ when waiting => palette.accent,
       null || SyncStatus.idle || SyncStatus.syncing => null,
       SyncStatus.offline ||
       SyncStatus.unreachable ||
@@ -1257,13 +1272,10 @@ class AccountAvatar extends StatelessWidget {
                     children: [
                       switch (billing) {
                         final billing? when signedOut == null && user != null =>
-                          ListenableBuilder(
-                            listenable: billing,
-                            builder: (context, _) => CrownedFace(
-                              extent: extent,
-                              pro: billing.entitlements?.isPro ?? false,
-                              child: face,
-                            ),
+                          CrownedFace(
+                            extent: extent,
+                            pro: billing.entitlements?.isPro ?? false,
+                            child: face,
                           ),
                         _ => face,
                       },
