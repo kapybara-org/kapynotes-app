@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/platform.dart';
 import '../core/theme.dart';
 import '../core/toast.dart';
+import 'floating_glass.dart';
 import 'touch_sheet.dart';
 
 /// The quiet desktop menu used by note rows and things embedded in a note.
@@ -148,11 +149,34 @@ class KapyContextMenuSurface extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final constraints = BoxConstraints(
+      minWidth: minWidth,
+      maxWidth: AppPlatform.hasPointer ? 320 : 256,
+    );
+    final contents = Theme(
+      data: Theme.of(context).copyWith(hoverColor: palette.menuHighlight),
+      child: Padding(padding: padding, child: child),
+    );
+    // On a Mac with Liquid Glass a menu is the system's own nearly opaque
+    // glass, as its menu bar's menus are. Reduce Transparency, Increase
+    // Contrast and every other system keep the solid menu.
+    final look = GlassLook.of(context);
+    if (look == GlassLook.glass && AppPlatform.isMacOS) {
+      return ConstrainedBox(
+        constraints: constraints,
+        child: IntrinsicWidth(
+          child: FloatingGlass(
+            key: const ValueKey('context-menu-glass'),
+            role: GlassRole.thick,
+            look: look,
+            radius: AppRadii.menu,
+            child: Material(type: MaterialType.transparency, child: contents),
+          ),
+        ),
+      );
+    }
     return ConstrainedBox(
-      constraints: BoxConstraints(
-        minWidth: minWidth,
-        maxWidth: AppPlatform.hasPointer ? 320 : 256,
-      ),
+      constraints: constraints,
       child: IntrinsicWidth(
         child: DecoratedBox(
           decoration: BoxDecoration(
@@ -168,12 +192,7 @@ class KapyContextMenuSurface extends StatelessWidget {
               side: palette.menuEdge,
             ),
             clipBehavior: Clip.antiAlias,
-            child: Theme(
-              data: Theme.of(
-                context,
-              ).copyWith(hoverColor: palette.menuHighlight),
-              child: Padding(padding: padding, child: child),
-            ),
+            child: contents,
           ),
         ),
       ),

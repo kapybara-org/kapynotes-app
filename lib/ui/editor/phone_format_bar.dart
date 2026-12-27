@@ -6,6 +6,7 @@ import '../kapy_ai/kapy_ai_parts.dart';
 import '../sheet_grabber.dart';
 import '../touch_sheet.dart';
 import 'editor_context_menu.dart';
+import '../tonal_button.dart';
 
 /// One button on the [PhoneFormatBar].
 ///
@@ -303,7 +304,7 @@ class _LinkAddressDialogState extends State<_LinkAddressDialog> {
       onSubmitted: (_) => _submit(),
     ),
     actions: [
-      TextButton(
+      QuietTextButton(
         onPressed: () => Navigator.pop(context),
         child: const Text('Cancel'),
       ),

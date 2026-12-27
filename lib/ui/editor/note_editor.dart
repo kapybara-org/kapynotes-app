@@ -137,6 +137,7 @@ import 'slash_command_menu.dart';
 import 'slash_commands.dart';
 import '../../sync/presence.dart';
 import 'live_text_card.dart';
+import '../tonal_button.dart';
 
 /// [edit] is where in the old body the change happened, as the editor saw
 /// it; null when it cannot say. See [NotesStore.updateDocument].
@@ -563,9 +564,6 @@ class NoteEditor extends StatefulWidget {
 }
 
 class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
-  /// Between the window's toolbar row and the first line under it.
-  static const double _rowGap = 12;
-
   static const _pasteAsPlainTextLabel = 'Paste plain text';
 
   /// The first retry waits well past the 100 ms or so an IME that took the
@@ -1131,6 +1129,9 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
 
   /// The note's field, once built.
   NoteFieldState? get _field => _fieldKey.currentState;
+
+  /// How far the field's lines go on under the row and the bar.
+  EdgeInsets _bleed = EdgeInsets.zero;
 
   void _onShortcutsChanged() {
     if (mounted) setState(() {});
@@ -4721,7 +4722,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           ),
         ),
         actions: [
-          TextButton(
+          QuietTextButton(
             onPressed: () => Navigator.of(context).pop(false),
             child: const Text('Cancel'),
           ),
@@ -10445,12 +10446,15 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     if (askRoom > 0 && !widget.cramped) {
       basePadding = basePadding.copyWith(bottom: basePadding.bottom + askRoom);
     }
-    // Under the window's toolbar row the words start 12 below it and slide
-    // under it as the note scrolls; with the find bar open, the bar and the
-    // note stand below the row.
+    // Under the window's toolbar row the headline stands its room below it
+    // and the words slide under the row as the note scrolls; with the find
+    // bar open, the bar and the note stand below the row.
     final underRow = widget.phone ? 0.0 : RowInset.of(context);
-    if (underRow > 0 && !_findOpen) {
-      basePadding = basePadding.copyWith(top: underRow + _rowGap);
+    final underTheRow = underRow > 0 && !_findOpen;
+    if (underTheRow) {
+      basePadding = basePadding.copyWith(
+        top: underRow + EditorMetrics.headRoom(MediaQuery.sizeOf(context)),
+      );
     }
     final noteFolders = EditorMetrics.page || widget.phone
         ? NoteFolders.maybeOf(context)
@@ -10460,7 +10464,10 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           in noteFolders?.tree.pathOfNote(widget.noteId) ?? const [])
         (name: folder.name, folderId: folder.id),
     ];
-    if (folders.isNotEmpty) {
+    // Under the row, and under a phone's tabs, the folders take the room
+    // above the title; anywhere else they make room for themselves.
+    final roomForFolders = underTheRow || (widget.phone && !widget.cramped);
+    if (folders.isNotEmpty && !roomForFolders) {
       basePadding = basePadding.copyWith(
         top: basePadding.top + EditorMetrics.pathRow + EditorMetrics.pathGap,
       );
@@ -10491,6 +10498,14 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
               (tableName == null ? metaGap : 0)
         : 0.0;
     basePadding = basePadding.copyWith(top: basePadding.top + metaAbove);
+    // The lines slide on under the row and the bar at the foot, where the
+    // page fades them out, instead of stopping short of them.
+    _bleed = EdgeInsets.only(
+      top: underTheRow ? basePadding.top : 0,
+      bottom: barRoom > 0 && !recordingShown && !widget.cramped
+          ? basePadding.bottom
+          : 0,
+    );
     final writingSize = textStyle.fontSize ?? kDefaultFontSize;
     final mobileTableCell = AppPlatform.isMobile ? _activeTableCell() : null;
     final statusShown = widget.readOnly || widget.typing.isNotEmpty;
@@ -11422,6 +11437,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                 controller: _controller,
                 focusNode: _focusNode,
                 scrollController: _scrollController,
+                bleed: _bleed,
                 autofocus: !widget.readOnly && widget.autofocus,
                 revealOnOpen:
                     AppPlatform.isMobile && widget.ensureKeyboardVisible,

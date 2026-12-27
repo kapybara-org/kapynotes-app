@@ -1004,28 +1004,49 @@ class EditorMetrics {
   static const double pathRow = 16;
   static double get pathGap => AppPlatform.isMobile ? 6 : 9;
 
+  /// The room above a note's headline, from the foot of the toolbar row to
+  /// the top of the title's row: [headRoomRoomy] in a window with room to
+  /// spare, [headRoomCompact] in a short or narrow one. A filed note's
+  /// folders take its upper part, [pathRow] and [pathGap] above the title,
+  /// so a headline stands at the same height in a notebook or out of one.
+  /// Every page with a headline under the row starts it here.
+  static double headRoom(Size window) =>
+      window.height < 640 || window.width < 720
+      ? headRoomCompact
+      : headRoomRoomy;
+  static const double headRoomRoomy = 36;
+  static const double headRoomCompact = 28;
+
   /// A heading against Clean's writing: on the page 22, 19 and 17, each at
-  /// the bottom of a row of 40 for the first level and 36 below it, and a
-  /// step smaller on a phone. Set with proportional leading, nearly all of
-  /// what the row adds goes above the words. Deeper levels are the writing's
-  /// own size. Every level stays well under the title.
+  /// the bottom of a row of 48 for the first level, 44 for the second and 40
+  /// below it, and a step smaller on a phone. Set with proportional leading,
+  /// nearly all of what the row adds goes above the words, so a heading has
+  /// at least twice as much room above it as below and belongs to what it
+  /// heads. Deeper levels are the writing's own size. Every level stays well
+  /// under the title.
   static double headingFontSize(int level) => switch (level) {
     <= 1 => AppPlatform.isMobile ? 20 : 22,
     2 => AppPlatform.isMobile ? 18 : 19,
     3 => 17,
     _ => WritingFont.clean.editorSize,
   };
-  static double headingRow(int level) => level <= 1 ? 40 : 36;
+  static double headingRow(int level) => switch (level) {
+    <= 1 => 48,
+    2 => 44,
+    _ => 40,
+  };
 
   /// A fenced code block on the page, Paper's CYZ-0: 24px rows of code in a
-  /// panel under a 30px header and its 6px margin, 8px clear of the writing
-  /// above, with 10px of panel under the code and 8px clear below.
+  /// panel under a 30px header and its 6px margin, 12px clear of the writing
+  /// above, with 10px of panel under the code and 12px clear below: half a
+  /// line more than a line's own leading, so the panel stands apart from the
+  /// writing and from a block beside it.
   static const double codeRow = 24;
-  static const double codeGapBefore = 8;
+  static const double codeGapBefore = 12;
   static const double codeHeader = 30;
   static const double codeHeaderMargin = 6;
   static const double codePanelBottom = 10;
-  static const double codeGapAfter = 8;
+  static const double codeGapAfter = 12;
 
   /// The rows a hidden opening fence and a hidden closing fence keep.
   static const double codeOpenRow =
@@ -1052,10 +1073,11 @@ class EditorMetrics {
   static const double codeChipReach = 6;
 
   /// Round the writing column: a filed note's folders start 48 under the
-  /// bar on the page (2KEM-0), 47 for [pathRow]'s extra line above them, and
-  /// 22 under the tasks line on a phone (2IW2-0).
+  /// bar on the page (2KEM-0), 47 for [pathRow]'s extra line above them. On
+  /// a phone the title stands 32 under the tabs, and a filed note's folders
+  /// take the top of that room, so its title stays where it is.
   static const EdgeInsets padding = EdgeInsets.fromLTRB(28, 47, 28, 20);
-  static const EdgeInsets phonePadding = EdgeInsets.fromLTRB(20, 22, 20, 14);
+  static const EdgeInsets phonePadding = EdgeInsets.fromLTRB(20, 32, 20, 14);
 
   /// The editor's text style.
   ///

@@ -1062,9 +1062,18 @@ void main() {
               .left,
         ),
       );
+      // Its corners share the pane's centre: 18, less the 8 between them.
       expect(
         tester.widget(find.byKey(const ValueKey('kapy-ai-composer-card'))),
-        isA<FloatingGlass>(),
+        isA<FloatingGlass>().having((glass) => glass.radius, 'radius', 10),
+      );
+      // No line under the header: the chat fades out under it instead.
+      expect(
+        find.descendant(
+          of: _panel,
+          matching: find.byKey(const ValueKey('kapy-ai-header-edge')),
+        ),
+        findsOneWidget,
       );
     });
 
@@ -1213,14 +1222,18 @@ void main() {
           find.descendant(of: chats, matching: find.byType(KapyIcon)),
         )
         .icon;
-    Border? hairline(WidgetTester tester) {
-      final box = tester.widget<DecoratedBox>(
-        find
-            .descendant(of: header(), matching: find.byType(DecoratedBox))
-            .first,
-      );
-      return (box.decoration as BoxDecoration).border as Border?;
-    }
+
+    /// Any line drawn along the header's foot.
+    Iterable<BorderSide> hairlines(WidgetTester tester) => tester
+        .widgetList<DecoratedBox>(
+          find.descendant(of: header(), matching: find.byType(DecoratedBox)),
+        )
+        .map((box) => box.decoration)
+        .whereType<BoxDecoration>()
+        .map((decoration) => decoration.border)
+        .whereType<Border>()
+        .map((border) => border.bottom)
+        .where((side) => side != BorderSide.none);
 
     for (final (platform, size) in [
       (TargetPlatform.macOS, const Size(1500, 800)),
@@ -1252,15 +1265,8 @@ void main() {
           icon(tester).paths,
           same(HugeIcons.strokeRoundedTransactionHistory),
         );
-        expect(
-          hairline(tester),
-          Border(
-            bottom: BorderSide(
-              color: tester.element(chats).palette.separator,
-              width: 1 / tester.view.devicePixelRatio,
-            ),
-          ),
-        );
+        // No line under it: the chat fades out under it (Liquid Glass).
+        expect(hairlines(tester), isEmpty);
         expect(tester.getSize(header()).height, 52);
       });
     }
@@ -1287,7 +1293,7 @@ void main() {
         expect(style?.fontFamily, AppFonts.ui);
         expect(style?.fontSize, 17);
         expect(icon(tester), same(KapyIcons.scheduleRounded));
-        expect(hairline(tester), isNull);
+        expect(hairlines(tester), isEmpty);
         expect(tester.getSize(header()).height, 56);
       },
     );

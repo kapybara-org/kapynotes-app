@@ -937,7 +937,7 @@ class PageToolbar extends StatelessWidget {
                 tooltip: create.tooltip,
                 semanticLabel: create.label,
                 icon: KapyIcons.addRounded,
-                color: context.palette.accentText,
+                prominent: true,
                 onPressed: create.onPressed,
               ),
             ],
@@ -1695,8 +1695,12 @@ class RowInset extends InheritedWidget {
   bool updateShouldNotify(RowInset oldWidget) => top != oldWidget.top;
 }
 
-/// The paper's soft edge under the toolbar row, which the page slides under
-/// as it scrolls: the page's colour at 82%, then 40% halfway, then nothing.
+/// The page's soft edge under the toolbar row, which a note slides under as
+/// it scrolls (Liquid Glass's scroll edge): the page's colour, solid behind
+/// the top of the row, then fading to nothing where a note's words start at
+/// rest, so nothing is cut off flat and what passes under the row's glass is
+/// faint. It covers the page only, never the pane beside it, and draws the
+/// same on glass and on the solid looks.
 class RowEdge extends StatelessWidget {
   const RowEdge({super.key, required this.toolbar});
 
@@ -1704,8 +1708,13 @@ class RowEdge extends StatelessWidget {
   /// row too, where they take one.
   final ToolbarLayout toolbar;
 
-  /// How far down the edge reaches.
-  static const double height = 68;
+  /// Below the row, where a note's first words stand at rest and the edge
+  /// has faded out.
+  static const double gap = 12;
+
+  /// How much of the edge, from the top, is the page's colour at full
+  /// strength.
+  static const double solid = 0.3;
 
   @override
   Widget build(BuildContext context) {
@@ -1713,23 +1722,20 @@ class RowEdge extends StatelessWidget {
     return IgnorePointer(
       child: LayoutBuilder(
         builder: (context, box) => Container(
+          margin: EdgeInsets.only(left: PageStart.of(context)),
           height:
-              AppControlMetrics.scaleBar(context, height) +
               PageToolbar.extentOf(
                 context,
                 width: box.maxWidth,
                 toolbar: toolbar,
-              ) -
-              AppControlMetrics.scaleBar(context, PageToolbar.height),
+              ) +
+              gap,
           decoration: BoxDecoration(
             gradient: LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              colors: [
-                paper.withMultipliedAlpha(0.82),
-                paper.withMultipliedAlpha(0.4),
-                paper.withMultipliedAlpha(0),
-              ],
+              stops: const [0, solid, 1],
+              colors: [paper, paper, paper.withMultipliedAlpha(0)],
             ),
           ),
         ),

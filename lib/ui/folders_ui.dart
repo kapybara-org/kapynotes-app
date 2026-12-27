@@ -23,6 +23,7 @@ import 'sidebar.dart' show PhoneDayHeading;
 import 'tag_ui.dart' show TagPopover, notesCount;
 import 'touch_sheet.dart';
 import 'empty_state.dart';
+import 'tonal_button.dart';
 
 TextStyle _chrome(
   double size,
@@ -1210,7 +1211,7 @@ Future<void> _deleteFolder(
       title: Text('Delete “${folder.name}”?'),
       content: Text(content),
       actions: [
-        TextButton(
+        QuietTextButton(
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Cancel'),
         ),

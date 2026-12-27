@@ -421,7 +421,7 @@ Future<void> confirmDeleteNotebook(
     title: Text('Delete “${folder.name}”?'),
     content: Text(deleteNotebookWords(store.tree, notes, folder)),
     actions: [
-      TextButton(
+      QuietTextButton(
         onPressed: () => Navigator.of(dialog).pop(),
         child: const Text('Cancel'),
       ),

@@ -1668,9 +1668,23 @@ class RenderNoteLine extends RenderBox
     _trailingAt = Offset(left, middle - child.size.height / 2);
     final leader = _leaderChild;
     if (leader == null) return;
+    // A result's figures and the dots that lead to them stand on the
+    // writing's baseline, as a contents page sets its leaders.
+    final metrics = paragraph.computeLineMetrics();
+    final baseline = metrics.isEmpty ? null : metrics.last.baseline;
+    final figures = child.getDistanceToBaseline(
+      TextBaseline.alphabetic,
+      onlyReal: true,
+    );
+    if (baseline != null && figures != null) {
+      _trailingAt = Offset(left, baseline - figures);
+    }
     leader.layout(
       BoxConstraints.tight(
-        Size(math.max(0.0, left - lineTrailingGap - start), row.height),
+        Size(
+          math.max(0.0, left - lineTrailingGap - start),
+          baseline == null ? row.height : baseline - row.top,
+        ),
       ),
     );
     _leaderAt = Offset(start, row.top);

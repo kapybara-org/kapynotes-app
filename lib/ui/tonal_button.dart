@@ -198,3 +198,44 @@ class TonalButton extends StatelessWidget {
     );
   }
 }
+
+/// The way out of a dialog beside its filled main action, such as Cancel or
+/// Not now: a text button in the text's own ink, so the main action is the
+/// only one that carries the colour (Liquid Glass's colour rule).
+class QuietTextButton extends StatelessWidget {
+  const QuietTextButton({
+    super.key,
+    required this.onPressed,
+    required this.child,
+    this.autofocus = false,
+  });
+
+  /// Null disables the button.
+  final VoidCallback? onPressed;
+  final Widget child;
+  final bool autofocus;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return TextButton(
+      onPressed: onPressed,
+      autofocus: autofocus,
+      style: ButtonStyle(
+        foregroundColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.disabled)
+              ? palette.textTertiary
+              : palette.textPrimary,
+        ),
+        backgroundColor: WidgetStateProperty.resolveWith(
+          (states) =>
+              states.contains(WidgetState.pressed) ||
+                  states.contains(WidgetState.hovered)
+              ? palette.hoverWash
+              : Colors.transparent,
+        ),
+      ),
+      child: child,
+    );
+  }
+}
