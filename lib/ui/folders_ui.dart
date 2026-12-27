@@ -15,10 +15,8 @@ import 'compact_icon_button.dart';
 import 'context_menu.dart';
 import 'editor/editor_context_menu.dart';
 import 'editor_panes.dart' show NoteDragData, NoteDraggable;
-import 'note_tabs.dart' show clickOpensTabBehind;
 import 'notebook_actions.dart' show showCoverPopover;
 import 'notebook_cover.dart' show NotebookMark, lookOf;
-import 'notebook_tree.dart' show NoteDragHold, NoteFileDrop;
 import 'notes_list.dart' show PickBox;
 import 'notes_list.dart' show NoteListRowFace, PhoneCardFace;
 import 'sidebar.dart' show PhoneDayHeading;
@@ -39,17 +37,16 @@ TextStyle _chrome(
   color: color,
 );
 
-/// Where a tree row at [depth] starts: 8 in beside the rail, at a phone's
-/// card edge, then 16 more a level, or 24 on a phone (1ZG9-0).
-double _indent(int depth, {bool phone = false}) =>
-    phone ? (depth - 1) * 24.0 : 8 + (depth - 1) * 16.0;
+/// Where a tree row at [depth] starts: at the card's edge, then 24 more a
+/// level (1ZG9-0).
+double _indent(int depth) => (depth - 1) * 24.0;
 
 /// The room a tree row keeps before its icon for the chevron that opens a
-/// folder, its gap included: on a phone the chevron's own target, 49 wide so
-/// the icon sits 49 in and the glyph's middle 27 in, as 1ZG9-0 measures;
-/// 12 and 8 beside the rail. A folder with nothing in it, a note and the
-/// naming field keep it too, so every icon at one depth lines up.
-double _chevronSlot(bool phone) => phone ? 49 : 12 + 8;
+/// folder, its gap included: the chevron's own target, 49 wide so the icon
+/// sits 49 in and the glyph's middle 27 in, as 1ZG9-0 measures. A folder
+/// with nothing in it, a note and the naming field keep it too, so every
+/// icon at one depth lines up.
+const double _chevronSlot = 49;
 
 /// A phone tree row's least height, a finger's, and the room over and under
 /// its words, which make one line of them 48 tall.
@@ -178,155 +175,9 @@ List<FolderTreeLine> folderLines(
   return lines;
 }
 
-/// The Notes | Folders switch at the foot of the Notes list beside the rail.
-/// A note dragged from the notes and held over Folders turns the list to the
-/// folders, to be dropped on one.
-class NotesFoldersSwitch extends StatefulWidget {
-  const NotesFoldersSwitch({
-    super.key,
-    required this.folders,
-    required this.onChanged,
-  });
-
-  final bool folders;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  State<NotesFoldersSwitch> createState() => _NotesFoldersSwitchState();
-}
-
-class _NotesFoldersSwitchState extends State<NotesFoldersSwitch> {
-  bool? _hovered;
-
-  @override
-  Widget build(BuildContext context) {
-    final folders = widget.folders;
-    final onChanged = widget.onChanged;
-    final palette = context.palette;
-    final dark = palette.brightness == Brightness.dark;
-    Widget segment(bool forFolders) {
-      final on = forFolders == folders;
-      final colour = on || forFolders == _hovered
-          ? palette.textPrimary
-          : palette.textSecondary;
-      final face = Semantics(
-        button: true,
-        selected: on,
-        child: MouseRegion(
-          cursor: on ? MouseCursor.defer : SystemMouseCursors.click,
-          child: FocusableActionDetector(
-            enabled: !on,
-            onShowHoverHighlight: (hovering) =>
-                setState(() => _hovered = hovering ? forFolders : null),
-            actions: {
-              ActivateIntent: CallbackAction<ActivateIntent>(
-                onInvoke: (_) => onChanged(forFolders),
-              ),
-            },
-            child: GestureDetector(
-              key: ValueKey(
-                forFolders ? 'notes-switch-folders' : 'notes-switch-notes',
-              ),
-              behavior: HitTestBehavior.opaque,
-              onTap: on ? null : () => onChanged(forFolders),
-              child: Container(
-                decoration: on
-                    ? BoxDecoration(
-                        color: dark
-                            ? palette.selectedBackground
-                            : palette.segmentSelected,
-                        borderRadius: BorderRadius.circular(AppRadii.control),
-                        boxShadow: dark
-                            ? null
-                            : [
-                                BoxShadow(
-                                  color: palette.separator,
-                                  spreadRadius: 0.5,
-                                ),
-                                const BoxShadow(
-                                  color: Color(0x0F000000),
-                                  offset: Offset(0, 1),
-                                  blurRadius: 2,
-                                ),
-                              ],
-                      )
-                    : null,
-                alignment: Alignment.center,
-                // The icon gives way first in a narrow list or at a large
-                // text size, then the word ends in an ellipsis.
-                child: LayoutBuilder(
-                  builder: (context, box) {
-                    final label = forFolders ? 'Notebooks' : 'Notes';
-                    final style = _chrome(13, 15, FontWeight.w400, colour);
-                    final words = TextPainter(
-                      text: TextSpan(text: label, style: style),
-                      textScaler: MediaQuery.textScalerOf(context),
-                      textDirection: Directionality.of(context),
-                      maxLines: 1,
-                    )..layout();
-                    final roomy = box.maxWidth >= words.width + 14 + 7;
-                    words.dispose();
-                    return Row(
-                      mainAxisSize: MainAxisSize.min,
-                      spacing: 7,
-                      children: [
-                        if (roomy)
-                          KapyIcon(
-                            forFolders
-                                ? KapyIcons.folderOutlined
-                                : KapyIcons.noteOutlined,
-                            size: 14,
-                            color: colour,
-                          ),
-                        Flexible(
-                          child: Text(
-                            label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: style,
-                          ),
-                        ),
-                      ],
-                    );
-                  },
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-      return Expanded(
-        child: forFolders && !on
-            ? NoteDragHold(onHeld: () => onChanged(true), child: face)
-            : face,
-      );
-    }
-
-    // A sunken track, the card's colour in dark and the track's in light,
-    // with the chosen side raised in it.
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 17, 16),
-      child: Container(
-        key: const ValueKey('notes-folders-switch'),
-        height: AppControlMetrics.scaleBar(context, 32),
-        padding: const EdgeInsets.all(3),
-        decoration: BoxDecoration(
-          color: dark ? palette.cardBackground : palette.trackBackground,
-          borderRadius: BorderRadius.circular(9),
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [segment(false), segment(true)],
-        ),
-      ),
-    );
-  }
-}
-
-/// The Folders tab beside the rail: the folder tree with the notes of each
-/// open folder, a new folder named at its top, and notes dropped on a folder
-/// filed in it. A phone's (M02) lists the notes in no folder after the tree,
-/// headed as Home heads a day.
+/// A phone's Folders (M02), and the regular layout's: the folder tree with
+/// the notes of each open folder, rows a finger's height, a long press for
+/// a folder's actions, and a new folder named at its top.
 class FoldersTab extends StatefulWidget {
   const FoldersTab({
     super.key,
@@ -338,7 +189,6 @@ class FoldersTab extends StatefulWidget {
     this.inFront,
     this.onTab,
     this.header,
-    this.phone = false,
     this.newFolder,
     this.onMade,
     this.below,
@@ -357,10 +207,6 @@ class FoldersTab extends StatefulWidget {
   /// What a phone's Folders puts over the tree: its Drawings and Shared
   /// tiles.
   final Widget? header;
-
-  /// A phone's Folders (M02): rows a finger's height, and a long press for a
-  /// folder's actions.
-  final bool phone;
 
   /// Notifies when a new folder is wanted at the top of the tree, from New
   /// folder by the search field.
@@ -532,19 +378,8 @@ class _FoldersTabState extends State<FoldersTab> {
     );
     final rows = <WidgetBuilder>[];
     final card = <WidgetBuilder>[];
-    void add(WidgetBuilder build, {double gap = 2}) {
-      if (widget.phone) return card.add(build);
-      if (rows.isNotEmpty) rows.add((_) => SizedBox(height: gap));
-      rows.add(
-        (context) => Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: build(context),
-        ),
-      );
-    }
-
-    double inset(int depth) =>
-        _indent(depth, phone: widget.phone) + _chevronSlot(widget.phone);
+    void add(WidgetBuilder build) => card.add(build);
+    double inset(int depth) => _indent(depth) + _chevronSlot;
 
     if (widget.header case final header?) rows.add((_) => header);
     Widget field(int depth) => _FolderNameField(
@@ -562,19 +397,16 @@ class _FoldersTabState extends State<FoldersTab> {
         title: 'No notebooks yet',
         detail: 'Make a notebook, then pick the notes that go in it.',
       );
-      if (!widget.phone) return empty;
       rows.add((_) => empty);
     }
     if (namingTop) add((_) => field(1));
     for (final line in tree) {
       switch (line) {
         case FolderLine(:final folder):
-          Widget row({bool dropping = false}) => _FolderRow(
+          Widget row() => _FolderRow(
             key: ValueKey('folder-${folder.id}'),
-            phone: widget.phone,
             line: line,
             selected: folder.id == widget.inFront,
-            dropping: dropping,
             onToggle: () => widget.onOpen(folder.id, !line.open),
             onTab: switch (widget.onTab) {
               final onTab? => ({required behind}) {
@@ -587,19 +419,7 @@ class _FoldersTabState extends State<FoldersTab> {
             },
             onMenu: (position) => unawaited(_showMenu(position, folder)),
           );
-          add(
-            (_) => folder.id == _renaming
-                ? field(folder.depth)
-                : widget.phone
-                ? row()
-                : NoteFileDrop(
-                    tree: _store.tree,
-                    folderId: folder.id,
-                    onDrop: (noteIds) =>
-                        fileNotes(context, _store, noteIds, folder.id),
-                    builder: (_, over) => row(dropping: over),
-                  ),
-          );
+          add((_) => folder.id == _renaming ? field(folder.depth) : row());
           if (_naming && _namingIn == folder.id) {
             add((_) => field(folder.depth + 1));
           }
@@ -659,30 +479,22 @@ class _FoldersTabState extends State<FoldersTab> {
 }
 
 /// A folder in the tree: the chevron that opens it, its icon and name, and
-/// how many notes are inside, which gives way to its actions under the
-/// pointer. Right-click opens the same actions. With tabs, a click shows the
-/// folder in the tab in front, and ⌘-click (Ctrl-click off a Mac) or a
-/// middle click in a tab behind it; without them, a click opens it here.
+/// how many notes are inside. A tap shows the folder where [onTab] puts it,
+/// or without one opens it here, and a long press opens its actions.
 class _FolderRow extends StatefulWidget {
   const _FolderRow({
     super.key,
-    required this.phone,
     required this.line,
     required this.selected,
     required this.onToggle,
     required this.onTab,
     required this.onMenu,
-    this.dropping = false,
   });
 
-  final bool phone;
   final FolderLine line;
 
-  /// Whether the tab in front shows it.
+  /// Whether the folder shows beside the tree.
   final bool selected;
-
-  /// Whether notes dragged over it would be filed in it if let go.
-  final bool dropping;
   final VoidCallback onToggle;
   final void Function({required bool behind})? onTab;
   final ValueChanged<Offset> onMenu;
@@ -692,18 +504,11 @@ class _FolderRow extends StatefulWidget {
 }
 
 class _FolderRowState extends State<_FolderRow> {
-  bool _hovering = false;
-
-  @override
-  Widget build(BuildContext context) =>
-      widget.phone ? _phoneRow(context) : _desktopRow(context);
-
-  /// Opens or closes the folder, and on a phone tells VoiceOver and TalkBack
-  /// which it did.
+  /// Opens or closes the folder, and tells VoiceOver and TalkBack which it
+  /// did.
   void _toggle() {
     final line = widget.line;
     widget.onToggle();
-    if (!widget.phone) return;
     unawaited(
       SemanticsService.sendAnnouncement(
         View.of(context),
@@ -713,17 +518,18 @@ class _FolderRowState extends State<_FolderRow> {
     );
   }
 
-  /// A phone's row, 1ZG9-0's: the chevron's own target from the row's start
+  /// 1ZG9-0's row: the chevron's own target from the row's start
   /// to just short of the folder icon, then the icon, the name, on two lines
   /// at a large text size, and the quiet count, the whole row a finger's height or more.
   /// A tap opens the folder, and a long press its actions. A screen reader
   /// reads it as "Work, folder, 3 notes, expanded", then its chevron.
-  Widget _phoneRow(BuildContext context) {
+  @override
+  Widget build(BuildContext context) {
     final palette = context.palette;
     final line = widget.line;
     final folder = line.folder;
     final onTab = widget.onTab;
-    final indent = _indent(folder.depth, phone: true);
+    final indent = _indent(folder.depth);
     final first = _phoneFirstLine(context);
     final VoidCallback? onTap = onTab != null
         ? () => onTab(behind: false)
@@ -749,9 +555,7 @@ class _FolderRowState extends State<_FolderRow> {
         child: Container(
           constraints: const BoxConstraints(minHeight: _phoneRowHeight),
           decoration: BoxDecoration(
-            color: widget.dropping || widget.selected
-                ? palette.selectedBackground
-                : null,
+            color: widget.selected ? palette.selectedBackground : null,
             borderRadius: BorderRadius.circular(AppRadii.control),
           ),
           child: Stack(
@@ -771,7 +575,7 @@ class _FolderRowState extends State<_FolderRow> {
                 child: ExcludeSemantics(
                   child: Padding(
                     padding: EdgeInsets.fromLTRB(
-                      indent + _chevronSlot(true),
+                      indent + _chevronSlot,
                       _phoneRowPad,
                       16,
                       _phoneRowPad,
@@ -813,7 +617,7 @@ class _FolderRowState extends State<_FolderRow> {
                   left: indent,
                   top: 0,
                   bottom: 0,
-                  width: _chevronSlot(true),
+                  width: _chevronSlot,
                   child: Semantics(
                     sortKey: const OrdinalSortKey(1),
                     button: true,
@@ -852,153 +656,6 @@ class _FolderRowState extends State<_FolderRow> {
                   ),
                 ),
             ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _desktopRow(BuildContext context) {
-    final palette = context.palette;
-    final line = widget.line;
-    final folder = line.folder;
-    final onTab = widget.onTab;
-    final selected = widget.selected;
-    final dropping = widget.dropping;
-    // While notes are carried, a row answers the drag rather than the pointer.
-    final hovering = _hovering && NoteDraggable.carrying.value == null;
-    final chevron = SizedBox(
-      width: _chevronSlot(false),
-      height: double.infinity,
-      child: line.empty
-          ? null
-          : Align(
-              alignment: Alignment.centerLeft,
-              child: KapyIcon(
-                line.open
-                    ? KapyIcons.chevronDownRounded
-                    : KapyIcons.chevronRightRounded,
-                size: 12,
-                color: palette.textTertiary,
-              ),
-            ),
-    );
-    return MouseRegion(
-      cursor: line.empty && onTab == null
-          ? MouseCursor.defer
-          : SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovering = true),
-      onExit: (_) => setState(() => _hovering = false),
-      child: Semantics(
-        button: onTab != null || !line.empty,
-        selected: selected,
-        expanded: line.empty ? null : line.open,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onTab != null
-              ? () => onTab(behind: clickOpensTabBehind())
-              : line.empty
-              ? null
-              : _toggle,
-          onTertiaryTapUp: onTab == null ? null : (_) => onTab(behind: true),
-          onSecondaryTapUp: (details) => widget.onMenu(details.globalPosition),
-          child: Container(
-            height: AppControlMetrics.scaleBar(context, 32),
-            padding: EdgeInsets.only(
-              left: _indent(folder.depth),
-              right: hovering ? 4 : 8,
-            ),
-            decoration: BoxDecoration(
-              color: dropping || selected
-                  ? palette.selectedBackground
-                  : hovering
-                  ? palette.windowHover
-                  : null,
-              borderRadius: BorderRadius.circular(AppRadii.control),
-            ),
-            child: Row(
-              children: [
-                if (onTab == null || line.empty)
-                  chevron
-                else
-                  Semantics(
-                    button: true,
-                    label: line.open
-                        ? 'Hide what is in ${folder.name}'
-                        : 'Show what is in ${folder.name}',
-                    child: GestureDetector(
-                      key: ValueKey('folder-chevron-${folder.id}'),
-                      behavior: HitTestBehavior.opaque,
-                      onTap: _toggle,
-                      child: chevron,
-                    ),
-                  ),
-                KapyIcon(
-                  KapyIcons.folderOutlined,
-                  size: 16,
-                  color: palette.textSecondary,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    folder.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: _chrome(
-                      13,
-                      16,
-                      FontWeight.w400,
-                      palette.textPrimary,
-                      axis: AppWeight.regular,
-                    ),
-                  ),
-                ),
-                if (hovering)
-                  Builder(
-                    builder: (button) => CompactIconButton(
-                      key: ValueKey('folder-actions-${folder.id}'),
-                      tooltip: 'Notebook actions',
-                      foregroundColor: palette.textTertiary,
-                      onPressed: () {
-                        final box = button.findRenderObject() as RenderBox?;
-                        widget.onMenu(
-                          box == null
-                              ? Offset.zero
-                              : box.localToGlobal(
-                                  box.size.bottomRight(Offset.zero),
-                                ),
-                        );
-                      },
-                      icon: KapyIcon(
-                        KapyIcons.moreVerticalRounded,
-                        size: AppControlMetrics.iconAdornment,
-                      ),
-                    ),
-                  )
-                else if (line.count > 0) ...[
-                  const SizedBox(width: 8),
-                  Semantics(
-                    label: notesCount(line.count),
-                    child: ExcludeSemantics(
-                      child: Text(
-                        '${line.count}',
-                        style:
-                            _chrome(
-                              12,
-                              16,
-                              FontWeight.w400,
-                              palette.textQuiet,
-                            ).copyWith(
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
-                      ),
-                    ),
-                  ),
-                ],
-              ],
-            ),
           ),
         ),
       ),
@@ -1064,56 +721,6 @@ class _SliceFill extends CustomPainter {
   @override
   bool shouldRepaint(_SliceFill old) =>
       old.colour != colour || old.corners != corners || old.bleed != bleed;
-}
-
-/// New folder, under the search field while the list shows the folders: as
-/// wide as the list, and in the same place however many folders there are.
-class NewFolderButton extends StatelessWidget {
-  const NewFolderButton({super.key, required this.onPressed});
-
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    final radius = BorderRadius.circular(AppRadii.control);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-      child: Material(
-        color: palette.cardBackground,
-        shape: RoundedRectangleBorder(borderRadius: radius),
-        child: InkWell(
-          key: const ValueKey('folders-new'),
-          borderRadius: radius,
-          hoverColor: palette.hoverWash,
-          onTap: onPressed,
-          child: SizedBox(
-            height: AppControlMetrics.scaleBar(context, 32),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                KapyIcon(
-                  KapyIcons.folderAddOutlined,
-                  size: 16,
-                  color: palette.accentText,
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  'New notebook',
-                  style: _chrome(
-                    13,
-                    18,
-                    FontWeight.w400,
-                    palette.textSecondary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 /// A folder's name as a field, in place of its row or of New folder: ↵
@@ -1278,69 +885,6 @@ Text _treeName(Note note, {required TextStyle style, required int maxLines}) =>
       overflow: TextOverflow.ellipsis,
       style: style,
     );
-
-/// A note inside an open folder: its icon [inset] in, as its folder's own
-/// folders', and its name on a 32 row. The open note's row is raised, with
-/// a firmer title.
-class TreeNoteFace extends StatelessWidget {
-  const TreeNoteFace({
-    super.key,
-    required this.note,
-    required this.inset,
-    required this.selected,
-    required this.hovering,
-    this.ringed = false,
-  });
-
-  final Note note;
-  final double inset;
-  final bool selected;
-  final bool hovering;
-  final bool ringed;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    final colour = selected ? palette.textPrimary : palette.textSecondary;
-    return Container(
-      height: AppControlMetrics.scaleBar(context, 32),
-      padding: EdgeInsets.only(left: inset, right: 8),
-      decoration: BoxDecoration(
-        color: selected
-            ? palette.selectedBackground
-            : hovering
-            ? palette.windowHover
-            : null,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      foregroundDecoration: ringed
-          ? BoxDecoration(
-              border: Border.all(color: palette.selectedBorder),
-              borderRadius: BorderRadius.circular(8),
-            )
-          : null,
-      child: Row(
-        children: [
-          KapyIcon(KapyIcons.noteOutlined, size: 16, color: colour),
-          const SizedBox(width: 8),
-          Expanded(
-            child: _treeName(
-              note,
-              maxLines: 1,
-              style: _chrome(
-                13,
-                16,
-                FontWeight.w400,
-                colour,
-                axis: selected ? AppWeight.regular : AppWeight.regular,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
 
 /// A note inside an open folder on a phone, 1ZG9-0's note row: a tree step
 /// under its folder, its 20 pt icon where a folder inside would put its own

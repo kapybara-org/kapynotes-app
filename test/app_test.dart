@@ -19677,7 +19677,6 @@ void main() {
       await tester.tap(notesToggleWithLabel('Show notes'));
       await tester.pumpAndSettle();
       expect(tester.getCenter(notice).dx, 300);
-      expect(find.byKey(const ValueKey('notes-folders-switch')), findsNothing);
       expect(tester.getRect(notice).bottom, low);
 
       await tester.tap(find.byKey(const ValueKey('sidebar-hide')));

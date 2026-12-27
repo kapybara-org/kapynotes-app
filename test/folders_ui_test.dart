@@ -260,7 +260,6 @@ void main() {
       goldenNotes.create(body: 'Dentist');
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('notes-view')), findsOneWidget);
-      expect(find.byKey(const ValueKey('notes-folders-switch')), findsNothing);
 
       await tapKey(tester, 'rail-notebooks');
       expect(goldenPrefs.foldersShown, isTrue);
@@ -297,7 +296,6 @@ void main() {
       await tapKey(tester, 'rail-notes');
       await tapKey(tester, 'notes-view');
       await tapKey(tester, 'notes-filter-archive');
-      expect(find.byKey(const ValueKey('notes-folders-switch')), findsNothing);
       await tapKey(tester, 'rail-notebooks');
       expect(find.byKey(const ValueKey('notebooks-tree')), findsOneWidget);
       await tapKey(tester, 'rail-notes');

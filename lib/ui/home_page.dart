@@ -8038,27 +8038,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       folders: switch (widget.folders) {
                         final store? => (
                           store: store,
-                          shown: _foldersShown,
-                          onShown: _offersFolders && !_notebooksOnRail
-                              ? (shown) => widget.prefs.foldersShown = shown
-                              : null,
+                          // The notebooks' tree takes the list's place.
+                          shown: false,
                           open: widget.prefs.openFolders,
                           onOpen: widget.prefs.setFolderOpen,
                           inFront: _folderInFront,
                           onTab: _openFolder,
-                          newFolder: _newFolder,
-                          onMade: (folderId) {
-                            widget.prefs.addNotesShown = true;
-                            _dismissListOverlay();
-                            _changeTabs(
-                              _workspace.openNoteIds,
-                              () => _workspace.openFolderInNewTab(
-                                folderId,
-                                front: true,
-                              ),
-                              focus: false,
-                            );
-                          },
+                          newFolder: null,
                         ),
                         null => null,
                       },
@@ -10964,14 +10950,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           ? (
               store: widget.folders!,
               shown: true,
-              onShown: null,
               open: widget.prefs.openFolders,
               onOpen: widget.prefs.setFolderOpen,
               inFront: regular ? folder?.id : null,
               onTab: (folderId, {required behind}) =>
                   setState(() => _phoneFolder = folderId),
               newFolder: _newFolder,
-              onMade: null,
             )
           : null,
       onAddNotes: folder == null || tree

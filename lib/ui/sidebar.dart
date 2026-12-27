@@ -127,27 +127,20 @@ SidebarTab sidebarTabOf(Note note, Sharing sharing) {
 }
 
 /// The person's folders as the list beside the rail shows them: [shown]
-/// puts the folder tree in place of the notes, [onShown] is the Notes |
-/// Folders switch, left out where the list holds no folders (Drawings,
-/// Shared, Archive and Hidden Notes), [open] and [onOpen] are the folders
-/// open in the tree, and [inFront] and [onTab] are the folder the tab in
-/// front shows and how a folder comes into a tab, left out without tabs.
+/// puts a phone's folder tree in place of the notes, [open] and [onOpen]
+/// are the folders open in the tree, and [inFront] and [onTab] are the
+/// folder shown beside it and how a folder comes to show.
 typedef SidebarFolders = ({
   FolderStore store,
   bool shown,
-  ValueChanged<bool>? onShown,
   Set<String> open,
   void Function(String folderId, bool open) onOpen,
   String? inFront,
   void Function(String folderId, {required bool behind})? onTab,
 
-  /// What New folder bumps to have the tree name a new folder at its top: a
-  /// phone's beside the search field (M02), the desktop's under it.
+  /// What New folder, beside a phone's search field (M02), bumps to have
+  /// the tree name a new folder at its top.
   ValueNotifier<int>? newFolder,
-
-  /// A folder just named in the tree, which the desktop shows in the tab in
-  /// front with Add notes beside it. Null on a phone.
-  ValueChanged<String>? onMade,
 });
 
 /// What can be done to many picked notes at once.
@@ -649,9 +642,6 @@ class Sidebar extends StatelessWidget {
                       ),
                     },
                   ),
-                if (folders?.newFolder case final newFolder?
-                    when !phone && _foldersTab)
-                  NewFolderButton(onPressed: () => newFolder.value++),
                 if (filterChip case final chip? when !phone && !_foldersTab)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
@@ -735,13 +725,6 @@ class Sidebar extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (folders?.onShown case final onShown?)
-                  ToastClearance(
-                    child: NotesFoldersSwitch(
-                      folders: _foldersTab,
-                      onChanged: onShown,
-                    ),
-                  ),
               ],
             ),
           ),
@@ -2674,9 +2657,7 @@ extension on Sidebar {
         inFront: folders.inFront,
         onTab: folders.onTab,
         header: phoneTiles,
-        phone: phone,
         newFolder: folders.newFolder,
-        onMade: folders.onMade,
         below: switch (folderBelow) {
           (:final folder, :final notes) => (
             folder: folder,
@@ -2693,7 +2674,7 @@ extension on Sidebar {
         noteRow: (note, inset) => _row(
           note,
           shared: sharing != null && note.isShared,
-          style: phone ? NoteRowStyle.phoneFiled : NoteRowStyle.filed,
+          style: NoteRowStyle.phoneFiled,
           inset: inset,
         ),
       ),
@@ -4301,17 +4282,9 @@ class PhoneFiltersButton extends StatelessWidget {
 }
 
 /// How a [NoteRow] draws its note: the desktop list's row or sticky card
-/// beside the spaces rail, a phone's row, or the Folders tab's note in an
-/// open folder ([filed], and on a phone [phoneFiled]).
-enum NoteRowStyle {
-  row,
-  tile,
-  drawingCard,
-  phoneCard,
-  touch,
-  filed,
-  phoneFiled,
-}
+/// beside the spaces rail, a phone's row, or a phone's Folders' note in an
+/// open folder ([phoneFiled]).
+enum NoteRowStyle { row, tile, drawingCard, phoneCard, touch, phoneFiled }
 
 /// One row in the note list.
 /// A list, [child], scrolled so the [RevealAtTop] in its row at [index]
@@ -4600,7 +4573,7 @@ class NoteRow extends StatefulWidget {
   /// delete only takes it out of their notes.
   final bool theirs;
 
-  /// How far in a [NoteRowStyle.filed] or [NoteRowStyle.phoneFiled] note's
+  /// How far in a [NoteRowStyle.phoneFiled] note's
   /// icon sits in the folder tree.
   final double inset;
 
@@ -5109,13 +5082,6 @@ class _NoteRowState extends State<NoteRow> {
         locked: widget.locked,
         shared: widget.shared,
         picking: picking,
-      ),
-      NoteRowStyle.filed => TreeNoteFace(
-        note: note,
-        inset: widget.inset,
-        selected: widget.selected,
-        hovering: lit,
-        ringed: ringed,
       ),
       NoteRowStyle.phoneFiled => PhoneTreeNoteFace(
         note: note,
