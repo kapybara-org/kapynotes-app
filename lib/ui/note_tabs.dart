@@ -8,6 +8,7 @@ import 'package:flutter/services.dart'
     show HardwareKeyboard, KeyDownEvent, KeyEvent, LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 
+import '../core/escape_key.dart';
 import '../core/platform.dart';
 import '../core/theme.dart';
 import '../data/folders.dart' show NotebookLook;
@@ -1534,7 +1535,7 @@ class _TabDraggable extends Draggable<_TabDrag> {
 /// nowhere, and the pointer moves and the release that follow do nothing.
 class _EscapableDrag implements Drag {
   _EscapableDrag(this._drag) {
-    FocusManager.instance.addEarlyKeyEventHandler(_onKey);
+    EscapeKey.takeFirst(_onKey);
   }
 
   final Drag _drag;
@@ -1558,7 +1559,7 @@ class _EscapableDrag implements Drag {
   void end(DragEndDetails details) {
     if (_over) return;
     _over = true;
-    FocusManager.instance.removeEarlyKeyEventHandler(_onKey);
+    EscapeKey.release(_onKey);
     _drag.end(details);
   }
 
@@ -1566,7 +1567,7 @@ class _EscapableDrag implements Drag {
   void cancel() {
     if (_over) return;
     _over = true;
-    FocusManager.instance.removeEarlyKeyEventHandler(_onKey);
+    EscapeKey.release(_onKey);
     _drag.cancel();
   }
 }

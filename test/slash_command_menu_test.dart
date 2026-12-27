@@ -1,6 +1,7 @@
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/core/escape_key.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/editor/slash_command_menu.dart';
@@ -94,6 +95,7 @@ List<String> _footer(WidgetTester tester) => [
 void main() {
   setUpAll(loadTestFonts);
   setUp(() {
+    EscapeKey.install();
     _menu = SlashCommandMenuController();
     _chosen.clear();
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;

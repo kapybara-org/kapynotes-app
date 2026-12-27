@@ -21,6 +21,7 @@ import 'calendar/upcoming_meetings.dart';
 import 'core/app_zoom.dart';
 import 'core/deep_links.dart';
 import 'core/desktop_integration.dart';
+import 'core/escape_key.dart';
 import 'core/focus_hold.dart';
 import 'core/font_licenses.dart';
 import 'core/platform.dart';
@@ -74,6 +75,7 @@ Future<void> main([List<String> args = const []]) async {
   if (AppPlatform.isMacOS) {
     holdFocusWhileInactive(WidgetsBinding.instance.platformDispatcher);
   }
+  EscapeKey.install();
 
   // Flutter otherwise retains up to 100 MB of decoded images globally. Note
   // previews are durable on disk and cheap to decode again, so a smaller
