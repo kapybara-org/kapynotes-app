@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/data/note_format.dart';
+import 'package:kapy_notes/data/task_index.dart';
+import 'package:kapy_notes/data/task_repeat.dart';
 import 'package:kapy_notes/import/import_model.dart';
 import 'package:kapy_notes/import/sources/ticktick.dart';
 import 'package:kapy_notes/import/task_lists.dart';
@@ -77,18 +79,12 @@ Map<String, String> _task(
   ...more,
 };
 
-String _hm(int minute) =>
-    '${(minute ~/ 60).toString().padLeft(2, '0')}:${(minute % 60).toString().padLeft(2, '0')}';
-
 void main() {
   final now = DateTime(2026, 12, 2, 10);
   final source = TickTickSource(now: () => now);
 
   ImportedNote byKey(ImportRead read, String key) =>
       read.notes.singleWhere((n) => n.key == key);
-
-  String dayKey(DateTime d) =>
-      '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
   final cleaning = DateTime.parse('2026-12-05T00:00:00+0000').toLocal();
   final cleaningDay = DateTime(cleaning.year, cleaning.month, cleaning.day);
@@ -105,9 +101,7 @@ void main() {
         expect(read.skipped, isEmpty);
         expect(read.notes.map((n) => n.key).toList(), [
           'ticktick:5',
-          'ticktick:list:Personal/Errands:day:${dayKey(cleaningDay)}',
-          if (packingDay != cleaningDay)
-            'ticktick:list:Personal/Errands:day:${dayKey(packingDay)}',
+          'ticktick:list:Personal/Errands',
           'ticktick:list:Inbox',
         ]);
       },
@@ -127,56 +121,56 @@ void main() {
         expect(note.folder, ['Ideas']);
         expect(note.tags, isEmpty);
         expect(note.tasks, 0);
-        expect(note.day, isNull);
+        expect(note.times, isEmpty);
         expect(note.createdAt, DateTime.parse('2026-09-01T09:00:00+0000'));
         expect(note.updatedAt, note.createdAt);
       },
     );
 
     test(
-      'files a list under its folder and list names, tasks by day',
+      'files a list under its folder and list names, one note of its tasks',
       () async {
         final read = await source.read([_fixture]);
-        final label = importDayLabel(cleaningDay, now);
-        final cleaningNote = read.notes.firstWhere(
-          (n) =>
-              n.key.startsWith('ticktick:list:Personal/Errands:day:') &&
-              n.day == cleaningDay,
-        );
-        expect(cleaningNote.folder, ['Personal', 'Errands']);
-        expect(cleaningNote.day, cleaningDay);
+        final errands = byKey(read, 'ticktick:list:Personal/Errands');
+        expect(errands.folder, ['Personal', 'Errands']);
         expect(
-          cleaningNote.content.text,
-          contains('Errands · $label\n☐ Pick up dry cleaning'),
+          errands.content.text,
+          'Errands\n☐ Pick up dry cleaning\n  ☐ Bring receipt'
+          '\n☐ Packing list\n  ☑ Charger\n  ☐ Toothbrush\n  ☐ Book',
         );
-        expect(cleaningNote.content.text, contains('\n  ☐ Bring receipt'));
-        expect(cleaningNote.tags, ['town', 'travel']);
-        expect(
-          cleaningNote.createdAt,
-          DateTime.parse('2026-11-20T10:00:00+0000'),
-        );
-        expect(
-          cleaningNote.updatedAt,
-          DateTime.parse('2026-11-21T09:00:00+0000'),
-        );
+        expect(errands.tasks, 6);
+        expect(errands.tags, ['town', 'travel']);
+        expect(errands.createdAt, DateTime.parse('2026-11-20T10:00:00+0000'));
+        expect(errands.updatedAt, DateTime.parse('2026-11-21T09:00:00+0000'));
       },
     );
 
     test(
-      'turns a checklist\'s ▪ and ▫ lines into subtasks and its time into words',
+      'gives each dated task its own time: an all-day one 9:00 with no '
+      'reminder, a timed one its minute, reminding only when TickTick did',
       () async {
         final read = await source.read([_fixture]);
-        final note = read.notes.firstWhere(
-          (n) => n.day == packingDay && n.content.text.contains('Packing list'),
-        );
+        final errands = byKey(read, 'ticktick:list:Personal/Errands');
+        expect(errands.times.map((t) => t.words), [
+          'Pick up dry cleaning',
+          'Packing list',
+        ]);
+        final [cleaningTime, packingTime] = errands.times;
         expect(
-          note.content.text,
-          'Errands · ${importDayLabel(packingDay, now)}'
-          '${packingDay == cleaningDay ? '\n☐ Pick up dry cleaning\n  ☐ Bring receipt' : ''}'
-          '\n☐ Packing list · ${_hm(packing.hour * 60 + packing.minute)}'
-          '\n  ☑ Charger\n  ☐ Toothbrush\n  ☐ Book',
+          cleaningTime.time,
+          TaskTime(cleaningDay, importedTaskMinute, alert: false),
         );
-        expect(note.tasks, packingDay == cleaningDay ? 6 : 4);
+        expect(cleaningTime.dayOnly, isTrue);
+        expect(
+          packingTime.time,
+          TaskTime(
+            packingDay,
+            packing.hour * 60 + packing.minute,
+            alert: false,
+          ),
+        );
+        expect(packingTime.dayOnly, isFalse);
+        expect(errands.times.every((t) => t.repeat == null), isTrue);
       },
     );
 
@@ -190,7 +184,7 @@ void main() {
         expect(note.content.text, 'Inbox\n☑ Renew gym');
         expect(note.folder, ['Inbox']);
         expect(note.tasks, 1);
-        expect(note.day, isNull);
+        expect(note.times, isEmpty);
         expect(note.createdAt, DateTime.parse('2026-10-01T09:00:00+0000'));
         expect(note.updatedAt, DateTime.parse('2026-10-02T09:00:00+0000'));
       },
@@ -321,34 +315,77 @@ void main() {
         final allDay = DateTime.parse('2026-12-09T18:30:00+0000').toLocal();
         final timed = allDay;
         final offset = DateTime.parse('2026-12-11T09:00:00+05:30').toLocal();
-        final allDayNote = read.notes.firstWhere(
-          (n) => n.content.text.contains('All day'),
-        );
-        expect(allDayNote.day, DateTime(allDay.year, allDay.month, allDay.day));
-        expect(allDayNote.content.text, contains('☐ All day'));
-        expect(
-          read.notes
-              .firstWhere((n) => n.content.text.contains('Timed'))
-              .content
-              .text,
-          contains('☐ Timed · ${_hm(timed.hour * 60 + timed.minute)}'),
-        );
-        expect(
-          read.notes
-              .firstWhere((n) => n.content.text.contains('Offset'))
-              .content
-              .text,
-          contains('☐ Offset · ${_hm(offset.hour * 60 + offset.minute)}'),
-        );
-        expect(
-          allDayNote.content.text,
-          isNot(contains('☐ All day ·')),
-          reason: 'no time for an all-day task',
-        );
+        DateTime day(DateTime at) => DateTime(at.year, at.month, at.day);
+        final note = read.notes.single;
+        expect(note.content.text, 'L\n☐ All day\n☐ Timed\n☐ Offset');
+        expect(note.times.map((t) => (t.words, t.time)), [
+          ('All day', TaskTime(day(allDay), importedTaskMinute, alert: false)),
+          (
+            'Timed',
+            TaskTime(day(timed), timed.hour * 60 + timed.minute, alert: false),
+          ),
+          (
+            'Offset',
+            TaskTime(
+              day(offset),
+              offset.hour * 60 + offset.minute,
+              alert: false,
+            ),
+          ),
+        ]);
       },
     );
 
-    test('keeps the repeat words after the task', () async {
+    test('turns a repeat it can follow into a repeat, and reminds when '
+        'TickTick did', () async {
+      final read = await source.read([
+        _backup([
+          _task(
+            '1',
+            'Water',
+            more: {
+              'Due Date': '2026-12-08T04:00:00+0000',
+              'Repeat': 'RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=TU,FR',
+              'Reminder': 'TRIGGER:PT0S',
+            },
+          ),
+          _task(
+            '2',
+            'Hourly',
+            more: {
+              'Due Date': '2026-12-08T04:00:00+0000',
+              'Repeat': 'RRULE:FREQ=HOURLY;INTERVAL=1',
+            },
+          ),
+        ]),
+      ]);
+      final due = DateTime.parse('2026-12-08T04:00:00+0000').toLocal();
+      final day = DateTime(due.year, due.month, due.day);
+      final note = read.notes.single;
+      expect(
+        note.content.text,
+        'L\n☐ Water\n☐ Hourly · RRULE:FREQ=HOURLY;INTERVAL=1',
+      );
+      final [water, hourly] = note.times;
+      expect(
+        water.time,
+        TaskTime(day, due.hour * 60 + due.minute, alert: true),
+      );
+      expect(
+        water.repeat,
+        TaskRepeat(
+          every: RepeatEvery.week,
+          interval: 2,
+          days: const [2, 5],
+          start: day,
+        ),
+      );
+      expect(hourly.repeat, isNull);
+      expect(hourly.time.alert, isFalse);
+      expect(note.repeatsInWords, 1);
+    });
+
+    test('keeps the repeat words after a task with no date', () async {
       final read = await source.read([
         _backup([
           _task('1', 'Water', more: {'Repeat': 'FREQ=WEEKLY;INTERVAL=1'}),
@@ -366,7 +403,7 @@ void main() {
           _task('1', 'Odd', more: {'Due Date': 'soon'}),
         ]),
       ]);
-      expect(read.notes.single.day, isNull);
+      expect(read.notes.single.times, isEmpty);
       expect(read.notes.single.content.text, 'L\n☐ Odd');
     });
 

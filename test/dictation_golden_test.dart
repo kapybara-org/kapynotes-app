@@ -9,8 +9,8 @@ import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/speech/local_model_store.dart';
 import 'package:kapy_notes/speech/local_models.dart';
 import 'package:kapy_notes/speech/transcriber.dart';
-import 'package:kapy_notes/ui/kapy_ai/kapy_ai_page.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_panel.dart';
+import 'package:kapy_notes/ui/kapy_ai/kapy_ask_bar.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'audio/dictation_test.dart' show FakeMicrophone, FakeTranscriber;
@@ -173,7 +173,7 @@ void main() {
       await expectShot('denied_$suffix');
     });
 
-    testWidgets('the phone Kapy AI tab, listening, $suffix', (tester) async {
+    testWidgets("the phone's ask box, listening, $suffix", (tester) async {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
       tester.view
         ..physicalSize = const Size(390, 520)
@@ -191,12 +191,13 @@ void main() {
           child: MaterialApp(
             theme: theme(),
             debugShowCheckedModeBanner: false,
-            home: KapyAiPage(
-              kapyAi: FakeKapyAi(pro: true),
-              onOpenChat: () {},
-              onManageAccounts: () {},
-              account: null,
-              dictation: dictation,
+            home: Scaffold(
+              body: KapyAskBox(
+                kapyAi: FakeKapyAi(pro: true),
+                matches: (_, _, _, _) => const SizedBox.shrink(),
+                onDone: (_) {},
+                dictation: dictation,
+              ),
             ),
           ),
         ),

@@ -1339,7 +1339,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
                   notes: widget.notes,
                   folders: widget.folders,
                   tags: widget.tags,
-                  days: widget.days,
+                  tasks: widget.tasks,
                   account: widget.account,
                   kapyAi: _kapyAi,
                   held: _launchedWriting,

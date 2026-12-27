@@ -225,12 +225,12 @@ void main() {
       await tester.tap(find.text('Read when no device is open…'));
       await tester.pumpAndSettle();
       expect(
-        find.text('Let ChatGPT read these folders at any time'),
+        find.text('Let ChatGPT read these notebooks at any time'),
         findsOneWidget,
       );
       expect(
         find.text(
-          'We keep a locked copy of these folders on our server so ChatGPT '
+          'We keep a locked copy of these notebooks on our server so ChatGPT '
           'can read them when Kapy Notes isn’t open. We can open it only '
           'while ChatGPT is asking. Hidden notes are never copied.',
         ),
@@ -248,7 +248,7 @@ void main() {
       await settle(() => web.reads.containsKey('g1'));
       expect(web.readLog.first, 'PUT g1');
       expect(service.readAnytimeFolders('g1'), {work});
-      expect(find.textContaining('Reads 1 folder anytime'), findsOneWidget);
+      expect(find.textContaining('Reads 1 notebook anytime'), findsOneWidget);
 
       await tester.ensureVisible(level);
       await tester.pumpAndSettle();
@@ -261,7 +261,7 @@ void main() {
         find.text('Copy deleted. ChatGPT reads only while Kapy Notes is open.'),
         findsOneWidget,
       );
-      expect(find.textContaining('folder anytime'), findsNothing);
+      expect(find.textContaining('notebook anytime'), findsNothing);
       await tester.pump(const Duration(seconds: 5));
       await tester.pumpAndSettle();
     });
@@ -294,7 +294,7 @@ void main() {
     });
     await pumpPane(tester, platform: TargetPlatform.macOS);
     await tester.pumpAndSettle();
-    expect(find.textContaining('Reads 1 folder anytime'), findsOneWidget);
+    expect(find.textContaining('Reads 1 notebook anytime'), findsOneWidget);
 
     await tester.runAsync(() async {
       web.copyTooBig = true;
@@ -307,7 +307,7 @@ void main() {
     expect(web.reads, isEmpty);
     expect(service.webGrants.single.readAnytime, isNull);
     expect(
-      find.textContaining('Too much to copy. Choose fewer folders'),
+      find.textContaining('Too much to copy. Choose fewer notebooks'),
       findsOneWidget,
     );
   });

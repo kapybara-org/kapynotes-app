@@ -297,7 +297,13 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.keyW);
     await tester.pumpAndSettle();
     expect(memory.view, CalendarView.week);
-    expect(find.text('December 2026'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(CalendarPageTitle),
+        matching: find.text('December 2026'),
+      ),
+      findsOneWidget,
+    );
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
     await tester.pumpAndSettle();
     expect(memory.day, DateTime(2026, 12, 17));

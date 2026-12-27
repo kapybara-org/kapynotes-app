@@ -291,7 +291,10 @@ void main() {
         'Kapy AI wait in More, and the tabs keep their own row', (
       tester,
     ) async {
-      await narrow(tester);
+      // The least room the page gets on Windows: the list shown beside it,
+      // in a window just wide enough to keep it there.
+      await narrow(tester, width: 720);
+      expect(find.text('My notes'), findsOneWidget, reason: 'the list shows');
       expect(ownRow, findsOneWidget);
       for (final gone in [
         'note-calculations',
@@ -345,8 +348,11 @@ void main() {
       await narrow(tester, update: true);
       final restart = key('toolbar-update-restart');
       final dot = key('page-more-update-dot');
+      // The 56 rail leaves the narrowest window room for calculations and
+      // the calendar; Kapy AI goes first.
       expect(key('page-kapy-ai'), findsNothing);
-      expect(key('page-calendar'), findsNothing);
+      expect(key('note-calculations'), findsOneWidget);
+      expect(key('page-calendar'), findsOneWidget);
       expect(restart, findsNothing);
       expect(dot, findsOneWidget);
       await openMore(tester);
@@ -362,7 +368,7 @@ void main() {
     testWidgets('each control in More does what its button did', (
       tester,
     ) async {
-      await narrow(tester);
+      await narrow(tester, width: 720);
       await openMore(tester);
       expect(find.text('Hide calculations'), findsOneWidget);
       await tester.tap(key('page-more-calculations'));
@@ -477,7 +483,9 @@ void main() {
         await phone(tester, platform: debugDefaultTargetPlatformOverride!);
         await tester.tap(key('bar-calendar'));
         await tester.pumpAndSettle();
-        final barTop = tester.getTopLeft(key('phone-bar')).dy;
+        // The ask bar sits over the tabs at rest (KAP-1000): the bar's top
+        // is its top.
+        final barTop = tester.getTopLeft(key('kapy-ask-bar')).dy;
         final day = find.byType(CalendarDay);
         expect(tester.getBottomLeft(day).dy, barTop);
         expect(
