@@ -785,6 +785,13 @@ class NoteListRowFace extends StatelessWidget {
     ];
     final scale = MediaQuery.textScalerOf(context);
     final radius = BorderRadius.circular(AppRadii.control);
+    final mark = markFor(
+      note,
+      glance,
+      cover: cover,
+      size: AppPlatform.hasPointer ? markSlot : 18,
+      color: marked ? palette.textPrimary : palette.textSecondary,
+    );
     final name = HuggedText(
       note.name,
       style: nameStyle(palette.textPrimary, open: marked),
@@ -796,20 +803,20 @@ class NoteListRowFace extends StatelessWidget {
         SizedBox.square(
           key: const ValueKey('note-row-mark'),
           dimension: markSlot,
-          child: Center(
-            child: markFor(
-              note,
-              glance,
-              cover: cover,
-              size: AppPlatform.hasPointer ? 16 : 18,
-              color: marked ? palette.textPrimary : palette.textSecondary,
-            ),
-          ),
+          // A notebook's cover is narrower than the slot, so it is centred;
+          // the icon fills the slot on a computer and needs no Center.
+          child: AppPlatform.hasPointer && cover == null
+              ? mark
+              : Center(child: mark),
         ),
         Expanded(child: name),
         if (tags.isNotEmpty) TagDots(tags: tags, spacing: 4),
         ...marks,
-        Visibility.maintain(visible: !timeHidden, child: shownTime),
+        Opacity(
+          opacity: timeHidden ? 0 : 1,
+          alwaysIncludeSemantics: true,
+          child: shownTime,
+        ),
       ],
     );
     return Container(
@@ -818,7 +825,6 @@ class NoteListRowFace extends StatelessWidget {
         horizontal: padding,
         vertical: two ? AppSpace.s8 : 0,
       ),
-      alignment: AlignmentDirectional.centerStart,
       decoration: BoxDecoration(
         color: marked
             ? desk.selected

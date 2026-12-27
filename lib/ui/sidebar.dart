@@ -2621,6 +2621,7 @@ extension on Sidebar {
       // A phone's list clears the floating bar and its +.
       padding: EdgeInsets.only(top: _listTop, bottom: phone ? 120 : 40),
       itemCount: rows.length,
+      addAutomaticKeepAlives: false,
       itemBuilder: (context, index) => rows[index](context),
     );
     return _SeekRow(
