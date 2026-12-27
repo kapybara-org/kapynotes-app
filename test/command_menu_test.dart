@@ -685,6 +685,70 @@ void main() {
       expect(glass(tester).left, KapyPageBar.margin);
     });
 
+    testWidgets('with an on-screen keyboard up, the field stays above it', (
+      tester,
+    ) async {
+      await setUpNotes(tester);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetDevicePixelRatio);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+      addTearDown(tester.view.resetViewInsets);
+      await pumpMenu(tester, from: const Rect.fromLTWH(300, 836, 560, 48));
+      expect(field(tester).bottom, lessThanOrEqualTo(900 - 320));
+    });
+
+    testWidgets('opened as a dialog over a keyboard and a home indicator, '
+        'it keeps above both', (tester) async {
+      await setUpNotes(tester);
+      await tester.binding.setSurfaceSize(const Size(1000, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetDevicePixelRatio);
+      tester.view.padding = const FakeViewPadding(top: 24, bottom: 20);
+      addTearDown(tester.view.resetPadding);
+      const bar = Rect.fromLTWH(300, 900 - 20 - 16 - 48, 560, 48);
+      late BuildContext host;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.dark(),
+          home: Builder(
+            builder: (context) {
+              host = context;
+              return const SizedBox.expand();
+            },
+          ),
+        ),
+      );
+      Future<void> open() async {
+        unawaited(
+          showCommandMenu(
+            host,
+            notes: notes,
+            shortcuts: shortcuts,
+            space: LibrarySpace.notes,
+            destinations: const [LibrarySpace.notes],
+            recentIds: const [],
+            displayTime: (instant) => instant,
+            taskLabel: (note) => note.title,
+            from: bar,
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await open();
+      expect(glass(tester).bottom, bar.bottom);
+      expect(field(tester).center.dy, moreOrLessEquals(bar.center.dy));
+
+      Navigator.of(host).pop();
+      await tester.pumpAndSettle();
+      tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+      addTearDown(tester.view.resetViewInsets);
+      await open();
+      expect(glass(tester).bottom, 900 - 320 - 16);
+      expect(field(tester).bottom, lessThanOrEqualTo(900 - 320));
+    });
+
     testWidgets("with no bar it stands 620 wide at the window's foot", (
       tester,
     ) async {
