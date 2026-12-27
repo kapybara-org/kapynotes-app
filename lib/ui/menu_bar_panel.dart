@@ -1291,10 +1291,39 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
           ? 'Meetings today'
           : 'Meetings tomorrow';
       if (heading != section) {
+        final first = section == null;
         children.add(
           Padding(
-            padding: EdgeInsets.fromLTRB(8, section == null ? 0 : 12, 8, 6),
-            child: Text(heading, style: head),
+            padding: EdgeInsets.fromLTRB(8, first ? 0 : 12, first ? 3 : 8, 6),
+            child: first
+                ? SizedBox(
+                    height: 16,
+                    child: Row(
+                      children: [
+                        Expanded(child: Text(heading, style: head)),
+                        // Wider than the heading is tall, it hangs over the
+                        // gaps above and below rather than moving the rows.
+                        SizedBox(
+                          width: 24,
+                          child: OverflowBox(
+                            maxHeight: 24,
+                            child: _IconButton(
+                              key: const ValueKey('menu-bar-meetings-choose'),
+                              icon: KapyIcons.settingsOutlined,
+                              tooltip: 'Choose what shows here',
+                              small: true,
+                              onPressed: () => unawaited(
+                                widget.inWindow(
+                                  (window) => window.openMenuBarSettings(),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                : Text(heading, style: head),
           ),
         );
         section = heading;
@@ -2015,11 +2044,16 @@ class _IconButton extends StatelessWidget {
     required this.icon,
     required this.tooltip,
     required this.onPressed,
+    this.small = false,
   });
 
   final KapyIconData icon;
   final String tooltip;
   final VoidCallback onPressed;
+
+  /// 24 points with a 14-point icon in text3, for beside a heading, instead
+  /// of 30 with an 18-point one.
+  final bool small;
 
   @override
   Widget build(BuildContext context) => Tooltip(
@@ -2028,8 +2062,14 @@ class _IconButton extends StatelessWidget {
       borderRadius: BorderRadius.circular(7),
       onTap: onPressed,
       child: Padding(
-        padding: const EdgeInsets.all(6),
-        child: KapyIcon(icon, size: 18, color: context.palette.textSecondary),
+        padding: EdgeInsets.all(small ? 5 : 6),
+        child: KapyIcon(
+          icon,
+          size: small ? 14 : 18,
+          color: small
+              ? context.palette.textTertiary
+              : context.palette.textSecondary,
+        ),
       ),
     ),
   );

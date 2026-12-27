@@ -245,7 +245,18 @@ class CalendarSource extends ChangeNotifier {
   /// cancelled or declined, and one that's in more than one calendar once
   /// ([oneOfEach]). Nothing it reads is kept, and nothing the views show
   /// changes. A calendar that can't be read is left out.
-  Future<List<CalendarEvent>> readMeetings(DateTime from, DateTime to) async {
+  ///
+  /// With [running], one that started before [from] and hasn't ended by
+  /// then counts too. With [only], just the shown calendars it accepts are
+  /// read.
+  Future<List<CalendarEvent>> readMeetings(
+    DateTime from,
+    DateTime to, {
+    bool running = false,
+    bool Function(CalendarInfo calendar)? only,
+  }) async {
+    bool reads(CalendarInfo calendar) =>
+        prefs.isShown(calendar) && (only?.call(calendar) ?? true);
     await _load();
     final window = CalendarWindow(from, to);
     final read = <CalendarEvent>[];
@@ -258,7 +269,7 @@ class CalendarSource extends ChangeNotifier {
         onDevice = await device.calendars();
         final shown = [
           for (final calendar in onDevice)
-            if (prefs.isShown(calendar)) calendar.id,
+            if (reads(calendar)) calendar.id,
         ];
         if (shown.isNotEmpty) read.addAll(await device.events(shown, window));
       } catch (error) {
@@ -271,7 +282,7 @@ class CalendarSource extends ChangeNotifier {
       try {
         final calendars = _calendars[account.key] ?? await reader.calendars();
         for (final calendar in calendars) {
-          if (!prefs.isShown(calendar)) continue;
+          if (!reads(calendar)) continue;
           read.addAll(await reader.events(calendar, window));
         }
       } catch (error) {
@@ -283,7 +294,9 @@ class CalendarSource extends ChangeNotifier {
         if (!event.cancelled &&
             !event.allDay &&
             event.response != CalendarResponse.declined &&
-            !event.start.isBefore(window.start) &&
+            (running
+                ? event.end.isAfter(window.start)
+                : !event.start.isBefore(window.start)) &&
             event.start.isBefore(window.end))
           event,
     ])..sort((a, b) => a.start.compareTo(b.start));

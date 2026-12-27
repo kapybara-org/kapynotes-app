@@ -114,6 +114,7 @@ Future<MenuBarPanelParts> pumpMenuBarPanel(
             newTask: () => opened.add('new task'),
             openSettings: () => opened.add('settings'),
             openKeepRunning: () => opened.add('keep running'),
+            openMenuBarSettings: () => opened.add('menu bar settings'),
             explainNoteLimit: () => opened.add('limit'),
           )),
           isTaken: (_) => false,

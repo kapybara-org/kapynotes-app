@@ -1034,17 +1034,21 @@ void main() {
     late List<String> asked;
     late List<Uri> opened;
 
-    CalendarEvent meeting(String title, DateTime start, {Uri? link}) =>
-        CalendarEvent(
-          kind: CalendarKind.google,
-          accountId: 'a',
-          calendarId: 'c',
-          eventId: title,
-          title: title,
-          start: start.toUtc(),
-          end: start.add(const Duration(minutes: 30)).toUtc(),
-          videoLink: link,
-        );
+    CalendarEvent meeting(
+      String title,
+      DateTime start, {
+      Uri? link,
+      Duration length = const Duration(minutes: 30),
+    }) => CalendarEvent(
+      kind: CalendarKind.google,
+      accountId: 'a',
+      calendarId: 'c',
+      eventId: title,
+      title: title,
+      start: start.toUtc(),
+      end: start.add(length).toUtc(),
+      videoLink: link,
+    );
 
     final standup = meeting(
       'Standup',
@@ -1083,6 +1087,7 @@ void main() {
         newTask: () {},
         openSettings: () {},
         openKeepRunning: () {},
+        openMenuBarSettings: () => asked.add('menu bar settings'),
         explainNoteLimit: () {},
       );
       prefs.keepRunningInBackground = false;
@@ -1144,6 +1149,8 @@ void main() {
         '—',
         'Join Standup',
         '—',
+        'Choose what shows here…',
+        '—',
         'Open Kapy Notes',
         'New Note',
         '—',
@@ -1184,7 +1191,7 @@ void main() {
         calendarPrefs.menuBarMeetings = MenuBarMeetings.timeOnly;
         await settle();
         expect(tray.lastArguments['setToolTip'], {
-          'toolTip': 'Kapy Notes · Meeting in 12 min',
+          'toolTip': 'Kapy Notes · Event in 12 min',
         });
         expect(menuLabels().first, 'Standup · in 12 min');
       },
@@ -1218,6 +1225,33 @@ void main() {
       expect(asked, ['Pricing review with Arjun']);
       await click('join');
       expect(opened, [standup.videoLink]);
+    });
+
+    test("the menu's Choose what shows here opens Settings at the icon's "
+        'group', () async {
+      calendar = [standup];
+      await start();
+      await click('choose-meetings');
+      await settle();
+      await settle();
+      expect(asked, ['menu bar settings']);
+    });
+
+    test('a row says the time left of a meeting that is on, unless that is '
+        'turned off', () async {
+      calendar = [
+        meeting(
+          'Bengaluru sync',
+          now.subtract(const Duration(minutes: 37)),
+          length: const Duration(minutes: 90),
+        ),
+      ];
+      await start();
+      expect(menuLabels().first, 'Bengaluru sync · 53 min left');
+      calendarPrefs.menuBarTimeLeft = false;
+      await settle();
+      await settle();
+      expect(menuLabels().first, 'Bengaluru sync · now');
     });
 
     test('the icon leaving takes the reading with it', () async {

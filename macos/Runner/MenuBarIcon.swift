@@ -33,8 +33,9 @@ final class MenuBarIcon: NSObject {
   private enum Room: Int { case all, timeOnly, iconOnly }
 
   private struct Countdown: Equatable {
-    let name: String?
-    let count: Int
+    /// What stands before the time, already short ("Bengalu…", "2 events"),
+    /// or nil for the time alone.
+    let label: String?
     let when: String
     let spoken: String
   }
@@ -95,13 +96,12 @@ final class MenuBarIcon: NSObject {
     let next = arguments.flatMap { args -> Countdown? in
       guard let when = args["when"] as? String else { return nil }
       return Countdown(
-        name: args["name"] as? String,
-        count: args["count"] as? Int ?? 1,
+        label: args["label"] as? String,
         when: when,
         spoken: args["spoken"] as? String ?? when)
     }
     // Another meeting, or none, may fit where the last didn't.
-    if next?.name != countdown?.name || next?.count != countdown?.count { room = .all }
+    if next?.label != countdown?.label { room = .all }
     countdown = next
     show()
   }
@@ -124,13 +124,12 @@ final class MenuBarIcon: NSObject {
     }
   }
 
-  /// "Standup · in 12m", with the name cut so the whole fits in
-  /// [maxTextWidth]; "2 meetings · in 12m"; or "in 12m" alone.
+  /// "Standup • in 12m", with the label cut further if the whole doesn't
+  /// fit in [maxTextWidth]; "2 events • 53m left"; or "in 12m" alone.
   private static func title(for countdown: Countdown, room: Room, font: NSFont) -> String {
     if room == .iconOnly { return "" }
-    let who = countdown.count > 1 ? "\(countdown.count) meetings" : countdown.name
-    guard room == .all, let who else { return countdown.when }
-    let tail = " · \(countdown.when)"
+    guard room == .all, let who = countdown.label else { return countdown.when }
+    let tail = " • \(countdown.when)"
     let attributes: [NSAttributedString.Key: Any] = [.font: font]
     func width(_ text: String) -> CGFloat { (text as NSString).size(withAttributes: attributes).width }
     if width(who + tail) <= maxTextWidth { return who + tail }

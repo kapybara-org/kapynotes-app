@@ -888,6 +888,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         section: SettingsSection.general,
         reveal: 'keep-running-toggle',
       ),
+      openMenuBarSettings: () => _showSettings(
+        section: SettingsSection.calendars,
+        reveal: 'calendars-menu-bar',
+      ),
       explainNoteLimit: () => unawaited(_explainNoteLimit(creating: true)),
     );
     // The controller owns the microphone but knows nothing about notes or

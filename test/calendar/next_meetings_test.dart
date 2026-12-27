@@ -21,6 +21,7 @@ CalendarEvent _meeting(
   Uri? link,
   String? place,
   String id = '',
+  List<CalendarPerson> people = const [],
 }) => CalendarEvent(
   kind: CalendarKind.google,
   accountId: 'a',
@@ -32,7 +33,11 @@ CalendarEvent _meeting(
   allDay: allDay,
   videoLink: link,
   location: place,
+  attendees: people,
 );
+
+const _me = CalendarPerson(name: 'Me', self: true);
+const _priya = CalendarPerson(name: 'Priya');
 
 /// The calendars, as the menu bar reads them: what [meetings] holds, with
 /// every read noted.
@@ -46,8 +51,7 @@ class _Calendars {
     if (fails) throw StateError('no calendar');
     return [
       for (final meeting in meetings)
-        if (!meeting.start.isBefore(from) && meeting.start.isBefore(to))
-          meeting,
+        if (meeting.end.isAfter(from) && meeting.start.isBefore(to)) meeting,
     ];
   }
 }
@@ -61,7 +65,9 @@ void main() {
       DateTime now,
       List<CalendarEvent> meetings, {
       CalendarRegion region = _clock24,
-    }) => meetingCountdown(meetings, now, region);
+      MenuBarChoice choice = const MenuBarChoice(),
+    }) => meetingCountdown(meetings, now, region, choice: choice);
+    const noTimeLeft = MenuBarChoice(timeLeft: false);
 
     test('more than three hours away: whole hours to the nearest, with the '
         'exact time where there is room for it', () {
@@ -73,6 +79,7 @@ void main() {
         when: 'in 19h',
         at: 'tomorrow 9:30',
         now: false,
+        onlyMeetings: false,
       ));
       expect(
         at(evening.add(const Duration(minutes: 29)), [standup])?.when,
@@ -102,6 +109,7 @@ void main() {
         when: 'in 2h 10m',
         at: '12:30',
         now: false,
+        onlyMeetings: false,
       ));
       expect(at(DateTime(2027, 1, 8, 9, 30), [review])?.when, 'in 3h');
       expect(at(DateTime(2027, 1, 8, 9, 31), [review])?.when, 'in 2h 59m');
@@ -127,15 +135,19 @@ void main() {
       expect(at(lastSecond, [standup])?.at, 'in 1 min');
     });
 
-    test('now for its first ten minutes, then the next meeting or nothing', () {
+    test('with the time left off: now for its first ten minutes, then the '
+        'next meeting or nothing', () {
       final standup = _meeting('Standup', DateTime(2027, 1, 8, 10, 30));
       final review = _meeting('Design review', DateTime(2027, 1, 8, 14));
+      MeetingCountdown? at(DateTime now, List<CalendarEvent> meetings) =>
+          meetingCountdown(meetings, now, _clock24, choice: noTimeLeft);
       expect(at(DateTime(2027, 1, 8, 10, 30), [standup]), (
         name: 'Standup',
         count: 1,
         when: 'now',
         at: 'now',
         now: true,
+        onlyMeetings: false,
       ));
       expect(at(DateTime(2027, 1, 8, 10, 39, 59), [standup])?.when, 'now');
       expect(at(DateTime(2027, 1, 8, 10, 40), [standup]), isNull);
@@ -145,17 +157,130 @@ void main() {
         when: 'in 3h',
         at: '14:00',
         now: false,
+        onlyMeetings: false,
       ));
     });
 
-    test('a meeting shorter than ten minutes is on now only until it ends', () {
+    test('with the time left off, a meeting shorter than ten minutes is on '
+        'now only until it ends', () {
       final quick = _meeting(
         'Quick check',
         DateTime(2027, 1, 8, 10, 30),
         length: const Duration(minutes: 5),
       );
-      expect(at(DateTime(2027, 1, 8, 10, 34), [quick])?.when, 'now');
-      expect(at(DateTime(2027, 1, 8, 10, 35), [quick]), isNull);
+      expect(
+        at(DateTime(2027, 1, 8, 10, 34), [quick], choice: noTimeLeft)?.when,
+        'now',
+      );
+      expect(
+        at(DateTime(2027, 1, 8, 10, 35), [quick], choice: noTimeLeft),
+        isNull,
+      );
+    });
+
+    test('one that is on shows the time it has left until it ends, however '
+        'long ago it started', () {
+      final sync = _meeting(
+        'Bengaluru sync',
+        DateTime(2027, 1, 8, 10, 30),
+        length: const Duration(minutes: 90),
+      );
+      expect(at(DateTime(2027, 1, 8, 11, 7), [sync]), (
+        name: 'Bengaluru sync',
+        count: 1,
+        when: '53m left',
+        at: '53 min left',
+        now: true,
+        onlyMeetings: false,
+      ));
+      expect(at(DateTime(2027, 1, 8, 10, 30), [sync])?.when, '1h 30m left');
+      expect(at(DateTime(2027, 1, 8, 10, 30), [sync])?.at, 'until 12:00');
+      expect(at(DateTime(2027, 1, 8, 11, 59, 30), [sync])?.when, '1m left');
+      expect(at(DateTime(2027, 1, 8, 12), [sync]), isNull);
+      final workshop = _meeting(
+        'Workshop',
+        DateTime(2027, 1, 8, 6),
+        length: const Duration(hours: 9),
+      );
+      expect(
+        at(DateTime(2027, 1, 8, 10, 18), [workshop])?.when,
+        '5h left',
+        reason: 'started four hours ago, it still counts',
+      );
+      expect(
+        at(DateTime(2027, 1, 8, 10, 18), [workshop], region: _clock12)?.at,
+        'until 3:00 PM',
+      );
+    });
+
+    test('the next one, once it starts within ten minutes while another is '
+        'still on', () {
+      final sync = _meeting(
+        'Bengaluru sync',
+        DateTime(2027, 1, 8, 10, 30),
+        length: const Duration(minutes: 90),
+      );
+      final standup = _meeting('Standup', DateTime(2027, 1, 8, 12));
+      expect(
+        at(DateTime(2027, 1, 8, 11, 49), [sync, standup])?.name,
+        'Bengaluru sync',
+      );
+      expect(at(DateTime(2027, 1, 8, 11, 50), [sync, standup]), (
+        name: 'Standup',
+        count: 1,
+        when: 'in 10m',
+        at: 'in 10 min',
+        now: false,
+        onlyMeetings: false,
+      ));
+    });
+
+    test('of two on at once, the one that started last', () {
+      final morningBlock = _meeting(
+        'Focus time',
+        DateTime(2027, 1, 8, 9),
+        length: const Duration(hours: 4),
+      );
+      final call = _meeting('Client call', DateTime(2027, 1, 8, 10));
+      expect(at(morning, [morningBlock, call])?.name, 'Client call');
+      expect(at(morning, [morningBlock, call])?.when, '12m left');
+    });
+
+    test('two on that started together stand together, with the time the '
+        'first to end has left', () {
+      final countdown = at(DateTime(2027, 1, 8, 11, 7), [
+        _meeting(
+          'Bengaluru sync',
+          DateTime(2027, 1, 8, 10, 30),
+          length: const Duration(minutes: 90),
+        ),
+        _meeting(
+          'Hiring sync',
+          DateTime(2027, 1, 8, 10, 30),
+          length: const Duration(hours: 2),
+        ),
+      ]);
+      expect(countdown?.count, 2);
+      expect(countdown?.name, isNull);
+      expect(countdown?.when, '53m left');
+      expect(countdownLabel(countdown!, 8), '2 events');
+      expect(meetingCountdownSentence(countdown), '2 events, 53 min left');
+      expect(meetingCountdownSpoken(countdown), '2 events, 53 minutes left');
+    });
+
+    test('nothing until the next one is within Appears; one that is on '
+        'shows whatever it says', () {
+      final review = _meeting('Design review', DateTime(2027, 1, 8, 14));
+      const hour = MenuBarChoice(appears: Duration(hours: 1));
+      expect(at(morning, [review], choice: hour), isNull);
+      expect(
+        at(DateTime(2027, 1, 8, 13), [review], choice: hour)?.when,
+        'in 1h',
+      );
+      expect(
+        at(DateTime(2027, 1, 8, 14, 20), [review], choice: hour)?.when,
+        '10m left',
+      );
     });
 
     test('two starting in the same minute stand together, unnamed', () {
@@ -170,9 +295,21 @@ void main() {
         when: 'in 12m',
         at: 'in 12 min',
         now: false,
+        onlyMeetings: false,
       ));
-      expect(meetingCountdownSentence(countdown!), '2 meetings in 12 min');
-      expect(meetingCountdownSpoken(countdown), '2 meetings, in 12 minutes');
+      expect(meetingCountdownSentence(countdown!), '2 events in 12 min');
+      expect(meetingCountdownSpoken(countdown), '2 events, in 12 minutes');
+      expect(countdownLabel(countdown, 8), '2 events');
+      expect(
+        countdownLabel(countdownNaming(countdown, null), 8),
+        '2 events',
+        reason: 'several are named by how many',
+      );
+      final meetingsOnly = at(morning, [
+        _meeting('Standup', DateTime(2027, 1, 8, 10, 30)),
+        _meeting('Hiring sync', DateTime(2027, 1, 8, 10, 30)),
+      ], choice: const MenuBarChoice(onlyWithOthers: true));
+      expect(meetingCountdownSentence(meetingsOnly!), '2 meetings in 12 min');
     });
 
     test('all-day events and meetings that have ended never stand there', () {
@@ -208,6 +345,7 @@ void main() {
         when: 'in 1m',
         at: 'in 1 min',
         now: false,
+        onlyMeetings: false,
       );
       const later = (
         name: 'Standup',
@@ -215,6 +353,7 @@ void main() {
         when: '9:30',
         at: '9:30',
         now: false,
+        onlyMeetings: false,
       );
       const tomorrow = (
         name: 'Standup',
@@ -222,6 +361,7 @@ void main() {
         when: 'tomorrow 9:30',
         at: 'tomorrow 9:30',
         now: false,
+        onlyMeetings: false,
       );
       const started = (
         name: 'Standup',
@@ -229,6 +369,7 @@ void main() {
         when: 'now',
         at: 'now',
         now: true,
+        onlyMeetings: false,
       );
       const unnamed = (
         name: null,
@@ -236,17 +377,93 @@ void main() {
         when: 'in 12m',
         at: 'in 12 min',
         now: false,
+        onlyMeetings: false,
       );
       expect(meetingCountdownSentence(soon), 'Standup in 1 min');
       expect(meetingCountdownSentence(later), 'Standup at 9:30');
       expect(meetingCountdownSentence(started), 'Standup now');
       expect(meetingCountdownSentence(tomorrow), 'Standup tomorrow at 9:30');
       expect(meetingCountdownSpoken(tomorrow), 'Standup, tomorrow at 9:30');
-      expect(meetingCountdownSentence(unnamed), 'Meeting in 12 min');
+      expect(meetingCountdownSentence(unnamed), 'Event in 12 min');
       expect(meetingCountdownSpoken(soon), 'Standup, in 1 minute');
       expect(meetingCountdownSpoken(later), 'Standup, at 9:30');
       expect(meetingCountdownSpoken(started), 'Standup, now');
-      expect(meetingCountdownSpoken(unnamed), 'Next meeting, in 12 minutes');
+      expect(meetingCountdownSpoken(unnamed), 'Next event, in 12 minutes');
+      const left = (
+        name: 'Standup',
+        count: 1,
+        when: '53m left',
+        at: '53 min left',
+        now: true,
+        onlyMeetings: false,
+      );
+      const longLeft = (
+        name: 'Standup',
+        count: 1,
+        when: '1h 20m left',
+        at: 'until 12:00',
+        now: true,
+        onlyMeetings: false,
+      );
+      expect(meetingCountdownSentence(left), 'Standup, 53 min left');
+      expect(meetingCountdownSpoken(left), 'Standup, 53 minutes left');
+      expect(meetingCountdownSentence(longLeft), 'Standup until 12:00');
+      expect(meetingCountdownSpoken(longLeft), 'Standup, until 12:00');
+      expect(
+        meetingCountdownSpoken((
+          name: null,
+          count: 1,
+          when: 'in 1m',
+          at: 'in 1 min',
+          now: false,
+          onlyMeetings: true,
+        )),
+        'Next meeting, in 1 minute',
+      );
+    });
+
+    test('beside the icon, a name is cut to about the length in Sanjay\'s '
+        'menu bar', () {
+      MeetingCountdown named(String name) => (
+        name: name,
+        count: 1,
+        when: '53m left',
+        at: '53 min left',
+        now: true,
+        onlyMeetings: false,
+      );
+      expect(countdownLabel(named('Bengaluru sync'), 8), 'Bengalu…');
+      expect(countdownLabel(named('Weekly design sync'), 8), 'Weekly…');
+      expect(countdownLabel(named('Standup'), 8), 'Standup');
+      expect(countdownLabel(named('Planning'), 8), 'Planning');
+      expect(
+        countdownLabel(countdownNaming(named('Standup'), null), 8),
+        isNull,
+      );
+    });
+
+    test('a row in the icon\'s menu says the time left once it has started, '
+        'when the time left is on', () {
+      final sync = _meeting(
+        'Bengaluru sync',
+        DateTime(2027, 1, 8, 10, 30),
+        length: const Duration(minutes: 90),
+      );
+      final now = DateTime(2027, 1, 8, 11, 7);
+      expect(
+        meetingRowWhen(sync, now, _clock24, timeLeft: true),
+        '53 min left',
+      );
+      expect(meetingRowWhen(sync, now, _clock24, timeLeft: false), 'now');
+      expect(
+        meetingRowWhen(
+          _meeting('Standup', DateTime(2027, 1, 8, 12)),
+          now,
+          _clock24,
+          timeLeft: true,
+        ),
+        'in 53 min',
+      );
     });
 
     test('a long name is cut with an ellipsis, a short one left whole', () {
@@ -537,6 +754,58 @@ void main() {
       }, initialTime: morning);
     });
 
+    test('a meeting on since long before the read still counts', () {
+      fakeAsync((async) {
+        calendars.meetings = [
+          _meeting(
+            'Workshop',
+            DateTime(2027, 1, 8, 6),
+            length: const Duration(hours: 9),
+          ),
+        ];
+        on.value = true;
+        final meetings = next()..start();
+        async.flushMicrotasks();
+        expect(meetings.meetings.map((m) => m.title), ['Workshop']);
+        expect(meetings.countdown?.when, '5h left');
+        meetings.dispose();
+      }, initialTime: morning);
+    });
+
+    test('only meetings with other people, when the person asks: the list '
+        'and the countdown both', () {
+      fakeAsync((async) {
+        var choice = const MenuBarChoice();
+        final changes = ValueNotifier(0);
+        calendars.meetings = [
+          _meeting('Gym', DateTime(2027, 1, 8, 10, 30)),
+          _meeting('Alone', DateTime(2027, 1, 8, 11), people: [_me]),
+          _meeting('Pricing', DateTime(2027, 1, 8, 14), people: [_me, _priya]),
+        ];
+        on.value = true;
+        final meetings = NextMeetings(
+          read: calendars.read,
+          isOn: () => on.value,
+          switchChanges: on,
+          readAgain: changes,
+          choice: () => choice,
+        )..start();
+        async.flushMicrotasks();
+        expect(meetings.meetings.map((m) => m.title), [
+          'Gym',
+          'Alone',
+          'Pricing',
+        ]);
+        choice = const MenuBarChoice(onlyWithOthers: true);
+        changes.value++;
+        async.flushMicrotasks();
+        expect(meetings.meetings.map((m) => m.title), ['Pricing']);
+        expect(meetings.countdown?.name, 'Pricing');
+        expect(meetings.countdown?.onlyMeetings, isTrue);
+        meetings.dispose();
+      }, initialTime: morning);
+    });
+
     test('a meeting that has ended leaves the list at the next look', () {
       fakeAsync((async) {
         calendars.meetings = [
@@ -555,6 +824,55 @@ void main() {
         meetings.dispose();
       }, initialTime: morning);
     });
+  });
+
+  test('what counts by the icon: every calendar, every event, a day ahead '
+      'and the time left, until the person picks otherwise', () {
+    final store = MemoryStore();
+    final prefs = CalendarPrefs(store);
+    const work = CalendarInfo(
+      kind: CalendarKind.google,
+      accountId: 'a',
+      id: 'work',
+      name: 'Work',
+    );
+    const home = CalendarInfo(
+      kind: CalendarKind.google,
+      accountId: 'a',
+      id: 'home',
+      name: 'Home',
+    );
+    expect(prefs.menuBarChoice, const MenuBarChoice());
+    expect(prefs.menuBarAppears, const Duration(hours: 24));
+    expect(prefs.inMenuBar(work), isTrue);
+    var told = 0;
+    prefs.addListener(() => told++);
+    prefs.setInMenuBar(home, false);
+    prefs.setInMenuBar(home, false);
+    prefs.menuBarOnlyWithOthers = true;
+    prefs.menuBarAppears = const Duration(hours: 1);
+    prefs.menuBarAppears = const Duration(minutes: 7);
+    prefs.menuBarTimeLeft = false;
+    expect(told, 4);
+    final again = CalendarPrefs(store);
+    expect(again.inMenuBar(home), isFalse);
+    expect(again.inMenuBar(work), isTrue);
+    expect(
+      again.menuBarChoice,
+      const MenuBarChoice(
+        onlyWithOthers: true,
+        appears: Duration(hours: 1),
+        timeLeft: false,
+      ),
+    );
+    again.setInMenuBar(home, true);
+    expect(CalendarPrefs(store).inMenuBar(home), isTrue);
+    store.data[CalendarPrefs.storeKey] = {'menuBarAppears': 42};
+    expect(
+      CalendarPrefs(store).menuBarAppears,
+      const Duration(hours: 24),
+      reason: 'a time Settings never offered reads as a day',
+    );
   });
 
   test('Name and time until the person picks another, kept on this device', () {

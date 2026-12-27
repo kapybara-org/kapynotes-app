@@ -109,7 +109,13 @@ void main() {
       final source = fakeSource(keychain: MemorySecureStore(), device: device);
       final calendarPrefs = source.prefs..deviceCalendarsOn = true;
       final meetings = NextMeetings(
-        read: source.readMeetings,
+        read: (from, to) => source.readMeetings(
+          from,
+          to,
+          running: true,
+          only: calendarPrefs.inMenuBar,
+        ),
+        choice: () => calendarPrefs.menuBarChoice,
         isOn: () => calendarPrefs.menuBarMeetings != MenuBarMeetings.off,
         switchChanges: calendarPrefs,
         now: () => clock,
@@ -176,8 +182,9 @@ void main() {
         when: 'in 12m',
         at: 'in 12 min',
         now: false,
+        onlyMeetings: false,
       ));
-      expect(now['title'], 'Standup · in 12m');
+      expect(now['title'], 'Standup • in 12m');
       expect(now['label'], 'Kapy Notes, Standup, in 12 minutes');
       expect(now['covered'], isTrue);
 
@@ -187,8 +194,9 @@ void main() {
         when: 'in 12m',
         at: 'in 12 min',
         now: false,
+        onlyMeetings: false,
       ));
-      expect(now['title'], allOf(contains('…'), endsWith(' · in 12m')));
+      expect(now['title'], 'Quarter… • in 12m');
       expect(now['width'] as double, lessThanOrEqualTo(164.5));
       expect(now['covered'], isTrue);
 
@@ -198,8 +206,9 @@ void main() {
         when: '9:30',
         at: '9:30',
         now: false,
+        onlyMeetings: false,
       ));
-      expect(now['title'], '2 meetings · 9:30');
+      expect(now['title'], '2 events • 9:30');
 
       now = await standing(null);
       expect(now['title'], '');
@@ -252,18 +261,18 @@ void main() {
 
       expect(integration.showsTrayIcon, isTrue);
       var shown = await scene('far');
-      expect(shown['title'], 'Design review · in 2h 10m');
+      expect(shown['title'], 'Design… • in 2h 10m');
       expect(shown['width'] as double, lessThanOrEqualTo(164.5));
 
       await at(10, 18);
       shown = await scene('twelve');
-      expect(shown['title'], 'Design review · in 12m');
+      expect(shown['title'], 'Design… • in 12m');
       await at(10, 28);
       shown = await scene('two');
-      expect(shown['title'], 'Design review · in 2m');
+      expect(shown['title'], 'Design… • in 2m');
       await at(10, 29);
       shown = await scene('one', hold: 1.5);
-      expect(shown['title'], 'Design review · in 1m');
+      expect(shown['title'], 'Design… • in 1m');
       expect(shown['label'], 'Kapy Notes, Design review, in 1 minute');
 
       expect(await controller.open(), isTrue);
@@ -277,12 +286,17 @@ void main() {
       await controller.close();
 
       await at(10, 30);
-      shown = await scene('now');
-      expect(shown['title'], 'Design review · now');
+      shown = await scene('started');
+      expect(shown['title'], 'Design… • 30m left');
+      expect(shown['label'], 'Kapy Notes, Design review, 30 minutes left');
+
+      await at(10, 47);
+      shown = await scene('left');
+      expect(shown['title'], 'Design… • 13m left');
 
       await at(13, 48);
       shown = await scene('long name');
-      expect(shown['title'], endsWith(' · in 12m'));
+      expect(shown['title'], 'Pricing… • in 12m');
 
       // Top right, under the icon. Not setAlignment: the screen_retriever it
       // asks takes the app for one view, and the panel makes two.

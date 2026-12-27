@@ -268,6 +268,7 @@ void main() {
       when: 'in 12m',
       at: 'in 12 min',
       now: false,
+      onlyMeetings: false,
     );
     const TrayMeetings meetings = (
       countdown: soon,
@@ -354,7 +355,7 @@ void main() {
 
       await subject.setMeetings(meetings);
       expect(menuLabels(calls.first).first, 'Standup · in 12 min');
-      expect((calls.last.arguments as Map)['title'], 'Standup · in 12m');
+      expect((calls.last.arguments as Map)['title'], 'Standup • in 12m');
       expect(calls.map((call) => call.method), isNot(contains('setToolTip')));
 
       await subject.setMeetings((
@@ -364,24 +365,40 @@ void main() {
           when: 'now',
           at: 'now',
           now: true,
+          onlyMeetings: false,
+        ),
+        rows: meetings.rows,
+        join: meetings.join,
+      ));
+      expect((calls.last.arguments as Map)['title'], 'Quarter… • now');
+
+      await subject.setMeetings((
+        countdown: (
+          name: null,
+          count: 2,
+          when: '9:30',
+          at: '9:30',
+          now: false,
+          onlyMeetings: true,
         ),
         rows: meetings.rows,
         join: meetings.join,
       ));
       expect(
         (calls.last.arguments as Map)['title'],
-        'Quarterly planning with… · now',
+        '2 meetings • 9:30',
+        reason: 'only meetings with someone else count',
       );
 
       await subject.setMeetings((
-        countdown: (name: null, count: 2, when: '9:30', at: '9:30', now: false),
-        rows: meetings.rows,
-        join: meetings.join,
-      ));
-      expect((calls.last.arguments as Map)['title'], '2 meetings · 9:30');
-
-      await subject.setMeetings((
-        countdown: (name: null, count: 1, when: '9:30', at: '9:30', now: false),
+        countdown: (
+          name: null,
+          count: 1,
+          when: '9:30',
+          at: '9:30',
+          now: false,
+          onlyMeetings: false,
+        ),
         rows: meetings.rows,
         join: meetings.join,
       ));
@@ -394,13 +411,14 @@ void main() {
           when: 'in 2h 10m',
           at: '12:30',
           now: false,
+          onlyMeetings: false,
         ),
         rows: meetings.rows,
         join: meetings.join,
       ));
       expect(
         (calls.last.arguments as Map)['title'],
-        '2 meetings · in 2h 10m',
+        '2 events • in 2h 10m',
         reason: 'the label counts down, as the Mac does',
       );
 
@@ -411,6 +429,7 @@ void main() {
           when: 'in 19h',
           at: 'tomorrow 9:30',
           now: false,
+          onlyMeetings: false,
         ),
         rows: meetings.rows,
         join: meetings.join,
@@ -435,11 +454,45 @@ void main() {
         (call) => call.method == 'setCountdown',
       );
       expect(countdown.arguments, {
-        'name': 'Standup',
-        'count': 1,
+        'label': 'Standup',
         'when': 'in 12m',
         'spoken': 'Standup, in 12 minutes',
       });
+
+      await subject.setMeetings((
+        countdown: (
+          name: 'Bengaluru sync',
+          count: 1,
+          when: '53m left',
+          at: '53 min left',
+          now: true,
+          onlyMeetings: false,
+        ),
+        rows: meetings.rows,
+        join: meetings.join,
+      ));
+      expect(iconCalls.last.arguments, {
+        'label': 'Bengalu…',
+        'when': '53m left',
+        'spoken': 'Bengaluru sync, 53 minutes left',
+      });
+
+      await subject.setMeetings((
+        countdown: (
+          name: null,
+          count: 1,
+          when: '53m left',
+          at: '53 min left',
+          now: true,
+          onlyMeetings: false,
+        ),
+        rows: meetings.rows,
+        join: meetings.join,
+      ));
+      expect(iconCalls.last.arguments, {
+        'when': '53m left',
+        'spoken': 'Next event, 53 minutes left',
+      }, reason: 'only the time: nothing before it');
 
       await subject.setMeetings((countdown: null, rows: [], join: null));
       expect(iconCalls.last.method, 'setCountdown');
@@ -454,7 +507,57 @@ void main() {
 
       await subject.setVisible(true);
       expect(menuLabels(calls[1]).first, 'Standup · in 12 min');
-      expect((calls.last.arguments as Map)['title'], 'Standup · in 12m');
+      expect((calls.last.arguments as Map)['title'], 'Standup • in 12m');
+    });
+
+    test('the way to what the icon shows: on a Mac beside Settings, on '
+        'Windows and Linux under the meetings', () async {
+      var chosen = 0;
+      AppTray subject() => AppTray(
+        onOpen: () {},
+        onNewNote: () {},
+        onNewTask: () {},
+        onSettings: () {},
+        onQuit: () {},
+        onClick: () async => false,
+        onChooseMeetings: () => chosen++,
+      );
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      await subject().setVisible(true);
+      expect(menuLabels(calls.lastWhere((c) => c.method == 'setContextMenu')), [
+        'Open Kapy Notes',
+        'New Note',
+        'New Task',
+        '—',
+        'Choose What Shows Here…',
+        'Settings…',
+        'Quit Kapy Notes',
+      ]);
+
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
+      final windows = subject();
+      await windows.setVisible(true);
+      expect(
+        menuLabels(calls.lastWhere((c) => c.method == 'setContextMenu')),
+        isNot(contains('Choose what shows here…')),
+        reason: 'with no meetings listed, there is nothing to choose from',
+      );
+      await windows.setMeetings(meetings);
+      expect(menuLabels(calls.lastWhere((c) => c.method == 'setContextMenu')), [
+        'Standup · in 12 min',
+        'R&&D review · 14:00',
+        '—',
+        'Join Standup',
+        '—',
+        'Choose what shows here…',
+        '—',
+        'Open Kapy Notes',
+        'New Note',
+        '—',
+        'Quit Kapy Notes',
+      ]);
+      windows.onTrayMenuItemClick(MenuItem(key: 'choose-meetings', label: ''));
+      expect(chosen, 1);
     });
 
     test('a meeting row opens that meeting, and Join its call', () async {

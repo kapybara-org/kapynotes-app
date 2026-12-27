@@ -4,20 +4,25 @@ import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 
 import 'calendar_model.dart';
+import 'calendar_prefs.dart';
 import 'calendar_region.dart';
 
-/// The meeting beside Kapy's icon, as the menu bar or tray shows it: its
-/// [name], or null when [count] meetings start in the same minute or the
-/// person asked for only the time; [when] it starts as a countdown, "in 19h",
-/// "in 2h 10m", "in 12m" or "now", for beside the icon; and [at], the
-/// same where there's room for the exact time, "tomorrow 9:30", "12:30",
-/// "in 12 min" or "now", for the tooltip and VoiceOver.
+/// The event beside Kapy's icon, as the menu bar or tray shows it: its
+/// [name], or null when [count] events start in the same minute or the
+/// person asked for only the time; [when] as a countdown, "in 19h",
+/// "in 2h 10m", "in 12m", "53m left" or "now", for beside the icon; and
+/// [at], the same where there's room for the exact time, "tomorrow 9:30",
+/// "12:30", "in 12 min", "53 min left", "until 12:00" or "now", for the
+/// tooltip and VoiceOver; `now`, that it is on; `onlyMeetings`, that only
+/// meetings with someone else count, so several are "meetings", not
+/// "events".
 typedef MeetingCountdown = ({
   String? name,
   int count,
   String when,
   String at,
   bool now,
+  bool onlyMeetings,
 });
 
 /// [countdown] naming [name] instead.
@@ -27,7 +32,14 @@ MeetingCountdown countdownNaming(MeetingCountdown countdown, String? name) => (
   when: countdown.when,
   at: countdown.at,
   now: countdown.now,
+  onlyMeetings: countdown.onlyMeetings,
 );
+
+/// Whether someone besides the person this device belongs to is on [event]:
+/// invited, or its organizer.
+bool withOthers(CalendarEvent event) =>
+    event.attendees.any((person) => !person.self) ||
+    (event.organizer != null && !event.organizer!.self);
 
 /// The meetings on now and in the next 24 hours, for the menu bar panel, the
 /// tray's menu and the countdown beside the icon.
@@ -51,6 +63,7 @@ class NextMeetings extends ChangeNotifier {
     Listenable? switchChanges,
     Listenable? readAgain,
     CalendarRegion Function()? region,
+    MenuBarChoice Function()? choice,
     DateTime Function()? now,
     this.every = const Duration(minutes: 5),
     this.tick = const Duration(seconds: 15),
@@ -60,10 +73,12 @@ class NextMeetings extends ChangeNotifier {
        _region =
            region ??
            (() => const CalendarRegion(firstWeekday: 1, use24Hour: true)),
+       _choice = choice ?? (() => const MenuBarChoice()),
        _now = now ?? (() => clock.now());
 
-  /// Reads the meetings starting from the first time up to the second.
-  /// Throws when the calendars can't be read; the last read then stands.
+  /// Reads the meetings on at the first time or starting from it up to the
+  /// second. Throws when the calendars can't be read; the last read then
+  /// stands.
   final Future<List<CalendarEvent>> Function(DateTime from, DateTime to) read;
   final bool Function() _isOn;
   final Listenable? _switchChanges;
@@ -72,17 +87,26 @@ class NextMeetings extends ChangeNotifier {
   /// shown: it reads again a moment later.
   final Listenable? _readAgain;
   final CalendarRegion Function() _region;
+
+  /// What counts and how it shows, as Settings › Calendars says.
+  final MenuBarChoice Function() _choice;
   final DateTime Function() _now;
   final Duration every;
   final Duration tick;
 
-  /// How far ahead it reads, and how far back, for a meeting that is on now.
+  /// How far ahead it reads, and how far back. A meeting that is on now
+  /// counts however long ago it started.
   static const Duration ahead = Duration(hours: 24);
   static const Duration back = Duration(hours: 1);
 
-  /// How long a meeting stands beside the icon as on now: the time people
-  /// join late. Then the next one counts down, or the icon stands alone.
+  /// How long a meeting stands beside the icon as "now" when the person
+  /// turned off the time left: the time people join late. Then the next one
+  /// counts down, or the icon stands alone.
   static const Duration nowFor = Duration(minutes: 10);
+
+  /// How soon the next meeting has to start for it to stand beside the icon
+  /// instead of one that is still on.
+  static const Duration nextSoon = Duration(minutes: 10);
 
   /// From how long before it starts a meeting counts down in the tooltip,
   /// the tray menu and VoiceOver; earlier, they give the time it starts.
@@ -101,7 +125,8 @@ class NextMeetings extends ChangeNotifier {
   int _readings = 0;
 
   /// The meetings that haven't ended and start in the next 24 hours, soonest
-  /// first, as of the last look at the clock. Empty while it is off.
+  /// first, as of the last look at the clock, only those with someone else
+  /// when the person asked for that. Empty while it is off.
   List<CalendarEvent> get meetings => _meetings;
 
   /// What stands beside the icon, or null for the icon alone.
@@ -138,6 +163,7 @@ class NextMeetings extends ChangeNotifier {
 
   void _changed() {
     if (!_on) return;
+    _show(_now());
     _settle?.cancel();
     _settle = Timer(const Duration(seconds: 1), () => unawaited(_readNow()));
   }
@@ -196,14 +222,21 @@ class NextMeetings extends ChangeNotifier {
   void _show(DateTime now) {
     _lastLook = _on ? now : null;
     final end = now.add(ahead);
+    final choice = _choice();
     final meetings = [
       for (final event in _read)
         if (!event.allDay &&
             event.end.isAfter(now) &&
-            event.start.isBefore(end))
+            event.start.isBefore(end) &&
+            (!choice.onlyWithOthers || withOthers(event)))
           event,
     ]..sort((a, b) => a.start.compareTo(b.start));
-    final countdown = meetingCountdown(meetings, now, _region());
+    final countdown = meetingCountdown(
+      meetings,
+      now,
+      _region(),
+      choice: choice,
+    );
     if (countdown == _countdown && _sameMeetings(meetings, _meetings)) return;
     _meetings = meetings;
     _countdown = countdown;
@@ -239,40 +272,68 @@ class NextMeetings extends ChangeNotifier {
   }
 }
 
-/// What stands beside the icon at [now], from [meetings] soonest first: a
-/// meeting in its first [NextMeetings.nowFor], else the next one to start,
-/// else nothing. Meetings starting in the same minute stand together.
+/// What stands beside the icon at [now], from [meetings] soonest first, as
+/// [choice] says. With the time left on: the next one if it starts within
+/// [NextMeetings.nextSoon] while another is still on; else the one on now
+/// that started last, for as long as it runs; else the next one to start
+/// within [MenuBarChoice.appears]. With it off, one on now stands only for
+/// its first [NextMeetings.nowFor], as "now". Meetings starting in the same
+/// minute stand together.
 MeetingCountdown? meetingCountdown(
   List<CalendarEvent> meetings,
   DateTime now,
-  CalendarRegion region,
-) {
-  CalendarEvent? onNow;
-  CalendarEvent? next;
-  for (final event in meetings) {
-    if (event.allDay || !event.end.isAfter(now)) continue;
-    if (!event.start.isAfter(now)) {
-      if (now.difference(event.start) < NextMeetings.nowFor) onNow = event;
-    } else {
-      next ??= event;
-    }
+  CalendarRegion region, {
+  MenuBarChoice choice = const MenuBarChoice(),
+}) {
+  final timed = [
+    for (final event in meetings)
+      if (!event.allDay && event.end.isAfter(now)) event,
+  ]..sort((a, b) => a.start.compareTo(b.start));
+  final running = [
+    for (final event in timed)
+      if (!event.start.isAfter(now)) event,
+  ];
+  final next = timed.where((event) => event.start.isAfter(now)).firstOrNull;
+  CalendarEvent? shown;
+  if (next != null &&
+      running.isNotEmpty &&
+      next.start.difference(now) <= NextMeetings.nextSoon) {
+    shown = next;
+  } else if (running.isNotEmpty) {
+    shown = choice.timeLeft
+        ? running.last
+        : running
+              .where(
+                (event) => now.difference(event.start) < NextMeetings.nowFor,
+              )
+              .lastOrNull;
   }
-  final shown = onNow ?? next;
+  if (shown == null &&
+      next != null &&
+      next.start.difference(now) <= choice.appears) {
+    shown = next;
+  }
   if (shown == null) return null;
   final minute = _minuteOf(shown.start);
   final together = [
-    for (final event in meetings)
-      if (!event.allDay &&
-          event.end.isAfter(now) &&
-          _minuteOf(event.start) == minute)
-        event,
+    for (final event in timed)
+      if (_minuteOf(event.start) == minute) event,
   ];
+  final onNow = !shown.start.isAfter(now);
+  // Of several on together, the time left is the one that ends first's.
+  final ending = together.reduce((a, b) => b.end.isBefore(a.end) ? b : a);
+  final left = onNow && choice.timeLeft;
   return (
     name: together.length > 1 ? null : meetingTitle(shown),
     count: together.length,
-    when: meetingCountdownWhen(shown, now),
-    at: meetingWhen(shown, now, region),
-    now: onNow != null,
+    when: left
+        ? meetingLeftWhen(ending, now)
+        : meetingCountdownWhen(shown, now),
+    at: left
+        ? meetingLeftAt(ending, now, region)
+        : meetingWhen(shown, now, region),
+    now: onNow,
+    onlyMeetings: choice.onlyWithOthers,
   );
 }
 
@@ -284,13 +345,45 @@ MeetingCountdown? meetingCountdown(
 String meetingCountdownWhen(CalendarEvent event, DateTime now) {
   final left = event.start.difference(now);
   if (left <= Duration.zero) return 'now';
+  return 'in ${_short(left)}';
+}
+
+/// How long [event] has left, seen from [now], as it stands beside the
+/// icon: "53m left", "1h 20m left" up to three hours, then "5h left".
+String meetingLeftWhen(CalendarEvent event, DateTime now) =>
+    '${_short(event.end.difference(now))} left';
+
+/// [left] as the notes list writes it: "12m", "2h 10m" up to three hours,
+/// part of a minute counting as a minute; then whole hours to the nearest.
+String _short(Duration left) {
   final minutes = (left.inMicroseconds / Duration.microsecondsPerMinute).ceil();
-  if (minutes < 60) return 'in ${minutes}m';
+  if (minutes < 60) return '${minutes}m';
   if (minutes < 180) {
     final rest = minutes % 60;
-    return 'in ${minutes ~/ 60}h${rest == 0 ? '' : ' ${rest}m'}';
+    return '${minutes ~/ 60}h${rest == 0 ? '' : ' ${rest}m'}';
   }
-  return 'in ${(left.inSeconds / 3600).round()}h';
+  return '${(left.inSeconds / 3600).round()}h';
+}
+
+/// How long [event] has left, seen from [now], where there's room for the
+/// exact time: "53 min left" in its last hour, else when it ends, "until
+/// 12:00", or "until tomorrow 9:30".
+String meetingLeftAt(CalendarEvent event, DateTime now, CalendarRegion region) {
+  final left = event.end.difference(now);
+  final minutes = (left.inMicroseconds / Duration.microsecondsPerMinute).ceil();
+  if (minutes < 60) return '$minutes min left';
+  return 'until ${_dayAndTime(event.end, now, region)}';
+}
+
+/// [at] as a time, "9:30", or "tomorrow 9:30" when it's not [now]'s day.
+String _dayAndTime(DateTime at, DateTime now, CalendarRegion region) {
+  final local = at.toLocal();
+  final today = now.toLocal();
+  final sameDay =
+      local.year == today.year &&
+      local.month == today.month &&
+      local.day == today.day;
+  return sameDay ? region.time(local) : 'tomorrow ${region.time(local)}';
 }
 
 /// When [event] starts, seen from [now]: "now" once it has, "in 12 min" in
@@ -301,19 +394,26 @@ String meetingWhen(CalendarEvent event, DateTime now, CalendarRegion region) {
   if (left <= Duration.zero) return 'now';
   final minutes = (left.inMicroseconds / Duration.microsecondsPerMinute).ceil();
   if (minutes < NextMeetings.countdownFrom.inMinutes) return 'in $minutes min';
-  final start = event.start.toLocal();
-  final today = now.toLocal();
-  final sameDay =
-      start.year == today.year &&
-      start.month == today.month &&
-      start.day == today.day;
-  return sameDay ? region.time(start) : 'tomorrow ${region.time(start)}';
+  return _dayAndTime(event.start, now, region);
 }
 
+/// When [event] starts, or with [timeLeft] once it has, how long it has
+/// left, for a row in the icon's menu.
+String meetingRowWhen(
+  CalendarEvent event,
+  DateTime now,
+  CalendarRegion region, {
+  required bool timeLeft,
+}) => timeLeft && !event.start.isAfter(now)
+    ? meetingLeftAt(event, now, region)
+    : meetingWhen(event, now, region);
+
 /// [when] as a sentence's end: "in 12 min", "now", "at 9:30", "tomorrow at
-/// 9:30".
+/// 9:30", "until 12:00".
 String _at(String when) {
-  if (when == 'now' || when.startsWith('in ')) return when;
+  if (when == 'now' || when.startsWith('in ') || when.startsWith('until ')) {
+    return when;
+  }
   const tomorrow = 'tomorrow ';
   if (when.startsWith(tomorrow)) {
     return 'tomorrow at ${when.substring(tomorrow.length)}';
@@ -321,26 +421,54 @@ String _at(String when) {
   return 'at $when';
 }
 
+/// What several standing together are called: "2 meetings" when only
+/// meetings with someone else count, else "2 events".
+String countdownSeveral(MeetingCountdown countdown) =>
+    '${countdown.count} ${countdown.onlyMeetings ? 'meetings' : 'events'}';
+
+/// What stands before the time beside the icon: the name cut to [length]
+/// characters, "2 events", or null for the time alone.
+String? countdownLabel(MeetingCountdown countdown, int length) =>
+    countdown.count > 1
+    ? countdownSeveral(countdown)
+    : switch (countdown.name) {
+        final name? => cutName(name, length),
+        null => null,
+      };
+
 /// [countdown] as one line for the tray's tooltip, with the exact time:
-/// "Standup in 12 min", "Standup tomorrow at 9:30", "2 meetings now"; with
-/// no name, "Meeting in 12 min".
+/// "Standup in 12 min", "Standup tomorrow at 9:30", "Standup, 53 min left",
+/// "2 events now"; with no name, "Meeting in 12 min".
 String meetingCountdownSentence(MeetingCountdown countdown) {
   final who =
       countdown.name ??
-      (countdown.count > 1 ? '${countdown.count} meetings' : 'Meeting');
-  return '$who ${_at(countdown.at)}';
+      (countdown.count > 1
+          ? countdownSeveral(countdown)
+          : countdown.onlyMeetings
+          ? 'Meeting'
+          : 'Event');
+  final at = countdown.at;
+  return at.endsWith(' left') ? '$who, $at' : '$who ${_at(at)}';
 }
 
 /// [countdown] as VoiceOver reads the icon, with the exact time: "Standup,
-/// in 12 minutes", "Standup, tomorrow at 9:30".
+/// in 12 minutes", "Standup, 53 minutes left", "Standup, tomorrow at 9:30".
 String meetingCountdownSpoken(MeetingCountdown countdown) {
   final who =
       countdown.name ??
-      (countdown.count > 1 ? '${countdown.count} meetings' : 'Next meeting');
+      (countdown.count > 1
+          ? countdownSeveral(countdown)
+          : countdown.onlyMeetings
+          ? 'Next meeting'
+          : 'Next event');
   final when = countdown.at;
-  final minutes = RegExp(r'^in (\d+) min$').firstMatch(when)?.group(1);
-  final spoken = minutes != null
-      ? 'in $minutes ${minutes == '1' ? 'minute' : 'minutes'}'
+  final soon = RegExp(r'^in (\d+) min$').firstMatch(when)?.group(1);
+  final left = RegExp(r'^(\d+) min left$').firstMatch(when)?.group(1);
+  String minutes(String n) => '$n ${n == '1' ? 'minute' : 'minutes'}';
+  final spoken = soon != null
+      ? 'in ${minutes(soon)}'
+      : left != null
+      ? '${minutes(left)} left'
       : _at(when);
   return '$who, $spoken';
 }

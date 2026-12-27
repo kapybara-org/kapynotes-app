@@ -43,6 +43,42 @@ enum MenuBarMeetings {
   final String label;
 }
 
+/// How long before an event starts it shows by Kapy's icon, in the order
+/// Settings offers them. The panel and the icon's menu list the next 24
+/// hours whichever is picked.
+const List<Duration> menuBarAppearances = [
+  Duration(hours: 24),
+  Duration(hours: 3),
+  Duration(hours: 1),
+  Duration(minutes: 15),
+];
+
+/// What counts by Kapy's icon besides which calendars: only meetings with
+/// someone else invited or every event, how long before an event starts it
+/// shows there, and whether one that is on shows the time it has left.
+@immutable
+class MenuBarChoice {
+  const MenuBarChoice({
+    this.onlyWithOthers = false,
+    this.appears = const Duration(hours: 24),
+    this.timeLeft = true,
+  });
+
+  final bool onlyWithOthers;
+  final Duration appears;
+  final bool timeLeft;
+
+  @override
+  bool operator ==(Object other) =>
+      other is MenuBarChoice &&
+      other.onlyWithOthers == onlyWithOthers &&
+      other.appears == appears &&
+      other.timeLeft == timeLeft;
+
+  @override
+  int get hashCode => Object.hash(onlyWithOthers, appears, timeLeft);
+}
+
 /// What this device shows of its calendars: which calendars, in which
 /// colours, and the Show and Meeting notes switches.
 ///
@@ -175,6 +211,37 @@ class CalendarPrefs extends ChangeNotifier {
     _put({..._data, 'menuBar': value.name});
   }
 
+  /// Only events with someone else invited count by the icon: off until
+  /// the person turns it on.
+  bool get menuBarOnlyWithOthers => _flag('menuBarOthers', false);
+  set menuBarOnlyWithOthers(bool value) => _setFlag('menuBarOthers', value);
+
+  /// How long before an event starts it shows by the icon: one of
+  /// [menuBarAppearances], a day until the person picks another.
+  Duration get menuBarAppears {
+    final minutes = _data['menuBarAppears'];
+    final appears = Duration(minutes: minutes is int ? minutes : 0);
+    return menuBarAppearances.contains(appears)
+        ? appears
+        : menuBarAppearances.first;
+  }
+
+  set menuBarAppears(Duration value) {
+    if (!menuBarAppearances.contains(value) || menuBarAppears == value) return;
+    _put({..._data, 'menuBarAppears': value.inMinutes});
+  }
+
+  /// An event that is on shows the time it has left by the icon, for as
+  /// long as it runs: on until the person turns it off.
+  bool get menuBarTimeLeft => _flag('menuBarLeft', true);
+  set menuBarTimeLeft(bool value) => _setFlag('menuBarLeft', value);
+
+  MenuBarChoice get menuBarChoice => MenuBarChoice(
+    onlyWithOthers: menuBarOnlyWithOthers,
+    appears: menuBarAppears,
+    timeLeft: menuBarTimeLeft,
+  );
+
   /// Whether the calendar panel has shown its first run, the one time it
   /// offers to connect a calendar.
   bool get panelIntroSeen => _flag('panelIntroSeen', false);
@@ -212,6 +279,17 @@ class CalendarPrefs extends ChangeNotifier {
   void setShown(CalendarInfo calendar, bool shown) {
     if (isShown(calendar) == shown) return;
     _setChoice(calendar, 'shown', shown);
+  }
+
+  /// Whether [calendar]'s events count by Kapy's icon, in its panel and in
+  /// its menu: every calendar does until the person unticks it. Only one
+  /// that [isShown] is read for them at all.
+  bool inMenuBar(CalendarInfo calendar) =>
+      _choice(calendar)['menuBar'] != false;
+
+  void setInMenuBar(CalendarInfo calendar, bool counts) {
+    if (inMenuBar(calendar) == counts) return;
+    _setChoice(calendar, 'menuBar', counts ? null : false);
   }
 
   /// The colour picked here, or else the calendar's own.

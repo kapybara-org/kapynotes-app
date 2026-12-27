@@ -269,9 +269,15 @@ Future<void> main([List<String> args = const []]) async {
     );
     // The meetings on now and in the next 24 hours, beside the icon, in its
     // panel and in its menu: read only while the icon is up and Settings ›
-    // Calendars doesn't say Off.
+    // Calendars doesn't say Off, and only from the calendars ticked there.
     final meetings = NextMeetings(
-      read: calendars.readMeetings,
+      read: (from, to) => calendars.readMeetings(
+        from,
+        to,
+        running: true,
+        only: calendars.prefs.inMenuBar,
+      ),
+      choice: () => calendars.prefs.menuBarChoice,
       isOn: () =>
           integration.showsTrayIcon &&
           calendars.prefs.menuBarMeetings != MenuBarMeetings.off,

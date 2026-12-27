@@ -33,6 +33,7 @@ class AppTray with TrayListener {
     required this.onClick,
     this.onMeeting,
     this.onJoin,
+    this.onChooseMeetings,
     this.onTimeChanged,
   });
 
@@ -53,6 +54,10 @@ class AppTray with TrayListener {
   /// The menu's Join.
   final VoidCallback? onJoin;
 
+  /// The menu's way to what the icon shows, in Settings › Calendars: on a
+  /// Mac always, elsewhere under the meetings it lists.
+  final VoidCallback? onChooseMeetings;
+
   /// The Mac woke, or its clock or time zone changed.
   final VoidCallback? onTimeChanged;
 
@@ -63,10 +68,12 @@ class AppTray with TrayListener {
   static const String _quitKey = 'quit';
   static const String _meetingKey = 'meeting-';
   static const String _joinKey = 'join';
+  static const String _chooseKey = 'choose-meetings';
 
-  /// The longest name an indicator's label shows, in characters. A Mac cuts
-  /// it by its width instead (macos/Runner/MenuBarIcon.swift).
-  static const int labelName = 24;
+  /// The longest name beside the icon, in characters, the ellipsis
+  /// included: "Bengalu…". A Mac also cuts it by its width when its menu bar
+  /// is short of room (macos/Runner/MenuBarIcon.swift).
+  static const int labelName = 8;
 
   /// The longest meeting name in the menu, in characters.
   static const int rowName = 48;
@@ -158,6 +165,10 @@ class AppTray with TrayListener {
           MenuItem.separator(),
           MenuItem(key: _joinKey, label: _label(join)),
         ],
+        if (onChooseMeetings != null) ...[
+          MenuItem.separator(),
+          MenuItem(key: _chooseKey, label: 'Choose what shows here…'),
+        ],
         MenuItem.separator(),
       ],
       MenuItem(key: _openKey, label: 'Open Kapy Notes'),
@@ -165,6 +176,8 @@ class AppTray with TrayListener {
       if (AppPlatform.isMacOS) ...[
         MenuItem(key: _newTaskKey, label: 'New Task'),
         MenuItem.separator(),
+        if (onChooseMeetings != null)
+          MenuItem(key: _chooseKey, label: 'Choose What Shows Here…'),
         MenuItem(key: _settingsKey, label: 'Settings…'),
       ] else
         MenuItem.separator(),
@@ -229,8 +242,7 @@ class AppTray with TrayListener {
           countdown == null
               ? null
               : {
-                  'name': ?countdown.name,
-                  'count': countdown.count,
+                  'label': ?countdownLabel(countdown, labelName),
                   'when': countdown.when,
                   'spoken': meetingCountdownSpoken(countdown),
                 },
@@ -241,10 +253,10 @@ class AppTray with TrayListener {
     } else if (AppPlatform.isLinux) {
       await trayManager.setTitle(switch (countdown) {
         null => '',
-        (name: final name?, count: 1, when: final at, at: _, now: _) =>
-          '${cutName(name, labelName)} · $at',
-        (name: _, :final count, when: final at, at: _, now: _) =>
-          count > 1 ? '$count meetings · $at' : at,
+        final countdown => switch (countdownLabel(countdown, labelName)) {
+          final label? => '$label • ${countdown.when}',
+          null => countdown.when,
+        },
       });
     }
   }
@@ -321,6 +333,8 @@ class AppTray with TrayListener {
         onQuit();
       case _joinKey:
         onJoin?.call();
+      case _chooseKey:
+        onChooseMeetings?.call();
       case final key? when key.startsWith(_meetingKey):
         if (int.tryParse(key.substring(_meetingKey.length)) case final index?) {
           onMeeting?.call(index);

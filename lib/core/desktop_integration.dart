@@ -46,6 +46,8 @@ class DesktopIntegration extends ChangeNotifier with WindowListener {
       onClick: this.panel.click,
       onMeeting: _openMeetingRow,
       onJoin: _joinFromMenu,
+      onChooseMeetings: () =>
+          unawaited(openInWindow((window) => window.openMenuBarSettings())),
       onTimeChanged: () => unawaited(_meetings?.refresh()),
     );
     // Whoever changes the preference — the settings pane today, anything
@@ -147,6 +149,7 @@ class DesktopIntegration extends ChangeNotifier with WindowListener {
       use24Hour: RegionTime.clock24,
     );
     final countdown = meetings.countdown;
+    final timeLeft = _calendarPrefs?.menuBarTimeLeft ?? true;
     final rows = meetings.meetings.take(menuMeetings).toList();
     final join = rows
         .where(
@@ -167,7 +170,7 @@ class DesktopIntegration extends ChangeNotifier with WindowListener {
         rows: [
           for (final event in rows)
             '${cutName(meetingTitle(event), AppTray.rowName)} · '
-                '${meetingWhen(event, now, region)}',
+                '${meetingRowWhen(event, now, region, timeLeft: timeLeft)}',
         ],
         join: switch (join) {
           final join? => 'Join ${cutName(meetingTitle(join), AppTray.rowName)}',

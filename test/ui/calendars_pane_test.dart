@@ -95,6 +95,19 @@ Future<void> _open(
   await tester.pumpAndSettle();
 }
 
+/// [name] in a calendar's row under its account, not in the menu bar's
+/// list of the same calendars.
+Finder _listed(String name) => find.descendant(
+  of: find.byWidgetPredicate(
+    (widget) =>
+        widget.key is ValueKey<String> &&
+        (widget.key! as ValueKey<String>).value.startsWith(
+          'calendars-calendar-',
+        ),
+  ),
+  matching: find.text(name),
+);
+
 void main() {
   late MemorySecureStore keychain;
   late FakeDeviceCalendar apple;
@@ -370,7 +383,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('calendars-apple')));
     await tester.pumpAndSettle();
     expect(source.prefs.deviceCalendarsOn, isTrue);
-    expect(find.text('Home'), findsOneWidget);
+    expect(_listed('Home'), findsOneWidget);
   }, variant: _on(TargetPlatform.macOS));
 
   testWidgets('a calendar\'s box shows or hides it, and its colour can be '
@@ -457,7 +470,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('sam@rivera.studio'), findsOneWidget);
-      expect(find.text('Work'), findsOneWidget);
+      expect(_listed('Work'), findsOneWidget);
       expect(source.accounts.single.needsReconnecting, isFalse);
       expect(find.text('sam@rivera.studio · Signed out'), findsNothing);
     },
@@ -734,6 +747,138 @@ void main() {
         ).firstWhere((entry) => entry.target == 'calendars-menu-bar').value,
         'Only the time',
       );
+    }, variant: _on(TargetPlatform.macOS));
+
+    testWidgets('what counts by the icon: each calendar that is on, ticked '
+        'at first, only meetings with others, Appears and the time left; Off '
+        'takes them away', (tester) async {
+      _follow();
+      await connectAccounts(keychain, [googleAccount()]);
+      final source = make();
+      final prefs = source.prefs
+        ..deviceCalendarsOn = true
+        ..setShown(_holidays, false);
+      await _open(
+        tester,
+        source,
+        layoutPrefs: LayoutPrefs(MemoryLocalStore())
+          ..keepRunningInBackground = true,
+      );
+      Finder row(CalendarInfo calendar) =>
+          find.byKey(ValueKey('calendars-menu-bar-calendar-${calendar.key}'));
+      Future<void> tap(Finder finder) async {
+        await tester.ensureVisible(finder);
+        await tester.pumpAndSettle();
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+      }
+
+      String count() => tester
+          .widget<Text>(
+            find
+                .descendant(
+                  of: find.byKey(
+                    const ValueKey('calendars-menu-bar-calendars'),
+                  ),
+                  matching: find.byType(Text),
+                )
+                .last,
+          )
+          .data!;
+      expect(row(_home), findsOneWidget);
+      expect(row(_work), findsOneWidget);
+      expect(
+        row(_holidays),
+        findsNothing,
+        reason: 'a calendar that is off in Kapy Notes is never read',
+      );
+      expect(count(), '2 of 2');
+      expect(
+        find.byKey(const ValueKey('calendars-menu-bar-calendars-note')),
+        findsOneWidget,
+      );
+
+      await tap(row(_home));
+      expect(prefs.inMenuBar(_home), isFalse);
+      expect(prefs.inMenuBar(_work), isTrue);
+      expect(count(), '1 of 2');
+      expect(
+        tester.getSemantics(row(_home)),
+        isNot(matchesSemantics(isChecked: true)),
+      );
+
+      expect(prefs.menuBarOnlyWithOthers, isFalse);
+      await tap(find.byKey(const ValueKey('calendars-menu-bar-others')));
+      expect(prefs.menuBarOnlyWithOthers, isTrue);
+
+      await tap(
+        find.byKey(const ValueKey('calendars-menu-bar-appears-button')),
+      );
+      expect(
+        [
+          for (final appears in menuBarAppearances)
+            tester
+                .widget<Text>(
+                  find.descendant(
+                    of: find.byKey(
+                      ValueKey(
+                        'calendars-menu-bar-appears-${appears.inMinutes}',
+                      ),
+                    ),
+                    matching: find.byType(Text),
+                  ),
+                )
+                .data,
+        ],
+        [
+          'A day before',
+          '3 hours before',
+          '1 hour before',
+          '15 minutes before',
+        ],
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('calendars-menu-bar-appears-60')),
+      );
+      await tester.pumpAndSettle();
+      expect(prefs.menuBarAppears, const Duration(hours: 1));
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('calendars-menu-bar-appears')),
+          matching: find.text('1 hour before'),
+        ),
+        findsOneWidget,
+      );
+
+      expect(prefs.menuBarTimeLeft, isTrue);
+      await tap(find.byKey(const ValueKey('calendars-menu-bar-left')));
+      expect(prefs.menuBarTimeLeft, isFalse);
+      expect(
+        {
+          for (final entry in calendarSearchEntries(source))
+            if ((entry.target ?? '').startsWith('calendars-menu-bar-'))
+              entry.title: entry.value,
+        },
+        {
+          'Only meetings with other people': 'On',
+          'Appears': '1 hour before',
+          "Time left while it's on": 'Off',
+        },
+      );
+
+      prefs.menuBarMeetings = MenuBarMeetings.off;
+      await tester.pumpAndSettle();
+      for (final key in [
+        'calendars-menu-bar-calendars',
+        'calendars-menu-bar-others',
+        'calendars-menu-bar-appears',
+        'calendars-menu-bar-left',
+        'calendars-menu-bar-calendars-note',
+      ]) {
+        expect(find.byKey(ValueKey(key)), findsNothing, reason: key);
+      }
+      expect(row(_work), findsNothing);
+      expect(find.byKey(const ValueKey('calendars-menu-bar')), findsOneWidget);
     }, variant: _on(TargetPlatform.macOS));
 
     testWidgets("its menu's lines are a computer's menu lines, as tall as "
@@ -1164,7 +1309,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(source.accounts, [googleAccount()]);
       expect(find.text('sam@rivera.studio'), findsOneWidget);
-      expect(find.text('Work'), findsOneWidget);
+      expect(_listed('Work'), findsOneWidget);
     }, variant: _on(TargetPlatform.linux));
   });
 

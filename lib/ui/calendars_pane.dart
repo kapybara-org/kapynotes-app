@@ -92,6 +92,13 @@ String meetingLeadLabel(Duration lead) {
   return '$minutes ${minutes == 1 ? 'minute' : 'minutes'} before';
 }
 
+/// How long before an event starts it shows by Kapy's icon, as Settings
+/// offers it: "A day before", "3 hours before", "15 minutes before".
+String menuBarAppearsLabel(Duration appears) =>
+    appears == const Duration(hours: 24)
+    ? 'A day before'
+    : meetingLeadLabel(appears);
+
 /// What settings search finds in Calendars.
 List<SettingsSearchEntry<SettingsSection>> calendarSearchEntries(
   CalendarSource source,
@@ -172,6 +179,30 @@ List<SettingsSearchEntry<SettingsSection>> calendarSearchEntries(
           'screen sharing',
         ],
       ),
+    if (AppPlatform.isDesktop &&
+        prefs.menuBarMeetings != MenuBarMeetings.off) ...[
+      entry(
+        'Only meetings with other people',
+        target: 'calendars-menu-bar-others',
+        group: _trayPlace,
+        value: onOff(prefs.menuBarOnlyWithOthers),
+        keywords: const ['menu bar', 'tray', 'events'],
+      ),
+      entry(
+        'Appears',
+        target: 'calendars-menu-bar-appears',
+        group: _trayPlace,
+        value: menuBarAppearsLabel(prefs.menuBarAppears),
+        keywords: const ['menu bar', 'tray', 'countdown', 'before'],
+      ),
+      entry(
+        "Time left while it's on",
+        target: 'calendars-menu-bar-left',
+        group: _trayPlace,
+        value: onOff(prefs.menuBarTimeLeft),
+        keywords: const ['menu bar', 'tray', 'countdown', 'left', 'running'],
+      ),
+    ],
     entry(
       'Put the time and people in the note',
       target: 'calendars-meeting-details',
@@ -343,12 +374,29 @@ class _CalendarsPaneState extends State<CalendarsPane> {
                   builder: (button) => SettingsMenuButton(
                     key: const ValueKey('calendars-menu-bar-button'),
                     label: prefs.menuBarMeetings.label,
-                    onPressed: () => unawaited(_chooseMenuBar(button, prefs)),
+                    onPressed: () => unawaited(
+                      _choose(
+                        button,
+                        keyPrefix: 'calendars-menu-bar',
+                        values: MenuBarMeetings.values,
+                        chosen: prefs.menuBarMeetings,
+                        name: (shown) => shown.name,
+                        label: (shown) => shown.label,
+                        onChosen: (shown) => prefs.menuBarMeetings = shown,
+                      ),
+                    ),
                   ),
                 ),
               ),
+              if (prefs.menuBarMeetings != MenuBarMeetings.off)
+                ..._menuBarChoices(source, prefs),
             ],
           ),
+          if (prefs.menuBarMeetings != MenuBarMeetings.off)
+            const SettingsNote(
+              key: ValueKey('calendars-menu-bar-calendars-note'),
+              'Only calendars that are on in Kapy Notes are listed.',
+            ),
           if (!widget.keepsRunning &&
               prefs.menuBarMeetings != MenuBarMeetings.off)
             SettingsNote(
@@ -420,29 +468,115 @@ class _CalendarsPaneState extends State<CalendarsPane> {
 
   static const double _leadMenuWidth = 200;
 
-  /// The menu of what the menu bar or tray shows of the upcoming meetings,
-  /// under its button, lined up with its end.
-  Future<void> _chooseMenuBar(BuildContext button, CalendarPrefs prefs) async {
+  /// The calendars that are on in Kapy Notes, each with its tick for the
+  /// icon, then what else decides what shows there.
+  List<Widget> _menuBarChoices(CalendarSource source, CalendarPrefs prefs) {
+    final deviceOn =
+        source.prefs.deviceCalendarsOn &&
+        source.deviceAccess == PermissionState.allowed;
+    final calendars = [
+      if (source.device != null && deviceOn)
+        for (final calendar in source.deviceCalendars)
+          if (prefs.isShown(calendar)) calendar,
+      for (final account in source.accounts)
+        for (final calendar in source.calendarsOf(account))
+          if (prefs.isShown(calendar)) calendar,
+    ];
+    final ticked = calendars.where(prefs.inMenuBar).length;
+    final palette = context.palette;
+    return [
+      if (calendars.isNotEmpty) ...[
+        SettingsRow(
+          key: const ValueKey('calendars-menu-bar-calendars'),
+          title: 'Calendars',
+          trailing: Text(
+            '$ticked of ${calendars.length}',
+            style: chromeStyle(
+              size: SettingsMetrics.titleSize,
+              line: SettingsMetrics.titleLine,
+              weight: AppWeight.regular,
+              color: palette.textTertiary,
+            ),
+          ),
+        ),
+        for (final calendar in calendars)
+          _MenuBarCalendarRow(
+            key: ValueKey('calendars-menu-bar-calendar-${calendar.key}'),
+            name: calendar.name,
+            ticked: prefs.inMenuBar(calendar),
+            color: prefs.colorOf(calendar) ?? palette.textTertiary,
+            onToggle: () =>
+                prefs.setInMenuBar(calendar, !prefs.inMenuBar(calendar)),
+          ),
+      ],
+      SettingsToggleRow(
+        key: const ValueKey('calendars-menu-bar-others'),
+        title: 'Only meetings with other people',
+        value: prefs.menuBarOnlyWithOthers,
+        onChanged: (on) => prefs.menuBarOnlyWithOthers = on,
+      ),
+      SettingsRow(
+        key: const ValueKey('calendars-menu-bar-appears'),
+        title: 'Appears',
+        trailing: Builder(
+          builder: (button) => SettingsMenuButton(
+            key: const ValueKey('calendars-menu-bar-appears-button'),
+            label: menuBarAppearsLabel(prefs.menuBarAppears),
+            onPressed: () => unawaited(
+              _choose(
+                button,
+                keyPrefix: 'calendars-menu-bar-appears',
+                values: menuBarAppearances,
+                chosen: prefs.menuBarAppears,
+                name: (appears) => '${appears.inMinutes}',
+                label: menuBarAppearsLabel,
+                onChosen: (appears) => prefs.menuBarAppears = appears,
+              ),
+            ),
+          ),
+        ),
+      ),
+      SettingsToggleRow(
+        key: const ValueKey('calendars-menu-bar-left'),
+        title: "Time left while it's on",
+        value: prefs.menuBarTimeLeft,
+        onChanged: (on) => prefs.menuBarTimeLeft = on,
+      ),
+    ];
+  }
+
+  /// A menu of [values] under [button], lined up with its end, the
+  /// [chosen] one ticked. Each item's key is [keyPrefix], a dash and its
+  /// [name].
+  Future<void> _choose<T extends Object>(
+    BuildContext button, {
+    required String keyPrefix,
+    required List<T> values,
+    required T chosen,
+    required String Function(T value) name,
+    required String Function(T value) label,
+    required ValueChanged<T> onChosen,
+  }) async {
     final box = button.findRenderObject() as RenderBox?;
     if (box == null) return;
     final palette = context.palette;
-    final chosen = await showKapyContextMenu<MenuBarMeetings>(
+    final picked = await showKapyContextMenu<T>(
       context: button,
       globalPosition: box.localToGlobal(
         Offset(box.size.width - _leadMenuWidth, box.size.height + 4),
       ),
       minWidth: _leadMenuWidth,
       items: [
-        for (final shown in MenuBarMeetings.values)
+        for (final value in values)
           PopupMenuItem(
-            key: ValueKey('calendars-menu-bar-${shown.name}'),
-            value: shown,
+            key: ValueKey('$keyPrefix-${name(value)}'),
+            value: value,
             height: AppControlMetrics.menuRow(touch: 34),
             child: Row(
               children: [
                 SizedBox(
                   width: 14,
-                  child: shown == prefs.menuBarMeetings
+                  child: value == chosen
                       ? KapyIcon(
                           KapyIcons.checkRounded,
                           size: 14,
@@ -452,7 +586,7 @@ class _CalendarsPaneState extends State<CalendarsPane> {
                 ),
                 const SizedBox(width: 8),
                 Text(
-                  shown.label,
+                  label(value),
                   style: chromeStyle(
                     size: 13,
                     line: 16,
@@ -465,7 +599,7 @@ class _CalendarsPaneState extends State<CalendarsPane> {
           ),
       ],
     );
-    if (chosen != null) prefs.menuBarMeetings = chosen;
+    if (picked != null) onChosen(picked);
   }
 
   /// The menu of when a meeting reminds, under its button, lined up with
@@ -831,6 +965,61 @@ class _CalendarRow extends StatelessWidget {
                 _Swatches(selected: color, onColor: onColor)
               else
                 _ColorButton(color: color, name: name, onPressed: onPick),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A calendar that's on in Kapy Notes, with its tick for whether it counts
+/// by Kapy's icon. Its colour is picked above, with the calendar.
+class _MenuBarCalendarRow extends StatelessWidget {
+  const _MenuBarCalendarRow({
+    super.key,
+    required this.name,
+    required this.ticked,
+    required this.color,
+    required this.onToggle,
+  });
+
+  final String name;
+  final bool ticked;
+  final Color color;
+  final VoidCallback onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Semantics(
+      checked: ticked,
+      child: InkWell(
+        onTap: onToggle,
+        hoverColor: palette.hoverWash,
+        child: Container(
+          constraints: BoxConstraints(minHeight: SettingsMetrics.minRowHeight),
+          padding: EdgeInsets.only(
+            left: SettingsMetrics.inset + 24,
+            right: SettingsMetrics.inset,
+          ),
+          child: Row(
+            children: [
+              _ShownBox(shown: ticked, color: color),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: chromeStyle(
+                    size: SettingsMetrics.titleSize,
+                    line: SettingsMetrics.titleLine,
+                    weight: AppWeight.regular,
+                    color: ticked ? palette.textPrimary : palette.textSecondary,
+                  ),
+                ),
+              ),
             ],
           ),
         ),

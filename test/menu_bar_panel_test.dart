@@ -179,6 +179,7 @@ void main() {
       newTask: () => window.add('new task'),
       openSettings: () => window.add('settings'),
       openKeepRunning: () => window.add('keep running'),
+      openMenuBarSettings: () => window.add('menu bar settings'),
       explainNoteLimit: () => window.add('limit'),
     )),
     isTaken: taken.contains,
@@ -1429,6 +1430,44 @@ void main() {
       await tester.tap(find.text('Standup'));
       await settle(tester);
       expect(window, ['show meeting Standup']);
+      next.dispose();
+    });
+
+    testWidgets('beside the first heading, a way to what shows here: it '
+        'opens Settings at Menu bar and moves nothing', (tester) async {
+      final next = await meetingsOf([
+        meeting('Standup', DateTime(2026, 11, 18, 16), link: call),
+        meeting('Planning', DateTime(2026, 11, 19, 9)),
+      ]);
+      await pumpPanel(tester);
+      final choose = find.byKey(const ValueKey('menu-bar-meetings-choose'));
+      expect(choose, findsOneWidget, reason: 'beside the first heading only');
+      expect(
+        tester.getCenter(choose).dy,
+        closeTo(tester.getCenter(find.text('Meetings today')).dy, 0.5),
+      );
+      expect(tester.getSize(choose), const Size(24, 24));
+      expect(
+        tester.getTopLeft(find.text('16:00')).dy -
+            tester.getBottomLeft(find.text('Meetings today')).dy,
+        greaterThanOrEqualTo(6),
+        reason: 'the heading keeps its height; the button hangs over the gaps',
+      );
+      expect(
+        find.descendant(of: choose, matching: find.byType(Tooltip)),
+        findsWidgets,
+      );
+      expect(
+        tester
+            .widget<Tooltip>(
+              find.descendant(of: choose, matching: find.byType(Tooltip)).first,
+            )
+            .message,
+        'Choose what shows here',
+      );
+      await tester.tap(choose);
+      await settle(tester);
+      expect(window, ['menu bar settings']);
       next.dispose();
     });
 
