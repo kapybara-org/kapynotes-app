@@ -943,6 +943,17 @@ void main() {
         ),
         findsOneWidget,
       );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('folder-pick-top')),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is KapyIcon && widget.icon == KapyIcons.notebooksRail,
+          ),
+        ),
+        findsOneWidget,
+        reason: 'the top level is Notebooks, so its mark is too',
+      );
 
       await tapKey(tester, 'folder-pick-${clients.id}');
       expect(find.byKey(const ValueKey('folder-picker')), findsOneWidget);
@@ -2314,6 +2325,41 @@ void main() {
         expect(panel, findsOneWidget, reason: "from Home's row, not in front");
       });
     }
+
+    testWidgets('Add notes… from a menu asks once: a narrow page opened '
+        'again later shows its notes, not Add notes over them', (tester) async {
+      await pumpForGolden(
+        tester,
+        size: const Size(1000, 800),
+        brightness: Brightness.dark,
+        withNote: false,
+      );
+      final work = goldenFolders.create('Work')!;
+      final home = goldenFolders.create('Home')!;
+      goldenNotes.create(body: 'Dentist');
+      goldenPrefs.addNotesShown = false;
+      await tester.pumpAndSettle();
+      final show = find.byKey(const ValueKey('page-show-list'));
+      if (show.hitTestable().evaluate().isNotEmpty) {
+        await tester.tap(show);
+        await tester.pumpAndSettle();
+      }
+      await tapKey(tester, 'rail-notebooks');
+      await tapKey(tester, 'notebook-row-${work.id}');
+      final panel = find.byKey(const ValueKey('add-notes'));
+      await tapKey(tester, 'notebook-page-more');
+      await tapKey(tester, 'notebook-add-${work.id}');
+      expect(panel, findsOneWidget);
+      await tapKey(tester, 'add-notes-close');
+      expect(panel, findsNothing);
+
+      await tapKey(tester, 'notebook-row-${home.id}');
+      expect(pageTitle(tester), 'Home');
+      expect(panel, findsNothing);
+      await tapKey(tester, 'notebook-row-${work.id}');
+      expect(pageTitle(tester), 'Work');
+      expect(panel, findsNothing, reason: 'the ask was used up');
+    });
 
     testWidgets("the View icon sits in the list's title row before New note, "
         "and at the end of a folder's page header, and Group by is in its "
