@@ -4,6 +4,9 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme.dart';
+import '../../data/note_attachment.dart';
+import '../../paste/markdown_text.dart' show cleanPastedText;
+import '../../paste/paste_converter.dart' show PasteChoice;
 import '../keycap.dart';
 
 /// A converted paste, kept for the feedback it gets: where it landed, the
@@ -14,6 +17,11 @@ class ConvertedPaste {
     required this.range,
     required this.text,
     required this.plainText,
+    this.clipboardText = '',
+    this.choice,
+    this.formatted = false,
+    this.before = TextEditingValue.empty,
+    this.beforeAttachments = const [],
   });
 
   /// What the paste wrote, in [text].
@@ -27,6 +35,26 @@ class ConvertedPaste {
   /// text, after whatever of the note the paste took in front of the
   /// selection, so the swap writes what Paste as plain text would have.
   final String plainText;
+
+  /// The clipboard's plain text, as the paste read it.
+  final String clipboardText;
+
+  /// For one preformatted block written in markdown: the code block and the
+  /// formatted words, either of which the menu puts in place of the other.
+  final PasteChoice? choice;
+
+  /// Whether [choice]'s formatted words went in, rather than its code.
+  final bool formatted;
+
+  /// The note, with its selection and pictures, as it was before the paste:
+  /// what the other of [choice] is pasted into, as if it had been the paste.
+  final TextEditingValue before;
+  final List<NoteAttachmentRef> beforeAttachments;
+
+  /// Whether Plain text instead writes something other than both of
+  /// [choice]'s ways, and so has a row of its own beside them.
+  bool get plainDiffers =>
+      choice == null || cleanPastedText(plainText) != choice!.formatted.text;
 }
 
 /// The sage wash over what a converted paste wrote, fading out over
@@ -115,6 +143,10 @@ class _WashPainter extends CustomPainter {
 /// next time. Paper's direction B: DUT-0 and DV1-0 in dark, EEM-0 and
 /// EEU-0 in light.
 ///
+/// A preformatted block written in markdown offers Keep as code or Format
+/// it instead, ticked as it went in, with Plain text instead beside them
+/// only when that writes something different again.
+///
 /// It fills its parent and hangs from [caret], the caret at the end of the
 /// paste in the parent's coordinates: below it, or above when there is no
 /// room below. It stays until the next keystroke or click and then, as
@@ -125,6 +157,7 @@ class PasteChip extends StatefulWidget {
     required this.caret,
     required this.onPlainText,
     required this.onDismissed,
+    this.choice,
     this.shortcut,
   });
 
@@ -132,12 +165,38 @@ class PasteChip extends StatefulWidget {
   final VoidCallback onPlainText;
   final VoidCallback onDismissed;
 
+  /// Set for a paste that can go in as code or formatted.
+  final PasteChipChoice? choice;
+
   /// Paste as plain text's keys as a keycap prints them; the menu teaches
   /// them unless there are none.
   final String? shortcut;
 
   @override
   State<PasteChip> createState() => _PasteChipState();
+}
+
+/// What the chip of a paste that can go in as code or formatted offers.
+@immutable
+class PasteChipChoice {
+  const PasteChipChoice({
+    required this.formatted,
+    required this.onCode,
+    required this.onFormat,
+    required this.plainDiffers,
+  });
+
+  /// Whether the formatted words went in, rather than the code block.
+  final bool formatted;
+
+  /// Puts the code block in place of the formatted words.
+  final VoidCallback onCode;
+
+  /// Puts the formatted words in place of the code block.
+  final VoidCallback onFormat;
+
+  /// Whether Plain text instead writes something neither of them does.
+  final bool plainDiffers;
 }
 
 class _PasteChipState extends State<PasteChip> {
@@ -171,6 +230,7 @@ class _PasteChipState extends State<PasteChip> {
           LayoutId(
             id: _Part.chip,
             child: _Chip(
+              label: widget.choice?.formatted == false ? 'Code' : 'Formatted',
               open: _open,
               onTap: () => setState(() => _open = !_open),
             ),
@@ -178,16 +238,58 @@ class _PasteChipState extends State<PasteChip> {
           if (_open)
             LayoutId(
               id: _Part.menu,
-              child: _Menu(
-                shortcut: widget.shortcut,
-                onKeep: widget.onDismissed,
-                onPlainText: widget.onPlainText,
-              ),
+              child: _Menu(shortcut: widget.shortcut, rows: _rows()),
             ),
         ],
       ),
     ),
   );
+
+  List<_Row> _rows() {
+    final plain = _Row(
+      const ValueKey('paste-plain-text'),
+      'Plain text instead',
+      ticked: false,
+      onTap: widget.onPlainText,
+    );
+    final choice = widget.choice;
+    if (choice == null) {
+      return [
+        _Row(
+          const ValueKey('paste-keep-formatting'),
+          'Keep formatting',
+          ticked: true,
+          onTap: widget.onDismissed,
+        ),
+        plain,
+      ];
+    }
+    return [
+      _Row(
+        const ValueKey('paste-keep-code'),
+        'Keep as code',
+        ticked: !choice.formatted,
+        onTap: choice.formatted ? choice.onCode : widget.onDismissed,
+      ),
+      _Row(
+        const ValueKey('paste-format'),
+        'Format it',
+        ticked: choice.formatted,
+        onTap: choice.formatted ? widget.onDismissed : choice.onFormat,
+      ),
+      if (choice.plainDiffers) plain,
+    ];
+  }
+}
+
+/// One way a paste can go in, as the menu lists it.
+class _Row {
+  const _Row(this.key, this.label, {required this.ticked, required this.onTap});
+
+  final Key key;
+  final String label;
+  final bool ticked;
+  final VoidCallback onTap;
 }
 
 enum _Part { chip, menu }
@@ -244,8 +346,10 @@ TextStyle _type(double size, FontWeight weight, Color color) => TextStyle(
 );
 
 class _Chip extends StatefulWidget {
-  const _Chip({required this.open, required this.onTap});
+  const _Chip({required this.label, required this.open, required this.onTap});
 
+  /// How the paste went in: Formatted, or Code.
+  final String label;
   final bool open;
   final VoidCallback onTap;
 
@@ -264,7 +368,7 @@ class _ChipState extends State<_Chip> {
     return Semantics(
       button: true,
       expanded: open,
-      label: 'Formatted',
+      label: widget.label,
       hint: 'Paste options',
       excludeSemantics: true,
       onTap: onTap,
@@ -296,7 +400,7 @@ class _ChipState extends State<_Chip> {
                   color: palette.textSecondary,
                 ),
                 Text(
-                  'Formatted',
+                  widget.label,
                   style: _type(
                     AppTypeScale.small,
                     FontWeight.w400,
@@ -318,23 +422,18 @@ class _ChipState extends State<_Chip> {
 }
 
 class _Menu extends StatefulWidget {
-  const _Menu({
-    required this.shortcut,
-    required this.onKeep,
-    required this.onPlainText,
-  });
+  const _Menu({required this.shortcut, required this.rows});
 
   final String? shortcut;
-  final VoidCallback onKeep;
-  final VoidCallback onPlainText;
+  final List<_Row> rows;
 
   @override
   State<_Menu> createState() => _MenuState();
 }
 
 class _MenuState extends State<_Menu> {
-  /// Keep formatting is lit until the pointer reaches Plain text instead.
-  bool _plainLit = false;
+  /// The row lit: the ticked one, until the pointer reaches another.
+  late int _lit = math.max(0, widget.rows.indexWhere((row) => row.ticked));
 
   @override
   Widget build(BuildContext context) {
@@ -354,22 +453,15 @@ class _MenuState extends State<_Menu> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _MenuRow(
-            key: const ValueKey('paste-keep-formatting'),
-            label: 'Keep formatting',
-            ticked: true,
-            lit: !_plainLit,
-            onHover: () => setState(() => _plainLit = false),
-            onTap: widget.onKeep,
-          ),
-          _MenuRow(
-            key: const ValueKey('paste-plain-text'),
-            label: 'Plain text instead',
-            ticked: false,
-            lit: _plainLit,
-            onHover: () => setState(() => _plainLit = true),
-            onTap: widget.onPlainText,
-          ),
+          for (final (index, row) in widget.rows.indexed)
+            _MenuRow(
+              key: row.key,
+              label: row.label,
+              ticked: row.ticked,
+              lit: _lit == index,
+              onHover: () => setState(() => _lit = index),
+              onTap: row.onTap,
+            ),
           if (shortcut != null) ...[
             Container(
               height: 1,

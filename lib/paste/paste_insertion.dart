@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/services.dart' show TextSelection;
 
 import '../ui/editor/markdown_editing.dart'
@@ -207,6 +209,58 @@ PasteInsertion planPaste({
     images: images,
   );
 }
+
+/// [output] as the whole of a note that was blank ([Note.blankBody]), when
+/// it opens with a heading: the heading's words as the note's first line,
+/// which names it in place of "New Note", and the rest under it, so the
+/// name is not written twice. Null when it opens with anything else.
+PasteOutput? namedByHeading(PasteOutput output) {
+  final text = output.text;
+  if (output.formats.isNotEmpty) return null;
+  int lineEnd(int from) {
+    final at = text.indexOf('\n', from);
+    return at < 0 ? text.length : at;
+  }
+
+  final firstEnd = lineEnd(0);
+  final first = text.substring(0, firstEnd);
+  String? words;
+  var headingEnd = firstEnd;
+  if (_atxHeading.firstMatch(first) case final match?) {
+    words = match[1]!;
+  } else if (firstEnd < text.length && !_notSetext.hasMatch(first)) {
+    final secondEnd = lineEnd(firstEnd + 1);
+    if (_setextUnderline.hasMatch(text.substring(firstEnd + 1, secondEnd))) {
+      words = first.trim();
+      headingEnd = secondEnd;
+    }
+  }
+  if (words == null || words.trim().isEmpty || words.contains('\uFFFC')) {
+    return null;
+  }
+  // Past the heading's line end and the blank lines after it.
+  var restStart = headingEnd;
+  while (restStart < text.length) {
+    final next = lineEnd(restStart + 1);
+    if (text.substring(restStart + 1, next).trim().isNotEmpty) break;
+    restStart = next;
+  }
+  restStart = math.min(restStart + 1, text.length);
+  final rest = text.substring(restStart);
+  final shift = words.length + 1 - restStart;
+  return PasteOutput(
+    text: '$words\n$rest',
+    images: [
+      for (final image in output.images)
+        if (image.offset >= restStart)
+          PastedImage(image.offset + shift, image.image),
+    ],
+  );
+}
+
+final _atxHeading = RegExp(r'^ {0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$');
+final _setextUnderline = RegExp(r'^ {0,3}(?:=+|-+)[ \t]*$');
+final _notSetext = RegExp(r'^\s*$|^ {0,3}(?:[-*+>#|]|\d{1,9}[.)]|```|~~~)');
 
 final _webAddress = RegExp(r'^(https?://|mailto:)\S+$');
 final _fence = RegExp(r'^\s*(`{3,}|~{3,})');

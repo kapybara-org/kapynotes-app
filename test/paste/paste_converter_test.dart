@@ -147,4 +147,98 @@ void main() {
     expect(background.kind, PasteKind.html);
     expect(background.output.text, direct.output.text);
   });
+
+  group('one preformatted block written in markdown (KAP-1030)', () {
+    // What Chrome on Linux put on the clipboard for a raw .md page.
+    const page =
+        '# Trip budget\n\nFlights and hotels for **March**.\n\n'
+        '- [ ] Book tickets\n- [x] Ask Priya about dates';
+    String pre(String text) =>
+        '<pre style="overflow-wrap: break-word; white-space: pre-wrap;">'
+        '${text.replaceAll('&', '&amp;').replaceAll('<', '&lt;')}</pre>';
+
+    test('stays a code block, and offers the words formatted as a plain '
+        'text field gives them', () {
+      final conversion = convertPaste(
+        ClipboardSnapshot(text: page, html: pre(page)),
+      );
+      expect(conversion.output.text, '```\n$page\n```');
+      final choice = conversion.choice!;
+      expect(identical(conversion.output, choice.code), isTrue);
+      expect(
+        choice.formatted.text,
+        convertPaste(const ClipboardSnapshot(text: page)).output.text,
+      );
+    });
+
+    test('from a page whose address is a .md file, goes in formatted', () {
+      for (final address in [
+        'https://raw.githubusercontent.com/kapy/notes/main/README.md',
+        'http://127.0.0.1:31142/trip.MD?plain=1',
+        'file:///home/sanjay/notes/trip.markdown',
+      ]) {
+        final conversion = convertPaste(
+          ClipboardSnapshot(text: page, html: pre(page), sourceUrl: address),
+        );
+        expect(conversion.kind, PasteKind.markdown, reason: address);
+        expect(
+          identical(conversion.output, conversion.choice!.formatted),
+          isTrue,
+        );
+        expect(conversion.choice!.code.text, '```\n$page\n```');
+      }
+    });
+
+    test('any other page keeps it as code', () {
+      for (final address in [
+        'https://example.com/notes',
+        'https://example.com/trip.md.html',
+        'https://example.com/?file=trip.md',
+        'not an address',
+      ]) {
+        final conversion = convertPaste(
+          ClipboardSnapshot(text: page, html: pre(page), sourceUrl: address),
+        );
+        expect(conversion.output.text, '```\n$page\n```', reason: address);
+      }
+    });
+
+    test('code that does not read as markdown has nothing to offer', () {
+      const script = 'cd ~/notes\ngit pull\nflutter test';
+      final conversion = convertPaste(
+        ClipboardSnapshot(
+          text: script,
+          html: pre(script),
+          sourceUrl: 'https://example.com/run.md',
+        ),
+      );
+      expect(conversion.output.text, '```\n$script\n```');
+      expect(conversion.choice, isNull);
+    });
+
+    test('a page with more than one block, or other words, is read as '
+        'before', () {
+      const text = 'Before we go:\n- [ ] Book tickets\n- [ ] Pack bags';
+      final conversion = convertPaste(
+        const ClipboardSnapshot(
+          text: text,
+          html:
+              '<p>Before we go:</p><pre>- [ ] Book tickets\n- [ ] Pack bags</pre>',
+        ),
+      );
+      expect(conversion.choice, isNull);
+    });
+
+    test('code copied from an editor offers the same', () {
+      final conversion = convertPaste(
+        const ClipboardSnapshot(
+          text: page,
+          html: '<div style="color:#ccc">x</div>',
+          vscode: '{"mode":"markdown"}',
+        ),
+      );
+      expect(conversion.kind, PasteKind.code);
+      expect(conversion.choice, isNotNull);
+    });
+  });
 }

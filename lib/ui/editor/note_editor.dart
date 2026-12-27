@@ -2480,6 +2480,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         clipboardText: capturedText,
         startingValue: startingValue,
         clipboardFiles: snapshot.files,
+        choice: converted!.choice,
       );
       return;
     }
@@ -2580,27 +2581,52 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// quiet box while they download — and are prepared afterwards. Only their
   /// refs change when they are ready, never the text, so they add no undo
   /// steps of their own.
+  ///
+  /// [choice] is set for one preformatted block written in markdown, which
+  /// the chip then offers as code or formatted. [over] is the note as it was
+  /// before an earlier paste, which this one replaces as if it had been that
+  /// paste, still as one edit.
+  ///
+  /// A note still blank that is given a heading first takes the heading's
+  /// words as its name, in place of "New Note", rather than under it.
   void _insertConvertedPaste(
     PasteOutput output,
     SelectionChangedCause cause, {
     String? clipboardText,
     TextEditingValue? startingValue,
     List<String> clipboardFiles = const [],
+    PasteChoice? choice,
+    ({TextEditingValue value, List<NoteAttachmentRef> attachments})? over,
   }) {
     if (widget.readOnly) return;
     final field = _field;
     if (field == null) return;
     final store = widget.images;
-    final value = _controller.value;
-    final selection = _selectionForPaste(value, startingValue);
+    final value = over?.value ?? _controller.value;
+    final attachments = over?.attachments ?? _attachments;
+    final selection = over != null
+        ? value.selection
+        : _selectionForPaste(value, startingValue);
     final target = _pasteTargetAt(value.text, selection.start);
-    final insertion = planPaste(
-      note: value.text,
-      selection: selection,
-      output: store == null ? output.withoutPictures() : output,
-      target: target,
-      clipboardText: clipboardText,
-    );
+    final fitted = store == null ? output.withoutPictures() : output;
+    final blank = value.text == Note.blankBody && attachments.isEmpty;
+    final named = blank && target == PasteTarget.text
+        ? namedByHeading(fitted)
+        : null;
+    final insertion = named != null
+        ? PasteInsertion(
+            start: 0,
+            end: value.text.length,
+            text: named.text,
+            images: named.images,
+          )
+        : planPaste(
+            note: value.text,
+            selection: selection,
+            output: fitted,
+            target: target,
+            clipboardText: clipboardText,
+          );
     final nextText = value.text.replaceRange(
       insertion.start,
       insertion.end,
@@ -2618,7 +2644,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         ),
     ];
     _nextAttachments = normalizeNoteAttachments([
-      for (final ref in _attachments)
+      for (final ref in attachments)
         if (ref.offset < insertion.start)
           ref
         else if (ref.offset >= insertion.end)
@@ -2643,12 +2669,13 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
 
     // Written as something other than the clipboard's plain text, which a
     // code block or a table never is: the chip says so, and offers the plain
-    // text instead.
+    // text instead. A block that can go in as code or formatted always says
+    // which it went in as.
     final plain = clipboardText ?? '';
     final words = cleanPastedText(plain);
     if (target != PasteTarget.text ||
         words.trim().isEmpty ||
-        words == output.text) {
+        (choice == null && words == output.text)) {
       return;
     }
     final pasted = _controller.text;
@@ -2660,11 +2687,32 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           end: pasted.length - value.text.length + insertion.end,
         ),
         text: pasted,
-        plainText:
-            value.text.substring(insertion.start, selection.start) + plain,
+        plainText: named != null
+            ? namedByHeading(PasteOutput(text: words))?.text ?? words
+            : value.text.substring(insertion.start, selection.start) + plain,
+        clipboardText: plain,
+        choice: choice,
+        formatted: identical(output, choice?.formatted),
+        before: value.copyWith(selection: selection),
+        beforeAttachments: attachments,
       );
       _pasteChipShown = true;
     });
+  }
+
+  /// Keep as code or Format it: [output], the other way the last paste can
+  /// go in, takes its place, as if it had been the paste, in an edit of its
+  /// own, so one undo brings back what the paste wrote.
+  void _repasteAs(PasteOutput output) {
+    final paste = _convertedPaste;
+    if (paste == null || _controller.text != paste.text) return;
+    _insertConvertedPaste(
+      output,
+      SelectionChangedCause.toolbar,
+      clipboardText: paste.clipboardText,
+      choice: paste.choice,
+      over: (value: paste.before, attachments: paste.beforeAttachments),
+    );
   }
 
   /// Plain text instead: what the paste wrote becomes the clipboard's plain
@@ -2888,6 +2936,27 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     final startingValue = _controller.value;
     final text = await _clipboardText();
     if (!mounted || text == null) return;
+    // Markdown draws a heading written as words a heading all the same, so
+    // a blank note takes its words as its name here too.
+    final named =
+        widget.markdownEnabled &&
+            startingValue.text == Note.blankBody &&
+            _attachments.isEmpty
+        ? namedByHeading(PasteOutput(text: cleanPastedText(text)))
+        : null;
+    if (named != null) {
+      _insertPastedText(
+        named.text,
+        cause,
+        startingValue: startingValue.copyWith(
+          selection: TextSelection(
+            baseOffset: 0,
+            extentOffset: startingValue.text.length,
+          ),
+        ),
+      );
+      return;
+    }
     _insertPastedText(text, cause, startingValue: startingValue);
   }
 
@@ -11083,6 +11152,21 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                                         ?.keycapLabel,
                                     onPlainText: _pastePlainInstead,
                                     onDismissed: _dismissPasteChip,
+                                    choice: switch (_convertedPaste) {
+                                      ConvertedPaste(
+                                        choice: final choice?,
+                                        :final formatted,
+                                        :final plainDiffers,
+                                      ) =>
+                                        PasteChipChoice(
+                                          formatted: formatted,
+                                          onCode: () => _repasteAs(choice.code),
+                                          onFormat: () =>
+                                              _repasteAs(choice.formatted),
+                                          plainDiffers: plainDiffers,
+                                        ),
+                                      _ => null,
+                                    },
                                   ),
                           ),
                         ),

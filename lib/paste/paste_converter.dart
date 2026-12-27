@@ -10,10 +10,29 @@ import 'paste_writers.dart';
 enum PasteKind { code, html, rtf, markdown, text, nothing }
 
 class PasteConversion {
-  const PasteConversion(this.kind, this.output);
+  const PasteConversion(this.kind, this.output, {this.choice});
 
   final PasteKind kind;
   final PasteOutput output;
+
+  /// The two ways one preformatted block written in markdown can go in, as
+  /// a raw .md page or a README copied from an editor: [output] is one of
+  /// them. Null for every other paste.
+  final PasteChoice? choice;
+}
+
+/// One preformatted block whose words read as markdown: as the code block
+/// it is, which is how it goes in unless the page it came from is a .md
+/// file, or formatted as its words say, as the same words from a plain text
+/// field would be.
+///
+/// Only offered, never guessed: a shell script's `#` comments and a diff's
+/// dashes read as markdown too.
+class PasteChoice {
+  const PasteChoice({required this.code, required this.formatted});
+
+  final PasteOutput code;
+  final PasteOutput formatted;
 }
 
 /// Reads what the clipboard holds into the markdown that goes into a
@@ -31,8 +50,9 @@ PasteConversion convertPaste(ClipboardSnapshot snapshot) {
   final hasText = text != null && text.trim().isNotEmpty;
 
   if (snapshot.vscode != null && hasText) {
-    return PasteConversion(
-      PasteKind.code,
+    return _code(
+      snapshot,
+      text,
       writeMarkdownPaste([
         PasteCode(_trimCode(text), language: snapshot.vscodeMode),
       ]),
@@ -50,12 +70,18 @@ PasteConversion convertPaste(ClipboardSnapshot snapshot) {
       resources: snapshot.resources,
     );
     if (hasText && reader.readsAsCode(markup)) {
-      return PasteConversion(
-        PasteKind.code,
+      return _code(
+        snapshot,
+        text,
         writeMarkdownPaste([PasteCode(_trimCode(text))]),
       );
     }
     final blocks = reader.read(markup);
+    if (blocks case [
+      PasteCode(text: final code),
+    ] when hasText && code.trim() == text.trim()) {
+      return _code(snapshot, text, writeMarkdownPaste(blocks), kind: kind);
+    }
     if (hasText && !_hasPictures(blocks) && _isMarkdownSource(text, blocks)) {
       break;
     }
@@ -71,6 +97,31 @@ PasteConversion convertPaste(ClipboardSnapshot snapshot) {
     return PasteConversion(PasteKind.markdown, normalizeMarkdownPaste(text));
   }
   return PasteConversion(PasteKind.text, PasteOutput(text: text));
+}
+
+/// [text], the clipboard's words, going in as the one code block [code]:
+/// with the choice to format it when its words read as markdown, and
+/// formatted at once when the page it was copied from is a .md file.
+PasteConversion _code(
+  ClipboardSnapshot snapshot,
+  String text,
+  PasteOutput code, {
+  PasteKind kind = PasteKind.code,
+}) {
+  if (!looksLikeMarkdown(text)) return PasteConversion(kind, code);
+  final choice = PasteChoice(
+    code: code,
+    formatted: normalizeMarkdownPaste(text),
+  );
+  return _isMarkdownFile(snapshot.sourceUrl)
+      ? PasteConversion(PasteKind.markdown, choice.formatted, choice: choice)
+      : PasteConversion(kind, code, choice: choice);
+}
+
+/// Whether [address], the page a copy came from, is a markdown file.
+bool _isMarkdownFile(String? address) {
+  final path = Uri.tryParse(address ?? '')?.path.toLowerCase() ?? '';
+  return path.endsWith('.md') || path.endsWith('.markdown');
 }
 
 /// [convertPaste] away from the UI isolate when the clipboard is big enough

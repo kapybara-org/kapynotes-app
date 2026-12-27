@@ -286,4 +286,57 @@ void main() {
     expect(insertion.text, 'b\n￼\n- c');
     expect(insertion.images.single.offset, 2);
   });
+
+  group('a heading pasted first into a blank note (KAP-1030)', () {
+    String? named(String text) => namedByHeading(PasteOutput(text: text))?.text;
+
+    test('names the note, and is not written again under it', () {
+      expect(
+        named('# Trip budget\n\nFlights and hotels for March.\n\n- [ ] Book'),
+        'Trip budget\nFlights and hotels for March.\n\n- [ ] Book',
+      );
+      expect(named('## Trip budget ##\nFlights'), 'Trip budget\nFlights');
+      expect(named('Trip budget\n===\n\nFlights'), 'Trip budget\nFlights');
+      expect(named('Trip budget\n---\nFlights'), 'Trip budget\nFlights');
+      expect(named('# Trip budget'), 'Trip budget\n');
+      expect(named('# Trip budget\n\n'), 'Trip budget\n');
+    });
+
+    test('leaves a paste that opens with anything else', () {
+      for (final text in [
+        'Flights and hotels\n# Trip budget',
+        '- [ ] Book tickets',
+        '```\n# not a heading\n```',
+        '#hashtag',
+        '#',
+        '- item\n---',
+        '| a | b |\n| --- | --- |',
+        '',
+      ]) {
+        expect(named(text), isNull, reason: text);
+      }
+    });
+
+    test('moves the pictures after the heading along with their words', () {
+      const image = PasteImage(src: 'https://e.com/trip.png');
+      final output = namedByHeading(
+        const PasteOutput(
+          text: '# Trip\n\n\uFFFC\nAfter',
+          images: [PastedImage(8, image)],
+        ),
+      )!;
+      expect(output.text, 'Trip\n\uFFFC\nAfter');
+      expect(output.images.single.offset, 5);
+      expect(output.text[output.images.single.offset], '\uFFFC');
+      expect(
+        namedByHeading(
+          const PasteOutput(
+            text: '# \uFFFC Trip',
+            images: [PastedImage(2, image)],
+          ),
+        ),
+        isNull,
+      );
+    });
+  });
 }

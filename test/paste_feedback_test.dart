@@ -6,9 +6,12 @@ import 'package:kapy_notes/core/editor_font.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/local_store.dart';
+import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/images/image_clipboard.dart';
 import 'package:kapy_notes/paste/clipboard_snapshot.dart';
+import 'package:kapy_notes/paste/paste_converter.dart';
+import 'package:kapy_notes/paste/paste_tree.dart';
 import 'package:kapy_notes/ui/editor/note_editor.dart';
 import 'package:kapy_notes/ui/editor/note_field.dart';
 import 'package:kapy_notes/ui/editor/paste_feedback.dart';
@@ -28,11 +31,14 @@ const _plain =
     'Hire a designer';
 
 class _Clipboard extends ImageClipboard {
-  const _Clipboard();
+  const _Clipboard([
+    this.snapshot = const ClipboardSnapshot(html: _html, text: _plain),
+  ]);
+
+  final ClipboardSnapshot snapshot;
 
   @override
-  Future<ClipboardSnapshot> readSnapshot() async =>
-      const ClipboardSnapshot(html: _html, text: _plain);
+  Future<ClipboardSnapshot> readSnapshot() async => snapshot;
 }
 
 class _MemoryStore extends LocalStore {
@@ -59,6 +65,7 @@ Future<GlobalKey<NoteEditorState>> _pumpEditor(
   String body = '',
   bool markdown = true,
   Brightness brightness = Brightness.dark,
+  ClipboardSnapshot? clipboard,
 }) async {
   final editor = GlobalKey<NoteEditorState>();
   await tester.pumpWidget(
@@ -73,7 +80,9 @@ Future<GlobalKey<NoteEditorState>> _pumpEditor(
           noteId: 'paste',
           initialBody: body,
           markdownEnabled: markdown,
-          clipboard: const _Clipboard(),
+          clipboard: clipboard == null
+              ? const _Clipboard()
+              : _Clipboard(clipboard),
           autofocus: true,
           startAtEnd: true,
           now: () => DateTime(2026, 11, 17, 11, 15),
@@ -94,12 +103,12 @@ Future<GlobalKey<NoteEditorState>> _pumpEditor(
 
 /// The platform's own text call, which a plain note and Paste as plain text
 /// read.
-void _platformClipboard(WidgetTester tester) {
+void _platformClipboard(WidgetTester tester, {String text = _plain}) {
   final messenger = tester.binding.defaultBinaryMessenger;
   messenger.setMockMethodCallHandler(
     SystemChannels.platform,
     (call) async => switch (call.method) {
-      'Clipboard.getData' => {'text': _plain},
+      'Clipboard.getData' => {'text': text},
       'Clipboard.hasStrings' => {'value': true},
       _ => null,
     },
@@ -356,6 +365,242 @@ void main() {
     await _finish(tester);
   });
 
+  group('a raw markdown page (KAP-1030)', () {
+    // What Chrome on Linux put on the clipboard for a raw .md file.
+    const page =
+        'Flights and hotels for **March**.\n\n'
+        '- [ ] Book tickets\n- [x] Ask Priya about dates';
+    const pre =
+        '<pre style="overflow-wrap: break-word; white-space: pre-wrap;">'
+        '$page</pre>';
+    final keep = find.byKey(const ValueKey('paste-keep-code'));
+    final format = find.byKey(const ValueKey('paste-format'));
+    bool ticked(Finder row) => find
+        .descendant(of: row, matching: findKapyIcon(KapyIcons.checkRounded))
+        .evaluate()
+        .isNotEmpty;
+
+    /// The note the same words make from a plain text field.
+    Future<String> fromTextField(WidgetTester tester, String body) async {
+      final editor = await _pumpEditor(
+        tester,
+        body: body,
+        clipboard: const ClipboardSnapshot(text: page),
+      );
+      await _paste(tester, editor);
+      final note = _note(tester);
+      await _finish(tester);
+      return note;
+    }
+
+    testWidgets('stays code, and Format it gives what a plain text field '
+        'gives; one undo brings the code back', (tester) async {
+      final expected = await fromTextField(tester, 'Trip\n');
+      final editor = await _pumpEditor(
+        tester,
+        body: 'Trip\n',
+        clipboard: const ClipboardSnapshot(text: page, html: pre),
+      );
+      await tester.pump(const Duration(milliseconds: 600));
+      await _paste(tester, editor);
+      final code = _note(tester);
+      expect(code, startsWith('Trip\n'));
+      expect(code, endsWith('```\n$page\n```'));
+      expect(find.descendant(of: _chip, matching: find.text('Code')), findsOne);
+      await tester.pump(const Duration(milliseconds: 600));
+
+      await tester.tap(_chip);
+      await tester.pump();
+      expect(ticked(keep), isTrue);
+      expect(ticked(format), isFalse);
+      expect(find.text('Keep as code'), findsOne);
+      expect(find.text('Format it'), findsOne);
+      // It would write what Format it does.
+      expect(find.byKey(const ValueKey('paste-plain-text')), findsNothing);
+
+      await tester.tap(format);
+      await tester.pump();
+      await tester.pump();
+      expect(_note(tester), expected);
+      expect(
+        find.descendant(of: _chip, matching: find.text('Formatted')),
+        findsOne,
+      );
+
+      await tester.pump(const Duration(milliseconds: 600));
+      await _press(tester, LogicalKeyboardKey.keyZ, meta: true);
+      expect(_note(tester), code);
+      await _finish(tester);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+    testWidgets('from a .md address it goes in formatted, and Keep as code '
+        'puts the code block in its place', (tester) async {
+      final expected = await fromTextField(tester, 'Trip\n');
+      final editor = await _pumpEditor(
+        tester,
+        body: 'Trip\n',
+        clipboard: const ClipboardSnapshot(
+          text: page,
+          html: pre,
+          sourceUrl: 'http://127.0.0.1:31142/trip.md',
+        ),
+      );
+      await _paste(tester, editor);
+      expect(_note(tester), expected);
+      await tester.tap(_chip);
+      await tester.pump();
+      expect(ticked(format), isTrue);
+      await tester.tap(keep);
+      await tester.pump();
+      expect(_note(tester), startsWith('Trip\n'));
+      expect(_note(tester), endsWith('```\n$page\n```'));
+      await _finish(tester);
+    });
+
+    testWidgets('code that does not read as markdown keeps the usual menu', (
+      tester,
+    ) async {
+      const script = 'cd ~/notes\ngit pull';
+      final editor = await _pumpEditor(
+        tester,
+        clipboard: const ClipboardSnapshot(
+          text: script,
+          html: '<pre>$script</pre>',
+        ),
+      );
+      await _paste(tester, editor);
+      await tester.tap(_chip);
+      await tester.pump();
+      expect(find.byKey(const ValueKey('paste-keep-formatting')), findsOne);
+      expect(find.byKey(const ValueKey('paste-plain-text')), findsOne);
+      expect(format, findsNothing);
+      await _finish(tester);
+    });
+
+    test('Plain text instead has a row of its own only when it writes '
+        'something else', () {
+      const choice = PasteChoice(
+        code: PasteOutput(text: '```\n* a\n```'),
+        formatted: PasteOutput(text: '- a'),
+      );
+      expect(
+        const ConvertedPaste(
+          range: TextRange.empty,
+          text: '',
+          plainText: '* a',
+          choice: choice,
+        ).plainDiffers,
+        isTrue,
+      );
+      expect(
+        const ConvertedPaste(
+          range: TextRange.empty,
+          text: '',
+          plainText: '- a',
+          choice: choice,
+        ).plainDiffers,
+        isFalse,
+      );
+    });
+  });
+
+  group('a heading pasted first into a blank note (KAP-1030)', () {
+    const text =
+        '# Trip budget\n\nFlights and hotels for March.\n\n- [ ] Book tickets';
+    const named =
+        'Trip budget\nFlights and hotels for March.\n\n- [ ] Book tickets';
+
+    for (final platform in [TargetPlatform.macOS, TargetPlatform.iOS]) {
+      testWidgets('names the note, once, and one undo brings the blank note '
+          'back, on ${platform.name}', (tester) async {
+        AppPlatform.debugTargetPlatformOverride = platform;
+        final editor = await _pumpEditor(
+          tester,
+          body: Note.blankBody,
+          clipboard: const ClipboardSnapshot(text: text),
+        );
+        // On the line under "New Note", where a note the device names, or
+        // a click under the title, puts the caret.
+        NoteDriver(tester).controller.selection = const TextSelection.collapsed(
+          offset: Note.blankBody.length,
+        );
+        await tester.pump(const Duration(milliseconds: 600));
+        await _paste(tester, editor);
+        expect(_note(tester), named);
+        await tester.pump(const Duration(milliseconds: 600));
+        await _press(tester, LogicalKeyboardKey.keyZ, meta: true);
+        expect(_note(tester), Note.blankBody);
+        await _finish(tester);
+      }, variant: TargetPlatformVariant.only(platform));
+    }
+
+    testWidgets('the same with the title selected, as a new note opens', (
+      tester,
+    ) async {
+      final editor = await _pumpEditor(
+        tester,
+        body: Note.blankBody,
+        clipboard: const ClipboardSnapshot(text: text),
+      );
+      NoteDriver(tester).controller.selection = const TextSelection(
+        baseOffset: 0,
+        extentOffset: Note.untitled.length,
+      );
+      await _paste(tester, editor);
+      expect(_note(tester), named);
+      await _finish(tester);
+    });
+
+    testWidgets("a web page's own heading names it too", (tester) async {
+      final editor = await _pumpEditor(
+        tester,
+        body: Note.blankBody,
+        clipboard: const ClipboardSnapshot(
+          text: 'Trip budget\nFlights and hotels',
+          html: '<h1>Trip budget</h1><p>Flights and <b>hotels</b></p>',
+        ),
+      );
+      await _paste(tester, editor);
+      expect(_note(tester), 'Trip budget\nFlights and **hotels**');
+      await _finish(tester);
+    });
+
+    testWidgets('Paste as plain text names it too', (tester) async {
+      _platformClipboard(tester, text: text);
+      await _pumpEditor(tester, body: Note.blankBody);
+      final binding = _shortcuts.bindingFor(ShortcutAction.pasteAsPlainText)!;
+      await _press(tester, binding.logicalKey, meta: true, shift: true);
+      await tester.pumpAndSettle();
+      expect(_note(tester), named);
+      await _finish(tester);
+    });
+
+    testWidgets('a note with a name, or a paste that opens with words, is '
+        'pasted as before', (tester) async {
+      var editor = await _pumpEditor(
+        tester,
+        body: 'Trip\n',
+        clipboard: const ClipboardSnapshot(text: text),
+      );
+      await _paste(tester, editor);
+      expect(_note(tester), startsWith('Trip\n'));
+      expect(_note(tester), endsWith(text));
+      await _finish(tester);
+
+      editor = await _pumpEditor(
+        tester,
+        body: Note.blankBody,
+        clipboard: const ClipboardSnapshot(text: 'Flights first\n$text'),
+      );
+      NoteDriver(tester).controller.selection = const TextSelection.collapsed(
+        offset: Note.blankBody.length,
+      );
+      await _paste(tester, editor);
+      expect(_note(tester), '${Note.blankBody}Flights first\n$text');
+      await _finish(tester);
+    });
+  });
+
   for (final brightness in Brightness.values) {
     testWidgets('the chip and its menu look like Paper in ${brightness.name}', (
       tester,
@@ -374,6 +619,32 @@ void main() {
       await expectLater(
         find.byType(NoteEditor),
         matchesGoldenFile('goldens/paste_feedback_${brightness.name}.png'),
+      );
+      await _finish(tester);
+    });
+
+    testWidgets('a raw markdown page\'s chip and menu in ${brightness.name}', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(500, 500);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      const page = '# Trip budget\n\n- [ ] Book tickets';
+      final editor = await _pumpEditor(
+        tester,
+        body: 'Planning\n',
+        brightness: brightness,
+        clipboard: const ClipboardSnapshot(
+          text: page,
+          html: '<pre>$page</pre>',
+        ),
+      );
+      await _paste(tester, editor);
+      await tester.tap(_chip);
+      await tester.pump();
+      await expectLater(
+        find.byType(NoteEditor),
+        matchesGoldenFile('goldens/paste_feedback_code_${brightness.name}.png'),
       );
       await _finish(tester);
     });
