@@ -39,9 +39,7 @@ class MeetingNoteRecord extends StatelessWidget {
     builder: (context, _) {
       final state = control.recorder.value;
       if (state is InProgress) return _live(context, state);
-      if (meeting.allDay ||
-          clock.now().millisecondsSinceEpoch >= meeting.end ||
-          control.face is ControlFirstTime) {
+      if (meeting.allDay || clock.now().millisecondsSinceEpoch >= meeting.end) {
         return const SizedBox.shrink();
       }
       return _Chip(

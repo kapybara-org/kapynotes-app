@@ -186,10 +186,6 @@ Until 4
 Dump-Tree 'asked'
 Note "front before Record: $(Front)"
 Click-Named 'Record' 6 @(63, 36) | Out-Null
-Start-Sleep -Milliseconds 900
-[KapyScreen]::Shot((Join-Path $Out 'shot-2-first-time.png'))
-Dump-Tree 'first time'
-Click-Named 'Copy the line and record' 3 | Out-Null
 Note 'recording asked for'
 # The pointer back to the call, as a person's would go.
 [KapyPointer]::SetCursorPos(200, 500) | Out-Null

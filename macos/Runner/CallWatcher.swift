@@ -2,8 +2,10 @@ import AppKit
 import CoreAudio
 import Foundation
 
-/// Notices calls: which apps start and stop using the microphone, Kapy Notes
-/// never among them, since voice notes and dictation use it too.
+/// Reports which apps start and stop using the microphone, and which start
+/// and stop playing sound, Kapy Notes never among them, since voice notes
+/// and dictation use the microphone too. Which of them are calls is Dart's
+/// to tell (CallSense), the same on every platform.
 ///
 /// The audio server lists every process using sound and whether each is
 /// taking input (macOS 14.2 and later). Reading that asks the person for
@@ -25,6 +27,7 @@ final class CallWatcher {
   enum Change {
     case started(MicUser)
     case ended(MicUser)
+    case playing(MicUser, Bool)
   }
 
   private let queue = DispatchQueue(label: "com.kapybara.kapynotes.calls")
@@ -33,7 +36,8 @@ final class CallWatcher {
   private let ownApp = Bundle.main.bundleURL.resolvingSymlinksInPath().standardizedFileURL
 
   private var users: [pid_t: MicUser] = [:]
-  private var watched: [AudioObjectID: AudioObjectPropertyListenerBlock] = [:]
+  private var players: [pid_t: MicUser] = [:]
+  private var watched: [AudioObjectID: [(AudioObjectPropertySelector, AudioObjectPropertyListenerBlock)]] = [:]
   private var listListener: AudioObjectPropertyListenerBlock?
   private var poll: DispatchSourceTimer?
   private var watching = false
@@ -75,9 +79,10 @@ final class CallWatcher {
       poll?.cancel()
       poll = nil
       watching = false
-      for (process, listener) in watched { forget(process, listener) }
+      for (process, listeners) in watched { forget(process, listeners) }
       watched = [:]
       users = [:]
+      players = [:]
     }
   }
 
@@ -85,35 +90,60 @@ final class CallWatcher {
     guard watching else { return }
     let processes = CoreAudioQuery.objects(CoreAudioQuery.system, kAudioHardwarePropertyProcessObjectList)
     let present = Set(processes)
-    for (process, listener) in watched where !present.contains(process) {
-      forget(process, listener)
+    for (process, listeners) in watched where !present.contains(process) {
+      forget(process, listeners)
       watched[process] = nil
     }
     for process in processes where watched[process] == nil {
-      var address = CoreAudioQuery.property(kAudioProcessPropertyIsRunningInput)
-      let listener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in self?.rescan() }
-      if AudioObjectAddPropertyListenerBlock(process, &address, queue, listener) == noErr {
-        watched[process] = listener
+      var listeners: [(AudioObjectPropertySelector, AudioObjectPropertyListenerBlock)] = []
+      for selector in Self.watchedProperties {
+        var address = CoreAudioQuery.property(selector)
+        let listener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in self?.rescan() }
+        if AudioObjectAddPropertyListenerBlock(process, &address, queue, listener) == noErr {
+          listeners.append((selector, listener))
+        }
       }
+      watched[process] = listeners
     }
 
+    let listening = running(processes, kAudioProcessPropertyIsRunningInput, known: users)
+    let playing = running(processes, kAudioProcessPropertyIsRunningOutput, known: players)
+    for (pid, user) in users where listening[pid] == nil { onChange(.ended(user)) }
+    for (pid, user) in players where playing[pid] == nil { onChange(.playing(user, false)) }
+    for (pid, user) in playing where players[pid] == nil { onChange(.playing(user, true)) }
+    for (pid, user) in listening where users[pid] == nil { onChange(.started(user)) }
+    users = listening
+    players = playing
+  }
+
+  private static let watchedProperties = [
+    kAudioProcessPropertyIsRunningInput, kAudioProcessPropertyIsRunningOutput,
+  ]
+
+  /// The processes, other than the ignored, whose [selector] says they are
+  /// running, each as the app it lives in.
+  private func running(
+    _ processes: [AudioObjectID], _ selector: AudioObjectPropertySelector,
+    known: [pid_t: MicUser]
+  ) -> [pid_t: MicUser] {
     var now: [pid_t: MicUser] = [:]
-    for process in processes where CoreAudioQuery.uint32(process, kAudioProcessPropertyIsRunningInput) == 1 {
+    for process in processes where CoreAudioQuery.uint32(process, selector) == 1 {
       guard let pid = CoreAudioQuery.pid(process), !ignored.contains(pid) else { continue }
-      if let known = users[pid] {
-        now[pid] = known
-      } else if let user = describe(pid: pid, process: process) {
+      if let user = known[pid] ?? users[pid] ?? players[pid] ?? describe(pid: pid, process: process) {
         now[pid] = user
       }
     }
-    for (pid, user) in users where now[pid] == nil { onChange(.ended(user)) }
-    for (pid, user) in now where users[pid] == nil { onChange(.started(user)) }
-    users = now
+    return now
   }
 
-  private func forget(_ process: AudioObjectID, _ listener: @escaping AudioObjectPropertyListenerBlock) {
-    var address = CoreAudioQuery.property(kAudioProcessPropertyIsRunningInput)
-    AudioObjectRemovePropertyListenerBlock(process, &address, queue, listener)
+  private func forget(
+    _ process: AudioObjectID,
+    _ listeners: [(AudioObjectPropertySelector, AudioObjectPropertyListenerBlock)]
+  ) {
+    for (selector, listener) in listeners {
+      var address = CoreAudioQuery.property(selector)
+      AudioObjectRemovePropertyListenerBlock(process, &address, queue, listener)
+    }
   }
 
   /// The app a process belongs to: the outermost `.app` around it, so

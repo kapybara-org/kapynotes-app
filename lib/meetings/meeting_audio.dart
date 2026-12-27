@@ -49,7 +49,9 @@ class CallApp {
   String toString() => 'CallApp($pid, $bundleId)';
 }
 
-/// An app started or stopped using the microphone.
+/// From the platform: an app started or stopped using the microphone, or
+/// playing sound. CallSense, in call_sense.dart, tells the calls among
+/// them, and says each as a [CallStarted] and a [CallEnded] of its own.
 sealed class CallChange {
   const CallChange(this.app);
   final CallApp app;
@@ -61,6 +63,12 @@ class CallStarted extends CallChange {
 
 class CallEnded extends CallChange {
   const CallEnded(super.app);
+}
+
+/// An app started, or stopped, playing sound.
+class CallPlaying extends CallChange {
+  const CallPlaying(super.app, {required this.playing});
+  final bool playing;
 }
 
 /// What a recording in progress reports.

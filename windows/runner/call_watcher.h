@@ -9,7 +9,7 @@
 #include <string>
 #include <thread>
 
-// An app using a microphone, other than Kapy Notes.
+// An app using a microphone or playing sound, other than Kapy Notes.
 struct MicUser {
   DWORD pid = 0;
   // The exe's file name in lower case, zoom.exe: what Windows apps are known
@@ -20,12 +20,14 @@ struct MicUser {
   std::string name;
 };
 
-// Notices calls: which apps start and stop using a microphone, Kapy Notes
-// never among them, since voice notes and dictation use it too.
+// What tells calls from other uses of a microphone: which apps start and
+// stop using one, and which start and stop playing sound, Kapy Notes never
+// among them. Which of them are calls is the app's to judge.
 //
-// Each active microphone's audio sessions are listed with
+// Each active microphone's and speaker's audio sessions are listed with
 // IAudioSessionManager2, which names the process holding each and whether it
-// is capturing now. That asks the person for nothing. The registry's consent
+// is capturing, or playing, now: a session plays while its stream runs, so
+// a call with nobody speaking yet plays too. That asks the person for nothing. The registry's consent
 // store, which many tools read instead, stopped being written on Windows 11
 // 26200, so it isn't used. A call in a browser is held by the browser's audio
 // process, which is the browser's own exe. A call in an app built on WebView2,
@@ -36,7 +38,7 @@ struct MicUser {
 // one was made.
 class CallWatcher {
  public:
-  enum class Change { kStarted, kEnded };
+  enum class Change { kStarted, kEnded, kPlaying, kStoppedPlaying };
   // On the watcher's own thread.
   using Handler = std::function<void(Change, const MicUser&)>;
 
