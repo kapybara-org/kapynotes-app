@@ -272,7 +272,7 @@ class CalendarDay extends StatelessWidget {
           for (final event in list.allDay) ...notesOf(event),
           for (final (index, task) in list.anytime.indexed)
             slot(
-              index == 0 ? 'Anytime' : null,
+              index == 0 && list.allDay.isEmpty ? 'All day' : null,
               style.rowPad + 2,
               _DayTask(
                 task: task,

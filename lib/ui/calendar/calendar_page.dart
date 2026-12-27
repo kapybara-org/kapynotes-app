@@ -1444,8 +1444,17 @@ class _DayLists extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final region = args.region;
-    final tasks = args.agenda.tasksOn(day);
-    final notes = args.agenda.notesOn(day);
+    // The day at a glance (KAP-1031): All day first, then by the hour; the
+    // notes with a time by it, then the rest as they were last edited.
+    final tasks = [
+      ...args.agenda.anytimeOn(day),
+      ...args.agenda.timedTasksOn(day),
+    ];
+    final notes = [
+      ...args.agenda.timedNotesOn(day),
+      for (final note in args.agenda.notesOn(day))
+        if (note.time == null) note,
+    ];
     if (tasks.isEmpty && notes.isEmpty) {
       return Padding(
         padding: const EdgeInsets.only(top: 40),
@@ -1483,9 +1492,52 @@ class _DayLists extends StatelessWidget {
       margin: const EdgeInsets.symmetric(horizontal: 16),
       color: palette.pageBorder,
     );
+    final next = sameDay(day, args.now)
+        ? AgendaDay.of(
+            args.agenda,
+            day,
+            args.eventsOn(day),
+          ).timed.where((item) => item.at.isAfter(args.now)).firstOrNull
+        : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        Padding(
+          key: const ValueKey('calendar-day-summary'),
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 2,
+            children: [
+              Text(
+                longDate(day),
+                style: chromeStyle(
+                  size: AppTypeScale.title,
+                  line: AppTypeScale.title + 5,
+                  weight: AppWeight.semibold,
+                  color: palette.textPrimary,
+                ),
+              ),
+              if (next != null)
+                Text(
+                  'Next: ${switch (next) {
+                    TimedMeeting(:final event) => event.title,
+                    TimedTask(:final task) => task.words,
+                    TimedNote(:final note) => note.note.name,
+                  }} ${next.at.difference(args.now).inMinutes < 60 ? inMinutes(next.at.difference(args.now)) : 'at ${region.time(next.at)}'}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: chromeStyle(
+                    size: AppTypeScale.body,
+                    line: AppTypeScale.body + 5,
+                    weight: AppWeight.regular,
+                    color: palette.textSecondary,
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 4),
         if (tasks.isNotEmpty) ...[
           CalendarHeading(title: 'Tasks', count: tasks.length),
           CalendarCard(
@@ -1537,7 +1589,7 @@ class _DayLists extends StatelessWidget {
                               child: Text(
                                 switch (task.time) {
                                   final time? => region.minute(time.minute),
-                                  null => task.note.name,
+                                  null => 'All day',
                                 },
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -1553,9 +1605,7 @@ class _DayLists extends StatelessWidget {
                               ),
                             ),
                           if (task.repeat case final rule?
-                              when !task.done &&
-                                  !task.ahead &&
-                                  task.time != null)
+                              when !task.done && !task.ahead)
                             RepeatMark(
                               rule: rule,
                               color: palette.textSecondary,
