@@ -5814,7 +5814,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         onTalkEnded: inSheet || compact
             ? ({required saved}) => _talkEnded(ai, onClose, saved: saved)
             : null,
-        onAddTalkTime: addTalkTimeFrom(context, widget.account?.billing),
+        addTalkTime: () => addTalkTimeFrom(context, widget.account?.billing),
+        talkTimeChanges: widget.account?.billing,
       ),
     );
   }

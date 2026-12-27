@@ -120,7 +120,7 @@ void main() {
                   onClose: controller.close,
                   now: () => _now,
                   onTalk: onTalk,
-                  onAddTalkTime: onAddTalkTime,
+                  addTalkTime: () => onAddTalkTime,
                   onTalkEnded: onTalkEnded,
                 ),
               ),
@@ -578,7 +578,7 @@ void main() {
             onClose: controller.close,
             now: () => _now,
             onTalk: (_) {},
-            onAddTalkTime: () async {
+            addTalkTime: () => () async {
               sheets++;
               return false;
             },
@@ -612,6 +612,70 @@ void main() {
     await tester.tap(add);
     await tester.pump();
     expect(sheets, 1);
+    await talk.end();
+  });
+
+  testWidgets('Add talk time shows on an open panel as soon as talk time '
+      'comes on sale, with no rebuild from outside', (tester) async {
+    asDesktop();
+    final talk = await started();
+    final ai = FakeKapyAi(pro: true)..talkShown = talk;
+    final offers = ValueNotifier<Future<bool> Function()?>(null);
+    addTearDown(offers.dispose);
+    var sheets = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KapyTheme.light(),
+        home: MediaQuery(
+          data: const MediaQueryData(
+            size: Size(400, 800),
+            disableAnimations: true,
+          ),
+          child: Scaffold(
+            body: KapyAiPanel(
+              kapyAi: ai,
+              controller: panel(),
+              noteOf: (_) => null,
+              onOpenNote: (_) {},
+              onManageAccounts: () {},
+              onClose: () {},
+              now: () => _now,
+              onTalk: (_) {},
+              addTalkTime: () => offers.value,
+              talkTimeChanges: offers,
+            ),
+          ),
+        ),
+      ),
+    );
+    await usedUp(tester);
+    final add = find.byKey(const ValueKey('kapy-talk-way-addTime'));
+    expect(add, findsNothing);
+    expect(
+      find.text('You can still type to Kapy, and your notes are all here.'),
+      findsOneWidget,
+    );
+
+    offers.value = () async {
+      sheets++;
+      return false;
+    };
+    await tester.pump();
+    expect(add, findsOneWidget);
+    expect(
+      find.text(
+        'Add talk time to keep talking. You can still type to Kapy, and your '
+        'notes are all here.',
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(add);
+    await tester.pump();
+    expect(sheets, 1);
+
+    offers.value = null;
+    await tester.pump();
+    expect(add, findsNothing);
     await talk.end();
   });
 
