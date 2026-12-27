@@ -33,12 +33,13 @@ abstract class ReminderHost {
     required VoidCallback onClockChanged,
   });
 
-  /// The button whose press started the app, if one did. Asked as soon as
-  /// the app starts, alongside [initialize].
+  /// The button whose press started the app, if one did. Asked with
+  /// [launchPayload].
   Future<String?> launchAction();
 
   /// The payload of the notification whose tap started the app, if one did.
-  /// Asked as soon as the app starts, alongside [initialize].
+  /// Asked as soon as the app starts, alongside [initialize], and again
+  /// once it is done when that said none.
   Future<String?> launchPayload();
 
   /// What the system holds for later.

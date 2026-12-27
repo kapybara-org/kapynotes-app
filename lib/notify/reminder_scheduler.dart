@@ -156,8 +156,11 @@ class ReminderScheduler {
       debugPrint('KapyNotes: reminders could not start: $error');
     }
     await launch;
-    // A tap an Android activity brought back from the background gets as a
-    // new intent arrives once the system's side is ready, through onTap.
+    // Asked early, the system may not have said yet: an iPhone or a Mac
+    // keeps a tap that comes while its side readies as the launch, so it is
+    // asked again. A tap an Android activity brought back from the
+    // background gets as a new intent comes through onTap meanwhile.
+    if (!_launched.isCompleted) await _readLaunchTap();
     if (!_launched.isCompleted) _launched.complete(taps.pending);
   }
 

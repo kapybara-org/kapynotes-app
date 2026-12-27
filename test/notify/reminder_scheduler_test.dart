@@ -346,6 +346,23 @@ void main() {
       s.dispose();
     });
 
+    test('a tap the system records as the app\'s launch while its side '
+        'readies, after it was first asked, still opens the app on it, as '
+        'an iPhone or a Mac answers a tap that comes before initialize '
+        'ends', () async {
+      final tap = note('a', today, 600).tap;
+      host.initializeHeld = Completer();
+      final s = scheduler();
+      final launched = s.readLaunch();
+      await pumpEventQueue();
+      // The plugin keeps a tap that comes before initialize ends as what
+      // launched the app, and never sends it through onTap.
+      host.launch = tap.payload(at: now, exact: true);
+      host.initializeHeld!.complete();
+      expect(await launched, tap);
+      s.dispose();
+    });
+
     test('a tap that started the app is offered once, and an older '
         'notification is not', () async {
       final tap = note('a', today, 600).tap;

@@ -211,9 +211,15 @@ class PluginReminderHost implements ReminderHost {
     return action == null || action == response?.payload ? null : action;
   }
 
-  /// What started the app, asked of the system once.
-  Future<NotificationResponse?> _launchResponse() =>
-      _launch ??= _readLaunchResponse();
+  /// What started the app, asked of the system once it is ready: an answer
+  /// from before [initialize] is done can still change, and is asked again.
+  Future<NotificationResponse?> _launchResponse() {
+    if (_launch case final known?) return known;
+    final asked = _readLaunchResponse();
+    if (_initialized.isCompleted) _launch = asked;
+    return asked;
+  }
+
   Future<NotificationResponse?>? _launch;
 
   Future<NotificationResponse?> _readLaunchResponse() async {
