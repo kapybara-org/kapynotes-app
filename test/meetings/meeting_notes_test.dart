@@ -662,5 +662,19 @@ void main() {
         expect(news, isEmpty);
       },
     );
+
+    test(
+      'a recording picked up after a quit is written up without a word',
+      () async {
+        final made = writer();
+        final news = told(made);
+        final tracks = await MeetingFolder(
+          await _finishedFolder(root),
+        ).finish();
+        await made.add(tracks!, about, announce: false);
+        expect(only().stage, MeetingNoteStage.done);
+        expect(news, isEmpty);
+      },
+    );
   });
 }

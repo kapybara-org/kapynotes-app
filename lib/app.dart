@@ -1100,7 +1100,13 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     if (!mounted) return;
     final folder = await _meetingsFolder();
     for (final tracks in await recorder.recover()) {
-      unawaited(writer.add(tracks, _meetingAbout(tracks.startedAt, null)));
+      unawaited(
+        writer.add(
+          tracks,
+          _meetingAbout(tracks.startedAt, null),
+          announce: false,
+        ),
+      );
     }
     unawaited(writer.placerReady());
     await MeetingFolder.sweepSound(

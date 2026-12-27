@@ -305,6 +305,7 @@ class MeetingNotes extends ChangeNotifier {
     MeetingTracks tracks,
     MeetingAbout about, {
     CalendarEvent? event,
+    bool announce = true,
   }) async {
     await open();
     if (!_waiting.any(
@@ -313,7 +314,7 @@ class MeetingNotes extends ChangeNotifier {
       _waiting.add((tracks: tracks, about: about, event: event));
       _save();
     }
-    await _placeWaiting(fresh: tracks.folder.path);
+    await _placeWaiting(fresh: announce ? tracks.folder.path : null);
     await drain();
   }
 
@@ -372,7 +373,8 @@ class MeetingNotes extends ChangeNotifier {
       _save();
       if (tracks.folder.path == fresh && !waited) {
         _announced.add(hash);
-        if (await _canWrite(tracks)) {
+        // A drain that settled it meanwhile has said Ready already.
+        if (await _canWrite(tracks) && _announced.contains(hash)) {
           onNews?.call(
             MeetingNoteWriting(
               noteId,
