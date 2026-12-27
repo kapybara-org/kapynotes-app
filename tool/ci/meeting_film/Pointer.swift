@@ -9,6 +9,11 @@
 //   pointer find <text> <seconds>     waits for <text> on screen, read off a
 //                                     screenshot; prints "x y" of its middle,
 //                                     in points, or timeout
+//   pointer window <owner>            the frame of <owner>'s main window,
+//                                     "x y w h", or none
+//   pointer ocr <png>...              each picture's share of dark pixels and
+//                                     its words, left to right:
+//                                     "<png>\t<dark>\t<words>" a line
 import AppKit
 import CoreGraphics
 import Vision
@@ -30,6 +35,53 @@ func panel(_ owner: String) -> CGRect? {
     if best == nil || layer > best!.0 { best = (layer, rect) }
   }
   return best?.1
+}
+
+func mainWindow(_ owner: String) -> CGRect? {
+  let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+  var best: CGRect?
+  for window in list {
+    guard (window[kCGWindowOwnerName as String] as? String) == owner,
+      (window[kCGWindowLayer as String] as? Int) == 0,
+      let bounds = window[kCGWindowBounds as String] as? [String: Double]
+    else { continue }
+    let rect = CGRect(x: bounds["X"] ?? 0, y: bounds["Y"] ?? 0, width: bounds["Width"] ?? 0, height: bounds["Height"] ?? 0)
+    if rect.width < 300 || rect.height < 200 { continue }
+    if best == nil || rect.width * rect.height > best!.width * best!.height { best = rect }
+  }
+  return best
+}
+
+/// [file]'s words, left to right, then top to bottom.
+func words(_ file: String) -> String {
+  guard let image = NSImage(contentsOfFile: file)?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+  else { return "" }
+  let request = VNRecognizeTextRequest()
+  request.recognitionLevel = .accurate
+  request.usesLanguageCorrection = false
+  try? VNImageRequestHandler(cgImage: image).perform([request])
+  let found = (request.results ?? []).compactMap { o -> (CGRect, String)? in
+    guard let c = o.topCandidates(1).first else { return nil }
+    return (o.boundingBox, c.string)
+  }
+  return found.sorted { abs($0.0.midY - $1.0.midY) > 0.25 ? $0.0.midY > $1.0.midY : $0.0.minX < $1.0.minX }
+    .map { $0.1 }.joined(separator: " | ")
+}
+
+/// How much of [file] is dark, 0 to 1: the control drawn over it.
+func darkShare(_ file: String) -> Double {
+  guard let image = NSImage(contentsOfFile: file)?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+  else { return 0 }
+  let w = image.width, h = image.height
+  var gray = [UInt8](repeating: 255, count: w * h)
+  let drawn = gray.withUnsafeMutableBytes { bytes -> Bool in
+    guard let context = CGContext(data: bytes.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
+    else { return false }
+    context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+    return true
+  }
+  guard drawn, w * h > 0 else { return 0 }
+  return Double(gray.filter { $0 < 60 }.count) / Double(w * h)
 }
 
 func now() -> Double { Date().timeIntervalSince1970 }
@@ -102,6 +154,14 @@ case "find":
   }
   print("timeout")
   exit(1)
+case "window":
+  if let rect = mainWindow(args[1]) {
+    print("\(Int(rect.minX)) \(Int(rect.minY)) \(Int(rect.width)) \(Int(rect.height))")
+  } else {
+    print("none")
+  }
+case "ocr":
+  for file in args.dropFirst() { print("\(file)\t\(String(format: "%.3f", darkShare(file)))\t\(words(file))") }
 case "panel":
   if let rect = panel(args[1]) {
     print("\(Int(rect.minX)) \(Int(rect.minY)) \(Int(rect.width)) \(Int(rect.height))")
@@ -122,6 +182,6 @@ case "click":
   usleep(90_000)
   CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: point, mouseButton: .left)?.post(tap: .cghidEventTap)
 default:
-  print("pointer panel|wait|gone|move|click|find")
+  print("pointer panel|wait|gone|move|click|find|window|ocr")
   exit(2)
 }

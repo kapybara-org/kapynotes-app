@@ -329,13 +329,20 @@ if [ -n "${DIAGNOSE:-}" ]; then
   report "unfilmed: a run to find out why, with no film and no cards"
   sleep 600 &
 else
-  screencapture -v -C -k -V 170 "$out/film.mov" &
+  screencapture -v -C -k -V 900 "$out/film.mov" &
 fi
 filming=$!
 film_at="$(ms)"
 sleep 1
 [ -n "${DIAGNOSE:-}" ] || "$call/Contents/MacOS/Video Call" card 10 "${OPENING:?the opening card}" &
 sleep 10.5
+# The window as it is before anything happens, for the film's before.
+open "$app"
+sleep 1.5
+win_before="$("$pointer" window "$owner")"
+event before
+sleep 3
+shot 0-before
 
 open -n --stdout "$out/call.txt" --stderr "$out/call.err" "$call" --args call
 for _ in $(seq 500); do grep -q 'call started' "$out/call.txt" 2>/dev/null && break; sleep 0.02; done
@@ -388,6 +395,7 @@ else
   event writing
   report "PASS the recording stopped by itself and Writing showed $(($(ms) - ended_at)) ms after the call ended"
   sleep 1.5
+  win_after="$("$pointer" window "$owner")"
   shot 4-writing
   panel
   [ "$px" != none ] && "$pointer" move $((px + pw / 2)) $((py + ph / 2))
@@ -421,6 +429,16 @@ else
     report "PASS Open brought the window forward with the note in it"
     sleep 3
     shot 6-note
+    read -r wx wy ww wh <<< "$("$pointer" window "$owner")"
+    if [ -n "${ww:-}" ] && [ "$wx" != none ]; then
+      ffmpeg -nostdin -loglevel error -y -i "$out/6-note.png" -vf "crop=$((ww - 90)):80:$((wx + 90)):$((wy + 52))" "$build/top.png"
+      top="$("$pointer" ocr "$build/top.png" | cut -f3)"
+      if echo "$top" | tr '[:upper:]' '[:lower:]' | grep -Eq '^call at [0-9]{1,2}:[0-9]{2}'; then
+        report "PASS Open landed at the note's top: its title whole below the tab strip ($top)"
+      else
+        report "FAIL Open didn't land at the note's top: under the tab strip reads '$top'"
+      fi
+    fi
     chip="$("$pointer" find 'Recording' 10)"
     if [ "$chip" != timeout ]; then
       "$pointer" click $chip
@@ -438,6 +456,10 @@ if [ -z "${DIAGNOSE:-}" ] && grep -q '^PASS the filmed call' "$out/report.txt"; 
 fi
 kill -INT "$filming" 2>/dev/null; wait "$filming"
 event filmed
+if [ -z "${DIAGNOSE:-}" ]; then
+  python3 "$here/strips.py" "$out/film.mov" "$out/events.txt" "$pointer" "$out" "${win_before:-none}" "${win_after:-none}" | tee -a "$out/report.txt"
+  rm -rf "$out/strips"
+fi
 
 step 'the same call on loudspeakers, unfilmed'
 if [ -n "${DIAGNOSE:-}" ]; then sleep 600 & else screencapture -v -C -k -V 120 "$out/loudspeakers.mov" & fi
