@@ -1,7 +1,13 @@
 import 'dart:async';
 
+import 'package:flutter/semantics.dart' show SemanticsService;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../core/theme.dart';
+import 'compact_icon_button.dart';
+import 'floating_glass.dart';
+import 'keycap.dart';
 
 /// One part of the window that Focus mode hides, brought back over the
 /// note for a while, as the Dock comes back when it hides: the rail with the
@@ -273,4 +279,199 @@ class _RevealEdgesState extends State<RevealEdges> {
       child: widget.child,
     ),
   );
+}
+
+/// Focus mode's one tip (KAP-1032), a popover under the way to the notes
+/// list: what Focus mode does, its [keys], and a button that turns it on.
+/// It grows out of the list's capsule, or with Reduce Motion fades in, and
+/// goes with its ×, Escape, or the button.
+///
+/// It takes no keyboard from the note, so typing goes on where it was; its
+/// own keys turn Focus mode on, Escape closes it, and a screen reader hears
+/// it as it comes.
+class FocusTip extends StatefulWidget {
+  const FocusTip({
+    super.key,
+    required this.keys,
+    required this.onTurnOn,
+    required this.onClose,
+  });
+
+  /// Focus mode's keys as a keycap prints them, or null when it has none.
+  final String? keys;
+  final VoidCallback onTurnOn;
+  final VoidCallback onClose;
+
+  static const double width = 272;
+
+  static const String title = 'Focus mode';
+  static const String message = 'Hide everything but the note while you write.';
+
+  @override
+  State<FocusTip> createState() => _FocusTipState();
+}
+
+class _FocusTipState extends State<FocusTip>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _grow = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 200),
+  )..forward();
+
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_onKey);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final keys = widget.keys;
+      SemanticsService.sendAnnouncement(
+        View.of(context),
+        'Tip: ${FocusTip.title}. ${FocusTip.message}'
+        '${keys == null ? '' : ' $keys turns it on.'}',
+        Directionality.of(context),
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    _grow.dispose();
+    super.dispose();
+  }
+
+  bool _onKey(KeyEvent event) {
+    if (event is! KeyDownEvent ||
+        event.logicalKey != LogicalKeyboardKey.escape ||
+        !(ModalRoute.of(context)?.isCurrent ?? true)) {
+      return false;
+    }
+    widget.onClose();
+    return true;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final keys = widget.keys;
+    final card = FloatingGlass(
+      role: GlassRole.thick,
+      look: GlassLook.of(context),
+      radius: 18,
+      child: Material(
+        type: MaterialType.transparency,
+        child: SizedBox(
+          width: FocusTip.width,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 10, 6, 12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 5, right: 10),
+                  child: KapyIcon(
+                    KapyIcons.fullScreenRounded,
+                    size: 16,
+                    color: palette.textSecondary,
+                  ),
+                ),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          FocusTip.title,
+                          style: chromeStyle(
+                            size: 13,
+                            line: 18,
+                            weight: AppWeight.medium,
+                            color: palette.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          FocusTip.message,
+                          style: chromeStyle(
+                            size: 12,
+                            line: 16,
+                            weight: AppWeight.regular,
+                            color: palette.textSecondary,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            TextButton(
+                              key: const ValueKey('focus-tip-turn-on'),
+                              onPressed: widget.onTurnOn,
+                              style: TextButton.styleFrom(
+                                minimumSize: const Size(0, 26),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                ),
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                backgroundColor: palette.tonalBackground,
+                                foregroundColor: palette.accentText,
+                                textStyle: chromeStyle(
+                                  size: 12,
+                                  line: 16,
+                                  weight: AppWeight.medium,
+                                  color: palette.accentText,
+                                ),
+                                shape: const StadiumBorder(),
+                              ),
+                              child: const Text('Turn on'),
+                            ),
+                            if (keys != null) ...[
+                              const SizedBox(width: 8),
+                              ExcludeSemantics(child: Keycap(keys)),
+                            ],
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                CompactIconButton(
+                  key: const ValueKey('focus-tip-close'),
+                  icon: KapyIcon(
+                    KapyIcons.closeRounded,
+                    size: 14,
+                    color: palette.textTertiary,
+                  ),
+                  tooltip: 'Close',
+                  semanticLabel: 'Close tip',
+                  extent: 28,
+                  radius: AppRadii.control,
+                  foregroundColor: palette.textTertiary,
+                  onPressed: widget.onClose,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    final grown = CurvedAnimation(parent: _grow, curve: Curves.easeOutCubic);
+    return Semantics(
+      key: const ValueKey('focus-tip'),
+      container: true,
+      explicitChildNodes: true,
+      label: 'Tip',
+      child: FadeTransition(
+        opacity: grown,
+        child: still
+            ? card
+            : ScaleTransition(
+                scale: Tween(begin: 0.92, end: 1.0).animate(grown),
+                alignment: Alignment.topLeft,
+                child: card,
+              ),
+      ),
+    );
+  }
 }

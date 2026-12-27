@@ -166,6 +166,9 @@ Future<void> pumpForGolden(
   /// restart leaves it: the rail's mark with no toast.
   bool keptOnTop = false,
 
+  /// A later session on this device, so Focus mode's tip is due.
+  bool focusTipDue = false,
+
   /// Drawings in the store, the newest pinned, for the Drawings space.
   bool withDrawings = false,
 
@@ -248,6 +251,7 @@ Future<void> pumpForGolden(
   if (!firstRun) store.data[Onboarding.storeKey] = Onboarding.welcomeRevision;
   if (!onboarding) store.data[Onboarding.setupKey] = true;
   if (keptOnTop) store.data['alwaysOnTop.v1'] = true;
+  if (focusTipDue) store.data['focusModeTipSessions.v1'] = 1;
   store.data['rates.v1'] = RateSnapshot(
     base: 'USD',
     date: '01 Sep 2026',
@@ -1206,6 +1210,36 @@ void main() {
         find.byType(KapyNotesApp),
         matchesGoldenFile(
           'goldens/desktop_${brightness.name}_focus_mode_row.png',
+        ),
+      );
+    });
+  }
+
+  for (final brightness in Brightness.values) {
+    // Focus mode's one tip (KAP-1032), under the way to the list just after
+    // the list was hidden.
+    testWidgets('desktop ${brightness.name} focus mode tip', (tester) async {
+      await pumpForGolden(
+        tester,
+        size: const Size(1000, 640),
+        brightness: brightness,
+        focusTipDue: true,
+      );
+      // The notes list hidden with its keys.
+      final keys = ShortcutPrefs.defaultFor(ShortcutAction.toggleSidebar)!;
+      final command = keys.meta
+          ? LogicalKeyboardKey.metaLeft
+          : LogicalKeyboardKey.controlLeft;
+      await tester.sendKeyDownEvent(command);
+      await tester.sendKeyEvent(keys.logicalKey);
+      await tester.sendKeyUpEvent(command);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(find.byType(FocusTip), findsOneWidget);
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile(
+          'goldens/desktop_${brightness.name}_focus_mode_tip.png',
         ),
       );
     });
