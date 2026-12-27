@@ -404,18 +404,6 @@ class MeetingNotification {
       actions: const [('not-now', 'Not now'), ('record', 'Record')],
       urgency: NoticeUrgency.critical,
     ),
-    ControlFirstTime() => const DesktopNotice(
-      title: 'Before your first recording',
-      body:
-          'In many places everyone on a call has to agree to be '
-          'recorded. Kapy can copy a short line for you to paste in '
-          'the chat, each time.',
-      actions: [
-        ('record-without-line', 'Record without it'),
-        ('copy-and-record', 'Copy the line and record'),
-      ],
-      urgency: NoticeUrgency.critical,
-    ),
     ControlStarted(byItself: true, :final meeting, :final line) =>
       DesktopNotice(
         title: meeting?.title.trim().isNotEmpty ?? false
@@ -520,7 +508,7 @@ class MeetingNotification {
   /// come back: nothing goes on unseen.
   Future<void> _unseen(ControlFace face) async {
     switch (face) {
-      case ControlAsking() || ControlFirstTime():
+      case ControlAsking():
         control.notNow();
       case ControlStarted(byItself: true):
         await control.dontRecord();
@@ -570,10 +558,6 @@ class MeetingNotification {
         control.notNow();
       case 'record':
         unawaited(_quietly(control.record));
-      case 'record-without-line':
-        unawaited(_quietly(control.recordWithoutLine));
-      case 'copy-and-record':
-        unawaited(_quietly(control.copyLineAndRecord));
       case 'dont-record':
         unawaited(control.dontRecord());
       case 'off-the-record':
@@ -611,7 +595,7 @@ class MeetingNotification {
     _id = 0;
     if (acted) return _run(_update);
     switch (face) {
-      case ControlAsking() || ControlFirstTime():
+      case ControlAsking():
         control.notNow();
       case ControlFailed():
         control.dismiss();

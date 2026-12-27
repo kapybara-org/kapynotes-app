@@ -164,11 +164,14 @@ MeetingAudio::MeetingAudio(flutter::BinaryMessenger* messenger) {
             call_sink_ = std::move(sink);
             watcher_ = std::make_unique<CallWatcher>(
                 [this](CallWatcher::Change change, const MicUser& user) {
+                  using Change = CallWatcher::Change;
+                  const bool playing = change == Change::kPlaying;
+                  const char* type = change == Change::kStarted ? "started"
+                                     : change == Change::kEnded ? "ended"
+                                                                : "playing";
                   EncodableValue message(EncodableMap{
-                      {EncodableValue("type"),
-                       EncodableValue(change == CallWatcher::Change::kStarted
-                                          ? "started"
-                                          : "ended")},
+                      {EncodableValue("type"), EncodableValue(type)},
+                      {EncodableValue("playing"), EncodableValue(playing)},
                       {EncodableValue("pid"),
                        EncodableValue(static_cast<int>(user.pid))},
                       {EncodableValue("bundleId"),

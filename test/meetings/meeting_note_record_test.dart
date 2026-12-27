@@ -82,7 +82,7 @@ void main() {
   late MeetingControl control;
 
   setUp(() {
-    prefs = MeetingPrefs(MemoryLocalStore())..chatLineAsked = true;
+    prefs = MeetingPrefs(MemoryLocalStore());
     recorder = _Recorder();
     control = MeetingControl(
       recorder: recorder,
@@ -137,18 +137,6 @@ void main() {
     expect(find.text('0:00'), findsOneWidget);
     expect(find.text('Stop'), findsOneWidget);
     await end(tester);
-  });
-
-  testWidgets('the first recording asks about the line first, up top', (
-    tester,
-  ) async {
-    prefs.chatLineAsked = false;
-    await pump(tester, _meeting());
-    await tester.tap(key('note-meeting-record'));
-    await tester.pump();
-    expect(recorder.asked, isEmpty);
-    expect(control.face, isA<ControlFirstTime>());
-    expect(key('note-meeting-record'), findsNothing);
   });
 
   testWidgets('off the record and back, then Stop', (tester) async {

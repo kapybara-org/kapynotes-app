@@ -35,6 +35,7 @@ import 'audio/noise_removals.dart';
 import 'audio/recording_file.dart';
 import 'audio/voice_player.dart';
 import 'data/voice_prefs.dart';
+import 'meetings/call_sense.dart';
 import 'meetings/linux_meeting_audio.dart';
 import 'meetings/meeting_audio.dart';
 import 'meetings/meeting_control.dart';
@@ -356,6 +357,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   MeetingPrefs? _meetingPrefs;
   MeetingAudio? _meetingAudio;
   StreamSubscription<CallChange>? _meetingCalls;
+  CallSense? _meetingSense;
 
   /// Recording meetings, with the live control that shows it: only where
   /// the control can be shown, since nothing asks or records unseen.
@@ -1047,7 +1049,9 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     );
     if (surface == MeetingSurface.none) {
       if (!mounted) return;
-      _meetingCalls = audio.calls.listen((change) {
+      final sense = _meetingSense = CallSense();
+      _meetingCalls = audio.calls.listen(sense.add);
+      sense.calls.listen((change) {
         if (change is CallStarted) {
           prefs.sawApp(change.app.bundleId, change.app.name, DateTime.now());
         }
@@ -1143,7 +1147,9 @@ class _KapyNotesAppState extends State<KapyNotesApp>
         ),
       );
     }
-    unawaited(writer.placerReady());
+    // What a note says is still being written is picked up once the notes
+    // are read.
+    unawaited(Future(() => _hydration).then((_) => writer.placerReady()));
     await MeetingFolder.sweepSound(
       folder,
       prefs.keepSound,
@@ -1385,6 +1391,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
 
   Future<void> _finishRecordingThenFlush() async {
     await _meetingRecorder?.stop();
+    await _meetingNotes?.flush();
     await _recording.finishRecordingAndFlush();
     await _flushAfterHydration();
   }
@@ -1518,6 +1525,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       widget.desktopIntegration?.summonInstead = null;
     }
     _meetingLimit?.removeListener(_meetingRoomChanged);
+    _meetingSense?.dispose();
     _meetingPanel?.dispose();
     _meetingNotification?.dispose();
     _meetingNotes?.dispose();

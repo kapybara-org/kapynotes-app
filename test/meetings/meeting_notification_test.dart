@@ -179,9 +179,9 @@ void main() {
   late MeetingNotification notification;
   late List<String> opened;
 
-  void make(FakeAsync time, {bool asked = true}) {
+  void make(FakeAsync time) {
     opened = [];
-    prefs = MeetingPrefs(MemoryLocalStore())..chatLineAsked = asked;
+    prefs = MeetingPrefs(MemoryLocalStore());
     recorder = _Recorder();
     control = MeetingControl(
       recorder: recorder,
@@ -316,28 +316,6 @@ void main() {
         time.flushMicrotasks();
         expect(recorder.value, isA<Recording>());
         expect(notifications.current!.title, startsWith('Recording'));
-        dispose(time);
-      });
-    });
-
-    test('the first recording asks about the line, with the control’s '
-        'buttons', () {
-      fakeAsync((time) {
-        make(time, asked: false);
-        recorder.value = const Asked(_zoom);
-        time.flushMicrotasks();
-        notifications.press('record');
-        time.flushMicrotasks();
-        expect(notifications.current!.title, 'Before your first recording');
-        expect(notifications.current!.actions.map((a) => a.$2), [
-          'Record without it',
-          'Copy the line and record',
-        ]);
-        expect(notifications.current!.urgency, NoticeUrgency.critical);
-        notifications.press('record-without-line');
-        time.flushMicrotasks();
-        expect(recorder.value, isA<Recording>());
-        expect(prefs.offerChatLine, isFalse);
         dispose(time);
       });
     });

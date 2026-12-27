@@ -95,14 +95,9 @@ check "the call is asked about, with Not now and Record" '[[ $n == *"Kapy Notes:
 check "nothing records while asking" '! recording'
 check "the question is critical: its buttons show without hovering" '[[ $(urgent) == *"A call in Zoom Meeting"* ]]'
 shot 1-asked
-press Record >/dev/null; sleep 2
-n=$(notes); echo "$n"; shot 2-first-time
-if [[ $n == *"Copy the line and record"* ]]; then
-  press 'Copy the line and record' >/dev/null
-fi
-sleep 6
+press Record >/dev/null; sleep 6
 n=$(notes); echo "$n"; shot 3-recording
-check "recording, with a notification that stays, Off the record and Stop" '[[ $n == *"Recording / Line copied [Off the record,Stop] resident"* ]] && recording'
+check "recording, with a notification that stays, Off the record and Stop" '[[ $n == *"Recording / "*"[Off the record,Stop] resident"* ]] && recording'
 press 'Off the record' >/dev/null; sleep 3
 n=$(notes); echo "$n"; shot 4-off
 check "off the record: Resume and Stop, and nothing is captured" '[[ $n == *"Off the record / Nothing is recorded [Resume,Stop] resident"* ]] && ! recording'

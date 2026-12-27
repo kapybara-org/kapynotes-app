@@ -247,6 +247,20 @@ int64_t Filler(const std::wstring& dir, int64_t leave) {
   return size;
 }
 
+const char* ChangeName(CallWatcher::Change change) {
+  switch (change) {
+    case CallWatcher::Change::kStarted:
+      return "started";
+    case CallWatcher::Change::kEnded:
+      return "ended";
+    case CallWatcher::Change::kPlaying:
+      return "playing";
+    case CallWatcher::Change::kStoppedPlaying:
+      return "stopped playing";
+  }
+  return "";
+}
+
 void CheckWatch() {
   std::mutex mutex;
   std::vector<std::pair<CallWatcher::Change, MicUser>> seen;
@@ -271,10 +285,9 @@ void CheckWatch() {
       const double at = std::chrono::duration<double>(
                             std::chrono::steady_clock::now() - began)
                             .count();
-      Say(std::string(change == CallWatcher::Change::kStarted ? "call started"
-                                                              : "call ended") +
-          " pid " + std::to_string(user.pid) + " " + user.bundle_id + " \"" +
-          user.name + "\" at " + std::to_string(at));
+      Say(std::string("mic user ") + ChangeName(change) + " pid " +
+          std::to_string(user.pid) + " " + user.bundle_id + " \"" + user.name +
+          "\" at " + std::to_string(at));
       if (change == CallWatcher::Change::kStarted && noticed < 0 &&
           user.bundle_id == "kapyaudio.exe") {
         noticed = at;
@@ -296,13 +309,18 @@ void CheckWatch() {
     bool started = false, ended = false, own = false, closed_ended = false;
     for (const auto& [change, user] : seen) {
       if (user.pid == call.dwProcessId) {
-        (change == CallWatcher::Change::kStarted ? started : ended) = true;
+        if (change == CallWatcher::Change::kStarted) started = true;
+        if (change == CallWatcher::Change::kEnded) ended = true;
       }
       if (user.pid == closed.dwProcessId &&
           change == CallWatcher::Change::kEnded) {
         closed_ended = true;
       }
-      if (user.pid == GetCurrentProcessId()) own = true;
+      if (user.pid == GetCurrentProcessId() &&
+          (change == CallWatcher::Change::kStarted ||
+           change == CallWatcher::Change::kEnded)) {
+        own = true;
+      }
     }
     Expect(closed_ended, "a call app closed mid-call ended its call");
     CloseHandle(closed.hProcess);
@@ -342,7 +360,7 @@ void CheckCallApp() {
   };
   for (const Variant& variant : variants) {
     std::mutex mutex;
-    double started = -1, ended = -1;
+    double started = -1, ended = -1, played = -1;
     const auto began = std::chrono::steady_clock::now();
     PROCESS_INFORMATION app{};
     SetEnvironmentVariableW(L"KAPY_CALL_WINDOW", variant.window);
@@ -353,7 +371,9 @@ void CheckCallApp() {
         const double at = std::chrono::duration<double>(
                               std::chrono::steady_clock::now() - began)
                               .count();
-        (change == CallWatcher::Change::kStarted ? started : ended) = at;
+        if (change == CallWatcher::Change::kStarted) started = at;
+        if (change == CallWatcher::Change::kEnded) ended = at;
+        if (change == CallWatcher::Change::kPlaying && played < 0) played = at;
       });
       std::wstring line = variant.line;
       STARTUPINFOW startup{sizeof(startup)};
@@ -364,12 +384,17 @@ void CheckCallApp() {
     }
     std::lock_guard<std::mutex> lock(mutex);
     char text[160];
-    snprintf(text, sizeof(text), "%s: started at %.1f s, ended at %.1f s",
-             variant.name, started, ended);
+    snprintf(text, sizeof(text),
+             "%s: started at %.1f s, ended at %.1f s, played at %.1f s",
+             variant.name, started, ended, played);
     Say(text);
     Expect(
         started >= 0 && ended - started > 6,
         std::string(variant.name) + ": the call lasted while it held the mic");
+    if (variant.line.find(L"speakers") != std::wstring::npos) {
+      Expect(played >= 0,
+             std::string(variant.name) + ": it was seen playing as well");
+    }
     CloseHandle(app.hProcess);
     CloseHandle(app.hThread);
   }
@@ -650,10 +675,8 @@ int wmain(int argc, wchar_t** argv) {
   } else if (mode == L"watchlog") {
     // Beside the film: what the watcher sees, for as long as the film runs.
     CallWatcher watcher([](CallWatcher::Change change, const MicUser& user) {
-      Say(std::string(change == CallWatcher::Change::kStarted ? "started"
-                                                              : "ended") +
-          " pid " + std::to_string(user.pid) + " " + user.bundle_id +
-          " at unix ms " + std::to_string(UnixMs()));
+      Say(std::string(ChangeName(change)) + " pid " + std::to_string(user.pid) +
+          " " + user.bundle_id + " at unix ms " + std::to_string(UnixMs()));
     });
     // And each second, every session on the default microphone, as Windows
     // reports it.

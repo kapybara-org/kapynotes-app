@@ -150,9 +150,6 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('meeting-record')));
     await _settle(tester);
-    expect(control.face, isA<ControlFirstTime>());
-    await tester.tap(find.byKey(const ValueKey('meeting-record-without-line')));
-    await _settle(tester);
     expect(recorder.value, isA<Recording>());
     expect(panel.isShown, isTrue);
     await _shot('2-recording');
