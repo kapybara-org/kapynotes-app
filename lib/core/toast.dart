@@ -119,8 +119,16 @@ class Toast {
   /// Builds the toast on screen again once the frame has laid out what it
   /// keeps clear of, which has just come or gone: a clearance changes
   /// mid-build or as it goes, too soon to rebuild anything then.
-  static void _clearancesChanged() => WidgetsBinding.instance
-      .addPostFrameCallback((_) => _current?.markNeedsBuild());
+  static void _clearancesChanged() =>
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _current?.markNeedsBuild();
+        for (final place in _places) {
+          place._moved();
+        }
+      });
+
+  /// Every [ToastPlace] on screen, which moves when a toast would.
+  static final Set<_ToastPlaceState> _places = {};
 
   /// Widget tests usually call `pumpAndSettle` before inspecting a toast. A
   /// production lifetime animation would make that helper advance all the way
@@ -855,6 +863,22 @@ class ToastPlace extends StatefulWidget {
 }
 
 class _ToastPlaceState extends State<ToastPlace> {
+  @override
+  void initState() {
+    super.initState();
+    Toast._places.add(this);
+  }
+
+  @override
+  void dispose() {
+    Toast._places.remove(this);
+    super.dispose();
+  }
+
+  void _moved() {
+    if (mounted) setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
