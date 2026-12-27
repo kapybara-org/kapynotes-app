@@ -233,12 +233,20 @@ void main() {
 
     final question = placed();
     expect(question, drawn());
-    await tester.tap(find.byKey(const ValueKey('meeting-record')));
+    prefs.offerChatLine = true;
+    recorder.value = Recording(
+      call: _zoom,
+      startedAt: DateTime.now(),
+      hearing: MeetingHearing.callAndRoom,
+    );
     await tester.pumpAndSettle();
-    expect(control.face, isA<ControlFirstTime>());
-    final sheet = placed();
-    expect(sheet.height, greaterThan(question.height));
-    expect(sheet, drawn());
+    expect(control.face, isA<ControlStarted>());
+    final started = placed();
+    expect(started.height, greaterThan(question.height));
+    expect(started, drawn());
+    await tester.pump(MeetingControl.startedFor);
+    recorder.value = const NotRecording();
+    await tester.pumpAndSettle();
   });
 
   testWidgets('a face shown again after the control was hidden is never '

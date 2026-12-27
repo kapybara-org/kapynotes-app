@@ -1,0 +1,165 @@
+import 'package:fake_async/fake_async.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/meetings/call_sense.dart';
+import 'package:kapy_notes/meetings/meeting_audio.dart';
+
+const _spokenly = CallApp(
+  pid: 1032,
+  bundleId: 'app.spokenly',
+  name: 'Spokenly',
+);
+const _siri = CallApp(pid: 872, bundleId: 'com.apple.CoreSpeech', name: '');
+const _zoom = CallApp(pid: 501, bundleId: 'us.zoom.xos', name: 'zoom.us');
+const _call = CallApp(pid: 640, bundleId: 'com.example.meet', name: 'Meet');
+const _chromeMic = CallApp(
+  pid: 710,
+  bundleId: 'com.google.Chrome',
+  name: 'Google Chrome',
+);
+const _chromeSound = CallApp(
+  pid: 711,
+  bundleId: 'com.google.Chrome',
+  name: 'Google Chrome',
+);
+
+void main() {
+  late CallSense sense;
+  late List<String> said;
+
+  void start({String own = ''}) {
+    sense = CallSense(ownBundleId: own);
+    said = [];
+    sense.calls.listen(
+      (change) => said.add(switch (change) {
+        CallStarted(:final app) => 'started ${app.pid}',
+        CallEnded(:final app) => 'ended ${app.pid}',
+        CallPlaying() => 'playing',
+      }),
+    );
+  }
+
+  void listen(CallApp app, {bool on = true}) =>
+      sense.add(on ? CallStarted(app) : CallEnded(app));
+  void play(CallApp app, {bool on = true}) =>
+      sense.add(CallPlaying(app, playing: on));
+
+  test('Spokenly dictating for half a minute is never a call', () {
+    fakeAsync((time) {
+      start();
+      listen(_spokenly);
+      time.elapse(const Duration(seconds: 30));
+      listen(_spokenly, on: false);
+      expect(said, isEmpty);
+    });
+  });
+
+  test('Siri’s listener, on and off, is never a call, even while sound '
+      'plays', () {
+    fakeAsync((time) {
+      start();
+      for (var i = 0; i < 3; i++) {
+        listen(_siri);
+        play(_siri);
+        time.elapse(const Duration(seconds: 40));
+        play(_siri, on: false);
+        listen(_siri, on: false);
+        time.elapse(const Duration(seconds: 5));
+      }
+      expect(said, isEmpty);
+    });
+  });
+
+  test('an app listening and playing for 3 s is a call, said once, until it '
+      'lets go of the microphone', () {
+    fakeAsync((time) {
+      start();
+      listen(_call);
+      play(_call);
+      time.elapse(const Duration(milliseconds: 2900));
+      expect(said, isEmpty);
+      time.elapse(const Duration(milliseconds: 100));
+      expect(said, ['started 640']);
+      play(_call, on: false);
+      time.elapse(const Duration(minutes: 1));
+      expect(said, ['started 640'], reason: 'nobody speaking for a minute');
+      listen(_call, on: false);
+      expect(said, ['started 640', 'ended 640']);
+    });
+  });
+
+  test('half a second of microphone, then sound, is no call', () {
+    fakeAsync((time) {
+      start();
+      listen(_call);
+      time.elapse(const Duration(milliseconds: 500));
+      listen(_call, on: false);
+      play(_call);
+      time.elapse(const Duration(seconds: 10));
+      expect(said, isEmpty);
+    });
+  });
+
+  test('a calling app counts on the microphone alone, with nobody speaking '
+      'yet', () {
+    fakeAsync((time) {
+      start();
+      listen(_zoom);
+      time.elapse(const Duration(seconds: 3));
+      expect(said, ['started 501']);
+    });
+  });
+
+  test('a browser call: the helper that listens and the one that plays are '
+      'one app', () {
+    fakeAsync((time) {
+      start();
+      listen(_chromeMic);
+      time.elapse(const Duration(seconds: 2));
+      play(_chromeSound);
+      time.elapse(const Duration(seconds: 2));
+      expect(said, isEmpty);
+      time.elapse(const Duration(seconds: 1));
+      expect(said, ['started 710']);
+      play(_chromeSound, on: false);
+      listen(_chromeMic, on: false);
+      expect(said, ['started 710', 'ended 710']);
+    });
+  });
+
+  test('Kapy Notes’ own listening is never a call', () {
+    fakeAsync((time) {
+      start(own: 'com.kapybara.kapynotes');
+      const own = CallApp(
+        pid: 9,
+        bundleId: 'com.kapybara.kapynotes',
+        name: 'Kapy Notes',
+      );
+      listen(own);
+      play(own);
+      time.elapse(const Duration(seconds: 30));
+      expect(said, isEmpty);
+    });
+  });
+
+  test('an app is named as a person knows it, never by an id', () {
+    expect(callAppName(_zoom), 'zoom.us');
+    expect(callAppName(_siri), isNull);
+    expect(
+      callAppName(
+        const CallApp(
+          pid: 1,
+          bundleId: 'com.apple.CoreSpeech',
+          name: 'com.apple.CoreSpeech',
+        ),
+      ),
+      isNull,
+    );
+    expect(
+      callAppName(const CallApp(pid: 1, bundleId: '', name: 'org.x.helper')),
+      isNull,
+    );
+    expect(isSystemListener('com.apple.CoreSpeech'), isTrue);
+    expect(isSystemListener('com.apple.FaceTime'), isFalse);
+    expect(isSystemListener('com.apple.Safari'), isFalse);
+  });
+}

@@ -109,6 +109,7 @@ class MacMeetingAudio implements MeetingAudio {
     return switch (event['type']) {
       'started' => CallStarted(app),
       'ended' => CallEnded(app),
+      'playing' => CallPlaying(app, playing: event['playing'] == true),
       _ => null,
     };
   }

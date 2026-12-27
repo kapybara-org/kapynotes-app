@@ -6139,6 +6139,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     setUpSpeech: widget.meetingNotes == null
         ? null
         : () => _showSettings(section: SettingsSection.voice),
+    writeAgain: widget.meetingNotes?.writeAgain,
+    hasSound: widget.meetingNotes?.hasSound,
     child: _calendars == null
         ? child
         : MeetingLineScope(

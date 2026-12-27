@@ -52,7 +52,7 @@ void main() {
   CalendarEvent? meetingNow;
 
   setUp(() {
-    prefs = MeetingPrefs(MemoryLocalStore());
+    prefs = MeetingPrefs(MemoryLocalStore())..offerChatLine = true;
     recorder = MeetingRecorder(
       audio: FakeMeetingAudio(),
       folders: () => throw StateError('never records here'),
@@ -225,23 +225,6 @@ void main() {
     expect(find.byType(Text), findsNothing);
   });
 
-  testWidgets('the first Record shows the sheet about telling the others', (
-    tester,
-  ) async {
-    recorder.value = const Asked(_zoom);
-    await pump(tester);
-    await tester.tap(find.byKey(const ValueKey('meeting-record')));
-    await tester.pump();
-    expect(find.text('Before your first recording'), findsOneWidget);
-    expect(
-      find.textContaining('everyone on a call has to agree'),
-      findsOneWidget,
-    );
-    expect(find.text('Record without it'), findsOneWidget);
-    expect(find.text('Copy the line and record'), findsOneWidget);
-    expect(recorder.value, isA<Asked>());
-  });
-
   testWidgets('a started recording shows the line to paste', (tester) async {
     recorder.value = _recording();
     await pump(tester);
@@ -346,13 +329,6 @@ void main() {
     await press('Not now');
     expect(recorder.value, isA<NotRecording>());
 
-    recorder.value = const Asked(_zoom);
-    await pump(tester);
-    await press('Record');
-    expect(find.text('Before your first recording'), findsOneWidget);
-    canPress('Copy the line and record');
-    canPress('Record without it');
-
     recorder.value = _recording();
     await pump(tester);
     await tester.pump(MeetingControl.startedFor);
@@ -430,7 +406,7 @@ void main() {
       control.dispose();
       control = MeetingControl(
         recorder: refusing,
-        prefs: prefs..chatLineAsked = true,
+        prefs: prefs,
         copy: (text) async => copied.add(text),
         microphoneSettings: microphoneSettingsUrl() != null,
       );
@@ -460,7 +436,7 @@ void main() {
     control.dispose();
     control = MeetingControl(
       recorder: refusing,
-      prefs: prefs..chatLineAsked = true,
+      prefs: prefs,
       copy: (text) async => copied.add(text),
       microphoneSettings: microphoneSettingsUrl() != null,
     );

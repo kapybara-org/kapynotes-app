@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -5,6 +6,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/answer_engine.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
+import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/meetings/meeting_folder.dart';
@@ -29,8 +31,14 @@ class _Words implements Transcriber {
   /// Runs while each track is written down: time passing, say.
   void Function()? during;
 
+  /// What each track waits for before its words come.
+  Future<void>? hold;
+
   /// Runs each time it's asked whether it's ready.
   void Function()? asked;
+
+  /// Never answers, as a speech service that stopped would.
+  bool never = false;
 
   @override
   Future<TranscriberReadiness> readiness() async {
@@ -46,7 +54,9 @@ class _Words implements Transcriber {
   }) async {
     final name = audio.uri.pathSegments.last;
     heard.add(name);
+    if (never) return Completer<TranscriptDraft>().future;
     during?.call();
+    if (hold case final waiting?) await waiting;
     if (fail case final error?) throw error;
     return TranscriptDraft(
       engine: 'sherpa/parakeet-tdt-0.6b-v3-int8',
@@ -153,6 +163,23 @@ String _outline({String summary = 'Launch moves to the 22nd.'}) => jsonEncode({
   ],
 });
 
+/// Waits, a little at a time, for what files on disk make true.
+Future<void> _until(bool Function() met) async {
+  for (var i = 0; i < 200 && !met(); i++) {
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+  }
+  expect(met(), isTrue);
+}
+
+/// A store whose changes reach the disk only when it's flushed, as the
+/// app's do on a timer.
+class _HeldStore extends MemoryLocalStore {
+  final Map<String, Object?> onDisk = {};
+
+  @override
+  Future<void> flush() async => onDisk.addAll(data);
+}
+
 void main() {
   late Directory root;
   late NotesStore notes;
@@ -177,13 +204,23 @@ void main() {
     if (await root.exists()) await root.delete(recursive: true);
   });
 
-  MeetingNotes writer({bool disposedAfter = true}) {
+  MeetingNotes writer({
+    bool disposedAfter = true,
+    bool withFolders = false,
+    LocalStore? on,
+    String device = 'Sanjay’s MacBook Air',
+    Duration? wordsTakeAtMost,
+  }) {
     final made = MeetingNotes(
-      store: store,
+      store: on ?? store,
       notes: notes,
       transcriber: () => words,
       ai: () => ai,
-      device: () => 'Sanjay’s MacBook Air',
+      device: () => device,
+      folders: withFolders ? () async => root : null,
+      wordsTakeAtMost: wordsTakeAtMost == null
+          ? MeetingNotes.wordsTakeAtMostHere
+          : (_) => wordsTakeAtMost,
       now: () => now,
     );
     made.placer = (ref, about, _) async {
@@ -342,6 +379,88 @@ void main() {
     expect(only().stage, MeetingNoteStage.done);
     expect(next.jobs, isEmpty);
     expect(store.data['meetingNotes.v1'], isEmpty);
+  });
+
+  group('a quit before the jobs reached the disk', () {
+    /// The first launch, gone while the words were being written down, its
+    /// note saying so, and with no job left on disk to write them.
+    Future<void> quitWhileWriting() async {
+      final first = writer(disposedAfter: false, withFolders: true);
+      words.hold = Completer<void>().future;
+      unawaited(record(first));
+      await _until(() => words.heard.isNotEmpty);
+      first.dispose();
+      words.hold = null;
+      expect(only().stage, MeetingNoteStage.words);
+      store.data.remove('meetingNotes.v1');
+    }
+
+    test('the next launch writes it up from its sound', () async {
+      await quitWhileWriting();
+      final next = writer(withFolders: true);
+      await next.placerReady();
+      expect(only().stage, MeetingNoteStage.done);
+      expect(only().transcript!.segments, hasLength(6));
+      expect(next.jobs, isEmpty);
+    });
+
+    test('with its sound gone, it says it couldn’t be written down, and '
+        'offers nothing to try again', () async {
+      await quitWhileWriting();
+      await root.delete(recursive: true);
+      final next = writer(withFolders: true);
+      await next.placerReady();
+      expect(only().stage, MeetingNoteStage.unwritten);
+      expect(next.jobs, isEmpty);
+      expect(await next.hasSound(only()), isFalse);
+      expect(await next.writeAgain(notes.notes.single.id, only()), isFalse);
+    });
+
+    test('one another computer recorded is left to it', () async {
+      await quitWhileWriting();
+      await root.delete(recursive: true);
+      final next = writer(withFolders: true, device: 'Desk Mac');
+      await next.placerReady();
+      expect(only().stage, MeetingNoteStage.words);
+      expect(next.jobs, isEmpty);
+    });
+
+    test('a quit waits for the recording just ended to have its job on '
+        'disk, not for its words', () async {
+      final held = _HeldStore();
+      final hanging = Completer<void>();
+      final made = writer(on: held, withFolders: true);
+      words.hold = hanging.future;
+      final tracks = await MeetingFolder(await _finishedFolder(root)).finish();
+      unawaited(made.add(tracks!, about));
+      await made.flush();
+      expect(held.onDisk['meetingNotes.v1'], hasLength(1));
+      hanging.complete();
+    });
+  });
+
+  test('words that never come are tried again, then said to be unwritten, '
+      'and Try again writes them', () async {
+    final made = writer(
+      withFolders: true,
+      wordsTakeAtMost: const Duration(milliseconds: 20),
+    );
+    words.never = true;
+    await record(made);
+    expect(only().stage, MeetingNoteStage.words);
+    expect(made.jobs.single.attempts, 1);
+    for (var i = 1; i < MeetingNotes.maxAttempts; i++) {
+      now = now.add(MeetingNotes.longestWait);
+      await made.drain();
+    }
+    expect(only().stage, MeetingNoteStage.unwritten);
+    expect(made.jobs, isEmpty);
+    expect(await made.hasSound(only()), isTrue);
+
+    words.never = false;
+    expect(await made.writeAgain(notes.notes.single.id, only()), isTrue);
+    await _until(() => only().stage == MeetingNoteStage.done);
+    expect(only().transcript!.segments, hasLength(6));
   });
 
   test('no room for a note: it waits, says so once, even after a quit, '
