@@ -4244,6 +4244,41 @@ void main() {
           matchesGoldenFile('goldens/tasks_bar_${step}_macos_dark.png'),
         );
       }
+      // Past the Mac's window buttons the smallest windows have less
+      // room: there the date gives way, and "Today" and "0 of 6" stay
+      // whole (rc-log741 add.8).
+      final band = find.descendant(
+        of: find.byKey(const ValueKey('tasks-band-title')),
+        matching: find.byType(Text),
+      );
+      for (final (width, dated) in const [(408.0, true), (400.0, false)]) {
+        tester.view.physicalSize = Size(width, 760);
+        await tester.pumpAndSettle();
+        expect(form(tester), 'shorter', reason: 'at $width');
+        expect(band, findsNWidgets(dated ? 2 : 1), reason: 'at $width');
+        expect(tester.widget<Text>(band.first).data, 'Today');
+        for (final words in tester.renderObjectList<RenderParagraph>(
+          find.descendant(
+            of: find.byKey(const ValueKey('page-toolbar')),
+            matching: find.byType(RichText),
+          ),
+        )) {
+          expect(words.didExceedMaxLines, isFalse);
+          expect(
+            words.size.width,
+            greaterThanOrEqualTo(
+              words.getMaxIntrinsicWidth(double.infinity) - 0.5,
+            ),
+            reason: '${words.text.toPlainText()} is whole at $width',
+          );
+        }
+        await expectLater(
+          find.byKey(const ValueKey('page-toolbar')),
+          matchesGoldenFile(
+            'goldens/tasks_bar_${width.toInt()}_macos_dark.png',
+          ),
+        );
+      }
     });
 
     testWidgets('an iPad mini upright with the list open', (tester) async {

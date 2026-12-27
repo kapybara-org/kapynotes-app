@@ -55,13 +55,15 @@ TextStyle _chrome(double size, double line, FontWeight weight, Color color) =>
 /// What decides how much of a page's top the toolbar takes: whether it has
 /// [tabs], and what its row holds before them ([PageToolbar.tabsOwnRow]),
 /// or with a path in their place, whether a day stands at its end
-/// ([PageToolbar.pathOwnRow]).
+/// ([PageToolbar.pathOwnRow]); and how far in from the page's left the
+/// toolbar starts, past a Mac's window buttons ([lead]).
 typedef ToolbarLayout = ({
   bool tabs,
   bool listVisible,
   bool underList,
   bool offersNew,
   bool dated,
+  double lead,
 });
 
 /// A [PageToolbar.crumb] that knows how much of the row it needs whole, as
@@ -69,6 +71,10 @@ typedef ToolbarLayout = ({
 abstract interface class ToolbarCrumb {
   /// The least width that shows it whole, at the text's size.
   double leastWidth(BuildContext context);
+
+  /// The least width of its shortest form, which it takes with less room
+  /// than [leastWidth] gives, before the page's own actions say their least.
+  double shortestWidth(BuildContext context);
 }
 
 /// The window's one toolbar row over the page (Liquid Glass, Final M1): the
@@ -241,9 +247,19 @@ class PageToolbar extends StatelessWidget {
         ChromeCapsule.outer + (height - ChromeCapsule.outer) / 2,
       );
 
-  /// How much of the page's top a toolbar laid out as [toolbar] takes in a
-  /// window [width] wide: its row, and the tabs' own where they take one.
+  /// How much of the page's top a toolbar laid out as [toolbar] takes on a
+  /// page [width] wide: its row, and the tabs' own where they take one.
   static double extentOf(
+    BuildContext context, {
+    required double width,
+    required ToolbarLayout toolbar,
+  }) => _extentOf(
+    context,
+    width: math.max(0.0, width - toolbar.lead),
+    toolbar: toolbar,
+  );
+
+  static double _extentOf(
     BuildContext context, {
     required double width,
     required ToolbarLayout toolbar,
@@ -551,6 +567,12 @@ class PageToolbar extends StatelessWidget {
             },
           )
         : 0.0;
+    final crumbShortRoom = switch (crumb) {
+      final ToolbarCrumb measured when tabs == null => measured.shortestWidth(
+        context,
+      ),
+      _ => crumbRoom,
+    };
     final updates = this.updates;
     final folded = RowFold.of(context);
     final right = _right(context);
@@ -594,7 +616,9 @@ class PageToolbar extends StatelessWidget {
                 reserve: (stage) => below
                     ? 0
                     : tabs == null && crumb != null
-                    ? crumbRoom
+                    ? stage >= _TrailingStage.crumbShort.index
+                          ? crumbShortRoom
+                          : crumbRoom
                     // A path gives way, its words and then its icon, before
                     // the calendar does (rc-log741 add.2).
                     : tabs == null && stage >= _TrailingStage.tabsFolded.index
@@ -741,7 +765,8 @@ class PageToolbar extends StatelessWidget {
         onMore != null && stage.index >= _TrailingStage.toolsInMore.index;
     final room = switch (stage) {
       _TrailingStage.actionsShort => ActionsRoom.short,
-      _TrailingStage.actionsShorter => ActionsRoom.shorter,
+      _TrailingStage.actionsShorter ||
+      _TrailingStage.crumbShort => ActionsRoom.shorter,
       _TrailingStage.actionsLeast => ActionsRoom.least,
       _ => ActionsRoom.whole,
     };
@@ -1486,7 +1511,8 @@ class RowEdge extends StatelessWidget {
 /// into the actions' capsule, Update moves into More, then Kapy AI; the
 /// tabs fold to the open note's name and the count, then the calculations
 /// switch and the calendar move into More, and last of all a page's own
-/// actions say less, then less again, then the least.
+/// actions say less, then less again, and the crumb before them takes its
+/// shortest form, then they say the least.
 enum _TrailingStage {
   whole,
   tabShort,
@@ -1502,6 +1528,10 @@ enum _TrailingStage {
   toolsInMore,
   actionsShort,
   actionsShorter,
+
+  /// A [ToolbarCrumb] in its shortest form, as Tasks' Today without its
+  /// date, so its actions keep their count (rc-log741 add.8).
+  crumbShort,
   actionsLeast,
 }
 

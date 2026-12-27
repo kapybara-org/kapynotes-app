@@ -5024,23 +5024,24 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// they reach onto it: past the rail's pane, beside which the page starts
   /// when the list is hidden or over it, and over the page's corner while
   /// only the note shows. In full screen they are in the menu bar instead.
-  Widget _clearOfWindowButtons(Widget row) {
+  Widget _clearOfWindowButtons(Widget row) => Padding(
+    padding: EdgeInsets.only(left: _pastWindowButtons),
+    child: row,
+  );
+
+  /// How far [_clearOfWindowButtons] moves a page's row in.
+  double get _pastWindowButtons {
     final pageStart = _justTheNote ? 0.0 : WindowPane.inset + SpacesRail.width;
     final under =
         WindowChrome.overlaysContent &&
         !WindowChrome.fullScreen.value &&
         !(_listFits && _listShown);
-    return Padding(
-      padding: EdgeInsets.only(
-        left: under
-            ? math.max(
-                0,
-                WindowChrome.trafficLightsWidth - PageToolbar.inset - pageStart,
-              )
-            : 0,
-      ),
-      child: row,
-    );
+    return under
+        ? math.max(
+            0,
+            WindowChrome.trafficLightsWidth - PageToolbar.inset - pageStart,
+          )
+        : 0;
   }
 
   /// Shares whatever note is open, for Share in the page's More and the
@@ -7271,6 +7272,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       underList: false,
       offersNew: true,
       dated: _pageDated,
+      lead: _pastWindowButtons,
     );
     return Material(
       color: context.palette.isGlass
@@ -7338,6 +7340,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       underList: !listFits && listShown,
                       offersNew: true,
                       dated: pageDate != null,
+                      lead: _pastWindowButtons,
                     );
                     final assistant = _kapyAiButton(
                       extent: PageToolbar.buttonExtent,
