@@ -89,9 +89,10 @@ Future<String?> showNotebookMenu(
   ),
 );
 
-/// A notebook's one menu on a computer (KAP-1008): on its row's ⋯, a right
-/// click on its row, card or pin, the menu key, and its page's ⋯. [inside]
-/// is false at the deepest level, where nothing more can go inside.
+/// A notebook's one menu on a computer or a tablet (KAP-1008): on its row's
+/// ⋯, a right click or a finger's hold on its row, card or pin, the menu
+/// key, and its page's ⋯. Keys are named only where there is a pointer.
+/// [inside] is false at the deepest level, where nothing more can go inside.
 List<List<KapyMenuAction>> desktopNotebookActions({
   required bool pinned,
   required bool inside,
