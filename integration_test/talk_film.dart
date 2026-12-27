@@ -162,7 +162,7 @@ class _TimedAudio implements TalkAudio {
   bool get playing => _audio.playing;
 
   @override
-  Future<void> close() => _audio.close();
+  Future<void> close({Uint8List? tone}) => _audio.close(tone: tone);
 
   @override
   void showOutside(TalkOutside state, {required DateTime began}) =>

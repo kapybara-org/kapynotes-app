@@ -1031,6 +1031,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
     if (state == AppLifecycleState.resumed) {
       _kapyAi?.checkTalk();
+      _kapyAi?.talk?.cameBack();
       _beginOpenSession();
       _startNewDay();
       _watchMidnight();

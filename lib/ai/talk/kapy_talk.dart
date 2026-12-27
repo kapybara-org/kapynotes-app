@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
@@ -9,6 +10,7 @@ import 'talk_hearing.dart';
 import 'talk_voice.dart';
 import 'talk_protocol.dart';
 import 'talk_socket.dart';
+import 'talk_wake.dart';
 
 /// What a talk needs from the rest of Kapy AI: what Kapy may read, and what
 /// to do with an answer.
@@ -75,6 +77,7 @@ enum TalkStop {
   elsewhere,
   usedUp,
   tooLong,
+  quiet,
   replaced,
   lost,
 }
@@ -95,7 +98,9 @@ class KapyTalk extends ChangeNotifier {
     DateTime Function()? now,
     double speed = 1,
     ValueChanged<double>? onSpeed,
+    Stream<void>? networkChanges,
   }) : _connect = connect,
+       _networkChanges = networkChanges,
        _audio = audio,
        _voice = TalkVoice(audio, speed: speed),
        _host = host,
@@ -104,6 +109,7 @@ class KapyTalk extends ChangeNotifier {
        _onSpeed = onSpeed;
 
   final TalkConnector _connect;
+  final Stream<void>? _networkChanges;
   final TalkAudio _audio;
   final TalkVoice _voice;
   final TalkHost _host;
@@ -116,6 +122,31 @@ class KapyTalk extends ChangeNotifier {
 
   TalkConnection? _connection;
   final List<StreamSubscription<Object?>> _subscriptions = [];
+
+  /// What listens to the socket, apart: a rejoin replaces them.
+  final List<StreamSubscription<Object?>> _connectionSubscriptions = [];
+
+  /// What a rejoin names, from `ready`, and the last numbered frame got.
+  String? _talkId;
+  int _lastNumber = 0;
+
+  /// The latest turn whose voice came, and how many bytes of it.
+  ({int turn, int bytes})? _heard;
+
+  /// When anything last came from the server.
+  DateTime _lastHeard = DateTime.fromMillisecondsSinceEpoch(0);
+  Timer? _deadCheck;
+
+  /// Whether the connection was lost and the talk is rejoining it: the
+  /// sound and the words stay, and nothing is sent meanwhile.
+  bool get reconnecting => _reconnecting;
+  bool _reconnecting = false;
+  DateTime? _lostAt;
+
+  /// While paused after a quiet spell: what listens for the person's voice,
+  /// on the phone alone, and whether it has carried the talk on.
+  TalkWake? _wake;
+  bool _waking = false;
   Timer? _alive;
   Timer? _contextTimer;
   Timer? _hearingCheck;
@@ -178,29 +209,13 @@ class KapyTalk extends ChangeNotifier {
     try {
       connection = await _connect();
     } on TalkRefused catch (refused) {
-      return _finish(switch (refused) {
-        TalkTimeUsedUp(:final usage) => () {
-          _usage = usage ?? _usage;
-          return TalkStop.usedUp;
-        }(),
-        TalkElsewhere() => TalkStop.elsewhere,
-        TalkSignedOut() => TalkStop.signedOut,
-        TalkProNeeded() => TalkStop.proNeeded,
-        TalkNotOffered() => TalkStop.notOffered,
-        TalkNotNow() => TalkStop.notNow,
-        TalkOffline() => TalkStop.offline,
-      });
+      return _finish(_stopOf(refused));
     }
     if (_stopped != null) {
       unawaited(connection.close());
       return;
     }
-    _connection = connection;
-    _subscriptions
-      ..add(connection.messages.listen(_onMessage, onDone: _onClosed))
-      ..add(
-        connection.voice.listen((frame) => _voice.add(frame.turn, frame.pcm)),
-      );
+    _attach(connection);
     final context = _host.context('');
     _contextSent = jsonEncode(context);
     final lang = _host.lang;
@@ -227,18 +242,131 @@ class KapyTalk extends ChangeNotifier {
             TalkPress.unmute => mute(false),
             TalkPress.end => unawaited(end()),
             TalkPress.call => pauseForCall(),
+            TalkPress.carryOn => unawaited(resume()),
           },
         ),
       );
+    final networkChanges = _networkChanges;
+    if (networkChanges != null) {
+      // Another network: this socket is gone with the last one, so the talk
+      // rejoins over the new one at once.
+      _subscriptions.add(
+        networkChanges.listen((_) {
+          if (_talkId != null && !_reconnecting) _lose();
+        }, onError: (Object _) {}),
+      );
+    }
     _showOutside();
     _hearingCheck = Timer.periodic(
       const Duration(seconds: 1),
       (_) => _checkHearing(),
     );
-    _alive = Timer.periodic(talkAlive, (_) {
+    _alive = Timer.periodic(const Duration(milliseconds: 500), (_) {
       if (_now().difference(_lastSent) >= talkAlive) _send({'t': 'alive'});
     });
+    _deadCheck = Timer.periodic(const Duration(milliseconds: 500), (_) {
+      if (_talkId == null || _reconnecting || _connection == null) return;
+      if (_now().difference(_lastHeard) >= talkDead) _lose();
+    });
   }
+
+  void _attach(TalkConnection connection) {
+    _connection = connection;
+    _lastHeard = _now();
+    _connectionSubscriptions
+      ..add(connection.messages.listen(_onMessage, onDone: _onClosed))
+      ..add(connection.voice.listen(_onVoice));
+  }
+
+  void _onVoice(({int turn, Uint8List pcm}) frame) {
+    _lastHeard = _now();
+    final heard = _heard;
+    _heard = (
+      turn: frame.turn,
+      bytes: (heard?.turn == frame.turn ? heard!.bytes : 0) + frame.pcm.length,
+    );
+    _voice.add(frame.turn, frame.pcm);
+  }
+
+  /// The socket is gone: keep the talk, its sound and what it shows, and
+  /// rejoin it over a new one, for as long as the server keeps it.
+  void _lose() {
+    if (_reconnecting || _stopped != null) return;
+    _reconnecting = true;
+    _lostAt = _now();
+    _dropConnection();
+    _hearing = '';
+    _showOutside();
+    notifyListeners();
+    unawaited(_rejoin());
+  }
+
+  void _dropConnection() {
+    for (final subscription in _connectionSubscriptions) {
+      unawaited(subscription.cancel());
+    }
+    _connectionSubscriptions.clear();
+    final connection = _connection;
+    _connection = null;
+    if (connection != null) {
+      _lastNumber = math.max(_lastNumber, connection.lastNumber);
+      unawaited(connection.close());
+    }
+  }
+
+  /// Tries again at once, then a little later each time, until the server
+  /// would no longer have the talk.
+  Future<void> _rejoin() async {
+    var wait = Duration.zero;
+    while (_stopped == null && _reconnecting) {
+      if (_now().difference(_lostAt!) >= talkRejoin) {
+        return _finish(TalkStop.lost, byItself: true);
+      }
+      if (wait > Duration.zero) await Future<void>.delayed(wait);
+      if (_stopped != null) return;
+      try {
+        final connection = await _connect();
+        if (_stopped != null) {
+          unawaited(connection.close());
+          return;
+        }
+        _attach(connection);
+        final heard = _heard;
+        _send({
+          't': 'rejoin',
+          'talk': _talkId,
+          'n': _lastNumber,
+          'heard': heard == null
+              ? null
+              : {'turn': heard.turn, 'bytes': heard.bytes},
+        });
+        _reconnecting = false;
+        _showOutside();
+        notifyListeners();
+        return;
+      } on TalkRefused catch (refused) {
+        if (refused is! TalkOffline && refused is! TalkNotNow) {
+          return _finish(_stopOf(refused), byItself: true);
+        }
+      }
+      wait = wait == Duration.zero
+          ? const Duration(milliseconds: 500)
+          : Duration(milliseconds: math.min(wait.inMilliseconds * 2, 4000));
+    }
+  }
+
+  TalkStop _stopOf(TalkRefused refused) => switch (refused) {
+    TalkTimeUsedUp(:final usage) => () {
+      _usage = usage ?? _usage;
+      return TalkStop.usedUp;
+    }(),
+    TalkElsewhere() => TalkStop.elsewhere,
+    TalkSignedOut() => TalkStop.signedOut,
+    TalkProNeeded() => TalkStop.proNeeded,
+    TalkNotOffered() => TalkStop.notOffered,
+    TalkNotNow() => TalkStop.notNow,
+    TalkOffline() => TalkStop.offline,
+  };
 
   void _onSound(Uint8List pcm) {
     if (_muted || _pausedForCall || _stopped != null) return;
@@ -246,6 +374,21 @@ class KapyTalk extends ChangeNotifier {
     _framesThisSecond = true;
     if (!_soundThisSecond && pcm.any((byte) => byte != 0)) {
       _soundThisSecond = true;
+    }
+    if (_reconnecting) return;
+    if (_phase == TalkPhase.paused && !_waking) {
+      // Paused after a quiet spell: the phone listens on its own and sends
+      // nothing, until the person speaks. Then the talk carries on, with
+      // the sound that began their words, all from after the pause began.
+      final wake = _wake ??= TalkWake();
+      if (!wake.hear(pcm)) return;
+      _waking = true;
+      _wake = null;
+      _send({'t': 'resume'});
+      for (final kept in wake.takeKept()) {
+        _connection?.sendSound(kept);
+      }
+      return;
     }
     _connection?.sendSound(pcm);
     _lastSent = _now();
@@ -312,6 +455,8 @@ class KapyTalk extends ChangeNotifier {
   void mute(bool muted) {
     if (_muted == muted || _stopped != null) return;
     _muted = muted;
+    // Nothing heard while muted is ever kept for carrying on.
+    _wake = null;
     if (muted) _unduck();
     _send({'t': 'mute', 'muted': muted});
     _showOutside();
@@ -337,6 +482,7 @@ class KapyTalk extends ChangeNotifier {
   void pauseForCall() {
     if (_stopped != null || _pausedForCall) return;
     _pausedForCall = true;
+    _wake = null;
     _voice.hushed = true;
     _unduck();
     _phase = TalkPhase.paused;
@@ -349,7 +495,7 @@ class KapyTalk extends ChangeNotifier {
   /// a call the sound is taken back first; while the phone still holds it,
   /// the talk stays paused for the call.
   Future<void> resume() async {
-    if (_phase != TalkPhase.paused || _carryingOn) return;
+    if (_phase != TalkPhase.paused || _carryingOn || _reconnecting) return;
     if (_pausedForCall) {
       _carryingOn = true;
       final bool back;
@@ -365,10 +511,18 @@ class KapyTalk extends ChangeNotifier {
       _voice.hushed = false;
       notifyListeners();
     }
+    _waking = true;
+    _wake = null;
     _send({'t': 'resume'});
   }
 
   bool _carryingOn = false;
+
+  /// The app came back to the front: a talk paused for a call carries on,
+  /// with no second tap, when the phone gives the sound back.
+  void cameBack() {
+    if (_pausedForCall) unawaited(resume());
+  }
 
   /// What Kapy may read changed: the next turn reads it.
   void contextChanged() => _sendContext(_hearing);
@@ -390,8 +544,17 @@ class KapyTalk extends ChangeNotifier {
 
   void _onMessage(TalkMessage message) {
     if (_stopped != null) return;
+    _lastHeard = _now();
+    final connection = _connection;
+    if (connection != null) {
+      _lastNumber = math.max(_lastNumber, connection.lastNumber);
+    }
     switch (message) {
-      case TalkReady(:final usage):
+      case TalkTick() || TalkAside():
+        // Alive; an aside is only Kapy's voice, which comes on its own.
+        return;
+      case TalkReady(:final usage, :final talk):
+        _talkId = talk;
         _usage = usage;
         _began ??= _now();
         _phase = _pausedForCall ? TalkPhase.paused : TalkPhase.listening;
@@ -405,6 +568,10 @@ class KapyTalk extends ChangeNotifier {
           TalkState.speaking => TalkPhase.speaking,
           TalkState.paused => TalkPhase.paused,
         };
+        // A quiet spell begins, or the talk went on: listening for the
+        // person starts afresh either way.
+        _wake = null;
+        _waking = false;
       case TalkPartial(:final text):
         _hearing = text;
         if (_ducked) {
@@ -458,11 +625,12 @@ class KapyTalk extends ChangeNotifier {
           TalkEnd.ended => TalkStop.ended,
           TalkEnd.usedUp => TalkStop.usedUp,
           TalkEnd.tooLong => TalkStop.tooLong,
+          TalkEnd.quiet => TalkStop.quiet,
           TalkEnd.replaced => TalkStop.replaced,
           TalkEnd.busy => TalkStop.elsewhere,
           TalkEnd.signedOut => TalkStop.signedOut,
           TalkEnd.failed || TalkEnd.server || TalkEnd.lost => TalkStop.lost,
-        });
+        }, byItself: reason != TalkEnd.ended);
     }
     _showOutside();
     notifyListeners();
@@ -476,6 +644,7 @@ class KapyTalk extends ChangeNotifier {
     final began = _began;
     if (_stopped != null || began == null) return;
     final state = switch (_phase) {
+      _ when _reconnecting => TalkOutside.reconnecting,
       TalkPhase.opening || TalkPhase.ended => null,
       TalkPhase.listening when _muted => TalkOutside.muted,
       TalkPhase.listening => TalkOutside.listening,
@@ -518,8 +687,12 @@ class KapyTalk extends ChangeNotifier {
     return made;
   }
 
+  /// The socket closed without the server's `end`: rejoin the talk, or,
+  /// before it had opened, it's lost.
   void _onClosed() {
-    if (_stopped == null) _finish(TalkStop.lost);
+    if (_stopped != null || _reconnecting) return;
+    if (_talkId == null) return _finish(TalkStop.lost, byItself: true);
+    _lose();
   }
 
   /// Ends the talk from this side.
@@ -573,23 +746,28 @@ class KapyTalk extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _finish(TalkStop why) {
+  /// [byItself]: the talk ended without the person ending it, so a short
+  /// tone says so to someone listening with the screen off.
+  void _finish(TalkStop why, {bool byItself = false}) {
     if (_stopped != null) return;
     _stopped = why;
     _phase = TalkPhase.ended;
+    _reconnecting = false;
+    _wake = null;
     _alive?.cancel();
+    _deadCheck?.cancel();
     _hearingCheck?.cancel();
     _contextTimer?.cancel();
     for (final subscription in _subscriptions) {
       unawaited(subscription.cancel());
     }
     _subscriptions.clear();
-    final connection = _connection;
-    _connection = null;
-    if (connection != null) unawaited(connection.close());
+    _dropConnection();
     if (_shownOutside != null) _audio.hideOutside();
     _voice.close();
-    unawaited(_audio.close());
+    unawaited(
+      _audio.close(tone: byItself && _began != null ? hangUpTone() : null),
+    );
     notifyListeners();
   }
 

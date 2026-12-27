@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io' show Directory, File, Platform;
 import 'dart:math';
 
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:file_selector/file_selector.dart' show XFile;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show TextRange;
@@ -2837,6 +2838,13 @@ class KapyAiController extends KapyAi {
       host: host,
       speed: _store.talkSpeed,
       onSpeed: (speed) => _store.talkSpeed = speed,
+      // Wi-Fi to mobile data and back: the talk rejoins over the new
+      // network at once rather than waiting to notice the old one is gone.
+      networkChanges: connect == null
+          ? Connectivity().onConnectivityChanged
+                .map((results) => results.map((r) => r.name).toSet().join(','))
+                .distinct()
+          : null,
     )..addListener(_notify);
     host.talk = talk;
     unawaited(talk.start());

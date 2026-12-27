@@ -111,11 +111,11 @@ class _MadeUpAudio implements TalkAudio {
   bool get playing => device?.playing ?? false;
 
   @override
-  Future<void> close() async {
+  Future<void> close({Uint8List? tone}) async {
     _ticks?.cancel();
     await _heard?.cancel();
     await _silence.close();
-    await device?.close();
+    await device?.close(tone: tone);
   }
 
   @override
