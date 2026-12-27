@@ -36,7 +36,7 @@ class DevicePlaceWords {
   final String? price;
 
   int get _count => places.places ?? proDevicePlaces;
-  bool get _addable => places.canAdd && price != null;
+  bool get _addable => !trial && places.canAdd && price != null;
 
   /// "Pro covers 3 devices", or the trial's.
   String get covers => trial
@@ -57,6 +57,14 @@ class DevicePlaceWords {
     return 'You’re signed in on ${places.used} already. Sign one out to use '
         'this $placeDeviceWord instead$add. Your notes come over as soon as '
         'it syncs.';
+  }
+
+  /// The choice's sentence when the line in the notes list opens it again,
+  /// under [cardTitle].
+  String get lineChoiceBody {
+    final add = _addable ? ', or add it for $price, once' : '';
+    return '$covers and you’re using ${places.used}. Sign one out and this '
+        '$placeDeviceWord takes its place$add.';
   }
 
   /// The card at the top of Account & sync, and the line in the notes list.
@@ -144,7 +152,7 @@ Future<void> showDeviceChoice(
       builder: (context) => _ChoicePage(
         account: account,
         billing: billing,
-        dismissLabel: afterSignIn ? 'Not now' : 'Close',
+        afterSignIn: afterSignIn,
       ),
     ),
   );
@@ -154,12 +162,12 @@ class _ChoicePage extends StatefulWidget {
   const _ChoicePage({
     required this.account,
     required this.billing,
-    required this.dismissLabel,
+    required this.afterSignIn,
   });
 
   final Account account;
   final Billing billing;
-  final String dismissLabel;
+  final bool afterSignIn;
 
   @override
   State<_ChoicePage> createState() => _ChoicePageState();
@@ -198,7 +206,8 @@ class _ChoicePageState extends State<_ChoicePage> {
       child: DeviceChoice(
         account: widget.account,
         billing: widget.billing,
-        dismissLabel: widget.dismissLabel,
+        dismissLabel: widget.afterSignIn ? 'Not now' : 'Close',
+        fromLine: !widget.afterSignIn,
         onDismiss: _close,
       ),
     ),
@@ -216,6 +225,7 @@ class DeviceChoice extends StatefulWidget {
     required this.billing,
     required this.dismissLabel,
     required this.onDismiss,
+    this.fromLine = false,
     this.now,
   });
 
@@ -223,6 +233,10 @@ class DeviceChoice extends StatefulWidget {
   final Billing billing;
   final String dismissLabel;
   final VoidCallback onDismiss;
+
+  /// Opened again from the line in the notes list, so it leads with why this
+  /// device isn't syncing rather than with what Pro covers.
+  final bool fromLine;
 
   /// For a test; the clock otherwise.
   final DateTime? now;
@@ -368,7 +382,7 @@ class _DeviceChoiceState extends State<DeviceChoice> {
         ),
         SizedBox(height: touch ? 18 : 14),
         Text(
-          words.title,
+          widget.fromLine ? words.cardTitle : words.title,
           key: const ValueKey('device-choice-title'),
           textAlign: TextAlign.center,
           style: chromeStyle(
@@ -380,9 +394,7 @@ class _DeviceChoiceState extends State<DeviceChoice> {
         ),
         SizedBox(height: touch ? 12 : 10),
         Text(
-          trial
-              ? DevicePlaceWords(words.places, trial: true).choiceBody
-              : words.choiceBody,
+          widget.fromLine ? words.lineChoiceBody : words.choiceBody,
           key: const ValueKey('device-choice-body'),
           textAlign: TextAlign.center,
           style: chromeStyle(
@@ -577,8 +589,9 @@ class _BrowserWait extends StatelessWidget {
     final accent = Theme.of(context).colorScheme.primary;
     return Center(
       key: const ValueKey('device-browser-wait'),
-      child: ConstrainedBox(
+      child: Container(
         constraints: const BoxConstraints(maxWidth: 420),
+        padding: const EdgeInsets.symmetric(vertical: 96),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
