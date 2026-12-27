@@ -392,7 +392,8 @@ class _CalendarsPaneState extends State<CalendarsPane> {
                 ..._menuBarChoices(source, prefs),
             ],
           ),
-          if (prefs.menuBarMeetings != MenuBarMeetings.off)
+          if (prefs.menuBarMeetings != MenuBarMeetings.off &&
+              _menuBarCalendars(source, prefs).isNotEmpty)
             const SettingsNote(
               key: ValueKey('calendars-menu-bar-calendars-note'),
               'Only calendars that are on in Kapy Notes are listed.',
@@ -468,13 +469,15 @@ class _CalendarsPaneState extends State<CalendarsPane> {
 
   static const double _leadMenuWidth = 200;
 
-  /// The calendars that are on in Kapy Notes, each with its tick for the
-  /// icon, then what else decides what shows there.
-  List<Widget> _menuBarChoices(CalendarSource source, CalendarPrefs prefs) {
+  /// The calendars that are on in Kapy Notes, the ones the icon can show.
+  List<CalendarInfo> _menuBarCalendars(
+    CalendarSource source,
+    CalendarPrefs prefs,
+  ) {
     final deviceOn =
         source.prefs.deviceCalendarsOn &&
         source.deviceAccess == PermissionState.allowed;
-    final calendars = [
+    return [
       if (source.device != null && deviceOn)
         for (final calendar in source.deviceCalendars)
           if (prefs.isShown(calendar)) calendar,
@@ -482,6 +485,12 @@ class _CalendarsPaneState extends State<CalendarsPane> {
         for (final calendar in source.calendarsOf(account))
           if (prefs.isShown(calendar)) calendar,
     ];
+  }
+
+  /// The calendars that are on in Kapy Notes, each with its tick for the
+  /// icon, then what else decides what shows there.
+  List<Widget> _menuBarChoices(CalendarSource source, CalendarPrefs prefs) {
+    final calendars = _menuBarCalendars(source, prefs);
     final ticked = calendars.where(prefs.inMenuBar).length;
     final palette = context.palette;
     return [

@@ -946,6 +946,23 @@ void main() {
       expect(find.byKey(const ValueKey('keep-running-toggle')), findsOneWidget);
     }, variant: _on(TargetPlatform.macOS));
 
+    testWidgets('with no calendar on in Kapy Notes, there is no list, so no '
+        'note about it', (tester) async {
+      _follow();
+      final source = fakeSource(keychain: keychain);
+      addTearDown(source.dispose);
+      await _open(tester, source);
+      expect(find.byKey(const ValueKey('calendars-menu-bar')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('calendars-menu-bar-calendars')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('calendars-menu-bar-calendars-note')),
+        findsNothing,
+      );
+    }, variant: _on(TargetPlatform.macOS));
+
     for (final (platform, heading) in [
       (TargetPlatform.windows, 'Notification area'),
       (TargetPlatform.linux, 'System tray'),
