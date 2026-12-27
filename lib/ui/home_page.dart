@@ -6022,7 +6022,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (widget.meetingNotes case final writer?) {
       writer
         ..noRoom = _explainMeetingLimit
-        ..intoEditor = _meetingIntoEditor;
+        ..intoEditor = _meetingIntoEditor
+        ..inFront = _meetingInFront;
     }
     if (widget.meetingControl case final control?) {
       control.noRoom = _explainMeetingLimit;
@@ -6034,7 +6035,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         when writer.intoEditor == _meetingIntoEditor) {
       writer
         ..noRoom = null
-        ..intoEditor = null;
+        ..intoEditor = null
+        ..inFront = null;
     }
     if (old.meetingControl case final control?
         when control.noRoom == _explainMeetingLimit) {
@@ -6043,6 +6045,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   void _explainMeetingLimit() => unawaited(_explainNoteLimit(creating: true));
+
+  /// Whether [noteId] is open here while this window is the one in front.
+  bool _meetingInFront(String noteId) =>
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+      _mountedEditorFor(noteId) != null;
 
   /// Puts a meeting's recording into [noteId]'s editor while it is open in
   /// one, where the person may be typing; false when it isn't.

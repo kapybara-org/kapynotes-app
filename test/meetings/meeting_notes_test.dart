@@ -26,6 +26,9 @@ class _Words implements Transcriber {
   Object? fail;
   final List<String> heard = [];
 
+  /// Runs while each track is written down: time passing, say.
+  void Function()? during;
+
   @override
   Future<TranscriberReadiness> readiness() async => ready;
 
@@ -37,6 +40,7 @@ class _Words implements Transcriber {
   }) async {
     final name = audio.uri.pathSegments.last;
     heard.add(name);
+    during?.call();
     if (fail case final error?) throw error;
     return TranscriptDraft(
       engine: 'sherpa/parakeet-tdt-0.6b-v3-int8',
@@ -104,9 +108,9 @@ Future<Directory> _finishedFolder(
   bool call = true,
   bool room = true,
   List<MeetingPiece>? pieces,
+  String name = '20270108T101500-a9ee088e',
 }) async {
-  final dir = Directory('${root.path}/20270108T101500-a9ee088e')
-    ..createSync(recursive: true);
+  final dir = Directory('${root.path}/$name')..createSync(recursive: true);
   final list = [
     for (final piece in pieces ?? _pieces)
       [piece.at.inMilliseconds, piece.length.inMicroseconds],
@@ -527,5 +531,98 @@ void main() {
     expect(written.last.s, 1799 * 3900 + 2 * 60000);
     expect(ref.outline, isNotNull);
     expect(engine.asked.length, greaterThan(2));
+  });
+
+  group('what the live control is told', () {
+    List<MeetingNoteNews> told(MeetingNotes writer) {
+      final news = <MeetingNoteNews>[];
+      writer.onNews = news.add;
+      return news;
+    }
+
+    test('a recording that just ended: Writing, then ready once, with what '
+        'its note holds', () async {
+      final made = writer();
+      final news = told(made);
+      await record(made);
+      expect(news, hasLength(2));
+      final writing = news.first as MeetingNoteWriting;
+      expect(writing.about.title, 'Weekly design sync');
+      expect(writing.left, isNull, reason: 'nothing written here before');
+      expect(writing.notes, isTrue);
+      final settled = news.last as MeetingNoteSettled;
+      expect(settled.noteId, writing.noteId);
+      expect(settled.ref.outline!.todos, hasLength(2));
+      expect(settled.ref.durationMs, 28826 + 29760);
+    });
+
+    test('the next one says how long, from how long the last took', () async {
+      final made = writer();
+      final news = told(made);
+      words.during = () => now = now.add(const Duration(seconds: 6));
+      await record(made);
+      await record(
+        made,
+        folder: await _finishedFolder(root, name: '20270108T110000-b9ee088e'),
+      );
+      final timed = news.whereType<MeetingNoteWriting>().last;
+      expect(timed.left, const Duration(seconds: 12));
+    });
+
+    test('no internet: ready with the words, and nothing more once the '
+        'summary comes', () async {
+      engine.script.add(const AnswerOffline());
+      final made = writer();
+      final news = told(made);
+      await record(made);
+      final settled = news.whereType<MeetingNoteSettled>().single;
+      expect(settled.ref.transcript, isNotNull);
+      expect(settled.ref.outline, isNull);
+      now = now.add(MeetingNotes.firstWait);
+      await made.drain();
+      expect(only().outline, isNotNull);
+      expect(news.whereType<MeetingNoteSettled>(), hasLength(1));
+    });
+
+    test(
+      'no speech on this computer: ready, with only the recording',
+      () async {
+        words.ready = TranscriberReadiness.needsDownload;
+        final made = writer();
+        final news = told(made);
+        await record(made);
+        expect(news.whereType<MeetingNoteWriting>(), isEmpty);
+        final settled = news.whereType<MeetingNoteSettled>().single;
+        expect(settled.ref.transcript, isNull);
+        expect(settled.ref.stage, MeetingNoteStage.needsSpeech);
+      },
+    );
+
+    test('no Kapy AI: Writing says only the words are coming', () async {
+      ai = null;
+      final made = writer();
+      final news = told(made);
+      await record(made);
+      expect((news.first as MeetingNoteWriting).notes, isFalse);
+      final settled = news.whereType<MeetingNoteSettled>().single;
+      expect(settled.ref.transcript, isNotNull);
+      expect(settled.ref.outline, isNull);
+    });
+
+    test(
+      'a recording that waited for room is written up without a word',
+      () async {
+        final made = writer();
+        final place = made.placer!;
+        made.placer = (ref, about, event) async => null;
+        final news = told(made);
+        await record(made);
+        expect(made.waiting, hasLength(1));
+        made.placer = place;
+        await made.placerReady();
+        expect(only().stage, MeetingNoteStage.done);
+        expect(news, isEmpty);
+      },
+    );
   });
 }

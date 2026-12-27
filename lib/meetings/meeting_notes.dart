@@ -29,6 +29,37 @@ typedef MeetingNotePlacer =
 /// the person has no AI, or none that can write now.
 typedef MeetingNoteAi = ({AnswerEngine engine, KapyModel model})? Function();
 
+/// What the live control is told as a recording that just ended is
+/// written up, once for each.
+sealed class MeetingNoteNews {
+  const MeetingNoteNews(this.noteId, this.about);
+  final String noteId;
+  final MeetingAbout about;
+}
+
+/// Being written: [left] is how long that should take, judged by how fast
+/// this computer wrote down earlier recordings; null before it has. With
+/// [notes], a summary is written too; without, only the words. Never told
+/// for a recording this computer can't write down now.
+class MeetingNoteWriting extends MeetingNoteNews {
+  const MeetingNoteWriting(
+    super.noteId,
+    super.about, {
+    required this.left,
+    required this.notes,
+  });
+  final Duration? left;
+  final bool notes;
+}
+
+/// As complete as it gets on this computer, for now: [ref] says what it
+/// holds. Words this computer can't write yet, or a summary waiting for the
+/// internet, may come later, unannounced.
+class MeetingNoteSettled extends MeetingNoteNews {
+  const MeetingNoteSettled(super.noteId, super.about, this.ref);
+  final NoteMeetingRef ref;
+}
+
 /// One meeting being written up, as kept across launches.
 @immutable
 class MeetingNoteJob {
@@ -172,8 +203,21 @@ class MeetingNotes extends ChangeNotifier {
   /// editor when the note is open in one, and says whether it did.
   bool Function(String noteId, NoteMeetingRef ref)? intoEditor;
 
+  /// Set by the window while it shows notes: whether a note is open in it
+  /// while it is the window in front.
+  bool Function(String noteId)? inFront;
+
   static const String _key = 'meetingNotes.v1';
   static const String _waitingKey = 'meetingNotes.waiting.v1';
+  static const String _paceKey = 'meetingNotes.pace.v1';
+
+  /// Told as each recording that just ended is written up. A recording
+  /// that waited for room, or one picked up after a quit, is written up
+  /// without a word.
+  void Function(MeetingNoteNews news)? onNews;
+
+  /// The recordings [onNews] still owes a [MeetingNoteSettled], by hash.
+  final Set<String> _announced = {};
 
   /// Says, once for each recording that has to wait for room for its note,
   /// why: the notice New note shows at the limit.
@@ -269,23 +313,24 @@ class MeetingNotes extends ChangeNotifier {
       _waiting.add((tracks: tracks, about: about, event: event));
       _save();
     }
-    await _placeWaiting();
+    await _placeWaiting(fresh: tracks.folder.path);
     await drain();
   }
 
-  /// Places recordings that waited for a window.
-  Future<void> _placeWaiting() async {
+  /// Places recordings that waited for a window. The one in [fresh] just
+  /// ended, and is announced if it goes straight into its note.
+  Future<void> _placeWaiting({String? fresh}) async {
     final placer = this.placer;
     if (placer == null || _placing) return;
     _placing = true;
     try {
-      await _placeEach(placer);
+      await _placeEach(placer, fresh: fresh);
     } finally {
       _placing = false;
     }
   }
 
-  Future<void> _placeEach(MeetingNotePlacer placer) async {
+  Future<void> _placeEach(MeetingNotePlacer placer, {String? fresh}) async {
     for (final held in [..._waiting]) {
       final (:tracks, :about, :event) = held;
       final hash =
@@ -315,7 +360,7 @@ class MeetingNotes extends ChangeNotifier {
         continue;
       }
       _waiting.remove(held);
-      _told.remove(tracks.folder.path);
+      final waited = _told.remove(tracks.folder.path);
       _jobs.add(
         MeetingNoteJob(
           folder: tracks.folder.path,
@@ -325,7 +370,66 @@ class MeetingNotes extends ChangeNotifier {
         ),
       );
       _save();
+      if (tracks.folder.path == fresh && !waited) {
+        _announced.add(hash);
+        if (await _canWrite(tracks)) {
+          onNews?.call(
+            MeetingNoteWriting(
+              noteId,
+              about,
+              left: _timeFor(tracks),
+              notes: _ai() != null,
+            ),
+          );
+        }
+      }
     }
+  }
+
+  /// Whether this computer can write [tracks] down now.
+  Future<bool> _canWrite(MeetingTracks tracks) async {
+    if (tracks.call == null && tracks.room == null) return false;
+    final transcriber = _transcriber();
+    if (transcriber == null) return false;
+    try {
+      return await transcriber.readiness() == TranscriberReadiness.ready;
+    } on Exception {
+      return false;
+    }
+  }
+
+  /// How long writing [tracks] down should take on this computer, from how
+  /// long earlier ones took for each minute of sound.
+  Duration? _timeFor(MeetingTracks tracks) {
+    final pace = _store.data[_paceKey];
+    if (pace is! num || pace <= 0) return null;
+    final sound = _soundOf(tracks);
+    return Duration(milliseconds: (sound * pace).round());
+  }
+
+  /// The sound in [tracks] to write down, every track's.
+  static int _soundOf(MeetingTracks tracks) =>
+      meetingLengthOf(tracks) *
+      [tracks.call, tracks.room].whereType<File>().length;
+
+  /// Remembers how long writing [sound] milliseconds down took.
+  void _paced(int sound, Duration took) {
+    if (sound <= 0) return;
+    final now = took.inMilliseconds / sound;
+    final before = _store.data[_paceKey];
+    _store.put(
+      _paceKey,
+      before is num && before > 0 ? (before + now) / 2 : now,
+    );
+  }
+
+  /// Tells [onNews], once, that [job]'s note is as complete as it gets
+  /// here for now.
+  void _settled(MeetingNoteJob job) {
+    if (!_announced.remove(job.hash)) return;
+    final ref = _ref(job);
+    if (ref == null) return;
+    onNews?.call(MeetingNoteSettled(job.noteId, job.about, ref));
   }
 
   /// The window's [placer] is there now: what waited for it is placed.
@@ -416,6 +520,7 @@ class MeetingNotes extends ChangeNotifier {
             : MeetingNoteStage.done,
       ),
     );
+    _settled(job);
     _finish(job);
   }
 
@@ -445,6 +550,7 @@ class MeetingNotes extends ChangeNotifier {
     }
     if (tracks == null || (tracks.call == null && tracks.room == null)) {
       _update(job, (ref) => ref.copyWith(stage: MeetingNoteStage.nothingSaid));
+      _settled(job);
       return _finish(job);
     }
     final readiness = await transcriber?.readiness();
@@ -457,9 +563,11 @@ class MeetingNotes extends ChangeNotifier {
           (ref) => ref.copyWith(stage: MeetingNoteStage.needsSpeech),
         );
       }
+      _settled(job);
       if (readiness == TranscriberReadiness.unsupported) _finish(job);
       return;
     }
+    final started = _now();
     try {
       Future<TranscriptDraft?> words(File? file, String track) async =>
           file == null
@@ -470,6 +578,7 @@ class MeetingNotes extends ChangeNotifier {
             );
       final room = await words(tracks.room, 'room');
       final call = await words(tracks.call, 'call');
+      _paced(_soundOf(tracks), _now().difference(started));
       final segments = meetingWords(
         room: room?.segments ?? const [],
         roomPieces: tracks.roomPieces,
@@ -481,6 +590,7 @@ class MeetingNotes extends ChangeNotifier {
           job,
           (ref) => ref.copyWith(stage: MeetingNoteStage.nothingSaid),
         );
+        _settled(job);
         return _finish(job);
       }
       final transcript = VoiceTranscript(
@@ -500,6 +610,7 @@ class MeetingNotes extends ChangeNotifier {
       if (placed != null) await _writeOutline(job, placed);
     } on TranscriberUnavailable catch (error) {
       _update(job, (ref) => ref.copyWith(stage: MeetingNoteStage.needsSpeech));
+      _settled(job);
       if (!error.isTemporary) _finish(job);
     } on Exception {
       _retry(job);
@@ -511,6 +622,7 @@ class MeetingNotes extends ChangeNotifier {
     final ai = _ai();
     if (transcript == null || ai == null) {
       _update(job, (ref) => ref.copyWith(stage: MeetingNoteStage.done));
+      _settled(job);
       return _finish(job);
     }
     try {
@@ -528,8 +640,11 @@ class MeetingNotes extends ChangeNotifier {
         job,
         (ref) => ref.copyWith(stage: MeetingNoteStage.done, outline: outline),
       );
+      _settled(job);
       _finish(job);
     } on AnswerOffline {
+      // The words are there; the summary comes once the computer is back.
+      _settled(job);
       _retry(job, offline: true);
     } on AnswerUnreachable {
       _retry(job);
@@ -539,9 +654,11 @@ class MeetingNotes extends ChangeNotifier {
       // Pro ended, an account signed out: the words are there, and the
       // note is as complete as it can be without Kapy AI.
       _update(job, (ref) => ref.copyWith(stage: MeetingNoteStage.done));
+      _settled(job);
       _finish(job);
     } on MeetingOutlineUnreadable {
       _update(job, (ref) => ref.copyWith(stage: MeetingNoteStage.done));
+      _settled(job);
       _finish(job);
     }
   }

@@ -546,15 +546,33 @@ void main() {
   group('a very long recording', () {
     const longest = Duration(milliseconds: 150);
 
-    Future<List<MeetingRecorderState>> states(
-      Future<void> Function() during,
-    ) async {
+    /// What the recorder went through up to the next recording, and the
+    /// folders then: taken as that recording starts, so a runner however
+    /// slow can't let a later split in.
+    Future<({List<MeetingRecorderState> seen, List<FileSystemEntity> folders})>
+    untilNext([Future<void> Function()? during]) async {
       final seen = <MeetingRecorderState>[];
-      void note() => seen.add(recorder.value);
+      final next =
+          Completer<
+            ({List<MeetingRecorderState> seen, List<FileSystemEntity> folders})
+          >();
+      void note() {
+        final state = recorder.value;
+        seen.add(state);
+        if (state is Recording &&
+            seen.any((one) => one is Ended) &&
+            !next.isCompleted) {
+          next.complete((seen: List.of(seen), folders: root.listSync()));
+        }
+      }
+
       recorder.addListener(note);
-      await during();
-      recorder.removeListener(note);
-      return seen;
+      try {
+        await during?.call();
+        return await next.future.timeout(const Duration(seconds: 10));
+      } finally {
+        recorder.removeListener(note);
+      }
     }
 
     test('goes on as the next recording, the first kept whole', () async {
@@ -563,14 +581,12 @@ void main() {
       await recorder.init();
       await recorder.record(call: _zoom);
       audio.play(const Duration(seconds: 2));
-      final seen = await states(() => settle(longest * 2));
+      final (:seen, :folders) = await untilNext();
       final ended = seen.whereType<Ended>().single;
       expect(ended.reason, EndReason.split);
       expect(ended.tracks!.room, isNotNull);
-      final now = recorder.value;
-      expect(now, isA<Recording>());
-      expect((now as Recording).call, _zoom);
-      expect(root.listSync(), hasLength(2));
+      expect((seen.last as Recording).call, _zoom);
+      expect(folders, hasLength(2));
     });
 
     test('off the record, it waits for Resume to start the next', () async {
@@ -584,10 +600,10 @@ void main() {
       expect(recorder.value, isA<OffTheRecord>());
       expect(root.listSync(), hasLength(1));
 
-      final seen = await states(recorder.resume);
+      final (:seen, :folders) = await untilNext(recorder.resume);
       expect(seen.whereType<Ended>().single.reason, EndReason.split);
-      expect(recorder.value, isA<Recording>());
-      expect(root.listSync(), hasLength(2));
+      expect(seen.last, isA<Recording>());
+      expect(folders, hasLength(2));
     });
   });
 

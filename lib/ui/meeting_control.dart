@@ -79,6 +79,35 @@ String controlTime(Duration time) {
       : '${time.inMinutes}:${two(seconds)}';
 }
 
+/// What the open Writing face says it writes: the notes only when a
+/// summary comes too.
+String writingTitle(ControlWriting writing) =>
+    writing.notes ? 'Writing the notes' : 'Writing down what was said';
+
+/// How long Writing should still take: "about 2 min".
+String writingLeft(Duration left) =>
+    'about ${math.max(1, (left.inSeconds / 60).ceil())} min';
+
+/// What Notes are ready says, for [notes]: what the note holds, then the
+/// meeting, its length and, when there are some, its to-dos.
+({String title, String sub}) readyWords(NotesReady notes) {
+  final minutes = math.max(1, (notes.length.inSeconds / 60).round());
+  final todos = notes.todos;
+  return (
+    title: switch (notes.holds) {
+      NotesHold.notes => 'Notes are ready',
+      NotesHold.words => 'What was said is written down',
+      NotesHold.recording => 'The recording is kept in a note',
+    },
+    sub: [
+      notes.title,
+      '$minutes min',
+      if (notes.holds == NotesHold.notes && todos > 0)
+        todos == 1 ? '1 to-do' : '$todos to-dos',
+    ].join(' · '),
+  );
+}
+
 /// Who is in [meeting] besides the person, longest first: "Arjun, Priya
 /// and Li", or "Arjun, Priya and 3 more", then "5 people". Empty with
 /// nobody else there.
@@ -119,6 +148,7 @@ class MeetingControlView extends StatelessWidget {
     required this.onEditLine,
     required this.onOpenNotes,
     required this.onMicrophoneSettings,
+    required this.onOpenNote,
   });
 
   final MeetingControlPanel panel;
@@ -130,6 +160,9 @@ class MeetingControlView extends StatelessWidget {
 
   /// Opens where the computer lets Kapy Notes use the microphone.
   final VoidCallback onMicrophoneSettings;
+
+  /// Brings the window forward with a note in it.
+  final ValueChanged<String> onOpenNote;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -163,6 +196,7 @@ class MeetingControlView extends StatelessWidget {
                       onEditLine: onEditLine,
                       onOpenNotes: onOpenNotes,
                       onMicrophoneSettings: onMicrophoneSettings,
+                      onOpenNote: onOpenNote,
                     ),
                   ),
                 ),
@@ -273,6 +307,7 @@ class MeetingControlFace extends StatelessWidget {
     required this.onEditLine,
     required this.onOpenNotes,
     required this.onMicrophoneSettings,
+    this.onOpenNote,
   });
 
   final ControlFace face;
@@ -287,6 +322,9 @@ class MeetingControlFace extends StatelessWidget {
   /// Opens where the computer lets Kapy Notes use the microphone.
   final VoidCallback onMicrophoneSettings;
 
+  /// Brings the window forward with a note in it: Notes are ready's Open.
+  final ValueChanged<String>? onOpenNote;
+
   static const double width = 520;
 
   @override
@@ -295,6 +333,8 @@ class MeetingControlFace extends StatelessWidget {
     ControlLive(open: false, menu: false) && final ControlLive live => _small(
       live,
     ),
+    ControlWriting(open: false) && final ControlWriting writing =>
+      _smallWriting(writing),
     _ => _Panel(
       aroundNotch: aroundNotch,
       notchHeight: screen.notchHeight ?? 0,
@@ -334,8 +374,110 @@ class MeetingControlFace extends StatelessWidget {
     final ControlLive live => _open(live),
     ControlDeleted() => _deleted(),
     ControlFailed(:final error, :final splitKept) => _failed(error, splitKept),
+    final ControlWriting writing => _writing(writing),
+    ControlReady(:final notes) => _ready(notes),
     _ => const SizedBox.shrink(),
   };
+
+  Widget _smallWriting(ControlWriting writing) {
+    final left = writing.left;
+    return Semantics(
+      button: true,
+      liveRegion: true,
+      onTap: control.toggleOpen,
+      label: left == null
+          ? writingTitle(writing)
+          : '${writingTitle(writing)}, ${writingLeft(left)}',
+      child: GestureDetector(
+        key: const ValueKey('meeting-writing-small'),
+        onTap: control.toggleOpen,
+        child: ExcludeSemantics(
+          child: Material(
+            type: MaterialType.transparency,
+            child: _SmallParts(
+              aroundNotch: aroundNotch,
+              screen: screen,
+              wing: 104,
+              lead: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _Pie(done: writing.done, size: 13),
+                  const SizedBox(width: 7),
+                  Text(
+                    'Writing',
+                    style: _style(12.5, weight: AppWeight.medium),
+                  ),
+                ],
+              ),
+              trail: left == null
+                  ? null
+                  : Text(
+                      writingLeft(left),
+                      style: _style(12.5, color: _Ink.mute),
+                    ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _writing(ControlWriting writing) {
+    final left = writing.left;
+    return Row(
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: _Pie(done: writing.done, size: 18),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: _Words(
+            title: writingTitle(writing),
+            sub: [
+              writing.title,
+              ?(left == null ? null : writingLeft(left)),
+            ].join(' · '),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _ready(NotesReady notes) {
+    final words = readyWords(notes);
+    return Row(
+      children: [
+        const AppLogo(size: _logoSize),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Semantics(
+            liveRegion: true,
+            child: _Words(title: words.title, sub: words.sub),
+          ),
+        ),
+        const SizedBox(width: 12),
+        _Button(
+          'Open',
+          key: const ValueKey('meeting-ready-open'),
+          primary: true,
+          onPressed: () {
+            control.closeReady();
+            onOpenNote?.call(notes.noteId);
+          },
+        ),
+        const SizedBox(width: 4),
+        _Button(
+          '',
+          key: const ValueKey('meeting-ready-close'),
+          icon: KapyIcons.closeRounded,
+          semantics: 'Close',
+          plain: true,
+          onPressed: control.closeReady,
+        ),
+      ],
+    );
+  }
 
   Widget _asking(String app, CalendarEvent? meeting) {
     final where = writtenOnDevice ? 'written down on $kapyThisDevice' : '';
@@ -899,6 +1041,119 @@ class _SmallTrail extends StatelessWidget {
       : _Level(level: level, scale: 1, bars: const [5, 11, 7, 13, 4]);
 }
 
+/// A small face as the live recording's is drawn: around the notch, [lead]
+/// to its left and [trail] to its right, each [wing] wide; elsewhere, a
+/// pill with [lead], a rule and [trail].
+class _SmallParts extends StatelessWidget {
+  const _SmallParts({
+    required this.aroundNotch,
+    required this.screen,
+    required this.wing,
+    required this.lead,
+    this.trail,
+  });
+
+  final bool aroundNotch;
+  final ControlScreen screen;
+  final double wing;
+  final Widget lead;
+  final Widget? trail;
+
+  @override
+  Widget build(BuildContext context) {
+    final trail = this.trail;
+    if (aroundNotch) {
+      return Container(
+        height: screen.notchHeight ?? 37,
+        decoration: const BoxDecoration(
+          color: _Ink.pill,
+          borderRadius: BorderRadius.vertical(bottom: Radius.circular(14)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: wing,
+              padding: const EdgeInsets.only(left: 14),
+              alignment: Alignment.centerLeft,
+              child: lead,
+            ),
+            SizedBox(width: screen.notchWidth ?? 186),
+            Container(
+              width: wing,
+              padding: const EdgeInsets.only(right: 14),
+              alignment: Alignment.centerRight,
+              child: trail,
+            ),
+          ],
+        ),
+      );
+    }
+    return Container(
+      height: 30,
+      padding: const EdgeInsets.only(left: 12, right: 14),
+      decoration: BoxDecoration(
+        color: _Ink.pill,
+        borderRadius: BorderRadius.circular(15),
+        border: Border.all(color: _Ink.edge, width: 0.5),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          lead,
+          if (trail != null) ...[
+            const SizedBox(width: 14),
+            Container(width: 1, height: 14, color: _Ink.rule),
+            const SizedBox(width: 14),
+            trail,
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// A clock-face pie: how much of the time writing should take has gone, or
+/// an empty ring when nobody can say.
+class _Pie extends StatelessWidget {
+  const _Pie({required this.done, required this.size});
+
+  final double? done;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) =>
+      CustomPaint(size: Size.square(size), painter: _PiePainter(done));
+}
+
+class _PiePainter extends CustomPainter {
+  const _PiePainter(this.done);
+
+  final double? done;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final ring = Paint()
+      ..color = _Ink.mute
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.4;
+    canvas.drawOval(rect.deflate(0.7), ring);
+    final done = this.done;
+    if (done == null || done <= 0) return;
+    canvas.drawArc(
+      rect.deflate(2.6),
+      -math.pi / 2,
+      2 * math.pi * done,
+      true,
+      Paint()..color = _Ink.text,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_PiePainter old) => old.done != done;
+}
+
 /// Bars that move with how loud the meeting is, never flat while it records.
 class _Level extends StatelessWidget {
   const _Level({required this.level, required this.scale, required this.bars});
@@ -1032,6 +1287,7 @@ class _Button extends StatelessWidget {
     this.icon,
     this.dot,
     this.primary = false,
+    this.plain = false,
     this.semantics,
   });
 
@@ -1040,11 +1296,18 @@ class _Button extends StatelessWidget {
   final KapyIconData? icon;
   final Color? dot;
   final bool primary;
+
+  /// No fill, in the quieter ink: a close beside the main button.
+  final bool plain;
   final String? semantics;
 
   @override
   Widget build(BuildContext context) {
-    final ink = primary ? const Color(0xFF171717) : _Ink.buttonText;
+    final ink = primary
+        ? const Color(0xFF171717)
+        : plain
+        ? _Ink.mute
+        : _Ink.buttonText;
     final icon = this.icon;
     final dot = this.dot;
     return Semantics(
@@ -1053,7 +1316,11 @@ class _Button extends StatelessWidget {
       onTap: onPressed,
       child: ExcludeSemantics(
         child: Material(
-          color: primary ? _Ink.text : _Ink.button,
+          color: primary
+              ? _Ink.text
+              : plain
+              ? Colors.transparent
+              : _Ink.button,
           shape: const StadiumBorder(),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
