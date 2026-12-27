@@ -14,6 +14,8 @@ import 'package:kapy_notes/data/folders.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/note_drawing.dart';
+import 'package:kapy_notes/data/note.dart';
+import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/rates.dart';
@@ -29,10 +31,12 @@ import 'package:kapy_notes/ui/billing/pro_sheet.dart';
 import 'package:kapy_notes/ui/editor/note_field.dart';
 import 'package:kapy_notes/ui/editor/results_gutter.dart' show ResultChip;
 import 'package:kapy_notes/ui/floating_glass.dart';
+import 'package:kapy_notes/ui/hidden_notes_gate.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_conversation.dart'
     show KapyAiEmpty, KapySuggestion;
 import 'package:kapy_notes/sync/device_name.dart' show thisDeviceWord;
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_picker.dart';
+import 'package:kapy_notes/ui/kapy_ai/kapy_ask_bar.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_panel.dart';
 import 'package:kapy_notes/ui/window_pane.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_settings.dart';
@@ -81,6 +85,7 @@ Future<void> _pump(
   bool sidebar = false,
   FolderStore? folders,
   Account? account,
+  HiddenNotesGate? hiddenNotesGate,
 }) async {
   AppPlatform.debugTargetPlatformOverride = platform;
   addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
@@ -102,9 +107,28 @@ Future<void> _pump(
       kapyAi: ai,
       folders: folders,
       account: account,
+      hiddenNotesGate: hiddenNotesGate,
     ),
   );
   await tester.pumpAndSettle();
+}
+
+/// Hidden Notes open at once, as after Touch ID.
+class _OpenHiddenGate implements HiddenNotesGate {
+  @override
+  Future<bool> ensureConfigured(BuildContext context) async => true;
+
+  @override
+  Future<bool> isConfigured() async => true;
+
+  @override
+  Future<bool> unlock(BuildContext context) async => true;
+
+  @override
+  Future<bool> usesPin() async => false;
+
+  @override
+  Future<bool> changePin(BuildContext context) async => false;
 }
 
 Finder get _button => find.byKey(const ValueKey('page-kapy-ai'));
@@ -3547,6 +3571,184 @@ void main() {
       expect(ai.calls.first, 'newChat');
       expect(ai.calls[1], startsWith('ask:Sum it up:'));
       expect(sheet, findsOneWidget);
+    });
+  });
+
+  group("a meeting's note asks about itself, above the bar (KAP-1009)", () {
+    final chips = find.byKey(const ValueKey('kapy-bar-suggestions'));
+
+    /// A note holding a meeting's recording, what was said written down or
+    /// not.
+    Note meetingNote({bool words = true, bool hidden = false}) {
+      final note = notes.create(
+        body: 'Weekly design sync\n${NoteAttachmentRef.placeholder}\nAgenda',
+      );
+      notes.updateDocument(note.id, note.body, note.formats, [
+        NoteMeetingRef(
+          offset: note.body.indexOf(NoteAttachmentRef.placeholder),
+          hash: 'meeting-20261117T160000-a9ee088e',
+          key: Uint8List(32),
+          startedAt: DateTime(2026, 11, 17, 16).millisecondsSinceEpoch,
+          durationMs: 30 * 60000,
+          stage: words ? MeetingNoteStage.done : MeetingNoteStage.needsSpeech,
+          device: 'Mac',
+          transcript: words
+              ? VoiceTranscript(
+                  lang: 'en',
+                  engine: 'e',
+                  at: 1,
+                  segments: const [
+                    TranscriptSegment(
+                      s: 0,
+                      e: 2000,
+                      t: 'Then the launch moves.',
+                      speaker: 1,
+                    ),
+                  ],
+                )
+              : null,
+        ),
+      ]);
+      if (hidden) notes.hide(note.id);
+      return notes.byId(note.id)!;
+    }
+
+    testWidgets('three questions over the bar, and one pressed is asked '
+        'about that note', (tester) async {
+      final note = meetingNote();
+      await _pump(tester);
+
+      expect(chips, findsOneWidget);
+      expect(_bar, findsOneWidget);
+      expect(
+        tester.getBottomLeft(chips).dy,
+        lessThan(tester.getTopLeft(_bar).dy),
+        reason: 'just above the bar',
+      );
+      for (final text in [
+        'Write the follow-up',
+        'What did we agree on?',
+        'Anything I missed?',
+      ]) {
+        expect(
+          find.descendant(of: chips, matching: find.text(text)),
+          findsOneWidget,
+        );
+      }
+      expect(ai.calls.where((call) => call.startsWith('ask')), isEmpty);
+
+      await tester.tap(find.text('Anything I missed?'));
+      await tester.pumpAndSettle();
+      expect(ai.calls, contains('ask:Anything I missed?:${note.id}'));
+      expect(_panel, findsOneWidget);
+      expect(chips, findsNothing, reason: 'the panel is where to ask now');
+    });
+
+    testWidgets("the page's foot makes room for the chips too", (tester) async {
+      meetingNote();
+      await _pump(tester);
+      final room = tester
+          .widget<KapyBarRoom>(find.byType(KapyBarRoom).first)
+          .room;
+      final context = tester.element(_bar);
+      expect(
+        room,
+        KapyPageBar.roomOf(context) + KapyBarSuggestions.roomOf(context),
+      );
+    });
+
+    testWidgets('none on a plain note', (tester) async {
+      notes.create(body: 'Trip budget');
+      await _pump(tester);
+      expect(_bar, findsOneWidget);
+      expect(chips, findsNothing);
+    });
+
+    testWidgets('none before what was said is written down', (tester) async {
+      meetingNote(words: false);
+      await _pump(tester);
+      expect(_bar, findsOneWidget);
+      expect(chips, findsNothing);
+    });
+
+    testWidgets('none on a Hidden note', (tester) async {
+      meetingNote(hidden: true);
+      notes.create(body: 'Trip budget');
+      await _pump(tester, hiddenNotesGate: _OpenHiddenGate());
+      final toggle = shortcuts.bindingFor(ShortcutAction.toggleHiddenFolder)!;
+      final keys = [
+        if (toggle.meta) LogicalKeyboardKey.metaLeft,
+        if (toggle.control) LogicalKeyboardKey.controlLeft,
+        if (toggle.alt) LogicalKeyboardKey.altLeft,
+        if (toggle.shift) LogicalKeyboardKey.shiftLeft,
+      ];
+      for (final key in keys) {
+        await tester.sendKeyDownEvent(key);
+      }
+      await tester.sendKeyEvent(toggle.logicalKey);
+      for (final key in keys.reversed) {
+        await tester.sendKeyUpEvent(key);
+      }
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Weekly design sync'),
+        findsWidgets,
+        reason: 'the meeting note open in Hidden Notes',
+      );
+      expect(_bar, findsOneWidget);
+      expect(chips, findsNothing);
+    });
+
+    testWidgets("on a phone, the note's own ask box offers the same three", (
+      tester,
+    ) async {
+      final note = meetingNote();
+      await _pump(
+        tester,
+        size: const Size(390, 844),
+        platform: TargetPlatform.iOS,
+      );
+      final pill = find.byKey(const ValueKey('kapy-note-pill-ask'));
+      if (pill.evaluate().isEmpty) {
+        await tester.tap(find.text('Weekly design sync').first);
+        await tester.pumpAndSettle();
+      }
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      await tester.tap(pill);
+      await tester.pumpAndSettle();
+      final box = find.byKey(const ValueKey('kapy-ask-box'));
+      for (final text in [
+        'Write the follow-up',
+        'What did we agree on?',
+        'Anything I missed?',
+      ]) {
+        expect(
+          find.descendant(of: box, matching: find.text(text)),
+          findsOneWidget,
+        );
+      }
+      expect(find.text('Sum it up'), findsNothing);
+      ai.calls.clear();
+      await tester.tap(find.text('What did we agree on?'));
+      await tester.pumpAndSettle();
+      expect(ai.calls, contains('ask:What did we agree on?:${note.id}'));
+    });
+
+    testWidgets('nothing promised while Kapy AI is off, or while nothing can '
+        'answer', (tester) async {
+      meetingNote();
+      ai.enabled = false;
+      await _pump(tester);
+      expect(_bar, findsOneWidget);
+      expect(chips, findsNothing);
+
+      ai.enabled = true;
+      ai.set(
+        device: const DeviceModelState(status: DeviceModelStatus.notDownloaded),
+      );
+      await _pump(tester);
+      expect(chips, findsNothing);
     });
   });
 }

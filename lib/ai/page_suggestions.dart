@@ -178,6 +178,25 @@ List<KapyPageSuggestion> kapyNoteSuggestions({String? person}) => [
     ),
 ];
 
+/// What a meeting's note suggests once what was said is written down,
+/// asked about that note only: the follow-up, what was agreed, and what was
+/// missed. [person] is the first of the others by first name, when the
+/// meeting names anyone.
+List<KapyPageSuggestion> kapyMeetingSuggestions({String? person}) {
+  final name = person?.trim() ?? '';
+  return [
+    KapyPageSuggestion(
+      name.isEmpty ? 'Write the follow-up' : 'Write the follow-up to $name',
+      KapySuggestionMark.write,
+    ),
+    KapyPageSuggestion(
+      name.isEmpty ? 'What did we agree on?' : 'What did $name agree to?',
+      KapySuggestionMark.note,
+    ),
+    const KapyPageSuggestion('Anything I missed?', KapySuggestionMark.catchUp),
+  ];
+}
+
 /// Whether anything can answer [ai]'s questions: Kapy AI Cloud on Pro or a
 /// trial, a model on the device, or a connected account. With nothing, the
 /// box offers no suggestions, and asking shows the Pro notice (B9).

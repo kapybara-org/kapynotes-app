@@ -162,6 +162,25 @@ void main() {
     expect(texts(kapyNoteSuggestions()), ['Make tasks from this', 'Sum it up']);
   });
 
+  test("a meeting's note: the follow-up, what was agreed, what was missed", () {
+    expect(texts(kapyMeetingSuggestions(person: ' Priya ')), [
+      'Write the follow-up to Priya',
+      'What did Priya agree to?',
+      'Anything I missed?',
+    ]);
+    expect(texts(kapyMeetingSuggestions()), [
+      'Write the follow-up',
+      'What did we agree on?',
+      'Anything I missed?',
+    ]);
+    expect(kapyMeetingSuggestions().length, kapyMostSuggestions);
+    expect(
+      kapyMeetingSuggestions().every((suggestion) => suggestion.noteId == null),
+      isTrue,
+      reason: 'asked about the note on screen, as the bar asks',
+    );
+  });
+
   group('someone answers', () {
     const none = DeviceModelState(status: DeviceModelStatus.notDownloaded);
     KapyAccountState account(KapyAccountStatus status) =>
