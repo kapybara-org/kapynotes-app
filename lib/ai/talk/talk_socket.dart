@@ -28,7 +28,7 @@ class TalkElsewhere extends TalkRefused {
   const TalkElsewhere();
 }
 
-/// The month's talk time, and any bought, is spent.
+/// The talk time is spent: the trial's, or the balance.
 class TalkTimeUsedUp extends TalkRefused {
   const TalkTimeUsedUp(this.usage);
   final TalkUsage? usage;

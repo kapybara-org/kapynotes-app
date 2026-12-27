@@ -5546,7 +5546,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   Future<void> _startTalk(KapyAi ai, String? noteId) async {
     if (!ai.enabled) return;
     if (!ai.isPro) {
-      if (await showKapyTalkPro(context) && mounted) {
+      final proSeconds =
+          widget.account?.billing?.entitlements?.talkTime?.proSeconds ?? 0;
+      if (await showKapyTalkPro(context, proSeconds: proSeconds) && mounted) {
         await _kapyUpgrade?.call();
       }
       return;

@@ -52,7 +52,39 @@ void main() {
       expect(old.talkTime, isNull);
     });
 
-    test('a new server’s talk time is read, and survives the cache', () {
+    test('Pro’s talk time is one balance with no date, and survives the '
+        'cache', () {
+      final read = Entitlements.fromJson({
+        'plan': 'pro',
+        'talkCreditSeconds': 4320,
+        'talkTime': {
+          'usedSeconds': 0,
+          'quotaSeconds': 0,
+          'creditSeconds': 4320,
+          'proSeconds': 10800,
+          'period': 'balance',
+          'canBuy': true,
+        },
+      });
+      expect(read.talkCreditSeconds, 4320);
+      final talk = read.talkTime!;
+      expect(talk.allowanceLeft, Duration.zero);
+      expect(talk.credit, const Duration(hours: 1, minutes: 12));
+      expect(talk.left, const Duration(hours: 1, minutes: 12));
+      expect(talk.proSeconds, 10800);
+      expect(talk.pro, const Duration(hours: 3));
+      expect(talk.period, TalkPeriod.balance);
+      expect(talk.canBuy, isTrue);
+
+      final cached = read.toJson()['talkTime']! as Map;
+      expect(cached.containsKey('resetsAt'), isFalse);
+      final again = Entitlements.fromJson(read.toJson());
+      expect(again.talkCreditSeconds, 4320);
+      expect(again.talkTime, talk);
+    });
+
+    test('an answer cached before the balance, with a date and a month, '
+        'still reads, as the balance', () {
       final read = Entitlements.fromJson({
         'plan': 'pro',
         'talkCreditSeconds': 3600,
@@ -65,18 +97,28 @@ void main() {
           'canBuy': true,
         },
       });
-      expect(read.talkCreditSeconds, 3600);
       final talk = read.talkTime!;
-      expect(talk.allowanceLeft, const Duration(minutes: 12));
-      expect(talk.credit, const Duration(hours: 1));
+      expect(talk.period, TalkPeriod.balance);
+      expect(talk.proSeconds, 0);
       expect(talk.left, const Duration(hours: 1, minutes: 12));
-      expect(talk.period, TalkPeriod.month);
-      expect(talk.canBuy, isTrue);
-      expect(talk.resetsAt, DateTime.utc(2027));
+      expect(Entitlements.fromJson(read.toJson()).talkTime, talk);
+    });
 
-      final again = Entitlements.fromJson(read.toJson());
-      expect(again.talkCreditSeconds, 3600);
-      expect(again.talkTime, talk);
+    test('a proSeconds that isn’t a count reads as 0', () {
+      for (final odd in [-60, 'lots', null]) {
+        final read = Entitlements.fromJson({
+          'plan': 'free',
+          'talkTime': {
+            'usedSeconds': 0,
+            'quotaSeconds': 0,
+            'creditSeconds': 0,
+            'proSeconds': odd,
+            'period': 'balance',
+            'canBuy': false,
+          },
+        });
+        expect(read.talkTime!.proSeconds, 0);
+      }
     });
 
     test('a trial’s talk time, which a trial can’t add to', () {
@@ -87,7 +129,7 @@ void main() {
           'usedSeconds': 240,
           'quotaSeconds': 600,
           'creditSeconds': 0,
-          'resetsAt': '2027-01-01T00:00:00.000Z',
+          'proSeconds': 10800,
           'period': 'trial',
           'canBuy': false,
         },
@@ -95,6 +137,7 @@ void main() {
       expect(read.talkTime!.period, TalkPeriod.trial);
       expect(read.talkTime!.canBuy, isFalse);
       expect(read.talkTime!.left, const Duration(minutes: 6));
+      expect(read.talkTime!.pro, const Duration(hours: 3));
     });
 
     test('half an answer offers nothing for sale', () {
@@ -111,13 +154,14 @@ void main() {
         'plan': 'pro',
         'talkTime': {
           'usedSeconds': 0,
-          'quotaSeconds': 1800,
+          'quotaSeconds': 0,
           'creditSeconds': 900,
           'canBuy': true,
         },
       });
       expect(read.talkCreditSeconds, 900);
-      expect(read.talkTime!.resetsAt, isNull);
+      expect(read.talkTime!.period, TalkPeriod.balance);
+      expect(read.talkTime!.proSeconds, 0);
     });
   });
 
@@ -421,7 +465,7 @@ void main() {
           expect(billing.lastTalkMinutes, isNull);
           store.onBuy = () =>
               api.answer = () =>
-                  proWithTalk(bought: const Duration(hours: 2, minutes: 30));
+                  proWithTalk(balance: const Duration(hours: 2, minutes: 30));
 
           final outcome = await billing.buy(Sku.talk150);
 
@@ -562,7 +606,7 @@ void main() {
       test('the last length is kept on the device across launches', () async {
         await signIn();
         store.onBuy = () =>
-            api.answer = () => proWithTalk(bought: const Duration(hours: 4));
+            api.answer = () => proWithTalk(balance: const Duration(hours: 4));
         await billing.buy(Sku.talk240);
         billing.dispose();
         billing = build();
@@ -620,7 +664,7 @@ void main() {
       test('coming back waits for the time, then stops waiting', () async {
         await signIn();
         await billing.buy(Sku.talk300);
-        api.answer = () => proWithTalk(bought: const Duration(hours: 5));
+        api.answer = () => proWithTalk(balance: const Duration(hours: 5));
 
         await billing.refreshIfStale();
 
@@ -637,7 +681,7 @@ void main() {
         await billing.refreshIfStale();
         expect(billing.lastTalkMinutes, isNull);
 
-        api.answer = () => proWithTalk(bought: const Duration(hours: 5));
+        api.answer = () => proWithTalk(balance: const Duration(hours: 5));
         await billing.refreshIfStale();
         expect(billing.lastTalkMinutes, 300);
       });
@@ -698,7 +742,7 @@ void main() {
         await signIn();
         await billing.buy(Sku.talk300);
 
-        api.answer = () => proWithTalk(bought: const Duration(hours: 5));
+        api.answer = () => proWithTalk(balance: const Duration(hours: 5));
         session.signIn('user-2');
         await settle();
         await billing.refreshIfStale();
@@ -731,7 +775,7 @@ void main() {
 
       test('a checkout opened before the account answered waits for new '
           'time, not the time already there', () async {
-        api.answer = () => proWithTalk(bought: const Duration(hours: 2));
+        api.answer = () => proWithTalk(balance: const Duration(hours: 2));
         api.adoptFailure = Exception('offline');
         api.entitlementsFailure = Exception('offline');
         await signIn();
@@ -744,7 +788,7 @@ void main() {
         expect(billing.entitlements!.talkCreditSeconds, 2 * 3600);
         expect(billing.lastTalkMinutes, isNull);
 
-        api.answer = () => proWithTalk(bought: const Duration(hours: 7));
+        api.answer = () => proWithTalk(balance: const Duration(hours: 7));
         await billing.refreshIfStale();
         expect(billing.lastTalkMinutes, 300);
       });

@@ -40,35 +40,35 @@ const String talkUnavailable = 'voice-unavailable';
 const String talkBusy = 'voice-busy';
 const String talkUsedUp = 'talk-time-used-up';
 
-/// What [TalkUsage.quotaSeconds] is for.
-enum TalkPeriod { month, trial }
+/// What [TalkUsage] counts: the one balance, or a trial's own allowance.
+enum TalkPeriod { balance, trial }
 
-/// Talk time, in seconds: this month's talks, or every talk of a trial.
+/// Talk time, in seconds: the balance, or every talk of a trial.
 class TalkUsage {
   const TalkUsage({
     required this.usedSeconds,
     required this.quotaSeconds,
     required this.creditSeconds,
-    this.resetsAt,
-    this.period = TalkPeriod.month,
+    this.proSeconds = 0,
+    this.period = TalkPeriod.balance,
   });
 
   final int usedSeconds;
   final int quotaSeconds;
 
-  /// Bought talk time still unspent, spent only after [quotaSeconds] is.
+  /// The one balance, what came with Pro and what was bought, spent only
+  /// after a trial's [quotaSeconds] is.
   final int creditSeconds;
 
-  /// When the month's talk time comes back. A trial's never does, nor does
-  /// talk time a server keeps as one amount, which says no date.
-  final DateTime? resetsAt;
+  /// What Pro brings, for a trial's words. Zero until the server sets it.
+  final int proSeconds;
   final TalkPeriod period;
 
-  /// Seconds of talk time left: the month's or the trial's, then bought.
+  /// Seconds of talk time left: the trial's, then the balance.
   int get secondsLeft =>
       (quotaSeconds - usedSeconds).clamp(0, quotaSeconds) + creditSeconds;
 
-  /// The plan's own seconds left, without bought time.
+  /// The trial's own seconds left, without the balance.
   int get includedLeft => (quotaSeconds - usedSeconds).clamp(0, quotaSeconds);
 
   static TalkUsage? fromJson(Object? raw) {
@@ -76,14 +76,14 @@ class TalkUsage {
     final used = raw['usedSeconds'];
     final quota = raw['quotaSeconds'];
     final credit = raw['creditSeconds'];
-    final resetsAt = DateTime.tryParse('${raw['resetsAt']}');
+    final pro = raw['proSeconds'];
     if (used is! int || quota is! int || credit is! int) return null;
     return TalkUsage(
       usedSeconds: used,
       quotaSeconds: quota,
       creditSeconds: credit,
-      resetsAt: resetsAt?.toLocal(),
-      period: raw['period'] == 'trial' ? TalkPeriod.trial : TalkPeriod.month,
+      proSeconds: pro is int && pro > 0 ? pro : 0,
+      period: raw['period'] == 'trial' ? TalkPeriod.trial : TalkPeriod.balance,
     );
   }
 
@@ -93,12 +93,12 @@ class TalkUsage {
       other.usedSeconds == usedSeconds &&
       other.quotaSeconds == quotaSeconds &&
       other.creditSeconds == creditSeconds &&
-      other.resetsAt == resetsAt &&
+      other.proSeconds == proSeconds &&
       other.period == period;
 
   @override
   int get hashCode =>
-      Object.hash(usedSeconds, quotaSeconds, creditSeconds, resetsAt, period);
+      Object.hash(usedSeconds, quotaSeconds, creditSeconds, proSeconds, period);
 }
 
 /// listening: the person may talk. thinking: Kapy is answering their turn.

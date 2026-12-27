@@ -128,10 +128,8 @@ void main() {
     matchesGoldenFile('goldens/talk_time_$name.png'),
   );
 
-  Entitlements withTime() => proWithTalk(
-    used: const Duration(minutes: 18),
-    bought: const Duration(hours: 1),
-  );
+  Entitlements withTime() =>
+      proWithTalk(balance: const Duration(hours: 1, minutes: 12));
 
   testWidgets('phone, choosing, with time already there', (tester) async {
     api.answer = withTime;
@@ -157,7 +155,7 @@ void main() {
   testWidgets('phone, bought from voice mode', (tester) async {
     store.onBuy = () =>
         api.answer = () =>
-            proWithTalk(bought: const Duration(hours: 2, minutes: 30));
+            proWithTalk(balance: const Duration(hours: 2, minutes: 30));
     await pumpPage(tester, from: TalkTimeFrom.usedUp);
     await tester.tap(main());
     await tester.pumpAndSettle();
@@ -177,12 +175,28 @@ void main() {
       talkTime: talkTimeFor(
         used: const Duration(minutes: 4),
         quota: const Duration(minutes: 10),
+        pro: const Duration(hours: 3),
         period: TalkPeriod.trial,
         canBuy: false,
       ),
     );
     await pumpPage(tester);
     await golden(tester, 'phone_trial_light');
+  }, variant: _phone);
+
+  testWidgets('phone, on the trial, before what Pro brings is set', (
+    tester,
+  ) async {
+    api.answer = () => entitlementsFor(
+      talkTime: talkTimeFor(
+        used: const Duration(minutes: 4),
+        quota: const Duration(minutes: 10),
+        period: TalkPeriod.trial,
+        canBuy: false,
+      ),
+    );
+    await pumpPage(tester);
+    await golden(tester, 'phone_trial_no_amount_light');
   }, variant: _phone);
 
   testWidgets('phone, at the largest text', (tester) async {
@@ -208,10 +222,8 @@ void main() {
     await tester.tap(main());
     await tester.pumpAndSettle();
     await golden(tester, 'computer_browser_dark');
-    api.answer = () => proWithTalk(
-      used: const Duration(minutes: 18),
-      bought: const Duration(hours: 3, minutes: 30),
-    );
+    api.answer = () =>
+        proWithTalk(balance: const Duration(hours: 3, minutes: 42));
     await billing.refreshIfStale();
     await tester.pumpAndSettle();
     await golden(tester, 'computer_bought_dark');

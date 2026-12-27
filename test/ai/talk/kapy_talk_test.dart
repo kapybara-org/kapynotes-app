@@ -48,11 +48,11 @@ class FakeHost implements TalkHost {
 }
 
 const usage = {
-  'usedSeconds': 60,
-  'quotaSeconds': 1800,
-  'creditSeconds': 0,
-  'resetsAt': '2027-01-01T00:00:00.000Z',
-  'period': 'month',
+  'usedSeconds': 0,
+  'quotaSeconds': 0,
+  'creditSeconds': 1740,
+  'proSeconds': 0,
+  'period': 'balance',
 };
 
 void main() {
@@ -529,7 +529,7 @@ void main() {
       connection.say({
         't': 'end',
         'reason': 'used-up',
-        'usage': {...usage, 'usedSeconds': 1800},
+        'usage': {...usage, 'creditSeconds': 0},
       });
       expect(used.stopped, TalkStop.usedUp);
       expect(used.usage!.secondsLeft, 0);
@@ -575,12 +575,41 @@ void main() {
           TalkMessage.fromJson({'t': 'end', 'reason': 'who-knows'})!
               as TalkEnded;
       expect(ended.reason, TalkEnd.failed);
-      final trial = TalkUsage.fromJson({...usage, 'period': 'trial'})!;
+      final trial = TalkUsage.fromJson({
+        ...usage,
+        'usedSeconds': 240,
+        'quotaSeconds': 600,
+        'creditSeconds': 0,
+        'proSeconds': 10800,
+        'period': 'trial',
+      })!;
       expect(trial.period, TalkPeriod.trial);
-      // A server that keeps talk time as one amount says no date.
-      final undated = TalkUsage.fromJson({...usage}..remove('resetsAt'))!;
-      expect(undated.resetsAt, isNull);
-      expect(undated.secondsLeft, 1740);
+      expect(trial.secondsLeft, 360);
+      expect(trial.proSeconds, 10800);
+      // The balance: no date, and what Pro brings for a trial's words.
+      final balance = TalkUsage.fromJson(usage)!;
+      expect(balance.period, TalkPeriod.balance);
+      expect(balance.secondsLeft, 1740);
+      expect(balance.includedLeft, 0);
+      expect(
+        TalkUsage.fromJson({...usage, 'proSeconds': 5400})!.proSeconds,
+        5400,
+      );
+      expect(
+        TalkUsage.fromJson({...usage}..remove('proSeconds'))!.proSeconds,
+        0,
+      );
+      expect(TalkUsage.fromJson({...usage, 'proSeconds': -5})!.proSeconds, 0);
+      // An answer from before the balance, with a date and a month.
+      final old = TalkUsage.fromJson({
+        'usedSeconds': 60,
+        'quotaSeconds': 1800,
+        'creditSeconds': 0,
+        'resetsAt': '2027-01-01T00:00:00.000Z',
+        'period': 'month',
+      })!;
+      expect(old.period, TalkPeriod.balance);
+      expect(old.secondsLeft, 1740);
       expect(TalkUsage.fromJson({...usage}..remove('usedSeconds')), isNull);
       final audio = talkAudioOf(Uint8List.fromList([7, 0, 0, 0, 1, 2]))!;
       expect(audio.turn, 7);

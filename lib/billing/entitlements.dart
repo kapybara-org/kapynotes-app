@@ -75,8 +75,9 @@ class Entitlements {
   /// has to be asked for again rather than read.
   final DateTime? trialEndsAt;
 
-  /// Bought talk time not yet spent, spent only once the month's talk time
-  /// is gone. Zero from a server older than talk time for sale.
+  /// Talk time not yet spent: what came with Pro and what was bought, as one
+  /// amount that never runs out by date. Zero from a server older than talk
+  /// time for sale.
   final int talkCreditSeconds;
 
   /// The account's talk time, and whether it may buy more. Null while talk
@@ -155,9 +156,9 @@ class Entitlements {
   };
 }
 
-/// What a talk's allowance is counted over: each month, or the whole trial,
-/// which does not come back.
-enum TalkPeriod { month, trial }
+/// What a talk's time is: the one balance that came with Pro and was bought,
+/// or a trial's own allowance, counted apart and not coming back.
+enum TalkPeriod { balance, trial }
 
 /// The account's talk time with Kapy AI, for the sheet that shows and sells
 /// it. Mirrors `TalkTime` in the contract: `VoiceUsage` and [canBuy].
@@ -167,38 +168,45 @@ class TalkTime {
     required this.usedSeconds,
     required this.quotaSeconds,
     required this.creditSeconds,
-    this.resetsAt,
-    this.period = TalkPeriod.month,
+    this.proSeconds = 0,
+    this.period = TalkPeriod.balance,
     required this.canBuy,
   });
 
-  /// Talk time used this month, or during the trial.
+  /// Talk time used during the trial. Zero outside one.
   final int usedSeconds;
 
-  /// The month's allowance, or the trial's.
+  /// The trial's allowance. Zero outside one.
   final int quotaSeconds;
 
-  /// Bought talk time not yet spent. Spent only after [quotaSeconds] is.
+  /// The one balance: what came with Pro and what was bought, unspent. Never
+  /// expires and never refills.
   final int creditSeconds;
 
-  /// The first instant of the next UTC month.
-  final DateTime? resetsAt;
+  /// What Pro brings, once per purchase of it, for saying so to a trial or a
+  /// free account. Zero until the server sets it, and then nothing names an
+  /// amount.
+  final int proSeconds;
   final TalkPeriod period;
 
   /// Whether this account may buy more: it owns Pro. A trial does not.
   final bool canBuy;
 
-  /// What is left of the month's allowance, or the trial's.
+  /// What is left of the trial's allowance.
   Duration get allowanceLeft =>
       Duration(seconds: math.max(0, quotaSeconds - usedSeconds));
 
   Duration get credit => Duration(seconds: creditSeconds);
 
-  /// Everything there is to talk with: the allowance left and what was bought.
+  Duration get pro => Duration(seconds: proSeconds);
+
+  /// Everything there is to talk with: the trial's allowance left and the
+  /// balance.
   Duration get left => allowanceLeft + credit;
 
   /// Null for anything that is not an object with the counts in it: a
-  /// half-understood answer offers nothing for sale.
+  /// half-understood answer offers nothing for sale. An answer cached from
+  /// before the balance, with a `resetsAt` and a "month", still reads.
   static TalkTime? tryParse(Object? raw) {
     if (raw is! Map) return null;
     int? count(String key) => switch (raw[key]) {
@@ -214,11 +222,8 @@ class TalkTime {
       usedSeconds: used,
       quotaSeconds: quota,
       creditSeconds: credit,
-      resetsAt: switch (raw['resetsAt']) {
-        final String value => DateTime.tryParse(value),
-        _ => null,
-      },
-      period: raw['period'] == 'trial' ? TalkPeriod.trial : TalkPeriod.month,
+      proSeconds: count('proSeconds') ?? 0,
+      period: raw['period'] == 'trial' ? TalkPeriod.trial : TalkPeriod.balance,
       canBuy: raw['canBuy'] == true,
     );
   }
@@ -227,7 +232,7 @@ class TalkTime {
     'usedSeconds': usedSeconds,
     'quotaSeconds': quotaSeconds,
     'creditSeconds': creditSeconds,
-    'resetsAt': resetsAt?.toUtc().toIso8601String(),
+    'proSeconds': proSeconds,
     'period': period.name,
     'canBuy': canBuy,
   };
@@ -238,7 +243,7 @@ class TalkTime {
       other.usedSeconds == usedSeconds &&
       other.quotaSeconds == quotaSeconds &&
       other.creditSeconds == creditSeconds &&
-      other.resetsAt == resetsAt &&
+      other.proSeconds == proSeconds &&
       other.period == period &&
       other.canBuy == canBuy;
 
@@ -247,7 +252,7 @@ class TalkTime {
     usedSeconds,
     quotaSeconds,
     creditSeconds,
-    resetsAt,
+    proSeconds,
     period,
     canBuy,
   );
@@ -335,10 +340,6 @@ const int proAiCreditsPerMonth = 500;
 
 /// What a trial gets instead, from the contract's `AI_TRIAL_MONTHLY_ANSWERS`.
 const int trialAiCreditsPerMonth = 50;
-
-/// Talk time Pro gives each month, from the contract's voice allowance, for
-/// saying what Pro gives to somebody whose own answer can't say it.
-const Duration proTalkTimePerMonth = Duration(minutes: 30);
 
 /// One storage pack. From the contract's `PRODUCTS`.
 const int storagePackBytes = 5 * 1024 * 1024 * 1024;

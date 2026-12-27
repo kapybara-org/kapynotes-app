@@ -112,7 +112,7 @@ class _TalkTimeSheetState extends State<TalkTimeSheet> {
   /// for.
   String? _line;
 
-  /// The bought time before the purchase, to see it arrive against.
+  /// The balance before the purchase, to see it arrive against.
   int _baseline = 0;
   Sku? _buying;
 
@@ -274,8 +274,8 @@ class _TalkTimeSheetState extends State<TalkTimeSheet> {
       if (!plan.isPro) return _withPro(context, talk);
       return switch (_stage) {
         _Stage.browser => _browser(context),
-        _Stage.bought => _bought(context, plan, talk),
-        _ => _choosing(context, plan, talk),
+        _Stage.bought => _bought(context, talk),
+        _ => _choosing(context, talk),
       };
     },
   );
@@ -286,7 +286,7 @@ class _TalkTimeSheetState extends State<TalkTimeSheet> {
 
   // ---- The states -------------------------------------------------------
 
-  Widget _choosing(BuildContext context, Entitlements plan, TalkTime talk) {
+  Widget _choosing(BuildContext context, TalkTime talk) {
     final palette = context.palette;
     final m = _m;
     final web = _billing.usesWebCheckout;
@@ -397,8 +397,7 @@ class _TalkTimeSheetState extends State<TalkTimeSheet> {
       gapBelow: _phone ? 20 : 18,
       caption: line == null
           ? _Caption(
-              'Kept until you use it. Your '
-              '${_allowanceMinutes(plan, talk)} minutes each month go first.',
+              'Added to the time you have, and kept until you use it.',
               metrics: m,
             )
           : null,
@@ -421,39 +420,10 @@ class _TalkTimeSheetState extends State<TalkTimeSheet> {
     );
   }
 
-  Widget _bought(BuildContext context, Entitlements plan, TalkTime talk) {
+  Widget _bought(BuildContext context, TalkTime talk) {
     final palette = context.palette;
     final m = _m;
     final added = Duration(minutes: _buying?.talkMinutes ?? _length);
-    TextStyle row(Color color, {bool value = false}) => chromeStyle(
-      size: 15,
-      line: 20,
-      weight: value ? AppWeight.medium : AppWeight.regular,
-      color: color,
-      tabular: value,
-    );
-    Widget balance(String label, Duration length, Key key) => Container(
-      key: key,
-      padding: const EdgeInsets.symmetric(vertical: 12),
-      decoration: BoxDecoration(
-        border: Border(top: BorderSide(color: palette.separator)),
-      ),
-      // Side by side, or the amount under its label when the text is too
-      // big for one line.
-      child: Wrap(
-        alignment: WrapAlignment.spaceBetween,
-        spacing: 12,
-        runSpacing: 2,
-        children: [
-          Text(label, style: row(palette.textSecondary)),
-          Text(
-            talkTimeLength(length),
-            textAlign: TextAlign.end,
-            style: row(palette.textPrimary, value: true),
-          ),
-        ],
-      ),
-    );
     final accent = palette.accentText;
     return _Frame(
       asSheet: widget.asSheet,
@@ -507,25 +477,7 @@ class _TalkTimeSheetState extends State<TalkTimeSheet> {
         ),
       ],
       gapBelow: 16,
-      caption: Padding(
-        padding: EdgeInsets.symmetric(horizontal: m.inset),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            balance(
-              'Left this month',
-              talk.allowanceLeft,
-              const ValueKey('talk-left-this-month'),
-            ),
-            balance(
-              'Bought, kept until used',
-              talk.credit,
-              const ValueKey('talk-bought'),
-            ),
-          ],
-        ),
-      ),
-      captionGap: 4,
+      caption: _Caption('Kept until you use it.', metrics: m),
       button: _MainButton(
         label: widget.from == TalkTimeFrom.usedUp ? 'Start talking' : 'Done',
         onPressed: _close,
@@ -560,10 +512,13 @@ class _TalkTimeSheetState extends State<TalkTimeSheet> {
       ),
       gapAbove: _phone ? 16 : 36,
       body: [
-        _Hero(length: proTalkTimePerMonth, metrics: m),
-        const SizedBox(height: 10),
+        if (talk.proSeconds > 0) ...[
+          _Hero(length: talk.pro, metrics: m),
+          const SizedBox(height: 10),
+        ],
         Text(
-          'every month with Pro',
+          talk.proSeconds > 0 ? 'with Pro' : 'Talk time comes with Pro',
+          key: const ValueKey('talk-with-pro'),
           textAlign: TextAlign.center,
           style: chromeStyle(
             size: _phone ? 17 : 15,
@@ -701,22 +656,9 @@ class _TalkTimeSheetState extends State<TalkTimeSheet> {
 
   // ---- Words --------------------------------------------------------------
 
-  /// "12 min left this month · 1 h bought".
-  static String _balanceLine(TalkTime talk) {
-    final left = talkTimeLength(talk.allowanceLeft);
-    final period = talk.period == TalkPeriod.trial
-        ? 'in your trial'
-        : 'this month';
-    final bought = talk.creditSeconds >= 60
-        ? ' · ${talkTimeLength(talk.credit)} bought'
-        : '';
-    return '$left left $period$bought';
-  }
-
-  static int _allowanceMinutes(Entitlements plan, TalkTime talk) =>
-      plan.isPro && talk.period == TalkPeriod.month && talk.quotaSeconds > 0
-      ? talk.quotaSeconds ~/ 60
-      : proTalkTimePerMonth.inMinutes;
+  /// "1 h 12 min left": the one balance.
+  static String _balanceLine(TalkTime talk) =>
+      '${talkTimeLength(talk.left)} left';
 }
 
 const _loadingIcon = KapyIcons.loadingRounded;
@@ -846,7 +788,6 @@ class _Frame extends StatelessWidget {
     required this.gapBelow,
     required this.button,
     this.caption,
-    this.captionGap = 14,
     this.line,
     this.below,
   }) : child = null;
@@ -860,7 +801,6 @@ class _Frame extends StatelessWidget {
       gapBelow = 0,
       button = null,
       caption = null,
-      captionGap = 0,
       line = null,
       below = null;
 
@@ -872,7 +812,6 @@ class _Frame extends StatelessWidget {
   final List<Widget> body;
   final double gapBelow;
   final Widget? caption;
-  final double captionGap;
   final Widget? line;
   final Widget? button;
   final Widget? below;
@@ -915,9 +854,7 @@ class _Frame extends StatelessWidget {
               pinnedLine,
             ],
             SizedBox(
-              height: caption == null && pinnedLine == null
-                  ? gapBelow
-                  : captionGap,
+              height: caption == null && pinnedLine == null ? gapBelow : 14,
             ),
             ?button,
             if (below case final below?) ...[const SizedBox(height: 12), below],

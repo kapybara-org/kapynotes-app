@@ -35,31 +35,28 @@ Entitlements entitlementsFor({
   talkTime: talkTime,
 );
 
-/// Talk time as the server tells it while it's on sale: [used] of the
-/// month's 30 minutes, and [bought] on top.
+/// Talk time as the server tells it while it's on sale: the one [balance],
+/// what came with Pro and what was bought, or a trial's [used] of its
+/// [quota]. [pro] is what Pro brings, 0 until the server sets it.
 TalkTime talkTimeFor({
   Duration used = Duration.zero,
-  Duration quota = const Duration(minutes: 30),
-  Duration bought = Duration.zero,
-  TalkPeriod period = TalkPeriod.month,
+  Duration quota = Duration.zero,
+  Duration balance = Duration.zero,
+  Duration pro = Duration.zero,
+  TalkPeriod period = TalkPeriod.balance,
   bool canBuy = true,
 }) => TalkTime(
   usedSeconds: used.inSeconds,
   quotaSeconds: quota.inSeconds,
-  creditSeconds: bought.inSeconds,
-  resetsAt: DateTime.utc(2027),
+  creditSeconds: balance.inSeconds,
+  proSeconds: pro.inSeconds,
   period: period,
   canBuy: canBuy,
 );
 
-/// A Pro account while talk time is on sale.
-Entitlements proWithTalk({
-  Duration used = const Duration(minutes: 30),
-  Duration bought = Duration.zero,
-}) => entitlementsFor(
-  pro: true,
-  talkTime: talkTimeFor(used: used, bought: bought),
-);
+/// A Pro account while talk time is on sale, with [balance] left.
+Entitlements proWithTalk({Duration balance = Duration.zero}) =>
+    entitlementsFor(pro: true, talkTime: talkTimeFor(balance: balance));
 
 /// Each length's price at $3 an hour, as `/plans` and the stores say it.
 int talkCents(int minutes) => (300 * minutes / 60).round() - 1;

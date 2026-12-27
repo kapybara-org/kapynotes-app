@@ -37,11 +37,11 @@ class _Host implements TalkHost {
 }
 
 const _usage = {
-  'usedSeconds': 60,
-  'quotaSeconds': 1800,
-  'creditSeconds': 0,
-  'resetsAt': '2027-01-01T00:00:00.000Z',
-  'period': 'month',
+  'usedSeconds': 0,
+  'quotaSeconds': 0,
+  'creditSeconds': 1740,
+  'proSeconds': 0,
+  'period': 'balance',
 };
 
 KapyChat _talkChat({List<KapyMessage> messages = const []}) => KapyChat(
@@ -449,7 +449,7 @@ void main() {
     expect(connection.kinds, contains('end'));
   });
 
-  testWidgets('talk time used up says when more comes, with no way to buy', (
+  testWidgets('Pro’s talk time used up names no date, with no way to buy', (
     tester,
   ) async {
     asDesktop();
@@ -459,11 +459,22 @@ void main() {
     connection.say({
       't': 'end',
       'reason': 'used-up',
-      'usage': {..._usage, 'usedSeconds': 1800},
+      // An old server's answer still carries the date: it goes unsaid.
+      'usage': {
+        ..._usage,
+        'creditSeconds': 0,
+        'resetsAt': '2027-01-01T00:00:00.000Z',
+      },
     });
     await tester.pump();
-    expect(find.text('This month’s talk time is used up'), findsOneWidget);
-    expect(find.textContaining('More comes on 1 January.'), findsOneWidget);
+    expect(find.text('Your talk time is used up'), findsOneWidget);
+    expect(
+      find.text('You can still type to Kapy, and your notes are all here.'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('More comes'), findsNothing);
+    expect(find.textContaining('January'), findsNothing);
+    expect(find.textContaining('month'), findsNothing);
     expect(find.byKey(const ValueKey('kapy-talk-end')), findsNothing);
     expect(find.text('Type instead'), findsOneWidget);
     expect(find.byKey(const ValueKey('kapy-talk-way-pro')), findsNothing);
@@ -600,11 +611,86 @@ void main() {
       expect(problem!.title, isNotEmpty);
       expect(problem.line, isNotEmpty);
     }
-    final trial = kapyTalkProblem(
-      TalkStop.usedUp,
-      TalkUsage.fromJson({..._usage, 'period': 'trial'}),
-    )!;
-    expect(trial.way, KapyTalkWayOn.pro);
-    expect(trial.line, contains('30 minutes'));
   });
+
+  test('a trial used up says what Pro brings only once the server sets it', () {
+    TalkUsage trial(int proSeconds) => TalkUsage(
+      usedSeconds: 600,
+      quotaSeconds: 600,
+      creditSeconds: 0,
+      proSeconds: proSeconds,
+      period: TalkPeriod.trial,
+    );
+    final set = kapyTalkProblem(TalkStop.usedUp, trial(10800))!;
+    expect(set.title, 'Your trial’s talk time is used up');
+    expect(
+      set.line,
+      'Pro comes with 3 h of talk time. You can still type to Kapy.',
+    );
+    expect(set.way, KapyTalkWayOn.pro);
+    final unset = kapyTalkProblem(TalkStop.usedUp, trial(0))!;
+    expect(unset.line, 'You can still type to Kapy.');
+    expect(unset.way, KapyTalkWayOn.pro);
+    for (final problem in [set, unset]) {
+      expect('${problem.title} ${problem.line}', isNot(contains('month')));
+    }
+  });
+
+  test(
+    'on Free, talking says what Pro brings only once the server sets it',
+    () {
+      const ask =
+          'Ask out loud, hear the answer and talk things through, with Kapy '
+          'adding tasks as you go.';
+      expect(kapyTalkProblem(TalkStop.proNeeded, null)!.line, ask);
+      expect(
+        kapyTalkProblem(TalkStop.proNeeded, null, proSeconds: 5400)!.line,
+        '$ask Pro comes with 1 h 30 min of talk time.',
+      );
+      expect(
+        kapyTalkProblem(
+          TalkStop.proNeeded,
+          const TalkUsage(
+            usedSeconds: 0,
+            quotaSeconds: 0,
+            creditSeconds: 0,
+            proSeconds: 1800,
+          ),
+        )!.line,
+        '$ask Pro comes with 30 min of talk time.',
+      );
+    },
+  );
+
+  for (final (pro, said) in [
+    (10800, 'Pro comes with 3 h of talk time.'),
+    (0, null),
+  ]) {
+    testWidgets('talking on Free says what Pro brings: $pro seconds', (
+      tester,
+    ) async {
+      asDesktop();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.light(),
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showKapyTalkPro(context, proSeconds: pro),
+              child: const Text('Talk'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Talk'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('kapy-talk-pro')), findsOneWidget);
+      expect(find.text('Talking with Kapy comes with Pro'), findsOneWidget);
+      expect(
+        find.textContaining('Pro comes with'),
+        said == null ? findsNothing : findsOneWidget,
+      );
+      if (said != null) expect(find.textContaining(said), findsOneWidget);
+      expect(find.textContaining('month'), findsNothing);
+    });
+  }
 }

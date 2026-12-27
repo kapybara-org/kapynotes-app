@@ -151,17 +151,16 @@ void main() {
       await pumpPage(tester);
 
       expect(find.text('Add talk time'), findsOneWidget);
-      expect(find.text('0 min left this month'), findsOneWidget);
+      expect(find.text('0 min left'), findsOneWidget);
       expect(length(tester), '2 h 30 min');
       expect(mainLabel(tester), r'Buy for $7.49');
       expect(mainButton(tester).onPressed, isNotNull);
       expect(find.byKey(const ValueKey('talk-in-all')), findsNothing);
       expect(
-        find.text(
-          'Kept until you use it. Your 30 minutes each month go first.',
-        ),
+        find.text('Added to the time you have, and kept until you use it.'),
         findsOneWidget,
       );
+      expect(find.textContaining('month'), findsNothing);
       expect(line(), findsNothing);
       expect(find.text('Opens checkout in your browser.'), findsNothing);
       expect(tester.takeException(), isNull);
@@ -170,13 +169,12 @@ void main() {
     testWidgets('with time already there, the balance and the total', (
       tester,
     ) async {
-      api.answer = () => proWithTalk(
-        used: const Duration(minutes: 18),
-        bought: const Duration(hours: 1),
-      );
+      api.answer = () =>
+          proWithTalk(balance: const Duration(hours: 1, minutes: 12));
       await pumpPage(tester);
 
-      expect(find.text('12 min left this month · 1 h bought'), findsOneWidget);
+      expect(find.text('1 h 12 min left'), findsOneWidget);
+      expect(find.textContaining('bought'), findsNothing);
       expect(find.text('3 h 42 min in all'), findsOneWidget);
     }, variant: _phone);
 
@@ -262,7 +260,7 @@ void main() {
     ) async {
       store.onBuy = () =>
           api.answer = () =>
-              proWithTalk(bought: const Duration(hours: 2, minutes: 30));
+              proWithTalk(balance: const Duration(hours: 2, minutes: 30));
       await pumpPage(tester);
       await tester.tap(main());
       await tester.pumpAndSettle();
@@ -270,22 +268,9 @@ void main() {
       expect(find.text('2 h 30 min added'), findsOneWidget);
       expect(length(tester), '2 h 30 min');
       expect(find.text('of talk time ready'), findsOneWidget);
-      expect(find.text('Left this month'), findsOneWidget);
-      expect(find.text('Bought, kept until used'), findsOneWidget);
-      expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('talk-left-this-month')),
-          matching: find.text('0 min'),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('talk-bought')),
-          matching: find.text('2 h 30 min'),
-        ),
-        findsOneWidget,
-      );
+      expect(find.text('Kept until you use it.'), findsOneWidget);
+      expect(find.textContaining('month'), findsNothing);
+      expect(find.textContaining('Bought'), findsNothing);
       expect(mainLabel(tester), 'Done');
 
       await tester.tap(main());
@@ -295,11 +280,10 @@ void main() {
     }, variant: _phone);
 
     testWidgets('bought from voice mode, it starts the talk', (tester) async {
-      store.onBuy = () => api.answer = () => proWithTalk(
-        used: const Duration(minutes: 18),
-        bought: const Duration(hours: 1),
-      );
-      api.answer = () => proWithTalk(used: const Duration(minutes: 18));
+      store.onBuy = () =>
+          api.answer = () =>
+              proWithTalk(balance: const Duration(hours: 1, minutes: 12));
+      api.answer = () => proWithTalk(balance: const Duration(minutes: 12));
       await pumpPage(tester, from: TalkTimeFrom.usedUp);
       await tester.tap(main());
       await tester.pumpAndSettle();
@@ -313,7 +297,7 @@ void main() {
     ) async {
       store.onBuy = () =>
           api.answer = () =>
-              proWithTalk(bought: const Duration(hours: 2, minutes: 30));
+              proWithTalk(balance: const Duration(hours: 2, minutes: 30));
       await pumpPage(tester);
       await tester.tap(main());
       await tester.pumpAndSettle();
@@ -338,7 +322,7 @@ void main() {
         store.next = const PurchaseCompleted();
         store.onBuy = () =>
             api.answer = () =>
-                proWithTalk(bought: const Duration(hours: 2, minutes: 30));
+                proWithTalk(balance: const Duration(hours: 2, minutes: 30));
         await tester.tap(main());
         await tester.pumpAndSettle();
         expect(
@@ -375,7 +359,7 @@ void main() {
       expect(mainLabel(tester), 'Done');
 
       api.answer = () =>
-          proWithTalk(bought: const Duration(hours: 2, minutes: 30));
+          proWithTalk(balance: const Duration(hours: 2, minutes: 30));
       await billing.refresh();
       await tester.pumpAndSettle();
       expect(find.text('2 h 30 min added'), findsOneWidget);
@@ -394,7 +378,7 @@ void main() {
 
     testWidgets('it opens on the last length bought', (tester) async {
       store.onBuy = () =>
-          api.answer = () => proWithTalk(bought: const Duration(hours: 1));
+          api.answer = () => proWithTalk(balance: const Duration(hours: 1));
       await pumpPage(tester);
       await tester.drag(find.byType(TalkTimeRuler), const Offset(90, 0));
       await tester.pumpAndSettle();
@@ -417,6 +401,7 @@ void main() {
         talkTime: talkTimeFor(
           used: const Duration(minutes: 4),
           quota: const Duration(minutes: 10),
+          pro: const Duration(hours: 3),
           period: TalkPeriod.trial,
           canBuy: false,
         ),
@@ -424,8 +409,9 @@ void main() {
       await pumpPage(tester);
 
       expect(find.text('6 min left in your trial'), findsOneWidget);
-      expect(length(tester), '30 min');
-      expect(find.text('every month with Pro'), findsOneWidget);
+      expect(length(tester), '3 h');
+      expect(find.text('with Pro'), findsOneWidget);
+      expect(find.textContaining('month'), findsNothing);
       expect(
         find.text(
           'And you can buy more whenever you need it. It’s kept until you '
@@ -456,13 +442,47 @@ void main() {
       expect(find.text('Your trial’s 10 min are used up'), findsOneWidget);
     }, variant: _phone);
 
-    testWidgets('on Free', (tester) async {
+    testWidgets('on the trial, before the server sets what Pro brings, no '
+        'amount is named', (tester) async {
+      api.answer = () => entitlementsFor(
+        talkTime: talkTimeFor(
+          used: const Duration(minutes: 4),
+          quota: const Duration(minutes: 10),
+          period: TalkPeriod.trial,
+          canBuy: false,
+        ),
+      );
+      await pumpPage(tester);
+
+      expect(find.text('6 min left in your trial'), findsOneWidget);
+      expect(find.byKey(const ValueKey('talk-length')), findsNothing);
+      expect(find.text('Talk time comes with Pro'), findsOneWidget);
+      expect(find.text('with Pro'), findsNothing);
+      expect(mainLabel(tester), 'See Pro');
+    }, variant: _phone);
+
+    testWidgets('on Free, what Pro brings is the server’s amount', (
+      tester,
+    ) async {
+      api.answer = () => entitlementsFor(
+        talkTime: talkTimeFor(pro: const Duration(minutes: 90), canBuy: false),
+      );
+      await pumpPage(tester);
+      expect(find.text('Talking with Kapy comes with Pro'), findsOneWidget);
+      expect(length(tester), '1 h 30 min');
+      expect(find.text('with Pro'), findsOneWidget);
+      expect(mainLabel(tester), 'See Pro');
+    }, variant: _phone);
+
+    testWidgets('on Free, with no amount set, none is named', (tester) async {
       api.answer = () => entitlementsFor(
         talkTime: talkTimeFor(quota: Duration.zero, canBuy: false),
       );
       await pumpPage(tester);
       expect(find.text('Talking with Kapy comes with Pro'), findsOneWidget);
-      expect(length(tester), '30 min');
+      expect(find.byKey(const ValueKey('talk-length')), findsNothing);
+      expect(find.text('Talk time comes with Pro'), findsOneWidget);
+      expect(find.textContaining('min'), findsNothing);
       expect(mainLabel(tester), 'See Pro');
     }, variant: _phone);
 
@@ -513,7 +533,7 @@ void main() {
 
       // Coming back from the browser, the time has arrived.
       api.answer = () =>
-          proWithTalk(bought: const Duration(hours: 2, minutes: 30));
+          proWithTalk(balance: const Duration(hours: 2, minutes: 30));
       await billing.refreshIfStale();
       await tester.pumpAndSettle();
       expect(find.text('2 h 30 min added'), findsOneWidget);
@@ -945,7 +965,7 @@ void main() {
     testWidgets('bought, at the largest text', (tester) async {
       store.onBuy = () =>
           api.answer = () =>
-              proWithTalk(bought: const Duration(hours: 2, minutes: 30));
+              proWithTalk(balance: const Duration(hours: 2, minutes: 30));
       await pumpPage(tester, textScale: 3.1, from: TalkTimeFrom.usedUp);
       await tester.tap(main());
       await tester.pumpAndSettle();

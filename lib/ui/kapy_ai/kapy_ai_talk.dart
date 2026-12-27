@@ -9,6 +9,7 @@ import '../../ai/talk/talk_protocol.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../sync/device_name.dart';
+import '../billing/talk_time_format.dart';
 import '../context_menu.dart';
 import '../touch_sheet.dart';
 import 'kapy_ai_change.dart';
@@ -71,12 +72,18 @@ enum KapyTalkWayOn { again, settings, pro, signIn }
 
 /// What a talk that couldn't start or stopped early says (V6, V7): a title,
 /// a line on what still works, and at most one way on. Null for a talk the
-/// person ended, or one another talk on this device took over.
+/// person ended, or one another talk on this device took over. What Pro
+/// brings is [usage]'s, else [proSeconds], and goes unsaid while it is 0.
 ({String title, String line, KapyTalkWayOn? way})? kapyTalkProblem(
   TalkStop stop,
-  TalkUsage? usage,
-) {
+  TalkUsage? usage, {
+  int proSeconds = 0,
+}) {
   const typing = 'You can still type to Kapy.';
+  final pro = usage?.proSeconds ?? proSeconds;
+  final proBrings = pro > 0
+      ? 'Pro comes with ${talkTimeLength(Duration(seconds: pro))} of talk time.'
+      : null;
   switch (stop) {
     case TalkStop.ended || TalkStop.replaced:
       return null;
@@ -112,26 +119,24 @@ enum KapyTalkWayOn { again, settings, pro, signIn }
     case TalkStop.proNeeded:
       return (
         title: 'Talking with Kapy comes with Pro',
-        line:
-            'Ask out loud, hear the answer and talk things through, with '
-            'Kapy adding tasks as you go.',
+        line: [
+          'Ask out loud, hear the answer and talk things through, with '
+              'Kapy adding tasks as you go.',
+          ?proBrings,
+        ].join(' '),
         way: KapyTalkWayOn.pro,
       );
     case TalkStop.usedUp:
       if (usage?.period == TalkPeriod.trial) {
         return (
           title: 'Your trial’s talk time is used up',
-          line: 'Pro comes with 30 minutes of talk time a month. $typing',
+          line: [?proBrings, typing].join(' '),
           way: KapyTalkWayOn.pro,
         );
       }
-      final back = usage?.resetsAt;
       return (
-        title: 'This month’s talk time is used up',
-        line: back == null
-            ? 'You can still type to Kapy, and your notes are all here.'
-            : 'More comes on ${back.day} ${kapyMonths[back.month - 1]}. '
-                  'You can still type to Kapy, and your notes are all here.',
+        title: 'Your talk time is used up',
+        line: 'You can still type to Kapy, and your notes are all here.',
         way: null,
       );
     case TalkStop.tooLong:
@@ -1074,8 +1079,12 @@ class _TalkIntro extends StatelessWidget {
 
 /// Talk on Free (V7): talking is a Pro feature, with one way to see Pro.
 /// True for See Pro.
-Future<bool> showKapyTalkPro(BuildContext context) async {
-  final problem = kapyTalkProblem(TalkStop.proNeeded, null)!;
+Future<bool> showKapyTalkPro(BuildContext context, {int proSeconds = 0}) async {
+  final problem = kapyTalkProblem(
+    TalkStop.proNeeded,
+    null,
+    proSeconds: proSeconds,
+  )!;
   final see = await showSheetOrDialog<bool>(
     context,
     builder: (asSheet) => _TalkFrame(

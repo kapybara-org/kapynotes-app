@@ -13,4 +13,12 @@ void main() {
     expect(talkTimeLength(const Duration(hours: 6, minutes: 12)), '6 h 12 min');
     expect(talkTimeLength(const Duration(hours: 10)), '10 h');
   });
+
+  test('talk time for sale names no month and no amount Pro brings', () {
+    expect(
+      talkTimeAddOnDetail,
+      'Any length, 30 min to 10 h. Added to the time you have, and kept until '
+      'you use it.',
+    );
+  });
 }
