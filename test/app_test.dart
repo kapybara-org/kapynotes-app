@@ -9623,6 +9623,39 @@ void main() {
     expect(panes(), ['Delta', 'Charlie', 'Bravo']);
   });
 
+  testWidgets('esc calls a note dragged over a pane off: its promise goes '
+      'and letting go opens nothing', (tester) async {
+    await pumpApp(tester, size: const Size(1400, 800));
+    notes.create(body: 'Alpha');
+    notes.create(body: 'Bravo');
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(NoteRow, 'Alpha'));
+    await tester.pumpAndSettle();
+    final pane = tester.getRect(find.byType(EditorPaneFrame).first);
+
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.widgetWithText(NoteRow, 'Bravo')),
+      kind: PointerDeviceKind.mouse,
+    );
+    await gesture.moveBy(const Offset(12, 0));
+    await tester.pump();
+    await gesture.moveTo(pane.centerRight - const Offset(24, 0));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('Open on the right'), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    await gesture.moveBy(const Offset(-4, 0));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('Open on the right'), findsNothing);
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(find.byType(EditorPaneFrame), findsOneWidget);
+    expect(bodyInPane(tester, 0), 'Alpha');
+  });
+
   testWidgets('results have a shortcut like the notes list', (tester) async {
     await pumpApp(tester);
     notes.create(body: 'Sums\n2 + 2');

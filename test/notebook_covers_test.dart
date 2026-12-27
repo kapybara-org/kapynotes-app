@@ -421,6 +421,75 @@ void main() {
       await letGo(drag);
     });
 
+    testWidgets("a note let go on a pinned notebook's tile is filed into "
+        'it; the tile leads the pinned notes in reading order', (tester) async {
+      await pumpWindow(tester);
+      final work = goldenFolders.create('Work')!;
+      goldenFolders.setPinned(work.id, pinned: true);
+      final call = goldenNotes.create(body: 'Call with Arjun');
+      goldenNotes.togglePinned(call.id);
+      final dentist = goldenNotes.create(body: 'Dentist');
+      await tester.pumpAndSettle();
+      final pins = find.byKey(const ValueKey('sidebar-pins'));
+      final tile = find.byKey(ValueKey('notebook-pin-${work.id}'));
+      final pinnedNote = find.descendant(of: pins, matching: rowOf(call.id));
+      final a = tester.getRect(tile);
+      final b = tester.getRect(pinnedNote);
+      expect(
+        a.top < b.top || (a.top == b.top && a.left < b.left),
+        isTrue,
+        reason: 'notebooks lead the pins: $a before $b',
+      );
+
+      final drag = await tester.startGesture(
+        tester.getCenter(rowOf(dentist.id)),
+        kind: PointerDeviceKind.mouse,
+      );
+      await drag.moveBy(const Offset(12, 8));
+      await tester.pump();
+      await drag.moveTo(tester.getCenter(tile));
+      await tester.pump();
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(goldenFolders.tree.folderOf(dentist.id), work.id);
+    });
+
+    testWidgets("a pinned tab wears its pin, not its notebook's cover", (
+      tester,
+    ) async {
+      await pumpWindow(tester);
+      final work = goldenFolders.create('Work')!;
+      goldenFolders.setLook(work.id, const NotebookLook('rose'));
+      final call = goldenNotes.create(body: 'Call with Arjun');
+      goldenFolders.file([call.id], work.id);
+      await tester.pumpAndSettle();
+      await tester.tap(rowOf(call.id));
+      await tester.pumpAndSettle();
+      final tabCover = find.byKey(const ValueKey('tab-cover'));
+      expect(tabCover, findsOneWidget);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(NoteTabRow),
+          matching: find.text('Call with Arjun'),
+        ),
+        buttons: kSecondaryButton,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Pin tab'));
+      await tester.pumpAndSettle();
+      expect(tabCover, findsNothing);
+      expect(
+        find.descendant(
+          of: find.byType(NoteTabRow),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is KapyIcon && widget.icon == KapyIcons.pinOutlined,
+          ),
+        ),
+        findsWidgets,
+      );
+    });
+
     testWidgets("Move… lists each notebook with its cover", (tester) async {
       await pumpWindow(tester);
       final work = goldenFolders.create('Work')!;

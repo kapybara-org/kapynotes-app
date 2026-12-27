@@ -767,9 +767,6 @@ extension on Sidebar {
 
   bool get _foldersTab => folders?.shown ?? false;
 
-  /// Whether Move to folder… files [note]: one of the person's own notes,
-  /// which the Folders tab lists. Folders hold notes only, and an archived
-  /// or Hidden note never shows in one.
   /// The cover of the notebook [note] is in, for its mark (KAP-1008): null
   /// for a note in none, or one notebooks don't hold.
   NotebookLook? _coverOf(Note note) {
@@ -784,6 +781,9 @@ extension on Sidebar {
     };
   }
 
+  /// Whether Move to folder… files [note]: one of the person's own notes,
+  /// which the Folders tab lists. Folders hold notes only, and an archived
+  /// or Hidden note never shows in one.
   bool _files(Note note) =>
       folders != null &&
       !_specialMode &&

@@ -884,7 +884,13 @@ class NotebookTreeState extends State<NotebookTree> {
     final at = _carriedAt;
     return Listener(
       onPointerDown: (event) {
-        if (event.buttons != kPrimaryButton ||
+        // The mouse carries at once; a finger or a pen only once it has held
+        // still, so that one across the tree scrolls it.
+        final touch =
+            event.kind == PointerDeviceKind.touch ||
+            event.kind == PointerDeviceKind.stylus;
+        if ((event.kind != PointerDeviceKind.mouse && !touch) ||
+            event.buttons != kPrimaryButton ||
             widget.naming != null ||
             _finding) {
           return;
@@ -892,9 +898,6 @@ class NotebookTreeState extends State<NotebookTree> {
         final row = _shown(
           tree,
         ).where((each) => each.$2.contains(event.position)).firstOrNull;
-        final touch =
-            event.kind == PointerDeviceKind.touch ||
-            event.kind == PointerDeviceKind.stylus;
         _press = row == null
             ? null
             : (id: row.$1.folder!.id, from: event.position, touch: touch);
