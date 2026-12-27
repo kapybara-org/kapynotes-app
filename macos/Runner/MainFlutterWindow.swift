@@ -436,18 +436,20 @@ final class FullScreenFrame {
   /// The frame as full screen began, until it has ended.
   private var normal: NSRect?
   private var leaving = false
+  private var exits = 0
   private var observers: [NSObjectProtocol] = []
 
   #if DEBUG
     /// For integration_test/window_buttons_test.dart: each step of full
-    /// screen and each frame set while it begins or ends, with who set it.
+    /// screen and each frame set while it begins or ends, with who set it,
+    /// the last 1000.
     static var debugLog: [String] = []
     private var inside = false
 
     private func note(_ what: String) {
       FullScreenFrame.debugLog.append(what)
-      if FullScreenFrame.debugLog.count > 80 {
-        FullScreenFrame.debugLog.removeFirst(FullScreenFrame.debugLog.count - 80)
+      if FullScreenFrame.debugLog.count > 1000 {
+        FullScreenFrame.debugLog.removeFirst(FullScreenFrame.debugLog.count - 1000)
       }
     }
   #endif
@@ -482,6 +484,13 @@ final class FullScreenFrame {
     }
     on(NSWindow.willExitFullScreenNotification) { this, window in
       this.leaving = true
+      // An exit that fails says so only to the window's delegate: the
+      // longest transition is long over by then.
+      this.exits += 1
+      let exit = this.exits
+      DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak this] in
+        if let this, this.exits == exit { this.leaving = false }
+      }
       #if DEBUG
         this.inside = true
         this.note("will exit at \(NSStringFromRect(window.frame))")
