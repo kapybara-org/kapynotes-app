@@ -37,6 +37,22 @@ let mode = CommandLine.arguments.dropFirst().first ?? "listen"
 print("stand-in \(mode) starting, pid \(getpid()), microphone permission \(AVCaptureDevice.authorizationStatus(for: .audio).rawValue)")
 fflush(stdout)
 
+// `StandIn engine` listens as many dictation apps do, through an audio
+// engine's input with nothing connected to its output.
+if mode == "engine" {
+  let engine = AVAudioEngine()
+  let mic = engine.inputNode
+  mic.installTap(onBus: 0, bufferSize: 4096, format: mic.outputFormat(forBus: 0)) { _, _ in heard += 1 }
+  do { try engine.start() } catch { print("stand-in could not start the engine: \(error)"); exit(1) }
+  print("stand-in engine, pid \(getpid())")
+  fflush(stdout)
+  Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
+    print("microphone buffers so far: \(heard)")
+    fflush(stdout)
+  }
+  RunLoop.main.run()
+}
+
 var input: AudioQueueRef?
 var status = AudioQueueNewInput(
   &format,
