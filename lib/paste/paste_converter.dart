@@ -74,13 +74,20 @@ PasteConversion convertPaste(ClipboardSnapshot snapshot) {
         snapshot,
         text,
         writeMarkdownPaste([PasteCode(_trimCode(text))]),
+        drawn: _codeElement.hasMatch(markup),
       );
     }
     final blocks = reader.read(markup);
     if (blocks case [
-      PasteCode(text: final code),
+      PasteCode(text: final code, :final language),
     ] when hasText && code.trim() == text.trim()) {
-      return _code(snapshot, text, writeMarkdownPaste(blocks), kind: kind);
+      return _code(
+        snapshot,
+        text,
+        writeMarkdownPaste(blocks),
+        kind: kind,
+        drawn: language != null || _codeElement.hasMatch(markup),
+      );
     }
     if (hasText && !_hasPictures(blocks) && _isMarkdownSource(text, blocks)) {
       break;
@@ -101,22 +108,30 @@ PasteConversion convertPaste(ClipboardSnapshot snapshot) {
 
 /// [text], the clipboard's words, going in as the one code block [code]:
 /// with the choice to format it when its words read as markdown, and
-/// formatted at once when the page it was copied from is a .md file.
+/// formatted at once when it is a .md file's own text, as a browser shows
+/// a raw .md page.
+///
+/// A block the page [drawn] as code, highlighted or marked up as `<code>`,
+/// is code a .md file holds, such as a README's shell block on GitHub's
+/// page for it, rather than the file's text, so it stays code.
 PasteConversion _code(
   ClipboardSnapshot snapshot,
   String text,
   PasteOutput code, {
   PasteKind kind = PasteKind.code,
+  bool drawn = false,
 }) {
   if (!looksLikeMarkdown(text)) return PasteConversion(kind, code);
   final choice = PasteChoice(
     code: code,
     formatted: normalizeMarkdownPaste(text),
   );
-  return _isMarkdownFile(snapshot.sourceUrl)
+  return !drawn && _isMarkdownFile(snapshot.sourceUrl)
       ? PasteConversion(PasteKind.markdown, choice.formatted, choice: choice)
       : PasteConversion(kind, code, choice: choice);
 }
+
+final RegExp _codeElement = RegExp(r'<code[\s>]', caseSensitive: false);
 
 /// Whether [address], the page a copy came from, is a markdown file.
 bool _isMarkdownFile(String? address) {

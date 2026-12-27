@@ -229,6 +229,43 @@ void main() {
       expect(conversion.choice, isNull);
     });
 
+    test('a highlighted block from a rendered README.md page stays code, '
+        'its # comments no headings', () {
+      // GitHub's page for a README: a .md address, but HTML that draws the
+      // file, and a shell block in it highlighted as shell.
+      const script =
+          '# Install the tools\nbrew install flutter\n\n'
+          '# Then run the tests\nflutter test';
+      final conversion = convertPaste(
+        ClipboardSnapshot(
+          text: script,
+          html:
+              '<div class="highlight highlight-source-shell">${pre(script)}'
+              '</div>',
+          sourceUrl: 'https://github.com/kapy/notes/blob/main/README.md',
+        ),
+      );
+      expect(conversion.kind, isNot(PasteKind.markdown));
+      expect(conversion.output.text, startsWith('```'));
+      expect(conversion.output.text, contains('# Install the tools'));
+    });
+
+    test('a plain block from a rendered README.md page stays code too', () {
+      // GitHub draws a fenced block with no language as <pre><code>; a
+      // browser shows a raw .md file as a bare <pre>.
+      const block = '# Notes\n\n- [ ] Book tickets';
+      final conversion = convertPaste(
+        const ClipboardSnapshot(
+          text: block,
+          html: '<pre class="notranslate"><code>$block</code></pre>',
+          sourceUrl: 'https://github.com/kapy/notes/blob/main/README.md',
+        ),
+      );
+      expect(conversion.kind, isNot(PasteKind.markdown));
+      expect(conversion.output.text, startsWith('```'));
+      expect(conversion.choice, isNotNull, reason: 'Format it is offered');
+    });
+
     test('code copied from an editor offers the same', () {
       final conversion = convertPaste(
         const ClipboardSnapshot(
