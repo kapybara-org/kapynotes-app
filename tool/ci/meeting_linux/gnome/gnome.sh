@@ -175,8 +175,8 @@ n=$(notes); echo "$n"
 check "an app that only listens is not asked about" '[[ $n != *"Call App"* ]] && ! recording'
 /tmp/bin/callapp --playback --raw --client-name='Call App' /dev/zero & tone=$!
 sleep 6
-n=$(notes); echo "$n"; shot 6b-unknown-asked
-check "once it plays too, silence included, it is asked about" '[[ $n == *"A call in Call App"*"[Not now,Record]"* ]]'
+n=$(notes); echo "$n"
+check "once it plays too, silence included, it is asked about, and nothing records while it asks" '[[ $n == *"A call in Call App"*"[Not now,Record]"* ]] && ! recording'
 end
 
 echo "=================== no notification server"
