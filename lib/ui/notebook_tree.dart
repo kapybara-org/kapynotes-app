@@ -1657,7 +1657,7 @@ class NoteFileDrop extends StatelessWidget {
           ? 'Already in ${into.name}'
           : 'Move to ${into.name}';
     }
-    if (moving.isEmpty) return 'Already not in a notebook';
+    if (moving.isEmpty) return 'Not in a notebook already';
     final from = {for (final id in moving) tree.folderOf(id)};
     return switch (from.length == 1 ? tree.byId(from.single ?? '') : null) {
       final folder? => 'Take out of ${folder.name}',
