@@ -48,12 +48,25 @@ void main() {
     });
   });
 
-  testWidgets('Day puts the meetings on the hours with Now, and lists the '
-      'day\'s tasks and notes beside them', (tester) async {
+  testWidgets('Day puts the meetings on the hours with Now, and beside them '
+      'the day at a glance: what\'s next, then its tasks and notes', (
+    tester,
+  ) async {
     final source = await boardSource(tester);
     await pumpCalendarPage(tester, source: source);
 
-    expect(find.text('Thursday 10 December'), findsOneWidget);
+    final summary = key('calendar-day-summary');
+    expect(
+      find.descendant(of: summary, matching: find.text('Thursday 10 December')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: summary,
+        matching: find.text('Next: Pricing review with Arjun in 20 min'),
+      ),
+      findsOneWidget,
+    );
     expect(key('calendar-page-now'), findsOneWidget);
     expect(find.text("Ana's birthday"), findsOneWidget);
     expect(
@@ -68,7 +81,7 @@ void main() {
     expect(key('calendar-day-empty'), findsNothing);
   }, variant: onMac);
 
-  testWidgets('Day\'s rows end with their time or note name flush right, '
+  testWidgets('Day\'s rows end with their time, or All day, flush right, '
       'and a long task gives way before it', (tester) async {
     final standup = agendaNote(
       'standup',
@@ -90,10 +103,7 @@ void main() {
     );
     for (final words in [long, 'Short']) {
       final row = key('calendar-day-task-standup:$words');
-      final name = find.descendant(
-        of: row,
-        matching: find.text('Standup notes'),
-      );
+      final name = find.descendant(of: row, matching: find.text('All day'));
       expect(
         tester.getTopRight(name).dx,
         closeTo(tester.getTopRight(row).dx - 14, 0.5),
@@ -116,7 +126,7 @@ void main() {
   }, variant: onMac);
 
   testWidgets('a note nobody named goes by its first words, in Day, its '
-      'Details, its tasks\' Details and Week', (tester) async {
+      'Details and Week', (tester) async {
     final dentist = agendaNote(
       'dentist',
       '${Note.untitled}\nDentist on Friday\nBring the forms',
@@ -136,9 +146,7 @@ void main() {
     await pumpCalendarPage(tester, own: own);
     Finder named(Finder of) =>
         find.descendant(of: of, matching: find.text('Dentist on Friday'));
-    final task = key('calendar-day-task-dentist:Call the clinic');
     final note = key('calendar-note-dentist');
-    expect(named(task), findsOneWidget);
     expect(named(note), findsOneWidget);
     expect(find.text(Note.untitled), findsNothing);
 
@@ -147,15 +155,6 @@ void main() {
     expect(named(key('calendar-details')), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
-    await tester.tap(task);
-    await tester.pumpAndSettle();
-    expect(
-      find.descendant(
-        of: key('calendar-details'),
-        matching: find.text('In Dentist on Friday'),
-      ),
-      findsOneWidget,
-    );
 
     await pumpCalendarPage(tester, own: own, view: CalendarView.week);
     expect(find.text('Dentist on Friday'), findsWidgets);
@@ -475,9 +474,8 @@ void main() {
     }, variant: onMac);
   }
 
-  testWidgets('a meeting in Week opens its day in Day with its Details', (
-    tester,
-  ) async {
+  testWidgets('a meeting in Week opens its Details in the pane beside the '
+      'week, which stays, with the way back to its day', (tester) async {
     final source = await boardSource(tester);
     final (:memory, log: _, times: _) = await pumpCalendarPage(
       tester,
@@ -486,9 +484,62 @@ void main() {
     );
     await tester.tap(find.text('Pricing review with Arjun'));
     await tester.pumpAndSettle();
-    expect(memory.view, CalendarView.day);
+    expect(memory.view, CalendarView.week);
     expect(memory.pagePick, isA<MeetingPick>());
-    expect(key('calendar-details'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: key('calendar-pane'),
+        matching: key('calendar-details'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Thu 10 Dec'), findsWidgets);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(memory.pagePick, isNull);
+    expect(key('calendar-pane'), findsNothing);
+  }, variant: onMac);
+
+  testWidgets('a task in Week and in Month opens in the pane beside them, '
+      'drawn as the open one, and offers its menu on a right-click', (
+    tester,
+  ) async {
+    final (:memory, :log, times: _) = await pumpCalendarPage(
+      tester,
+      view: CalendarView.week,
+    );
+    final block = key('calendar-task-call:Send the deck');
+    await rightClick(tester, block);
+    expect(log.menus, ['Send the deck']);
+    await tester.tap(block);
+    await tester.pumpAndSettle();
+    expect(memory.view, CalendarView.week);
+    expect(memory.pagePick, const TaskPick('call:Send the deck'));
+    expect(
+      find.descendant(
+        of: key('calendar-pane'),
+        matching: find.text('‹ Thu 10 Dec'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: block, matching: key('calendar-task-selected')),
+      findsOneWidget,
+    );
+
+    memory.setView(CalendarView.month);
+    await tester.pumpAndSettle();
+    final line = key('calendar-month-task-call:Send the deck');
+    await tester.tap(line);
+    await tester.pumpAndSettle();
+    expect(memory.view, CalendarView.month);
+    expect(memory.pagePick, const TaskPick('call:Send the deck'));
+    expect(
+      find.descendant(of: line, matching: key('calendar-task-selected')),
+      findsOneWidget,
+    );
+    await rightClick(tester, line);
+    expect(log.menus, ['Send the deck', 'Send the deck']);
   }, variant: onMac);
 
   testWidgets('Month shows each day\'s first four, then "+n more"; a day '
@@ -501,7 +552,7 @@ void main() {
     );
     final today = key('calendar-month-day-12-10');
     expect(
-      find.descendant(of: today, matching: find.text('+3 more')),
+      find.descendant(of: today, matching: find.text('+5 more')),
       findsOneWidget,
     );
     expect(key('calendar-month-day-11-30'), findsOneWidget);
@@ -513,13 +564,52 @@ void main() {
   }, variant: onMac);
 
   group('the sidebar', () {
-    testWidgets('To plan lists what has no time, and a row opens When', (
-      tester,
-    ) async {
-      final (memory: _, :log, times: _) = await pumpCalendarPage(tester);
+    testWidgets('To plan lists what has no day; a row opens the task in the '
+        'pane, its menu on a right-click, and Today in one click under the '
+        'pointer', (tester) async {
+      final (:memory, :log, times: _) = await pumpCalendarPage(tester);
       expect(find.text('To plan'), findsOneWidget);
-      await tester.tap(key('calendar-plan-call:Book the train'));
-      expect((log.whens.single as WhenForTask).task.words, 'Book the train');
+      final row = key('calendar-plan-call:Book the train');
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      expect(memory.pagePick, const TaskPick('call:Book the train'));
+      expect(log.whens, isEmpty);
+      expect(key('calendar-task-selected'), findsOneWidget);
+
+      await rightClick(tester, row);
+      expect(log.menus, ['Book the train']);
+
+      final today = key('calendar-plan-today-call:Book the train');
+      expect(today, findsNothing);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: tester.getCenter(row));
+      addTearDown(mouse.removePointer);
+      await tester.pumpAndSettle();
+      expect(today, findsOneWidget);
+      await tester.tap(today);
+      expect(log.onDays, [('Book the train', calendarToday)]);
+    }, variant: onMac);
+
+    testWidgets('a task dropped on All day goes there without an hour, and '
+        'on To plan leaves the calendar', (tester) async {
+      final (memory: _, :log, times: _) = await pumpCalendarPage(tester);
+      final block = key('calendar-task-call:Send the deck');
+      final allDay = key('calendar-all-day-${calendarToday.toIso8601String()}');
+      await tester.timedDragFrom(
+        tester.getCenter(block),
+        tester.getCenter(allDay) - tester.getCenter(block),
+        const Duration(milliseconds: 400),
+      );
+      await tester.pumpAndSettle();
+      expect(log.onDays, [('Send the deck', calendarToday)]);
+
+      await tester.timedDragFrom(
+        tester.getCenter(block),
+        tester.getCenter(find.text('To plan')) - tester.getCenter(block),
+        const Duration(milliseconds: 400),
+      );
+      await tester.pumpAndSettle();
+      expect(log.onDays.last, ('Send the deck', null));
     }, variant: onMac);
 
     testWidgets('To plan hides when there is nothing to plan', (tester) async {

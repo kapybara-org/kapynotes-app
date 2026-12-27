@@ -193,10 +193,19 @@ class _PlanRowState extends State<_PlanRow> {
   @override
   Widget build(BuildContext context) {
     final task = widget.task;
+    final memory = widget.memory;
+    return ListenableBuilder(
+      listenable: memory,
+      builder: (context, _) =>
+          _row(context, memory.pagePick == TaskPick(task.id)),
+    );
+  }
+
+  Widget _row(BuildContext context, bool selected) {
+    final task = widget.task;
     final actions = widget.actions;
     final memory = widget.memory;
     final palette = context.palette;
-    final selected = memory.pagePick == TaskPick(task.id);
     void open() => memory.pickOnPage(TaskPick(task.id));
     final onDay = actions.taskOnDay;
     final row = CalendarTap(
