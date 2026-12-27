@@ -1066,9 +1066,17 @@ void main() {
   /// Presses the toolbar button [name] if it's there. Toolbar buttons sit
   /// in the window's title bar, so they are pressed rather than tapped
   /// through its drag area.
+  ///
+  /// On a Mac the list button leads a row across the window and hides the
+  /// list while it shows ("Hide notes"), so it is pressed to show the list
+  /// only when the list is hidden.
   Future<void> press(WidgetTester tester, String name) async {
     if (key(name).evaluate().isEmpty) return;
-    (tester.widget(key(name)) as dynamic).onPressed();
+    final button = tester.widget(key(name)) as dynamic;
+    if (name == 'page-show-list' && '${button.tooltip}'.startsWith('Hide')) {
+      return;
+    }
+    button.onPressed();
     await tester.pumpAndSettle();
   }
 
