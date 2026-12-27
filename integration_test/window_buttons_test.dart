@@ -309,13 +309,20 @@ void main() {
           element.renderObject,
       };
       expect(drags, isNotEmpty);
-      final date = tester.getRect(find.byKey(const ValueKey('day-strip-date')));
+      final date = tester.getRect(
+        find
+            .ancestor(
+              of: find.byKey(const ValueKey('day-strip-date')),
+              matching: find.byType(ChromeCapsule),
+            )
+            .first,
+      );
       final row = WindowChrome.rowMiddle.value;
       final tabs = tester.getRect(find.byKey(const ValueKey('note-tabs-new')));
       for (final point in [
         Offset(tabs.right + 40, row),
         Offset((tabs.right + actions.left) / 2, row),
-        Offset(date.right + 30, row - 18),
+        Offset(date.right + 4, row),
       ]) {
         final result = HitTestResult();
         WidgetsBinding.instance.hitTestInView(

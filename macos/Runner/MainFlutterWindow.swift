@@ -262,6 +262,15 @@ final class WindowButtons {
       NotificationCenter.default.addObserver(
         forName: NSWindow.willEnterFullScreenNotification, object: window, queue: .main
       ) { [weak self] _ in self?.show(animated: false, always: true) })
+    // AppKit puts them back at its own place whenever it lays the title bar
+    // out, as when they show again after only the note showed.
+    for button in buttons {
+      button.postsFrameChangedNotifications = true
+      observers.append(
+        NotificationCenter.default.addObserver(
+          forName: NSView.frameDidChangeNotification, object: button, queue: .main
+        ) { [weak self] _ in self?.place() })
+    }
     channel.setMethodCallHandler { [weak self] call, result in
       switch call.method {
       case "setShown":
@@ -271,6 +280,8 @@ final class WindowButtons {
         }
         self?.shown = shown
         self?.show(animated: true)
+        self?.place()
+        DispatchQueue.main.async { self?.place() }
         result(nil)
       case "setMiddle":
         guard let middle = call.arguments as? Double, middle > 0 else {
