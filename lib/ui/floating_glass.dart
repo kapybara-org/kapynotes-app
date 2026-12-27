@@ -53,8 +53,8 @@ enum GlassRole {
 /// Final Mac set (M1, M4). With a [radius] it is a card rather than a
 /// capsule.
 ///
-/// The glass blurs only the page under it, sharing one read of it with
-/// every other glass in the same [BackdropGroup].
+/// The glass blurs the page under it, sharing one read of it with every
+/// other glass in the same [BackdropGroup].
 class FloatingGlass extends StatelessWidget {
   const FloatingGlass({
     super.key,
@@ -107,15 +107,17 @@ class FloatingGlass extends StatelessWidget {
 
   /// [child] over the page behind it, blurred and its colour strengthened
   /// by [saturation], from the read of the page its [BackdropGroup] shares.
+  ///
+  /// Unbounded: Flutter 3.47's Impeller places a bounded blur wrongly in a
+  /// layer that is moved, as the toolbar row's fade moves every capsule, so
+  /// the page showed through clear, and near the window's top left a hard
+  /// band of nothing sat at the capsule's foot. Flutter 3.50 draws the
+  /// bounded blur right, and 1.38.0 keeps it.
   static Widget _blurred(double saturation, Widget child) =>
       BackdropFilter.grouped(
         filterConfig: ImageFilterConfig.compose(
           outer: ImageFilterConfig(ColorFilter.matrix(_saturate(saturation))),
-          inner: const ImageFilterConfig.blur(
-            sigmaX: _blur,
-            sigmaY: _blur,
-            bounded: true,
-          ),
+          inner: const ImageFilterConfig.blur(sigmaX: _blur, sigmaY: _blur),
         ),
         child: child,
       );
