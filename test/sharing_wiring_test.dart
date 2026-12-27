@@ -929,6 +929,8 @@ void main() {
       }
       expect(find.text('Groceries'), findsNothing);
       expect(find.text('Ideas'), findsNothing);
+      await tester.runAsync(() => account.sync!.syncNow());
+      await tester.pump(const Duration(seconds: 2));
     });
   }
 
