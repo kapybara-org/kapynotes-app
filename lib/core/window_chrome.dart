@@ -13,15 +13,26 @@ import 'platform.dart';
 class WindowChrome {
   const WindowChrome._();
 
-  /// Width from the window's left edge to the right of the zoom button, plus
-  /// breathing room. MainFlutterWindow.swift's WindowButtons puts close,
-  /// minimise and zoom inside the sidebar's pane, the first 26 in, and three
-  /// at macOS's pitch end by x=82.
-  static const double trafficLightsWidth = 90;
+  /// Where MainFlutterWindow.swift's WindowButtons puts close, minimise and
+  /// zoom: the first [buttonsLeft] in from the window's left, all three on
+  /// the window's row's middle line, [buttonsMiddle] down, at macOS 26's
+  /// size and pitch.
+  static const double buttonsLeft = 26;
+  static const double buttonsMiddle = 32;
+  static const double buttonSize = 14;
+  static const double buttonPitch = 23;
 
-  /// Height of the same region, measured to the bottom of the buttons, which
-  /// sit on the toolbar row's middle line, 32 down.
-  static const double trafficLightsHeight = 40;
+  /// From the window's left edge to the zoom button's right.
+  static const double buttonsEnd = buttonsLeft + 2 * buttonPitch + buttonSize;
+
+  /// Width from the window's left edge to the first thing of ours after the
+  /// buttons: past the zoom button by as much room as the buttons keep
+  /// above them.
+  static const double trafficLightsWidth =
+      buttonsEnd + buttonsMiddle - buttonSize / 2;
+
+  /// Height of the same region, measured to the bottom of the buttons.
+  static const double trafficLightsHeight = buttonsMiddle + buttonSize / 2;
 
   /// True where the OS draws window controls over the app's own content.
   static bool get overlaysContent => AppPlatform.isMacOS;
@@ -48,19 +59,29 @@ class WindowChrome {
   /// with the row over the note while only the note shows (MainFlutterWindow
   /// .swift's WindowButtons). Elsewhere, and in full screen, nothing changes.
   static void showButtons(bool shown) {
-    if (!AppPlatform.isMacOS || shown == _buttonsShown) return;
-    _buttonsShown = shown;
+    if (!AppPlatform.isMacOS || shown == _buttonsShown.value) return;
+    _buttonsShown.value = shown;
     _buttons.invokeMethod<void>('setShown', shown).catchError((Object _) {});
   }
 
-  static bool _buttonsShown = true;
+  static final _buttonsShown = ValueNotifier(true);
   static const _buttons = MethodChannel('kapynotes/window_buttons');
 
   /// Forgets what the buttons were last told, as a new window starts.
   @visibleForTesting
-  static void debugReset() => _buttonsShown = true;
+  static void debugReset() => _buttonsShown.value = true;
 
   /// What the buttons were last told.
   @visibleForTesting
-  static bool get debugButtonsShown => _buttonsShown;
+  static bool get debugButtonsShown => _buttonsShown.value;
+
+  /// What the buttons were last told, for a picture test that paints them.
+  @visibleForTesting
+  static ValueListenable<bool> get debugButtonsShownListenable =>
+      _buttonsShown;
+
+  /// Whether the app paints the Mac's buttons where macOS would, for picture
+  /// tests, which have no window to draw them.
+  @visibleForTesting
+  static bool debugPaintButtons = false;
 }
