@@ -44,10 +44,10 @@ class _MemoryStore extends LocalStore {
   }
 }
 
-/// Focus mode (KAP-990, named in KAP-1032): one command puts away the rail, the notes list
-/// and the row over the note, and brings back exactly what was there. The
-/// rail and the list come back over the note from the window's left edge,
-/// the row from its top, and both leave again on their own.
+/// Focus mode (KAP-990, named in KAP-1032): one command puts away the rail,
+/// the notes list and the row over the note, and brings back exactly what was
+/// there. The rail and the list come back over the note from the window's
+/// left edge, the row from its top, and both leave again on their own.
 void main() {
   setUpAll(loadTestFonts);
 

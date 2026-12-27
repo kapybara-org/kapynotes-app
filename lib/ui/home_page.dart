@@ -2499,8 +2499,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// Whether the window is in Focus mode, showing just the note: the rail,
   /// the notes list and the row over the note put away, each a movement of
-  /// the pointer away. A desktop window only. The list opens over the note then, as in a window
-  /// too narrow for it beside the page.
+  /// the pointer away. A desktop window only. The list opens over the note
+  /// then, as in a window too narrow for it beside the page.
   bool get _focusMode =>
       AppPlatform.isDesktop && !_touchLayout && widget.prefs.focusMode;
 
