@@ -71,7 +71,7 @@ permissions:
   contents: read
 
 env:
-  FLUTTER_VERSION: '3.47.4'
+  FLUTTER_VERSION: '3.50.4'
 
 jobs:
   # Cheap gate. A mismatched tag fails here, before the 10x-billed macOS runner
