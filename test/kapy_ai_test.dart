@@ -901,7 +901,7 @@ void main() {
     }
 
     testWidgets('docked, the header is D10’s: a handwritten title, the '
-        'notes-history icon on 28 buttons and a one-pixel hairline', (
+        'notes-history icon on 28 buttons, and no line under it', (
       tester,
     ) async {
       final controller = KapyAiPanelController()..open(noteId: 'n1');
@@ -941,15 +941,8 @@ void main() {
         );
       }
 
-      expect(
-        hairlineOf(tester, chats),
-        Border(
-          bottom: BorderSide(
-            color: palette.separator,
-            width: 1 / tester.view.devicePixelRatio,
-          ),
-        ),
-      );
+      // The chat fades out under it instead (Liquid Glass).
+      expect(hairlineOf(tester, chats), isNull);
       expect(tester.getSize(headerOf(chats)).height, 52);
     });
 
