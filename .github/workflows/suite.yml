@@ -159,6 +159,18 @@ jobs:
           done
           exit "$failed"
 
+      # The glass as Impeller draws it, which the suite above, on Skia, never
+      # does: inside the toolbar row's fade it must blur, with no band at its
+      # foot (KAPY-300). The tests skip themselves without Impeller, so a run
+      # that skips them fails here.
+      - name: Glass under Impeller
+        if: ${{ !cancelled() && hashFiles('test/floating_glass_impeller_test.dart') != '' }}
+        shell: bash
+        run: |
+          out=$(flutter test --no-pub --enable-impeller test/floating_glass_impeller_test.dart 2>&1) || { echo "$out"; exit 1; }
+          echo "$out"
+          grep -q "All tests passed" <<<"$out" || { echo "::error::The Impeller glass tests did not run"; exit 1; }
+
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
