@@ -21,7 +21,7 @@ import 'compact_icon_button.dart';
 import 'editor/editor_context_menu.dart';
 import 'floating_glass.dart';
 import 'keycap.dart';
-import 'kapy_ai/kapy_ask_bar.dart' show KapyAskMatches;
+import 'kapy_ai/kapy_ask_bar.dart' show KapyAskMatches, KapyPageBar;
 import 'notes_list.dart' show NoteGlance, NotesShow;
 import 'settings_dialog.dart' show SettingsIndex, SettingsSection;
 import 'settings_search.dart';
@@ -196,6 +196,7 @@ Future<CommandChoice?> showCommandMenu(
   bool drawings = false,
   TextEditingController? field,
   Future<void> Function(TaskItem item, {required bool done})? onSetTaskDone,
+  Rect? from,
 }) {
   final palette = context.palette;
   Widget build(BuildContext context) {
@@ -223,6 +224,7 @@ Future<CommandChoice?> showCommandMenu(
       drawings: drawings,
       field: field,
       onSetTaskDone: onSetTaskDone,
+      from: from,
       onChosen: (choice) => Navigator.of(context).pop(choice),
     );
     return marksOf == null ? menu : TagMarks(marksOf: marksOf, child: menu);
@@ -255,9 +257,11 @@ Future<CommandChoice?> showCommandMenu(
           FractionallySizedBox(heightFactor: 1, child: build(context)),
     );
   }
+  // It grows out of the bar at the page's foot, over the page left in view:
+  // no scrim (Liquid Glass check, item 2).
   return showDialog<CommandChoice>(
     context: context,
-    barrierColor: context.palette.scrim,
+    barrierColor: Colors.transparent,
     routeSettings: const TypingPopupSettings(),
     builder: build,
   );
@@ -291,7 +295,13 @@ class CommandMenu extends StatefulWidget {
     this.field,
     this.onSetTaskDone,
     this.box,
+    this.from,
   });
+
+  /// Where the bar at the page's foot that it grows out of stands on screen:
+  /// the field takes the bar's place, with the results rising above it. Null
+  /// where the page has no bar, which leaves it at the window's foot.
+  final Rect? from;
 
   /// Whether only the note shows, for the action that turns it on or off.
   /// Null where there is nothing around the note to put away.
@@ -1101,6 +1111,33 @@ class _CommandMenuState extends State<CommandMenu> {
     if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
+  /// Whether it lists from the bottom up over the bar: on a computer or a
+  /// tablet, where the field is in the bar's place under the results.
+  bool get _fromBelow => !widget.phone && widget.box == null;
+
+  /// The narrowest it grows, so a result's title and its date both show.
+  static const double _leastWidth = 480;
+
+  /// The lines in the order they are drawn from the top over the bar: the
+  /// sections last first, each under its heading with its best row at the
+  /// bottom, so the best result of all sits just above the field.
+  List<int> _fromBelowOrder() {
+    final sections = <List<int>>[];
+    for (var index = 0; index < _lines.length; index++) {
+      if (_lines[index].heading != null || sections.isEmpty) sections.add([]);
+      sections.last.add(index);
+    }
+    return [
+      for (final section in sections.reversed) ...[
+        if (_lines[section.first].heading != null) section.first,
+        ...section
+            .skip(_lines[section.first].heading != null ? 1 : 0)
+            .toList()
+            .reversed,
+      ],
+    ];
+  }
+
   void _move(int by) {
     final rows = _rows;
     if (rows.isEmpty) return;
@@ -1139,10 +1176,12 @@ class _CommandMenuState extends State<CommandMenu> {
     if (event is KeyUpEvent) return KeyEventResult.ignored;
     final picker = _picker;
     switch (event.logicalKey) {
+      // Over the bar the best result sits nearest the field, at the
+      // bottom, so ↑ goes on to the next.
       case LogicalKeyboardKey.arrowDown:
-        picker == null ? _move(1) : picker.move(1);
+        picker == null ? _move(_fromBelow ? -1 : 1) : picker.move(1);
       case LogicalKeyboardKey.arrowUp:
-        picker == null ? _move(-1) : picker.move(-1);
+        picker == null ? _move(_fromBelow ? 1 : -1) : picker.move(-1);
       case LogicalKeyboardKey.enter || LogicalKeyboardKey.numpadEnter
           when event is KeyDownEvent:
         picker == null ? _choose(_highlight) : picker.activate();
@@ -1189,56 +1228,99 @@ class _CommandMenuState extends State<CommandMenu> {
       if (host == null) return page;
       return Stack(children: [page, host((index) => _settings = index)]);
     }
-    final menu = Align(
-      alignment: Alignment.topCenter,
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(16, top, 16, 16),
-        // Final M2: 620 wide on the glass a panel read at length takes.
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 620),
-          child: FloatingGlass(
-            key: const ValueKey('command-menu'),
-            role: GlassRole.read,
-            look: GlassLook.of(context),
-            radius: AppRadii.menu,
-            child: Material(
-              type: MaterialType.transparency,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _searchField(palette),
-                  // What a Drawings field searched alone, now that the bar
-                  // at the page's foot is the one way in (KAP-1008).
-                  if (_picker == null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 2, bottom: 2),
-                      child: _scopePills(palette),
-                    ),
-                  if (_picker case final picker?)
-                    _tagList(picker, palette)
-                  else
-                    Flexible(
-                      child: SingleChildScrollView(
-                        controller: _scroll,
-                        padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            for (var index = 0; index < _lines.length; index++)
-                              _line(index, terms, palette),
-                          ],
+    // The window it opens over, which [from] is measured in.
+    final menu = LayoutBuilder(
+      builder: (context, constraints) {
+        final window = constraints.biggest;
+        final from = widget.from;
+        const margin = KapyPageBar.margin;
+        final room = window.width - 2 * margin;
+        // As wide as the bar, and no narrower than a result needs; 620 where
+        // there is no bar (Final M2).
+        final width = math.min(
+          room,
+          from == null ? 620.0 : math.max(from.width, _leastWidth),
+        );
+        final left = from == null
+            ? (window.width - width) / 2
+            : (from.center.dx - width / 2).clamp(
+                margin,
+                window.width - margin - width,
+              );
+        final picker = _picker;
+        return Stack(
+          children: [
+            Positioned(
+              left: left,
+              width: width,
+              top: top,
+              bottom: from == null ? margin : window.height - from.bottom,
+              child: Align(
+                alignment: Alignment.bottomCenter,
+                child: FloatingGlass(
+                  key: const ValueKey('command-menu'),
+                  role: GlassRole.read,
+                  look: GlassLook.of(context),
+                  radius: AppRadii.menu,
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        // The field first for a screen reader, though it is drawn
+                        // last, in the bar's place; then the scopes; then the
+                        // results, best first.
+                        if (picker == null)
+                          Semantics(
+                            sortKey: const OrdinalSortKey(1),
+                            child: Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: _scopePills(palette),
+                            ),
+                          ),
+                        if (picker != null)
+                          _tagList(picker, palette)
+                        else
+                          Flexible(
+                            child: Semantics(
+                              sortKey: const OrdinalSortKey(2),
+                              child: SingleChildScrollView(
+                                controller: _scroll,
+                                reverse: true,
+                                padding: const EdgeInsets.fromLTRB(8, 2, 8, 2),
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    for (final index in _fromBelowOrder())
+                                      Semantics(
+                                        sortKey: OrdinalSortKey(
+                                          index.toDouble(),
+                                        ),
+                                        child: _line(index, terms, palette),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        Semantics(
+                          sortKey: const OrdinalSortKey(0),
+                          child: _searchField(
+                            palette,
+                            height: from?.height ?? KapyPageBar.height,
+                          ),
                         ),
-                      ),
+                      ],
                     ),
-                  if (AppPlatform.hasPointer && _picker == null)
-                    _footer(palette, ask: _asks && _asking),
-                ],
+                  ),
+                ),
               ),
             ),
-          ),
-        ),
-      ),
+          ],
+        );
+      },
     );
     final host = widget.settingsIndex;
     if (host == null) return menu;
@@ -1526,7 +1608,7 @@ class _CommandMenuState extends State<CommandMenu> {
     unawaited(widget.onSetTaskDone!(item, done: done));
   }
 
-  Widget _searchField(CalcPalette palette) {
+  Widget _searchField(CalcPalette palette, {required double height}) {
     final picker = _picker;
     final style = chromeStyle(
       size: 16,
@@ -1535,16 +1617,8 @@ class _CommandMenuState extends State<CommandMenu> {
       color: palette.textPrimary,
     );
     return Container(
-      height: 52,
+      height: height,
       padding: const EdgeInsets.symmetric(horizontal: 16),
-      decoration: BoxDecoration(
-        border: Border(
-          bottom: BorderSide(
-            color: palette.menuRule,
-            width: AppHairline.of(context),
-          ),
-        ),
-      ),
       child: Row(
         spacing: 10,
         children: [
@@ -1618,7 +1692,7 @@ class _CommandMenuState extends State<CommandMenu> {
               ),
             ),
           ),
-          if (AppPlatform.hasPointer) const Keycap('esc', plain: true),
+          if (AppPlatform.hasPointer) _keys(palette),
         ],
       ),
     );
@@ -2030,10 +2104,12 @@ class _CommandMenuState extends State<CommandMenu> {
     );
   }
 
-  Widget _footer(CalcPalette palette, {required bool ask}) {
+  /// The keys, at the field's end: ↑↓ Move, ↵ Open (or what Return does
+  /// to the highlighted row), tab Ask Kapy while there is a question, esc.
+  Widget _keys(CalcPalette palette) {
     Widget hint(String key, String label) => Row(
       mainAxisSize: MainAxisSize.min,
-      spacing: 6,
+      spacing: 4,
       children: [
         Keycap(key, plain: true),
         Text(
@@ -2047,31 +2123,23 @@ class _CommandMenuState extends State<CommandMenu> {
         ),
       ],
     );
-    return Container(
-      height: 40,
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      decoration: BoxDecoration(
-        border: Border(
-          top: BorderSide(
-            color: palette.menuRule,
-            width: AppHairline.of(context),
-          ),
-        ),
-      ),
-      child: Row(
-        spacing: 14,
-        children: [
+    final picking = _picker != null;
+    return Row(
+      key: const ValueKey('command-menu-keys'),
+      mainAxisSize: MainAxisSize.min,
+      spacing: 12,
+      children: [
+        if (!picking) ...[
           hint('↑↓', 'Move'),
           hint('↵', switch (_lines.elementAtOrNull(_highlight)?.choice) {
             RevealSettingChoice() => 'Open in Settings',
             FilterTagChoice() => 'Filter notes',
             _ => 'Open',
           }),
-          if (ask) hint('tab', 'Ask Kapy'),
-          const Spacer(),
-          hint('esc', 'Close'),
+          if (_asks && _asking) hint('tab', 'Ask Kapy'),
         ],
-      ),
+        const Keycap('esc', plain: true),
+      ],
     );
   }
 }

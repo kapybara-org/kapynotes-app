@@ -9851,6 +9851,40 @@ void main() {
       );
     });
 
+    // Liquid Glass check, item 2: it grows out of the bar, over the page
+    // left in view.
+    testWidgets('it grows out of the bar: the field in its place and as '
+        'wide, the results above it, and no scrim over the page', (
+      tester,
+    ) async {
+      await pumpApp(tester, size: const Size(1280, 800));
+      notes.create(body: 'Groceries\nolive oil 12.50');
+      await tester.pumpAndSettle();
+      final bar = tester.getRect(find.byKey(const ValueKey('kapy-page-bar')));
+
+      await tester.tap(find.byKey(const ValueKey('kapy-page-bar')));
+      await tester.pumpAndSettle();
+      final glass = tester.getRect(find.byKey(const ValueKey('command-menu')));
+      final field = tester.getRect(menuField());
+      expect(glass.bottom, moreOrLessEquals(bar.bottom, epsilon: 0.5));
+      expect(glass.left, moreOrLessEquals(bar.left, epsilon: 0.5));
+      expect(glass.width, moreOrLessEquals(bar.width, epsilon: 0.5));
+      expect(field.bottom, lessThanOrEqualTo(bar.bottom + 0.5));
+      expect(field.top, greaterThanOrEqualTo(bar.top - 0.5));
+
+      await search(tester, 'olive');
+      expect(
+        tester.getRect(menuRow('Groceries')).bottom,
+        lessThanOrEqualTo(tester.getRect(menuField()).top),
+      );
+      expect(
+        tester
+            .widgetList<ModalBarrier>(find.byType(ModalBarrier))
+            .map((barrier) => barrier.color),
+        everyElement(anyOf(isNull, Colors.transparent)),
+      );
+    });
+
     testWidgets('a setting it finds opens Settings on that pane', (
       tester,
     ) async {

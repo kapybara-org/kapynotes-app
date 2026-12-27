@@ -733,6 +733,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// The page's days, keyed so they keep their place in the week wherever
   /// the bar is built.
   final _dayStrip = GlobalKey();
+
+  /// The bar at the page's foot, which Quick find grows out of.
+  final _pageBar = GlobalKey();
   late final TasksController? _taskController = switch (widget.tasks) {
     final tasks? => TasksController(
       notes: widget.notes,
@@ -6224,6 +6227,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       ),
                       child: ToastClearance(
                         child: KapyPageBar(
+                          key: _pageBar,
                           asks: _kapyAiOn,
                           shortcut: AppPlatform.hasPointer
                               ? widget.shortcuts
@@ -6927,6 +6931,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
+  /// Where the bar at the page's foot stands on screen, for Quick find to
+  /// grow out of; null while there is none.
+  Rect? _pageBarRect() {
+    final bar = _pageBar.currentContext?.findRenderObject();
+    return bar is RenderBox && bar.attached && bar.hasSize
+        ? bar.localToGlobal(Offset.zero) & bar.size
+        : null;
+  }
+
   /// Opens the ⌘K menu over whatever is on screen, and does what was chosen.
   /// From a list's own search field ([field]), Drawings' searches drawings
   /// alone.
@@ -6983,6 +6996,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       field: _touchLayout ? _findWords : null,
       onSetTaskDone: _taskController?.setDone,
       settingsIndex: _settingsIndexHost,
+      from: _pageBarRect(),
     );
     if (choice is OpenNoteChoice &&
         _windowLayout == WindowLayout.phone &&
