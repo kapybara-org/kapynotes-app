@@ -118,6 +118,7 @@ void main() {
     Future<void> Function(TaskItem item, {required bool done})? onSetTaskDone,
     List<FoundMeeting>? meetings,
     Rect? from,
+    bool? focusMode,
   }) async {
     await tester.binding.setSurfaceSize(
       phone ? const Size(393, 852) : const Size(1000, 900),
@@ -153,6 +154,7 @@ void main() {
             drawings: drawings,
             onSetTaskDone: onSetTaskDone,
             from: from,
+            focusMode: focusMode,
             settingsIndex: withSettings
                 ? (lend) => SettingsDialog(
                     onIndex: lend,
@@ -856,6 +858,18 @@ void main() {
       await type(tester, 'shortcuts');
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       expect((chosen! as OpenNoteChoice).note.name, 'Shortcuts');
+    });
+
+    testWidgets('an action found by another of its names fits by that name', (
+      tester,
+    ) async {
+      await setUpNotes(tester);
+      notes.create(body: 'Reading list\nI want just the note on screen');
+      await pumpMenu(tester, focusMode: false);
+      await type(tester, 'just the note');
+      expect(row('Reading list'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      expect(chosen, isA<FocusModeChoice>());
     });
 
     testWidgets('on a phone too', (tester) async {

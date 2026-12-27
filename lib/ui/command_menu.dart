@@ -945,51 +945,65 @@ class _CommandMenuState extends State<CommandMenu> {
     final fileNote = widget.fileNote;
     final timeNote = widget.timeNote;
     final named = lowered.length >= 2;
-    final actions = [
+    // Each with the names it is found by, its title among them.
+    final offered = <({_Line line, List<String> names})>[
       if (tags != null &&
           tagNote != null &&
           named &&
           'tag note'.startsWith(lowered))
-        _Line.row(
-          icon: KapyIcons.tagRounded,
-          title: 'Tag note…',
-          trailing: tagNote.name,
-          action: () => setState(
-            () => _picker = TagPickerController(
-              shelf: tags,
-              noteIds: [tagNote.id],
+        (
+          line: _Line.row(
+            icon: KapyIcons.tagRounded,
+            title: 'Tag note…',
+            trailing: tagNote.name,
+            action: () => setState(
+              () => _picker = TagPickerController(
+                shelf: tags,
+                noteIds: [tagNote.id],
+              ),
             ),
           ),
+          names: const ['tag note'],
         ),
       if (fileNote != null &&
           named &&
           ('move to notebook'.startsWith(lowered) ||
               'move to folder'.startsWith(lowered)))
-        _Line.row(
-          icon: KapyIcons.folderMoveOutlined,
-          title: 'Move to notebook…',
-          trailing: fileNote.name,
-          choice: MoveToFolderChoice(fileNote),
+        (
+          line: _Line.row(
+            icon: KapyIcons.folderMoveOutlined,
+            title: 'Move to notebook…',
+            trailing: fileNote.name,
+            choice: MoveToFolderChoice(fileNote),
+          ),
+          names: const ['move to notebook', 'move to folder'],
         ),
       if (widget.focusMode case final on?
           when named && _focusModeWords.any((w) => w.startsWith(lowered)))
-        _Line.row(
-          icon: KapyIcons.fullScreenRounded,
-          title: 'Focus mode',
-          trailing: on ? 'On' : null,
-          keycap: _keycap(ShortcutAction.focusMode),
-          choice: const FocusModeChoice(),
+        (
+          line: _Line.row(
+            icon: KapyIcons.fullScreenRounded,
+            title: 'Focus mode',
+            trailing: on ? 'On' : null,
+            keycap: _keycap(ShortcutAction.focusMode),
+            choice: const FocusModeChoice(),
+          ),
+          names: _focusModeWords,
         ),
       if (timeNote != null &&
           named &&
           timeNote.action.toLowerCase().startsWith(lowered))
-        _Line.row(
-          icon: ReminderIcons.bell,
-          title: timeNote.action,
-          trailing: timeNote.note.name,
-          choice: NoteTimeChoice(timeNote.note),
+        (
+          line: _Line.row(
+            icon: ReminderIcons.bell,
+            title: timeNote.action,
+            trailing: timeNote.note.name,
+            choice: NoteTimeChoice(timeNote.note),
+          ),
+          names: [timeNote.action],
         ),
     ];
+    final actions = [for (final action in offered) action.line];
     // Actions and settings lead only where their name fits the words
     // better than everything of the person's own that was found; at a tie
     // the person's own things win.
@@ -1010,7 +1024,11 @@ class _CommandMenuState extends State<CommandMenu> {
     final ownFit = shown.fold(-1, math.max);
     final actionsFirst =
         actions.isNotEmpty &&
-        actions.map((line) => fit(line.title)).reduce(math.max) > ownFit;
+        [
+              for (final action in offered)
+                for (final name in action.names) fit(name),
+            ].reduce(math.max) >
+            ownFit;
     final settingsFirst =
         settings.isNotEmpty && fit(settings.first.title) > ownFit;
     final settingsLines = [
