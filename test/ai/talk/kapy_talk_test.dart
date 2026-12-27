@@ -577,6 +577,11 @@ void main() {
       expect(ended.reason, TalkEnd.failed);
       final trial = TalkUsage.fromJson({...usage, 'period': 'trial'})!;
       expect(trial.period, TalkPeriod.trial);
+      // A server that keeps talk time as one amount says no date.
+      final undated = TalkUsage.fromJson({...usage}..remove('resetsAt'))!;
+      expect(undated.resetsAt, isNull);
+      expect(undated.secondsLeft, 1740);
+      expect(TalkUsage.fromJson({...usage}..remove('usedSeconds')), isNull);
       final audio = talkAudioOf(Uint8List.fromList([7, 0, 0, 0, 1, 2]))!;
       expect(audio.turn, 7);
       expect(audio.pcm, [1, 2]);

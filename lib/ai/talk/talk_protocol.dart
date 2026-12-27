@@ -49,7 +49,7 @@ class TalkUsage {
     required this.usedSeconds,
     required this.quotaSeconds,
     required this.creditSeconds,
-    required this.resetsAt,
+    this.resetsAt,
     this.period = TalkPeriod.month,
   });
 
@@ -59,8 +59,9 @@ class TalkUsage {
   /// Bought talk time still unspent, spent only after [quotaSeconds] is.
   final int creditSeconds;
 
-  /// When the month's talk time comes back. A trial's never does.
-  final DateTime resetsAt;
+  /// When the month's talk time comes back. A trial's never does, nor does
+  /// talk time a server keeps as one amount, which says no date.
+  final DateTime? resetsAt;
   final TalkPeriod period;
 
   /// Seconds of talk time left: the month's or the trial's, then bought.
@@ -76,14 +77,12 @@ class TalkUsage {
     final quota = raw['quotaSeconds'];
     final credit = raw['creditSeconds'];
     final resetsAt = DateTime.tryParse('${raw['resetsAt']}');
-    if (used is! int || quota is! int || credit is! int || resetsAt == null) {
-      return null;
-    }
+    if (used is! int || quota is! int || credit is! int) return null;
     return TalkUsage(
       usedSeconds: used,
       quotaSeconds: quota,
       creditSeconds: credit,
-      resetsAt: resetsAt.toLocal(),
+      resetsAt: resetsAt?.toLocal(),
       period: raw['period'] == 'trial' ? TalkPeriod.trial : TalkPeriod.month,
     );
   }
