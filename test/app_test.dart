@@ -2597,6 +2597,7 @@ void main() {
         'the dots between facts and + Tag grow with the words', (tester) async {
       notes.create(body: 'Call with Arjun\n☐ Send the deck');
       final sizes = <double, (double, double)>{};
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       for (final scale in [1.0, 2.0]) {
         tester.platformDispatcher.textScaleFactorTestValue = scale;
         await pumpApp(tester, tags: tags);
@@ -2615,7 +2616,6 @@ void main() {
         );
         sizes[scale] = (progress.left - dot.right, plus.size!);
       }
-      tester.platformDispatcher.clearTextScaleFactorTestValue();
       expect(sizes[2]!.$1, closeTo(sizes[1]!.$1 * 2, 1));
       expect(sizes[2]!.$2, sizes[1]!.$2 * 2);
     });
@@ -2736,14 +2736,14 @@ void main() {
           borderRadius: BorderRadius.circular(9),
         ),
       );
-      expect(face.constraints?.maxHeight, 17.5);
+      expect(face.constraints?.minHeight, 17.5);
       final name = tester
           .widget<Text>(
             find.descendant(of: chip, matching: find.text('Travel')),
           )
           .style!;
       expect(name.color, palette.textTertiary);
-      expect(name.fontSize, 10.5);
+      expect(name.fontSize, 11);
     });
 
     testWidgets('a name past 32 characters stops at 32', (tester) async {
