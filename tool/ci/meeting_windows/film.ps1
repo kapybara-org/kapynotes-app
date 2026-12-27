@@ -23,6 +23,9 @@ Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Speech
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
+public static class KapyPid {
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out int pid);
+}
 public static class KapyPointer {
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int dx, int dy, uint data, UIntPtr extra);
@@ -88,7 +91,7 @@ $app = Start-Process $Exe -PassThru
 Start-Sleep 25
 $ffmpeg = (Get-Command ffmpeg).Source
 $film = Join-Path $Out 'film-raw.mp4'
-$recorder = Start-Process $ffmpeg -ArgumentList '-y', '-loglevel', 'error', '-f', 'gdigrab', '-framerate', '15', '-draw_mouse', '1', '-i', 'desktop', '-t', '78', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '26', '-pix_fmt', 'yuv420p', $film -PassThru -WindowStyle Hidden
+$recorder = Start-Process $ffmpeg -ArgumentList '-y', '-loglevel', 'error', '-f', 'gdigrab', '-framerate', '15', '-draw_mouse', '1', '-i', 'desktop', '-t', '110', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '26', '-pix_fmt', 'yuv420p', $film -PassThru -WindowStyle Hidden
 Start-Sleep 2
 
 $callOut = Join-Path $Out 'call.log'
@@ -249,25 +252,50 @@ $call.WaitForExit()
 $roomVoice.WaitForExit()
 $others.WaitForExit()
 Note 'call ended'
-$ended = $null
-while (((Get-Date) - $began).TotalSeconds -lt 75) {
+# The control's names as a screen reader gets them, joined.
+function Control-Names {
   $h = Control
-  if ($h -eq [IntPtr]::Zero -or -not [KapyScreen]::IsWindowVisible($h)) { $ended = Get-Date; break }
-  [KapyScreen]::Shot((Join-Path $Out 'shot-8-ending.png'))
-  Start-Sleep -Milliseconds 500
+  if ($h -eq [IntPtr]::Zero -or -not [KapyScreen]::IsWindowVisible($h)) { return '' }
+  try { return (([KapyAccess]::List($h) | ForEach-Object { $_.Name }) -join ' | ') } catch { return '' }
+}
+# After the call: Writing, then Notes are ready (or what the note holds) with
+# Open, in the same control. The recording has stopped once either shows.
+$ended = $null
+$readyAt = $null
+$said = @{}
+while (((Get-Date) - $began).TotalSeconds -lt 115) {
+  $names = Control-Names
+  if ($names -and -not $said.ContainsKey($names)) { $said[$names] = $true; Note "control says: $names" }
+  if (-not $ended -and ($names -match 'Writing' -or $names -match '(^| \| )Open( \| |$)' -or $names -eq '')) {
+    $ended = Get-Date
+    [KapyScreen]::Shot((Join-Path $Out 'shot-8-after-call.png'))
+  }
+  if ($names -match '(^| \| )Open( \| |$)') { $readyAt = Get-Date; break }
+  Start-Sleep -Milliseconds 300
 }
 if ($ended) {
-  Note "control gone $([int](($ended - $began).TotalMilliseconds)) ms after the call started"
+  Note "recording over $([int](($ended - $began).TotalMilliseconds)) ms after the call started"
 } else {
-  # Stopped by hand, so what was recorded can still be compared.
   Note "FAIL the recording didn't stop when the call ended"
-  $rect = New-Object KapyScreen+RECT
-  [KapyScreen]::GetWindowRect((Control), [ref] $rect) | Out-Null
-  [KapyPointer]::SetCursorPos([int](($rect.Left + $rect.Right) / 2), [int](($rect.Top + $rect.Bottom) / 2)) | Out-Null
-  Start-Sleep -Milliseconds 800
-  Click-Named 'Stop' 3 | Out-Null
-  [KapyPointer]::SetCursorPos(200, 500) | Out-Null
-  Start-Sleep 3
+}
+if ($readyAt) {
+  Note "ready with Open $([int](($readyAt - $began).TotalMilliseconds)) ms after the call started"
+  [KapyScreen]::Shot((Join-Path $Out 'shot-9-ready.png'))
+  Dump-Tree 'ready'
+  Note "front before Open: $(Front)"
+  Click-Named 'Open' 3 | Out-Null
+  Note 'open asked for'
+  Start-Sleep -Milliseconds 1500
+  $front = [KapyScreen]::GetForegroundWindow()
+  $frontPid = 0
+  [KapyPid]::GetWindowThreadProcessId($front, [ref] $frontPid) | Out-Null
+  Note "front after Open: $(Front), pid $frontPid (app $($app.Id))"
+  if ($frontPid -eq $app.Id) { Note 'PASS Open brought the app forward' } else { Note 'FAIL Open left another app in front' }
+  $h = Control
+  if ($h -eq [IntPtr]::Zero -or -not [KapyScreen]::IsWindowVisible($h)) { Note 'PASS the control went with Open' } else { Note "FAIL the control stayed after Open: $(Control-Names)" }
+  [KapyScreen]::Shot((Join-Path $Out 'shot-10-opened.png'))
+} else {
+  Note "FAIL no Open after the call (last said: $(Control-Names))"
 }
 Start-Sleep 3
 $recorder.WaitForExit()
