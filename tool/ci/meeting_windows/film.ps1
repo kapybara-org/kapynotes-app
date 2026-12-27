@@ -115,22 +115,14 @@ function Until([double] $seconds) {
   $left = $seconds - ((Get-Date) - $began).TotalSeconds
   if ($left -gt 0) { Start-Sleep -Milliseconds ([int]($left * 1000)) }
 }
-# A button by the name a screen reader is given: through UI Automation, then
-# straight through MSAA. Returns its box, or $null.
+# A button by the name a screen reader is given, through MSAA, which is what
+# Flutter on Windows answers (UI Automation on the whole app is slow enough
+# to throw the film's timing). Returns its box, or $null.
 function Find-Named([string] $name, [double] $within = 6) {
   $deadline = (Get-Date).AddSeconds($within)
   while ((Get-Date) -lt $deadline) {
     $handle = Control
     if ($handle -ne [IntPtr]::Zero) {
-      try {
-        $root = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
-        $condition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $name)
-        $found = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
-        if ($found) {
-          $r = $found.Current.BoundingRectangle
-          return [pscustomobject]@{ By = 'UI Automation'; X = $r.X; Y = $r.Y; W = $r.Width; H = $r.Height }
-        }
-      } catch { }
       try {
         foreach ($n in [KapyAccess]::List($handle)) {
           if ($n.Name -eq $name) { return [pscustomobject]@{ By = 'MSAA'; X = $n.X; Y = $n.Y; W = $n.W; H = $n.H } }
@@ -144,15 +136,6 @@ function Find-Named([string] $name, [double] $within = 6) {
 function Dump-Tree([string] $why, [string] $class = 'KapyNotesMeetingControl') {
   $handle = [KapyScreen]::Find($class)
   if ($handle -eq [IntPtr]::Zero) { Note "tree ($why): no $class"; return }
-  try {
-    $root = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
-    $all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
-    Note "tree ($why): $class, UI Automation, $($all.Count) elements"
-    foreach ($e in ($all | Select-Object -First 25)) {
-      $r = $e.Current.BoundingRectangle
-      Note "tree ($why): '$($e.Current.Name)' $($e.Current.ControlType.ProgrammaticName) at $([int]$r.X),$([int]$r.Y) $([int]$r.Width)x$([int]$r.Height)"
-    }
-  } catch { Note "tree ($why): UI Automation: $_" }
   try {
     $nodes = [KapyAccess]::List($handle)
     Note "tree ($why): $class, MSAA, $($nodes.Count) elements"
@@ -201,7 +184,6 @@ Dump-Tree 'just asked'
 Until 4
 [KapyScreen]::Shot((Join-Path $Out 'shot-1-asked.png'))
 Dump-Tree 'asked'
-Dump-Tree 'the app' 'FLUTTER_RUNNER_WIN32_WINDOW'
 Note "front before Record: $(Front)"
 Click-Named 'Record' 6 @(63, 36) | Out-Null
 Start-Sleep -Milliseconds 900
