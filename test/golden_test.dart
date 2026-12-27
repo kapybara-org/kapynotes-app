@@ -52,6 +52,7 @@ import 'package:kapy_notes/ui/focus_mode.dart';
 import 'package:kapy_notes/ui/phone_tab_row.dart';
 import 'package:kapy_notes/ui/app_logo.dart';
 import 'package:kapy_notes/ui/editor/note_editor.dart';
+import 'package:kapy_notes/ui/editor/note_field.dart';
 import 'package:kapy_notes/ui/reminders/when_picker.dart' show WhenFor;
 import 'package:kapy_notes/ui/reminders/when_route.dart' show showWhen;
 import 'package:kapy_notes/ui/note_tabs.dart' show NoteTabRow;
@@ -1213,6 +1214,34 @@ void main() {
         find.byType(KapyNotesApp),
         matchesGoldenFile(
           'goldens/desktop_${brightness.name}_focus_mode_row.png',
+        ),
+      );
+    });
+  }
+
+  for (final brightness in Brightness.values) {
+    // A note scrolled so a line with its result stands wholly between the
+    // row and the note's top, and lines wholly under the bar at the foot:
+    // they go on under both and fade out there, rather than pop away.
+    testWidgets('desktop ${brightness.name} note scrolled under the row', (
+      tester,
+    ) async {
+      await pumpForGolden(
+        tester,
+        size: const Size(760, 440),
+        brightness: brightness,
+      );
+      final note = find.byType(NoteField).first;
+      final field = tester.state<NoteFieldState>(note);
+      final scroll = tester.widget<NoteField>(note).scrollController;
+      scroll.jumpTo(
+        scroll.offset + field.lineTop(3)! + field.layout.rowHeight + 2,
+      );
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile(
+          'goldens/desktop_${brightness.name}_note_under_the_row.png',
         ),
       );
     });

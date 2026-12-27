@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
-import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter/rendering.dart' show RenderParagraph, RenderViewport;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/app.dart';
@@ -862,6 +862,141 @@ void main() {
       }
       expect(prefs.focusMode, isFalse);
       expect(scrollOf(tester).offset, 600);
+    },
+    variant: TargetPlatformVariant.desktop(),
+  );
+
+  /// Where the open note's lines are drawn in the window, from one paint of
+  /// the field's viewport.
+  List<double> drawnTops(WidgetTester tester) {
+    final viewport = tester.renderObject<RenderViewport>(
+      find.descendant(
+        of: find.byType(NoteField).first,
+        matching: find.byType(Viewport),
+      ),
+    );
+    final tops = <double>[];
+    expect(
+      viewport,
+      paints..everything((method, arguments) {
+        if (method == #drawParagraph) {
+          tops.add(words(tester).top + (arguments[1] as Offset).dy);
+        }
+        return true;
+      }),
+    );
+    return tops;
+  }
+
+  /// Scrolls the open note so [line]'s top stands at [y] in the window.
+  Future<void> putLineAt(WidgetTester tester, int line, double y) async {
+    final scroll = scrollOf(tester);
+    scroll.jumpTo(scroll.offset + lineAt(tester, line) - y);
+    await tester.pumpAndSettle();
+    expect(lineAt(tester, line), moreOrLessEquals(y));
+  }
+
+  testWidgets(
+    'a line wholly between the row and the top of the note is still drawn '
+    'there, to fade out under the row rather than pop away',
+    (tester) async {
+      await pump(tester, body: long);
+      final rowHeight = field(tester).layout.rowHeight;
+      final rowBottom = tester.getRect(row).bottom;
+      final above = words(tester).top - rowHeight - 2;
+      expect(above, greaterThanOrEqualTo(rowBottom));
+      await putLineAt(tester, 40, above);
+      expect(drawnTops(tester), contains(moreOrLessEquals(above)));
+    },
+    variant: TargetPlatformVariant.desktop(),
+  );
+
+  testWidgets(
+    "a line wholly between the foot of the note and the window's is still "
+    'drawn there, under the bar at the foot',
+    (tester) async {
+      await pump(tester, body: long);
+      final rowHeight = field(tester).layout.rowHeight;
+      final below = words(tester).bottom + 2;
+      expect(
+        below + rowHeight,
+        lessThanOrEqualTo(tester.view.physicalSize.height),
+      );
+      await putLineAt(tester, 60, below);
+      expect(drawnTops(tester), contains(moreOrLessEquals(below)));
+    },
+    variant: TargetPlatformVariant.desktop(),
+  );
+
+  testWidgets(
+    'scrolled to its end, the lines above the note are drawn under the row',
+    (tester) async {
+      await pump(tester, body: long);
+      final rowHeight = field(tester).layout.rowHeight;
+      final rowBottom = tester.getRect(row).bottom;
+      final scroll = scrollOf(tester);
+      scroll.jumpTo(scroll.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(
+        drawnTops(tester).where(
+          (top) => top + rowHeight <= words(tester).top && top >= rowBottom,
+        ),
+        isNotEmpty,
+      );
+    },
+    variant: TargetPlatformVariant.desktop(),
+  );
+
+  testWidgets(
+    'a click on a line showing under the row or over the bar puts the caret '
+    'in it, and a click on the row or the bar never reaches the note',
+    (tester) async {
+      await pump(tester, body: long);
+      final text = openNote(tester);
+      TextSelection selection() => tester
+          .widget<NoteField>(find.byType(NoteField).first)
+          .controller
+          .selection;
+      final rowHeight = field(tester).layout.rowHeight;
+      final left = words(tester).left + 30;
+
+      final above = words(tester).top - rowHeight - 2;
+      await putLineAt(tester, 40, above);
+      await tester.tapAt(Offset(left, above + rowHeight / 2));
+      await tester.pumpAndSettle();
+      final line40 = text.indexOf('Line 40 of');
+      expect(selection().baseOffset, inInclusiveRange(line40, line40 + 10));
+
+      final below = words(tester).bottom + 2;
+      await putLineAt(tester, 60, below);
+      await tester.tapAt(Offset(left, below + rowHeight / 2));
+      await tester.pumpAndSettle();
+      final line60 = text.indexOf('Line 60 of');
+      expect(selection().baseOffset, inInclusiveRange(line60, line60 + 10));
+
+      final before = selection();
+      await tester.tapAt(tester.getRect(row).centerLeft + const Offset(200, 0));
+      await tester.pumpAndSettle();
+      expect(selection(), before);
+      await putLineAt(tester, 70, tester.getRect(bar).top + 4);
+      await tester.tapAt(tester.getRect(bar).center);
+      await tester.pumpAndSettle();
+      expect(selection(), before);
+    },
+    variant: TargetPlatformVariant.desktop(),
+  );
+
+  testWidgets(
+    "in Focus mode a line wholly above the field, under the window's top "
+    'edge, is still drawn there',
+    (tester) async {
+      await pump(tester, body: long);
+      await press(tester, ShortcutAction.focusMode);
+      final rowHeight = field(tester).layout.rowHeight;
+      expect(words(tester).top, greaterThan(rowHeight + 2));
+      final above = words(tester).top - rowHeight - 2;
+      await putLineAt(tester, 40, above);
+      expect(drawnTops(tester), contains(moreOrLessEquals(above)));
     },
     variant: TargetPlatformVariant.desktop(),
   );
