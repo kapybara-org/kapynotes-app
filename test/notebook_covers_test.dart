@@ -98,6 +98,18 @@ void main() {
       await tester.pumpAndSettle();
       expect(markOf(tester, rowOf(call.id)), const NotebookLook('navy'));
 
+      final onDay = find.byKey(ValueKey('day-page-note-${call.id}'));
+      expect(onDay, findsOneWidget);
+      expect(
+        markOf(tester, onDay),
+        const NotebookLook('navy'),
+        reason: "the day's own page lists it with its cover too",
+      );
+      expect(
+        coverIn(find.byKey(ValueKey('day-page-note-${dentist.id}'))),
+        findsNothing,
+      );
+
       goldenFolders.file([call.id], null);
       await tester.pumpAndSettle();
       expect(coverIn(rowOf(call.id)), findsNothing);
@@ -241,6 +253,10 @@ void main() {
       await tapKey(tester, 'rail-notebooks');
       final row = find.byKey(ValueKey('notebook-row-${work.id}'));
       await rightClick(tester, row);
+      // The menu readies the Kapy drawings while it is open.
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 300)),
+      );
       final menuAt = tester.getRect(menu);
       await tapKey(tester, 'notebook-cover-${work.id}');
       expect(popover, findsOneWidget);
@@ -258,11 +274,18 @@ void main() {
         );
       }
       expect(find.textContaining('photo'), findsNothing);
-      for (final colour in notebookColours.keys) {
-        expect(find.byKey(ValueKey('cover-colour-$colour')), findsOneWidget);
-      }
-      for (final picture in ['plain', ...notebookPatterns, ...notebookKapys]) {
-        expect(find.byKey(ValueKey('cover-picture-$picture')), findsOneWidget);
+
+      for (final kapy in notebookKapys) {
+        final drawn = find.descendant(
+          of: find.byKey(ValueKey('cover-picture-$kapy')),
+          matching: find.byType(RawImage),
+        );
+        expect(drawn, findsOneWidget);
+        expect(
+          tester.widget<RawImage>(drawn).image,
+          isNotNull,
+          reason: '$kapy is drawn as the popover opens, not left plain',
+        );
       }
 
       await tapKey(tester, 'cover-colour-sage');

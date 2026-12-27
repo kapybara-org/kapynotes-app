@@ -12065,6 +12065,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       date: day == _shownDate
           ? SidebarTimestamp.clock(edited)
           : SidebarTimestamp.briefDay(day, today: _todayShown),
+      cover: _coverOf(note),
     );
   }
 

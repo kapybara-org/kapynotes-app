@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -168,6 +170,10 @@ Future<String?> showDesktopNotebookMenu(
     pinned: folder.pinned,
     inside: folder.depth < folderDepthMax,
   );
+  // Change cover…'s Kapy drawings, ready before it opens.
+  for (final asset in NotebookCover.kapyAssets.values) {
+    unawaited(precacheImage(AssetImage(asset), context));
+  }
   return showKapyContextMenu<String>(
     context: context,
     globalPosition: at,
@@ -954,6 +960,7 @@ class CoverPopover extends StatelessWidget {
                   child: TonalButton(
                     key: const ValueKey('notebook-cover-done'),
                     label: 'Done',
+                    neutral: true,
                     onPressed: onDone,
                   ),
                 ),
