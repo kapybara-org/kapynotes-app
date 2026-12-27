@@ -51,6 +51,9 @@ abstract class SignedUpdateInstaller implements UpdateInstaller {
   @protected
   String get noPackageMessage;
 
+  @override
+  bool hasPackageFor(AvailableUpdate update) => packageOf(update) != null;
+
   /// Where downloads go.
   @protected
   Future<Directory> directory();
