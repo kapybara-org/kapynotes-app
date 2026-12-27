@@ -12777,6 +12777,13 @@ class _HomeKapyHost implements KapyHost {
     return tasks.timeTaskIn(noteId, words, time);
   }
 
+  @override
+  Future<bool> dayTask(String noteId, String words, DateTime day) async {
+    final tasks = _page._taskController;
+    if (!_page.mounted || tasks == null) return false;
+    return tasks.dayTaskIn(noteId, words, day);
+  }
+
   HomePage get _widget => _page.widget;
 
   @override

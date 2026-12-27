@@ -75,7 +75,7 @@ void main() {
 
     test('each tool says what it does to the notes', () async {
       final all = tools.definitions(level: McpLevel.change);
-      expect(all, hasLength(26));
+      expect(all, hasLength(27));
       for (final tool in all) {
         final hints = tool['annotations']! as Map<String, Object?>;
         final writes = McpTools.writeTools.contains(tool['name']);
@@ -118,6 +118,7 @@ void main() {
       },
       'add_task': {'note_id': h, 'text': 'x'},
       'set_task_done': {'task_id': '$h~x~0', 'done': true},
+      'set_task_due': {'task_id': '$h~x~0', 'due': null},
       'edit_task': {'task_id': '$h~x~0', 'remove': true},
       'draw': {'note_id': h, 'add': <Object?>[]},
       'file_note': {'note_id': h, 'folder_id': 'x'},

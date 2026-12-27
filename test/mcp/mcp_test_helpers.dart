@@ -58,6 +58,8 @@ class McpFixture {
       settings: settings,
       canCreate: () => canCreate,
       isLocked: (note) => locked.contains(note.id),
+      taskEntry: book.entryAt,
+      saveTaskEntry: book.save,
     );
     plain = notes
         .create(
@@ -99,6 +101,9 @@ class McpFixture {
 
   /// Notes Free holds read-only, past the note limit.
   final locked = <String>{};
+
+  /// The tasks' records, which set_task_due changes.
+  final book = McpTaskBook();
   late final McpLibrary library;
   late final String plain;
   late final String hidden;
@@ -405,6 +410,29 @@ McpWebGrant webGrant(String id, {String level = 'change'}) => McpWebGrant(
 
 /// A task record for each line whose words are [words]: due on [next] at
 /// 9:00 and repeating by [rule]. Every other line has none.
+/// Task records kept in memory, one per task line's words, the way the app's
+/// index keeps them, for tools that give a task a day or a time.
+class McpTaskBook {
+  final Map<String, TaskEntry> entries = {};
+
+  String _key(Note note, TaskLine line) =>
+      '${note.id}|${note.body.substring(line.textStart, line.end).trim()}';
+
+  TaskEntry? entryAt(Note note, TaskLine line) {
+    final key = _key(note, line);
+    return entries[key] ??= TaskEntry(
+      id: key,
+      noteId: note.id,
+      anchor: '1:${line.textStart}',
+      words: Stamped(note.body.substring(line.textStart, line.end).trim(), 1),
+      addedAt: 1,
+      touchedAt: 1,
+    );
+  }
+
+  void save(TaskEntry entry) => entries[entry.id] = entry;
+}
+
 TaskEntry? Function(Note note, TaskLine line) repeatingTask(
   String words,
   TaskRepeat rule,

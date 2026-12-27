@@ -17,6 +17,7 @@ import 'package:kapy_notes/data/task_index.dart';
 import 'package:kapy_notes/data/task_library.dart';
 import 'package:kapy_notes/mcp/mcp_library.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
+import 'package:kapy_notes/ui/kapy_ai/kapy_ai_change.dart';
 import 'package:kapy_notes/ui/tasks/tasks_controller.dart';
 import 'package:kapy_notes/video/video_ingest.dart';
 
@@ -570,6 +571,7 @@ void main() {
       media: const [],
       markdownNote: false,
       timeTask: tasks.timeTaskIn,
+      dayTask: tasks.dayTaskIn,
     );
 
     TaskEntry entryIn(String noteId) =>
@@ -592,6 +594,96 @@ void main() {
         AskWhen(DateTime(2027, 12, 7), minute: 540, nextYear: true),
       );
       expect(entryIn(made.note.id).repeat.v, isNull);
+    });
+
+    test('a day alone, with no reminder asked for, puts the task on that day '
+        'with no hour (KAP-1034)', () async {
+      final made = await timed(
+        card(),
+        question: 'Add a to-do to call this client on 7th Dec',
+      );
+      final entry = entryIn(made.note.id);
+      expect(entry.time.v, isNull, reason: 'no hour nobody asked for');
+      expect(entry.onDay, DateTime(2027, 12, 7));
+      expect(
+        notes.byId(made.note.id)!.body.split('\n')[1],
+        '☐ Call Rahul Sharma',
+      );
+      expect(made.task!.onDay, isTrue);
+      expect(made.task!.reminds, isFalse);
+      expect(made.task!.text, 'Call Rahul Sharma');
+      expect(
+        KapyAiChange.taskLabel(made.task!),
+        'Call Rahul Sharma · ${made.task!.when!.label}',
+      );
+      expect(
+        KapyAiChange.taskLines(made.task!),
+        everyElement(isNot(contains('couldn’t'))),
+      );
+      final record = made.task!.toJson();
+      expect(record['onDay'], isTrue);
+      expect(KapyTaskMade.fromJson(record), made.task);
+      expect(
+        TaskEntry.fromPayload('x', entry.toPayload())!.onDay,
+        DateTime(2027, 12, 7),
+      );
+    });
+
+    test('a day alone with a reminder asked for, in Hinglish too, gets 9:00 '
+        'with Remind me on', () async {
+      for (final question in [
+        'Set a reminder to call this client on 7th Dec',
+        'Call this client on 7th Dec, yaad dila dena',
+      ]) {
+        final made = await timed(card(), question: question);
+        expect(
+          entryIn(made.note.id).time.v,
+          TaskTime(DateTime(2027, 12, 7), 540, alert: true),
+          reason: question,
+        );
+        expect(made.task!.onDay, isFalse, reason: question);
+      }
+    });
+
+    test('a task that can’t be put on its day says so', () async {
+      final made = await makeTaskNote(
+        library,
+        card(),
+        question: 'Add a to-do to call this client on 7th Dec',
+        now: now,
+        media: const [],
+        markdownNote: false,
+        timeTask: tasks.timeTaskIn,
+        dayTask: (_, _, _) async => false,
+      );
+      expect(made.task!.onDay, isFalse);
+      expect(made.task!.reminds, isFalse);
+      expect(
+        KapyAiChange.taskLines(made.task!),
+        contains(
+          'Kapy AI couldn’t put the task on ${made.task!.when!.label}. Open '
+          'the task to set its day.',
+        ),
+      );
+    });
+
+    test('only words that ask to be reminded ask for a reminder', () {
+      for (final question in [
+        'Remind me to buy milk on Friday',
+        'Set a reminder for Friday',
+        'ping me on Friday about the milk',
+        'Friday ko milk yaad dila dena',
+        'शुक्रवार को दूध लाना याद दिला देना',
+      ]) {
+        expect(asksToBeReminded(question), isTrue, reason: question);
+      }
+      for (final question in [
+        'Add milk for Friday',
+        'Add a task to remember the milk on Friday',
+        'Make a to-do for the unreminded bills on Friday',
+      ]) {
+        expect(asksToBeReminded(question), isFalse, reason: question);
+      }
     });
 
     test('today with no time is the next whole hour once 9:00 has gone, '
@@ -742,6 +834,7 @@ void main() {
             files: const ['card.jpg'],
             media: () => media(['$_fixtures/card.jpg']),
             timeTask: null,
+            dayTask: null,
             talk: false,
           ),
     );
