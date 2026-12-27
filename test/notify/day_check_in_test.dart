@@ -143,13 +143,13 @@ void main() {
       updatedAt: at ?? DateTime(2026, 12, 1, 21),
     );
 
-    test('is named My day, and its name alone is as empty and blank as a '
-        'new note', () {
+    test('is named My day, and its name alone answers nothing, though as a '
+        'note it is no more empty than any other named one', () {
       final bare = made(Note.dayEntryBody);
       expect(isDayEntry(bare), isTrue);
-      expect(bare.isEmpty, isTrue);
-      expect(bare.isBlank, isTrue);
       expect(hasDayWords(bare), isFalse);
+      expect(bare.isEmpty, isFalse, reason: 'somebody may have typed it');
+      expect(bare.isBlank, isFalse, reason: 'so it syncs like any note');
       expect(hasDayWords(made('My day\n\n   \n')), isFalse);
 
       final written = made('My day\nLong walk after work.');
@@ -207,7 +207,6 @@ void main() {
         prefs: prefs,
         notes: notes,
         days: days,
-        displayTime: (at) => at,
         now: () => DateTime(2026, 12, 1, 9),
       );
     });

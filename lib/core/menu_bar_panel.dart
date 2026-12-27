@@ -16,7 +16,7 @@ typedef MenuBarWindowActions = ({
   VoidCallback openTasks,
   ValueChanged<String> openTask,
   ValueChanged<String> openMeeting,
-  VoidCallback openDayEntry,
+  ValueChanged<DateTime?> openDayEntry,
   ValueChanged<CalendarEvent> showMeeting,
   VoidCallback find,
   VoidCallback newTask,

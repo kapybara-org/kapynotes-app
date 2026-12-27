@@ -136,12 +136,7 @@ Future<void> main([List<String> args = const []]) async {
       lastRead: () => calendars.prefs.meetingsRead,
       onRead: calendars.prefs.markMeetingsRead,
     ),
-    checkIn: DayCheckIn(
-      prefs: prefs.checkIn,
-      notes: notes,
-      days: days,
-      displayTime: prefs.displayTime,
-    ),
+    checkIn: DayCheckIn(prefs: prefs.checkIn, notes: notes, days: days),
   );
   // Kapy AI's chats: on this device, and synced while signed in with Pro.
   final chats = KapyChatBook(store, ready: () => notes.isLoaded);

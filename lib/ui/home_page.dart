@@ -2722,6 +2722,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       }
       if (_isUnwrittenNote(id)) abandoned.add(id);
       _freshNoteIds.remove(id);
+      _dayEntryIds.remove(id);
     }
     if (abandoned.isEmpty) return;
     // Plain [NotesStore.deleteAll], not [_forget]: none of these is on screen,
@@ -2731,7 +2732,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   /// Whether [id] is a new note nobody has written in, which
-  /// [_discardAbandonedBlanks] deletes once nothing shows it.
+  /// [_discardAbandonedBlanks] deletes once nothing shows it. A day's entry
+  /// the question made holding only its name is one too; a note somebody
+  /// named "My day" themselves is theirs.
   bool _isUnwrittenNote(String id) {
     if (!_freshNoteIds.contains(id)) return false;
     final note = widget.notes.byId(id);
@@ -2740,9 +2743,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         !note.isShared &&
         !note.isArchived &&
         !note.isTrashed &&
-        note.isEmpty &&
+        (note.isEmpty ||
+            (_dayEntryIds.contains(id) &&
+                isDayEntry(note) &&
+                !hasDayWords(note))) &&
         note.attachments.isEmpty;
   }
+
+  /// The day's entries the question made on this page, for
+  /// [_isUnwrittenNote].
+  final Set<String> _dayEntryIds = {};
 
   /// Whether closing [tab] deletes every note it holds, as
   /// [_discardAbandonedBlanks] does with new notes nobody wrote in, which
@@ -3873,23 +3883,26 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       case ReminderKind.meeting:
         _openMeeting(tap.recordId);
       case ReminderKind.checkIn:
-        _openDayEntry();
+        _openDayEntry(dayOfKey(tap.recordId));
     }
   }
 
-  /// The day's question, tapped or answered with Write: today's entry with
-  /// the cursor at its end, or a new one under its name, which goes again
-  /// if it's left with nothing written. A new one is made in no notebook,
-  /// never hidden, and on today whatever day is on screen.
-  void _openDayEntry() {
+  /// The day's question, tapped or answered with Write: the entry of the
+  /// [day] it asked about (today when it doesn't say, as from the menu bar)
+  /// with the cursor at its end, or a new one under its name, which goes
+  /// again if it's left with nothing written. A new one is made in no
+  /// notebook, never hidden, and on that day whatever day is on screen.
+  void _openDayEntry([DateTime? day]) {
     if (!mounted) return;
     final checkIn = DayCheckIn(
       prefs: widget.prefs.checkIn,
       notes: widget.notes,
       days: widget.days,
-      displayTime: widget.prefs.displayTime,
     );
-    if (checkIn.todaysEntry case final entry?) {
+    final asked = day == null || day.isAfter(checkIn.today)
+        ? checkIn.today
+        : day;
+    if (checkIn.entryOf(asked) case final entry?) {
       _openTaskNote(entry.id);
       _focusSelectedEditorAtEnd();
       return;
@@ -3900,7 +3913,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
     final note = widget.notes.create(body: Note.dayEntryBody, authored: false);
     _freshNoteIds.add(note.id);
-    widget.days?.startOn(note.id, checkIn.today);
+    _dayEntryIds.add(note.id);
+    widget.days?.startOn(note.id, asked);
     setState(() {
       _archiveQuery = '';
       _archiveMode = false;

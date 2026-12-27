@@ -880,7 +880,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
           case ReminderKind.meeting:
             window.openMeeting(tap.recordId);
           case ReminderKind.checkIn:
-            window.openDayEntry();
+            window.openDayEntry(dayOfKey(tap.recordId));
         }
       }),
     );

@@ -109,7 +109,7 @@ Future<MenuBarPanelParts> pumpMenuBarPanel(
             openTasks: () => opened.add('tasks'),
             openTask: (id) => opened.add('task $id'),
             openMeeting: (id) => opened.add('meeting $id'),
-            openDayEntry: () => opened.add('day entry'),
+            openDayEntry: (_) => opened.add('day entry'),
             showMeeting: (event) => opened.add('show meeting ${event.title}'),
             find: () => opened.add('find'),
             newTask: () => opened.add('new task'),

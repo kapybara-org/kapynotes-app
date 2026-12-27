@@ -17,7 +17,10 @@ bool isDayEntry(Note note) => note.title.trim() == Note.dayEntryTitle;
 
 /// Whether [note] holds anything under its name: words, a picture, a
 /// recording or a drawing. An entry with its name alone was never written.
-bool hasDayWords(Note note) => !note.isEmpty || note.attachments.isNotEmpty;
+bool hasDayWords(Note note) =>
+    (!note.isEmpty && note.body.trim() != Note.dayEntryTitle) ||
+    note.attachments.isNotEmpty ||
+    !(note.drawing?.isEmpty ?? true);
 
 /// [day]'s entry among [notes], the one written in last when there are
 /// several, or null when it has none. [dayOf] says which day a note sits
@@ -94,32 +97,32 @@ class DayCheckIn {
     required this.prefs,
     required NotesStore notes,
     required NoteDayStore? days,
-    required DateTime Function(DateTime instant) displayTime,
     DateTime Function()? now,
   }) : _notes = notes,
        _days = days,
-       _displayTime = displayTime,
        _now = now ?? (() => clock.now());
 
   final CheckInPrefs prefs;
   final NotesStore _notes;
   final NoteDayStore? _days;
-  final DateTime Function(DateTime instant) _displayTime;
   final DateTime Function() _now;
 
   /// Today on this device's clock, the clock the question keeps.
   DateTime get today => dateOnlyOf(_now());
 
-  /// The day a note sits on: the day it was given, or the day it was
-  /// started.
+  /// The day a note sits on: the day it was given, or else the day it was
+  /// started, on the same clock as [today].
   DateTime dayOf(Note note) {
     if (_days?.shownDayOf(note.id) case final day?) return day;
-    final shown = _displayTime(note.createdAt);
-    return DateTime(shown.year, shown.month, shown.day);
+    return dateOnlyOf(note.createdAt.toLocal());
   }
 
+  /// [day]'s entry, written in or not.
+  Note? entryOf(DateTime day) =>
+      dayEntryOf(_notes.allNotes, dateOnlyOf(day), dayOf);
+
   /// Today's entry, written in or not.
-  Note? get todaysEntry => dayEntryOf(_notes.allNotes, today, dayOf);
+  Note? get todaysEntry => entryOf(today);
 
   /// Whether today is answered: its entry has words in it.
   bool get answered {

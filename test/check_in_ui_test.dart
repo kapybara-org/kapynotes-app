@@ -71,12 +71,7 @@ Future<_App> _launch(
   prefs.load();
   shortcuts.load();
   final host = fakes.FakeHost();
-  final checkIn = DayCheckIn(
-    prefs: prefs.checkIn,
-    notes: notes,
-    days: days,
-    displayTime: prefs.displayTime,
-  );
+  final checkIn = DayCheckIn(prefs: prefs.checkIn, notes: notes, days: days);
   final reminders = ReminderScheduler(
     host: host,
     store: fakes.MemoryStore(),
@@ -404,9 +399,9 @@ void main() {
   });
 
   group('a tap on the question', () {
-    String payloadFor(_App app) {
+    String payloadFor(_App app, {DateTime? day}) {
       final question = checkInReminders(
-        today: DateTime.now(),
+        today: day ?? DateTime.now(),
         minute: 21 * 60,
         answered: false,
       ).first;
@@ -416,6 +411,49 @@ void main() {
         actions: question.actions,
       );
     }
+
+    testWidgets("last night's, tapped the next morning, opens last night's "
+        "entry, not today's", (tester) async {
+      _on(TargetPlatform.iOS);
+      final app = await _launch(tester);
+      final now = DateTime.now();
+      final yesterday = DateTime(now.year, now.month, now.day - 1);
+
+      app.reminders.taps.offer(payloadFor(app, day: yesterday), 'write');
+      await tester.pumpAndSettle();
+      final entry = app.notes.notes.where(isDayEntry).single;
+      expect(app.days.shownDayOf(entry.id), yesterday);
+      expect(app.prefs.lastOpenedNoteId, entry.id);
+      app.notes.updateBody(entry.id, 'My day\nDinner with Meera.');
+      await tester.pumpAndSettle();
+
+      app.reminders.taps.offer(payloadFor(app, day: yesterday));
+      await tester.pumpAndSettle();
+      expect(app.notes.notes.where(isDayEntry), hasLength(1));
+      expect(app.prefs.lastOpenedNoteId, entry.id, reason: 'the same one');
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+    testWidgets('a note somebody names "My day" themselves is theirs: left '
+        'with nothing under the name, it stays, and syncs as any note', (
+      tester,
+    ) async {
+      asDesktop();
+      final app = await _launch(tester);
+      if (!app.prefs.sidebarVisible) app.prefs.toggleSidebar();
+      final close = app.shortcuts.bindingFor(ShortcutAction.closeTab)!;
+      await pressShortcut(
+        tester,
+        app.shortcuts.bindingFor(ShortcutAction.newNote)!,
+      );
+      final mine = app.notes.notes.firstWhere((n) => n.isBlank);
+      app.notes.updateBody(mine.id, Note.dayEntryBody);
+      await tester.pumpAndSettle();
+      await pressShortcut(tester, close);
+      final kept = app.notes.byId(mine.id);
+      expect(kept, isNotNull, reason: 'their own words');
+      expect(kept!.title, 'My day');
+      expect(kept.isBlank, isFalse, reason: 'so sync sends it');
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
     testWidgets("on a phone, opens today's entry under its name with the "
         'cursor in it, and the same one the next time', (tester) async {
@@ -482,7 +520,6 @@ void main() {
         prefs: app.prefs.checkIn,
         notes: app.notes,
         days: app.days,
-        displayTime: app.prefs.displayTime,
       );
       expect(checkIn.answered, isTrue);
       expect(_question(checkIn), 'How was your day?');
