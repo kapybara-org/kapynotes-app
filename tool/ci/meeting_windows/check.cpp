@@ -311,22 +311,37 @@ void CheckWatch() {
 // it holds the microphone for 8 s: alone, and while it also plays to the
 // speakers (the cable the microphone hears), as a real call app does both.
 void CheckCallApp() {
-  for (const wchar_t* variant : {L"call", L"call+speakers"}) {
+  struct Variant {
+    const char* name;
+    std::wstring line;
+    const wchar_t* window;
+    std::string bundle;
+  };
+  const std::wstring call = L"\"" + Here() + L"\\Call.exe\" 8 none ";
+  const Variant variants[] = {
+      {"stand-in call", call + L"call 0", L"1", "call.exe"},
+      {"stand-in call, no window", call + L"call 0", L"0", "call.exe"},
+      {"stand-in call, playing too", call + L"call+speakers 0", L"1",
+       "call.exe"},
+      {"kapyaudio hold", L"\"" + Here() + L"\\kapyaudio.exe\" hold 8", L"1",
+       "kapyaudio.exe"},
+  };
+  for (const Variant& variant : variants) {
     std::mutex mutex;
     double started = -1, ended = -1;
     const auto began = std::chrono::steady_clock::now();
     PROCESS_INFORMATION app{};
+    SetEnvironmentVariableW(L"KAPY_CALL_WINDOW", variant.window);
     {
       CallWatcher watcher([&](CallWatcher::Change change, const MicUser& user) {
         std::lock_guard<std::mutex> lock(mutex);
-        if (user.bundle_id != "call.exe") return;
+        if (user.bundle_id != variant.bundle) return;
         const double at = std::chrono::duration<double>(
                               std::chrono::steady_clock::now() - began)
                               .count();
         (change == CallWatcher::Change::kStarted ? started : ended) = at;
       });
-      std::wstring line = L"\"" + Here() + L"\\Call.exe\" 8 none " +
-                          std::wstring(variant) + L" 0";
+      std::wstring line = variant.line;
       STARTUPINFOW startup{sizeof(startup)};
       CreateProcessW(nullptr, line.data(), nullptr, nullptr, FALSE, 0, nullptr,
                      nullptr, &startup, &app);
@@ -335,14 +350,16 @@ void CheckCallApp() {
     }
     std::lock_guard<std::mutex> lock(mutex);
     char text[160];
-    snprintf(text, sizeof(text), "%ls: started at %.1f s, ended at %.1f s",
-             variant, started, ended);
+    snprintf(text, sizeof(text), "%s: started at %.1f s, ended at %.1f s",
+             variant.name, started, ended);
     Say(text);
-    Expect(started >= 0 && ended - started > 6,
-           Narrow(variant) + ": the call lasted while the app held the mic");
+    Expect(
+        started >= 0 && ended - started > 6,
+        std::string(variant.name) + ": the call lasted while it held the mic");
     CloseHandle(app.hProcess);
     CloseHandle(app.hThread);
   }
+  SetEnvironmentVariableW(L"KAPY_CALL_WINDOW", nullptr);
 }
 
 void CheckRecord(bool idle) {
