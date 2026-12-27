@@ -280,6 +280,13 @@ final class WindowButtons {
         self?.middle = CGFloat(middle)
         self?.place()
         result(nil)
+      #if DEBUG
+        // For integration_test/window_buttons_test.dart: where each button
+        // is, from the content's top left, whether it shows, and the
+        // window's own corner radius where AppKit says (-1 where it won't).
+        case "debugFrames":
+          result(self?.debugFrames())
+      #endif
       default:
         result(FlutterMethodNotImplemented)
       }
@@ -292,6 +299,33 @@ final class WindowButtons {
       NotificationCenter.default.removeObserver(observer)
     }
   }
+
+  #if DEBUG
+    private func debugFrames() -> [String: Any] {
+      guard let window, let content = window.contentView else { return [:] }
+      let height = content.bounds.height
+      let frames: [[Double]] = buttons.map { button in
+        let frame = button.convert(button.bounds, to: content)
+        let top = content.isFlipped ? frame.minY : height - frame.maxY
+        return [
+          Double(frame.minX), Double(top), Double(frame.width), Double(frame.height),
+          button.isHidden || button.alphaValue < 0.5 ? 0 : 1,
+        ]
+      }
+      var corner = -1.0
+      let key = NSSelectorFromString("_cornerRadius")
+      if window.responds(to: key), let radius = window.value(forKey: "_cornerRadius") as? NSNumber {
+        corner = radius.doubleValue
+      }
+      return [
+        "buttons": frames,
+        "corner": corner,
+        "fullScreen": window.styleMask.contains(.fullScreen),
+        "size": [Double(content.bounds.width), Double(height)],
+        "toolbar": window.toolbar != nil,
+      ]
+    }
+  #endif
 
   private var buttons: [NSButton] {
     guard let window else { return [] }

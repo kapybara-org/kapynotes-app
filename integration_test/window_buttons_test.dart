@@ -1,0 +1,317 @@
+// The Mac's own close, minimise and zoom buttons against the window's row
+// (KAP-1008, direction A): where macOS draws them, nothing of ours within 8
+// of them in dark and light with the list open and hidden, and still so after
+// a resize, the smallest window, full screen and Just the note. The page's
+// date leading the row opens over the tabs and its month drops down inside
+// the window, while the row's empty stretches still drag the window. Each
+// state is read off the screen, the real buttons in it, as
+// build/screenshots/window-buttons-*-device.png when the run's host reads
+// the window (tool/ci/mac_tests.sh), and the window's own corner radius is
+// printed for the cards' corners.
+//
+//   flutter drive --driver test_driver/integration_test.dart \
+//     --target integration_test/window_buttons_test.dart -d macos \
+//     --dart-define=KAPYNOTES_SYNC=false \
+//     --dart-define=KAPYNOTES_DEVICE_SHOTS=macos
+import 'dart:io' show Platform;
+
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey, MethodChannel;
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hugeicons/hugeicons.dart' show HugeIcon;
+import 'package:kapy_notes/app.dart';
+import 'package:kapy_notes/core/appearance.dart';
+import 'package:kapy_notes/core/window_chrome.dart';
+import 'package:kapy_notes/data/layout_prefs.dart';
+import 'package:kapy_notes/data/local_store.dart';
+import 'package:kapy_notes/data/notes_store.dart';
+import 'package:kapy_notes/data/onboarding.dart';
+import 'package:kapy_notes/data/shortcut_prefs.dart';
+import 'package:kapy_notes/ui/chrome_capsule.dart' show ChromeCapsule;
+import 'package:kapy_notes/ui/window_drag_area.dart';
+import 'package:kapy_notes/ui/window_pane.dart';
+import 'package:window_manager/window_manager.dart';
+
+import 'offline_binding.dart';
+import 'rates_support.dart';
+import 'screenshot.dart';
+
+class _MemoryStore extends LocalStore {
+  _MemoryStore() : super(fileName: 'window-buttons-integration.json');
+
+  @override
+  Future<void> load() async {}
+
+  @override
+  Future<void> flush() async {}
+
+  @override
+  void put(String key, Object? value) => data[key] = value;
+}
+
+const _buttons = MethodChannel('kapynotes/window_buttons');
+
+/// Every word, icon, button and card edge on screen.
+final _ours = find.byWidgetPredicate(
+  (widget) =>
+      widget is RichText ||
+      widget is HugeIcon ||
+      widget is RawImage ||
+      widget is WindowPane ||
+      widget is ChromeCapsule,
+);
+
+/// Where [box] shows on screen, inside every clip above it; null where none
+/// of it shows.
+Rect? _shown(RenderBox box) {
+  var rect = MatrixUtils.transformRect(
+    box.getTransformTo(null),
+    Offset.zero & box.size,
+  );
+  RenderObject child = box;
+  for (var parent = box.parent; parent != null; parent = parent.parent) {
+    final clip = parent.describeApproximatePaintClip(child);
+    if (clip != null) {
+      rect = rect.intersect(
+        MatrixUtils.transformRect(parent.getTransformTo(null), clip),
+      );
+      if (rect.isEmpty) return null;
+    }
+    child = parent;
+  }
+  return rect;
+}
+
+void main() {
+  offlineBinding();
+
+  testWidgets('the window buttons keep their place and 8 clear of the row, '
+      'and the date opens over the tabs', (tester) async {
+    // ignore: avoid_print
+    print('BUTTONS macOS ${Platform.operatingSystemVersion}');
+    await windowManager.ensureInitialized();
+    await windowManager.setBounds(const Offset(40, 60) & const Size(1280, 800));
+    final store = _MemoryStore();
+    store.data[Onboarding.storeKey] = Onboarding.welcomeRevision;
+    final notes = NotesStore(store);
+    final prefs = LayoutPrefs(store)..load();
+    final shortcuts = ShortcutPrefs(store)..load();
+    await notes.load();
+    notes.create(body: 'Book ideas\nPiranesi, The Overstory');
+    notes.create(
+      body: 'Lisbon trip budget\nflights = 412 eur\nhotel = 896 eur',
+    );
+    if (!prefs.sidebarVisible) prefs.toggleSidebar();
+    await tester.pumpWidget(
+      KapyNotesApp(
+        store: store,
+        notes: notes,
+        rates: offlineRates(store),
+        prefs: prefs,
+        shortcuts: shortcuts,
+      ),
+    );
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+
+    Future<void> settle() async {
+      await tester.pumpAndSettle();
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      await tester.pumpAndSettle();
+    }
+
+    Future<Map<String, Object?>> frames() async =>
+        (await _buttons.invokeMapMethod<String, Object?>('debugFrames'))!;
+
+    Future<void> shot(String name) async {
+      await settle();
+      await screenshot('window-buttons-$name');
+      if (!hostReadsScreens) return;
+      try {
+        await deviceShot('window-buttons-$name');
+      } on StateError catch (error) {
+        // ignore: avoid_print
+        print('BUTTONS no window shot for $name: ${error.message}');
+      }
+    }
+
+    /// The buttons at 25 in and on the row's middle line, 25 down at this
+    /// text size, and nothing of ours within 8 of them.
+    Future<void> check(String where) async {
+      await settle();
+      final read = await frames();
+      final buttons = [
+        for (final frame in read['buttons']! as List<Object?>)
+          (frame! as List<Object?>).cast<num>(),
+      ];
+      // ignore: avoid_print
+      print(
+        'BUTTONS $where: $buttons, corner ${read['corner']}, '
+        'size ${read['size']}, toolbar ${read['toolbar']}, '
+        'full screen ${read['fullScreen']}',
+      );
+      expect(buttons, hasLength(3), reason: where);
+      if (read['fullScreen'] == true) return;
+      for (final button in buttons) {
+        expect(button[4], 1, reason: '$where: a button is hidden');
+      }
+      final close = buttons.first;
+      expect(close[0], moreOrLessEquals(25, epsilon: 0.5), reason: where);
+      expect(
+        close[1] + close[3] / 2,
+        moreOrLessEquals(WindowChrome.rowMiddle.value, epsilon: 0.5),
+        reason: '$where: off the row\'s middle line',
+      );
+      expect(close[1], moreOrLessEquals(25, epsilon: 0.5), reason: where);
+      var clear = Rect.zero;
+      for (final button in buttons) {
+        final rect = Rect.fromLTWH(
+          button[0].toDouble(),
+          button[1].toDouble(),
+          button[2].toDouble(),
+          button[3].toDouble(),
+        );
+        clear = clear == Rect.zero ? rect : clear.expandToInclude(rect);
+      }
+      clear = clear.inflate(8);
+      var looked = 0;
+      for (final element in _ours.evaluate()) {
+        final box = element.renderObject;
+        if (box is! RenderBox || !box.attached || !box.hasSize) continue;
+        if (box.size.isEmpty) continue;
+        final rect = _shown(box);
+        if (rect == null) continue;
+        looked++;
+        expect(
+          rect.overlaps(clear),
+          isFalse,
+          reason:
+              '$where: ${switch (element.widget) {
+                final RichText words => words.text.toPlainText(),
+                final other => other.toStringShort(),
+              }} at $rect within 8 of the buttons at $clear',
+        );
+      }
+      expect(looked, greaterThan(10), reason: where);
+    }
+
+    Future<void> listShown(bool shown) async {
+      if (prefs.sidebarVisible != shown) {
+        prefs.toggleSidebar();
+        await settle();
+      }
+    }
+
+    for (final mode in [AppearanceMode.dark, AppearanceMode.light]) {
+      prefs.appearance = mode;
+      for (final shown in [true, false]) {
+        await listShown(shown);
+        await check('${mode.name}, list ${shown ? 'open' : 'hidden'}');
+        await shot('${mode.name}-${shown ? 'open' : 'hidden'}');
+      }
+    }
+
+    prefs.appearance = AppearanceMode.dark;
+    await listShown(true);
+    await check('dark again');
+
+    // The date opens over the tabs, short of the right end, and its month
+    // drops down from it inside the window.
+    await tester.tap(find.byKey(const ValueKey('day-strip-date')));
+    await settle();
+    final navigator = tester.getRect(
+      find.byKey(const ValueKey('day-navigator')),
+    );
+    final actions = tester.getRect(find.byKey(const ValueKey('page-actions')));
+    expect(navigator.right, lessThanOrEqualTo(actions.left));
+    expect(navigator.left, greaterThan(WindowChrome.buttonsEnd + 8));
+    await shot('date-open');
+    await tester.tap(find.byKey(const ValueKey('day-strip-month')));
+    await settle();
+    final month = tester.getRect(find.byKey(const ValueKey('day-month')));
+    final window = tester.getRect(find.byType(KapyNotesApp));
+    expect(window.contains(month.topLeft), isTrue, reason: '$month');
+    expect(window.contains(month.bottomRight - const Offset(1, 1)), isTrue);
+    expect(month.top, greaterThan(navigator.bottom));
+    await shot('date-month');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle();
+    await tester.tapAt(
+      tester.getCenter(find.byKey(const ValueKey('page-pane'))),
+    );
+    await settle();
+    expect(find.byKey(const ValueKey('day-navigator')), findsNothing);
+
+    // The row's empty stretches drag the window: between the date and the
+    // tabs, past the tabs, and over the list past the date.
+    final drags = {
+      for (final element
+          in find
+              .descendant(
+                of: find.byType(WindowDragArea),
+                matching: find.byType(Listener),
+              )
+              .evaluate())
+        element.renderObject,
+    };
+    expect(drags, isNotEmpty);
+    final date = tester.getRect(find.byKey(const ValueKey('day-strip-date')));
+    final row = WindowChrome.rowMiddle.value;
+    final tabs = tester.getRect(find.byKey(const ValueKey('note-tabs-new')));
+    for (final point in [
+      Offset(tabs.right + 40, row),
+      Offset((tabs.right + actions.left) / 2, row),
+      Offset(date.right + 30, row - 18),
+    ]) {
+      final result = HitTestResult();
+      WidgetsBinding.instance.hitTestInView(result, point, tester.view.viewId);
+      expect(
+        result.path.any((entry) => drags.contains(entry.target)),
+        isTrue,
+        reason: 'the row does not drag the window at $point',
+      );
+    }
+
+    // A resize, the smallest window, and back.
+    await windowManager.setBounds(const Offset(40, 60) & const Size(980, 700));
+    await check('after a resize');
+    await windowManager.setBounds(
+      const Offset(40, 60) & LayoutPrefs.minimumWindowSize,
+    );
+    await check('the smallest window');
+    await shot('smallest');
+    await listShown(false);
+    await check('the smallest window, list hidden');
+    await listShown(true);
+    await windowManager.setBounds(const Offset(40, 60) & const Size(1280, 800));
+    await check('back from the smallest window');
+
+    // Full screen, where macOS shows its buttons in the menu bar, and back.
+    await windowManager.setFullScreen(true);
+    await Future<void>.delayed(const Duration(seconds: 2));
+    await check('full screen');
+    await windowManager.setFullScreen(false);
+    await Future<void>.delayed(const Duration(seconds: 2));
+    await check('back from full screen');
+
+    // Just the note, with its keys, and back.
+    Future<void> justTheNote() async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyS);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await settle();
+    }
+
+    await justTheNote();
+    expect(prefs.justTheNote, isTrue);
+    await shot('just-the-note');
+    await justTheNote();
+    expect(prefs.justTheNote, isFalse);
+    await check('back from Just the note');
+    await shot('back');
+  });
+}
