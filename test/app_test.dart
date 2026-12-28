@@ -15226,8 +15226,10 @@ void main() {
     });
 
     for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
-      testWidgets('a long press on a phone row offers Delete note…, '
-          'which asks first (${platform.name})', (tester) async {
+      testWidgets('a long press on a phone row offers Delete note, which '
+          'goes at once with Undo (${platform.name}, KAP-1049)', (
+        tester,
+      ) async {
         store.data['notes.v1'] = [
           {
             'id': 'first',
@@ -15250,18 +15252,27 @@ void main() {
 
         await tester.longPress(find.widgetWithText(NoteRow, 'First note'));
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('delete-note-first')));
-        await tester.pumpAndSettle();
-        expect(find.text('Delete note?'), findsOneWidget);
         expect(
-          find.byKey(const ValueKey('delete-stop-asking')),
+          find.descendant(
+            of: find.byKey(const ValueKey('delete-note-first')),
+            matching: find.text('Delete note'),
+          ),
           findsOneWidget,
         );
-        expect(notes.byId('first'), isNotNull);
-
-        await tester.tap(find.byKey(const ValueKey('confirm-delete')));
+        await tester.tap(find.byKey(const ValueKey('delete-note-first')));
         await tester.pumpAndSettle();
+        expect(find.text('Delete note?'), findsNothing);
         expect(find.widgetWithText(NoteRow, 'First note'), findsNothing);
+        expect(find.text('Moved to Recently deleted'), findsOneWidget);
+        await tester.tap(find.text('Undo'));
+        await tester.pumpAndSettle();
+        expect(notes.byId('first')!.isTrashed, isFalse);
+        expect(find.widgetWithText(NoteRow, 'First note'), findsOneWidget);
+
+        await tester.longPress(find.widgetWithText(NoteRow, 'First note'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('delete-note-first')));
+        await tester.pumpAndSettle();
         Toast.debugTimeUp();
         await tester.pumpAndSettle();
         expect(notes.byId('first')!.isTrashed, isTrue);
@@ -19338,8 +19349,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(ValueKey('swipe-delete-${offsite.id}')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('confirm-delete')));
-      await tester.pumpAndSettle();
+      expect(find.text('Delete note?'), findsNothing);
       Toast.debugTimeUp();
       await tester.pumpAndSettle();
       expect(notes.byId(offsite.id)!.isTrashed, isTrue);

@@ -216,7 +216,7 @@ class LayoutPrefs extends ChangeNotifier {
   int _focusModeHints = 0;
   Set<String> _settingsSuggestionsDismissed = const {};
   bool _hiddenFolderVisible = true;
-  bool _askBeforeDeleting = true;
+  bool _askBeforeDeleting = false;
   bool _shareUsageCounts = true;
   NotesGrouping _notesGrouping = NotesGrouping.byDate;
   bool _foldersShown = false;
@@ -320,10 +320,10 @@ class LayoutPrefs extends ChangeNotifier {
   bool get hiddenFolderVisible => _hiddenFolderVisible;
 
   /// Whether deleting notes asks first, besides the questions that always
-  /// come: for good, a note shared with others, and Kapy AI's deletes. Off
-  /// on a computer, where Undo brings a deleted note back, until the person
-  /// turns it on in Settings; on elsewhere, until the question's own "Don't
-  /// ask again". Kept on this device, as every other preference here is.
+  /// come: for good, a note shared with others, and Kapy AI's deletes. Off,
+  /// since Undo brings a deleted note back, until the person turns it on in
+  /// Settings; a choice made before, on or off, stays as it was made. Kept
+  /// on this device, as every other preference here is.
   bool get askBeforeDeleting => _askBeforeDeleting;
 
   /// Whether the app sends its anonymous daily usage count (UsageCounts).
@@ -648,8 +648,7 @@ class LayoutPrefs extends ChangeNotifier {
           const <String>[],
     );
     _hiddenFolderVisible = _store.read<bool>(_hiddenFolderVisibleKey) ?? true;
-    _askBeforeDeleting =
-        _store.read<bool>(_askBeforeDeletingKey) ?? !AppPlatform.isDesktop;
+    _askBeforeDeleting = _store.read<bool>(_askBeforeDeletingKey) ?? false;
     _shareUsageCounts = _store.read<bool>(_shareUsageCountsKey) ?? true;
     final grouping = _store.read<String>(_notesGroupingKey);
     _notesGrouping = NotesGrouping.values.firstWhere(

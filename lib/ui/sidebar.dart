@@ -1016,9 +1016,10 @@ extension on Sidebar {
   /// What an action says it does, under the line that counts the picked
   /// notes. One that leaves some of them out says how many it acts on. One
   /// note deletes as a row does, asking only if the reader still wants to be
-  /// asked; more always ask.
+  /// asked; more always ask off a computer, and on one when any of them asks.
   String _pickedLabel(PickedAction action, List<Note> notes, int picked) {
     final some = notes.length < picked ? ' ${_count(notes.length)}' : '';
+    final severalAsk = !AppPlatform.isDesktop || notes.any(asksBeforeDeleting);
     return switch (action) {
       PickedAction.openTabs => 'Open in tabs',
       PickedAction.pin => 'Pin$some',
@@ -1033,8 +1034,7 @@ extension on Sidebar {
             ? _deleteLabel(notes.single)
             : notes.every(_theirs)
             ? 'Remove ${_count(notes.length)}…'
-            : 'Delete ${_count(notes.length)}'
-                  '${notes.any(asksBeforeDeleting) ? '…' : ''}',
+            : 'Delete ${_count(notes.length)}${severalAsk ? '…' : ''}',
       PickedAction.deleteNow =>
         notes.length == 1
             ? _deleteLabel(notes.single)

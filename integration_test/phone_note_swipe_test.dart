@@ -161,7 +161,7 @@ void main() {
     expect(notes.byId('quote')!.isArchived, isFalse);
     expect(quote, findsOneWidget);
 
-    // Delete asks, then moves the note to Recently deleted with Undo on its
+    // Delete moves the note to Recently deleted at once, with Undo on its
     // notice, and it stays there once the notice has gone.
     final deleted = find.text('Moved to Recently deleted');
     List<String> listed() => [
@@ -173,8 +173,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(ValueKey('swipe-delete-$id')));
       await tester.pumpAndSettle();
-      expect(find.text('Delete note?'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('confirm-delete')));
+      expect(find.text('Delete note?'), findsNothing);
       await pumpUntil(tester, () => shown(tester, deleted));
       expect(row, findsNothing);
       expect(deleted, findsOneWidget);

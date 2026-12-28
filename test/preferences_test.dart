@@ -253,27 +253,45 @@ void main() {
     expect((LayoutPrefs(store)..load()).hiddenFolderVisible, isFalse);
   });
 
-  test('deleting a note asks by default only off a computer, and a no '
-      'survives a launch (KAP-1049)', () {
-    final store = _MemoryStore();
-    AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+  test('deleting a note asks on no device by default, and a choice made '
+      'before, either way, survives a launch (KAP-1049)', () {
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
-    expect((LayoutPrefs(_MemoryStore())..load()).askBeforeDeleting, isFalse);
-    AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
-    final prefs = LayoutPrefs(store)..load();
-    expect(prefs.askBeforeDeleting, isTrue);
+    for (final platform in [
+      TargetPlatform.macOS,
+      TargetPlatform.iOS,
+      TargetPlatform.android,
+    ]) {
+      AppPlatform.debugTargetPlatformOverride = platform;
+      expect(
+        (LayoutPrefs(_MemoryStore())..load()).askBeforeDeleting,
+        isFalse,
+        reason: '$platform',
+      );
+      // Don't ask again, chosen on a phone before, stays a no; the question
+      // turned on stays on.
+      for (final chosen in [false, true]) {
+        final before = _MemoryStore()..data['askBeforeDeleting.v1'] = chosen;
+        expect(
+          (LayoutPrefs(before)..load()).askBeforeDeleting,
+          chosen,
+          reason: '$platform, chosen $chosen',
+        );
+      }
+    }
 
+    final store = _MemoryStore();
+    final prefs = LayoutPrefs(store)..load();
     var notified = 0;
     prefs.addListener(() => notified++);
-    prefs.askBeforeDeleting = false;
-    prefs.askBeforeDeleting = false;
+    prefs.askBeforeDeleting = true;
+    prefs.askBeforeDeleting = true;
 
     expect(notified, 1);
-    expect(store.data['askBeforeDeleting.v1'], isFalse);
-    expect((LayoutPrefs(store)..load()).askBeforeDeleting, isFalse);
-
-    prefs.askBeforeDeleting = true;
+    expect(store.data['askBeforeDeleting.v1'], isTrue);
     expect((LayoutPrefs(store)..load()).askBeforeDeleting, isTrue);
+
+    prefs.askBeforeDeleting = false;
+    expect((LayoutPrefs(store)..load()).askBeforeDeleting, isFalse);
   });
 
   test('startup note follows the last opened note by default', () {

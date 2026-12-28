@@ -1889,7 +1889,7 @@ void main() {
         ('tags', 'Tags…'),
         ('hide', 'Move to Hidden Notes'),
         ('archive', 'Archive note'),
-        ('delete', 'Delete note…'),
+        ('delete', 'Delete note'),
       ]) {
         expect(
           find.descendant(of: item(value), matching: find.text(label)),
@@ -2203,7 +2203,8 @@ void main() {
       expect(find.byKey(const ValueKey('day-sheet')), findsNothing);
     });
 
-    testWidgets('Archive and Delete note… take the note away', (tester) async {
+    testWidgets('Archive and Delete note take the note away, the delete at '
+        'once with Undo (KAP-1049)', (tester) async {
       seed();
       await pump(tester);
       await openMore(tester);
@@ -2216,7 +2217,9 @@ void main() {
       await openMore(tester);
       await tester.tap(item('delete'));
       await tester.pumpAndSettle();
-      expect(find.text('Delete note?'), findsOneWidget);
+      expect(find.text('Delete note?'), findsNothing);
+      expect(find.text('Moved to Recently deleted'), findsOneWidget);
+      expect(notes.byId('errands')!.isTrashed, isTrue);
     });
 
     testWidgets('Move to Hidden Notes hides the note', (tester) async {
