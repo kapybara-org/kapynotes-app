@@ -251,7 +251,7 @@ class _MethodLineState extends State<_MethodLine> {
   }
 
   /// Esc puts the card away, and only while it is out: a closed card leaves
-  /// the key to Tasks, as its stop-choosing.
+  /// the key to Tasks.
   KeyEventResult _escape(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent ||
         event.logicalKey != LogicalKeyboardKey.escape ||

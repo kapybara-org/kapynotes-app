@@ -570,6 +570,16 @@ class ShortcutPrefs extends ChangeNotifier {
           control: !useMeta,
         ),
       ],
+      // Cmd+H on a Mac, which the app menu's Hide answers to in every other
+      // Mac app. See [defaultFor].
+      ShortcutAction.toggleHiddenFolder => [
+        if (useMeta)
+          const ShortcutBinding(
+            logicalKey: LogicalKeyboardKey.keyH,
+            physicalKey: PhysicalKeyboardKey.keyH,
+            meta: true,
+          ),
+      ],
       // The first notes-list default. Cmd/Ctrl+S is a better fit because
       // every note saves itself and there is no manual Save to displace.
       ShortcutAction.toggleSidebar => [
@@ -921,11 +931,13 @@ class ShortcutPrefs extends ChangeNotifier {
         control: !useMeta,
         shift: true,
       ),
+      // Control and Cmd on a Mac, beside Keep on top's Control+Cmd+T, because
+      // Cmd+H is how every Mac app hides itself. See [_supersededDefaults].
       ShortcutAction.toggleHiddenFolder => ShortcutBinding(
         logicalKey: LogicalKeyboardKey.keyH,
         physicalKey: PhysicalKeyboardKey.keyH,
         meta: useMeta,
-        control: !useMeta,
+        control: true,
       ),
       // R for results. The obvious pairing would be Shift plus the sidebar's
       // own backslash, but the logical key a shifted punctuation key reports

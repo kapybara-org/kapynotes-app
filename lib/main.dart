@@ -27,6 +27,7 @@ import 'core/desktop_integration.dart';
 import 'core/escape_key.dart';
 import 'core/focus_hold.dart';
 import 'core/font_licenses.dart';
+import 'core/login_item.dart';
 import 'core/platform.dart';
 import 'core/quick_capture.dart';
 import 'core/region_time.dart';
@@ -261,8 +262,15 @@ Future<void> main([List<String> args = const []]) async {
     if (WidgetsBinding.instance case final AppZoomBinding binding) {
       binding.follow(prefs.zoomListenable);
     }
+    // The computer opening the app as it logs in keeps it in the tray or the
+    // menu bar, wherever the icon is there to bring it back (KAP-1049).
+    final hidden = await LoginItem.startsInTray(
+      args,
+      keepRunning: prefs.keepRunningInBackground,
+    );
     await _configureWindow(
       prefs,
+      hidden: hidden,
       titleBar: titleBarBrightness(
         KapyTheme.window(
           mode: prefs.appearance,
@@ -276,6 +284,7 @@ Future<void> main([List<String> args = const []]) async {
     StartupLog.mark('show-requested');
     final integration = desktopIntegration = DesktopIntegration(
       layoutPrefs: prefs,
+      startsOutOfSight: hidden,
     );
     // The meetings on now and in the next 24 hours, beside the icon, in its
     // panel and in its menu: read only while the icon is up and Settings ›
@@ -368,6 +377,7 @@ Future<void> rescheduleReminders() async {
 Future<void> _configureWindow(
   LayoutPrefs prefs, {
   required Brightness titleBar,
+  bool hidden = false,
 }) async {
   final options = WindowOptions(
     size: prefs.windowSize,
@@ -393,6 +403,9 @@ Future<void> _configureWindow(
   // dark, and the first frame should already wear the app's.
   await WindowMaterial.setTitleBar(titleBar);
   await placeInitialDesktopWindow(prefs);
+  // Linux and Windows never showed it, and a Mac put it away as it launched
+  // (AppDelegate.applicationDidFinishLaunching).
+  if (hidden) return;
   await windowManager.show();
   await windowManager.focus();
 }

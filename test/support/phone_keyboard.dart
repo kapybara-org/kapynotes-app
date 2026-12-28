@@ -9,6 +9,7 @@ import 'package:kapy_notes/calc/highlight.dart';
 import 'package:kapy_notes/core/editor_font.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
+import 'package:kapy_notes/data/kapy_peek_day.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/ui/editor/note_editor.dart';
@@ -45,6 +46,7 @@ Future<NoteDriver> openOnPhone(
   String body,
   int caret, {
   ValueListenable<bool>? keyboardLearns,
+  int Function()? kapyPeekToday,
 }) async {
   AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
   addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
@@ -61,6 +63,9 @@ Future<NoteDriver> openOnPhone(
           builder: (context, learns, _) => NoteEditor(
             noteId: 'phone-keyboard',
             keyboardLearns: learns,
+            cursorPeekDay: kapyPeekToday == null
+                ? null
+                : KapyPeekDay(_MemoryStore(), today: kapyPeekToday),
             initialBody: body,
             engine: engine,
             highlighter: Highlighter(engine.registry),

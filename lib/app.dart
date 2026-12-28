@@ -547,6 +547,16 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     // could do.
     widget.desktopIntegration?.onBeforeClose =
         _recording.finishRecordingAndFlush;
+    // Where the window went, the first time × puts it away (KAP-1049).
+    widget.desktopIntegration?.onFirstClosedToTray = () async {
+      final (title, body) = closedToTrayWords;
+      await widget.reminders?.host.show(
+        id: closedToTrayNoteId,
+        title: title,
+        body: body,
+        payload: '',
+      );
+    };
     _recording.onFlush = _flushAfterHydration;
     _voicePrefs = VoicePrefs(widget.store);
     widget.notes.cleanCopies.onSweep = _voicePrefs!.keepNoiseOff;
@@ -1391,6 +1401,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
                   tasks: widget.tasks,
                   account: widget.account,
                   kapyAi: _kapyAi,
+                  integration: widget.desktopIntegration,
                   held: _launchedWriting,
                   child: HomePage(
                     notes: widget.notes,

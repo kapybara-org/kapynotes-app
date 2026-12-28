@@ -737,11 +737,12 @@ final class ReminderClock {
     }
   }
 
-  /// For integration_test/keys_after_find_test.dart, in debug builds only:
-  /// turns accessibility on as VoiceOver does, presses keys through AppKit
-  /// from NSApp down as the keyboard does, names what holds the window's
-  /// keyboard, switches the input source, puts up an AppKit alert, switches
-  /// to another app and back, and can turn
+  /// For integration_test/keys_after_find_test.dart and hide_app_test.dart,
+  /// in debug builds only: turns accessibility on as VoiceOver does, presses
+  /// keys through AppKit from NSApp down as the keyboard does, names what
+  /// holds the window's keyboard, switches the input source, puts up an
+  /// AppKit alert, switches to another app and back, says whether the app is
+  /// hidden and brings it back, and can turn
   /// MainFlutterWindow.keepKeysInFlutter off to show what it is for.
   enum TestKeys {
     static var keepsKeys = true
@@ -770,6 +771,10 @@ final class ReminderClock {
           result(nil)
         case "keyboardHolder":
           result(window.firstResponder.map { String(describing: type(of: $0)) } ?? "nothing")
+        case "active":
+          result(
+            "active \(NSApp.isActive), key window \(NSApp.keyWindow.map { String(describing: type(of: $0)) } ?? "none")"
+          )
         case "press":
           guard let characters = args["characters"] as? String,
             let keyCode = args["keyCode"] as? Int
@@ -778,10 +783,20 @@ final class ReminderClock {
             return
           }
           let command = args["command"] as? Bool ?? false
+          let control = args["control"] as? Bool ?? false
           DispatchQueue.main.async {
-            TestKeys.press(characters, keyCode: UInt16(keyCode), command: command)
+            TestKeys.press(
+              characters, keyCode: UInt16(keyCode), command: command, control: control,
+              in: window)
             result(nil)
           }
+        case "hidden":
+          result(NSApp.isHidden)
+        case "unhide":
+          NSApp.unhide(nil)
+          NSApp.activate(ignoringOtherApps: true)
+          window.makeKeyAndOrderFront(nil)
+          result(nil)
         case "inputSource":
           if let id = args["id"] as? String {
             result(TestKeys.select(inputSource: id))
@@ -800,6 +815,27 @@ final class ReminderClock {
             default: result("other")
             }
           }
+        case "menu":
+          // Chooses a menu bar item by its title, as a click on it does.
+          guard let title = args["title"] as? String,
+            let found = TestKeys.menuItem(titled: title, in: NSApp.mainMenu)
+          else {
+            result(nil)
+            return
+          }
+          let (menu, index) = found
+          let item = menu.item(at: index)!
+          let enabled = (item.target as? NSMenuItemValidation)?.validateMenuItem(item) ?? true
+          if enabled { menu.performActionForItem(at: index) }
+          result(["enabled": enabled, "ticked": item.state == .on])
+        case "menuTick":
+          guard let title = args["title"] as? String,
+            let found = TestKeys.menuItem(titled: title, in: NSApp.mainMenu)
+          else {
+            result(nil)
+            return
+          }
+          result(found.0.item(at: found.1)!.state == .on)
         case "activate":
           if on {
             NSApp.activate(ignoringOtherApps: true)
@@ -818,26 +854,63 @@ final class ReminderClock {
     /// Sends [characters] to the app as one press of the key, with Command
     /// held round it when [command]: through NSApp.sendEvent, so menus, key
     /// equivalents and the window's first responder each get their turn.
-    static func press(_ characters: String, keyCode: UInt16, command: Bool) {
+    /// While the app isn't the active one, as a CI runner may keep it, NSApp
+    /// has no key window to send a key to, so this takes the same turns
+    /// itself: the window's key equivalents, the menus, then the window.
+    static func press(
+      _ characters: String, keyCode: UInt16, command: Bool, control: Bool = false,
+      in window: NSWindow
+    ) {
       func send(
         _ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags, _ text: String, _ code: UInt16
       ) {
+        let target = NSApp.keyWindow ?? window.attachedSheet ?? window
         guard
           let event = NSEvent.keyEvent(
             with: type, location: .zero, modifierFlags: flags,
             timestamp: ProcessInfo.processInfo.systemUptime,
-            windowNumber: NSApp.keyWindow?.windowNumber ?? 0, context: nil,
+            windowNumber: target.windowNumber, context: nil,
             characters: text, charactersIgnoringModifiers: text, isARepeat: false,
             keyCode: code)
         else { return }
-        NSApp.sendEvent(event)
+        if NSApp.keyWindow != nil {
+          NSApp.sendEvent(event)
+          return
+        }
+        if type == .keyDown, flags.contains(.command),
+          target.performKeyEquivalent(with: event)
+            || NSApp.mainMenu?.performKeyEquivalent(with: event) == true
+        {
+          return
+        }
+        target.sendEvent(event)
       }
+      // The left Command and Control keys, with the device bits real ones
+      // carry (NX_DEVICELCMDKEYMASK, NX_DEVICELCTLKEYMASK), by which Flutter
+      // tells which one it is.
       let commandKey: UInt16 = 55
-      let flags: NSEvent.ModifierFlags = command ? [.command] : []
-      if command { send(.flagsChanged, [.command], "", commandKey) }
+      let controlKey: UInt16 = 59
+      let leftCommand = NSEvent.ModifierFlags(
+        rawValue: NSEvent.ModifierFlags.command.rawValue | 0x8)
+      let leftControl = NSEvent.ModifierFlags(
+        rawValue: NSEvent.ModifierFlags.control.rawValue | 0x1)
+      let held: NSEvent.ModifierFlags = control ? leftControl : []
+      let flags = held.union(command ? leftCommand : [])
+      if control { send(.flagsChanged, held, "", controlKey) }
+      if command { send(.flagsChanged, flags, "", commandKey) }
       send(.keyDown, flags, characters, keyCode)
       send(.keyUp, flags, characters, keyCode)
-      if command { send(.flagsChanged, [], "", commandKey) }
+      if command { send(.flagsChanged, held, "", commandKey) }
+      if control { send(.flagsChanged, [], "", controlKey) }
+    }
+
+    static func menuItem(titled title: String, in menu: NSMenu?) -> (NSMenu, Int)? {
+      guard let menu else { return nil }
+      for (index, item) in menu.items.enumerated() {
+        if item.title == title { return (menu, index) }
+        if let found = menuItem(titled: title, in: item.submenu) { return found }
+      }
+      return nil
     }
 
     static func currentInputSource() -> String {
