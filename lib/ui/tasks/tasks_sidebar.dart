@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart' show LogicalKeyboardKey;
+import 'package:flutter/services.dart'
+    show KeyDownEvent, KeyEvent, LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -249,6 +250,18 @@ class _MethodLineState extends State<_MethodLine> {
     if (_portal.isShowing) setState(_portal.hide);
   }
 
+  /// Esc puts the card away, and only while it is out: a closed card leaves
+  /// the key to Tasks, as its stop-choosing.
+  KeyEventResult _escape(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent ||
+        event.logicalKey != LogicalKeyboardKey.escape ||
+        !_portal.isShowing) {
+      return KeyEventResult.ignored;
+    }
+    _close();
+    return KeyEventResult.handled;
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
@@ -274,10 +287,10 @@ class _MethodLineState extends State<_MethodLine> {
         child: TapRegion(
           groupId: _region,
           onTapOutside: (_) => _close(),
-          child: CallbackShortcuts(
-            bindings: {
-              const SingleActivator(LogicalKeyboardKey.escape): _close,
-            },
+          child: Focus(
+            canRequestFocus: false,
+            skipTraversal: true,
+            onKeyEvent: _escape,
             child: Semantics(
               button: true,
               expanded: open,

@@ -208,6 +208,17 @@ void main() {
     await tester.tapAt(tester.getCenter(find.text('From notes')));
     await tester.pumpAndSettle();
     expect(card, findsNothing);
+
+    await tester.tap(credit);
+    await tester.pumpAndSettle();
+    await tester.tap(credit);
+    await tester.pumpAndSettle();
+    expect(card, findsNothing);
+    expect(
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape),
+      isFalse,
+      reason: 'with the card away, Esc goes on to Tasks (KAPY-330 L4)',
+    );
   });
 
   testWidgets('the chosen list sits on the selected fill and the others on '
