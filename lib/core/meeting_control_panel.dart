@@ -212,13 +212,14 @@ class MeetingControlPanel extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> _placeNow() async {
-    final placement = _placement();
+    var placement = _placement();
     if (_glass && placement['glass'] != true) {
       // Black first, then the glass away, so no frame shows the words on
-      // a clear panel.
+      // a clear panel; then where the control is now, not before the wait.
       _glass = false;
       notifyListeners();
       await WidgetsBinding.instance.endOfFrame;
+      placement = _placement();
     }
     final glass = await _ask<bool>('place', placement) ?? false;
     if (glass == _glass || _disposed) return;

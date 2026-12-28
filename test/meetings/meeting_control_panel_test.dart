@@ -499,6 +499,38 @@ void main() {
       await tester.pumpAndSettle();
     });
 
+    testWidgets('moved from the corner to the notch with Reduce Motion on, '
+        "the panel ends at the notch face's size, not the card's", (
+      tester,
+    ) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      await showAsked(tester, notch: true);
+      prefs.place = MeetingPlace.corner;
+      await tester.pumpAndSettle();
+      expect(panel.glass, isTrue);
+      final card = Size(
+        (lastPlace()['width']! as num).toDouble(),
+        (lastPlace()['height']! as num).toDouble(),
+      );
+
+      prefs.place = MeetingPlace.topEdge;
+      await tester.pumpAndSettle();
+      expect(panel.glass, isFalse);
+      final face = tester.getSize(find.byType(MeetingControlFace));
+      final last = Size(
+        (lastPlace()['width']! as num).toDouble(),
+        (lastPlace()['height']! as num).toDouble(),
+      );
+      expect(face, isNot(card), reason: 'the two faces differ in size');
+      expect(last, Size(face.width.ceilToDouble(), face.height.ceilToDouble()));
+      control.notNow();
+      await tester.pumpAndSettle();
+    });
+
     testWidgets('the small pill asks for its own corners', (tester) async {
       await showAsked(tester);
       recorder.value = Recording(
