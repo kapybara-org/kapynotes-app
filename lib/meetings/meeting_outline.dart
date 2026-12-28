@@ -86,8 +86,12 @@ class MeetingOutliner {
       engine: model.id,
       at: _now().millisecondsSinceEpoch,
       summary: summary,
-      decisions: [for (final part in written) ...part.decisions],
-      todos: [for (final part in written) ...part.todos],
+      decisions: _once([
+        for (final part in written) ...part.decisions,
+      ], (moment) => moment.t),
+      todos: _once([
+        for (final part in written) ...part.todos,
+      ], (todo) => todo.t),
       timeline: [for (final part in written) ...part.timeline],
     );
   }
@@ -158,11 +162,26 @@ class MeetingOutliner {
   );
 
   /// What a model that takes instructions is told for [question]: Kapy AI's
-  /// own are for chats, and a small model under them answers in prose.
+  /// own are for chats, and a small model under them answers in prose, or
+  /// lists every fact it read as a decision or a to-do.
   static const String _instructions =
       'You write up meetings from their words. Answer with one JSON object '
       'exactly as the question describes, and nothing else: no words before '
-      'or after it and no code fence.';
+      'or after it and no code fence. A decision is only something the '
+      'people agreed on. A to-do is only something someone said they, or '
+      'another person, will do. A fact, a number or an idea is neither. '
+      'Leave a list empty rather than guess.';
+
+  /// [items] with each said once, the first time: the parts of a long
+  /// meeting can each find the same one.
+  static List<T> _once<T>(List<T> items, String Function(T) text) {
+    final seen = <String>{};
+    return [
+      for (final item in items)
+        if (seen.add(text(item).toLowerCase().replaceAll(RegExp(r'\W'), '')))
+          item,
+    ];
+  }
 
   static const String _summaryInstructions =
       'You write up meetings. Answer with the summary alone, as plain '
@@ -259,16 +278,42 @@ Object? readLooseJson(String raw) {
   return null;
 }
 
-final RegExp _trailingComma = RegExp(r',(\s*[}\]])');
-
+/// [text] as it is, or else without the commas a small model leaves before
+/// a closing bracket, outside its strings only.
 Object? _decode(String text) {
-  try {
-    return jsonDecode(
-      text.replaceAllMapped(_trailingComma, (match) => match[1]!),
-    );
-  } on FormatException {
-    return null;
+  for (final candidate in [text, _withoutTrailingCommas(text)]) {
+    try {
+      return jsonDecode(candidate);
+    } on FormatException {
+      continue;
+    }
   }
+  return null;
+}
+
+String _withoutTrailingCommas(String text) {
+  final out = StringBuffer();
+  var inString = false;
+  var escaped = false;
+  for (var i = 0; i < text.length; i++) {
+    final char = text[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (char == r'\') {
+        escaped = true;
+      } else if (char == '"') {
+        inString = false;
+      }
+    } else if (char == '"') {
+      inString = true;
+    } else if (char == ',') {
+      final next = text.substring(i + 1).trimLeft();
+      if (next.startsWith('}') || next.startsWith(']')) continue;
+    }
+    out.write(char);
+  }
+  return out.toString();
 }
 
 /// [text] with the brackets it leaves open closed, or null when it stops

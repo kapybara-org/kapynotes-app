@@ -149,7 +149,8 @@ void main() {
     expect(outline.summary, 'The whole meeting, in one.');
     expect(
       outline.decisions,
-      hasLength(parts.length.clamp(0, MeetingOutline.decisionsMax)),
+      hasLength(1),
+      reason: 'the same decision, found in every part, is kept once',
     );
   });
 
@@ -214,6 +215,29 @@ void main() {
       );
     }
     expect(readLooseJson('{"summary": "cut in the mid'), isNull);
+    expect(
+      readLooseJson('{"summary": "Lists like [a, ] stay as said", "x": [1,]}'),
+      {
+        'summary': 'Lists like [a, ] stay as said',
+        'x': [1],
+      },
+      reason: 'a repair never reaches inside a whole string',
+    );
+    expect(
+      readLooseJson(
+        '{"summary": "Fine.", "todos": [{"text": "Say \\"hi\\", then go"',
+      ),
+      {
+        'summary': 'Fine.',
+        'todos': [
+          {'text': 'Say "hi", then go'},
+        ],
+      },
+      reason: 'an escaped quote doesn\'t end the string',
+    );
+    expect(readLooseJson('{"summary": "Fine.", "decisions":'), {
+      'summary': 'Fine.',
+    });
     expect(readLooseJson('no object at all'), isNull);
   });
 
