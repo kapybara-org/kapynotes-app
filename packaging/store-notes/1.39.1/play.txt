@@ -1,0 +1,4 @@
+On a phone, Kapy Notes now stays upright when you turn it. Full-screen photos and videos still turn, as do tablets and open foldables.
+
+- On smaller phones, setup’s pictures now make room, so every choice sits above its button.
+- Kapy peeks out from your cursor once a day now, not every time you stop typing.
