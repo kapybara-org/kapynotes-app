@@ -215,8 +215,16 @@ void main() {
         await _toThePro(tester);
         overflows.found.clear();
         await tester.pump();
+        // It opens on what it offers, not on a picture with the buttons
+        // over the words.
+        final heading = find.text('Write without limits');
+        final hits = tester.hitTestOnBinding(tester.getCenter(heading));
+        final opensOnHeading = hits.path.any(
+          (entry) => entry.target == tester.renderObject(heading),
+        );
 
         await expectWhole(tester, overflows, find.byType(OnboardingFlow));
+        expect(opensOnHeading, isTrue, reason: 'the heading is in sight');
       });
     }
   });
@@ -594,14 +602,6 @@ Future<void> _toThePro(WidgetTester tester) async {
     await tester.pumpAndSettle();
   }
   expect(find.text('Write without limits'), findsOneWidget);
-  // At the accessibility sizes the picture is drawn afresh in the scrolling
-  // words, and its mark is read from its file outside the test's clock.
-  await tester.runAsync(() async {
-    for (final image in find.byType(Image).evaluate()) {
-      await precacheImage((image.widget as Image).image, image);
-    }
-  });
-  await tester.pumpAndSettle();
 }
 
 /// The app, signed out with seven notes on a device whose own days of Pro

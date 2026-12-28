@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme.dart';
+import '../large_text.dart';
 import '../store_rating_scope.dart';
 import 'trial_offer.dart';
 import '../tonal_button.dart';
@@ -42,6 +43,14 @@ Future<bool> showNoteLimitDialog(
       key: const ValueKey('note-limit-dialog'),
       // Large text can make the words taller than the window: they scroll.
       scrollable: true,
+      // Once large text stacks the buttons, Get Pro leads and OK closes,
+      // both at the end.
+      actionsOverflowDirection: textEnlarged(context)
+          ? VerticalDirection.up
+          : null,
+      actionsOverflowAlignment: textEnlarged(context)
+          ? OverflowBarAlignment.end
+          : null,
       title: Text(title),
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 380),
@@ -81,7 +90,10 @@ Future<bool> showNoteLimitDialog(
           FilledButton(
             key: const ValueKey('note-limit-get-pro'),
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Get Pro'),
+            child: Text(
+              'Get Pro',
+              textAlign: textEnlarged(context) ? TextAlign.center : null,
+            ),
           ),
       ],
     ),

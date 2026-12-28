@@ -577,24 +577,10 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       _ when _step == OnboardingStep.done && _returning => 280.0,
       _ => 330.0,
     };
-    final visual = Container(
-      height: visualHeight,
-      decoration: BoxDecoration(
-        color: onboardingPanel(p, dark),
-        borderRadius: BorderRadius.circular(24),
-      ),
-      alignment: Alignment.center,
-      padding: const EdgeInsets.all(16),
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: OnboardingVisual(art: _art),
-      ),
-    );
-    // At the accessibility text sizes the words need the screen, so Pro's
-    // picture scrolls away with them instead of holding its place.
-    final scrollsVisual =
-        _step == OnboardingStep.pro &&
-        MediaQuery.textScalerOf(context).scale(16) > 16 * 1.35;
+    // At the accessibility text sizes the words need the screen: Pro's
+    // picture is left out, so the step opens on what it offers.
+    final dropsVisual =
+        _step == OnboardingStep.pro && accessibilityTextSize(context);
     return Material(
       color: p.sidebarBackground,
       child: SafeArea(
@@ -606,7 +592,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
                 reduce,
                 Column(
                   children: [
-                    if (!scrollsVisual)
+                    if (!dropsVisual)
                       Flexible(
                         flex: 0,
                         child: Padding(
@@ -615,7 +601,19 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
                             constraints: BoxConstraints(
                               maxHeight: visualHeight,
                             ),
-                            child: visual,
+                            child: Container(
+                              height: visualHeight,
+                              decoration: BoxDecoration(
+                                color: onboardingPanel(p, dark),
+                                borderRadius: BorderRadius.circular(24),
+                              ),
+                              alignment: Alignment.center,
+                              padding: const EdgeInsets.all(16),
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: OnboardingVisual(art: _art),
+                              ),
+                            ),
                           ),
                         ),
                       ),
@@ -623,15 +621,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
                       child: Center(
                         child: SingleChildScrollView(
                           padding: const EdgeInsets.fromLTRB(24, 20, 24, 12),
-                          child: scrollsVisual
-                              ? Column(
-                                  children: [
-                                    visual,
-                                    const SizedBox(height: 20),
-                                    _words(context, phone: true),
-                                  ],
-                                )
-                              : _words(context, phone: true),
+                          child: _words(context, phone: true),
                         ),
                       ),
                     ),
@@ -1466,7 +1456,10 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
             shape: shape,
             textStyle: label.copyWith(color: p.textPrimary),
           ),
-          child: const Text('Not now'),
+          child: Text(
+            'Not now',
+            textAlign: textEnlarged(context) ? TextAlign.center : null,
+          ),
         );
         final buy = FilledButton(
           key: const ValueKey('onboarding-buy'),
@@ -1477,7 +1470,10 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
             shape: shape,
             textStyle: label,
           ),
-          child: Text(buyLabel),
+          child: Text(
+            buyLabel,
+            textAlign: textEnlarged(context) ? TextAlign.center : null,
+          ),
         );
         return LayoutBuilder(
           builder: (context, constraints) {
