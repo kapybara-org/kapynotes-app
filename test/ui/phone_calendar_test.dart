@@ -4,15 +4,18 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/calendar/calendar_model.dart';
 import 'package:kapy_notes/calendar/calendar_oauth.dart';
+import 'package:kapy_notes/core/haptics.dart';
 import 'package:kapy_notes/core/permissions.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/note.dart';
+import 'package:kapy_notes/ui/calendar/calendar_memory.dart';
 import 'package:kapy_notes/ui/calendar/phone_calendar.dart';
 import 'package:kapy_notes/ui/calendars_pane.dart' show CalendarScope;
 import 'package:material_ui/material_ui.dart';
 
 import '../calendar/agenda_fixtures.dart';
 import '../calendar/calendar_fakes.dart';
+import '../support/haptics.dart';
 import '../support/whole_words.dart';
 import '../test_fonts.dart';
 import 'calendar_harness.dart';
@@ -170,10 +173,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(key('phone-calendar-month-grid'), findsOneWidget);
       expect(key('phone-calendar-week'), findsNothing);
-      // Monday 30 November to Sunday 3 January: five whole weeks.
+      // Monday 30 November to Sunday 10 January: six whole weeks, as every
+      // month has, so turning never changes its height.
       expect(cell(11, 30), findsOneWidget);
       expect(
-        find.byKey(const ValueKey('phone-calendar-day-2027-1-3')),
+        find.byKey(const ValueKey('phone-calendar-day-2027-1-10')),
         findsOneWidget,
       );
       expect(cell(11, 29), findsNothing);
@@ -195,6 +199,255 @@ void main() {
       expect(key('phone-calendar-month-grid'), findsNothing);
       expect(memory.day, DateTime(2026, 12, 24));
     }, variant: onPhones);
+
+    group('turning the month (KAP-1059)', () {
+      Finder day(int year, int month, int date) =>
+          key('phone-calendar-day-$year-$month-$date');
+      String title(WidgetTester tester) => tester
+          .widget<Text>(
+            find.descendant(
+              of: key('phone-calendar-month'),
+              matching: find.byType(Text),
+            ),
+          )
+          .data!;
+      Future<void> open(WidgetTester tester) async {
+        await tester.tap(key('phone-calendar-month'));
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('the arrows turn it, the name follows with the year '
+          'outside this one, no day is picked, and Today comes back', (
+        tester,
+      ) async {
+        final source = await boardSource(tester);
+        final (:memory, log: _) = await pumpPhoneCalendar(
+          tester,
+          source: source,
+        );
+        await open(tester);
+        expect(title(tester), 'December');
+        expect(key('phone-calendar-month-today'), findsNothing);
+        final back = key('phone-calendar-month-back');
+        final on = key('phone-calendar-month-on');
+        for (final arrow in [back, on]) {
+          expect(tester.getSize(arrow).height, greaterThanOrEqualTo(44));
+        }
+        expect(tester.getSemantics(on).label, 'Next month, January 2027');
+
+        expect(find.text("Ana's birthday"), findsOneWidget);
+        await tester.tap(on);
+        await tester.pumpAndSettle();
+        expect(title(tester), 'January 2027');
+        expect(day(2027, 1, 31), findsOneWidget);
+        expect(memory.day, DateTime(2026, 12, 10), reason: 'no day picked');
+        expect(
+          find.text("Ana's birthday"),
+          findsOneWidget,
+          reason: "the day's list keeps its meetings",
+        );
+        expect(key('phone-calendar-month-grid'), findsOneWidget);
+
+        await tester.tap(back);
+        await tester.pumpAndSettle();
+        await tester.tap(back);
+        await tester.pumpAndSettle();
+        expect(title(tester), 'November');
+        expect(memory.day, DateTime(2026, 12, 10));
+
+        await tester.tap(key('phone-calendar-month-today'));
+        await tester.pumpAndSettle();
+        expect(title(tester), 'December');
+        expect(memory.day, DateTime(2026, 12, 10));
+        expect(key('phone-calendar-month-today'), findsNothing);
+        expect(key('phone-calendar-month-grid'), findsOneWidget);
+
+        // Picked from a month turned to, the day closes the month.
+        await tester.tap(on);
+        await tester.pumpAndSettle();
+        await tester.tap(day(2027, 1, 20));
+        await tester.pumpAndSettle();
+        expect(memory.day, DateTime(2027, 1, 20));
+        expect(key('phone-calendar-month-grid'), findsNothing);
+        expect(title(tester), 'January 2027');
+        await open(tester);
+        expect(title(tester), 'January 2027');
+        expect(key('phone-calendar-month-today'), findsOneWidget);
+      }, variant: onPhones);
+
+      testWidgets('a swipe follows the finger with the next month beside, '
+          'turns past halfway or on a flick, and springs back short of it', (
+        tester,
+      ) async {
+        final source = await boardSource(tester);
+        final (:memory, log: _) = await pumpPhoneCalendar(
+          tester,
+          source: source,
+        );
+        await open(tester);
+        final pages = key('phone-calendar-month-pages');
+        final width = tester.getSize(pages).width;
+        final height = tester.getSize(pages).height;
+
+        final drag = await tester.startGesture(tester.getCenter(pages));
+        for (var step = 0; step < 7; step++) {
+          await drag.moveBy(Offset(-width * 0.1, 0));
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        expect(day(2027, 1, 18), findsOneWidget, reason: 'mid-swipe');
+        expect(tester.getCenter(day(2027, 1, 18)).dx, lessThan(width));
+        expect(title(tester), 'December', reason: 'not turned yet');
+        // Held still, then let go past halfway.
+        await tester.pump(const Duration(milliseconds: 300));
+        await drag.up();
+        await tester.pumpAndSettle();
+        expect(title(tester), 'January 2027');
+        expect(memory.day, DateTime(2026, 12, 10));
+        expect(tester.getSize(pages).height, height, reason: 'no jump');
+
+        await tester.timedDrag(
+          pages,
+          Offset(width * 0.2, 0),
+          const Duration(seconds: 1),
+        );
+        await tester.pumpAndSettle();
+        expect(title(tester), 'January 2027', reason: 'short of halfway');
+
+        await tester.fling(pages, Offset(width * 0.2, 0), 1000);
+        await tester.pumpAndSettle();
+        expect(title(tester), 'December', reason: 'a flick');
+        expect(tester.takeException(), isNull);
+      }, variant: onIPhone);
+
+      testWidgets("the month turned to loads its own meetings' dots", (
+        tester,
+      ) async {
+        final source = await boardSource(
+          tester,
+          events: [
+            ...boardMeetings(),
+            meeting(
+              workCalendar,
+              'offsite',
+              'Offsite',
+              DateTime(2027, 1, 20, 10),
+              const Duration(hours: 2),
+            ),
+          ],
+        );
+        await pumpPhoneCalendar(tester, source: source);
+        await open(tester);
+        await tester.tap(key('phone-calendar-month-on'));
+        await tester.pumpAndSettle();
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          tester.getSemantics(day(2027, 1, 20)).label,
+          contains('1 thing'),
+        );
+      }, variant: onIPhone);
+
+      testWidgets('right to left, the month after comes from the left and '
+          'the arrows point the way they go', (tester) async {
+        final source = await boardSource(tester);
+        final memory = CalendarMemory(now: () => calendarNow);
+        await pumpCalendar(
+          tester,
+          size: const Size(393, 852),
+          Directionality(
+            textDirection: TextDirection.rtl,
+            child: PhoneCalendar(
+              memory: memory,
+              source: source,
+              agenda: boardAgenda().agenda,
+              actions: ActionLog().actions,
+              now: () => calendarNow,
+            ),
+          ),
+        );
+        await open(tester);
+        final on = key('phone-calendar-month-on');
+        final back = key('phone-calendar-month-back');
+        expect(x(tester, on), lessThan(x(tester, back)));
+        final pages = key('phone-calendar-month-pages');
+        await tester.fling(pages, const Offset(80, 0), 1000);
+        await tester.pumpAndSettle();
+        expect(title(tester), 'January 2027');
+      }, variant: onIPhone);
+
+      testWidgets('each month turned to is felt once as a selection tick, '
+          'and never with Touch feedback off or during a call', (tester) async {
+        addTearDown(() => Haptics.on = true);
+        final source = await boardSource(tester);
+        await pumpPhoneCalendar(tester, source: source);
+        await open(tester);
+        final pages = key('phone-calendar-month-pages');
+
+        var felt = listenForHaptics(busy: false);
+        await tester.fling(pages, const Offset(-80, 0), 1000);
+        await tester.pumpAndSettle();
+        await tester.tap(key('phone-calendar-month-back'));
+        await tester.pumpAndSettle();
+        expect(title(tester), 'December');
+        expect(felt, [Felt.selection, Felt.selection]);
+
+        Haptics.on = false;
+        await tester.fling(pages, const Offset(-80, 0), 1000);
+        await tester.pumpAndSettle();
+        await tester.tap(key('phone-calendar-month-back'));
+        await tester.pumpAndSettle();
+        expect(title(tester), 'December');
+        expect(felt, hasLength(2), reason: 'Touch feedback off');
+
+        Haptics.on = true;
+        felt = listenForHaptics(busy: true);
+        await tester.tap(key('phone-calendar-month-on'));
+        await tester.pumpAndSettle();
+        expect(title(tester), 'January 2027');
+        expect(felt, isEmpty, reason: 'during a call');
+      }, variant: onAndroid);
+
+      testWidgets('with less motion an arrow turns at once', (tester) async {
+        tester.platformDispatcher.accessibilityFeaturesTestValue =
+            const FakeAccessibilityFeatures(disableAnimations: true);
+        addTearDown(
+          tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+        );
+        final source = await boardSource(tester);
+        await pumpPhoneCalendar(tester, source: source);
+        await open(tester);
+        await tester.tap(key('phone-calendar-month-on'));
+        await tester.pump();
+        expect(title(tester), 'January 2027', reason: 'on the first frame');
+      }, variant: onIPhone);
+
+      testWidgets('at the largest text it fits, its targets still 44', (
+        tester,
+      ) async {
+        tester.platformDispatcher.textScaleFactorTestValue = 2.35;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final source = await boardSource(tester);
+        await pumpPhoneCalendar(tester, source: source);
+        await open(tester);
+        await tester.tap(key('phone-calendar-month-on'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        for (final target in [
+          'phone-calendar-month-back',
+          'phone-calendar-month-on',
+          'phone-calendar-month-today',
+        ]) {
+          expect(
+            tester.getSize(key(target)).height,
+            greaterThanOrEqualTo(44),
+            reason: target,
+          );
+        }
+        expect(cutWords(tester), isEmpty);
+      }, variant: onIPhone);
+    });
 
     for (final (brightness, fill) in const [
       (Brightness.light, Color(0xFFEDEDED)),
@@ -473,6 +726,44 @@ void main() {
       await tester.pump();
       expect(tester.takeException(), isNull);
       expect(source.prefs.panelIntroSeen, isTrue);
+    }, variant: onIPhone);
+
+    testWidgets('its × puts the card away for good, the calendar coming '
+        'back without it (KAP-1049)', (tester) async {
+      final store = MemoryLocalStore();
+      source() => fakeSource(
+        keychain: MemorySecureStore(),
+        store: store,
+        device: FakeDeviceCalendar(),
+        providers: [testProvider(CalendarKind.google)],
+        now: () => calendarNow,
+      );
+      final first = source();
+      addTearDown(first.dispose);
+      await pumpPhoneCalendar(tester, source: first);
+      expect(find.text('See your meetings here'), findsOneWidget);
+      final close = find.byKey(const ValueKey('calendar-intro-close'));
+      expect(tester.getSize(close), const Size(44, 44));
+      expect(
+        tester.getRect(close).right,
+        lessThanOrEqualTo(
+          tester
+              .getRect(find.byKey(const ValueKey('calendar-panel-intro')))
+              .right,
+        ),
+      );
+      // Near its edge, as well as at its centre, the 44 pt takes the tap.
+      await tester.tapAt(tester.getCenter(close) + const Offset(0, 18));
+      await tester.pumpAndSettle();
+      expect(find.text('See your meetings here'), findsNothing);
+      expect(first.prefs.panelIntroSeen, isTrue);
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(const SizedBox());
+      final again = source();
+      addTearDown(again.dispose);
+      await pumpPhoneCalendar(tester, source: again);
+      expect(find.text('See your meetings here'), findsNothing);
     }, variant: onIPhone);
 
     testWidgets("on Android, Use this phone's calendars leads, then Outlook, "

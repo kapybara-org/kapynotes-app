@@ -3,21 +3,24 @@ import 'package:material_ui/material_ui.dart';
 import '../core/appearance.dart';
 import '../core/platform.dart';
 import '../core/theme.dart';
+import 'large_text.dart';
 
 /// Onboarding's appearance step: Auto, half light and half dark, then Light
 /// and Dark, each a window in the chosen theme's own colours with its name
-/// under it.
+/// under it. On a [phone] the windows have no traffic lights.
 class AppearanceModes extends StatelessWidget {
   const AppearanceModes({
     super.key,
     required this.theme,
     required this.selected,
     required this.onSelected,
+    this.phone = false,
   });
 
   final AppTheme theme;
   final AppearanceMode selected;
   final ValueChanged<AppearanceMode> onSelected;
+  final bool phone;
 
   /// The chosen window's ring is drawn outside it, so each window carries
   /// this much room all round for the ring to sit inside its own bounds.
@@ -75,16 +78,17 @@ class AppearanceModes extends StatelessWidget {
             alignment: Alignment.centerLeft,
             child: Row(
               children: [
-                for (final colour in lights) ...[
-                  if (colour != lights.first) const SizedBox(width: 1.5),
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: colour,
-                      shape: BoxShape.circle,
+                if (!phone)
+                  for (final colour in lights) ...[
+                    if (colour != lights.first) const SizedBox(width: 1.5),
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: colour,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const SizedBox.square(dimension: 2),
                     ),
-                    child: const SizedBox.square(dimension: 2),
-                  ),
-                ],
+                  ],
               ],
             ),
           ),
@@ -363,6 +367,21 @@ class ThemeSwatches extends StatelessWidget {
       );
     }
 
+    final name = TextRole.body.inColor(palette.textSecondary);
+    // Larger text: the theme's name goes above the swatches, whole.
+    if (textEnlarged(context)) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(selected.label, textAlign: TextAlign.center, style: name),
+          const SizedBox(height: 4),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [for (final theme in AppTheme.values) swatch(theme)],
+          ),
+        ],
+      );
+    }
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -373,7 +392,7 @@ class ThemeSwatches extends StatelessWidget {
               selected.label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextRole.body.inColor(palette.textSecondary),
+              style: name,
             ),
           ),
         ),

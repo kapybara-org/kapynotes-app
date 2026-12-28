@@ -7,7 +7,6 @@ import 'package:flutter/semantics.dart'
     show CustomSemanticsAction, SemanticsAction, SemanticsNode;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kapy_notes/ui/compact_icon_button.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/audio/voice_recording_controller.dart';
 import 'package:kapy_notes/core/platform.dart';
@@ -26,6 +25,7 @@ import 'package:kapy_notes/data/rates.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/tags.dart';
 import 'package:kapy_notes/data/task_library.dart';
+import 'package:kapy_notes/ui/tasks/tasks_controller.dart';
 import 'package:kapy_notes/data/writing_streak.dart';
 import 'package:kapy_notes/print/print_fonts.dart';
 import 'package:kapy_notes/sync/account.dart';
@@ -39,6 +39,7 @@ import 'package:kapy_notes/ui/editor/note_editor.dart'
 import 'package:kapy_notes/ui/editor/note_field.dart'
     show NoteField, NoteFieldState;
 import 'package:kapy_notes/ui/editor/note_header.dart' show NoteMetaRow;
+import 'package:kapy_notes/ui/empty_state.dart' show EmptyState;
 import 'package:kapy_notes/ui/hidden_notes_gate.dart';
 import 'package:kapy_notes/ui/home_page.dart' show HomePage;
 import 'package:kapy_notes/ui/notebook_paper.dart';
@@ -353,6 +354,23 @@ void main() {
     });
   });
 
+  testWidgets("a day's own page, with no note, is the colour of a note's "
+      'page, not white (KAP-1049)', (tester) async {
+    seed();
+    await pump(tester);
+    await open(tester, 20);
+    final page = find.descendant(
+      of: find.byType(EmptyState),
+      matching: find.byType(Container),
+    );
+    final colours = [
+      for (final box in tester.widgetList<Container>(page)) box.color,
+    ].whereType<Color>();
+    expect(colours, isNotEmpty);
+    // What a note's page stands on (_phoneNoteArea).
+    expect(colours.first, tester.element(header).palette.sidebarColor);
+  });
+
   group('the header', () {
     testWidgets('has Back, the day, and More, with no Home and no sage '
         'Share', (tester) async {
@@ -397,55 +415,34 @@ void main() {
       expect(find.byKey(const ValueKey('home-title-notes')), findsOneWidget);
     });
 
-    testWidgets(
-      'a note with a calculation has its switch before Kapy AI from 360 pt '
-      'up, and in the menu alone on a narrower phone (KAP-601)',
-      (tester) async {
-        final seeded = store.data['notes.v1']! as List;
-        final arjun = seeded.indexWhere((n) => (n as Map)['id'] == 'arjun');
-        seeded[arjun] = _note(
-          'arjun',
-          'Call with Arjun\n40 × 12\n☐ Send the deck',
-          DateTime(2025, 11, 19, 8, 55),
-        );
-        final calculations = find.descendant(
-          of: header,
-          matching: find.byKey(const ValueKey('note-calculations')),
-        );
-
-        await pump(tester, width: 375);
+    testWidgets('a note with a calculation has its switch in More alone, at '
+        'any width, saying what it does (KAP-601, KAP-1049)', (tester) async {
+      final seeded = store.data['notes.v1']! as List;
+      final arjun = seeded.indexWhere((n) => (n as Map)['id'] == 'arjun');
+      seeded[arjun] = _note(
+        'arjun',
+        'Call with Arjun\n40 × 12\n☐ Send the deck',
+        DateTime(2025, 11, 19, 8, 55),
+      );
+      for (final width in [430.0, 375.0, 320.0]) {
+        await pump(tester, width: width);
         expect(openNoteBody(tester), startsWith('Call with Arjun'));
-        expect(calculations, findsOneWidget);
         expect(
-          find.descendant(
-            of: calculations,
-            matching: findKapyIcon(KapyIcons.calculatorOutlined),
-          ),
-          findsOneWidget,
+          find.byKey(const ValueKey('note-calculations')),
+          findsNothing,
+          reason: 'no lone calculator in the header at $width',
         );
-        expect(
-          tester.widget<CompactIconButton>(calculations).foregroundColor,
-          isNull,
-        );
-        await tester.tap(calculations);
-        await tester.pumpAndSettle();
-        expect(notes.calculationsHidden('arjun'), isTrue);
-        expect(
-          tester.widget<CompactIconButton>(calculations).foregroundColor,
-          isNotNull,
-          reason: 'the off look',
-        );
-
-        await pump(tester, width: 359);
-        expect(calculations, findsNothing);
-        await openMore(tester);
-        await tester.tap(find.byKey(const ValueKey('page-more-calculations')));
-        await tester.pumpAndSettle();
-        expect(notes.calculationsHidden('arjun'), isFalse);
-        await openMore(tester);
-        expect(find.text('Hide calculations'), findsOneWidget);
-      },
-    );
+      }
+      await openMore(tester);
+      expect(find.text('Hide calculations'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('page-more-calculations')));
+      await tester.pumpAndSettle();
+      expect(notes.calculationsHidden('arjun'), isTrue);
+      await openMore(tester);
+      await tester.tap(find.byKey(const ValueKey('page-more-calculations')));
+      await tester.pumpAndSettle();
+      expect(notes.calculationsHidden('arjun'), isFalse);
+    });
 
     testWidgets('the whole page lies on the canvas, not the pane, the header '
         'with it, and its paper is told so (N1, 2IW2-0 / 2J0E-0)', (
@@ -538,21 +535,79 @@ void main() {
       expect(figure('21'), palette.textPrimary);
     });
 
-    testWidgets('the day button hides the week and its tasks line, and '
-        'shows them again', (tester) async {
+    testWidgets('the day button opens Go to a day, and a day picked there '
+        'opens (KAP-1049)', (tester) async {
+      seed();
+      await pump(tester);
+      expect(day(19), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('page-day')));
+      await tester.pumpAndSettle();
+      expect(find.text('Go to a day'), findsOneWidget);
+      expect(day(19), findsOneWidget, reason: 'the week stays');
+      await tester.tap(find.byKey(const ValueKey('day-month-2025-11-18')));
+      await tester.pumpAndSettle();
+      expect(find.text('Go to a day'), findsNothing);
+      expect(openNoteBody(tester), startsWith('Standup notes'));
+    });
+
+    testWidgets('Go to a day marks the days with notes and counts them as '
+        'the week does (KAP-1049)', (tester) async {
+      final semantics = tester.ensureSemantics();
+      seed();
+      await pump(tester);
+      final weekSays = tester.getSemantics(day(17)).label;
+      await tester.tap(find.byKey(const ValueKey('page-day')));
+      await tester.pumpAndSettle();
+      final monday = find.byKey(const ValueKey('day-month-2025-11-17'));
+      final empty = find.byKey(const ValueKey('day-month-2025-11-27'));
+      expect(tester.getSemantics(monday).label, weekSays);
+      expect(weekSays, endsWith('notes'));
+      expect(
+        tester.getSemantics(empty).label,
+        'Thursday, 27 November, No notes',
+      );
+      Color? figure(Finder day) =>
+          tester.widget<TextButton>(day).style!.foregroundColor!.resolve({});
+      expect(figure(monday), isNot(figure(empty)));
+      semantics.dispose();
+    });
+
+    testWidgets("More's Hide week puts the week and its tasks line away, "
+        'remembered, and Show week brings them back (KAP-1049)', (
+      tester,
+    ) async {
       seed();
       await pump(tester);
       expect(day(19), findsOneWidget);
       expect(tasksLine, findsOneWidget);
 
-      await tester.tap(find.byKey(const ValueKey('page-day')));
+      await openMore(tester);
+      await tester.tap(find.text('Hide week'));
       await tester.pumpAndSettle();
       expect(day(19), findsNothing);
       expect(tasksLine, findsNothing);
+      expect(prefs.phoneWeekShown, isFalse);
+      expect(LayoutPrefs(store).phoneWeekShown, isTrue, reason: 'unloaded');
+      expect((LayoutPrefs(store)..load()).phoneWeekShown, isFalse);
 
-      await tester.tap(find.byKey(const ValueKey('page-day')));
+      await openMore(tester);
+      expect(find.text('Hide week'), findsNothing);
+      await tester.tap(find.text('Show week'));
       await tester.pumpAndSettle();
       expect(day(19), findsOneWidget);
+      expect(tasksLine, findsOneWidget);
+      expect((LayoutPrefs(store)..load()).phoneWeekShown, isTrue);
+    });
+
+    testWidgets('a week hidden before stays hidden on the next start', (
+      tester,
+    ) async {
+      seed();
+      store.data['phoneWeekShown.v1'] = false;
+      await pump(tester);
+      expect(day(19), findsNothing);
+      expect(find.byKey(const ValueKey('page-day')), findsOneWidget);
     });
 
     testWidgets(
@@ -573,30 +628,14 @@ void main() {
 
         expect(
           node('page-day'),
-          isSemantics(
-            label: 'Hide the week',
-            isButton: true,
-            hasToggledState: true,
-            isToggled: true,
-            hasTapAction: true,
-          ),
+          isSemantics(label: 'Pick a day', isButton: true, hasTapAction: true),
         );
         await press('page-day');
-        expect(day(19), findsNothing);
-        expect(tasksLine, findsNothing);
-        expect(
-          node('page-day'),
-          isSemantics(
-            label: 'Show the week',
-            isButton: true,
-            hasToggledState: true,
-            isToggled: false,
-            hasTapAction: true,
-          ),
-        );
-        await press('page-day');
-        expect(day(19), findsOneWidget);
-        expect(tasksLine, findsOneWidget);
+        expect(find.text('Go to a day'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('day-month-2025-11-18')));
+        await tester.pumpAndSettle();
+        expect(find.text('Go to a day'), findsNothing);
+        expect(openNoteBody(tester), startsWith('Standup notes'));
 
         expect(
           node('note-back'),
@@ -613,24 +652,28 @@ void main() {
       }),
     );
 
-    testWidgets('while the keyboard is up its buttons step back, and the '
-        'week, its tasks line and the path stay (M08)', (tester) async {
+    testWidgets('while the keyboard is up its buttons stay at full strength, '
+        'and the week, its tasks line and the path stay (M08, KAP-1049)', (
+      tester,
+    ) async {
       seed();
       await pump(tester);
       final row = find.byKey(const ValueKey('phone-note-header-row'));
-      double opacity() => tester.widget<AnimatedOpacity>(row).opacity;
-      expect(opacity(), 1);
+      Finder dimmed() => find.ancestor(
+        of: row,
+        matching: find.byWidgetPredicate(
+          (widget) => widget is Opacity || widget is AnimatedOpacity,
+        ),
+      );
+      expect(dimmed(), findsNothing);
 
       tester.view.viewInsets = const FakeViewPadding(bottom: 300);
       await tester.pumpAndSettle();
-      expect(opacity(), 0.5);
+      expect(row, findsOneWidget);
+      expect(dimmed(), findsNothing);
       expect(day(19), findsOneWidget);
       expect(tasksLine, findsOneWidget);
       expect(find.byKey(const ValueKey('note-path')), findsOneWidget);
-
-      tester.view.viewInsets = FakeViewPadding.zero;
-      await tester.pumpAndSettle();
-      expect(opacity(), 1);
     });
   });
 
@@ -712,33 +755,6 @@ void main() {
         await tester.pump();
       }
       expect(rebuilds, 0);
-      expect(
-        tester
-            .widget<AnimatedOpacity>(
-              find.byKey(const ValueKey('phone-note-header-row')),
-            )
-            .opacity,
-        0.5,
-      );
-    });
-
-    testWidgets("a blank day's page keeps the header's buttons at full "
-        'strength with the keyboard up, until its first words (M11)', (
-      tester,
-    ) async {
-      seed();
-      await pump(tester);
-      await writeOn(tester, 20);
-      final row = find.byKey(const ValueKey('phone-note-header-row'));
-      double opacity() => tester.widget<AnimatedOpacity>(row).opacity;
-
-      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
-      await tester.pumpAndSettle();
-      expect(opacity(), 1);
-
-      await tester.enterNote('Lunch');
-      await tester.pumpAndSettle();
-      expect(opacity(), 0.5);
     });
 
     testWidgets('a day with none opens a blank page: no title and no time, '
@@ -1385,16 +1401,15 @@ void main() {
       ]);
     });
 
-    testWidgets('a hold, let go, offers Pin tab and Close tab; Pin tab moves '
-        'the tab to the front with a pin, and held again offers Unpin tab', (
-      tester,
-    ) async {
+    testWidgets('a hold, let go, offers Keep tab on every day and Close tab; '
+        'Keep tab on every day moves the tab to the front with a pin, and held '
+        'again offers Keep tab on this day only', (tester) async {
       await threeTabs(tester);
       await showTab(tester, 'mon-a');
       await tester.longPress(tab('mon-a'));
       await tester.pumpAndSettle();
       expect(find.text('Close tab'), findsOneWidget);
-      await tester.tap(find.text('Pin tab'));
+      await tester.tap(find.text('Keep tab on every day'));
       await tester.pumpAndSettle();
       expect(shown(tester, ['arjun', 'tue', 'mon-a']), [
         'mon-a',
@@ -1413,8 +1428,8 @@ void main() {
       await showTab(tester, 'mon-a');
       await tester.longPress(tab('mon-a'));
       await tester.pumpAndSettle();
-      expect(find.text('Pin tab'), findsNothing);
-      await tester.tap(find.text('Unpin tab'));
+      expect(find.text('Keep tab on every day'), findsNothing);
+      await tester.tap(find.text('Keep tab on this day only'));
       await tester.pumpAndSettle();
       expect(findKapyIcon(KapyIcons.pinOutlined), findsNothing);
       expect(openNoteBody(tester), startsWith('Standup notes'));
@@ -1445,7 +1460,11 @@ void main() {
       expect(find.byKey(const ValueKey('phone-tab-dragged')), findsOneWidget);
       await gesture.up();
       await tester.pumpAndSettle();
-      expect(find.text('Pin tab'), findsNothing, reason: 'a drag has no menu');
+      expect(
+        find.text('Keep tab on every day'),
+        findsNothing,
+        reason: 'a drag has no menu',
+      );
       expect(shown(tester, ['arjun', 'tue', 'mon-a']), [
         'mon-a',
         'arjun',
@@ -1518,8 +1537,8 @@ void main() {
       expect(tester.widget<Text>(why('tue')).data, ' · Pinned');
     });
 
-    testWidgets("a tab tells a screen reader it's open, and offers Pin tab, "
-        'Close tab and a move', (tester) async {
+    testWidgets("a tab tells a screen reader it's open, and offers Keep tab "
+        'on every day, Close tab and a move', (tester) async {
       final semantics = tester.ensureSemantics();
       await threeTabs(tester);
       expect(
@@ -1530,7 +1549,7 @@ void main() {
           isSelected: true,
           hasTapAction: true,
           customActions: const [
-            CustomSemanticsAction(label: 'Pin tab'),
+            CustomSemanticsAction(label: 'Keep tab on every day'),
             CustomSemanticsAction(label: 'Close tab'),
             CustomSemanticsAction(label: 'Move left'),
             CustomSemanticsAction(label: 'Move right'),
@@ -1590,14 +1609,44 @@ void main() {
       );
     });
 
-    testWidgets("on an earlier day's note it says today, as the list it "
-        'counts is today\'s', (tester) async {
+    testWidgets("is left out on an earlier day's note, where today would be "
+        'the wrong word (KAP-1049)', (tester) async {
       seed();
       await pump(tester);
       await open(tester, 18);
       expect(openNoteBody(tester), startsWith('Standup notes'));
+      expect(tasksLine, findsNothing);
+      expect(day(18), findsOneWidget);
+    });
+
+    testWidgets('counts as Tasks does: a task given a later day of its own '
+        'waits for that day (KAP-1049)', (tester) async {
+      seed();
+      final controller = TasksController(
+        notes: notes,
+        library: tasks,
+        canEdit: (_) => true,
+        now: () => _now,
+      );
+      addTearDown(controller.dispose);
+      await notes.load();
+      await tester.runAsync(controller.reconcileNow);
+      final milk = controller.read().open.singleWhere(
+        (item) => item.words == 'Buy milk',
+      );
+      controller.setDay(milk, DateTime(2025, 11, 21));
+
+      await pump(tester);
       expect(
-        find.descendant(of: tasksLine, matching: find.text('2 tasks today')),
+        find.descendant(of: tasksLine, matching: find.text('1 task today')),
+        findsOneWidget,
+      );
+      await open(tester, 21);
+      expect(
+        find.descendant(
+          of: tasksLine,
+          matching: find.text('3 tasks on Fri 21'),
+        ),
         findsOneWidget,
       );
     });
@@ -1840,7 +1889,7 @@ void main() {
         ('tags', 'Tags…'),
         ('hide', 'Move to Hidden Notes'),
         ('archive', 'Archive note'),
-        ('delete', 'Delete note…'),
+        ('delete', 'Delete note'),
       ]) {
         expect(
           find.descendant(of: item(value), matching: find.text(label)),
@@ -2154,7 +2203,8 @@ void main() {
       expect(find.byKey(const ValueKey('day-sheet')), findsNothing);
     });
 
-    testWidgets('Archive and Delete note… take the note away', (tester) async {
+    testWidgets('Archive and Delete note take the note away, the delete at '
+        'once with Undo (KAP-1049)', (tester) async {
       seed();
       await pump(tester);
       await openMore(tester);
@@ -2167,7 +2217,9 @@ void main() {
       await openMore(tester);
       await tester.tap(item('delete'));
       await tester.pumpAndSettle();
-      expect(find.text('Delete note?'), findsOneWidget);
+      expect(find.text('Delete note?'), findsNothing);
+      expect(find.text('Moved to Recently deleted'), findsOneWidget);
+      expect(notes.byId('errands')!.isTrashed, isTrue);
     });
 
     testWidgets('Move to Hidden Notes hides the note', (tester) async {

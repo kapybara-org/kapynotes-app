@@ -135,8 +135,8 @@ void main() {
     expect(row('Call with Arjun'), findsOneWidget);
     expect(row('Grocery list'), findsNothing);
 
-    // Delete moves the note to Recently deleted, with Undo on its notice. It
-    // runs once in each look, so each notice is shot before it goes, and
+    // Delete moves the note to Recently deleted at once, with Undo on its
+    // notice. It runs once in each look, so each notice is shot before it goes, and
     // Undo brings the note back between them.
     final moved = find.text('Moved to Recently deleted');
     for (final mode in [AppearanceMode.light, AppearanceMode.dark]) {
@@ -145,8 +145,7 @@ void main() {
       await tester.drag(row('Call with Arjun'), const Offset(-120, 0));
       await tester.pumpAndSettle();
       await tap(find.byKey(const ValueKey('swipe-delete-arjun')));
-      expect(find.text('Delete note?'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('confirm-delete')));
+      expect(find.text('Delete note?'), findsNothing);
       await pumpUntil(tester, () => shown(tester, moved));
       expect(row('Call with Arjun'), findsNothing);
       expect(notes.byId('arjun')!.isTrashed, isTrue);

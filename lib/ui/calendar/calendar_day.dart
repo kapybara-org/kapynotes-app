@@ -11,17 +11,22 @@ import '../../core/permissions.dart';
 import '../../core/theme.dart';
 import '../../sync/device_name.dart' show thisPhoneWord;
 import '../calendars_pane.dart' show calendarConnectWords, googleBoxesHint;
+import '../compact_icon_button.dart';
 import '../notes_list.dart' show NoteGlance, listCardEdge;
 import 'calendar_memory.dart';
+import 'calendar_page.dart'
+    show CalendarDrag, CalendarDraggable, NoteDrag, TaskDrag;
 import 'calendar_parts.dart';
 import 'meeting_line.dart' show meetingMention;
 import '../tasks/task_marks.dart';
 
-/// The sizes one day's list is drawn at: the panel's beside a note, or a
-/// phone's Calendar tab (P01), which is the same list a step larger.
+/// The sizes one day's list is drawn at: the panel's beside a note, a
+/// phone's Calendar tab (P01), which is the same list a step larger, or the
+/// Calendar page's Day in a narrow window.
 class CalendarDayStyle {
   const CalendarDayStyle._({
     required this.forPhone,
+    this.forPage = false,
     required this.inset,
     required this.label,
     required this.title,
@@ -62,7 +67,35 @@ class CalendarDayStyle {
     meetingPad: 9,
   );
 
+  /// The Calendar page's Day in a narrow window, one column rather than two
+  /// halves (KAP-1051): the panel's sizes on the page's inset, every name
+  /// whole however many lines it takes, the day's notes after its hours as
+  /// on a phone, and Anytime on today alone, as the wide Day's list has it.
+  static const page = CalendarDayStyle._(
+    forPhone: false,
+    forPage: true,
+    inset: 20,
+    label: (12, 16),
+    title: (13, 17),
+    line: (12, 16),
+    head: (15, 20),
+    chip: (12, 16),
+    labelWidth24: 52,
+    labelWidth12: 68,
+    rowPad: 5,
+    meetingPad: 7,
+  );
+
   final bool forPhone;
+
+  /// Whether it is the Calendar page's own day, [page].
+  final bool forPage;
+
+  /// How many lines a name may take: all it needs on the page, one
+  /// elsewhere, cut short with an ellipsis.
+  int? get nameLines => forPage ? null : 1;
+  TextOverflow get nameOverflow =>
+      forPage ? TextOverflow.visible : TextOverflow.ellipsis;
   final double inset;
 
   /// Each text's size and line height.
@@ -98,8 +131,13 @@ class CalendarDayStyle {
 
 /// One day as a list (V02, P01): All day, the tasks with no time under
 /// Anytime, then the hours with a Now line, all read from [AgendaDay]. A
-/// phone carries on with the day's Notes in one card and [after], To plan's
-/// row. A meeting or a task opens its Details through [onPick].
+/// phone and the page carry on with the day's Notes in one card, and a
+/// phone with [after], To plan's row. A meeting or a task opens its Details
+/// through [onPick], and on the page a note with a time does too.
+///
+/// With [plan], as on the page, every hour has its line, so what's dragged
+/// can be dropped on any hour or on All day and a click on an empty hour
+/// adds there, and its tasks and notes with a time can be picked up.
 class CalendarDay extends StatelessWidget {
   const CalendarDay({
     super.key,
@@ -114,6 +152,7 @@ class CalendarDay extends StatelessWidget {
     this.style = CalendarDayStyle.panel,
     this.after,
     this.bottom = 16,
+    this.plan,
   });
 
   final DateTime day;
@@ -132,6 +171,9 @@ class CalendarDay extends StatelessWidget {
   /// The room under the list, clear of what floats over its foot.
   final double bottom;
 
+  /// Dropping, adding and picking up, where the day is planned in place.
+  final CalendarDayPlan? plan;
+
   @override
   Widget build(BuildContext context) =>
       LayoutBuilder(builder: (context, box) => _list(context, box.maxWidth));
@@ -141,17 +183,31 @@ class CalendarDay extends StatelessWidget {
     final region = CalendarRegion.of(context);
     final today = sameDay(day, now);
     final list = AgendaDay.of(agenda, day, events);
+    final plan = this.plan;
+    final anytime = style.forPage && !today
+        ? const <AgendaTask>[]
+        : list.anytime;
     final labelWidth = _labelWidth(context, style, [
-      if (list.allDay.isNotEmpty || list.allDayTasks.isNotEmpty) 'All day',
-      if (list.anytime.isNotEmpty) 'Anytime',
+      if (plan != null || list.allDay.isNotEmpty || list.allDayTasks.isNotEmpty)
+        'All day',
+      if (anytime.isNotEmpty) 'Anytime',
       for (final item in list.timed) region.time(item.at),
       region.time(now),
+      if (plan != null)
+        for (var hour = 0; hour < 24; hour++) region.hour(hour),
     ], least: region.use24Hour ? style.labelWidth24 : style.labelWidth12);
     // At the largest text, where the times would take over a third of the
     // line, each stands over what's on it and leaves it the whole line.
     final stacked = labelWidth > (width - 2 * style.inset) / 3;
-    final notes = style.forPhone ? list.notes : const <AgendaNote>[];
-    final empty = list.empty && notes.isEmpty;
+    final notes = style.forPhone || style.forPage
+        ? list.notes
+        : const <AgendaNote>[];
+    final empty =
+        list.allDay.isEmpty &&
+        list.allDayTasks.isEmpty &&
+        anytime.isEmpty &&
+        list.timed.isEmpty &&
+        notes.isEmpty;
     final soon = list.soonAfter(now);
     final nowAt = list.nowIndex(now);
     final inset = style.inset;
@@ -178,7 +234,7 @@ class CalendarDay extends StatelessWidget {
     );
     final after = this.after;
 
-    if (empty && intro == null) {
+    if (empty && intro == null && plan == null) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -202,6 +258,21 @@ class CalendarDay extends StatelessWidget {
       style: style,
     );
 
+    /// [child], picked up by a drag where the day is planned in place.
+    Widget pickUp(CalendarDrag drag, String label, Widget child) => plan == null
+        ? child
+        : CalendarDraggable(drag: drag, label: label, child: child);
+    Widget task(AgendaTask task) => pickUp(
+      TaskDrag(task),
+      task.words,
+      _DayTask(
+        task: task,
+        actions: actions,
+        style: style,
+        onTap: () => onPick(TaskPick(task.id)),
+      ),
+    );
+
     Iterable<Widget> notesOf(CalendarEvent event) => [
       for (final note in agenda.notesOfMeeting(event))
         slot(
@@ -216,14 +287,12 @@ class CalendarDay extends StatelessWidget {
         ),
     ];
 
-    final rows = <Widget>[];
     String? lastLabel;
-    for (final (index, item) in list.timed.indexed) {
-      if (index == nowAt) rows.add(nowLine());
+    Iterable<Widget> timedRow(AgendaTimed item) {
       final label = region.time(item.at);
       final shown = label == lastLabel ? null : label;
       lastLabel = label;
-      rows.add(
+      return [
         slot(
           shown,
           item is TimedMeeting ? style.meetingPad + 1 : style.rowPad + 2,
@@ -238,23 +307,73 @@ class CalendarDay extends StatelessWidget {
               soon: identical(item, soon),
               onTap: () => onPick(MeetingPick(event)),
             ),
-            TimedTask(:final task) => _DayTask(
-              task: task,
-              actions: actions,
-              style: style,
-              onTap: () => onPick(TaskPick(task.id)),
-            ),
-            TimedNote(:final note) => _DayTimedNote(
-              note: note,
-              style: style,
-              onTap: () => actions.openNote(note.note.id),
+            TimedTask(task: final each) => task(each),
+            TimedNote(:final note) => pickUp(
+              NoteDrag(note),
+              note.note.name,
+              _DayTimedNote(
+                note: note,
+                style: style,
+                onTap: style.forPage
+                    ? () => onPick(NotePick(note.note.id))
+                    : () => actions.openNote(note.note.id),
+              ),
             ),
           },
         ),
-      );
-      if (item is TimedMeeting) rows.addAll(notesOf(item.event));
+        if (item is TimedMeeting) ...notesOf(item.event),
+      ];
     }
-    if (nowAt == list.timed.length) rows.add(nowLine());
+
+    final rows = <Widget>[];
+    if (plan == null) {
+      for (final (index, item) in list.timed.indexed) {
+        if (index == nowAt) rows.add(nowLine());
+        rows.addAll(timedRow(item));
+      }
+      if (nowAt == list.timed.length) rows.add(nowLine());
+    } else {
+      // Every hour, each taking a drop: what starts in it, or a line that
+      // adds there; something from before the day starts at its first.
+      var next = 0;
+      for (var hour = 0; hour < 24; hour++) {
+        final group = <Widget>[];
+        var nowShown = !today || now.hour != hour;
+        while (next < list.timed.length) {
+          final item = list.timed[next];
+          if (sameDay(item.at, day) && item.at.hour > hour) break;
+          if (!nowShown && item.at.isAfter(now)) {
+            group.add(nowLine());
+            nowShown = true;
+          }
+          group.addAll(timedRow(item));
+          next++;
+        }
+        if (group.isEmpty) {
+          lastLabel = null;
+          group.add(
+            _EmptyHour(
+              hour: hour,
+              label: region.hour(hour),
+              width: stacked ? null : labelWidth,
+              style: style,
+              onAdd: (context, anchor) => plan.add(context, hour * 60, anchor),
+            ),
+          );
+        }
+        if (!nowShown) group.add(nowLine());
+        rows.add(
+          _DropOn(
+            key: ValueKey('calendar-day-hour-drop-$hour'),
+            onDrop: (context, drag) => plan.drop(context, drag, hour * 60),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: group,
+            ),
+          ),
+        );
+      }
+    }
 
     return SingleChildScrollView(
       padding: EdgeInsets.only(bottom: bottom),
@@ -264,54 +383,50 @@ class CalendarDay extends StatelessWidget {
           ?intro,
           head,
           const SizedBox(height: 6),
-          if (list.allDay.isNotEmpty)
-            slot(
-              'All day',
-              style.forPhone ? 7 : 4,
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  for (final event in list.allDay)
-                    _AllDayChip(
-                      event: event,
-                      color: eventColor(source, event),
-                      style: style,
-                      onTap: () => onPick(MeetingPick(event)),
-                    ),
-                ],
+          _allDay(context, plan, [
+            if (list.allDay.isNotEmpty)
+              slot(
+                'All day',
+                style.forPhone ? 7 : 4,
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final event in list.allDay)
+                      _AllDayChip(
+                        event: event,
+                        color: eventColor(source, event),
+                        style: style,
+                        onTap: () => onPick(MeetingPick(event)),
+                      ),
+                  ],
+                ),
               ),
-            ),
-          for (final event in list.allDay) ...notesOf(event),
-          for (final (index, task) in list.allDayTasks.indexed)
-            slot(
-              index == 0 && list.allDay.isEmpty ? 'All day' : null,
-              style.rowPad + 2,
-              _DayTask(
-                task: task,
-                actions: actions,
-                style: style,
-                onTap: () => onPick(TaskPick(task.id)),
+            for (final event in list.allDay) ...notesOf(event),
+            for (final (index, each) in list.allDayTasks.indexed)
+              slot(
+                index == 0 && list.allDay.isEmpty ? 'All day' : null,
+                style.rowPad + 2,
+                task(each),
               ),
-            ),
-          for (final (index, task) in list.anytime.indexed)
-            slot(
-              index == 0 ? 'Anytime' : null,
-              style.rowPad + 2,
-              _DayTask(
-                task: task,
-                actions: actions,
-                style: style,
-                onTap: () => onPick(TaskPick(task.id)),
-              ),
-            ),
+            if (plan != null && list.allDay.isEmpty && list.allDayTasks.isEmpty)
+              slot('All day', 0, _HourLine(style: style, shown: !stacked)),
+          ]),
+          for (final (index, each) in anytime.indexed)
+            slot(index == 0 ? 'Anytime' : null, style.rowPad + 2, task(each)),
           ...rows,
           if (notes.isNotEmpty)
             Padding(
               padding: EdgeInsets.fromLTRB(inset, 24, inset, 0),
-              child: _DayNotes(notes: notes, region: region, actions: actions),
+              child: _DayNotes(
+                notes: notes,
+                region: region,
+                actions: actions,
+                style: style,
+                pickUp: pickUp,
+              ),
             ),
-          if (empty)
+          if (empty && plan == null)
             Padding(
               padding: EdgeInsets.only(
                 top: 40,
@@ -324,6 +439,119 @@ class CalendarDay extends StatelessWidget {
       ),
     );
   }
+
+  /// All day's lines, taking a drop where the day is planned in place.
+  Widget _allDay(
+    BuildContext context,
+    CalendarDayPlan? plan,
+    List<Widget> lines,
+  ) {
+    final column = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: lines,
+    );
+    if (plan == null) return column;
+    return _DropOn(
+      key: ValueKey('calendar-day-all-day-${day.toIso8601String()}'),
+      onDrop: (context, drag) => plan.drop(context, drag, null),
+      child: column,
+    );
+  }
+}
+
+/// What the page gives a day it plans in place (KAP-1051), as its hours'
+/// grid does in a wide window.
+class CalendarDayPlan {
+  const CalendarDayPlan({required this.drop, required this.add});
+
+  /// Puts what was dropped at [minute], or on the day with no hour where
+  /// it's null, as All day.
+  final void Function(BuildContext context, CalendarDrag drag, int? minute)
+  drop;
+
+  /// Adds something at [minute], from the empty hour at [anchor].
+  final void Function(BuildContext context, int minute, Rect anchor) add;
+}
+
+/// What takes a drop: tinted while something is held over it.
+class _DropOn extends StatelessWidget {
+  const _DropOn({super.key, required this.onDrop, required this.child});
+
+  final void Function(BuildContext context, CalendarDrag drag) onDrop;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => DragTarget<CalendarDrag>(
+    onAcceptWithDetails: (details) => onDrop(context, details.data),
+    builder: (context, candidates, _) => ColoredBox(
+      color: candidates.isEmpty
+          ? const Color(0x00000000)
+          : context.palette.hover.withAlpha(0x80),
+      child: child,
+    ),
+  );
+}
+
+/// An hour with nothing on it, where the day is planned in place: its
+/// time and a hairline, as the grid's hours have, adding there on a click.
+class _EmptyHour extends StatelessWidget {
+  const _EmptyHour({
+    required this.hour,
+    required this.label,
+    required this.width,
+    required this.style,
+    required this.onAdd,
+  });
+
+  final int hour;
+  final String label;
+  final double? width;
+  final CalendarDayStyle style;
+  final void Function(BuildContext context, Rect anchor) onAdd;
+
+  @override
+  Widget build(BuildContext context) {
+    return Builder(
+      builder: (context) => CalendarTap(
+        key: ValueKey('calendar-day-hour-$hour'),
+        label: 'Add at $label',
+        radius: 0,
+        onTap: () {
+          final box = context.findRenderObject() as RenderBox?;
+          if (box == null) return;
+          onAdd(context, box.localToGlobal(Offset.zero) & box.size);
+        },
+        child: _Slot(
+          label: label,
+          width: width,
+          top: 0,
+          style: style,
+          child: _HourLine(style: style, shown: width != null),
+        ),
+      ),
+    );
+  }
+}
+
+/// A hairline across a line of the day with nothing on it, level with its
+/// label, as the grid's hours and All day have; none where the label
+/// stands over the line.
+class _HourLine extends StatelessWidget {
+  const _HourLine({required this.style, required this.shown});
+
+  final CalendarDayStyle style;
+  final bool shown;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: shown ? MediaQuery.textScalerOf(context).scale(style.label.$2) : 0,
+    child: Center(
+      child: Container(
+        height: AppHairline.of(context),
+        color: context.palette.pageBorder,
+      ),
+    ),
+  );
 }
 
 /// The first column's width: [least], or wider where the reader's text size
@@ -548,8 +776,8 @@ class CalendarDayMeeting extends StatelessWidget {
                           Expanded(
                             child: Text(
                               event.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                              maxLines: style.nameLines,
+                              overflow: style.nameOverflow,
                               style: style.text(
                                 style.title,
                                 past
@@ -565,8 +793,8 @@ class CalendarDayMeeting extends StatelessWidget {
                       if (soonApart) soonText,
                       Text(
                         line,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                        maxLines: style.nameLines,
+                        overflow: style.nameOverflow,
                         style: style.text(
                           style.line,
                           past ? palette.textTertiary : palette.textSecondary,
@@ -625,8 +853,8 @@ class _DayTask extends StatelessWidget {
             Expanded(
               child: Text(
                 task.words,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                maxLines: style.nameLines,
+                overflow: style.nameOverflow,
                 style: taskWordsStyle(
                   palette,
                   done: task.done,
@@ -689,8 +917,8 @@ class _DayTimedNote extends StatelessWidget {
             Expanded(
               child: Text(
                 note.note.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                maxLines: style.nameLines,
+                overflow: style.nameOverflow,
                 style: style.text(style.title, palette.textPrimary),
               ),
             ),
@@ -747,8 +975,8 @@ class _AllDayChip extends StatelessWidget {
             Flexible(
               child: Text(
                 event.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                maxLines: style.nameLines,
+                overflow: style.nameOverflow,
                 style: style.text(style.chip, palette.textPrimary),
               ),
             ),
@@ -759,18 +987,24 @@ class _AllDayChip extends StatelessWidget {
   }
 }
 
-/// A phone day's notes after its hours (P01): one card of the notes, each
-/// with its v2 highlight line.
+/// A phone's or the page's day's notes after its hours (P01): one card of
+/// the notes, each with its v2 highlight line.
 class _DayNotes extends StatelessWidget {
   const _DayNotes({
     required this.notes,
     required this.region,
     required this.actions,
+    required this.style,
+    required this.pickUp,
   });
 
   final List<AgendaNote> notes;
   final CalendarRegion region;
   final CalendarActions actions;
+  final CalendarDayStyle style;
+
+  /// A note with a time, picked up where the day is planned in place.
+  final Widget Function(CalendarDrag drag, String label, Widget child) pickUp;
 
   @override
   Widget build(BuildContext context) {
@@ -780,7 +1014,11 @@ class _DayNotes extends StatelessWidget {
       key: const ValueKey('calendar-day-notes'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        CalendarHeading(title: 'Notes', count: notes.length, phone: true),
+        CalendarHeading(
+          title: 'Notes',
+          count: notes.length,
+          phone: style.forPhone,
+        ),
         CalendarCard(
           children: [
             for (final (index, note) in notes.indexed) ...[
@@ -790,12 +1028,26 @@ class _DayNotes extends StatelessWidget {
                   margin: const EdgeInsets.symmetric(horizontal: 16),
                   color: palette.pageBorder,
                 ),
-              CalendarNoteRow(
-                note: note,
-                region: region,
-                phone: true,
-                onTap: () => actions.openNote(note.note.id),
-              ),
+              if (note.time == null)
+                CalendarNoteRow(
+                  note: note,
+                  region: region,
+                  phone: style.forPhone,
+                  wraps: style.forPage,
+                  onTap: () => actions.openNote(note.note.id),
+                )
+              else
+                pickUp(
+                  NoteDrag(note),
+                  note.note.name,
+                  CalendarNoteRow(
+                    note: note,
+                    region: region,
+                    phone: style.forPhone,
+                    wraps: style.forPage,
+                    onTap: () => actions.openNote(note.note.id),
+                  ),
+                ),
             ],
           ],
         ),
@@ -813,12 +1065,16 @@ class CalendarNoteRow extends StatelessWidget {
     required this.region,
     required this.onTap,
     this.phone = false,
+    this.wraps = false,
   });
 
   final AgendaNote note;
   final CalendarRegion region;
   final VoidCallback onTap;
   final bool phone;
+
+  /// Whether its title takes as many lines as it needs, rather than one.
+  final bool wraps;
 
   @override
   Widget build(BuildContext context) {
@@ -862,8 +1118,10 @@ class CalendarNoteRow extends StatelessWidget {
                 );
                 final title = Text(
                   note.note.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  maxLines: wraps ? null : 1,
+                  overflow: wraps
+                      ? TextOverflow.visible
+                      : TextOverflow.ellipsis,
                   style: chromeStyle(
                     size: phone ? 15 : 14,
                     line: phone ? 20 : 18,
@@ -965,7 +1223,8 @@ bool offersCalendarIntro(CalendarSource source) =>
 /// The first run (F13, V11, P05): one way to see meetings here, the
 /// device's own calendars where it has them and the first account elsewhere,
 /// with the others quiet. Where the system has said no, the one way is to
-/// Settings.
+/// Settings. Its × puts it away for good; Settings › Calendars keeps every
+/// way in.
 class CalendarIntro extends StatelessWidget {
   const CalendarIntro({
     super.key,
@@ -1042,6 +1301,21 @@ class CalendarIntro extends StatelessWidget {
         palette.textSecondary,
       ),
     );
+    final close = CompactIconButton(
+      key: const ValueKey('calendar-intro-close'),
+      tooltip: 'Close',
+      extent: style.forPhone ? 44 : 28,
+      foregroundColor: palette.textTertiary,
+      onPressed: () => source.prefs.panelIntroSeen = true,
+      icon: const KapyIcon(KapyIcons.closeRounded, size: 16),
+    );
+    final head = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(child: title),
+        SizedBox(width: style.forPhone ? 24 : 20),
+      ],
+    );
     final problem = source.connecting == null ? source.connectProblem : null;
     final only = Text(
       source.connecting == CalendarKind.google
@@ -1056,65 +1330,90 @@ class CalendarIntro extends StatelessWidget {
       ),
     );
     if (!style.forPhone) {
-      return Container(
-        key: const ValueKey('calendar-panel-intro'),
-        padding: const EdgeInsets.fromLTRB(16, 20, 16, 18),
-        decoration: BoxDecoration(
-          border: Border(
-            bottom: BorderSide(
-              color: palette.separator,
-              width: AppHairline.of(context),
-            ),
-          ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            title,
-            const SizedBox(height: 6),
-            line,
-            const SizedBox(height: 14),
-            buttons.first,
-            if (buttons.length > 1) ...[
-              const SizedBox(height: 8),
-              Wrap(spacing: 8, runSpacing: 8, children: buttons.sublist(1)),
-            ],
-            const SizedBox(height: 12),
-            only,
-          ],
-        ),
-      );
-    }
-    return Container(
-      key: const ValueKey('calendar-panel-intro'),
-      margin: EdgeInsets.fromLTRB(style.inset - 2, 16, style.inset - 2, 6),
-      padding: const EdgeInsets.fromLTRB(18, 18, 18, 18),
-      decoration: BoxDecoration(
-        color: palette.cardBackground,
-        borderRadius: BorderRadius.circular(AppRadii.card),
-        boxShadow: listCardEdge(palette),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      return Stack(
         children: [
-          title,
-          const SizedBox(height: 6),
-          line,
-          const SizedBox(height: 16),
-          buttons.first,
-          if (buttons.length > 1) ...[
-            const SizedBox(height: 8),
-            Row(
-              spacing: 8,
+          // An inset card, as the phone's is, so its × reads as the card's
+          // own and not as a second close beside the panel's.
+          Container(
+            key: const ValueKey('calendar-panel-intro'),
+            margin: EdgeInsets.fromLTRB(style.inset - 2, 8, style.inset - 2, 6),
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+            decoration: BoxDecoration(
+              color: palette.cardBackground,
+              borderRadius: BorderRadius.circular(AppRadii.card),
+              boxShadow: listCardEdge(palette),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                for (final button in buttons.skip(1)) Expanded(child: button),
+                head,
+                const SizedBox(height: 6),
+                line,
+                const SizedBox(height: 14),
+                buttons.first,
+                if (buttons.length > 1) ...[
+                  const SizedBox(height: 8),
+                  Wrap(spacing: 8, runSpacing: 8, children: buttons.sublist(1)),
+                ],
+                const SizedBox(height: 12),
+                only,
               ],
             ),
-          ],
-          const SizedBox(height: 14),
-          only,
+          ),
+          Positioned(
+            top: 8 + 11,
+            right: style.inset - 2 + 10,
+            child: SizedBox.square(
+              dimension: style.forPhone ? 44 : 28,
+              child: close,
+            ),
+          ),
         ],
-      ),
+      );
+    }
+    return Stack(
+      children: [
+        Container(
+          key: const ValueKey('calendar-panel-intro'),
+          margin: EdgeInsets.fromLTRB(style.inset - 2, 16, style.inset - 2, 6),
+          padding: const EdgeInsets.fromLTRB(18, 18, 18, 18),
+          decoration: BoxDecoration(
+            color: palette.cardBackground,
+            borderRadius: BorderRadius.circular(AppRadii.card),
+            boxShadow: listCardEdge(palette),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              head,
+              const SizedBox(height: 6),
+              line,
+              const SizedBox(height: 16),
+              buttons.first,
+              if (buttons.length > 1) ...[
+                const SizedBox(height: 8),
+                Row(
+                  spacing: 8,
+                  children: [
+                    for (final button in buttons.skip(1))
+                      Expanded(child: button),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 14),
+              only,
+            ],
+          ),
+        ),
+        Positioned(
+          top: 16 + 8,
+          right: style.inset - 2 + 8,
+          child: SizedBox.square(
+            dimension: style.forPhone ? 44 : 28,
+            child: close,
+          ),
+        ),
+      ],
     );
   }
 }

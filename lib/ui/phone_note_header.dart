@@ -11,13 +11,14 @@ import 'member_avatars.dart';
 import 'sidebar_timestamp.dart';
 
 /// A note's header on a phone, as M07 and M09 draw it: ← Back, then the
-/// note's day, Kapy AI and More. Under them, while the day has it open, the
-/// note's week. The page under it draws the rest, the day's tasks line,
-/// tabs and hairline, as a [PhoneNoteHeaderEnd], so they turn with the note.
+/// note's day, which opens the calendar to pick another, Kapy AI and More.
+/// Under them, unless More's Hide week put it away, the note's week. The
+/// page under it draws the rest, the day's tasks line, tabs and hairline, as
+/// a [PhoneNoteHeaderEnd], so they turn with the note.
 ///
 /// On a regular layout, where the list stands beside the note, Home gives
-/// way to a button that hides and shows the list, the week is always open
-/// and the day button opens the calendar instead of turning the week.
+/// way to a button that hides and shows the list, and the week is always
+/// open.
 class PhoneNoteHeader extends StatelessWidget {
   const PhoneNoteHeader({
     super.key,
@@ -30,19 +31,13 @@ class PhoneNoteHeader extends StatelessWidget {
     this.day,
     this.today,
     this.weekOpen = true,
-    this.onWeekToggled,
     this.week,
     this.members = const [],
     this.present = const [],
     this.currentUserId = '',
     this.onMembers,
-    this.calculations,
     this.assistant,
-    this.typing = false,
-  }) : assert(
-         onPickDay == null || onList != null,
-         'the calendar is the regular layout\'s, with its list button',
-       );
+  });
 
   /// Back to the list the note was opened from, as the phone's own back
   /// goes.
@@ -57,8 +52,7 @@ class PhoneNoteHeader extends StatelessWidget {
   final VoidCallback? onList;
   final bool listShown;
 
-  /// On a regular layout, what the day button does: open the calendar to pick
-  /// another day. The week stays open under the header, [weekOpen] or not.
+  /// What the day button does: open the calendar to pick another day.
   final VoidCallback? onPickDay;
 
   /// The note's day, which the day button shows, and today. Null on a page
@@ -66,9 +60,9 @@ class PhoneNoteHeader extends StatelessWidget {
   final DateTime? day;
   final DateTime? today;
 
-  /// Whether the week is open under the header. The day button turns it.
+  /// Whether the week is open under the header, which on a regular layout it
+  /// always is.
   final bool weekOpen;
-  final VoidCallback? onWeekToggled;
   final Widget? week;
 
   /// Who else has the note, at the left of the day button.
@@ -77,29 +71,16 @@ class PhoneNoteHeader extends StatelessWidget {
   final String currentUserId;
   final VoidCallback? onMembers;
 
-  /// The note's calculations switch, before Kapy AI on a phone at least
-  /// [calculationsRoom] wide; narrower, it is in the menu only (KAP-601).
-  final Widget? calculations;
-
   /// Kapy AI's button, between the day and More. Null where it is off.
   final Widget? assistant;
-
-  /// While a note with words in it is being typed in (M08) the row of
-  /// buttons steps back, and the week and the tasks line stay as they are.
-  final bool typing;
 
   /// The row of buttons, and the line that opens the tasks.
   static const double rowHeight = 52;
 
-  /// The narrowest phone that takes the calculations switch beside Back, the
-  /// day, Kapy AI and More with the avatars still in sight. An iPhone SE
-  /// (375) has it; a 320 pt phone keeps it in the menu.
-  static const double calculationsRoom = 360;
   static const double tasksHeight = 44;
 
   /// "2 tasks on Fri 21" for a day still to come, whose waiting tasks it
-  /// counts, or "6 tasks today" for today and any day before it, which count
-  /// today's list.
+  /// counts, or "6 tasks today" for today, which counts today's list.
   static String tasksLine(int count, DateTime day, DateTime today) {
     final tasks = count == 1 ? '1 task' : '$count tasks';
     return day.isAfter(today)
@@ -114,9 +95,6 @@ class PhoneNoteHeader extends StatelessWidget {
     final week = this.week;
     final regular = onList != null;
     final open = (weekOpen || regular) && week != null;
-    final calculations = MediaQuery.sizeOf(context).width >= calculationsRoom
-        ? this.calculations
-        : null;
     return MediaQuery.withClampedTextScaling(
       maxScaleFactor: 1.3,
       child: KeyedSubtree(
@@ -124,61 +102,51 @@ class PhoneNoteHeader extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            AnimatedOpacity(
+            SizedBox(
               key: const ValueKey('phone-note-header-row'),
-              opacity: typing ? 0.5 : 1,
-              duration: const Duration(milliseconds: 150),
-              child: SizedBox(
-                height: rowHeight,
-                child: Padding(
-                  padding: regular
-                      ? const EdgeInsets.symmetric(horizontal: 8)
-                      : const EdgeInsets.only(left: 12, right: 6),
-                  child: Row(
-                    children: [
-                      if (onList case final onList?)
-                        _ListButton(shown: listShown, onPressed: onList)
-                      else
-                        _BackButton(onPressed: onBack),
-                      const Spacer(),
-                      if (members.any((m) => m.userId != currentUserId))
-                        Flexible(
-                          child: Padding(
-                            padding: const EdgeInsets.only(right: 6),
-                            child: MemberAvatars(
-                              members: members,
-                              present: present,
-                              currentUserId: currentUserId,
-                              onPressed: onMembers,
-                            ),
-                          ),
-                        ),
-                      if (day != null && today != null)
-                        _DayButton(
-                          day: day,
-                          open: open,
-                          opensCalendar: regular,
-                          onPressed: onPickDay ?? onWeekToggled,
-                        ),
-                      ?calculations,
-                      ?assistant,
-                      Builder(
-                        builder: (button) => CompactIconButton(
-                          key: const ValueKey('page-more'),
-                          tooltip: 'More',
-                          extent: AppControlMetrics.iconButtonExtent,
-                          radius: 10,
-                          onPressed: menu.groups.every((group) => group.isEmpty)
-                              ? null
-                              : () => _showMenu(button),
-                          icon: KapyIcon(
-                            KapyIcons.moreVerticalRounded,
-                            size: AppControlMetrics.iconAction,
+              height: rowHeight,
+              child: Padding(
+                padding: regular
+                    ? const EdgeInsets.symmetric(horizontal: 8)
+                    : const EdgeInsets.only(left: 12, right: 6),
+                child: Row(
+                  children: [
+                    if (onList case final onList?)
+                      _ListButton(shown: listShown, onPressed: onList)
+                    else
+                      _BackButton(onPressed: onBack),
+                    const Spacer(),
+                    if (members.any((m) => m.userId != currentUserId))
+                      Flexible(
+                        child: Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: MemberAvatars(
+                            members: members,
+                            present: present,
+                            currentUserId: currentUserId,
+                            onPressed: onMembers,
                           ),
                         ),
                       ),
-                    ],
-                  ),
+                    if (day != null && today != null)
+                      _DayButton(day: day, onPressed: onPickDay),
+                    ?assistant,
+                    Builder(
+                      builder: (button) => CompactIconButton(
+                        key: const ValueKey('page-more'),
+                        tooltip: 'More',
+                        extent: AppControlMetrics.iconButtonExtent,
+                        radius: 10,
+                        onPressed: menu.groups.every((group) => group.isEmpty)
+                            ? null
+                            : () => _showMenu(button),
+                        icon: KapyIcon(
+                          KapyIcons.moreVerticalRounded,
+                          size: AppControlMetrics.iconAction,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -333,18 +301,11 @@ class _ListButton extends StatelessWidget {
 
 /// The note's date in a 30 chip on the control fill, its figure in the
 /// text's colour on any day, as 2IW2-0 draws it, inside a 44 pt target: it
-/// opens and closes the week, or with [opensCalendar] opens the calendar.
+/// opens the calendar, as a date would.
 class _DayButton extends StatelessWidget {
-  const _DayButton({
-    required this.day,
-    required this.open,
-    required this.opensCalendar,
-    required this.onPressed,
-  });
+  const _DayButton({required this.day, required this.onPressed});
 
   final DateTime day;
-  final bool open;
-  final bool opensCalendar;
   final VoidCallback? onPressed;
 
   @override
@@ -352,12 +313,7 @@ class _DayButton extends StatelessWidget {
     final palette = context.palette;
     return Semantics(
       button: true,
-      toggled: opensCalendar ? null : open,
-      label: opensCalendar
-          ? 'Pick a day'
-          : open
-          ? 'Hide the week'
-          : 'Show the week',
+      label: 'Pick a day',
       excludeSemantics: true,
       onTap: onPressed,
       child: InkResponse(

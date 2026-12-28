@@ -90,6 +90,46 @@ List<String> noticeMemories(String text) {
   return found;
 }
 
+/// Whether Kapy AI may keep [fact] by itself, without being told to
+/// remember it: nothing about health beyond diet and allergies, nor faith,
+/// politics or sex, nor a secret or a number that identifies. The same words
+/// as Kapy AI Cloud's own check (NEVER_KEPT in the kapynotes server's
+/// ai-lookups.ts), in English, Hindi and Hinglish.
+bool keptByItself(String fact) => !_neverKept.hasMatch(fact);
+
+final RegExp _neverKept = RegExp(
+  r'''(diabet|insulin|blood pressure|\bbp\b|thyroid|cancer|asthma|anxiety|depress|adhd|autis|bipolar|therap|medicat|medicine|tablet|pregnan|\bhiv\b|disorder|disease|illness|surgery|hindu|muslim|islam|christian|\bjain|sikh|buddhis|jewish|pooja|puja|namaz|\bpray|worship|\bgod\b|allah|bhagwan|ramadan|ramzan|roza|navratri|ekadashi|\bvrat|upvas|gurdwara|mandir|masjid|church|temple|mosque|religio|atheis|\bbjp\b|congress|\bvot(e|ing)\b|politic|liberal|conservative|\bgay\b|lesbian|bisexual|queer|transgender|sexual|password|\bpin\b|passport|aadhaar|\bpan card|\d{6,}|मधुमेह|डायबिटीज|बीपी|थायरॉइड|डिप्रेशन|दवा|पूजा|नमाज़|नमाज|मंदिर|मस्जिद|धर्म|हिंदू|मुस्लिम|जैन|सिख|ईसाई|भाजपा|कांग्रेस|वोट|पासवर्ड|आधार|survivor|patient|sufferer|wheelchair|crutch|disab|\bdeaf|blind(ness)?\b|hearing|eyesight|glaucoma|cataract|\bstroke|injur|paraly|palsy|amput|epilep|seizure|migraine|arthrit|dialysis|kidney|heart (attack|condition|disease|patient|problem)|cardiac|cholesterol|obes|\bpcod?s?\b|endometriosis|menstru|\bmy periods?\b|\bivf\b|infertil|fertility|miscarr|chemo|tumou?r|covid|\bocd\b|ptsd|schizo|anorex|bulim|insomnia|apno?ea|dyslex|mental health|health condition|\bpain\b|\bsick\b|unwell|\bin (the )?hospital|hospitali[sz]|addict|alcohol|rehab|\bsober\b|teetotal|smok|bimar|bimaar|sugar hai|dawai|catholic|protestant|\bbible|quran|koran|\bgita\b|synagogue|spiritual|halal|kosher|jhatka|hajj|umrah|\beid\b|diwali|christmas|easter|karva ?chauth|chhath|iskcon|baptis|\bparsi|zoroastr|caste|brahmin|dalit|\bfasting\b|\bpriest|communist|socialist|marxis|left-wing|right-wing|democrat|republican|\btory\b|labour party|\bmodi\b|aam aadmi|election|activist|feminis|\bsex\b|\btrans\b|non-?binary|asexual|pansexual|\blgbt|condom|contracept|\bporn|\bstd\b|\bsti\b|बीमार|कैंसर|विकलांग|गर्भ|अस्पताल|ईद|व्रत|रोज़ा|रोजा|नवरात्रि|गुरुद्वारा|चर्च|जाति|ब्राह्मण|चुनाव|सेक्स|समलैंगिक)''',
+  caseSensitive: false,
+);
+
+/// Whether [text], the person's own message, says something about them, so
+/// Kapy AI Cloud may check it for a lasting fact to keep: a sentence, or the
+/// clause before a question, that starts with "I", "my", "we", "call me",
+/// "always", "keep", "main", "mera", "मैं" and the like. Questions alone say
+/// nothing about them.
+bool saysAboutThemself(String text) {
+  for (final sentence in _sentences(text.replaceAll('।', '.'))) {
+    var plain = _plain(sentence);
+    if (plain.endsWith('?')) {
+      final comma = plain.indexOf(', ');
+      if (comma < 0) continue;
+      plain = plain.substring(0, comma);
+    }
+    if (_aboutMe.hasMatch(plain)) return true;
+  }
+  return false;
+}
+
+final RegExp _aboutMe = RegExp(
+  r"^(?:(?:also|and|so|ok|okay|btw|fyi|hey|hi|well|actually|by the way|"
+  r"please)[,!]?\s+)?"
+  r"(?:i|i'm|im|i've|i'd|i'll|my|we|we're|our|call me|always|never|keep|"
+  r"main|mai|mein|mera|meri|mere|mujhe|hum|hamara|hamari|humara|humari|"
+  r"hamesha)\b"
+  r"|^(?:मैं|मै|मेरा|मेरी|मेरे|मुझे|हम|हमारा|हमारी)(?:\s|$)",
+  caseSensitive: false,
+);
+
 /// What a memory is about when there can be only one of it, such as the
 /// person's name: a new one replaces the old.
 String? memorySlot(String text) {
@@ -214,6 +254,26 @@ const _people =
     'cofounder|co-founder|neighbour|neighbor|fiancée?|girlfriend|boyfriend|'
     'dog|cat';
 
+/// The jobs "I'm a …" keeps by itself, and being a parent. Anything else
+/// is left to Kapy AI Cloud's own check, so that what someone is never
+/// turns out to be their health.
+const _jobs =
+    'engineer|developer|programmer|designer|architect|manager|director|'
+    'founder|co-?founder|ceo|cto|cfo|coo|consultant|analyst|accountant|ca|'
+    'lawyer|advocate|attorney|solicitor|barrister|judge|teacher|professor|'
+    'lecturer|tutor|principal|researcher|scientist|economist|statistician|'
+    'mathematician|physicist|chemist|biologist|student|intern|trainee|'
+    'apprentice|doctor|nurse|surgeon|dentist|pharmacist|physician|vet|'
+    'veterinarian|chef|cook|baker|writer|author|journalist|editor|reporter|'
+    'photographer|artist|illustrator|animator|musician|singer|actor|actress|'
+    'dancer|filmmaker|producer|farmer|electrician|plumber|carpenter|'
+    'mechanic|technician|driver|pilot|banker|entrepreneur|freelancer|'
+    'contractor|marketer|salesperson|recruiter|officer|civil servant|'
+    'soldier|firefighter|homemaker|housewife|retiree|administrator|'
+    'secretary|receptionist|clerk|cashier|shopkeeper|trader|investor|'
+    'translator|interpreter|librarian|coach|trainer|athlete|gardener|'
+    'tailor|beautician|hairdresser|barber|parent|mother|father|mom|mum|dad';
+
 const _projects =
     'installing|building|renovating|planning|setting up|working on|writing|'
     'learning|studying|training for|preparing for|moving to|saving for|'
@@ -228,14 +288,13 @@ final _lasting = [
   RegExp(r"^i(?:'m| am) (?:from|based in)\s+\S", caseSensitive: false),
   RegExp(r"^i(?:'m| am) (?:" + _projects + r")\s+\S", caseSensitive: false),
   RegExp(
-    r"^i(?:'m| am) (?:a|an) (?:[\p{L}-]+ ){0,2}(?:[\p{L}-]+(?:er|ist|ian|or|ant|ect|eer)"
-    r"|student|nurse|doctor|chef|founder|parent|mother|father|mom|mum|dad)"
+    "^i(?:'m| am) (?:a|an) (?:[\\p{L}-]+ ){0,2}(?:$_jobs)"
     r"(?: (?:in|at|for|from|with) .+)?$",
     caseSensitive: false,
     unicode: true,
   ),
   RegExp(
-    r"^i(?:'m| am) (?:vegetarian|vegan|allergic to|left-handed|colou?r ?blind)\b",
+    r"^i(?:'m| am) (?:vegetarian|vegan|allergic to|left-handed)\b",
     caseSensitive: false,
   ),
   RegExp(

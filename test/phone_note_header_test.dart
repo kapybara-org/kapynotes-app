@@ -41,13 +41,12 @@ void main() {
                     onBack: () => calls.add('back'),
                     onList: regular ? () => calls.add('list') : null,
                     listShown: listShown,
-                    onPickDay: regular ? () => calls.add('calendar') : null,
+                    onPickDay: () => calls.add('calendar'),
                     menu: (heading: null, groups: const []),
                     onMenu: (_, _) {},
                     day: today,
                     today: today,
                     weekOpen: weekOpen,
-                    onWeekToggled: () => calls.add('week'),
                     week: DayStrip(
                       regular: regular,
                       today: today,
@@ -107,8 +106,6 @@ void main() {
       await pump(tester, regular: true, weekOpen: false, calls: calls);
       expect(strip, findsOneWidget);
       expect(find.bySemanticsLabel('Pick a day'), findsOneWidget);
-      expect(find.bySemanticsLabel('Hide the week'), findsNothing);
-      expect(find.bySemanticsLabel('Show the week'), findsNothing);
 
       await tester.tap(chip);
       expect(calls, ['calendar']);
@@ -158,38 +155,26 @@ void main() {
   });
 
   group("a phone's note header", () {
-    testWidgets('keeps Back, and its day button turns the week', (
-      tester,
-    ) async {
+    testWidgets('keeps Back, and its day button opens the calendar, as a '
+        'date would, whether the week shows or not (KAP-1049)', (tester) async {
       final semantics = tester.ensureSemantics();
       final calls = <String>[];
       await pump(tester, weekOpen: true, width: 393, calls: calls);
       expect(list, findsNothing);
       expect(find.bySemanticsLabel('Back'), findsOneWidget);
-      expect(find.bySemanticsLabel('Hide the week'), findsOneWidget);
-      expect(find.bySemanticsLabel('Pick a day'), findsNothing);
+      expect(find.bySemanticsLabel('Pick a day'), findsOneWidget);
       expect(strip, findsOneWidget);
 
       await tester.tap(back);
       await tester.tap(chip);
-      expect(calls, ['back', 'week']);
+      expect(calls, ['back', 'calendar']);
 
       await pump(tester, weekOpen: false, width: 393, calls: calls);
-      expect(find.bySemanticsLabel('Show the week'), findsOneWidget);
-      expect(strip, findsNothing, reason: 'a closed week is not drawn');
+      expect(find.bySemanticsLabel('Pick a day'), findsOneWidget);
+      expect(strip, findsNothing, reason: 'a hidden week is not drawn');
+      await tester.tap(chip);
+      expect(calls, ['back', 'calendar', 'calendar']);
       semantics.dispose();
-    });
-
-    test('has no calendar without the list button it comes with', () {
-      expect(
-        () => PhoneNoteHeader(
-          onBack: () {},
-          menu: (heading: null, groups: const []),
-          onMenu: (_, _) {},
-          onPickDay: () {},
-        ),
-        throwsAssertionError,
-      );
     });
   });
 }

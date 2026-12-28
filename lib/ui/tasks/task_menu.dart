@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../calendar/add_to_calendar.dart';
+import '../../core/haptics.dart';
 import '../../core/theme.dart';
 import '../../core/toast.dart';
 import '../../data/task_board.dart';
@@ -131,7 +132,10 @@ List<List<TaskMenuChoice>> taskMenu(
           done ? 'Not done' : 'Mark done',
           done ? KapyIcons.circleOutlined : KapyIcons.checkCircleRounded,
           place.onTick ??
-              () => unawaited(tickTask(context, tasks, item, done: !done)),
+              () {
+                done ? Haptics.unticked() : Haptics.ticked();
+                unawaited(tickTask(context, tasks, item, done: !done));
+              },
         ),
       if (mine && !done && entry?.skipTo(tasks.now()) != null)
         TaskMenuChoice(

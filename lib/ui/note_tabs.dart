@@ -826,7 +826,9 @@ class _TabChipState extends State<_TabChip> {
       if (widget.onPin != null)
         KapyMenuAction(
           value: 'tab-pin',
-          label: widget.tab.pinned == true ? 'Unpin tab' : 'Pin tab',
+          label: widget.tab.pinned == true
+              ? 'Keep tab on this day only'
+              : 'Keep tab on every day',
           icon: KapyIcons.pinOutlined,
         ),
       KapyMenuAction(
@@ -1039,7 +1041,9 @@ class _TabChipState extends State<_TabChip> {
       onTap: widget.onSelect,
       customSemanticsActions: {
         CustomSemanticsAction(
-          label: widget.tab.pinned == true ? 'Unpin tab' : 'Pin tab',
+          label: widget.tab.pinned == true
+              ? 'Keep tab on this day only'
+              : 'Keep tab on every day',
         ): ?widget.onPin,
         const CustomSemanticsAction(label: 'Open to the side'):
             ?widget.onOpenToSide,

@@ -20,6 +20,7 @@ import '../../sync/device_name.dart';
 import '../billing/trial_offer.dart';
 import '../context_menu.dart';
 import '../editor/editor_context_menu.dart' show kapySelectionMenu;
+import '../large_text.dart';
 import '../kapy_cursor_peek.dart';
 import '../../recaps/recap_period.dart';
 import '../mobile_data_sheet.dart';
@@ -117,7 +118,14 @@ class KapyAiEmpty extends StatelessWidget {
                 style: handAccent(palette),
               ),
             ),
-            if (notice case final notice?)
+            // Larger text makes the notice tall, and it is the way on, so
+            // then it stays and the column scrolls.
+            if (notice case final notice? when textEnlarged(context))
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: notice,
+              )
+            else if (notice case final notice?)
               _Drop(
                 order: 1,
                 child: Padding(
@@ -675,6 +683,7 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
                 SelectionContainer.disabled(
                   child: KapyMemoryLine(
                     line: memory.line,
+                    hint: memory.hint,
                     onUndo: memory.undone
                         ? null
                         : () => kapyAi.undoMemory(message.id),
@@ -748,7 +757,9 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
           ),
         ),
       if (waiting && searching.isEmpty)
-        SelectionContainer.disabled(child: _Thinking(kapyAi.working)),
+        SelectionContainer.disabled(
+          child: _Thinking(kapyAi.looking ?? kapyAi.working),
+        ),
     ];
     // Every word of the chat selects, and copies, as on a page: questions
     // and answers alike. What is not the chat's words (buttons, the sources
@@ -1476,8 +1487,9 @@ class _VersionsState extends State<_Versions> {
 /// the 31 matching notes from November" where its words narrowed them. An
 /// answer that searched nothing read the note it was asked about. One that
 /// also read the person's recent notes says so: "Read your 8 latest notes",
-/// "Read 2 matching notes and your 6 latest".
-class _NotesRead extends StatelessWidget {
+/// "Read 2 matching notes and your 6 latest". Past [_readShown] notes, as a
+/// month's can be, the rest wait under Show all.
+class _NotesRead extends StatefulWidget {
   const _NotesRead({
     required this.message,
     required this.media,
@@ -1497,18 +1509,37 @@ class _NotesRead extends StatelessWidget {
   final DateTime now;
 
   @override
+  State<_NotesRead> createState() => _NotesReadState();
+}
+
+/// The notes an answer's card lists before Show all.
+const int _readShown = 6;
+
+class _NotesReadState extends State<_NotesRead> {
+  bool _all = false;
+
+  @override
   Widget build(BuildContext context) {
+    final message = widget.message;
+    final media = widget.media;
+    final noteOf = widget.noteOf;
+    final now = widget.now;
     final palette = context.palette;
     final read = message.read.length;
     final matching = message.matching < read ? read : message.matching;
-    final period = this.period;
-    final total = this.total;
+    final period = widget.period;
+    final total = widget.total;
+    final shown = _all || read <= _readShown + 1
+        ? message.read
+        : message.read.take(_readShown);
     final narrowed = period == null || (total != null && matching < total);
     final kind = narrowed ? 'matching note' : 'note';
     final from = period == null ? '' : ' from ${period.label}';
     final latest = message.latest;
     final found = read - latest;
-    final heading = latest > 0
+    final heading = message.looked
+        ? (read == 1 ? 'Read 1 note' : 'Read $read notes')
+        : latest > 0
         ? (found <= 0
               ? (read == 1
                     ? 'Read your latest note'
@@ -1539,7 +1570,7 @@ class _NotesRead extends StatelessWidget {
                 ),
               ),
             ),
-            for (final note in message.read) ...[
+            for (final note in shown) ...[
               Padding(
                 padding: const EdgeInsets.only(top: 2),
                 child: _NoteRow(
@@ -1547,7 +1578,7 @@ class _NotesRead extends StatelessWidget {
                   // chat synced from, is named as gone rather than opened.
                   note: noteOf(note.noteId),
                   day: kapyDay(note.edited, now),
-                  onTap: () => onOpenNote(note.noteId),
+                  onTap: () => widget.onOpenNote(note.noteId),
                   noteId: note.noteId,
                 ),
               ),
@@ -1566,6 +1597,37 @@ class _NotesRead extends StatelessWidget {
                   ),
                 ),
             ],
+            if (shown.length < read)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Material(
+                  type: MaterialType.transparency,
+                  borderRadius: BorderRadius.circular(AppRadii.control),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    key: const ValueKey('kapy-ai-read-all'),
+                    hoverColor: palette.kapyMenu,
+                    onTap: () => setState(() => _all = true),
+                    child: SizedBox(
+                      height: 30,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        child: Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: Text(
+                            'Show all $read',
+                            style: TextRole.body.inColor(
+                              palette.accent,
+                              line: 16,
+                              touch: false,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             if (message.leftOut.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.fromLTRB(8, 6, 8, 2),
@@ -2002,9 +2064,10 @@ class KapyAiNotice extends StatelessWidget {
       onPressed: () => unawaited(ai.proceed()),
     );
     final memories = ai.memories;
-    final remembered =
-        memories != null && memories.on && memories.all.isNotEmpty
-        ? 'What you’ve asked Kapy AI to remember goes with it.'
+    final remembered = memories != null && memories.on
+        ? 'What Kapy AI remembers about you goes with your question. When '
+              'you tell it something lasting about yourself, it remembers '
+              'that and shows you, with Undo.'
         : null;
     final deviceName = device?.id == 'apple'
         ? 'Apple Intelligence'
@@ -2021,19 +2084,20 @@ class KapyAiNotice extends StatelessWidget {
                 ?remembered,
               ]
             : [
-                'Kapy AI sends your question and the notes that match it, '
-                    'with their pictures, videos and files, through Kapy '
-                    'cloud, where an AI service answers it. If no note '
-                    'matches well, or you ask what you’ve been up to, it also '
-                    'sends the words you typed in your latest notes and a '
-                    'short list of the past week’s note titles and open '
-                    'tasks. Kapy keeps nothing, and it is never used to '
+                'Kapy AI sends your question and the notes it needs, with '
+                    'their pictures, videos and files, through Kapy cloud, '
+                    'where an AI service answers it. To find them, it '
+                    'searches your notes, to-dos and earlier chats on this '
+                    'device and sends what fits, or, if nothing does, your '
+                    'latest notes and a short list of the past week’s note '
+                    'titles and open tasks, with the names of your notebooks '
+                    'and tags. Kapy keeps nothing, and it is never used to '
                     'train AI.',
                 ?remembered,
                 'Questions with pictures or videos can take more than 1 '
                     'credit.',
-                'Kapy AI can change the note you’re in when you ask it to. '
-                    'You can undo each change.',
+                'Kapy AI can change the note you’re in, or one you name, '
+                    'when you ask it to. You can undo each change.',
                 'Hidden notes are used only while Hidden Notes is open.',
               ],
         [
@@ -2066,8 +2130,8 @@ class KapyAiNotice extends StatelessWidget {
                   'Settings › Kapy AI.',
           },
           ?remembered,
-          'Kapy AI can change the note you’re in when you ask it to. You can '
-              'undo each change.',
+          'Kapy AI can change the note you’re in, or one you name, when you '
+              'ask it to. You can undo each change.',
         ],
         [goAhead, pickAnother],
       ),

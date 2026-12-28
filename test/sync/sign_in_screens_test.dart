@@ -243,6 +243,9 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      // At the accessibility sizes the buttons scroll with the words.
+      await tester.ensureVisible(_byKey('onboarding-sign-in'));
+      await tester.pumpAndSettle();
       await tester.tap(_byKey('onboarding-sign-in'));
       await tester.pumpAndSettle();
       return app;

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../core/haptics.dart';
 import '../core/platform.dart';
 import '../data/folders.dart';
 import '../data/notes_store.dart';
@@ -336,6 +337,7 @@ class ImportSession extends ChangeNotifier {
     _result = result;
     await _release();
     _stage = ImportStage.done;
+    Haptics.succeeded();
     _notify();
   }
 

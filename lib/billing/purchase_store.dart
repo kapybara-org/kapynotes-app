@@ -8,7 +8,7 @@ import 'entitlements.dart';
 /// sit inside a sentence, never to start one.
 String get storeName => AppPlatform.isAndroid ? 'Google Play' : 'the App Store';
 String get storeAccountName =>
-    AppPlatform.isAndroid ? 'Google account' : 'Apple ID';
+    AppPlatform.isAndroid ? 'Google account' : 'Apple Account';
 
 /// One thing the store will sell, with the price it will charge here.
 ///

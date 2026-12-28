@@ -248,6 +248,37 @@ void main() {
       expect(action, findsOneWidget);
     });
 
+    for (final (scale, under) in [(2.0, true), (1.0, false)]) {
+      testWidgets('at ${scale}x text the action sits '
+          '${under ? 'under' : 'beside'} the words, which keep that size', (
+        tester,
+      ) async {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await openWith(tester, 'denied');
+        final row = find.byKey(const ValueKey('suggestion-microphone'));
+        final copy = find.descendant(
+          of: row,
+          matching: find.byType(SettingsRowCopy),
+        );
+        final words = tester.getRect(copy);
+        final button = tester.getRect(action);
+        if (under) {
+          expect(button.top, greaterThanOrEqualTo(words.bottom));
+          expect(button.right, closeTo(words.right, 40));
+        } else {
+          expect(button.left, greaterThanOrEqualTo(words.right));
+          expect(button.top, lessThan(words.bottom));
+        }
+        final line = tester.widget<SettingsRowCopy>(copy).subtitle!;
+        final paragraph = tester.renderObject<RenderParagraph>(
+          find.descendant(of: copy, matching: find.text(line)),
+        );
+        expect(paragraph.textScaler.scale(10), closeTo(10 * scale, 0.01));
+        expect(tester.takeException(), isNull);
+      });
+    }
+
     testWidgets("General's count points to the suggestion's row, and both go "
         'once the microphone is allowed', (tester) async {
       await openWith(tester, 'denied');
@@ -634,8 +665,8 @@ void main() {
     );
     expect(
       find.text(
-        'Deleted notes wait in Recently deleted for 30 days. Deleting several '
-        'at once always asks.',
+        'Deleted notes wait in Recently deleted for 30 days. A note shared '
+        'with others always asks.',
       ),
       findsOneWidget,
       reason: 'what deleting keeps is said in the group footer',
@@ -654,6 +685,41 @@ void main() {
     expect(prefs.askBeforeDeleting, isTrue);
     expect(store.data['askBeforeDeleting.v1'], isTrue);
   });
+
+  for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
+    testWidgets('on a ${platform.name} phone, Ask before deleting is off by '
+        'default and says what asks anyway, and turning it on brings the '
+        'question back (KAP-1049)', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = platform;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      prefs.load();
+      await _open(tester, section: SettingsSection.notes, asSheet: true);
+
+      final toggle = find.byKey(const ValueKey('ask-before-deleting-toggle'));
+      await tester.scrollUntilVisible(
+        toggle,
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      expect(
+        find.text(
+          'Deleted notes wait in Recently deleted for 30 days. Deleting '
+          'several at once, or a note shared with others, always asks.',
+        ),
+        findsOneWidget,
+      );
+      SettingsSwitch toggleSwitch() => tester.widget<SettingsSwitch>(
+        find.descendant(of: toggle, matching: find.byType(SettingsSwitch)),
+      );
+      expect(toggleSwitch().value, isFalse);
+
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(prefs.askBeforeDeleting, isTrue);
+      expect(store.data['askBeforeDeleting.v1'], isTrue);
+      expect(toggleSwitch().value, isTrue);
+    });
+  }
 
   group('Hidden Notes', () {
     testWidgets('the switch lives in Privacy & data and still shows the '

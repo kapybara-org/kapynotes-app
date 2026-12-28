@@ -48,6 +48,7 @@ class MainActivity : FlutterFragmentActivity() {
         SpeechRuntime.register(flutterEngine.dartExecutor.binaryMessenger, this) { this }
         SystemRegion.register(flutterEngine.dartExecutor.binaryMessenger, applicationContext)
         CameraSupport.register(flutterEngine.dartExecutor.binaryMessenger, this)
+        HapticsSupport.register(flutterEngine.dartExecutor.binaryMessenger, this)
         ScreenCapture.register(flutterEngine.dartExecutor.binaryMessenger, this)
         Permissions.register(flutterEngine.dartExecutor.binaryMessenger, this)
         phoneCalendar = PhoneCalendar.register(this, flutterEngine.dartExecutor.binaryMessenger)

@@ -13,8 +13,9 @@ import 'package:material_ui/material_ui.dart';
 import 'fake_kapy_ai.dart';
 import 'test_fonts.dart';
 
-/// @ and Add: what they offer, the keys that pick, the picks beside
-/// "This note", what a question sends, and the chips a sent question keeps.
+/// @ and Add: what they offer, the keys that pick, the picks, what a
+/// question sends with the note on screen, and the chips a sent question
+/// keeps.
 
 final _now = DateTime(2026, 12, 5, 12);
 final _today = DateTime(2026, 12, 5);
@@ -350,17 +351,23 @@ void main() {
     });
     tearDown(() => controller.dispose());
 
-    testWidgets('@ opens at once; arrows and ↵ pick; the pick sits beside '
-        'This note', (tester) async {
+    testWidgets('@ opens at once; arrows and ↵ pick; no chip comes by '
+        'itself', (tester) async {
       await tester.pumpWidget(_harness(_panel(ai, controller)));
+      expect(find.byKey(const ValueKey('kapy-ai-chip')), findsNothing);
       await _type(tester, '@');
       expect(_offers, findsOneWidget);
-      // "Trip budget" is This note already, so the open tab comes first.
+      // Nothing tags the note on screen, so it is offered first.
       expect(
-        find.descendant(of: _offers, matching: find.text('Requirements')),
+        find.descendant(of: _offers, matching: find.text('Trip budget')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: _offers, matching: find.text('On screen')),
         findsOneWidget,
       );
 
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
@@ -370,7 +377,7 @@ void main() {
 
       expect(_offers, findsNothing);
       expect(controller.mentions, [_noteMention('todo', 'Todos')]);
-      expect(find.text('This note · Trip budget'), findsOneWidget);
+      expect(find.byKey(const ValueKey('kapy-ai-chip')), findsNothing);
       expect(
         find.byKey(const ValueKey('kapy-ai-picked-note-todo')),
         findsOneWidget,
@@ -379,8 +386,8 @@ void main() {
       expect(ai.calls, isEmpty);
     });
 
-    testWidgets('typing finds This note too, and picking it keeps the chip '
-        'alone', (tester) async {
+    testWidgets('typing finds the note on screen too, and picking it tags it '
+        'as any other', (tester) async {
       await tester.pumpWidget(_harness(_panel(ai, controller)));
       await _type(tester, '@TRIP');
       expect(
@@ -390,11 +397,11 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pump();
 
-      expect(controller.mentions, isEmpty);
-      expect(find.text('This note · Trip budget'), findsOneWidget);
+      expect(controller.mentions, [_noteMention('trip', 'Trip budget')]);
+      expect(find.byKey(const ValueKey('kapy-ai-chip')), findsNothing);
       expect(
         find.byKey(const ValueKey('kapy-ai-picked-note-trip')),
-        findsNothing,
+        findsOneWidget,
       );
       expect(tester.widget<TextField>(_field).controller!.text, 'Trip budget ');
     });
@@ -460,8 +467,8 @@ void main() {
       expect(find.text('No notes, days or notebooks match'), findsOneWidget);
     });
 
-    testWidgets('a question sends its picks with This note, and the next '
-        'starts without them', (tester) async {
+    testWidgets('a question sends its picks beside the note on screen, and '
+        'the next starts without them', (tester) async {
       await tester.pumpWidget(_harness(_panel(ai, controller)));
       await _type(tester, 'What about @yest');
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
@@ -690,12 +697,17 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('kapy-ai-question-edit')));
     await tester.pump();
     expect(controller.composer.text, 'Compare these');
-    // Trip budget is still This note, so it stays the chip, not a pick.
+    // Trip budget is the note on screen, and still comes back as a pick.
     expect(controller.mentions.map((mention) => mention.id), [
+      'trip',
       'est',
       '2026-12-04',
     ]);
-    expect(find.byKey(const ValueKey('kapy-ai-chip')), findsOneWidget);
+    expect(find.byKey(const ValueKey('kapy-ai-chip')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('kapy-ai-picked-note-trip')),
+      findsOneWidget,
+    );
     expect(
       find.byKey(const ValueKey('kapy-ai-picked-note-est')),
       findsOneWidget,

@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:file_selector/file_selector.dart' show XFile;
+import 'package:kapy_notes/core/talk_in_build.dart';
 import 'package:kapy_notes/ai/answer_engine.dart';
 import 'package:kapy_notes/ai/device_model.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
@@ -170,6 +171,23 @@ void main() {
   }
 
   group('whether this account may talk', () {
+    test('a build without talking never asks, and never shows Talk', () async {
+      talkInBuild = false;
+      addTearDown(() => talkInBuild = true);
+      server = (request) => request.url.path.endsWith('/voice/usage')
+          ? http.Response('{"usedSeconds":0}', 200)
+          : http.Response('{}', 200);
+      store.data['kapyAi.v1'] = {
+        'talkOffered': true,
+        'talkAskedAt': testNow.millisecondsSinceEpoch,
+      };
+      final ai = await build(billing: await billingOn(pro: true));
+      ai.checkTalk();
+      await settle();
+      expect(ai.talkOffered, isFalse);
+      expect(sent.where((r) => r.url.path.endsWith('/voice/usage')), isEmpty);
+    });
+
     test('Talk shows once the server answers for the account, and hides '
         'on its 404', () async {
       var answer = http.Response('{"error":"voice-off"}', 404);
@@ -555,9 +573,9 @@ void main() {
   group('what a question picks with @', () {
     Future<({KapyAiController ai, Map<String, Object?> body})> ask(
       List<KapyMention> mentions, {
-      String? noteId = 'trip',
+      String? onScreen = 'trip',
     }) async {
-      store.data['kapyAi.v1'] = {'cloudLatestConsent': true};
+      store.data['kapyAi.v1'] = {'cloudLookupsConsent': true};
       final ai = await build(
         billing: await billingOn(pro: true),
         notes: [
@@ -568,7 +586,7 @@ void main() {
           for (var i = 0; i < 13; i++) noteJson('n$i', 'Note $i'),
         ],
       );
-      await ai.ask('Compare these', noteId: noteId, mentions: mentions);
+      await ai.ask('Compare these', onScreen: onScreen, mentions: mentions);
       final call = sent.lastWhere((r) => r.url.path.endsWith('/ai/answer'));
       return (ai: ai, body: jsonDecode(call.body) as Map<String, Object?>);
     }
@@ -578,8 +596,8 @@ void main() {
         (note as Map<String, Object?>)['title'],
     ];
 
-    test('reads This note and each pick, says what it read only in part, '
-        'and the question keeps its picks', () async {
+    test('reads the open note it points at and each pick, says what it read '
+        'only in part, and the question keeps its picks alone', () async {
       const est = KapyMention(
         kind: KapyMentionKind.note,
         id: 'est',
@@ -589,14 +607,7 @@ void main() {
       expect(titles(body), ['Trip budget', 'Estimates']);
       expect(body['leftOut'], ['Read the first part of “Estimates”.']);
       final [question, answer] = ai.current!.messages;
-      expect(question.mentions, [
-        const KapyMention(
-          kind: KapyMentionKind.note,
-          id: 'trip',
-          label: 'Trip budget',
-        ),
-        est,
-      ]);
+      expect(question.mentions, [est]);
       expect(answer.leftOut, ['Read the first part of “Estimates”.']);
     });
 
@@ -611,7 +622,7 @@ void main() {
       final question = ai.current!.messages.lastWhere(
         (message) => message.role == KapyRole.user,
       );
-      expect(question.mentions.map((mention) => mention.id), ['trip', 'est']);
+      expect(question.mentions.map((mention) => mention.id), ['est']);
       expect(ai.current!.messages.last.text, 'device answer');
       expect(
         ai.current!.messages.last.read.map((note) => note.noteId),
@@ -636,10 +647,7 @@ void main() {
         [for (final message in messages) message.role],
         [KapyRole.user, KapyRole.assistant, KapyRole.assistant],
       );
-      expect(messages.first.mentions.map((mention) => mention.id), [
-        'trip',
-        'est',
-      ]);
+      expect(messages.first.mentions.map((mention) => mention.id), ['est']);
       expect(messages.last.leftOut, ['Read the first part of “Estimates”.']);
     });
 
@@ -651,7 +659,7 @@ void main() {
           label: 'Today',
           noteIds: ['menu', 'lisbon'],
         ),
-      ], noteId: null);
+      ], onScreen: null);
       expect(titles(body), ['Dinner menu', 'Lisbon trip']);
       expect(body['leftOut'], isNull);
     });
@@ -699,7 +707,7 @@ void main() {
       String? onScreen,
       bool justOne = false,
     }) async {
-      store.data['kapyAi.v1'] = {'cloudLatestConsent': true};
+      store.data['kapyAi.v1'] = {'cloudLookupsConsent': true};
       final ai = asked = await build(
         billing: await billingOn(pro: true),
         notes: [
@@ -798,7 +806,7 @@ void main() {
 
     Future<({KapyAiController ai, Map<String, Object?> body, _Media media})>
     ask(Object? credits) async {
-      store.data['kapyAi.v1'] = {'cloudLatestConsent': true};
+      store.data['kapyAi.v1'] = {'cloudLookupsConsent': true};
       server = (request) => request.url.path.endsWith('/ai/usage')
           ? http.Response(jsonEncode(_usage), 200)
           : http.Response(
@@ -876,7 +884,7 @@ void main() {
     tearDown(() => temp.delete(recursive: true));
 
     Future<KapyAiController> withFiles({bool pro = true}) async {
-      store.data['kapyAi.v1'] = {'cloudLatestConsent': true};
+      store.data['kapyAi.v1'] = {'cloudLookupsConsent': true};
       return build(
         billing: await billingOn(pro: pro),
         attachments: files,
@@ -922,7 +930,7 @@ void main() {
 
     test('the notes leave room for the files, so a request holds 12 notes '
         'at most', () async {
-      store.data['kapyAi.v1'] = {'cloudLatestConsent': true};
+      store.data['kapyAi.v1'] = {'cloudLookupsConsent': true};
       final ai = await build(
         billing: await billingOn(pro: true),
         attachments: files,
@@ -1036,7 +1044,7 @@ void main() {
     );
   });
 
-  group('the "This note" chip', () {
+  group('a question about the open note', () {
     final notes = [
       noteJson('phase', '3 phase requirements\n2 x 63amp TPN MCB'),
       noteJson('pricing', 'Pricing\nWhat do you think about three tiers'),
@@ -1044,11 +1052,11 @@ void main() {
     ];
 
     Future<({KapyAiController ai, Map<String, Object?> body})> ask({
-      String? noteId,
+      String? onScreen,
     }) async {
-      store.data['kapyAi.v1'] = {'cloudLatestConsent': true};
+      store.data['kapyAi.v1'] = {'cloudLookupsConsent': true};
       final ai = await build(billing: await billingOn(pro: true), notes: notes);
-      await ai.ask('what do you think about these', noteId: noteId);
+      await ai.ask('what do you think about these', onScreen: onScreen);
       final call = sent.lastWhere((r) => r.url.path.endsWith('/ai/answer'));
       return (ai: ai, body: jsonDecode(call.body) as Map<String, Object?>);
     }
@@ -1058,7 +1066,7 @@ void main() {
     ];
 
     test('reads that note alone, and asks about it by name', () async {
-      final (:ai, :body) = await ask(noteId: 'phase');
+      final (:ai, :body) = await ask(onScreen: 'phase');
       expect(titles(body), ['3 phase requirements']);
       expect(
         body['question'],
@@ -1999,7 +2007,7 @@ void main() {
 
     test('a Hidden note never reaches what a chat would send', () async {
       const secret = 'HIDDEN-SECRET-4410';
-      store.data['kapyAi.v1'] = {'cloudLatestConsent': true};
+      store.data['kapyAi.v1'] = {'cloudLookupsConsent': true};
       final book = KapyChatBook(store);
       final ai = await build(
         billing: await billingOn(pro: true),

@@ -12,7 +12,9 @@ import 'package:path_provider/path_provider.dart';
 
 import '../audio/audio_decode.dart';
 import '../billing/billing.dart';
+import '../core/haptics.dart';
 import '../core/platform.dart';
+import '../core/talk_in_build.dart';
 import '../data/local_store.dart';
 import '../calc/engine.dart';
 import '../data/note.dart';
@@ -34,6 +36,7 @@ import '../sync/key_store.dart';
 import '../sync/sync_api.dart' show protocolHeader, protocolVersion;
 import '../ui/editor/change_wash.dart';
 import 'answer_engine.dart';
+import 'asked_span.dart';
 import 'cloud_client.dart';
 import 'device_model.dart';
 import 'kapy_ai.dart';
@@ -44,6 +47,7 @@ import 'kapy_chat_book.dart';
 import 'kapy_memory.dart';
 import 'local_tools.dart';
 import 'media_native.dart';
+import 'lookups.dart';
 import 'memory_words.dart';
 import 'kapy_actions.dart';
 import 'kapy_facts.dart';
@@ -122,7 +126,9 @@ class KapyAiController extends KapyAi {
     CalcEngine? Function()? calculator,
     String Function()? deviceId,
     String? Function()? talkLanguage,
+    int Function()? firstWeekday,
   }) : _store = KapyAiStore(store),
+       _firstWeekday = firstWeekday ?? (() => DateTime.monday),
        _deviceId = deviceId ?? (() => ''),
        _talkLanguage = talkLanguage ?? (() => null),
        _apiBaseUrl = apiBaseUrl ?? Uri.parse(kApiBaseUrl),
@@ -185,6 +191,9 @@ class KapyAiController extends KapyAi {
   /// What the person speaks, as voice notes are set to, for the listener.
   final String? Function() _talkLanguage;
 
+  /// The day weeks start on, for "this week" and "last week".
+  final int Function() _firstWeekday;
+
   /// Reads the pictures, videos and files of the notes a question reads.
   late final NoteMediaReader _media;
 
@@ -245,8 +254,7 @@ class KapyAiController extends KapyAi {
   /// it and its Try again go to the cloud.
   String? _declinedOnDevice;
 
-  /// The held question's "This note" chip, kept for Try again.
-  String? _heldNoteId;
+  /// The note open beside the held question, kept for Try again.
   String? _heldOnScreen;
 
   /// The latest answer being written again, after it, as another version
@@ -270,6 +278,10 @@ class KapyAiController extends KapyAi {
 
   /// Each search for the answer on its way.
   List<KapySearchLine> _searching = const [];
+
+  /// What Kapy AI Cloud is looking up on this device for the answer under
+  /// way, as the person reads it, until the answer starts.
+  String? _looking;
 
   /// Seen moving since the download ask, so a download that has not begun
   /// yet is not mistaken for one that failed.
@@ -337,6 +349,9 @@ class KapyAiController extends KapyAi {
   @override
   List<KapySearchLine> get searching => _searching;
 
+  @override
+  String? get looking => _looking;
+
   /// Pro or its trial. Unknown counts as Free here, unlike voice: Kapy AI
   /// Cloud refuses Free anyway, and a default that falls back for a moment
   /// at launch costs nothing, since the stored choice is never rewritten.
@@ -389,10 +404,11 @@ class KapyAiController extends KapyAi {
   static const Duration talkRecheck = Duration(hours: 3);
 
   @override
-  bool get talkOffered => _signedIn && _store.talkOffered;
+  bool get talkOffered => talkInBuild && _signedIn && _store.talkOffered;
 
   @override
   void checkTalk() {
+    if (!talkInBuild) return;
     final asked = _store.talkAskedAt;
     if (asked != null && _now().difference(asked).abs() < talkRecheck) return;
     unawaited(_askTalk());
@@ -405,6 +421,7 @@ class KapyAiController extends KapyAi {
   /// answer from the server (talk time, sign in, Pro needed) means it is on.
   /// Offline or a server error leaves what it last said.
   Future<void> _askTalk() async {
+    if (!talkInBuild) return;
     final token = _token();
     if (token == null) return;
     if (_askingTalk) {
@@ -839,7 +856,6 @@ class KapyAiController extends KapyAi {
   @override
   Future<void> ask(
     String question, {
-    String? noteId,
     String? onScreen,
     KapyRecordingRef? recording,
     RecapPeriod? period,
@@ -861,7 +877,7 @@ class KapyAiController extends KapyAi {
           : text,
       at: _now(),
       mentions: recording == null && period == null
-          ? _sentWith(noteId, mentions)
+          ? mentions.take(KapyMention.perQuestion).toList()
           : const [],
       attached: files,
     );
@@ -893,7 +909,6 @@ class KapyAiController extends KapyAi {
     } else {
       _replace(_edit(chat, messages: [...chat.messages, asked]));
     }
-    _heldNoteId = noteId;
     _heldOnScreen = onScreen;
     _pending = null;
     _again = null;
@@ -1063,13 +1078,18 @@ class KapyAiController extends KapyAi {
     final saved = <KapyMemory>[];
     final gone = <KapyMemory>[];
     var known = false;
+    var noticed = false;
     if (_memories.on) {
-      for (final fact in [
-        ...?ask?.remember,
-        ...noticeMemories(ask?.rest ?? asked.text),
-      ]) {
+      final told = ask?.remember ?? const <String>[];
+      for (final (index, fact) in [
+        ...told,
+        ...noticeMemories(ask?.rest ?? asked.text).where(keptByItself),
+      ].indexed) {
         final save = _memories.remember(fact);
-        if (save.saved case final memory?) saved.add(memory);
+        if (save.saved case final memory?) {
+          saved.add(memory);
+          noticed = noticed || index >= told.length;
+        }
         gone.addAll(save.replaced);
         known = known || save.saved == null;
       }
@@ -1092,6 +1112,7 @@ class KapyAiController extends KapyAi {
         note: KapyMemoryNote(
           remembered: [for (final memory in saved) memory.text.v],
           forgot: saved.isEmpty ? forgot.toList() : const [],
+          firstNoticed: noticed && _firstNotice(),
         ),
         saved: saved,
         gone: gone,
@@ -1114,6 +1135,53 @@ class KapyAiController extends KapyAi {
     return 'I don’t have anything like that remembered.';
   }
 
+  /// The chats a lookup may search for the question in [chatId]: every other
+  /// one, except those that read a note Kapy AI may not read now (Hidden,
+  /// with Hidden Notes closed, or deleted).
+  List<KapyChat> _earlierChats(String chatId) {
+    final unread = {
+      for (final note in _notes.allNotes)
+        if ((note.isHidden && !_hiddenOpen) || note.isTrashed) note.id,
+    };
+    return [
+      for (final chat in _book.chats)
+        if (chat.id != chatId &&
+            !chat.messages.any(
+              (message) =>
+                  message.read.any((ref) => unread.contains(ref.noteId)),
+            ))
+          chat,
+    ];
+  }
+
+  /// Whether this is the first time on this device that Kapy AI kept
+  /// something it wasn't told to remember; from now on it isn't.
+  bool _firstNotice() {
+    if (_store.memoryNoticed) return false;
+    _store.memoryNoticed = true;
+    return true;
+  }
+
+  /// Keeps [fact], what Kapy AI Cloud's check found in [asked] that lasts,
+  /// with its line under [asked] and Undo, while memory is on.
+  void _keepNoticed(KapyMessage asked, String fact) {
+    final text = fact.endsWith('.') ? fact.substring(0, fact.length - 1) : fact;
+    if (!_memories.on || text.isEmpty || !keptByItself(text)) return;
+    final save = _memories.remember(text);
+    final memory = save.saved;
+    if (memory == null) return;
+    final before = _memoryNotes[asked.id];
+    _memoryNotes[asked.id] = (
+      note: KapyMemoryNote(
+        remembered: [...?before?.note.remembered, memory.text.v],
+        forgot: before?.note.forgot ?? const [],
+        firstNoticed: (before?.note.firstNoticed ?? false) || _firstNotice(),
+      ),
+      saved: [...?before?.saved, memory],
+      gone: [...?before?.gone, ...save.replaced],
+    );
+  }
+
   /// What the person asked Kapy AI to remember that goes with [question],
   /// while memory is on.
   List<String> _memoriesFor(String question) => !_memories.on
@@ -1122,19 +1190,6 @@ class KapyAiController extends KapyAi {
           for (final memory in pickMemories(_memories.all, question))
             memory.text.v,
         ];
-
-  /// What a question carries: "This note" first, so the question shows
-  /// every note it was sent with, then the picks.
-  List<KapyMention> _sentWith(String? noteId, List<KapyMention> mentions) {
-    final chip = noteId == null ? null : _notes.byId(noteId);
-    return [
-      if (chip != null)
-        KapyMention(kind: KapyMentionKind.note, id: chip.id, label: chip.title),
-      ...mentions
-          .where((mention) => mention.id != noteId)
-          .take(KapyMention.perQuestion),
-    ];
-  }
 
   @override
   bool canTryAgain(KapyChat chat, KapyMessage answer) =>
@@ -1437,7 +1492,9 @@ class KapyAiController extends KapyAi {
       _working = null;
       _draft = null;
       _searching = const [];
+      _looking = null;
       _cloud.onSearch = null;
+      _cloud.onLookup = null;
     }
     // The device's translator couldn't after all: the cloud makes it.
     if (_declinedOnDevice == question.id && pair != null) return _answer();
@@ -1457,11 +1514,15 @@ class KapyAiController extends KapyAi {
     final memories = _memoriesFor(question.text);
     final everything = _readsEverything(using);
     final lately = everything && asksAboutLately(question.text);
+    final span = voice == null && chat.scope == null
+        ? askedSpan(question.text, _now(), firstWeekday: _firstWeekday())
+        : null;
     var facts = await _factsFor(
       question,
       voice: voice,
       chat: chat,
       lately: lately,
+      span: span,
     );
     final meeting = voice == null && chat.scope == null
         ? meetings?.call(question.text)
@@ -1504,17 +1565,37 @@ class KapyAiController extends KapyAi {
         voice == null &&
         period == null &&
         asksForChange(question.text);
+    // Kapy AI Cloud may look things up on this device for a question of its
+    // own: not about a recording, a period, a meeting or files, nor a change.
+    final looks =
+        using.kind == KapyModelKind.cloud &&
+        _library != null &&
+        voice == null &&
+        period == null &&
+        meeting == null &&
+        files.isEmpty &&
+        !changes;
+    // Once the server says it does, the latest notes are left for the model
+    // to ask for when nothing matches well.
+    final latestByModel = looks && (_cloud.usage?.lookups ?? false);
     // A question the app's own facts answer, such as how many notes there
     // are, reads only the notes that match it.
     final wide = everything && (lately || facts == null);
-    Retrieval search() => heard == null
+    Retrieval search({bool latest = false}) => heard == null
         ? retrieve(
             store: _notes,
             question: question.text,
-            noteId: period == null ? _heldNoteId : null,
-            onScreen: period == null ? _heldOnScreen : null,
+            // Files asked about are what the question is about, unless it
+            // asks to put them in a note.
+            onScreen: period == null && (files.isEmpty || changes)
+                ? _heldOnScreen
+                : null,
+            change: changes,
+            span: span,
+            dayOf: _library?.dayOf,
             hidden: _hiddenOpen,
             everything: wide,
+            withLatest: latest || !latestByModel,
             mentioned: period == null
                 ? [
                     for (final mention in question.mentions)
@@ -1546,6 +1627,7 @@ class KapyAiController extends KapyAi {
         voice: voice,
         chat: chat,
         lately: true,
+        span: span,
       );
       if (more != facts) {
         facts = more;
@@ -1553,42 +1635,70 @@ class KapyAiController extends KapyAi {
         retrieval = search();
       }
     }
+    // A question about one note, or a change to it, reads that note rather
+    // than what the app knows of all of them.
+    if (retrieval.about != null && facts != null) {
+      facts = null;
+      budget = budgetBeside(null);
+      retrieval = search();
+    }
     // A period's tasks and its recap go as notes of no note of their own,
     // made from what the period holds this moment.
-    final readable = readableNotes(
-      _notes,
-      retrieval.notes,
-      hidden: _hiddenOpen,
-    ).toSet();
-    final read = [
-      for (final note in retrieval.notes)
-        if (readable.contains(note) || (gathered != null && note.id.isEmpty))
-          note,
-    ];
-    final held = voice == null && period == null && _heldNoteId != null
-        ? read.firstOrNull
+    Future<(ReadNote?, GatheredMedia)> readOf(Retrieval retrieval) async {
+      final readable = readableNotes(
+        _notes,
+        retrieval.notes,
+        hidden: _hiddenOpen,
+      ).toSet();
+      final read = [
+        for (final note in retrieval.notes)
+          if (readable.contains(note) || (gathered != null && note.id.isEmpty))
+            note,
+      ];
+      final held = voice == null && period == null && retrieval.about != null
+          ? read.where((note) => note.id == retrieval.about).firstOrNull
+          : null;
+      final media = _stillReadable(
+        voice != null && files.isEmpty
+            ? GatheredMedia(
+                notes: read,
+                images: const [],
+                leftOut: const [],
+                read: const {},
+              )
+            : await _media.gather(
+                notes: read,
+                store: _notes,
+                budget: budget,
+                pictures: _seesPictures(using),
+                wordsOnly: retrieval.latestIds,
+                attached: files,
+                attachedAt: question.at,
+              ),
+        keepUnnamed: gathered != null || files.isNotEmpty,
+      );
+      return (held, media);
+    }
+
+    var (held, media) = await readOf(retrieval);
+    // A question with pictures is never offered lookups, so the latest notes
+    // left for the model to ask for go after all.
+    if (latestByModel && media.images.isNotEmpty && retrieval.recent) {
+      retrieval = search(latest: true);
+      (held, media) = await readOf(retrieval);
+    }
+    final lookups = looks && media.images.isEmpty
+        ? KapyLookups(
+            library: _library,
+            chats: () => _earlierChats(chat.id),
+            now: _now,
+            engine: () => _calculator?.call(),
+          )
         : null;
-    final media = _stillReadable(
-      voice != null && files.isEmpty
-          ? GatheredMedia(
-              notes: read,
-              images: const [],
-              leftOut: const [],
-              read: const {},
-            )
-          : await _media.gather(
-              notes: read,
-              store: _notes,
-              budget: budget,
-              pictures: _seesPictures(using),
-              wordsOnly: retrieval.latestIds,
-              attached: files,
-              attachedAt: question.at,
-            ),
-      keepUnnamed: gathered != null || files.isNotEmpty,
-    );
-    final chip = held != null && media.notes.any((note) => note.id == held.id)
-        ? held
+    final heldNote = held;
+    final about =
+        heldNote != null && media.notes.any((note) => note.id == heldNote.id)
+        ? heldNote
         : null;
     final hidden = {
       for (final note in _notes.allNotes)
@@ -1604,6 +1714,11 @@ class KapyAiController extends KapyAi {
         retrieval.leftOver +
         question.mentions.fold(0, (sum, mention) => sum + mention.beyond);
     final unread = [
+      if (retrieval.span case final span? when retrieval.byTitle > 0)
+        'There are ${retrieval.matching} notes from ${span.label}, more than '
+            'Kapy AI reads at once. It read '
+            '${retrieval.matching - retrieval.byTitle} in full and the rest '
+            'by title.',
       if (memories.isEmpty && files.isEmpty)
         ?_lookedFor(question.text, retrieval),
       for (final title in retrieval.partly) 'Read the first part of “$title”.',
@@ -1621,9 +1736,9 @@ class KapyAiController extends KapyAi {
     // person's own account look things up.
     var act = changes
         ? (
-            target: chip == null
+            target: about == null
                 ? null
-                : media.notes.indexWhere((note) => note.id == chip.id),
+                : media.notes.indexWhere((note) => note.id == about.id),
             markdownNote: _markdownNote(),
             actions: using.kind == KapyModelKind.device
                 ? const <KapyActionSpec>[]
@@ -1656,7 +1771,14 @@ class KapyAiController extends KapyAi {
       _working = 'Writing it into the note…';
       _searching = [for (final words in searchFor) (words: words, done: false)];
       _notify();
-    } else if (webSearch != null) {
+    }
+    if (lookups != null) {
+      _cloud.onLookup = (line) {
+        _looking = line;
+        _notify();
+      };
+    }
+    if (act == null && webSearch != null) {
       _cloud.onSearch = (words) {
         _searching = [
           for (final line in _searching) (words: line.words, done: true),
@@ -1676,8 +1798,8 @@ class KapyAiController extends KapyAi {
     AnswerRequest request() => AnswerRequest(
       question: period != null
           ? kapyPeriodQuestion(period, asked)
-          : chip != null
-          ? kapyAboutQuestion(kapyNoteLine(chip.title), asked)
+          : about != null
+          ? kapyAboutQuestion(kapyNoteLine(about.title), asked)
           : meeting != null
           ? kapyAboutQuestion(meeting.about, asked)
           : asked,
@@ -1707,6 +1829,14 @@ class KapyAiController extends KapyAi {
       webSearch: webSearch,
       searchFor: searchFor,
       searchAgreed: agreed?.agreed,
+      lookups: lookups,
+      rememberCheck:
+          using.kind == KapyModelKind.cloud &&
+          act == null &&
+          media.images.isEmpty &&
+          _memories.on &&
+          _memoryNotes[question.id] == null &&
+          saysAboutThemself(question.text),
     );
     String text;
     KapyEnd? end;
@@ -1719,6 +1849,7 @@ class KapyAiController extends KapyAi {
       );
     } else {
       text = await engine.answer(using, request());
+      Haptics.answerStarted();
     }
     final cloud = using.kind == KapyModelKind.cloud;
     final searched = cloud && kapyAiResearch ? _cloud.web : null;
@@ -1734,7 +1865,8 @@ class KapyAiController extends KapyAi {
       }
       said = reply.reply;
       if (reply.doesSomething) {
-        final attached = chip != null || question.mentions.isNotEmpty;
+        // Actions keep to the notes the person picked, when they picked any.
+        final attached = question.mentions.isNotEmpty;
         final offered = {for (final action in act.actions) action.name};
         final made = await _make(id, (
           reply: question.attached.isEmpty || !offered.contains(taskNoteAction)
@@ -1742,10 +1874,10 @@ class KapyAiController extends KapyAi {
               : withFilesOnTop(
                   reply,
                   question: question.text,
-                  targetId: chip?.id,
+                  targetId: about?.id,
                 ),
           question: question.text,
-          targetId: chip?.id,
+          targetId: about?.id,
           markdownNote: act.markdownNote,
           rewrites: using.kind != KapyModelKind.device,
           searched:
@@ -1792,6 +1924,27 @@ class KapyAiController extends KapyAi {
       ].take(NoteMediaCaps.leftOut).toList();
     }
     if (meeting != null) _meetingLinks[id] = meeting.links;
+    final notesRead = [
+      for (final note in {
+        for (final note in media.notes)
+          for (final one in note.parts.isEmpty ? [note] : note.parts)
+            if (one.id.isNotEmpty) one.id: one,
+      }.values)
+        KapyNoteRef(
+          noteId: note.id,
+          title: note.title,
+          edited: note.edited,
+          media: looked[note.id],
+        ),
+      for (final note in lookups?.read.values ?? const <Note>[])
+        if (!media.notes.any((read) => read.id == note.id))
+          KapyNoteRef(
+            noteId: note.id,
+            title: note.title,
+            edited: note.updatedAt,
+          ),
+    ];
+    final lookedUp = lookups?.read.isNotEmpty ?? false;
     final now = _chat(chat.id);
     if (now != null) {
       _replace(
@@ -1804,20 +1957,12 @@ class KapyAiController extends KapyAi {
               role: KapyRole.assistant,
               text: said,
               at: _now(),
-              read: [
-                for (final note in {
-                  for (final note in media.notes)
-                    if (note.id.isNotEmpty) note.id: note,
-                }.values)
-                  KapyNoteRef(
-                    noteId: note.id,
-                    title: note.title,
-                    edited: note.edited,
-                    media: looked[note.id],
-                  ),
-              ],
-              matching: retrieval.matching,
+              read: notesRead,
+              // An app from before [KapyMessage.looked] then says "Read the
+              // 8 matching notes", not that they were asked about.
+              matching: lookedUp ? notesRead.length : retrieval.matching,
               latest: retrieval.latest,
+              looked: lookedUp,
               model: using,
               readTo: heard?.readTo,
               leftOut: leftOut,
@@ -1830,6 +1975,8 @@ class KapyAiController extends KapyAi {
         ),
       );
     }
+    final noticed = cloud ? _cloud.remembered?.fact : null;
+    if (noticed != null) _keepNoticed(question, noticed);
     if (cloud && end != null) unawaited(_refreshUsage());
     if (failure != null) throw failure;
   }
@@ -1844,6 +1991,7 @@ class KapyAiController extends KapyAi {
     Stream<String> pieces,
   ) {
     final said = StringBuffer();
+    var begun = false;
     final done = Completer<(String, KapyEnd?, Object?)>();
     _streamed = (chatId: chatId, text: '');
     late final StreamSubscription<String> listening;
@@ -1867,10 +2015,15 @@ class KapyAiController extends KapyAi {
 
     listening = pieces.listen(
       (piece) {
+        _looking = null;
         if (_searching.any((line) => !line.done)) {
           _searching = [
             for (final line in _searching) (words: line.words, done: true),
           ];
+        }
+        if (!begun && piece.trim().isNotEmpty) {
+          begun = true;
+          Haptics.answerStarted();
         }
         said.write(piece);
         _streamed = (chatId: chatId, text: said.toString().trimLeft());
@@ -2031,18 +2184,19 @@ class KapyAiController extends KapyAi {
   /// period's chat, or for one about notes the person picked.
   ///
   /// A question about what the person has been doing lately ([lately]) also
-  /// gets the last week's days and the open tasks.
+  /// gets the last week's days and the open tasks, unless it names days of
+  /// its own ([span]), whose notes it reads instead.
   Future<String?> _factsFor(
     KapyMessage question, {
     required Object? voice,
     required KapyChat chat,
     required bool lately,
+    required AskedSpan? span,
   }) async {
     final library = _library;
     if (library == null ||
         voice != null ||
         chat.scope != null ||
-        _heldNoteId != null ||
         question.mentions.isNotEmpty) {
       return null;
     }
@@ -2050,6 +2204,8 @@ class KapyAiController extends KapyAi {
       ...kapyFactTopics(question.text),
       if (lately) ...{KapyFactTopic.day, KapyFactTopic.tasks},
     };
+    // The notes of the days a question names are read themselves.
+    if (span != null) topics.remove(KapyFactTopic.day);
     if (topics.isEmpty) return null;
     return kapyFacts(
       topics: topics,
@@ -2876,7 +3032,7 @@ class KapyAiController extends KapyAi {
         : retrieve(
             store: _notes,
             question: '',
-            noteId: noteId,
+            mentioned: [noteId],
             budget: budget,
             hidden: _hiddenOpen,
           ).notes;

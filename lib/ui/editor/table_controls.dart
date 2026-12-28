@@ -16,6 +16,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/escape_key.dart';
+import '../../core/haptics.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../context_menu.dart';
@@ -711,14 +712,17 @@ class _TableControlsLayerState extends State<TableControlsLayer> {
   void _updateDrag(Offset at) {
     final drag = _drag;
     if (drag == null) return;
-    setState(
-      () => _drag = (
-        table: drag.table,
-        axis: drag.axis,
-        from: drag.from,
-        pointer: at,
-      ),
+    final moved = (
+      table: drag.table,
+      axis: drag.axis,
+      from: drag.from,
+      pointer: at,
     );
+    if (_frame(drag.table) case final frame?
+        when _dropIndex(frame, moved) != _dropIndex(frame, drag)) {
+      Haptics.movedOver();
+    }
+    setState(() => _drag = moved);
     _scrollNear(at);
   }
 
@@ -729,7 +733,9 @@ class _TableControlsLayerState extends State<TableControlsLayer> {
     final frame = _frame(drag.table);
     if (frame == null) return;
     final to = _dropIndex(frame, drag);
-    if (to != drag.from) widget.onMove(frame, drag.axis, drag.from, to);
+    if (to == drag.from) return;
+    widget.onMove(frame, drag.axis, drag.from, to);
+    Haptics.dropped();
   }
 
   /// Where a dragged row or column would land: rows below the header only,
@@ -1468,7 +1474,7 @@ class _GripState extends State<_Grip> {
           onLongPressStart: !widget.touch || start == null
               ? null
               : (details) {
-                  HapticFeedback.selectionClick();
+                  Haptics.pickedUp();
                   start(details.globalPosition);
                 },
           onLongPressMoveUpdate: !widget.touch || start == null

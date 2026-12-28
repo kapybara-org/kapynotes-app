@@ -120,10 +120,10 @@ void main() {
   Future<void> ask(
     KapyAiController ai,
     String question, {
-    String? noteId,
+    String? onScreen,
     List<KapyAttachment> attached = const [],
   }) async {
-    await ai.ask(question, noteId: noteId, attached: attached);
+    await ai.ask(question, onScreen: onScreen, attached: attached);
     if (ai.pending is KapyCloudConsent) await ai.proceed();
   }
 
@@ -145,7 +145,7 @@ void main() {
         calculator: calculator ?? CalcEngine(),
         markdown: markdown,
       );
-      await ask(ai, question, noteId: 'budget');
+      await ask(ai, question, onScreen: 'budget');
       return readText('/ai/answer');
     }
 
@@ -226,7 +226,7 @@ void main() {
           noteJson('budget', 'Trip budget\nHotel 100\nFood 250\ntotal'),
         ], store: store);
         final ai = await build(calculator: CalcEngine());
-        await ask(ai, 'Change the hotel to 120', noteId: 'budget');
+        await ask(ai, 'Change the hotel to 120', onScreen: 'budget');
         expect(readText('/ai/act'), 'Trip budget\nHotel 100\nFood 250\ntotal');
         expect(notes.byId('budget')!.body, contains('Hotel 120'));
       },
@@ -243,7 +243,7 @@ void main() {
     });
     final ai = await build(cloud: false);
     device.writing = writing;
-    final asking = ask(ai, 'Add passport to the list', noteId: 'kyoto');
+    final asking = ask(ai, 'Add passport to the list', onScreen: 'kyoto');
     expect(ai.streamed, isNull);
     await asking;
     expect(writing.hasListener, isFalse);
@@ -254,8 +254,8 @@ void main() {
   test('a question with a change word that only asks to know gets its '
       'answer, and is never sent to be made', () async {
     final ai = await build();
-    await ask(ai, 'Which tasks are left in this note?', noteId: 'kyoto');
-    await ask(ai, 'What should I add to this list?', noteId: 'kyoto');
+    await ask(ai, 'Which tasks are left in this note?', onScreen: 'kyoto');
+    await ask(ai, 'What should I add to this list?', onScreen: 'kyoto');
 
     expect(sent.where((r) => r.url.path.endsWith('/ai/act')), isEmpty);
     final answer = answerOf(ai);
@@ -275,7 +275,7 @@ void main() {
       },
     ];
     final ai = await build();
-    await ask(ai, 'Turn these lines into tasks', noteId: 'kyoto');
+    await ask(ai, 'Turn these lines into tasks', onScreen: 'kyoto');
 
     final body = sentBody('/ai/act');
     expect(body['target'], 0);
@@ -324,7 +324,7 @@ void main() {
     await ask(
       ai,
       'Research when the cherry blossoms peak and add a section',
-      noteId: 'kyoto',
+      onScreen: 'kyoto',
     );
     expect(ai.pending, isNull);
     expect(sentBody('/ai/act').containsKey('webSearch'), isFalse);
@@ -503,7 +503,7 @@ void main() {
         'without, '
         'leaving the setting as it is', () async {
       store.data['kapyAi.v1'] = {
-        'cloudLatestConsent': true,
+        'cloudLookupsConsent': true,
         'webSearchAgreed': true,
       };
       const flat = 'Rua dos Remédios 41 Lisbon tram';
@@ -546,7 +546,7 @@ void main() {
       'a first search on words from the notes is one card, and Search '
       'there agrees for the device and sends the words and the mark',
       () async {
-        store.data['kapyAi.v1'] = {'cloudLatestConsent': true};
+        store.data['kapyAi.v1'] = {'cloudLookupsConsent': true};
         const dinner = 'Bombay Canteen opening hours Friday';
         reply = (request) {
           final sent = jsonDecode(request.body) as Map<String, Object?>;
@@ -611,7 +611,7 @@ void main() {
 
     test('too few credits says so; unavailable says nothing', () async {
       store.data['kapyAi.v1'] = {
-        'cloudLatestConsent': true,
+        'cloudLookupsConsent': true,
         'webSearchAgreed': true,
       };
       var because = 'credits';
@@ -671,7 +671,7 @@ void main() {
         });
       };
       final ai = await build();
-      await ask(ai, 'Look up the visa rules and add them', noteId: 'kyoto');
+      await ask(ai, 'Look up the visa rules and add them', onScreen: 'kyoto');
       expect(sentBody('/ai/act')['webSearch'], 'ask');
       expect((ai.pending! as KapyWebSearchAsk).change, isTrue);
 
@@ -711,7 +711,7 @@ void main() {
       Future<(KapyAiController, StreamController<List<int>>)>
       streaming() async {
         store.data['kapyAi.v1'] = {
-          'cloudLatestConsent': true,
+          'cloudLookupsConsent': true,
           'webSearchAgreed': true,
         };
         final events = StreamController<List<int>>();
@@ -781,7 +781,7 @@ void main() {
 
       test('the notice ends the stream, and what came before it is no '
           'answer', () async {
-        store.data['kapyAi.v1'] = {'cloudLatestConsent': true};
+        store.data['kapyAi.v1'] = {'cloudLookupsConsent': true};
         final events = StreamController<List<int>>();
         final ai = await build(client: writing(events));
         final asking = ai.ask('Is Pena Palace open on Mondays?');
@@ -818,7 +818,7 @@ void main() {
       );
       store = MemoryStore();
       store.data['notes.v1'] = [noteJson('kyoto', _kyoto)];
-      store.data['kapyAi.v1'] = {'cloudLatestConsent': true};
+      store.data['kapyAi.v1'] = {'cloudLookupsConsent': true};
       notes = NotesStore(
         store,
         now: () => testNow,
@@ -1015,7 +1015,7 @@ void main() {
 
   test('a question that asks for no change is answered in words', () async {
     final ai = await build();
-    await ask(ai, 'When do we fly?', noteId: 'kyoto');
+    await ask(ai, 'When do we fly?', onScreen: 'kyoto');
     expect(sent.where((r) => r.url.path.endsWith('/ai/act')), isEmpty);
     expect(answerOf(ai).text, 'cloud answer');
     expect(answerOf(ai).act, isNull);
@@ -1023,7 +1023,7 @@ void main() {
 
   test('a build without a library answers a change in words', () async {
     final ai = await build(library: false);
-    await ask(ai, 'Turn these lines into tasks', noteId: 'kyoto');
+    await ask(ai, 'Turn these lines into tasks', onScreen: 'kyoto');
     expect(sent.where((r) => r.url.path.endsWith('/ai/act')), isEmpty);
     expect(answerOf(ai).act, isNull);
     expect(notes.byId('kyoto')!.body, _kyoto);
@@ -1037,7 +1037,7 @@ void main() {
       ],
     });
     final ai = await build(cloud: false);
-    await ask(ai, 'Research and fix the Suica line', noteId: 'kyoto');
+    await ask(ai, 'Research and fix the Suica line', onScreen: 'kyoto');
     expect(device.asked.last.webSearch, isNull);
     expect(notes.byId('kyoto')!.body, _kyoto);
     expect(answerOf(ai).act, isNull);
@@ -1049,12 +1049,12 @@ void main() {
         {'op': 'append', 'text': 'Passport'},
       ],
     });
-    await ask(ai, 'Add passport to the list', noteId: 'kyoto');
+    await ask(ai, 'Add passport to the list', onScreen: 'kyoto');
     expect(notes.byId('kyoto')!.body, '$_kyoto\nPassport');
     expect(answerOf(ai).act!.added, 1);
     expect(answerOf(ai).leftOut, isEmpty);
 
-    await ask(ai, 'Look up opening hours and add them', noteId: 'kyoto');
+    await ask(ai, 'Look up opening hours and add them', onScreen: 'kyoto');
     expect(answerOf(ai).leftOut, [
       'Nothing was looked up online. This comes from what Kapy AI already '
           'knows.',
@@ -1066,7 +1066,7 @@ void main() {
     act['newNote'] = {'title': 'Packing', 'body': 'Passport\nAdapter'};
     final ai = await build();
     final before = notes.allNotes.length;
-    await ask(ai, 'Add a packing list', noteId: 'kyoto');
+    await ask(ai, 'Add a packing list', onScreen: 'kyoto');
 
     final held = answerOf(ai);
     expect(held.act!.status, KapyActStatus.suggested);
@@ -1097,7 +1097,7 @@ void main() {
       },
     ];
     final ai = await build();
-    await ask(ai, 'Clean up this note', noteId: 'kyoto');
+    await ask(ai, 'Clean up this note', onScreen: 'kyoto');
     final held = answerOf(ai);
     expect(held.act!.status, KapyActStatus.suggested);
     expect(held.act!.removesMost, isTrue);
@@ -1115,7 +1115,7 @@ void main() {
       {'op': 'replace', 'quote': 'rain jacket', 'text': 'rain jacket and hat'},
     ];
     final ai = await build();
-    await ask(ai, 'Update the jacket line', noteId: 'kyoto');
+    await ask(ai, 'Update the jacket line', onScreen: 'kyoto');
     final answer = answerOf(ai);
     notes.updateBody(
       'kyoto',
@@ -1134,7 +1134,7 @@ void main() {
     () async {
       act = {'answer': 'no reply field'};
       final ai = await build();
-      await ask(ai, 'Turn these lines into tasks', noteId: 'kyoto');
+      await ask(ai, 'Turn these lines into tasks', onScreen: 'kyoto');
       expect(ai.pending, isA<KapyFailed>());
       expect(notes.byId('kyoto')!.body, _kyoto);
       expect(ai.current!.messages.last.role, KapyRole.user);
@@ -1146,7 +1146,7 @@ void main() {
       {'op': 'replace', 'quote': 'not in the note', 'text': 'x'},
     ];
     final ai = await build();
-    await ask(ai, 'Change the hotel line', noteId: 'kyoto');
+    await ask(ai, 'Change the hotel line', onScreen: 'kyoto');
     expect(answerOf(ai).act, isNull);
     expect(answerOf(ai).text, isNot('Done.'));
     expect(notes.byId('kyoto')!.body, _kyoto);
@@ -1158,7 +1158,7 @@ void main() {
         'Two are left: a [rain jacket](https://evil.example/pay) and '
         'a Suica card, see https://evil.example/now';
     final ai = await build();
-    await ask(ai, 'Which tasks are left\nin this note?', noteId: 'kyoto');
+    await ask(ai, 'Which tasks are left\nin this note?', onScreen: 'kyoto');
     final chat = ai.current!;
     expect(ai.canSaveAsNote(chat.messages.first), isFalse);
     expect(ai.canSaveAsNote(answerOf(ai)), isTrue);
@@ -1176,7 +1176,7 @@ void main() {
       'closed', () async {
     answered = 'Two are left.';
     final ai = await build();
-    await ask(ai, 'Which tasks are left in this note?', noteId: 'kyoto');
+    await ask(ai, 'Which tasks are left in this note?', onScreen: 'kyoto');
     final stopped = KapyMessage(
       id: 'stopped',
       role: KapyRole.assistant,
@@ -1194,7 +1194,7 @@ void main() {
   test('New note says why when no note can be made', () async {
     answered = 'Two are left.';
     final ai = await build(canCreate: false);
-    await ask(ai, 'Which tasks are left in this note?', noteId: 'kyoto');
+    await ask(ai, 'Which tasks are left in this note?', onScreen: 'kyoto');
     final count = notes.allNotes.length;
 
     final made = ai.saveAsNote(ai.current!, answerOf(ai));
@@ -1204,7 +1204,7 @@ void main() {
 
     answered = List.filled(3500, 'A line of an answer, kept short.').join('\n');
     final long = await build();
-    await ask(long, 'Which tasks are left in this note?', noteId: 'kyoto');
+    await ask(long, 'Which tasks are left in this note?', onScreen: 'kyoto');
     expect(
       long.saveAsNote(long.current!, answerOf(long)).refused,
       'This answer is too long for a note.',
@@ -1213,6 +1213,147 @@ void main() {
 
     final without = await build(library: false);
     expect(without.canSaveAsNote(answerOf(ai)), isFalse);
+  });
+  group('a change with nothing tagged', () {
+    const repairs = 'Home repairs\nGeyser leaks';
+    const grocery = 'Grocery list\nMilk\nEggs';
+
+    setUp(() async {
+      store = MemoryStore();
+      notes = await notesWith([
+        noteJson('kyoto', _kyoto),
+        noteJson('repairs', repairs),
+        noteJson('grocery', grocery),
+      ], store: store);
+    });
+
+    List<Object?> sentTitles(String path) => [
+      for (final note in sentBody(path)['notes']! as List)
+        (note as Map)['title'],
+    ];
+
+    test('goes to the open note, which is the only note sent, and Undo takes '
+        'it back', () async {
+      act['changes'] = [
+        {'op': 'append', 'text': 'Passport'},
+      ];
+      final ai = await build();
+      final before = notes.allNotes.length;
+      await ask(ai, 'add passport', onScreen: 'kyoto');
+
+      expect(sentTitles('/ai/act'), ['Kyoto in April']);
+      expect(sentBody('/ai/act')['target'], 0);
+      expect(
+        sentBody('/ai/act')['question'],
+        'About the note "Kyoto in April":\nadd passport',
+      );
+      expect(notes.byId('kyoto')!.body, '$_kyoto\nPassport');
+      expect(notes.byId('repairs')!.body, repairs);
+      expect(notes.allNotes.length, before, reason: 'no new note');
+      final answer = answerOf(ai);
+      expect(answer.act!.noteId, 'kyoto');
+      expect(answer.act!.newNoteId, isNull);
+      ai.undo(answer);
+      expect(notes.byId('kyoto')!.body, _kyoto);
+    });
+
+    test(
+      'goes to the note the words name, and the open note is not sent',
+      () async {
+        act['changes'] = [
+          {'op': 'append', 'text': 'Call the electrician'},
+        ];
+        final ai = await build();
+        await ask(
+          ai,
+          "add 'call the electrician' to my home repairs note",
+          onScreen: 'kyoto',
+        );
+
+        expect(sentTitles('/ai/act'), ['Home repairs']);
+        expect(sentBody('/ai/act')['target'], 0);
+        expect(notes.byId('repairs')!.body, '$repairs\nCall the electrician');
+        expect(notes.byId('kyoto')!.body, _kyoto);
+        final answer = answerOf(ai);
+        expect(answer.act!.noteId, 'repairs');
+        ai.undo(answer);
+        expect(notes.byId('repairs')!.body, repairs);
+      },
+    );
+
+    test('a quote from another note\'s words never moves it there', () async {
+      act['changes'] = [
+        {'op': 'append', 'text': 'Grocery list'},
+      ];
+      final ai = await build();
+      await ask(ai, "add 'grocery list' as a line", onScreen: 'kyoto');
+      expect(sentTitles('/ai/act'), ['Kyoto in April']);
+      expect(notes.byId('kyoto')!.body, '$_kyoto\nGrocery list');
+      expect(notes.byId('grocery')!.body, grocery);
+    });
+
+    test('a note picked with @ is the one changed', () async {
+      act['changes'] = [
+        {'op': 'append', 'text': 'Bread'},
+      ];
+      final ai = await build();
+      await ai.ask(
+        'add bread',
+        onScreen: 'kyoto',
+        mentions: const [
+          KapyMention(
+            kind: KapyMentionKind.note,
+            id: 'grocery',
+            label: 'Grocery list',
+          ),
+        ],
+      );
+      if (ai.pending is KapyCloudConsent) await ai.proceed();
+      expect(sentTitles('/ai/act'), ['Grocery list']);
+      expect(notes.byId('grocery')!.body, '$grocery\nBread');
+      expect(notes.byId('kyoto')!.body, _kyoto);
+    });
+
+    test('with no note open and none named, the change is a new note, as '
+        'before', () async {
+      act['changes'] = [];
+      act['newNote'] = {'title': 'Packing', 'body': 'Passport'};
+      final ai = await build();
+      final before = notes.allNotes.length;
+      await ask(ai, 'write a packing list for Jaipur');
+      expect(sentBody('/ai/act')['target'], isNull);
+      final answer = answerOf(ai);
+      expect(answer.act!.newNoteId, isNotNull);
+      expect(notes.allNotes.length, before + 1);
+    });
+
+    test('a note hidden while it is being changed is left alone', () async {
+      act['changes'] = [
+        {'op': 'append', 'text': 'Passport'},
+      ];
+      reply = (request) async {
+        notes.hide('kyoto');
+        return http.Response(
+          jsonEncode({
+            ...act,
+            'usage': {
+              'used': 3,
+              'limit': 500,
+              'remaining': 497,
+              'resetsAt': testNow
+                  .add(const Duration(days: 9))
+                  .toIso8601String(),
+            },
+            'credits': 1,
+          }),
+          200,
+        );
+      };
+      final ai = await build();
+      await ask(ai, 'add passport', onScreen: 'kyoto');
+      expect(notes.byId('kyoto')!.body, _kyoto);
+      expect(answerOf(ai).act?.noteId, isNot('kyoto'));
+    });
   });
 }
 

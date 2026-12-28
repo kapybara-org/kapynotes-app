@@ -5,6 +5,7 @@ import '../core/network.dart';
 import 'kapy_actions.dart';
 import 'model_day.dart';
 import 'kapy_ai.dart';
+import 'lookups.dart';
 import 'note_actions.dart';
 import 'retrieval.dart';
 
@@ -44,6 +45,8 @@ class AnswerRequest {
     this.searchAgreed,
     this.ownInstructions,
     this.answerTokens,
+    this.lookups,
+    this.rememberCheck = false,
   });
 
   final String question;
@@ -94,6 +97,16 @@ class AnswerRequest {
   /// With [searchFor], the server's mark on the notice those words came
   /// from, sent back as it came so they aren't checked again.
   final String? searchAgreed;
+
+  /// For Kapy AI Cloud alone: the lookups its model may ask this device for
+  /// before it answers, and the short refs of [notes]. Null when it may not,
+  /// as for a question with pictures.
+  final KapyLookups? lookups;
+
+  /// For Kapy AI Cloud alone: whether the question, read on this device as
+  /// saying something about the person, is also checked for a lasting fact
+  /// to keep.
+  final bool rememberCheck;
 
   static const int maxHistory = 8;
   static const int maxHistoryChars = 4000;

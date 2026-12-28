@@ -413,18 +413,15 @@ void main() {
     expect(picked(), ['Fifth', 'Fourth', 'Third']);
 
     // Its Delete, done as VoiceOver does it, picks the row and deletes it
-    // with the picks.
+    // with the picks, at once, since Undo brings them back.
     final first = node('First');
     first.owner!.performAction(
       first.id,
       SemanticsAction.customAction,
-      actions('First')['Delete 4 notes…'],
+      actions('First')['Delete 4 notes'],
     );
-    await tester.pumpAndSettle();
-    expect(picked(), ['Fifth', 'Fourth', 'Third', 'First']);
-    expect(find.text('Delete 4 notes?'), findsOneWidget);
-    await shot(tester, 'picked-delete');
-    await tester.tap(find.byKey(const ValueKey('confirm-delete')), kind: mouse);
+    await tester.pump();
+    expect(find.text('Delete 4 notes?'), findsNothing);
     // The toast goes after 3 s, so it is looked for as it arrives rather
     // than once everything has settled.
     final toast = find.text('Moved 4 notes to Recently deleted');
@@ -800,7 +797,7 @@ void main() {
     ];
     // Select leads since KAP-902, then the ways to open the note.
     expect(menu.take(3), ['Select', 'Open in new tab', 'Open to the side']);
-    expect(menu, containsAll(['Pin note', 'Delete note…']));
+    expect(menu, containsAll(['Pin note', 'Delete note']));
     expect(
       tester
           .widget<KapyMenuActionRow>(
@@ -1010,10 +1007,12 @@ void main() {
   });
 
   // A tab pinned from its menu: it comes to the front with a pin in its
-  // icon's place and keeps its ×, and Unpin tab gives it back its icon where
-  // it is.
-  testWidgets("A tab's menu: Pin tab brings the tab to the front with a pin, "
-      'and Unpin tab takes the pin away', (tester) async {
+  // icon's place and keeps its ×, and Keep tab on this day only gives it back
+  // its icon where it is.
+  testWidgets("A tab's menu: Keep tab on every day brings the tab to the "
+      'front with a pin, and Keep tab on this day only takes the pin away', (
+    tester,
+  ) async {
     await board(tester);
     await click(tester, row('Call with Arjun'));
     await click(tester, row('Reading list'));
@@ -1033,11 +1032,11 @@ void main() {
       kind: mouse,
     );
     await tester.pumpAndSettle();
-    expect(find.text('Pin tab'), findsOneWidget);
+    expect(find.text('Keep tab on every day'), findsOneWidget);
     expect(find.text('Close tab'), findsOneWidget);
     await boardShot(tester, 'tab-menu');
 
-    await click(tester, find.text('Pin tab'));
+    await click(tester, find.text('Keep tab on every day'));
     expect(shown().first.title, 'Reading list');
     expect(shown().first.pinned, isTrue);
     expect(
@@ -1052,7 +1051,7 @@ void main() {
       kind: mouse,
     );
     await tester.pumpAndSettle();
-    await click(tester, find.text('Unpin tab'));
+    await click(tester, find.text('Keep tab on this day only'));
     expect(shown().first.title, 'Reading list');
     expect(shown().first.pinned, isFalse);
     await boardShot(tester, 'tab-unpinned');
@@ -1419,7 +1418,9 @@ void main() {
     final pointer = await tester.createGesture(kind: mouse);
     await pointer.addPointer(location: spot - const Offset(24, 0));
     await pointer.moveTo(spot);
-    await Future<void>.delayed(const Duration(milliseconds: 600));
+    await Future<void>.delayed(
+      NotePreview.rest + const Duration(milliseconds: 500),
+    );
     await tester.pumpAndSettle();
     expect(card, findsOneWidget);
     expect(
@@ -1536,8 +1537,8 @@ void main() {
     await click(tester, find.byKey(const ValueKey('rail-notes')));
     await click(tester, row('5 lakh rupees'));
     await click(tester, find.byKey(const ValueKey('page-kapy-ai')));
-    expect(find.text('This note · 5 lakh rupees'), findsOneWidget);
-    await shot(tester, 'kap902-chip');
+    expect(find.byKey(const ValueKey('kapy-ai-chip')), findsNothing);
+    await shot(tester, 'kap902-panel');
   });
 
   testWidgets("KAP-377: Move to folder… on a row's menu opens its list "

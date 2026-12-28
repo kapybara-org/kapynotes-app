@@ -176,24 +176,21 @@ class HidingPart extends StatelessWidget {
 }
 
 /// Watches the pointer over the whole window for Focus mode: resting at
-/// the left edge brings back [rail], coming into the row's height at the top
-/// brings back [row], and moving away or pressing elsewhere sends them off.
-/// A part that is null stays as it is.
+/// the left edge brings back [rail], resting at the top edge brings back
+/// [row], and moving away or pressing elsewhere sends them off. A part that
+/// is null stays as it is. Both wait for the rest, so a pointer only passing,
+/// as on its way to a Mac's menu bar, brings nothing.
 class RevealEdges extends StatefulWidget {
   const RevealEdges({
     super.key,
     this.rail,
     this.row,
-    this.rowHeight = 0,
     this.rowExtent = 0,
     required this.child,
   });
 
   final EdgeReveal? rail;
   final EdgeReveal? row;
-
-  /// How far down the top edge that brings the row back reaches.
-  final double rowHeight;
 
   /// How far down the row reaches once it is back, its tabs' own row too.
   final double rowExtent;
@@ -203,7 +200,11 @@ class RevealEdges extends StatefulWidget {
   /// reaches.
   static const double edge = 10;
 
-  /// How long the pointer rests at that edge before the rail comes.
+  /// How far down from the window's top the edge that brings the row back
+  /// reaches.
+  static const double topEdge = 8;
+
+  /// How long the pointer rests at an edge before its part comes.
   static const rest = Duration(milliseconds: 200);
 
   /// How far past a part the pointer may stray before it starts to leave.
@@ -215,22 +216,30 @@ class RevealEdges extends StatefulWidget {
 
 class _RevealEdgesState extends State<RevealEdges> {
   Timer? _resting;
+  Timer? _restingAtTop;
 
   @override
   void didUpdateWidget(RevealEdges oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.rail == null) _stopResting();
+    if (widget.row == null) _stopRestingAtTop();
   }
 
   @override
   void dispose() {
     _stopResting();
+    _stopRestingAtTop();
     super.dispose();
   }
 
   void _stopResting() {
     _resting?.cancel();
     _resting = null;
+  }
+
+  void _stopRestingAtTop() {
+    _restingAtTop?.cancel();
+    _restingAtTop = null;
   }
 
   void _pointed(PointerEvent event) {
@@ -258,21 +267,29 @@ class _RevealEdgesState extends State<RevealEdges> {
       }
     }
     if (row == null) return;
-    if (at.dy <= widget.rowHeight) {
-      row.show();
-    } else if (row.shown) {
+    if (row.shown) {
+      _stopRestingAtTop();
       at.dy > widget.rowExtent + RevealEdges.slack ? row.leave() : row.stay();
+    } else if (at.dy <= RevealEdges.topEdge) {
+      _restingAtTop ??= Timer(RevealEdges.rest, () {
+        _restingAtTop = null;
+        if (mounted) widget.row?.show();
+      });
+    } else {
+      _stopRestingAtTop();
     }
   }
 
   void _left(PointerExitEvent event) {
     _stopResting();
+    _stopRestingAtTop();
     widget.rail?.leave();
     widget.row?.leave();
   }
 
   void _pressed(PointerDownEvent event) {
     _stopResting();
+    _stopRestingAtTop();
     final at = event.localPosition;
     final rail = widget.rail;
     if (rail != null && rail.shown && at.dx > rail.extent) rail.hide();

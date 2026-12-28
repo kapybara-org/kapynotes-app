@@ -2870,6 +2870,8 @@ class KapyTheme {
       // height.
       tooltipTheme: TooltipThemeData(
         waitDuration: const Duration(milliseconds: 450),
+        // A tooltip held open is a peek, not an action: no buzz (KAP-1056).
+        enableFeedback: false,
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
         textStyle: base.textTheme.bodySmall?.copyWith(
           fontSize: AppTypeScale.caption,

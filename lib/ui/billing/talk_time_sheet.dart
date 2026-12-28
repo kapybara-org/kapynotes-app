@@ -13,6 +13,7 @@ import '../touch_sheet.dart';
 import 'pro_sheet.dart';
 import 'talk_time_format.dart';
 import 'talk_time_ruler.dart';
+import '../../core/talk_in_build.dart';
 
 /// Where the talk time sheet was opened from. Only voice mode's "Add more
 /// talk time" starts a talk once the time has arrived.
@@ -32,7 +33,9 @@ Future<TalkTime?> showTalkTimeSheet(
   required Billing billing,
   required TalkTimeFrom from,
 }) async {
-  if (!billing.isSignedIn || billing.entitlements?.talkTime == null) {
+  if (!talkInBuild ||
+      !billing.isSignedIn ||
+      billing.entitlements?.talkTime == null) {
     return null;
   }
   StoreRatingScope.maybeOf(context)?.holdBack();
