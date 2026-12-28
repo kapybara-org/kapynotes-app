@@ -11,7 +11,8 @@
 // also read off that device's own screen into
 // build/screenshots/<name>-device.png. With `macos` or `windows` there,
 // under `flutter drive -d macos` or `-d windows`, it is the app's own window
-// that is read.
+// that is read, or with `screen: true` on a Mac the whole screen, menu bar
+// and open menus included.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -36,8 +37,9 @@ Future<void> main() async {
         case 'kapynotes.deviceShot':
           final name = '${event.extensionData?.data['name']}';
           final island = event.extensionData?.data['island'] == true;
+          final screen = event.extensionData?.data['screen'] == true;
           final error = _name.hasMatch(name)
-              ? await _readScreen(device, name, island: island)
+              ? await _readScreen(device, name, island: island, screen: screen)
               : 'not a screenshot name: $name';
           await service.callServiceExtension(
             'ext.kapynotes.deviceShot',
@@ -87,6 +89,87 @@ Future<void> _filmMac(int seconds) async {
     'build/screenshots/mac-film-$start.mov',
   ], mode: ProcessStartMode.detached);
   stdout.writeln('MAC_FILM started=$start seconds=$seconds');
+}
+
+/// For osascript: each item of the app's menu named by its first argument,
+/// one a line, as the menu bar holds it now: its title, whether it can be
+/// chosen, its tick and its keys; a line between groups is "-".
+const _listMenu = '''
+on run {menuName}
+  tell application "System Events"
+    tell (first application process whose name is "Kapy Notes")
+      set out to ""
+      repeat with anItem in menu items of menu 1 of menu bar item menuName of menu bar 1
+        set itemName to name of anItem
+        if itemName is missing value then
+          set out to out & "-" & linefeed
+        else
+          set mark to ""
+          try
+            set mark to (value of attribute "AXMenuItemMarkChar" of anItem) as text
+          end try
+          set keyChar to ""
+          try
+            set keyChar to (value of attribute "AXMenuItemCmdChar" of anItem) as text
+          end try
+          set mods to ""
+          try
+            set mods to (value of attribute "AXMenuItemCmdModifiers" of anItem) as text
+          end try
+          set out to out & itemName & " | enabled " & (enabled of anItem) & " | mark " & mark & " | key " & keyChar & " mods " & mods & linefeed
+        end if
+      end repeat
+      return out
+    end tell
+  end tell
+end run
+''';
+
+/// For osascript: opens the app's menu named by its first argument, as a
+/// click on the menu bar does, without waiting for the menu to close.
+const _openMenu = '''
+on run {menuName}
+  tell application "System Events"
+    tell (first application process whose name is "Kapy Notes")
+      set frontmost to true
+      ignoring application responses
+        click menu bar item menuName of menu bar 1
+      end ignoring
+    end tell
+  end tell
+end run
+''';
+
+/// The osascript holding a menu open, until `menu-close`.
+Process? _menuOpener;
+
+/// Does what [action] names to the Mac's menu bar, for a test that pictures
+/// it: `menu:<title>` prints the menu's items as `MAC_MENU <title>: …` lines
+/// and opens it, and `menu-close` closes it with esc. Returns why it could
+/// not, or null. It needs the host's permission to control the computer.
+Future<String?> _actOnMac(String action) async {
+  if (action.startsWith('menu:')) {
+    final title = action.substring(5);
+    final listed = await Process.run('osascript', ['-e', _listMenu, title]);
+    if (listed.exitCode != 0) return '$title: ${listed.stderr}'.trim();
+    for (final line in '${listed.stdout}'.trim().split(RegExp(r'[\r\n]+'))) {
+      stdout.writeln('MAC_MENU $title: $line');
+    }
+    _menuOpener = await Process.start('osascript', ['-e', _openMenu, title]);
+    await Future<void>.delayed(const Duration(seconds: 2));
+    return null;
+  }
+  if (action == 'menu-close') {
+    final closed = await Process.run('osascript', [
+      '-e',
+      'tell application "System Events" to key code 53',
+    ]);
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    _menuOpener?.kill();
+    _menuOpener = null;
+    return closed.exitCode == 0 ? null : '${closed.stderr}'.trim();
+  }
+  return 'no $action on a Mac';
 }
 
 /// The app, by its Android package and its iOS bundle identifier alike.
@@ -144,6 +227,7 @@ end run
 /// `expand:Recording paused`. An emulator's keyboard is swiped with
 /// `swipe:` and a key pressed with `key:`, as each says below.
 Future<String?> _act(String device, String action) async {
+  if (device == 'macos') return _actOnMac(action);
   if (action.startsWith('record:')) {
     return _record(device, action.substring(7));
   }
@@ -1189,9 +1273,14 @@ Future<String?> _readScreen(
   String device,
   String name, {
   bool island = false,
+  bool screen = false,
 }) async {
   final file = File('build/screenshots/$name-device.png');
   await file.parent.create(recursive: true);
+  if (device == 'macos' && screen) {
+    final read = await Process.run('screencapture', ['-x', '-m', file.path]);
+    return read.exitCode == 0 ? null : '${read.stderr}'.trim();
+  }
   if (device == 'macos') return _readMacWindow(file);
   if (device == 'windows') return _readWindowsWindow(file);
   if (_isSimulator(device)) {
