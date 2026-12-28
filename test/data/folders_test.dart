@@ -103,6 +103,42 @@ void main() {
     }
   });
 
+  test('the three notebooks notes went into last are kept, newest first, on '
+      'this device only, and a deleted one drops out', () async {
+    await folders.load();
+    final work = folders.create('Work')!;
+    final home = folders.create('Home')!;
+    final trips = folders.create('Trips')!;
+    final ideas = folders.create('Ideas')!;
+    expect(folders.recent, isEmpty);
+    folders
+      ..file(['a'], work.id)
+      ..file(['b'], home.id)
+      ..file(['c'], trips.id)
+      ..file(['d'], work.id);
+    expect(folders.recent, [work.id, trips.id, home.id]);
+    folders.file(['e'], ideas.id);
+    expect(folders.recent, [ideas.id, work.id, trips.id]);
+    folders.file(['e'], null);
+    expect(folders.recent, [ideas.id, work.id, trips.id]);
+
+    final again = FolderStore(store, now: tick);
+    await again.load();
+    expect(again.recent, [ideas.id, work.id, trips.id]);
+    expect(
+      (store.data['folders.v1']! as Map).keys,
+      unorderedEquals(['folders', 'notes']),
+      reason: 'kept beside the records the server is sent, not in them',
+    );
+    expect(folders.owed.map((record) => record.kind).toSet(), {
+      FolderRecord.kind,
+      NoteFolder.kind,
+    });
+
+    folders.delete(work.id);
+    expect(folders.recent, [ideas.id, trips.id]);
+  });
+
   group('the tree', () {
     test('folders nest, sort by name ignoring case, and know their path', () {
       final work = folders.create('Work')!;

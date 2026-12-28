@@ -7,7 +7,7 @@ import '../../data/task_board.dart';
 import '../editor/note_editor.dart';
 import '../kapy_ai/kapy_ai_parts.dart' show KapyAiIconButton;
 import '../side_panel.dart';
-import 'task_choice_cards.dart' show TaskButton, TaskInk, taskText;
+import 'task_choice_cards.dart' show TaskButton, TaskInk;
 import 'task_marks.dart' show TaskFilter;
 
 /// A list's note beside Tasks: whether it shows, how wide, which note, and
@@ -208,7 +208,10 @@ class TaskNoteToggle extends StatelessWidget {
             color: ink.secondary,
           ),
           const SizedBox(width: 6),
-          Text(label, style: taskText(13, 18, ink.secondary)),
+          Text(
+            label,
+            style: TextRole.body.inColor(ink.secondary, touch: false),
+          ),
         ],
       ),
     );

@@ -7,9 +7,11 @@ import 'package:kapy_notes/ai/kapy_memory.dart';
 import 'package:kapy_notes/ai/note_actions.dart' show kapyAiResearch;
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/appearance.dart';
+import 'package:kapy_notes/core/escape_key.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/core/toast.dart';
+import 'package:kapy_notes/core/window_chrome.dart';
 import 'package:kapy_notes/data/folders.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
@@ -41,6 +43,7 @@ import 'package:kapy_notes/ui/kapy_ai/kapy_ai_panel.dart';
 import 'package:kapy_notes/ui/window_pane.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_settings.dart';
 import 'package:kapy_notes/ui/page_pane.dart';
+import 'package:kapy_notes/ui/split_view.dart' show PageStart;
 import 'package:kapy_notes/ui/spaces_rail.dart';
 import 'package:kapy_notes/ui/settings_dialog.dart';
 import 'package:kapy_notes/ui/settings_rows.dart';
@@ -759,6 +762,38 @@ void main() {
       expect(_panel, findsNothing);
     });
 
+    testWidgets('with a tooltip showing in it, one Esc closes the panel', (
+      tester,
+    ) async {
+      EscapeKey.install();
+      notes.create(body: 'Trip budget');
+      await _pump(tester);
+      await _toggleWithKeys(tester);
+      expect(_panel, findsOneWidget);
+
+      final chats = find.descendant(
+        of: _panel,
+        matching: find.byTooltip('New chat'),
+      );
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(chats.first));
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byType(Overlay),
+          matching: find.text('New chat'),
+        ),
+        findsWidgets,
+      );
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(_panel, findsNothing);
+    }, variant: TargetPlatformVariant.desktop());
+
     testWidgets(
       'a click elsewhere in it leaves the panel focused, and Esc then '
       'closes it',
@@ -948,12 +983,40 @@ void main() {
             find.byKey(const ValueKey('kapy-ai-overlay')),
           );
           if (dock.width >= kapyAiTakesPageBelow) continue;
+          // On a Mac it starts under the row, clear of the window's buttons,
+          // and beside the rail rather than under it.
+          final start = tester
+              .widget<PageStart>(
+                find
+                    .ancestor(
+                      of: find.byType(KapyAiDock),
+                      matching: find.byType(PageStart),
+                    )
+                    .first,
+              )
+              .start;
           expect(
-            overlay.left - dock.left,
-            dock.right - overlay.right,
+            overlay.left,
+            moreOrLessEquals(dock.left + start),
             reason: 'over the whole page at $width',
           );
-          expect(overlay.left - dock.left, lessThan(16), reason: 'at $width');
+          expect(
+            dock.right - overlay.right,
+            WindowPane.inset,
+            reason: 'at $width',
+          );
+          expect(
+            overlay.overlaps(
+              Rect.fromLTWH(
+                0,
+                0,
+                WindowChrome.trafficLightsWidth,
+                WindowChrome.rowMiddle.value + WindowChrome.buttonSize / 2,
+              ),
+            ),
+            isFalse,
+            reason: "clear of the window's buttons at $width",
+          );
           expect(find.byTooltip('Back to note'), findsOneWidget);
           expect(find.byTooltip('Close'), findsNothing, reason: 'at $width');
           expect(
@@ -1052,9 +1115,18 @@ void main() {
               .left,
         ),
       );
+      // Its corners share the pane's centre: 18, less the 8 between them.
       expect(
         tester.widget(find.byKey(const ValueKey('kapy-ai-composer-card'))),
-        isA<FloatingGlass>(),
+        isA<FloatingGlass>().having((glass) => glass.radius, 'radius', 10),
+      );
+      // No line under the header: the chat fades out under it instead.
+      expect(
+        find.descendant(
+          of: _panel,
+          matching: find.byKey(const ValueKey('kapy-ai-header-edge')),
+        ),
+        findsOneWidget,
       );
     });
 
@@ -1081,10 +1153,7 @@ void main() {
       Toast.show(tester.element(_panel), 'Copied');
       await tester.pumpAndSettle();
 
-      expect(
-        tester.getCenter(notice).dx,
-        tester.getCenter(find.byType(PagePane)).dx,
-      );
+      expect(tester.getCenter(notice).dx, _pageCentre(tester));
       expect(
         tester.getRect(notice).right,
         lessThan(tester.getRect(_panel).left),
@@ -1101,10 +1170,7 @@ void main() {
       Toast.show(tester.element(_panel), 'Copied');
       await tester.pumpAndSettle();
 
-      expect(
-        tester.getCenter(notice).dx,
-        tester.getCenter(find.byType(PagePane)).dx,
-      );
+      expect(tester.getCenter(notice).dx, _pageCentre(tester));
       expect(
         tester.getRect(notice).right,
         lessThan(tester.getRect(_panel).left),
@@ -1209,14 +1275,18 @@ void main() {
           find.descendant(of: chats, matching: find.byType(KapyIcon)),
         )
         .icon;
-    Border? hairline(WidgetTester tester) {
-      final box = tester.widget<DecoratedBox>(
-        find
-            .descendant(of: header(), matching: find.byType(DecoratedBox))
-            .first,
-      );
-      return (box.decoration as BoxDecoration).border as Border?;
-    }
+
+    /// Any line drawn along the header's foot.
+    Iterable<BorderSide> hairlines(WidgetTester tester) => tester
+        .widgetList<DecoratedBox>(
+          find.descendant(of: header(), matching: find.byType(DecoratedBox)),
+        )
+        .map((box) => box.decoration)
+        .whereType<BoxDecoration>()
+        .map((decoration) => decoration.border)
+        .whereType<Border>()
+        .map((border) => border.bottom)
+        .where((side) => side != BorderSide.none);
 
     for (final (platform, size) in [
       (TargetPlatform.macOS, const Size(1500, 800)),
@@ -1248,15 +1318,8 @@ void main() {
           icon(tester).paths,
           same(HugeIcons.strokeRoundedTransactionHistory),
         );
-        expect(
-          hairline(tester),
-          Border(
-            bottom: BorderSide(
-              color: tester.element(chats).palette.separator,
-              width: 1 / tester.view.devicePixelRatio,
-            ),
-          ),
-        );
+        // No line under it: the chat fades out under it (Liquid Glass).
+        expect(hairlines(tester), isEmpty);
         expect(tester.getSize(header()).height, 52);
       });
     }
@@ -1283,7 +1346,7 @@ void main() {
         expect(style?.fontFamily, AppFonts.ui);
         expect(style?.fontSize, 17);
         expect(icon(tester), same(KapyIcons.scheduleRounded));
-        expect(hairline(tester), isNull);
+        expect(hairlines(tester), isEmpty);
         expect(tester.getSize(header()).height, 56);
       },
     );
@@ -2038,9 +2101,9 @@ void main() {
         await tester.tap(back);
         await tester.pumpAndSettle();
       }
-      await tester.tap(find.byKey(const ValueKey('home-title-folders')));
+      await tester.tap(find.byKey(const ValueKey('sidebar-menu')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('folders-drawings-tile')));
+      await tester.tap(find.byKey(const ValueKey('sidebar-place-drawings')));
       await tester.pumpAndSettle();
       await searchFromField(tester);
       expect(
@@ -2082,8 +2145,9 @@ void main() {
       final id = await openMenuOverNote(tester);
 
       await type(tester, 'sintra');
+      // Rising from the field, where the best result sits.
       for (var step = 0; step < 3; step++) {
-        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
       }
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
@@ -2392,7 +2456,7 @@ void main() {
       expect(find.text('Kapy AI online comes with Pro'), findsNothing);
       expect(
         find.text(
-          'Kapy AI online is quickest, and your chats aren’t kept there.',
+          'Kapy AI online is quickest, and Kapy keeps nothing of what it sends to answer you.',
         ),
         findsOneWidget,
       );
@@ -3227,6 +3291,20 @@ void main() {
         .widget<Text>(find.byKey(const ValueKey('kapy-ask-bar-words')))
         .data!;
 
+    for (final shows in [true, false]) {
+      testWidgets('Talk is in the box only while the server lets the account '
+          'talk (${shows ? 'it does' : 'it does not'})', (tester) async {
+        ai.talkShows = shows;
+        await pumpPhone(tester);
+        await tap(tester, bar);
+        expect(box, findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('kapy-talk')),
+          shows ? findsOneWidget : findsNothing,
+        );
+      });
+    }
+
     for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
       testWidgets('on ${platform.name}, the bar, its box, the answer and its '
           'picker name no desktop keys or clicks (KAP-115)', (tester) async {
@@ -3501,17 +3579,14 @@ void main() {
       expect(words(tester), 'Search or ask Kapy');
     });
 
-    testWidgets("Folders' and Drawings' fields still name what they search", (
-      tester,
-    ) async {
+    testWidgets("Drawings' field still names what it searches", (tester) async {
       Finder well(String words) => find.descendant(
         of: find.byKey(const ValueKey('sidebar-search-field')),
         matching: find.text(words),
       );
       await pumpPhone(tester, folders: FolderStore(store));
-      await tap(tester, find.byKey(const ValueKey('home-title-folders')));
-      expect(well('Search notebooks'), findsOneWidget);
-      await tap(tester, find.byKey(const ValueKey('folders-drawings-tile')));
+      await tap(tester, find.byKey(const ValueKey('sidebar-menu')));
+      await tap(tester, find.byKey(const ValueKey('sidebar-place-drawings')));
       expect(well('Search drawings'), findsOneWidget);
     });
 
@@ -3521,7 +3596,7 @@ void main() {
       kapyAiAvailable = false;
       await pumpPhone(tester);
       expect(words(tester), 'Search notes, tasks and events');
-      expect(find.byKey(const ValueKey('home-title-folders')), findsOneWidget);
+      expect(find.byKey(const ValueKey('sidebar-menu')), findsOneWidget);
     });
 
     testWidgets('an answer put away while it is written leaves a dot, and a '
@@ -3751,4 +3826,14 @@ void main() {
       expect(chips, findsNothing);
     });
   });
+}
+
+/// The middle of the page, past the pane with the rail and the list, which
+/// the page runs under along with the window's row on a Mac.
+double _pageCentre(WidgetTester tester) {
+  final page = tester.getRect(find.byType(PagePane));
+  final start = find.byType(PageStart).evaluate().isEmpty
+      ? page.left
+      : tester.widget<PageStart>(find.byType(PageStart)).start;
+  return (start + page.right) / 2;
 }

@@ -90,7 +90,10 @@ class KapyAiPicker extends StatelessWidget {
         ? Padding(
             key: const ValueKey('kapy-ai-device-note'),
             padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
-            child: Text(note, style: kapyText(13, 18, palette.textSecondary)),
+            child: Text(
+              note,
+              style: TextRole.body.inColor(palette.textSecondary, touch: false),
+            ),
           )
         : switch (device.status) {
             _
@@ -205,7 +208,13 @@ class _Label extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.fromLTRB(8, 8, 8, 3),
-    child: Text(text, style: kapyText(12, 16, context.palette.textSecondary)),
+    child: Text(
+      text,
+      style: TextRole.secondary.inColor(
+        context.palette.textSecondary,
+        touch: false,
+      ),
+    ),
   );
 }
 
@@ -299,11 +308,10 @@ class _Row extends StatelessWidget {
                         title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: kapyText(
-                          13,
-                          16,
+                        style: TextRole.body.inColor(
                           enabled ? palette.textPrimary : palette.textTertiary,
-                          weight: FontWeight.w400,
+                          line: 16,
+                          touch: false,
                         ),
                       ),
                       if (subline != null) ...[
@@ -312,7 +320,7 @@ class _Row extends StatelessWidget {
                           subline,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: kapyText(11.5, 16, palette.textTertiary),
+                          style: TextRole.meta.inColor(palette.textTertiary),
                         ),
                       ],
                     ],
@@ -321,11 +329,9 @@ class _Row extends StatelessWidget {
                 if (trailing != null)
                   Text(
                     trailing,
-                    style: kapyText(
-                      12,
-                      16,
+                    style: TextRole.meta.inColor(
                       palette.textTertiary,
-                      weight: FontWeight.w400,
+                      touch: false,
                     ),
                   ),
                 if (selected)
@@ -351,47 +357,118 @@ class _Row extends StatelessWidget {
 
 /// The composer's model button: the model this chat answers with, and the
 /// way to the picker.
+///
+/// With [whole] the name is never cut or swapped for a shorter one: with too
+/// little room the button gives up its icon, then its arrow, and when even
+/// the bare name will not fit, the name wraps. [nameFits] says beforehand
+/// whether the bare name fits a room, for a composer that gives the button a
+/// line of its own when it does not.
 class KapyAiModelButton extends StatelessWidget {
   const KapyAiModelButton({
     super.key,
     required this.kapyAi,
     required this.open,
     required this.onPressed,
-    this.fontSize = 12.5,
+    this.fontSize,
     this.weight = FontWeight.w400,
+    this.whole = false,
   });
 
   final KapyAi kapyAi;
   final bool open;
   final VoidCallback onPressed;
 
-  /// The phone's page sets its label as meta, 13 px at 400.
-  final double fontSize;
+  /// The phone's page sets its label as meta, 13 px at 400; without it,
+  /// [TextRole.meta]'s size.
+  final double? fontSize;
   final FontWeight weight;
+  final bool whole;
+
+  /// What the button says: the name, with the count when nothing is left.
+  String get _name => _nameOf(kapyAi);
+
+  static String _nameOf(KapyAi kapyAi) {
+    final model = kapyAi.model;
+    final spent =
+        model.kind == KapyModelKind.cloud && kapyAi.cloudUsage?.remaining == 0;
+    return spent ? '${model.plainLabel} · 0 left' : model.plainLabel;
+  }
+
+  TextStyle _style(CalcPalette palette) => kapyText(
+    fontSize ?? TextRole.meta.size,
+    16,
+    palette.textSecondary,
+    weight: weight,
+  );
+
+  /// Whether the name alone, between the button's own padding, fits [room].
+  static bool nameFits(
+    BuildContext context,
+    KapyAi kapyAi, {
+    required double room,
+    double? fontSize,
+    FontWeight weight = FontWeight.w400,
+  }) {
+    final style = kapyText(
+      fontSize ?? TextRole.meta.size,
+      16,
+      context.palette.textSecondary,
+      weight: weight,
+    );
+    return _width(context, _nameOf(kapyAi), style) + _padding <= room;
+  }
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final model = kapyAi.model;
-    final spent =
-        model.kind == KapyModelKind.cloud && kapyAi.cloudUsage?.remaining == 0;
-    final style = kapyText(fontSize, 16, palette.textSecondary, weight: weight);
-    final whole = spent ? '${model.plainLabel} · 0 left' : model.plainLabel;
+    final style = _style(palette);
+    final whole = _name;
     // With nothing left, the count is what matters; the icon says which.
-    final short = spent ? '0 left' : model.shortLabel;
+    final short = this.whole
+        ? null
+        : model.kind == KapyModelKind.cloud && kapyAi.cloudUsage?.remaining == 0
+        ? '0 left'
+        : model.shortLabel;
     return LayoutBuilder(
       builder: (context, constraints) {
+        final nameWidth = _width(context, whole, style);
+        if (this.whole) {
+          final room = constraints.maxWidth - _padding - nameWidth;
+          return _button(
+            palette,
+            model,
+            whole,
+            style,
+            icon: room >= _icon + _arrow,
+            arrow: room >= _arrow,
+            wraps: true,
+          );
+        }
         final room = constraints.maxWidth - _chrome;
-        final text = short == null || _width(context, whole, style) <= room
+        // A name is never cut short: where neither it nor its short form
+        // fits, the icon and the chevron stand alone, and the name stays in
+        // the menu and for a screen reader.
+        final text = nameWidth <= room
             ? whole
-            : short;
-        return _button(palette, model, text, style);
+            : short != null && _width(context, short, style) <= room
+            ? short
+            : null;
+        return text == null
+            ? Semantics(
+                label: whole,
+                child: _button(palette, model, null, style),
+              )
+            : _button(palette, model, text, style);
       },
     );
   }
 
   /// The button's padding, icon, chevron and the gaps between them.
-  static const double _chrome = 6 + 14 + 5 + 5 + 12 + 6;
+  static const double _padding = 6 + 6;
+  static const double _icon = 14 + 5;
+  static const double _arrow = 5 + 12;
+  static const double _chrome = _padding + _icon + _arrow;
 
   static double _width(BuildContext context, String text, TextStyle style) {
     final painter = TextPainter(
@@ -408,9 +485,12 @@ class KapyAiModelButton extends StatelessWidget {
   Widget _button(
     CalcPalette palette,
     KapyModel model,
-    String text,
-    TextStyle style,
-  ) {
+    String? text,
+    TextStyle style, {
+    bool icon = true,
+    bool arrow = true,
+    bool wraps = false,
+  }) {
     return Material(
       color: open ? palette.menuHighlight : Colors.transparent,
       borderRadius: BorderRadius.circular(AppRadii.control),
@@ -426,26 +506,33 @@ class KapyAiModelButton extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                KapyIcon(
-                  kapyModelIcon(model.kind),
-                  size: 14,
-                  color: palette.textSecondary,
-                ),
-                const SizedBox(width: 5),
-                Flexible(
-                  child: Text(
-                    text,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: style,
+                if (icon) ...[
+                  KapyIcon(
+                    kapyModelIcon(model.kind),
+                    size: 14,
+                    color: palette.textSecondary,
                   ),
-                ),
-                const SizedBox(width: 5),
-                KapyIcon(
-                  KapyIcons.chevronDownRounded,
-                  size: 12,
-                  color: palette.textTertiary,
-                ),
+                  const SizedBox(width: 5),
+                ],
+                if (text != null)
+                  Flexible(
+                    child: Text(
+                      text,
+                      maxLines: wraps ? null : 1,
+                      overflow: wraps
+                          ? TextOverflow.visible
+                          : TextOverflow.clip,
+                      style: style,
+                    ),
+                  ),
+                if (arrow) ...[
+                  const SizedBox(width: 5),
+                  KapyIcon(
+                    KapyIcons.chevronDownRounded,
+                    size: 12,
+                    color: palette.textTertiary,
+                  ),
+                ],
               ],
             ),
           ),

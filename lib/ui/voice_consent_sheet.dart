@@ -5,6 +5,7 @@ import '../core/toast.dart';
 import '../data/voice_prefs.dart';
 import '../speech/speech_api.dart';
 import '../speech/speech_errors.dart';
+import 'tonal_button.dart';
 
 /// What leaves the device, said once, without naming who does the work.
 ///
@@ -18,8 +19,8 @@ const String _audioRoute =
     'Kapy does not keep it.';
 
 const List<String> _cloudPoints = [
-  'A cloud summary sends the transcript to an AI service too. It is not kept, '
-      'and it is never used to train AI.',
+  'A cloud summary sends the transcript to an AI service too. Kapy does not '
+      'keep it either, and it is never used to train AI.',
   'Your other notes stay private.',
 ];
 
@@ -140,7 +141,7 @@ class _SpeechSheet extends StatelessWidget {
         ),
       ),
       actions: [
-        TextButton(
+        QuietTextButton(
           onPressed: () => Navigator.of(context).pop(false),
           child: Text(decline),
         ),

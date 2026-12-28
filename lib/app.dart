@@ -77,6 +77,7 @@ import 'data/auto_titles.dart';
 import 'data/engine_provider.dart';
 import 'data/folders.dart';
 import 'data/note_days.dart';
+import 'ui/drawn_window_buttons.dart';
 import 'ui/note_day_scope.dart';
 import 'ui/reminders/reminder_scope.dart';
 import 'data/layout_prefs.dart';
@@ -97,6 +98,8 @@ import 'data/store_updates.dart';
 import 'data/update_checker.dart';
 import 'data/usage_counts.dart';
 import 'images/image_picker.dart';
+import 'notify/app_reminders.dart' show launchTap, launchTapSoon;
+import 'notify/day_check_in.dart';
 import 'notify/reminder.dart';
 import 'notify/reminder_scheduler.dart';
 import 'mcp/mcp_library.dart';
@@ -152,6 +155,7 @@ class KapyNotesApp extends StatefulWidget {
     this.days,
     this.chats,
     this.reminders,
+    this.launchTap,
     this.memories,
     this.recording,
     this.kapyAi,
@@ -210,6 +214,11 @@ class KapyNotesApp extends StatefulWidget {
   /// Reminders on notes and tasks; null leaves them out. Started in `main()`,
   /// where no test runs.
   final ReminderScheduler? reminders;
+
+  /// The reminder tap that started the app, where it was read before the
+  /// app was built, as a desktop's `main()` reads it with the notes. Where
+  /// the notes are read here, the tap is read beside them.
+  final ReminderTap? launchTap;
 
   /// What Kapy AI remembers, which the account syncs; Kapy AI keeps its own
   /// where this is null.
@@ -474,6 +483,8 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     canCreate: () => widget.account?.noteLimit?.canCreate ?? true,
     isLocked: (note) => widget.account?.noteLimit?.isLocked(note) ?? false,
     taskEntry: _taskEntryAt,
+    saveTaskEntry: widget.tasks == null ? null : _saveTaskEntry,
+    catchUpTasks: _catchUpTasks,
   );
 
   /// The settings Kapy AI and connected apps read and change.
@@ -516,10 +527,14 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     hiddenReady: () => _hiddenNotesGate.isConfigured(),
     displayTime: widget.prefs.displayTime,
     taskEntry: _taskEntryAt,
+    saveTaskEntry: widget.tasks == null ? null : _saveTaskEntry,
+    catchUpTasks: _catchUpTasks,
   );
 
   TaskEntry? _taskEntryAt(Note note, TaskLine line) =>
       widget.tasks?.entryAt(note, line);
+  void _saveTaskEntry(TaskEntry entry) => widget.tasks?.index.update(entry);
+  Future<void> _catchUpTasks() async => widget.tasks?.reconcileNow();
   Future<void>? _hydration;
   Timer? _rateRefreshTimer;
   Timer? _updateCheckTimer;
@@ -668,6 +683,8 @@ class _KapyNotesAppState extends State<KapyNotesApp>
         library: _library,
         markdownNote: () => widget.prefs.markdownEnabled,
         calculator: () => _engines?.engine,
+        deviceId: () => widget.account?.deviceId ?? '',
+        talkLanguage: () => _voicePrefs?.language,
       );
     }
     final ai = _kapyAi;
@@ -730,6 +747,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       onSummarized: () => _storeRating?.summaryFinished(),
     );
     if (widget.notes.isLoaded) {
+      _openOnLaunchTap(widget.launchTap);
       _activateLoadedApp(
         intent: _launchedForShare ? LaunchIntent.share : LaunchIntent.open,
       );
@@ -765,6 +783,9 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   /// The account's data was removed from this device: what the app holds
   /// for it in memory goes as well.
   Future<void> _forgetRemovedAccount() async {
+    // The meetings folder is gone: a recording under way goes with it.
+    await _meetingRecorder?.stopAndDelete();
+    _meetingNotes?.forgetEverything();
     _kapyAi
       ?..newChat()
       ..forgetMediaWords();
@@ -784,20 +805,13 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     // A reminder tapped with the app closed opens its note first. The
     // platform has said by the time the notes are read; it is not waited on
     // for long when it has not.
-    final reminder = widget.reminders?.launched.timeout(
-      const Duration(milliseconds: 300),
-      onTimeout: () => null,
-    );
+    final reminders = widget.reminders;
+    final tapped = reminders == null ? null : launchTap(reminders, widget.days);
     await widget.notes.load();
-    final tapped = await reminder;
+    final tap = tapped == null ? null : await launchTapSoon(tapped);
     final intent = await launch;
     if (!mounted) return;
-    if (tapped != null &&
-        tapped.kind == ReminderKind.note &&
-        widget.notes.byId(tapped.noteId) != null) {
-      widget.reminders?.taps.take();
-      widget.prefs.lastOpenedNoteId = tapped.noteId;
-    }
+    _openOnLaunchTap(tap);
 
     widget.prefs.load();
     widget.shortcuts.load();
@@ -811,6 +825,37 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     // note being thrown away — so no edit path counts references, and this
     // answers the question in one place instead.
     unawaited(widget.notes.sweepBlobs());
+  }
+
+  /// The note the first page opens on, for a reminder tapped with the app
+  /// closed: a note's own note, or the entry of the day the question asked
+  /// about, made now when it has none, so the page never shows another note
+  /// first. The question's tap stays waiting, for the page to put the cursor
+  /// in it. Null opens the note the app would.
+  String? _launchNoteId;
+
+  void _openOnLaunchTap(ReminderTap? tap) {
+    if (tap == null || tap != widget.reminders?.taps.pending) return;
+    switch (tap.kind) {
+      case ReminderKind.note:
+        if (widget.notes.byId(tap.noteId) == null) return;
+        widget.reminders?.taps.take();
+        _launchNoteId = tap.noteId;
+      case ReminderKind.checkIn:
+        final checkIn = DayCheckIn(
+          prefs: widget.prefs.checkIn,
+          notes: widget.notes,
+          days: widget.days,
+        );
+        final day = checkIn.askedDay(dayOfKey(tap.recordId));
+        _launchNoteId =
+            checkIn.entryOf(day)?.id ??
+            (widget.account?.noteLimit?.canCreate ?? true
+                ? checkIn.makeEntry(day).id
+                : null);
+      case ReminderKind.task || ReminderKind.meeting:
+        return;
+    }
   }
 
   void _activateLoadedApp({
@@ -923,8 +968,8 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   /// Opens a tapped reminder in a desktop's window: its note, or Tasks with
   /// the task's Details. The window's actions are the home page's, set a
   /// frame after it mounts, so a tap that came first waits a few frames for
-  /// them. A note's tap that started the app opens as its first note (see
-  /// [_hydrateInBackground]); a phone's page opens the rest itself.
+  /// them. The note of a tap that started the app is its first page's (see
+  /// [_openOnLaunchTap]); a phone's page opens the rest itself.
   void _openReminderTap([int frames = 0]) {
     final integration = widget.desktopIntegration;
     final taps = widget.reminders?.taps;
@@ -947,6 +992,8 @@ class _KapyNotesAppState extends State<KapyNotesApp>
             window.openTask(tap.recordId);
           case ReminderKind.meeting:
             window.openMeeting(tap.recordId);
+          case ReminderKind.checkIn:
+            window.openDayEntry(dayOfKey(tap.recordId));
         }
       }),
     );
@@ -1059,7 +1106,11 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       return;
     }
     if (!mounted) return;
-    final rule = meetingRule(prefs, readMeetings: _calendars.readMeetings);
+    final rule = meetingRule(
+      prefs,
+      readMeetings: _calendars.readMeetings,
+      calendarConnected: _calendars.anyConnected,
+    );
     final notifications = _linuxNotifications();
     final recorder = _meetingRecorder = MeetingRecorder(
       audio: audio,
@@ -1072,6 +1123,14 @@ class _KapyNotesAppState extends State<KapyNotesApp>
                 await notifications.allowed() ? rule(call) : MeetingStart.never
           : rule,
       stopWithCall: () => prefs.stopWhenCallEnds,
+      callOnCalendar: () async {
+        final now = DateTime.now();
+        final events = await _calendars.readMeetings(
+          now.subtract(const Duration(hours: 12)),
+          now.add(meetingEarly),
+        );
+        return meetingOn(events, now)?.videoLink != null;
+      },
     );
     final control = _meetingControl = MeetingControl(
       recorder: recorder,
@@ -1101,7 +1160,6 @@ class _KapyNotesAppState extends State<KapyNotesApp>
         _meetingNotification = MeetingNotification(
           control: control,
           notifications: _linuxNotifications()!,
-          writtenOnDevice: _meetingsWrittenOnDevice,
           openNote: _openMeetingNote,
           activate: (token) => const MethodChannel(
             'kapynotes/meeting_control',
@@ -1129,6 +1187,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     writer
       ..placer = _placeMeeting
       ..onNews = _onMeetingNews;
+    widget.notes.sweepMeetings = writer.sweep;
     widget.desktopIntegration?.summonInstead = _openReadyMeeting;
     recorder.addListener(() => _onMeetingRecorder(recorder, writer));
     _localModels?.addListener(() => unawaited(writer.drain()));
@@ -1155,6 +1214,10 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       prefs.keepSound,
       now: DateTime.now(),
     );
+    // The launch's sweep may have run before there was a writer to ask.
+    final hydration = _hydration;
+    if (hydration != null) await hydration;
+    if (mounted) await widget.notes.sweepMeetingFolders();
   }
 
   /// GNOME on Wayland's stand-in for the control's window, reached once.
@@ -1366,10 +1429,6 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   static Future<Directory> _meetingsFolder() async =>
       Directory('${(await getApplicationSupportDirectory()).path}/meetings');
 
-  bool _meetingsWrittenOnDevice() =>
-      (_cloudAccess?.transcription.engine ?? _voicePrefs?.transcriptEngine) !=
-      TranscriptEngine.cloud;
-
   void _editMeetingLine() {
     final integration = widget.desktopIntegration;
     if (integration == null) return _meetingLineEdits.add(null);
@@ -1528,6 +1587,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     _meetingSense?.dispose();
     _meetingPanel?.dispose();
     _meetingNotification?.dispose();
+    if (_meetingNotes != null) widget.notes.sweepMeetings = null;
     _meetingNotes?.dispose();
     _meetingControl?.dispose();
     _meetingRecorder?.dispose();
@@ -1705,7 +1765,11 @@ class _KapyNotesAppState extends State<KapyNotesApp>
             final solid = !_glassBehindWindow || asks;
             Widget result = TitleBarBrightness(
               child: FocusRing(
-                child: FocusReveal(child: child ?? const SizedBox.shrink()),
+                child: FocusReveal(
+                  child: DrawnWindowButtons(
+                    child: child ?? const SizedBox.shrink(),
+                  ),
+                ),
               ),
             );
             if (widget.prefs.transparencyEnabled && solid) {
@@ -1797,6 +1861,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
                     reminderTaps: widget.desktopIntegration == null
                         ? widget.reminders?.taps
                         : null,
+                    openingNoteId: _launchNoteId,
                     store: widget.store,
                     welcomeNoteId: _welcomeNoteId,
                     launchIntent: _launchIntent,
@@ -1859,11 +1924,16 @@ class _KapyNotesAppState extends State<KapyNotesApp>
               panel: meetingPanel,
               control: meetingControl,
               level: meetingRecorder.level,
-              writtenOnDevice: _meetingsWrittenOnDevice,
               onEditLine: _editMeetingLine,
               onOpenNotes: _openMeetingNotes,
               onMicrophoneSettings: _openMicrophoneSettings,
               onOpenNote: _openMeetingNote,
+              increaseContrast: () =>
+                  widget.prefs.increaseContrast ?? _systemAsksForContrast,
+              contrastChanges: Listenable.merge([
+                widget.prefs.increaseContrastListenable,
+                _systemContrast,
+              ]),
             ),
       child: withMcp,
     );
@@ -1884,6 +1954,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
           isTaken: integration.isTaken,
           noteLimit: widget.account?.noteLimit,
           recording: _recording,
+          meetings: integration.meetings,
           now: widget.notes.now,
         ),
       ),

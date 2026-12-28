@@ -232,8 +232,11 @@ class MeetingPrefs extends ChangeNotifier {
     if (label == null) return;
     apps[id] = {...before, 'name': label, 'used': at.millisecondsSinceEpoch};
     if (apps.length > appsMax) {
-      final oldest = apps.entries.toList()
-        ..sort((a, b) => _used(a.value).compareTo(_used(b.value)));
+      // One turned off stays off: it is never the one let go.
+      final oldest = [
+        for (final entry in apps.entries)
+          if (_map(entry.value)['on'] != false) entry,
+      ]..sort((a, b) => _used(a.value).compareTo(_used(b.value)));
       for (final entry in oldest.take(apps.length - appsMax)) {
         apps.remove(entry.key);
       }

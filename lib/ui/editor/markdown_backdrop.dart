@@ -253,14 +253,28 @@ class RenderMarkdownBackdrop extends RenderBox {
     // boxes already account for its scroll offset.
     final fieldOrigin = box.localToGlobal(Offset.zero);
     final origin = globalToLocal(fieldOrigin);
-    final visible = origin & box.size;
+    // The field's lines go on under the row and the bar at the page's foot,
+    // and so does what is drawn behind them.
+    final bleed = field.bleed;
+    final visible = Rect.fromLTRB(
+      origin.dx,
+      origin.dy - bleed.top,
+      origin.dx + box.size.width,
+      origin.dy + box.size.height + bleed.bottom,
+    );
     double rowY(double y) => origin.dy + y;
 
     // Only what is on screen. A long note can hold thousands of bullets, and
     // each one asked about below is a layout query.
-    final firstShown = field.positionAt(fieldOrigin).offset;
+    final firstShown = field
+        .positionAt(fieldOrigin - Offset(0, bleed.top))
+        .offset;
     final lastShown = field
-        .positionAt(fieldOrigin + box.size.bottomRight(Offset.zero))
+        .positionAt(
+          fieldOrigin +
+              box.size.bottomRight(Offset.zero) +
+              Offset(0, bleed.bottom),
+        )
         .offset;
     bool onScreen(int start, int end) =>
         end >= firstShown && start <= lastShown + 1;
@@ -289,15 +303,25 @@ class RenderMarkdownBackdrop extends RenderBox {
           _paintCode(canvas, field, block, left, right, top, bottom, rowY);
         case MarkdownBlockKind.quote:
           // Paper's bar: in the column, with the words past it and 2px of
-          // room above and below.
+          // room above and below. Against a line of writing straight above
+          // or below, a result's pill among them, it stops short of its own
+          // row's edge instead, so the two never touch.
           final x = left;
-          const room = 2.0;
+          final text = _analysis.text;
+          final flushAbove =
+              block.start > 1 &&
+              text.codeUnitAt(block.start - 1) == _newline &&
+              text.codeUnitAt(block.start - 2) != _newline;
+          final flushBelow =
+              block.end + 1 < text.length &&
+              text.codeUnitAt(block.end) == _newline &&
+              text.codeUnitAt(block.end + 1) != _newline;
           canvas.drawRRect(
             RRect.fromLTRBR(
               x,
-              top - room,
+              top + (flushAbove ? _quoteInset : -_quoteRoom),
               x + 3,
-              bottom + room,
+              bottom - (flushBelow ? _quoteInset : -_quoteRoom),
               const Radius.circular(2),
             ),
             Paint()..color = colors.quoteBar,
@@ -514,6 +538,12 @@ class RenderMarkdownBackdrop extends RenderBox {
 
   /// Paper's link chip is 28 tall.
   static const double _chipHeight = 28;
+
+  /// How far a quote's bar reaches past its rows, and how far inside them it
+  /// stops against a line of writing straight above or below.
+  static const double _quoteRoom = 2;
+  static const double _quoteInset = 4;
+  static const int _newline = 0x0A;
 
   /// The link icon of a chip, with its top left at [at]: the app's own link
   /// icon, whose paths are all absolute moves, lines and curves in a 24px

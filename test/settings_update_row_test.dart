@@ -1,15 +1,20 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:kapy_notes/core/app_image.dart';
 import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/data/appimage_update_installer.dart';
 import 'package:kapy_notes/data/update_checker.dart';
 import 'package:kapy_notes/data/update_installer.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fake_update_installer.dart';
+import 'update_test_fixtures.dart';
 import 'support/update_row.dart';
 import 'test_fonts.dart';
 
@@ -477,6 +482,187 @@ void main() {
       );
     });
 
+    group('from an AppImage it can replace', () {
+      setUp(() => AppPlatform.debugIsReplaceableAppImageOverride = true);
+      tearDown(() => AppPlatform.debugIsReplaceableAppImageOverride = null);
+
+      testWidgets('downloads in the background and restarts into the '
+          'release, with the same words and switch as Windows', (tester) async {
+        final store = UpdateRowStore()..seedCheck(linux: true, appImage: true);
+        final launched = mockLaunches();
+        final installer = FakeUpdateInstaller();
+        AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
+        addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+        final updates = updateRowChecker(store, installer: installer);
+        await updates.checkIfDue();
+        await pumpUpdateRow(
+          tester,
+          store,
+          updates,
+          platform: TargetPlatform.linux,
+        );
+
+        expectRow(
+          tester,
+          title: 'Downloading version 1.0.1',
+          status: '50% · Current 1.0.0',
+        );
+        expect(find.byKey(const ValueKey('update-auto-download')), findsOne);
+        expect(
+          find.text(
+            'Checks for updates daily and downloads them in the background. '
+            'A downloaded update installs when you choose Update and restart.',
+          ),
+          findsOne,
+        );
+
+        installer.finish();
+        await tester.pumpAndSettle();
+        expectRow(
+          tester,
+          title: 'Version 1.0.1 is ready',
+          button: 'Update and restart',
+        );
+        await tester.tap(action());
+        await tester.pump();
+        expect(installer.installs, 1);
+        expectRow(tester, title: 'Restarting to update');
+        expect(launched, isEmpty, reason: 'no browser');
+      });
+
+      // The real installer on a real AppImage, so the feed alone decides
+      // whether this computer has a package. Nothing is downloaded.
+      UpdateChecker withFeed(UpdateRowStore store, Object? appImage) {
+        final folder = Directory.systemTemp.createTempSync('kn-row');
+        addTearDown(() => folder.deleteSync(recursive: true));
+        final file = File('${folder.path}/Kapy Notes.AppImage')
+          ..writeAsBytesSync(testAppImage(testX64));
+        const LinuxFiles().setPermissions(file.path, 0x1ED);
+        final running = RunningAppImage.detect(
+          environment: {'APPIMAGE': file.path, 'APPDIR': '/tmp/.mount_KapyNo1'},
+          executable: '/tmp/.mount_KapyNo1/usr/lib/kapynotes/kapynotes',
+          architecture: 'x86_64',
+        )!;
+        return updateRowChecker(
+          store,
+          installer: AppImageUpdateInstaller(
+            appImage: running,
+            client: MockClient((_) async => fail('nothing downloads')),
+          ),
+          client: MockClient(
+            (_) async => http.Response(
+              jsonEncode({
+                'version': '1.0.1',
+                'build': 2,
+                'notesUrl': 'https://example.test/notes',
+                'downloadUrl': 'https://example.test/linux',
+                'appImage': ?appImage,
+              }),
+              200,
+            ),
+          ),
+        );
+      }
+
+      for (final (feed, appImage) in [
+        ('with no AppImages', null),
+        (
+          'with no AppImage for this processor',
+          {
+            'aarch64': {
+              'url': 'https://example.test/KapyNotes-aarch64.AppImage',
+              'length': 1024,
+              'dsaSignature': 'c2lnbmF0dXJl',
+            },
+          },
+        ),
+      ]) {
+        testWidgets('a release $feed says so, and Download opens its page', (
+          tester,
+        ) async {
+          final store = UpdateRowStore();
+          final launched = mockLaunches();
+          AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
+          addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+          final updates = withFeed(store, appImage);
+          await updates.checkIfDue();
+          await pumpUpdateRow(
+            tester,
+            store,
+            updates,
+            platform: TargetPlatform.linux,
+          );
+
+          expectRow(
+            tester,
+            title: 'Version 1.0.1 available',
+            status: 'Current 1.0.0',
+            button: 'Download',
+          );
+          expect(
+            find.text(
+              "This AppImage can't update itself to the new version. "
+              'Download opens it in your browser, to use in place of this one.',
+            ),
+            findsOne,
+          );
+
+          await tester.tap(action());
+          await tester.pumpAndSettle();
+          expect(
+            launched.single,
+            containsPair('url', 'https://example.test/linux'),
+          );
+          expectRow(
+            tester,
+            title: 'Version 1.0.1 available',
+            status: 'Current 1.0.0',
+            button: 'Download',
+          );
+          updates.dispose();
+        });
+      }
+
+      testWidgets('with automatic downloads off, Download fetches it in the '
+          'app rather than opening the page', (tester) async {
+        final store = UpdateRowStore()
+          ..put('updates.autoDownload.v1', false)
+          ..seedCheck(linux: true, appImage: true);
+        final launched = mockLaunches();
+        final installer = FakeUpdateInstaller();
+        await pumpUpdateRow(
+          tester,
+          store,
+          updateRowChecker(store, installer: installer),
+          platform: TargetPlatform.linux,
+        );
+
+        expectRow(
+          tester,
+          title: 'Version 1.0.1 available',
+          status: 'Current 1.0.0',
+          button: 'Download',
+        );
+        expect(
+          find.text(
+            'Checks for updates daily. Nothing downloads until you choose '
+            'Download.',
+          ),
+          findsOne,
+        );
+
+        await tester.tap(action());
+        await tester.pump();
+        expect(installer.downloads.single.appImages.keys, ['x86_64']);
+        expect(launched, isEmpty);
+        expectRow(
+          tester,
+          title: 'Downloading version 1.0.1',
+          status: '50% · Current 1.0.0',
+        );
+      });
+    });
+
     testWidgets('a Flatpak has no row, because Flatpak does the updating', (
       tester,
     ) async {
@@ -495,6 +681,55 @@ void main() {
       expect(
         find.textContaining('Flatpak keeps Kapy Notes up to date'),
         findsOne,
+      );
+    });
+
+    testWidgets('a .deb with its apt source has no row and no Download, '
+        "because the system's updates bring new versions", (tester) async {
+      AppPlatform.debugIsUpdatedByAptOverride = true;
+      addTearDown(() => AppPlatform.debugIsUpdatedByAptOverride = null);
+      final store = UpdateRowStore()..seedCheck(linux: true);
+      await pumpUpdateRow(
+        tester,
+        store,
+        updateRowChecker(store),
+        platform: TargetPlatform.linux,
+      );
+
+      expect(action(), findsNothing);
+      expect(find.text('Version 1.0.1 available'), findsNothing);
+      expect(find.byKey(const ValueKey('update-auto-download')), findsNothing);
+      expect(
+        find.text(
+          "Your system's software updates keep Kapy Notes up to date, "
+          'along with your other apps.',
+        ),
+        findsOne,
+      );
+    });
+
+    testWidgets('a .deb whose source was taken out keeps Download', (
+      tester,
+    ) async {
+      AppPlatform.debugIsUpdatedByAptOverride = false;
+      addTearDown(() => AppPlatform.debugIsUpdatedByAptOverride = null);
+      final store = UpdateRowStore()..seedCheck(linux: true);
+      await pumpUpdateRow(
+        tester,
+        store,
+        updateRowChecker(store),
+        platform: TargetPlatform.linux,
+      );
+
+      expectRow(
+        tester,
+        title: 'Version 1.0.1 available',
+        status: 'Current 1.0.0',
+        button: 'Download',
+      );
+      expect(
+        find.textContaining("Your system's software updates"),
+        findsNothing,
       );
     });
   });

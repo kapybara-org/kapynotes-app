@@ -58,6 +58,7 @@ class MeetingNoteRecord extends StatelessWidget {
     final time = switch (control.face) {
       ControlStarted(:final recorded) => recorded,
       ControlLive(:final time) => time,
+      ControlStillThere(:final recorded) => recorded,
       _ => Duration.zero,
     };
     final words = controlTime(time);
@@ -98,8 +99,10 @@ class MeetingNoteRecord extends StatelessWidget {
           key: const ValueKey('note-meeting-stop-and-delete'),
           phone: phone,
           label: 'Stop and delete',
-          semantics: 'Stop and delete. Deletes the recording and its notes',
-          tooltip: 'Deletes the recording and its notes',
+          semantics:
+              'Stop and delete. Deletes what was recorded so far. Your own '
+              'notes stay',
+          tooltip: 'Deletes what was recorded so far. Your own notes stay',
           color: context.palette.dangerText,
           lead: KapyIcon(
             KapyIcons.deleteOutlined,

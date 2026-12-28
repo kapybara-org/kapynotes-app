@@ -274,7 +274,7 @@ void main() {
         'Edit',
         'Copy text',
         'Open task',
-        'Remove',
+        'Delete',
       ]) {
         expect(find.byKey(ValueKey('task-menu-$entry')), findsOneWidget);
       }
@@ -593,7 +593,7 @@ void main() {
         'Do now',
         'Mark done',
         'Copy text',
-        'Remove',
+        'Delete',
       ]) {
         expect(find.byKey(ValueKey('task-menu-$entry')), findsOneWidget);
       }

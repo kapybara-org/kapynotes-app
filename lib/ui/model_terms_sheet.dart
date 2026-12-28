@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../core/theme.dart';
 import '../core/toast.dart';
 import '../speech/local_models.dart';
+import 'tonal_button.dart';
 
 /// Asks somebody to agree to a model's licence before it is downloaded.
 ///
@@ -47,7 +48,7 @@ class _ModelTermsDialog extends StatelessWidget {
           children: [
             Text(
               terms.summary,
-              style: TextStyle(fontSize: 13, color: palette.textSecondary),
+              style: TextRole.body.style(palette, color: palette.textSecondary),
             ),
             const SizedBox(height: 14),
             for (final link in terms.links)
@@ -64,7 +65,7 @@ class _ModelTermsDialog extends StatelessWidget {
         ),
       ),
       actions: [
-        TextButton(
+        QuietTextButton(
           key: const ValueKey('model-terms-cancel'),
           onPressed: () => Navigator.of(context).pop(false),
           child: const Text('Cancel'),
@@ -103,7 +104,10 @@ class _TermsLink extends StatelessWidget {
             const SizedBox(width: 6),
             Text(
               label,
-              style: TextStyle(fontSize: 12.5, color: palette.accentText),
+              style: TextRole.secondary.style(
+                palette,
+                color: palette.accentText,
+              ),
             ),
           ],
         ),

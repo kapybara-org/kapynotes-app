@@ -55,6 +55,35 @@ void main() {
     expect(back.gaps, [(960000, 180000)]);
   });
 
+  test('one that stopped by itself says so, and reads back so', () {
+    final plain = _ref();
+    expect(plain.toJson().containsKey('stoppedQuiet'), isFalse);
+    final quiet = NoteMeetingRef(
+      offset: plain.offset,
+      hash: plain.hash,
+      key: plain.key,
+      startedAt: plain.startedAt,
+      durationMs: plain.durationMs,
+      stage: plain.stage,
+      stoppedQuiet: true,
+    );
+    final back =
+        NoteAttachmentRef.fromJson(jsonDecode(jsonEncode(quiet.toJson())))
+            as NoteMeetingRef;
+    expect(back.stoppedQuiet, isTrue);
+    expect(back, quiet);
+    expect(back.copyWith(stage: MeetingNoteStage.outline).stoppedQuiet, isTrue);
+    final same = NoteMeetingRef(
+      offset: plain.offset,
+      hash: plain.hash,
+      key: plain.key,
+      startedAt: plain.startedAt,
+      durationMs: plain.durationMs,
+      stage: plain.stage,
+    );
+    expect(quiet, isNot(same));
+  });
+
   test('two outlines are the same only when everything in them is', () {
     MeetingOutline outline({
       String summary = 'Launch moves a week.',

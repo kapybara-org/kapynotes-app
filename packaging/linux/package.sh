@@ -509,6 +509,19 @@ Description: notes where every line is a live calculator
  Staying signed in needs a keyring running on this computer, GNOME Keyring
  or KWallet. Without one, sign-in lasts until you quit.
 EOF
+# The apt repository the .deb adds: apt/postinst and apt/postrm say when.
+# APT_SINCE is the first release whose .deb adds it, so an upgrade from any
+# version before it adds the source once, and one from it or later never does.
+APT_SINCE="1.38.0"
+APT_KEY="$HERE/apt/kapynotes-archive-keyring.asc"
+[[ -s "$APT_KEY" ]] || die "no $APT_KEY: the apt repository's public key, from make_apt_key.sh"
+install -d -m 0755 "$PKG/usr/share/kapynotes"
+install -m 0644 "$APT_KEY" "$PKG/usr/share/kapynotes/kapynotes-archive-keyring.asc"
+sed -e "s/@SINCE@/$APT_SINCE/" -e "s/@ARCH@/$DEBARCH/" "$HERE/apt/postinst" >"$PKG/DEBIAN/postinst"
+install -m 0755 "$HERE/apt/postrm" "$PKG/DEBIAN/postrm"
+chmod 0755 "$PKG/DEBIAN/postinst"
+! grep -q '@[A-Z]*@' "$PKG/DEBIAN/postinst" || die "postinst still has a placeholder"
+
 (cd "$PKG" && find usr -type f -print0 | sort -z | xargs -0 md5sum) >"$PKG/DEBIAN/md5sums"
 chmod 0644 "$PKG/DEBIAN/control" "$PKG/DEBIAN/md5sums"
 

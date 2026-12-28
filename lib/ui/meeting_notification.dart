@@ -6,6 +6,7 @@ import 'package:clock/clock.dart';
 import 'package:dbus/dbus.dart';
 import 'package:flutter/foundation.dart';
 
+import '../core/region_time.dart';
 import '../meetings/meeting_control.dart';
 import 'meeting_control.dart';
 
@@ -322,7 +323,6 @@ class MeetingNotification {
   MeetingNotification({
     required this.control,
     required this.notifications,
-    required this.writtenOnDevice,
     required this.openNote,
     this.activate,
   }) {
@@ -337,7 +337,6 @@ class MeetingNotification {
 
   final MeetingControl control;
   final DesktopNotifications notifications;
-  final bool Function() writtenOnDevice;
 
   /// Brings the window forward with a note in it: Notes are ready's Open.
   final ValueChanged<String> openNote;
@@ -397,10 +396,7 @@ class MeetingNotification {
     ControlHidden() => null,
     ControlAsking(:final call, :final meeting) => DesktopNotice(
       title: askingTitle(call.name, meeting),
-      body: askingLines(
-        meeting,
-        writtenOnDevice: writtenOnDevice(),
-      ).where((line) => line.isNotEmpty).join('\n'),
+      body: askingLines(meeting).where((line) => line.isNotEmpty).join('\n'),
       actions: const [('not-now', 'Not now'), ('record', 'Record')],
       urgency: NoticeUrgency.critical,
     ),
@@ -424,6 +420,13 @@ class MeetingNotification {
       title: 'Recording',
       body: line == null ? '' : 'Line copied',
       actions: const [('off-the-record', 'Off the record'), ('stop', 'Stop')],
+      urgency: NoticeUrgency.critical,
+      resident: true,
+    ),
+    ControlStillThere(:final inCall, :final stopsAt) => DesktopNotice(
+      title: stillThereTitle(inCall: inCall),
+      body: stillThereLines(clockTime(stopsAt)).join('\n'),
+      actions: const [('stop', 'Stop'), ('keep-recording', 'Keep recording')],
       urgency: NoticeUrgency.critical,
       resident: true,
     ),
@@ -512,7 +515,7 @@ class MeetingNotification {
         control.notNow();
       case ControlStarted(byItself: true):
         await control.dontRecord();
-      case ControlStarted() || ControlLive():
+      case ControlStarted() || ControlLive() || ControlStillThere():
         await control.stop();
       case ControlFailed():
         control.dismiss();
@@ -564,6 +567,8 @@ class MeetingNotification {
         unawaited(control.offTheRecord());
       case 'resume':
         unawaited(control.resume());
+      case 'keep-recording':
+        control.keepRecording();
       case 'stop':
         unawaited(control.stop());
       case 'open':
@@ -599,7 +604,7 @@ class MeetingNotification {
         control.notNow();
       case ControlFailed():
         control.dismiss();
-      case ControlStarted() || ControlLive():
+      case ControlStarted() || ControlLive() || ControlStillThere():
         final now = clock.now();
         final back = _cameBackAt;
         final within = why == NoticeClosed.dismissed

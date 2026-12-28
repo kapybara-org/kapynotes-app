@@ -86,18 +86,31 @@ void main() {
             ..success({'type': 'started'})
             ..success('nonsense')
             ..success({'type': 'ended', 'pid': 501})
+            ..success({
+              'type': 'playing',
+              'pid': 640,
+              'playing': true,
+              'onItsMicrophoneOnly': true,
+            })
+            ..success({'type': 'playing', 'pid': 641, 'playing': true})
             ..endOfStream();
         },
       ),
     );
     final changes = await PlatformMeetingAudio().calls.toList();
-    expect(changes, hasLength(2));
+    expect(changes, hasLength(4));
     expect(changes[0], isA<CallStarted>());
     expect(changes[0].app.bundleId, 'us.zoom.xos');
     expect(changes[0].app.name, 'zoom.us');
     expect(changes[1], isA<CallEnded>());
     expect(changes[1].app, changes[0].app);
     expect(changes[1].app.bundleId, '');
+    final headset = changes[2] as CallPlaying;
+    expect(headset.playing, isTrue);
+    expect(headset.onItsMicrophoneOnly, isTrue);
+    final speakers = changes[3] as CallPlaying;
+    expect(speakers.playing, isTrue);
+    expect(speakers.onItsMicrophoneOnly, isFalse);
   });
 
   test('recording events', () async {

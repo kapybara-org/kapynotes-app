@@ -166,10 +166,10 @@ void main() {
         tasks.requestSheet(room().id);
         await tester.pumpAndSettle();
         expect(find.byType(TaskEditor), findsOneWidget);
-        expect(find.text('Add a time'), findsOneWidget);
+        expect(find.text('Pick a day…'), findsOneWidget);
         expect(timeIn(room()), findsNothing);
 
-        await tester.tap(find.byKey(const ValueKey('task-time-row')));
+        await tester.tap(find.text('When'));
         await tester.pumpAndSettle();
         expect(find.byKey(const ValueKey('when-popover')), findsOneWidget);
         await tester.tap(find.byKey(const ValueKey('when-time-900')));
@@ -204,7 +204,7 @@ void main() {
       await pumpScreen(tester);
       tasks.requestSheet(room().id);
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('task-time-row')));
+      await tester.tap(find.text('When'));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('when-time-720')));
       await tester.tap(find.byKey(const ValueKey('when-remind')));
@@ -228,7 +228,8 @@ void main() {
       await settle(tester);
     });
 
-    testWidgets('✕ takes the time away, and Undo puts it back', (tester) async {
+    testWidgets('✕ takes the time away, keeping the day, and Undo puts it '
+        'back', (tester) async {
       await setUpTasks();
       final time = TaskTime(DateTime(2026, 11, 17), 900, alert: true);
       tasks.setTime(room(), time);
@@ -239,6 +240,8 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('task-time-clear')));
       await tester.pumpAndSettle();
       expect(timeOf(room()), isNull);
+      expect(tasks.index.byId(room().id)!.onDay, DateTime(2026, 11, 17));
+      expect(find.byKey(const ValueKey('task-time-day')), findsOneWidget);
       expect(find.text('Add a time'), findsOneWidget);
       expect(find.text('Reminder removed'), findsOneWidget);
       await tester.tap(find.text('Undo'));
@@ -349,7 +352,7 @@ void main() {
       tasks.requestSheet(room().id);
       await tester.pumpAndSettle();
       expect(find.byType(TaskEditor), findsOneWidget);
-      expect(find.text('Add a time'), findsOneWidget);
+      expect(find.text('Pick a day…'), findsOneWidget);
       await settle(tester);
     });
   });

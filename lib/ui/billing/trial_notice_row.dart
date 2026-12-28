@@ -1,9 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../billing/trial_notice.dart';
-import '../../core/platform.dart';
-import '../../core/theme.dart';
-import '../compact_icon_button.dart';
+import '../list_notice_card.dart';
 import '../store_rating_scope.dart';
 
 const _months = [
@@ -70,6 +68,24 @@ class TrialNoticeRow extends StatelessWidget {
 
   final DateTime Function()? now;
 
+  Widget _card(TrialEnding ending) {
+    final (title, body) = trialNoticeWords(ending, (now ?? DateTime.now)());
+    return ListNoticeCard(
+      name: 'trial-notice',
+      title: title,
+      body: body,
+      action: (
+        'See Pro',
+        () {
+          notice.close();
+          onSeePro();
+        },
+      ),
+      actionKey: const ValueKey('trial-notice-see-pro'),
+      onClose: notice.close,
+    );
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: notice,
@@ -81,144 +97,8 @@ class TrialNoticeRow extends StatelessWidget {
         alignment: Alignment.topCenter,
         child: ending == null
             ? const SizedBox(width: double.infinity)
-            : HoldsRatingBack(
-                child: _Card(
-                  ending: ending,
-                  now: (now ?? DateTime.now)(),
-                  onSeePro: () {
-                    notice.close();
-                    onSeePro();
-                  },
-                  onClose: notice.close,
-                ),
-              ),
+            : HoldsRatingBack(child: _card(ending)),
       );
     },
   );
-}
-
-class _Card extends StatelessWidget {
-  const _Card({
-    required this.ending,
-    required this.now,
-    required this.onSeePro,
-    required this.onClose,
-  });
-
-  final TrialEnding ending;
-  final DateTime now;
-  final VoidCallback onSeePro;
-  final VoidCallback onClose;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    final phone = !AppPlatform.hasPointer;
-    final (title, body) = trialNoticeWords(ending, now);
-    return Padding(
-      key: const ValueKey('trial-notice'),
-      padding: phone
-          ? const EdgeInsets.fromLTRB(20, 4, 20, 8)
-          : const EdgeInsets.fromLTRB(16, 0, 16, 10),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: palette.cardBackground,
-          borderRadius: BorderRadius.circular(
-            phone ? AppRadii.phoneList : AppRadii.card,
-          ),
-        ),
-        child: Padding(
-          padding: phone
-              ? const EdgeInsets.fromLTRB(16, 2, 4, 4)
-              : const EdgeInsets.fromLTRB(14, 6, 2, 10),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Padding(
-                  // The ×'s target is centred on the title's first line.
-                  padding: EdgeInsets.only(top: phone ? 10 : 5),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: chromeStyle(
-                          size: phone ? 15 : 13,
-                          line: phone ? 20 : 18,
-                          weight: AppWeight.medium,
-                          color: palette.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        body,
-                        style: chromeStyle(
-                          size: phone ? 14 : 12,
-                          line: phone ? 19 : 16,
-                          weight: AppWeight.regular,
-                          color: palette.textSecondary,
-                        ),
-                      ),
-                      SizedBox(height: phone ? 10 : 8),
-                      _SeePro(phone: phone, onPressed: onSeePro),
-                    ],
-                  ),
-                ),
-              ),
-              CompactIconButton(
-                key: const ValueKey('trial-notice-close'),
-                icon: KapyIcon(
-                  KapyIcons.closeRounded,
-                  size: 14,
-                  color: palette.textTertiary,
-                ),
-                tooltip: 'Close',
-                semanticLabel: 'Close',
-                extent: phone ? 40 : 28,
-                radius: phone ? 20 : AppRadii.control,
-                foregroundColor: palette.textTertiary,
-                onPressed: onClose,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// See Pro: the notice's one action, in the accent on a tonal fill, as the
-/// update notice's Update is.
-class _SeePro extends StatelessWidget {
-  const _SeePro({required this.phone, required this.onPressed});
-
-  final bool phone;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    return TextButton(
-      key: const ValueKey('trial-notice-see-pro'),
-      onPressed: onPressed,
-      style: TextButton.styleFrom(
-        minimumSize: Size(0, phone ? 32 : 26),
-        padding: EdgeInsets.symmetric(horizontal: phone ? 12 : 10),
-        tapTargetSize: phone
-            ? MaterialTapTargetSize.padded
-            : MaterialTapTargetSize.shrinkWrap,
-        backgroundColor: palette.tonalBackground,
-        foregroundColor: palette.accentText,
-        textStyle: chromeStyle(
-          size: phone ? 14 : 12,
-          line: phone ? 18 : 16,
-          weight: AppWeight.medium,
-          color: palette.accentText,
-        ),
-        shape: const StadiumBorder(),
-      ),
-      child: const Text('See Pro'),
-    );
-  }
 }

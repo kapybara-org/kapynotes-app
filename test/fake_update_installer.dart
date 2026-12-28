@@ -22,6 +22,9 @@ class FakeUpdateInstaller implements UpdateInstaller {
 
   /// What [restore] finds: a download an earlier run finished.
   StagedUpdate? onDisk;
+
+  /// What [hasPackageFor] answers for every release.
+  bool hasPackage = true;
   int installs = 0;
   Object? installError;
 
@@ -46,6 +49,9 @@ class FakeUpdateInstaller implements UpdateInstaller {
 
   void fail(String message) =>
       _pending!.completeError(UpdateInstallerException(message));
+
+  @override
+  bool hasPackageFor(AvailableUpdate update) => hasPackage;
 
   @override
   Future<StagedUpdate?> restore(AvailableUpdate update) async => onDisk;

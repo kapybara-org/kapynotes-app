@@ -37,6 +37,20 @@
          the live translation. -->
     <string name="recording_live_hidden">Unlock to see the live text</string>
 
+    <!-- A talk with Kapy carrying on with the screen locked or another app
+         open, and the setting it is listed under. Never what was said. -->
+    <string name="talk_channel">Talking with Kapy</string>
+    <string name="talk_channel_description">Shows your talk with Kapy while the screen is locked or another app is open.</string>
+    <string name="talk_title">Talking with Kapy</string>
+    <string name="talk_listening">Listening</string>
+    <string name="talk_thinking">Thinking</string>
+    <string name="talk_speaking">Speaking</string>
+    <string name="talk_paused">Paused</string>
+    <string name="talk_muted">Muted</string>
+    <string name="talk_mute">Mute</string>
+    <string name="talk_unmute">Unmute</string>
+    <string name="talk_end">End</string>
+
     <!-- Remove noise carrying on out of sight, and the setting it is listed
          under. -->
     <string name="noise_channel">Remove noise</string>

@@ -155,7 +155,7 @@ Future<void> main(List<String> args) async {
       case RecordingFailed(:final code):
         say('failed: $code');
         if (!ended.isCompleted) ended.complete('failed');
-      case CallSilence():
+      case CallSilence() || VoicesWatched() || VoiceHeard():
         break;
     }
   });

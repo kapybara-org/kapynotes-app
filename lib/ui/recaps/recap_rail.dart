@@ -301,12 +301,10 @@ class RecapDayTitle extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final date = this.date;
-    final labelStyle = chromeStyle(
-      size: 17,
-      line: 22,
-      weight: AppWeight.semibold,
-      color: palette.textPrimary,
+    final labelStyle = TextRole.title.style(
+      palette,
       tabular: true,
+      touch: true,
     );
     final words = Text(
       label,
@@ -403,12 +401,10 @@ class RecapPeriodCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final countsStyle = chromeStyle(
-      size: 13,
-      line: 16,
-      weight: AppWeight.regular,
-      color: palette.textSecondary,
+    final countsStyle = TextRole.control.inColor(
+      palette.textSecondary,
       tabular: true,
+      touch: false,
     );
     final words = Column(
       mainAxisSize: MainAxisSize.min,
@@ -419,12 +415,11 @@ class RecapPeriodCard extends StatelessWidget {
           period.label,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: chromeStyle(
-            size: 15,
-            line: 20,
+          style: TextRole.title.style(
+            palette,
             weight: open ? AppWeight.semibold : AppWeight.medium,
-            color: palette.textPrimary,
             tabular: true,
+            touch: false,
           ),
         ),
         Text.rich(

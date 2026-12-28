@@ -17,7 +17,8 @@
 # lists the ones it leaves out and why. Every screenshot the tests take with
 # integration_test/screenshot.dart uploads as the mac-screenshots artifact.
 # The job fails when a test fails, and the screenshots up to that point still
-# upload. It holds one of the five macOS jobs the organization can run at
+# upload. `-f film=<seconds>` also films the whole screen from each file's
+# start, as mac-film-<start ms>.mov beside the screenshots. It holds one of the five macOS jobs the organization can run at
 # once, so nothing here runs on a push.
 name: Mac
 
@@ -34,6 +35,10 @@ on:
         description: Build in profile mode, for timings; a profile build takes no screenshots
         type: boolean
         default: false
+      film:
+        description: Seconds of the whole screen to film from each file's start, as mac-film-*.mov (empty films nothing)
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -45,7 +50,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  FLUTTER_VERSION: '3.47.2'
+  FLUTTER_VERSION: '3.50.4'
 
 jobs:
   integration:
@@ -71,6 +76,7 @@ jobs:
         env:
           TESTS: ${{ inputs.tests }}
           MAC_PROFILE: ${{ inputs.profile }}
+          KAPYNOTES_FILM: ${{ inputs.film }}
           FLUTTER_XCODE_CODE_SIGN_IDENTITY: '-'
           FLUTTER_XCODE_CODE_SIGN_STYLE: Manual
           FLUTTER_XCODE_DEVELOPMENT_TEAM: ''
@@ -87,6 +93,12 @@ jobs:
             export APPLE_IMPORT_SEEDED=true
           fi
           bash tool/ci/mac_tests.sh "${tests[@]}"
+
+      # A film ends by itself, after the test that started it.
+      - name: Wait for the films
+        if: ${{ !cancelled() && inputs.film != '' }}
+        timeout-minutes: 10
+        run: while pgrep -qx screencapture; do sleep 2; done
 
       - name: List the screenshots
         if: ${{ !cancelled() }}

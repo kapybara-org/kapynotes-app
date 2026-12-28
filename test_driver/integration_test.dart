@@ -24,6 +24,10 @@ final _name = RegExp(r'^[a-z0-9-]+$');
 
 Future<void> main() async {
   final driver = await FlutterDriver.connect();
+  if (int.tryParse(Platform.environment['KAPYNOTES_FILM'] ?? '')
+      case final seconds? when Platform.isMacOS) {
+    await _filmMac(seconds);
+  }
   final device = Platform.environment['KAPYNOTES_DEVICE_SHOTS'] ?? '';
   if (device.isNotEmpty) {
     final service = driver.serviceClient;
@@ -64,6 +68,205 @@ Future<void> main() async {
       return true;
     },
   );
+}
+
+/// Films the Mac's whole screen for [seconds] from now, for a person to
+/// watch, as `build/screenshots/mac-film-START.mov`, where START is the
+/// time it began in milliseconds since the epoch, so a test's own times
+/// place what it did in the film. The recorder ends by itself: it outlasts
+/// integrationDriver, which exits the moment the test is done, and the
+/// workflow waits for it before uploading.
+Future<void> _filmMac(int seconds) async {
+  await Directory('build/screenshots').create(recursive: true);
+  final start = DateTime.now().millisecondsSinceEpoch;
+  await Process.start('screencapture', [
+    '-v',
+    '-x',
+    '-V',
+    '$seconds',
+    'build/screenshots/mac-film-$start.mov',
+  ], mode: ProcessStartMode.detached);
+  stdout.writeln('MAC_FILM started=$start seconds=$seconds');
+}
+
+/// For osascript: each item of the app's menu named by its first argument,
+/// one a line, as the menu bar holds it now: its title, whether it can be
+/// chosen, its tick and its keys; a line between groups is "-".
+const _listMenu = '''
+on run {menuName}
+  tell application "System Events"
+    tell (first application process whose name is "Kapy Notes")
+      set out to ""
+      repeat with anItem in menu items of menu 1 of menu bar item menuName of menu bar 1
+        set itemName to name of anItem
+        if itemName is missing value then
+          set out to out & "-" & linefeed
+        else
+          set mark to ""
+          try
+            set mark to (value of attribute "AXMenuItemMarkChar" of anItem) as text
+          end try
+          set keyChar to ""
+          try
+            set keyChar to (value of attribute "AXMenuItemCmdChar" of anItem) as text
+          end try
+          set mods to ""
+          try
+            set mods to (value of attribute "AXMenuItemCmdModifiers" of anItem) as text
+          end try
+          set out to out & itemName & " | enabled " & (enabled of anItem) & " | mark " & mark & " | key " & keyChar & " mods " & mods & linefeed
+        end if
+      end repeat
+      return out
+    end tell
+  end tell
+end run
+''';
+
+/// For osascript: brings the app to the front, so a menu opened next is not
+/// closed again by the app becoming active.
+const _frontMac = '''
+tell application "System Events"
+  set frontmost of (first application process whose name is "Kapy Notes") to true
+end tell
+''';
+
+/// For osascript: opens the app's menu named by its first argument, as a
+/// click on the menu bar does, without waiting for the menu to close.
+const _openMenu = '''
+on run {menuName}
+  tell application "System Events"
+    tell (first application process whose name is "Kapy Notes")
+      ignoring application responses
+        click menu bar item menuName of menu bar 1
+      end ignoring
+    end tell
+  end tell
+end run
+''';
+
+/// For osascript: whether the app's menu named by its first argument is open,
+/// and the middle of its title on the screen: `true 212 12`.
+const _menuState = '''
+on run {menuName}
+  tell application "System Events"
+    tell (first application process whose name is "Kapy Notes")
+      set barItem to menu bar item menuName of menu bar 1
+      set {x, y} to position of barItem
+      set {w, h} to size of barItem
+      set isOpen to false
+      try
+        set isOpen to (value of attribute "AXSelected" of barItem)
+      end try
+      return (isOpen as text) & " " & ((x + w / 2) as integer) & " " & ((y + h / 2) as integer)
+    end tell
+  end tell
+end run
+''';
+
+/// For osascript, in JavaScript: a click of the mouse at the point its two
+/// arguments give, as a hand on the trackpad makes.
+const _clickAt = r'''
+ObjC.import('CoreGraphics');
+function run(argv) {
+  const at = $.CGPointMake(Number(argv[0]), Number(argv[1]));
+  for (const type of [5, 1, 2]) {
+    $.CGEventPost(0, $.CGEventCreateMouseEvent(null, type, at, 0));
+    delay(0.1);
+  }
+}
+''';
+
+/// The app's menu [title] as the menu bar has it now: whether it is open,
+/// and where its title is; null when System Events does not say within a
+/// few seconds, as when it is still pressing the title.
+Future<(bool, String, String)?> _macMenuState(String title) async {
+  final asked = await Process.start('osascript', ['-e', _menuState, title]);
+  final out = asked.stdout.transform(const SystemEncoding().decoder).join();
+  final code = await asked.exitCode.timeout(
+    const Duration(seconds: 4),
+    onTimeout: () {
+      asked.kill();
+      return -1;
+    },
+  );
+  final words = (await out).trim().split(' ');
+  if (code != 0 || words.length != 3) {
+    stdout.writeln('MAC_MENU_STATE $title: exit $code, ${words.join(' ')}');
+    return null;
+  }
+  return (words[0] == 'true', words[1], words[2]);
+}
+
+/// Waits up to [tries] half seconds for the app's menu [title] to be open:
+/// true once it is, false while it is not, null once nothing says.
+Future<bool?> _macMenuOpens(String title, {int tries = 6}) async {
+  for (var i = 0; i < tries; i++) {
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    final state = await _macMenuState(title);
+    if (state == null) return null;
+    if (state.$1) return true;
+  }
+  return false;
+}
+
+/// Does what [action] names to the Mac's menu bar, for a test that pictures
+/// it. `menu:<title>` prints the menu's items as `MAC_MENU <title>: …` lines,
+/// opens it, reads the whole screen with it open into
+/// build/screenshots/mac-menu-<title>-device.png and closes it with esc, all
+/// here, since the app may not answer while a menu is open. The menu opens
+/// as Accessibility clicks its title or, failing that, as the mouse does;
+/// one that opens neither way is an error. It needs the host's permission to
+/// control the computer.
+Future<String?> _actOnMac(String action) async {
+  if (!action.startsWith('menu:')) return 'no $action on a Mac';
+  final title = action.substring(5);
+  await Process.run('osascript', ['-e', _frontMac]);
+  await Future<void>.delayed(const Duration(seconds: 1));
+  final listed = await Process.run('osascript', ['-e', _listMenu, title]);
+  if (listed.exitCode != 0) return '$title: ${listed.stderr}'.trim();
+  for (final line in '${listed.stdout}'.trim().split(RegExp(r'[\r\n]+'))) {
+    stdout.writeln('MAC_MENU $title: $line');
+  }
+  final file = File(
+    'build/screenshots/mac-menu-${title.toLowerCase()}-device.png',
+  );
+  await file.parent.create(recursive: true);
+  final at = await _macMenuState(title);
+  final opener = await Process.start('osascript', ['-e', _openMenu, title]);
+  try {
+    var how = 'Accessibility';
+    var open = await _macMenuOpens(title);
+    if (open == null) how = 'Accessibility, with System Events still busy';
+    if (open == false && at != null) {
+      how = 'the mouse';
+      final clicked = await Process.run('osascript', [
+        '-l',
+        'JavaScript',
+        '-e',
+        _clickAt,
+        at.$2,
+        at.$3,
+      ]);
+      if (clicked.exitCode != 0) {
+        stdout.writeln('MAC_MENU_CLICK $title: ${clicked.stderr}'.trim());
+      }
+      open = await _macMenuOpens(title);
+    }
+    if (open == false) how = '';
+    stdout.writeln('MAC_MENU_OPEN $title: ${how.isEmpty ? 'no' : how}');
+    await Future<void>.delayed(const Duration(milliseconds: 700));
+    final read = await Process.run('screencapture', ['-x', '-m', file.path]);
+    if (read.exitCode != 0) return '$title: ${read.stderr}'.trim();
+    return how.isEmpty ? '$title did not open' : null;
+  } finally {
+    await Process.run('osascript', [
+      '-e',
+      'tell application "System Events" to key code 53',
+    ]);
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    opener.kill();
+  }
 }
 
 /// The app, by its Android package and its iOS bundle identifier alike.
@@ -121,6 +324,7 @@ end run
 /// `expand:Recording paused`. An emulator's keyboard is swiped with
 /// `swipe:` and a key pressed with `key:`, as each says below.
 Future<String?> _act(String device, String action) async {
+  if (device == 'macos') return _actOnMac(action);
   if (action.startsWith('record:')) {
     return _record(device, action.substring(7));
   }
@@ -1053,7 +1257,33 @@ Future<String?> _record(String device, String name) async {
   if (!_name.hasMatch(name)) return 'not a recording name: $name';
   if (_recording case final going?) return 'already recording ${going.name}';
   await Directory('build/screenshots').create(recursive: true);
-  if (_isSimulator(device)) await _endLeftoverRecorder(device);
+  if (_isSimulator(device)) {
+    await _endLeftoverRecorder(device);
+    // A film's status bar says the same on every take: 9:41, full bars and
+    // a full battery.
+    await Process.run('xcrun', [
+      'simctl',
+      'status_bar',
+      device,
+      'override',
+      '--time',
+      '9:41',
+      '--dataNetwork',
+      'wifi',
+      '--wifiMode',
+      'active',
+      '--wifiBars',
+      '3',
+      '--cellularMode',
+      'active',
+      '--cellularBars',
+      '4',
+      '--batteryState',
+      'charged',
+      '--batteryLevel',
+      '100',
+    ]);
+  }
   final process = _isSimulator(device)
       ? await Process.start('xcrun', [
           'simctl',
@@ -1102,6 +1332,7 @@ Future<String?> _stopRecording(String device) async {
   if (_isSimulator(device)) {
     process.kill(ProcessSignal.sigint);
     final code = await process.exitCode.timeout(const Duration(seconds: 30));
+    await Process.run('xcrun', ['simctl', 'status_bar', device, 'clear']);
     return code == 0 ? null : 'recordVideo ended with $code';
   }
   final stop = await Process.run('adb', [

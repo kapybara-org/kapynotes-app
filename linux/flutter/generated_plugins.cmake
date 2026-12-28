@@ -5,10 +5,10 @@
 list(APPEND FLUTTER_PLUGIN_LIST
   desktop_drop
   file_selector_linux
-  flutter_gemma
   flutter_secure_storage_linux
   gtk
   hotkey_manager_linux
+  flutter_gemma
   pasteboard
   printing
   record_linux

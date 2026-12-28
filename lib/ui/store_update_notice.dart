@@ -73,11 +73,10 @@ class StoreUpdateRow extends StatelessWidget {
                             words,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            style: chromeStyle(
-                              size: 14,
-                              line: 18,
+                            style: TextRole.row.inColor(
+                              palette.textSecondary,
                               weight: AppWeight.regular,
-                              color: palette.textSecondary,
+                              touch: false,
                             ),
                           ),
                         ),
@@ -122,12 +121,7 @@ class _ActionButton extends StatelessWidget {
         tapTargetSize: MaterialTapTargetSize.padded,
         backgroundColor: palette.tonalBackground,
         foregroundColor: palette.accentText,
-        textStyle: chromeStyle(
-          size: 14,
-          line: 18,
-          weight: AppWeight.medium,
-          color: palette.accentText,
-        ),
+        textStyle: TextRole.row.inColor(palette.accentText, touch: false),
         shape: const StadiumBorder(),
       ),
       child: Text(label),

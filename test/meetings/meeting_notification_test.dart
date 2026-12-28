@@ -192,7 +192,6 @@ void main() {
     notification = MeetingNotification(
       control: control,
       notifications: notifications,
-      writtenOnDevice: () => true,
       openNote: (id) => opened.add('open $id'),
       activate: (token) async => opened.add('token $token'),
     );
@@ -322,6 +321,33 @@ void main() {
   });
 
   group('recording', () {
+    test('nobody heard for a while: Still in the call?, with Stop and Keep '
+        'recording, kept up as the recording is; Keep recording goes back to '
+        'it', () {
+      fakeAsync((time) {
+        make(time);
+        unawaited(recorder.record(call: _zoom));
+        time.flushMicrotasks();
+        recorder.value = (recorder.value as Recording).copyWith(
+          stillThere: true,
+        );
+        time.flushMicrotasks();
+        final asked = notifications.current!;
+        expect(asked.title, 'Still in the call?');
+        expect(asked.actions.map((a) => a.$2), ['Stop', 'Keep recording']);
+        expect(asked.urgency, NoticeUrgency.critical);
+        expect(asked.resident, isTrue);
+        notifications.dismiss();
+        time.flushMicrotasks();
+        expect(notifications.current!.title, 'Still in the call?');
+        notifications.press('keep-recording');
+        time.flushMicrotasks();
+        expect(notifications.current!.title, 'Recording');
+        expect(recorder.log, ['record']);
+        dispose(time);
+      });
+    });
+
     test('a recording stays up, never expiring, with Off the record and '
         'Stop, and no clock: GNOME keeps the title in its list, and screen '
         'readers would read it again each second', () {

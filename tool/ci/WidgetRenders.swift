@@ -73,6 +73,23 @@ struct WidgetRenders {
     save(expandedIsland(recording), .dark, "recording-island-expanded", to: out)
     save(expandedIsland(paused), .dark, "recording-island-expanded-paused", to: out)
 
+    // A talk with Kapy's Live Activity, as Voice mode's V5 and V9 draw it:
+    // the Lock Screen's card listening and muted in each appearance, and the
+    // Dynamic Island's three sizes.
+    for glyph in ["Call02", "CallEnd01", "MicOff01"] {
+      check(UIImage(named: glyph)?.renderingMode == .alwaysTemplate, "\(glyph) is not a template glyph")
+    }
+    let talking = TalkAttributes.ContentState(began: Date().addingTimeInterval(-134), state: "listening")
+    let muted = TalkAttributes.ContentState(began: Date().addingTimeInterval(-134), state: "muted")
+    for scheme in [ColorScheme.light, .dark] {
+      let mode = scheme == .dark ? "dark" : "light"
+      save(talkCard(talking), scheme, "talk-lockscreen-\(mode)", to: out)
+      save(talkCard(muted), scheme, "talk-lockscreen-muted-\(mode)", to: out)
+    }
+    save(talkCompactIsland(talking), .dark, "talk-island-compact", to: out)
+    save(talkMinimalIsland(), .dark, "talk-island-minimal", to: out)
+    save(talkExpandedIsland(talking), .dark, "talk-island-expanded", to: out)
+
     guard failures.isEmpty else {
       failures.forEach { print("FAIL: \($0)") }
       exit(1)
@@ -211,6 +228,53 @@ struct WidgetRenders {
           RecordingIslandTime(state: state, size: 28)
         }
         RecordingIslandFooter(state: state)
+      }
+      .padding(EdgeInsets(top: 18, leading: 16, bottom: 18, trailing: 22))
+      .frame(width: 371)
+      .background(RoundedRectangle(cornerRadius: 44, style: .continuous).fill(.black)))
+  }
+
+  private static func talkCard(_ state: TalkAttributes.ContentState) -> some View {
+    onWallpaper(
+      TalkCard(state: state)
+        .frame(width: 361)
+        .background(widgetBackground)
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .padding(16))
+  }
+
+  private static let talkOrange = Color(red: 0xE8 / 255, green: 0x77 / 255, blue: 0x2E / 255)
+
+  private static func talkCompactIsland(_ state: TalkAttributes.ContentState) -> some View {
+    onIslandGround(
+      HStack {
+        TalkCall(size: 18, color: talkOrange)
+        Spacer()
+        TalkTime(state: state)
+          .font(WidgetFace.semibold(15))
+          .foregroundStyle(Color.white)
+          .frame(width: 44, alignment: .trailing)
+      }
+      .padding(.horizontal, 14)
+      .frame(width: 250, height: 37)
+      .background(Capsule().fill(.black)))
+  }
+
+  private static func talkMinimalIsland() -> some View {
+    onIslandGround(
+      TalkCall(size: 18, color: talkOrange)
+        .frame(width: 37, height: 37)
+        .background(Circle().fill(.black)))
+  }
+
+  private static func talkExpandedIsland(_ state: TalkAttributes.ContentState) -> some View {
+    onIslandGround(
+      HStack {
+        TalkIslandStatus(state: state)
+        Spacer()
+        TalkButtons(
+          state: state, tonal: rgb(0x2C2A26), onTonal: .white,
+          red: Color(red: 0xEB / 255, green: 0x53 / 255, blue: 0x4E / 255))
       }
       .padding(EdgeInsets(top: 18, leading: 16, bottom: 18, trailing: 22))
       .frame(width: 371)

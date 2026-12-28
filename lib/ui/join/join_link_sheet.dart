@@ -9,6 +9,7 @@ import '../../sync/spaces.dart';
 import '../../sync/sync_api.dart' show SyncRefusedException;
 import '../safety_dialogs.dart';
 import 'joining_ui.dart';
+import '../tonal_button.dart';
 
 /// What opening a space's link shows: what the space is, who owns it, what
 /// joining would let you do — and then the one thing there is to do about it.
@@ -226,7 +227,7 @@ class _JoinLinkSheetState extends State<_JoinLinkSheet> {
   }
 
   List<Widget> _actions(JoinLinkPreview? p) {
-    final close = TextButton(
+    final close = QuietTextButton(
       onPressed: () => Navigator.of(context).pop(),
       child: Text(switch (p?.status) {
         JoinStatus.none || JoinStatus.invited => 'Not now',
@@ -352,7 +353,7 @@ class _InvitationSheetState extends State<_InvitationSheet> {
         ),
       ),
       actions: [
-        TextButton(
+        QuietTextButton(
           onPressed: () => Navigator.of(context).pop(),
           child: Text(invite != null && !_joined ? 'Not now' : 'Done'),
         ),

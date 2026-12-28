@@ -67,8 +67,18 @@ class CallEnded extends CallChange {
 
 /// An app started, or stopped, playing sound.
 class CallPlaying extends CallChange {
-  const CallPlaying(super.app, {required this.playing});
+  const CallPlaying(
+    super.app, {
+    required this.playing,
+    this.onItsMicrophoneOnly = false,
+  });
   final bool playing;
+
+  /// Whether every device it plays on is one it listens on. On a Mac, an
+  /// app that only listens, on a microphone that is also a speaker (a
+  /// headset, AirPods), can show as playing there: running the microphone
+  /// runs the whole device. So that is no proof of sound.
+  final bool onItsMicrophoneOnly;
 }
 
 /// What a recording in progress reports.
@@ -105,6 +115,20 @@ class CallSilence extends MeetingAudioEvent {
 class SoundLevel extends MeetingAudioEvent {
   const SoundLevel(this.rms);
   final double rms;
+}
+
+/// The recorder can tell voices from other sound on this recording: from
+/// here on it says when it hears one, by [VoiceHeard]. A platform that
+/// can't never says this, and quiet stretches are never asked about there.
+class VoicesWatched extends MeetingAudioEvent {
+  const VoicesWatched();
+}
+
+/// Someone was heard speaking on [track] while on the record: a voice, not
+/// a fan or a keyboard. At most every few seconds per track.
+class VoiceHeard extends MeetingAudioEvent {
+  const VoiceHeard(this.track);
+  final MeetingTrack track;
 }
 
 /// The disk is all but full. The recording has stopped and every piece

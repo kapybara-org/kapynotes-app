@@ -39,7 +39,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  FLUTTER_VERSION: '3.47.2'
+  FLUTTER_VERSION: '3.50.4'
 
 jobs:
   suite:
@@ -158,6 +158,18 @@ jobs:
             TZ="$zone" flutter test --no-pub --concurrency="$(nproc)" --reporter failures-only test/calendar || failed=1
           done
           exit "$failed"
+
+      # The glass as Impeller draws it, which the suite above, on Skia, never
+      # does: inside the toolbar row's fade it must blur, with no band at its
+      # foot (KAPY-300). The tests skip themselves without Impeller, so a run
+      # that skips them fails here.
+      - name: Glass under Impeller
+        if: ${{ !cancelled() && hashFiles('test/floating_glass_impeller_test.dart') != '' }}
+        shell: bash
+        run: |
+          out=$(flutter test --no-pub --enable-impeller --reporter expanded test/floating_glass_impeller_test.dart 2>&1) || { echo "$out"; exit 1; }
+          echo "$out"
+          grep -q "All tests passed" <<<"$out" || { echo "::error::The Impeller glass tests did not run"; exit 1; }
 
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4

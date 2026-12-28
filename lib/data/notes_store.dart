@@ -211,7 +211,7 @@ class NotesStore extends ChangeNotifier {
   /// sending it, so these leave nothing on the server.
   void _dropAbandonedBlanks() => deleteAll([
     for (final note in _notes)
-      if (note.isBlank &&
+      if ((note.isBlank || note.isUntouchedDayEntry) &&
           note.syncedAt == null &&
           note.updatedAt == note.createdAt &&
           !note.isShared &&
@@ -535,16 +535,47 @@ class NotesStore extends ChangeNotifier {
   /// Puts [title] in place of [id]'s first line, moving the formats and
   /// attachments after it along. The app's own words, so not writing.
   /// Returns whether the note changed.
+  ///
+  /// A note that opens with a code block's fence keeps it, and its code as
+  /// it was: [title] goes in above it, with an empty line between, for
+  /// [untitleAboveFence] to take out again.
   bool retitle(String id, String title) {
     final index = indexOf(id);
     if (index < 0) return false;
     final existing = _notes[index];
-    final old = existing.firstLine.length;
     if (existing.firstLine == title) return false;
-    final body = '$title${existing.body.substring(old)}';
-    final shift = title.length - old;
+    if (Note.isCodeFence(existing.firstLine)) {
+      return _rewriteHead(index, 0, '$title\n\n');
+    }
+    return _rewriteHead(index, existing.firstLine.length, title);
+  }
+
+  /// Takes [title], and the empty line under it, from above the fence
+  /// [retitle] put it over, so the note opens with its code again. Returns
+  /// whether the note changed.
+  bool untitleAboveFence(String id, String title) {
+    final index = indexOf(id);
+    if (index < 0) return false;
+    final head = '$title\n\n';
+    final body = _notes[index].body;
+    if (!body.startsWith(head)) return false;
+    final rest = body.substring(head.length);
+    final end = rest.indexOf('\n');
+    if (!Note.isCodeFence(end < 0 ? rest : rest.substring(0, end))) {
+      return false;
+    }
+    return _rewriteHead(index, head.length, '');
+  }
+
+  /// Writes [written] over [existing]'s first [old] characters, moving the
+  /// formats and attachments after them along.
+  bool _rewriteHead(int index, int old, String written) {
+    final existing = _notes[index];
+    final id = existing.id;
+    final body = '$written${existing.body.substring(old)}';
+    final shift = written.length - old;
     int moved(int offset) => offset < old ? 0 : offset + shift;
-    final edit = (start: 0, oldEnd: old, newEnd: title.length);
+    final edit = (start: 0, oldEnd: old, newEnd: written.length);
     final earlier = _edits[id];
     _edits[id] = earlier == null ? edit : composeEdits(earlier, edit);
     _replace(
@@ -614,11 +645,38 @@ class NotesStore extends ChangeNotifier {
         ],
   };
 
+  /// The meetings recorded on this computer that notes hold, by folder,
+  /// Recently deleted's included.
+  Set<String> get liveMeetingFolders => {
+    for (final note in _notes)
+      for (final ref in note.attachments)
+        if (ref is NoteMeetingRef) ref.folder,
+  };
+
+  /// Removes the meetings recorded here that no note holds any more, given
+  /// [liveMeetingFolders]: the app's, which knows where they are. Run by
+  /// [sweepMeetingFolders].
+  Future<void> Function(Set<String> live)? sweepMeetings;
+
+  /// Runs [sweepMeetings] once the notes are read, never before: an empty
+  /// set would take every recording. [sweepBlobs] runs it too, at the same
+  /// safe moments.
+  Future<void> sweepMeetingFolders() async {
+    if (!_loaded) return;
+    try {
+      await sweepMeetings?.call(liveMeetingFolders);
+    } catch (error) {
+      debugPrint('KapyNotes: meetings not swept: $error');
+    }
+  }
+
   /// Deletes attachment bytes no note refers to any more, and the cleaned
   /// copies of recordings that went with them, and reports the bytes
-  /// reclaimed. Safe to call at any time; it reads the live set fresh.
+  /// reclaimed. Safe to call at any time; it reads the live set fresh. A
+  /// meeting's recording goes the same way: see [sweepMeetings].
   Future<int> sweepBlobs() async {
     if (!_loaded) return 0;
+    await sweepMeetingFolders();
     final live = liveBlobHashes;
     return await blobs.sweep(live) + await cleanCopies.sweep(live);
   }

@@ -32,6 +32,7 @@ FIELDS = [QUESTION, RESPONSE, VALUE, REQUIREMENT, LABEL]
 
 APP_FUNCTIONALITY = "PSL_APP_FUNCTIONALITY"
 ACCOUNT_MANAGEMENT = "PSL_ACCOUNT_MANAGEMENT"
+ANALYTICS = "PSL_ANALYTICS"
 ACCOUNT_CREATION_RESPONSE = "PSL_ACM_USER_ID_OTHER_AUTH"
 ACCOUNT_DELETION_URL = "https://kapynotes.com/support#delete-your-account"
 DATA_DELETION_URL = "https://kapynotes.com/support#deleting-your-data"
@@ -162,53 +163,59 @@ ACCOUNT_ROWS = [
     ),
 ]
 
-# Only off-device processing that is in scope under Play's rules is listed.
-# Encrypted note, photo, video, and recording attachments are end-to-end
-# encrypted and excluded. Photos remain because a profile photo is deliberately
-# public to collaborators. User-generated content remains because space names
-# are stored in plaintext and cloud summary requests are readable in flight.
+# The declaration as saved in Play Console on 27 December 2026, matching
+# docs/store-disclosures.md in kapybara-org/kapynotes. Notes, attachments,
+# voice notes and notebooks that sync are end-to-end encrypted and excluded.
+# "ephemeral" marks data processed only to answer a request in real time and
+# never stored; "required" marks data the person can't turn off.
+def _type(label, purposes, ephemeral=False, required=False):
+    return {
+        "label": label,
+        "purposes": purposes,
+        "ephemeral": ephemeral,
+        "required": required,
+    }
+
+
 DECLARATION = {
-    "PSL_NAME": {
-        "label": "Name",
-        "ephemeral": False,
-        "purposes": {APP_FUNCTIONALITY, ACCOUNT_MANAGEMENT},
-    },
-    "PSL_EMAIL": {
-        "label": "Email address",
-        "ephemeral": False,
-        "purposes": {APP_FUNCTIONALITY, ACCOUNT_MANAGEMENT},
-    },
-    "PSL_USER_ACCOUNT": {
-        "label": "User IDs",
-        "ephemeral": False,
-        "purposes": {APP_FUNCTIONALITY, ACCOUNT_MANAGEMENT},
-    },
-    "PSL_PURCHASE_HISTORY": {
-        "label": "Purchase history",
-        "ephemeral": False,
-        "purposes": {APP_FUNCTIONALITY, ACCOUNT_MANAGEMENT},
-    },
-    "PSL_PHOTOS": {
-        "label": "Photos",
-        "ephemeral": False,
-        "purposes": {APP_FUNCTIONALITY},
-    },
-    "PSL_AUDIO": {
-        "label": "Voice or sound recordings",
-        "ephemeral": True,
-        "purposes": {APP_FUNCTIONALITY},
-    },
-    "PSL_USER_GENERATED_CONTENT": {
-        "label": "Other user-generated content",
-        "ephemeral": False,
-        "purposes": {APP_FUNCTIONALITY},
-    },
-    "PSL_DEVICE_ID": {
-        "label": "Device or other identifiers",
-        "ephemeral": False,
-        "purposes": {APP_FUNCTIONALITY},
-    },
+    # The account's sign-in address, profile name and id, and the Google or
+    # Apple id of a person who signs in with one.
+    "PSL_NAME": _type("Name", {APP_FUNCTIONALITY, ACCOUNT_MANAGEMENT}),
+    "PSL_EMAIL": _type("Email address", {APP_FUNCTIONALITY, ACCOUNT_MANAGEMENT}),
+    "PSL_USER_ACCOUNT": _type("User IDs", {APP_FUNCTIONALITY, ACCOUNT_MANAGEMENT}),
+    "PSL_PURCHASE_HISTORY": _type("Purchase history", {APP_FUNCTIONALITY}),
+    # The optional profile photo.
+    "PSL_PHOTOS": _type("Photos", {APP_FUNCTIONALITY}),
+    # The video stills Kapy AI Cloud reads for a question.
+    "PSL_VIDEOS": _type("Videos", {APP_FUNCTIONALITY}, ephemeral=True),
+    # Recordings sent for cloud transcription. Not ephemeral while the
+    # transcription hosts aren't pinned (docs/store-disclosures.md).
+    "PSL_AUDIO": _type("Voice or sound recordings", {APP_FUNCTIONALITY}),
+    # A meeting's details for "Get me ready", and the events of the day or
+    # part of a day a question asks about, sent with a Kapy AI Cloud question.
+    "PSL_CALENDAR": _type("Calendar events", {APP_FUNCTIONALITY}, ephemeral=True),
+    # ML Kit's diagnostics, from its availability check on every launch.
+    "PSL_PERFORMANCE_DIAGNOSTICS": _type("Diagnostics", {ANALYTICS}, required=True),
+    # The anonymous daily usage count, off in Settings › About & updates.
+    "PSL_USER_INTERACTION": _type("App interactions", {ANALYTICS}),
+    # Reports, and the notebooks a person lets an assistant on the web read
+    # at any time.
+    "PSL_USER_GENERATED_CONTENT": _type("Other user-generated content", {APP_FUNCTIONALITY}),
+    # Monthly usage counts and each connected assistant on the web.
+    "PSL_OTHER_APP_ACTIVITY": _type("Other actions", {APP_FUNCTIONALITY}),
+    # The sync install id, and ML Kit's identifiers.
+    "PSL_DEVICE_ID": _type(
+        "Device or other identifiers", {APP_FUNCTIONALITY, ANALYTICS}, required=True
+    ),
 }
+
+
+def _control(details):
+    return (
+        "PSL_DATA_USAGE_USER_CONTROL_REQUIRED"
+        if details["required"]
+        else "PSL_DATA_USAGE_USER_CONTROL_OPTIONAL"
+    )
 
 
 class DeclarationError(ValueError):
@@ -322,7 +329,7 @@ def build(template_text):
             rows,
             prefix + "DATA_USAGE_USER_CONTROL",
             "TRUE",
-            "PSL_DATA_USAGE_USER_CONTROL_OPTIONAL",
+            _control(details),
         )
         for purpose in details["purposes"]:
             _set(
@@ -390,7 +397,7 @@ def validate_rows(rows):
             ),
             (
                 prefix + "DATA_USAGE_USER_CONTROL",
-                "PSL_DATA_USAGE_USER_CONTROL_OPTIONAL",
+                _control(details),
             ),
             *{
                 (prefix + "DATA_USAGE_COLLECTION_PURPOSE", purpose)
@@ -448,7 +455,8 @@ def print_summary(rows):
             purpose.removeprefix("PSL_").replace("_", " ").lower()
             for purpose in sorted(details["purposes"])
         )
-        print(f"  {details['label']:<30} optional, {handling}, {purposes}")
+        control = "required" if details["required"] else "optional"
+        print(f"  {details['label']:<30} {control}, {handling}, {purposes}")
 
 
 def main():

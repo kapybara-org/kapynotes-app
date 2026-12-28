@@ -9,6 +9,7 @@ import '../core/appearance.dart';
 import '../core/editor_font.dart';
 import '../core/platform.dart';
 import '../core/system_region.dart';
+import 'check_in_prefs.dart';
 import 'daily_separator.dart';
 import 'local_store.dart';
 import 'time_zones.dart';
@@ -119,8 +120,10 @@ class LayoutPrefs extends ChangeNotifier {
   static const String _oldTasksAskedKey = 'oldTasksAsked.v1';
   static const String _hiddenFolderVisibleKey = 'hiddenFolderVisible.v1';
   static const String _sidebarVisibleKey = 'sidebarVisible.v2';
-  static const String _justTheNoteKey = 'justTheNote.v1';
-  static const String _justTheNoteHintsKey = 'justTheNoteHints.v1';
+  // Focus mode was "Just the note" in 1.37.0; its keys keep that name, so
+  // the update finds it on or off as it was left.
+  static const String _focusModeKey = 'justTheNote.v1';
+  static const String _focusModeHintsKey = 'justTheNoteHints.v1';
   static const String _settingsSuggestionsDismissedKey =
       'settingsSuggestionsDismissed.v1';
   static const String _askBeforeDeletingKey = 'askBeforeDeleting.v1';
@@ -131,6 +134,7 @@ class LayoutPrefs extends ChangeNotifier {
   static const String _openFoldersKey = 'openFolders.v1';
   static const String _addNotesShownKey = 'addNotesShown.v1';
   static const String _signedOutHintShownKey = 'signedOutHintShown.v1';
+  static const String _talkIntroShownKey = 'talkIntroShown.v1';
   static const String _wasSignedInKey = 'wasSignedIn.v1';
   static const String _windowWidthKey = 'windowWidth.v1';
   static const String _windowHeightKey = 'windowHeight.v1';
@@ -156,6 +160,7 @@ class LayoutPrefs extends ChangeNotifier {
   static const String _cameraVideoKey = 'cameraVideo.v1';
   static const String _phoneNoteOpenKey = 'phoneNoteOpen.v1';
   static const String _phoneFoldersKey = 'phoneFoldersHeading.v1';
+  static const String _notebooksGridKey = 'notebooksGrid.v1';
   static const String _cameraDeviceKey = 'cameraDevice.v1';
 
   /// The version whose "What's new" notice was closed. A later version shows
@@ -178,6 +183,10 @@ class LayoutPrefs extends ChangeNotifier {
 
   final LocalStore _store;
 
+  /// The day's question on this device: read from the store as it stands,
+  /// so the reminders' first pass knows it before [load] runs.
+  late final CheckInPrefs checkIn = CheckInPrefs(_store);
+
   /// The language the device is read in, which [NumberSystem.auto] falls back
   /// to. Injectable so tests can resolve against a locale they choose.
   final Locale Function() _locale;
@@ -198,8 +207,8 @@ class LayoutPrefs extends ChangeNotifier {
   double _taskNoteWidth = defaultTaskNoteWidth;
   int? _oldTasksAsked;
   bool _sidebarVisible = false;
-  bool _justTheNote = false;
-  int _justTheNoteHints = 0;
+  bool _focusMode = false;
+  int _focusModeHints = 0;
   Set<String> _settingsSuggestionsDismissed = const {};
   bool _hiddenFolderVisible = true;
   bool _askBeforeDeleting = true;
@@ -210,6 +219,7 @@ class LayoutPrefs extends ChangeNotifier {
   Set<String> _openFolders = const {};
   bool _addNotesShown = true;
   bool _signedOutHintShown = false;
+  bool _talkIntroShown = false;
   bool _wasSignedIn = false;
   Size _windowSize = defaultWindowSize;
   Offset? _windowPosition;
@@ -248,6 +258,7 @@ class LayoutPrefs extends ChangeNotifier {
   bool _cameraVideo = false;
   bool _phoneNoteOpen = true;
   bool _phoneFoldersHeading = false;
+  bool _notebooksGrid = false;
   String? _cameraDevice;
   String? _dismissedWhatsNewVersion;
   bool _alwaysOnTop = false;
@@ -290,14 +301,15 @@ class LayoutPrefs extends ChangeNotifier {
   };
   bool get sidebarVisible => _sidebarVisible;
 
-  /// Whether a desktop window shows just the note: the rail, the notes list
-  /// and the row over the note hidden, each a movement of the pointer away.
+  /// Whether a desktop window is in Focus mode, showing just the note: the
+  /// rail, the notes list and the row over the note hidden, each a movement
+  /// of the pointer away.
   /// What [sidebarVisible] says is kept underneath, for when it ends.
-  bool get justTheNote => _justTheNote;
+  bool get focusMode => _focusMode;
 
   /// How many times the window has said how to come back from
-  /// [justTheNote]. It says so the first two times only.
-  int get justTheNoteHints => _justTheNoteHints;
+  /// [focusMode]. It says so the first two times only.
+  int get focusModeHints => _focusModeHints;
   bool get hiddenFolderVisible => _hiddenFolderVisible;
 
   /// Whether deleting one note asks first. Turned off by the question's own
@@ -334,6 +346,10 @@ class LayoutPrefs extends ChangeNotifier {
   /// Whether the one hint that notes are only on this device, while nobody
   /// is signed in, has been shown. It shows once on an install, never again.
   bool get signedOutHintShown => _signedOutHintShown;
+
+  /// Whether a talk with Kapy has been started here after what talking does
+  /// was said, which is said before the first.
+  bool get talkIntroShown => _talkIntroShown;
 
   /// Whether this install has ever been signed in, so its notes have been in
   /// an account and signing out leaves them there as well as here.
@@ -586,8 +602,8 @@ class LayoutPrefs extends ChangeNotifier {
     );
     _oldTasksAsked = _store.read<int>(_oldTasksAskedKey);
     _sidebarVisible = _store.read<bool>(_sidebarVisibleKey) ?? false;
-    _justTheNote = _store.read<bool>(_justTheNoteKey) ?? false;
-    _justTheNoteHints = _store.read<int>(_justTheNoteHintsKey) ?? 0;
+    _focusMode = _store.read<bool>(_focusModeKey) ?? false;
+    _focusModeHints = _store.read<int>(_focusModeHintsKey) ?? 0;
     _settingsSuggestionsDismissed = Set.unmodifiable(
       _store
               .read<List<Object?>>(_settingsSuggestionsDismissedKey)
@@ -607,6 +623,7 @@ class LayoutPrefs extends ChangeNotifier {
         _store.read<bool>(_notesPreviewsKey) ?? !AppPlatform.hasPointer;
     _addNotesShown = _store.read<bool>(_addNotesShownKey) ?? true;
     _signedOutHintShown = _store.read<bool>(_signedOutHintShownKey) ?? false;
+    _talkIntroShown = _store.read<bool>(_talkIntroShownKey) ?? false;
     _wasSignedIn = _store.read<bool>(_wasSignedInKey) ?? false;
     final open = _store.data[_openFoldersKey];
     _openFolders = Set.unmodifiable({
@@ -670,6 +687,7 @@ class LayoutPrefs extends ChangeNotifier {
     _cameraVideo = _store.read<bool>(_cameraVideoKey) ?? false;
     _phoneNoteOpen = _store.read<bool>(_phoneNoteOpenKey) ?? true;
     _phoneFoldersHeading = _store.read<bool>(_phoneFoldersKey) ?? false;
+    _notebooksGrid = _store.read<bool>(_notebooksGridKey) ?? false;
     _cameraDevice = _store.read<String>(_cameraDeviceKey);
     final dismissed = _store.read<String>(_whatsNewDismissedKey)?.trim();
     _dismissedWhatsNewVersion = dismissed == null || dismissed.isEmpty
@@ -1173,6 +1191,17 @@ class LayoutPrefs extends ChangeNotifier {
     _store.put(_phoneFoldersKey, value);
   }
 
+  /// Whether a phone's sidebar shows the notebooks as a grid of covers
+  /// rather than a list, as it was last switched.
+  bool get notebooksGrid => _notebooksGrid;
+
+  set notebooksGrid(bool value) {
+    if (value == _notebooksGrid) return;
+    _notebooksGrid = value;
+    _store.put(_notebooksGridKey, value);
+    notifyListeners();
+  }
+
   /// Whether the camera was last left in Video, which it opens in next time.
   bool get cameraVideo => _cameraVideo;
 
@@ -1273,6 +1302,12 @@ class LayoutPrefs extends ChangeNotifier {
     _store.putNow(_signedOutHintShownKey, true);
   }
 
+  void markTalkIntroShown() {
+    if (_talkIntroShown) return;
+    _talkIntroShown = true;
+    _store.putNow(_talkIntroShownKey, true);
+  }
+
   void markWasSignedIn() {
     if (_wasSignedIn) return;
     _wasSignedIn = true;
@@ -1295,18 +1330,18 @@ class LayoutPrefs extends ChangeNotifier {
     notifyListeners();
   }
 
-  set justTheNote(bool value) {
-    if (value == _justTheNote) return;
-    _justTheNote = value;
-    _store.putNow(_justTheNoteKey, value);
+  set focusMode(bool value) {
+    if (value == _focusMode) return;
+    _focusMode = value;
+    _store.putNow(_focusModeKey, value);
     notifyListeners();
   }
 
-  void toggleJustTheNote() => justTheNote = !_justTheNote;
+  void toggleFocusMode() => focusMode = !_focusMode;
 
-  void countJustTheNoteHint() {
-    _justTheNoteHints++;
-    _store.putNow(_justTheNoteHintsKey, _justTheNoteHints);
+  void countFocusModeHint() {
+    _focusModeHints++;
+    _store.putNow(_focusModeHintsKey, _focusModeHints);
   }
 
   /// The suggestions in Settings › General that were closed with ×, by id.

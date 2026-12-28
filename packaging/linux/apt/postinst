@@ -1,0 +1,51 @@
+#!/bin/sh
+# The .deb's postinst: adds Kapy Notes' apt repository, so new versions come
+# with the system's own updates (Software Updater, GNOME Software, Discover,
+# Mint's Update Manager, apt upgrade).
+#
+# The source is added once: on a first install, or on the first upgrade from
+# a version that came before the repository. After that it is never written
+# again, so a source someone took out, or set to "Enabled: no", stays that
+# way. The key it names is refreshed only where it is already there, so a
+# new key can follow in a later version.
+#
+# package.sh fills in @SINCE@ and @ARCH@.
+set -e
+
+SINCE='@SINCE@'
+SOURCE=/etc/apt/sources.list.d/kapynotes.sources
+KEYRING=/usr/share/keyrings/kapynotes-archive-keyring.asc
+KEY=/usr/share/kapynotes/kapynotes-archive-keyring.asc
+
+install_key() {
+  install -m 0644 "$KEY" "$KEYRING.dpkg-new"
+  mv -f "$KEYRING.dpkg-new" "$KEYRING"
+}
+
+if [ "$1" = configure ]; then
+  added=
+  if [ -z "$2" ] || dpkg --compare-versions "$2" lt "$SINCE"; then
+    if [ ! -e "$SOURCE" ] && [ -d "${SOURCE%/*}" ]; then
+      install_key
+      cat >"$SOURCE.dpkg-new" <<SOURCES
+# Kapy Notes, kept up to date with the system's updates. Added once by the
+# kapynotes package, which never adds it back: delete this file or set
+# "Enabled: no" to stop updates from here. Purging kapynotes removes it.
+Types: deb
+URIs: https://dl.kapynotes.com
+Suites: stable
+Components: main
+Architectures: @ARCH@
+Signed-By: $KEYRING
+SOURCES
+      chmod 0644 "$SOURCE.dpkg-new"
+      mv -f "$SOURCE.dpkg-new" "$SOURCE"
+      added=1
+    fi
+  fi
+  if [ -z "$added" ] && [ -e "$KEYRING" ]; then
+    install_key
+  fi
+fi
+
+exit 0

@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../billing/entitlements.dart' show DevicePlaces;
 import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../core/toast.dart';
@@ -38,23 +39,43 @@ typedef LinkAnswer = ({bool link, bool copySettings});
 
 /// Asks before anything moves: a dialog on a computer, a sheet on a phone.
 /// It closes by itself, with null, once the link stops waiting for it.
+///
+/// With every one of the account's device [places] in use, it says first, in
+/// one line, that the new device will wait; Link stays the main action.
 Future<LinkAnswer?> showLinkPrompt(
   BuildContext context, {
   required ApprovingLink link,
   required DeviceAuthenticator authenticator,
+  DevicePlaces? places,
 }) => showSheetOrDialog<LinkAnswer>(
   context,
-  builder: (asSheet) =>
-      _LinkPrompt(link: link, asSheet: asSheet, authenticator: authenticator),
+  builder: (asSheet) => _LinkPrompt(
+    link: link,
+    asSheet: asSheet,
+    authenticator: authenticator,
+    places: places,
+  ),
 );
+
+/// The line before Link when the new device would wait for a place, or null
+/// while there is room, or nothing limits the account's devices.
+String? linkWaitsLine(DevicePlaces? places) {
+  final count = places?.places;
+  if (places == null || count == null || places.used < count) return null;
+  final add = places.canAdd ? ' or add it' : '';
+  return 'You’re using $count of $count devices. After linking, it waits to '
+      'sync until you sign one out$add.';
+}
 
 class _LinkPrompt extends StatefulWidget {
   const _LinkPrompt({
     required this.link,
     required this.asSheet,
     required this.authenticator,
+    this.places,
   });
 
+  final DevicePlaces? places;
   final ApprovingLink link;
   final bool asSheet;
   final DeviceAuthenticator authenticator;
@@ -218,25 +239,42 @@ class _LinkPromptState extends State<_LinkPrompt> {
             says,
             key: const ValueKey('link-prompt-says'),
             textAlign: TextAlign.center,
-            style: chromeStyle(
-              size: phone ? 14 : 12,
-              line: phone ? 20 : 16,
-              weight: AppWeight.regular,
-              color: p.textTertiary,
-            ),
+            style: TextRole.secondary.inColor(p.textTertiary),
           ),
         SizedBox(height: phone ? 14 : 12),
         Text(
           'It will be able to read all your notes. Only link it if it’s with '
           'you right now',
           textAlign: TextAlign.center,
-          style: chromeStyle(
-            size: phone ? 16 : 13,
-            line: phone ? 22 : 19,
-            weight: AppWeight.regular,
-            color: p.textSecondary,
-          ),
+          style: phone
+              ? TextRole.row.inColor(
+                  p.textSecondary,
+                  weight: AppWeight.regular,
+                  line: 22,
+                  touch: true,
+                )
+              : TextRole.body.inColor(p.textSecondary),
         ),
+        if (linkWaitsLine(widget.places) case final waits?) ...[
+          SizedBox(height: phone ? 14 : 10),
+          Container(
+            key: const ValueKey('link-prompt-waits'),
+            padding: EdgeInsets.symmetric(
+              horizontal: phone ? 12 : 10,
+              vertical: phone ? 10 : 8,
+            ),
+            decoration: BoxDecoration(
+              color: Theme.of(
+                context,
+              ).colorScheme.primary.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(AppRadii.control),
+            ),
+            child: Text(
+              waits,
+              style: TextRole.secondary.inColor(p.textPrimary),
+            ),
+          ),
+        ],
         SizedBox(height: phone ? 14 : 10),
         settings,
         SizedBox(height: phone ? 16 : 14),
@@ -365,6 +403,7 @@ mixin _Approving<T extends StatefulWidget> on State<T> {
       context,
       link: link,
       authenticator: authenticator,
+      places: account.billing?.devicePlaces,
     );
     _prompting = false;
     if (!mounted || view.phase != LinkPhase.asking) return;
@@ -730,11 +769,9 @@ class _CodeCardState extends State<_CodeCard> with _Approving<_CodeCard> {
                 child: Text(
                   error ?? 'Checking the code',
                   key: const ValueKey('link-typed-error'),
-                  style: chromeStyle(
-                    size: 12,
-                    line: 16,
-                    weight: AppWeight.regular,
-                    color: error != null ? danger : p.textSecondary,
+                  style: TextRole.secondary.inColor(
+                    error != null ? danger : p.textSecondary,
+                    touch: false,
                   ),
                 ),
               ),
@@ -976,12 +1013,7 @@ class _LinkScanPageState extends State<LinkScanPage>
                 builder: (context) => Text(
                   'Sent. Finish on ${linkPeerName(view.peer)}',
                   textAlign: TextAlign.center,
-                  style: chromeStyle(
-                    size: 17,
-                    line: 22,
-                    weight: AppWeight.semibold,
-                    color: context.palette.textPrimary,
-                  ),
+                  style: TextRole.title.style(context.palette, touch: true),
                 ),
               ),
               const SizedBox(height: 20),

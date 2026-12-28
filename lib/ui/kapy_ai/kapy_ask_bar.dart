@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../ai/kapy_ai.dart';
@@ -20,6 +21,7 @@ import 'kapy_ai_attach.dart';
 import 'kapy_ai_parts.dart';
 import 'kapy_ai_picker.dart';
 import 'kapy_ai_quick.dart';
+import 'kapy_ai_talk.dart';
 
 /// What the ask bar's box was closed with, for the page under it to carry
 /// out once the box and the keyboard have gone.
@@ -45,6 +47,14 @@ class KapyAskQuestion extends KapyAskOutcome {
 /// Chats, above the open bar.
 class KapyAskChats extends KapyAskOutcome {
   const KapyAskChats();
+}
+
+/// Talk, in Ask's slot while nothing is typed: a talk with Kapy, about the
+/// box's note when it has one.
+class KapyAskTalk extends KapyAskOutcome {
+  const KapyAskTalk({this.noteId});
+
+  final String? noteId;
 }
 
 /// View on Notes, Filter on Tasks: the page's own filters.
@@ -109,7 +119,12 @@ class KapyAskBar extends StatelessWidget {
 
   static const double height = 48;
 
-  static TextStyle wordsStyle(Color color) => kapyText(16, 20, color);
+  static TextStyle wordsStyle(Color color) => TextRole.row.inColor(
+    color,
+    weight: AppWeight.regular,
+    line: 20,
+    touch: true,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -229,7 +244,8 @@ class KapyPageBar extends StatelessWidget {
   /// The largest text the bar grows to.
   static const double maxTextScale = 1.3;
 
-  static TextStyle wordsStyle(Color color) => kapyText(14, 18, color);
+  static TextStyle wordsStyle(Color color) =>
+      TextRole.row.inColor(color, weight: AppWeight.regular, touch: false);
 
   /// How much of the page's foot the bar covers, with the gap above it that
   /// the last line keeps, at the reader's text size.
@@ -330,6 +346,203 @@ class KapyPageBar extends StatelessWidget {
   }
 }
 
+/// The page's soft edge over its foot, under [KapyPageBar], which a note
+/// slides beneath as it scrolls (Liquid Glass's scroll edge): the colour of
+/// what it lies on, solid behind the bar's lower part, then fading to
+/// nothing where a note's last line stands at rest. The page's colour,
+/// and over a pane of its own colour, a [KapyBarGround], that pane's. The
+/// same on glass and on the solid looks.
+class KapyBarEdge extends LeafRenderObjectWidget {
+  const KapyBarEdge({super.key, required this.grounds});
+
+  /// The panes it lies across, from the page's [KapyBarScope].
+  final KapyBarAsides grounds;
+
+  /// How much of the edge, from the bottom, is the colour at full strength.
+  static const double solid = 0.4;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => RenderKapyBarEdge(
+    grounds,
+    context.palette.paperColor,
+    KapyPageBar.roomOf(context),
+  );
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    RenderKapyBarEdge renderObject,
+  ) {
+    renderObject
+      ..grounds = grounds
+      ..paper = context.palette.paperColor
+      ..height = KapyPageBar.roomOf(context);
+  }
+}
+
+class RenderKapyBarEdge extends RenderBox {
+  RenderKapyBarEdge(this._grounds, this._paper, this._height);
+
+  KapyBarAsides _grounds;
+  set grounds(KapyBarAsides value) {
+    if (identical(value, _grounds)) return;
+    if (attached) {
+      _grounds._groundsMoved.removeListener(markNeedsPaint);
+      value._groundsMoved.addListener(markNeedsPaint);
+    }
+    _grounds = value;
+    markNeedsPaint();
+  }
+
+  Color _paper;
+  set paper(Color value) {
+    if (value == _paper) return;
+    _paper = value;
+    markNeedsPaint();
+  }
+
+  double _height;
+  set height(double value) {
+    if (value == _height) return;
+    _height = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _grounds._groundsMoved.addListener(markNeedsPaint);
+  }
+
+  @override
+  void detach() {
+    _grounds._groundsMoved.removeListener(markNeedsPaint);
+    super.detach();
+  }
+
+  @override
+  void performLayout() {
+    size = constraints.constrain(Size(constraints.maxWidth, _height));
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final origin = localToGlobal(Offset.zero);
+    final edge = offset & size;
+    // Each pane that reaches into the edge takes its colour inside its own
+    // shape, rounded foot and all, the last laid there over the others;
+    // the page's colour takes the rest, the margins under and beside them.
+    final shapes = [
+      for (final (:shape, :color) in _grounds._grounds.values)
+        if (shape.outerRect.shift(offset - origin).overlaps(edge))
+          (path: Path()..addRRect(shape.shift(offset - origin)), color: color),
+    ];
+    final canvas = context.canvas;
+    void fill(Path? within, Color color) {
+      canvas.save();
+      if (within != null) canvas.clipPath(within);
+      canvas.drawRect(
+        edge,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.bottomCenter,
+            end: Alignment.topCenter,
+            stops: const [0, KapyBarEdge.solid, 1],
+            colors: [color, color, color.withMultipliedAlpha(0)],
+          ).createShader(edge),
+      );
+      canvas.restore();
+    }
+
+    var rest = Path()..addRect(edge);
+    for (var i = 0; i < shapes.length; i++) {
+      var own = shapes[i].path;
+      for (final above in shapes.skip(i + 1)) {
+        own = Path.combine(PathOperation.difference, own, above.path);
+      }
+      rest = Path.combine(PathOperation.difference, rest, shapes[i].path);
+      fill(own, shapes[i].color);
+    }
+    fill(shapes.isEmpty ? null : rest, _paper);
+  }
+}
+
+/// A pane of its own colour standing down to the page's foot, as the
+/// Calendar's day pane or a task's pane does: [KapyBarEdge] over it takes
+/// [color], not the page's.
+class KapyBarGround extends SingleChildRenderObjectWidget {
+  const KapyBarGround({
+    super.key,
+    required this.color,
+    this.radius = 0,
+    super.child,
+  });
+
+  final Color color;
+
+  /// The pane's corners, which the edge keeps.
+  final double radius;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      RenderKapyBarGround(KapyBarScope.maybeOf(context), color, radius);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    RenderKapyBarGround renderObject,
+  ) {
+    renderObject
+      ..grounds = KapyBarScope.maybeOf(context)
+      ..color = color
+      ..radius = radius;
+  }
+}
+
+class RenderKapyBarGround extends RenderProxyBox {
+  RenderKapyBarGround(this._grounds, this._color, this._radius);
+
+  KapyBarAsides? _grounds;
+  set grounds(KapyBarAsides? value) {
+    if (identical(value, _grounds)) return;
+    _grounds?._setGround(this, null);
+    _grounds = value;
+    markNeedsPaint();
+  }
+
+  Color _color;
+  set color(Color value) {
+    if (value == _color) return;
+    _color = value;
+    markNeedsPaint();
+  }
+
+  double _radius;
+  set radius(double value) {
+    if (value == _radius) return;
+    _radius = value;
+    markNeedsPaint();
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    super.paint(context, offset);
+    _grounds?._setGround(this, (
+      shape: RRect.fromRectAndRadius(
+        localToGlobal(Offset.zero) & size,
+        Radius.circular(_radius),
+      ),
+      color: _color,
+    ));
+  }
+
+  @override
+  void detach() {
+    _grounds?._setGround(this, null);
+    super.detach();
+  }
+}
+
 /// How much of the page's foot [KapyPageBar] covers, for what scrolls under
 /// it to keep its last line, row or total clear of it. Zero where the bar
 /// isn't over the page.
@@ -355,6 +568,26 @@ class KapyBarAsides extends ChangeNotifier {
 
   bool _gone = false;
 
+  /// The panes of their own colour that stand down to the foot, where each
+  /// was painted last, for [KapyBarEdge].
+  final _grounds = <Object, ({RRect shape, Color color})>{};
+  final _groundsMoved = ChangeNotifier();
+  bool _groundsToTell = false;
+
+  /// Told as a pane paints, so the edge, painted after it in the same
+  /// frame or the next, finds it where it is.
+  void _setGround(Object owner, ({RRect shape, Color color})? ground) {
+    if (_gone || _grounds[owner] == ground) return;
+    ground == null ? _grounds.remove(owner) : _grounds[owner] = ground;
+    if (_groundsToTell) return;
+    _groundsToTell = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _groundsToTell = false;
+      if (!_gone) _groundsMoved.notifyListeners();
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
   void _set(Object owner, double? width) {
     if (_gone) return;
     final before = this.width;
@@ -365,6 +598,7 @@ class KapyBarAsides extends ChangeNotifier {
   @override
   void dispose() {
     _gone = true;
+    _groundsMoved.dispose();
     super.dispose();
   }
 }
@@ -519,7 +753,10 @@ class KapyNotePill extends StatelessWidget {
                           Text(
                             'Ask about this note',
                             maxLines: 1,
-                            style: kapyText(15, 20, palette.textSecondary),
+                            style: TextRole.body.inColor(
+                              palette.textSecondary,
+                              touch: true,
+                            ),
                           ),
                         ],
                       ),
@@ -621,6 +858,7 @@ Future<KapyAskOutcome?> showKapyAskBox(
   Future<void> Function()? onUpgrade,
   KapyFilesToNote? onFilesToNote,
   ValueChanged<String>? onOpenNote,
+  bool talks = false,
 }) {
   final navigator = Navigator.of(context, rootNavigator: true);
   return navigator.push(
@@ -644,6 +882,7 @@ Future<KapyAskOutcome?> showKapyAskBox(
         onUpgrade: onUpgrade,
         onFilesToNote: onFilesToNote,
         onOpenNote: onOpenNote,
+        talks: talks,
         onDone: (outcome) => Navigator.of(context).pop(outcome),
       ),
     ),
@@ -722,10 +961,14 @@ class KapyAskBox extends StatefulWidget {
     this.onUpgrade,
     this.onFilesToNote,
     this.onOpenNote,
+    this.talks = false,
   });
 
   final KapyAi? kapyAi;
   final KapyAskMatchesBuilder matches;
+
+  /// Talk takes Ask's slot while nothing is typed: this device can talk.
+  final bool talks;
   final List<KapyPageSuggestion> suggestions;
   final String? viewLabel;
   final DictationController? dictation;
@@ -1069,10 +1312,11 @@ class _KapyAskBoxState extends State<KapyAskBox> {
         if (chips.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(bottom: 4),
-            child: Row(spacing: 8, children: chips),
+            child: Wrap(spacing: 8, children: chips),
           ),
         // At large text with the keyboard up the card can be taller than
-        // the room above the box: it scrolls there, its last row nearest.
+        // the room above the box: it opens at its first row and scrolls
+        // there, fading where more follows.
         if (suggestions.isNotEmpty)
           Flexible(
             child: DecoratedBox(
@@ -1082,8 +1326,7 @@ class _KapyAskBoxState extends State<KapyAskBox> {
                 type: MaterialType.transparency,
                 borderRadius: BorderRadius.circular(20),
                 clipBehavior: Clip.antiAlias,
-                child: SingleChildScrollView(
-                  reverse: true,
+                child: _FadingScroll(
                   padding: const EdgeInsets.symmetric(vertical: 6),
                   child: Column(
                     children: [
@@ -1104,6 +1347,43 @@ class _KapyAskBoxState extends State<KapyAskBox> {
     );
   }
 
+  Widget _modelButton(KapyAi ai) => KapyAiModelButton(
+    kapyAi: ai,
+    open: _picking,
+    fontSize: _modelFont,
+    whole: true,
+    onPressed: () => setState(() => _picking = !_picking),
+  );
+
+  static const double _modelFont = 13;
+
+  /// Whether the model's name takes a line of its own: even without its icon
+  /// and arrow it does not fit in what the attach button and the mic and
+  /// Send, or the call button, leave the row of the box.
+  bool _nameAlone(KapyAi ai, {required bool canSend}) {
+    final media = MediaQuery.of(context);
+    const attach = 28 + 4;
+    final talks = widget.talks && !canSend && _period == null;
+    final beside =
+        (widget.dictation != null ? 36 + (canSend || talks ? 8 : 0) : 0) +
+        (canSend || talks || widget.dictation == null ? 36 : 0);
+    // The box's margins and padding, and a gap before the buttons it leaves.
+    final room =
+        media.size.width -
+        (12 + media.padding.left) -
+        (12 + media.padding.right) -
+        (16 + 8) -
+        attach -
+        beside -
+        8;
+    return !KapyAiModelButton.nameFits(
+      context,
+      ai,
+      room: room,
+      fontSize: _modelFont,
+    );
+  }
+
   /// The field, then the attach, the model, the mic and send.
   Widget _box(CalcPalette palette, KapyAi? ai) {
     final canSend =
@@ -1111,6 +1391,7 @@ class _KapyAskBoxState extends State<KapyAskBox> {
         (_typing || _attachments.files.isNotEmpty) &&
         !_attachments.adding;
     final dictation = widget.dictation;
+    final nameAlone = ai != null && _nameAlone(ai, canSend: canSend);
     return GestureDetector(
       key: const ValueKey('kapy-ask-composer'),
       behavior: HitTestBehavior.opaque,
@@ -1171,7 +1452,12 @@ class _KapyAskBoxState extends State<KapyAskBox> {
                         : TextInputAction.send,
                     onSubmitted: (_) => _submit(),
                     cursorColor: palette.accent,
-                    style: kapyText(16, 22, palette.textPrimary),
+                    style: TextRole.row.inColor(
+                      palette.textPrimary,
+                      weight: AppWeight.regular,
+                      line: 22,
+                      touch: true,
+                    ),
                     decoration: InputDecoration.collapsed(
                       hintText: _note != null
                           ? 'Ask about this note'
@@ -1180,12 +1466,21 @@ class _KapyAskBoxState extends State<KapyAskBox> {
                           : ai != null && _attachments.files.isNotEmpty
                           ? kapyAttachedLine(_attachments)
                           : kapyAskWords(asks: ai != null, short: false),
-                      hintStyle: kapyText(16, 22, palette.textTertiary),
+                      hintStyle: TextRole.row.inColor(
+                        palette.textTertiary,
+                        weight: AppWeight.regular,
+                        line: 22,
+                        touch: true,
+                      ),
                     ),
                   ),
                 ),
               ),
               const SizedBox(height: 10),
+              if (ai != null && nameAlone) ...[
+                Align(alignment: Alignment.centerLeft, child: _modelButton(ai)),
+                const SizedBox(height: 4),
+              ],
               SizedBox(
                 height: 36,
                 child: Row(
@@ -1200,16 +1495,17 @@ class _KapyAskBoxState extends State<KapyAskBox> {
                         ),
                       ),
                       const SizedBox(width: 4),
-                      Flexible(
-                        child: KapyAiModelButton(
-                          kapyAi: ai,
-                          open: _picking,
-                          fontSize: 13,
-                          onPressed: () => setState(() => _picking = !_picking),
+                      if (nameAlone)
+                        const Spacer()
+                      else
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: _modelButton(ai),
+                          ),
                         ),
-                      ),
-                    ],
-                    const Spacer(),
+                    ] else
+                      const Spacer(),
                     if (dictation != null) ...[
                       DictationButton(
                         dictation: dictation,
@@ -1221,7 +1517,18 @@ class _KapyAskBoxState extends State<KapyAskBox> {
                       ),
                       if (ai != null && canSend) const SizedBox(width: 8),
                     ],
-                    if (ai != null && (canSend || dictation == null))
+                    if (ai != null &&
+                        widget.talks &&
+                        !canSend &&
+                        _period == null) ...[
+                      if (dictation != null) const SizedBox(width: 8),
+                      KapyTalkButton(
+                        round: true,
+                        extent: 36,
+                        iconSize: 18,
+                        onPressed: () => _close(KapyAskTalk(noteId: _note?.id)),
+                      ),
+                    ] else if (ai != null && (canSend || dictation == null))
                       KeepsKeyboard(
                         child: Tooltip(
                           message: 'Ask',
@@ -1257,6 +1564,72 @@ class _KapyAskBoxState extends State<KapyAskBox> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// [child] scrolled from its start, fading out at each edge where more of it
+/// lies beyond, and not at all when all of it shows.
+class _FadingScroll extends StatefulWidget {
+  const _FadingScroll({required this.padding, required this.child});
+
+  final EdgeInsets padding;
+  final Widget child;
+
+  @override
+  State<_FadingScroll> createState() => _FadingScrollState();
+}
+
+class _FadingScrollState extends State<_FadingScroll> {
+  static const double _band = 24;
+
+  double _before = 0;
+  double _after = 0;
+
+  bool _measure(ScrollMetrics metrics) {
+    final before = metrics.pixels - metrics.minScrollExtent;
+    final after = metrics.maxScrollExtent - metrics.pixels;
+    if (before != _before || after != _after) {
+      setState(() {
+        _before = before;
+        _after = after;
+      });
+    }
+    return false;
+  }
+
+  Shader _fade(Rect bounds) {
+    const clear = Color(0x00FFFFFF);
+    const solid = Color(0xFFFFFFFF);
+    final start = math.min(_before, _band) / bounds.height;
+    final end = math.min(_after, _band) / bounds.height;
+    return LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: [if (start > 0) clear, solid, solid, if (end > 0) clear],
+      stops: [if (start > 0) 0, start, 1 - end, if (end > 0) 1],
+    ).createShader(bounds);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scroll = SingleChildScrollView(
+      padding: widget.padding,
+      child: widget.child,
+    );
+    return NotificationListener<ScrollMetricsNotification>(
+      onNotification: (note) => _measure(note.metrics),
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (note) => _measure(note.metrics),
+        child: _before == 0 && _after == 0
+            ? scroll
+            : ShaderMask(
+                key: const ValueKey('kapy-ask-suggestions-fade'),
+                blendMode: BlendMode.dstIn,
+                shaderCallback: _fade,
+                child: scroll,
+              ),
       ),
     );
   }
@@ -1302,7 +1675,7 @@ class _NoteChip extends StatelessWidget {
                 title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: kapyText(13, 18, palette.textPrimary),
+                style: TextRole.body.inColor(palette.textPrimary, touch: false),
               ),
             ),
           ),
@@ -1380,7 +1753,14 @@ class _Chip extends StatelessWidget {
                     spacing: 6,
                     children: [
                       KapyIcon(icon, size: 16, color: palette.textSecondary),
-                      Text(label, style: kapyText(14, 18, palette.textPrimary)),
+                      Text(
+                        label,
+                        style: TextRole.row.inColor(
+                          palette.textPrimary,
+                          weight: AppWeight.regular,
+                          touch: false,
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -1518,7 +1898,12 @@ class _SuggestionRow extends StatelessWidget {
                   suggestion.text,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: kapyText(16, 22, palette.textPrimary),
+                  style: TextRole.row.inColor(
+                    palette.textPrimary,
+                    weight: AppWeight.regular,
+                    line: 22,
+                    touch: true,
+                  ),
                 ),
               ),
             ],
@@ -1561,7 +1946,12 @@ class _OfflineLine extends StatelessWidget {
                 Text(
                   'You’re offline. Kapy AI Cloud can answer when you’re '
                   'back.',
-                  style: kapyText(14, 20, palette.textSecondary),
+                  style: TextRole.row.inColor(
+                    palette.textSecondary,
+                    weight: AppWeight.regular,
+                    line: 20,
+                    touch: false,
+                  ),
                 ),
                 if (onUseDevice case final use?)
                   Semantics(

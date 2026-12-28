@@ -337,6 +337,43 @@ void main() {
     expect(AppTypeScale.control, 14);
   });
 
+  test('nothing on Windows or on a phone is smaller than in 1.38.0', () {
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    final palette = KapyTheme.darkPalette;
+    // 1.38.0's sizes (train 4, b6a8de5fc) for each name, on Windows and for
+    // touch (the Captain's rule, 27 Dec 20:48Z).
+    void atLeast(String name, double now, double before) =>
+        expect(now, greaterThanOrEqualTo(before), reason: name);
+    for (final (platform, touch) in [
+      (TargetPlatform.windows, false),
+      (TargetPlatform.iOS, true),
+      (TargetPlatform.android, true),
+    ]) {
+      AppPlatform.debugTargetPlatformOverride = platform;
+      final on = platform.name;
+      atLeast('$on micro', AppTypeScale.micro, touch ? 13 : 12);
+      atLeast('$on keycap', AppTypeScale.keycap, touch ? 13 : 12);
+      atLeast('$on caption', AppTypeScale.caption, 13);
+      atLeast('$on small', AppTypeScale.small, touch ? 14 : 13);
+      atLeast('$on body', AppTypeScale.body, touch ? 15 : 14);
+      atLeast('$on control', AppTypeScale.control, touch ? 15 : 14);
+      atLeast('$on row', AppTypeScale.row, touch ? 16 : 14);
+      atLeast('$on chip', AppTypeScale.chip, touch ? 12 : 11);
+      atLeast('$on title', AppTypeScale.title, touch ? 17 : 15.5);
+      atLeast('$on spaceTitle', AppTypeScale.spaceTitle, touch ? 26 : 15.5);
+      atLeast(
+        '$on surfaceTitleStyle',
+        surfaceTitleStyle(palette).fontSize!,
+        touch ? 17 : 16,
+      );
+      atLeast(
+        '$on groupHeadingStyle',
+        groupHeadingStyle(palette).fontSize!,
+        touch ? 13 : 12,
+      );
+    }
+  });
+
   test('transparency thins the surfaces and never the type', () {
     final palette = KapyTheme.translucentDarkPalette;
 

@@ -600,6 +600,27 @@ void main() {
       store.updateDocument(note.id, '$anchor\nGroceries', const [], const []);
       expect(store.byId(note.id)!.title, 'Groceries');
     });
+
+    test('a note that opens with code is named above its fence, with an '
+        'empty line between, and its code stays as it was (KAP-1030)', () {
+      final store = NotesStore(_MemoryStore());
+      const code = '```sh\nflutter run\n```';
+      final note = store.create(body: code);
+      expect(store.byId(note.id)!.title, 'flutter run');
+      expect(store.retitle(note.id, 'Run it'), isTrue);
+      expect(store.byId(note.id)!.body, 'Run it\n\n$code');
+      expect(store.byId(note.id)!.title, 'Run it');
+      // Named again, it is the name that changes.
+      expect(store.retitle(note.id, 'Run the app'), isTrue);
+      expect(store.byId(note.id)!.body, 'Run the app\n\n$code');
+
+      expect(store.untitleAboveFence(note.id, 'Run it'), isFalse);
+      expect(store.untitleAboveFence(note.id, 'Run the app'), isTrue);
+      expect(store.byId(note.id)!.body, code);
+      // Only a name over a fence comes out that way.
+      final plain = store.create(body: 'Plan\n\nwords');
+      expect(store.untitleAboveFence(plain.id, 'Plan'), isFalse);
+    });
   });
   group('a delete held for Undo', () {
     test(
@@ -732,6 +753,72 @@ void main() {
       },
     );
   });
+
+  // KAP-1009: a meeting's recording is its note's. It stays while the note
+  // is in Recently deleted, so Restore brings both back, and goes with the
+  // note's last copy.
+  test('a sweep hands on the meetings notes hold, Recently deleted\'s '
+      'included, and never before the notes are read', () async {
+    final storage = _MemoryStore();
+    final notes = NotesStore(storage);
+    final asked = <Set<String>>[];
+    notes.sweepMeetings = (live) async => asked.add(live);
+    await notes.sweepMeetingFolders();
+    expect(await notes.sweepBlobs(), 0);
+    expect(asked, isEmpty, reason: 'no notes read: every folder looks unheld');
+
+    await notes.load();
+    NoteMeetingRef meeting(String folder) => NoteMeetingRef(
+      offset: 0,
+      hash: 'meeting-$folder',
+      key: Uint8List(32),
+      startedAt: DateTime.utc(2026, 12, 28).millisecondsSinceEpoch,
+      durationMs: 60000,
+      stage: MeetingNoteStage.done,
+      device: 'MacBook Air',
+    );
+    const kept = '20261228T100000-0000aaaa';
+    const binned = '20261228T110000-0000bbbb';
+    final standup = notes.create();
+    notes.updateDocument(
+      standup.id,
+      '${NoteAttachmentRef.placeholder} Standup',
+      const [],
+      [meeting(kept)],
+    );
+    final review = notes.create();
+    notes.updateDocument(
+      review.id,
+      '${NoteAttachmentRef.placeholder} Review',
+      const [],
+      [meeting(binned)],
+    );
+
+    notes.trashAll([review.id]);
+    await notes.sweepBlobs();
+    expect(asked.last, {kept, binned});
+
+    notes.deleteAll([review.id]);
+    await notes.sweepMeetingFolders();
+    expect(asked.last, {kept});
+  });
+
+  test(
+    'a meetings sweep that fails leaves the pictures\' sweep to run',
+    () async {
+      final dir = Directory.systemTemp.createTempSync('meetings-sweep-fails-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final blobs = BlobStore(directory: dir, sweepGrace: Duration.zero);
+      final notes = NotesStore(_MemoryStore(), blobs: blobs);
+      await notes.load();
+      notes.sweepMeetings = (_) async =>
+          throw const FileSystemException('cannot list', '/meetings');
+      final orphan = await blobs.put(Uint8List.fromList([1, 2, 3]));
+
+      expect(await notes.sweepBlobs(), greaterThan(0));
+      expect(await blobs.has(orphan), isFalse);
+    },
+  );
 
   // KAP-453: which recordings play their original after their noise was
   // removed is kept on this device only, and goes with the recording, in the

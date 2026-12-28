@@ -133,7 +133,8 @@ void main() {
     });
 
     test('a browser on Windows, named by its exe, counts only during a '
-        'meeting; a call app there counts without one', () {
+        'meeting while a calendar is connected, and without one when none '
+        'is; a call app there counts without one', () {
       const edge = CallApp(pid: 4120, bundleId: 'msedge.exe', name: 'Edge');
       const teams = CallApp(
         pid: 5230,
@@ -142,11 +143,16 @@ void main() {
       );
       expect(meetingStartFor(edge, prefs), isNull);
       expect(meetingStartFor(edge, prefs, meeting: sync), MeetingStart.ask);
+      expect(
+        meetingStartFor(edge, prefs, calendarConnected: false),
+        MeetingStart.ask,
+      );
       expect(meetingStartFor(teams, prefs), MeetingStart.ask);
     });
 
     test('a browser on Linux, named by its program, counts only during a '
-        'meeting; a call app there counts without one', () {
+        'meeting while a calendar is connected, and without one when none '
+        'is; a call app there counts without one', () {
       const chrome = CallApp(pid: 4120, bundleId: 'chrome', name: 'Chrome');
       const firefox = CallApp(pid: 4121, bundleId: 'firefox', name: 'Firefox');
       const zoom = CallApp(
@@ -160,8 +166,34 @@ void main() {
           meetingStartFor(browser, prefs, meeting: sync),
           MeetingStart.ask,
         );
+        expect(
+          meetingStartFor(browser, prefs, calendarConnected: false),
+          MeetingStart.ask,
+        );
       }
       expect(meetingStartFor(zoom, prefs), MeetingStart.ask);
+    });
+
+    test('with no calendar connected, a browser counts without a meeting; '
+        'an app with no name still doesn\'t', () {
+      expect(
+        meetingStartFor(_chrome, prefs, calendarConnected: false),
+        MeetingStart.ask,
+      );
+      expect(
+        meetingStartFor(_unnamed, prefs, calendarConnected: false),
+        isNull,
+      );
+      prefs.calendarOnly = true;
+      expect(meetingStartFor(_chrome, prefs, calendarConnected: false), isNull);
+    });
+
+    test('a browser turned off never counts, calendar or not', () {
+      prefs
+        ..sawApp(_chrome.bundleId, _chrome.name, _now)
+        ..setAppOn(_chrome.bundleId, false);
+      expect(meetingStartFor(_chrome, prefs, calendarConnected: false), isNull);
+      expect(meetingStartFor(_chrome, prefs, meeting: sync), isNull);
     });
 
     test('calendar meetings only: no meeting, no call', () {
@@ -242,6 +274,34 @@ void main() {
         MeetingStart.ask,
       );
     });
+
+    test('with no calendar connected, a browser counts; with one, only '
+        'during a meeting', () async {
+      var connected = false;
+      final rule = meetingRule(
+        prefs,
+        readMeetings: (_, _) async => [],
+        calendarConnected: () async => connected,
+      );
+      expect(
+        await withClock(Clock.fixed(_now), () => rule(_chrome)),
+        MeetingStart.ask,
+      );
+      connected = true;
+      expect(await withClock(Clock.fixed(_now), () => rule(_chrome)), isNull);
+    });
+
+    test(
+      'a calendar that can\'t be told connected counts as connected',
+      () async {
+        final rule = meetingRule(
+          prefs,
+          readMeetings: (_, _) async => [],
+          calendarConnected: () async => throw StateError('keychain'),
+        );
+        expect(await withClock(Clock.fixed(_now), () => rule(_chrome)), isNull);
+      },
+    );
 
     test('a calendar that fails in any way is no meeting', () async {
       final rule = meetingRule(

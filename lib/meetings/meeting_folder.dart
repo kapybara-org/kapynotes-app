@@ -35,6 +35,7 @@ class MeetingTracks {
     required this.room,
     required this.callPieces,
     required this.roomPieces,
+    this.stoppedQuiet = false,
   });
 
   final Directory folder;
@@ -57,6 +58,10 @@ class MeetingTracks {
 
   /// [room]'s audio is these pieces back to back.
   final List<MeetingPiece> roomPieces;
+
+  /// It stopped by itself: nobody was heard for a long while and nobody
+  /// said they were still in the call.
+  final bool stoppedQuiet;
 }
 
 /// Writes [bytes] to [file] in full, or throws with the file absent or
@@ -119,6 +124,15 @@ class MeetingFolder {
     final manifest = await _read();
     if (manifest == null) return;
     (manifest['pieces'] as Map<String, dynamic>)['$index'] = at.inMilliseconds;
+    await _save(manifest);
+  }
+
+  /// Notes that the recording stopped by itself after a long quiet, for
+  /// its note to say so: [MeetingTracks.stoppedQuiet].
+  Future<void> noteStoppedQuiet() async {
+    final manifest = await _read();
+    if (manifest == null) return;
+    manifest['stoppedQuiet'] = true;
     await _save(manifest);
   }
 
@@ -265,6 +279,47 @@ class MeetingFolder {
     return swept;
   }
 
+  /// How [create] names a recording's folder.
+  static final RegExp name = RegExp(r'^\d{8}T\d{6}-[0-9a-f]{8}$');
+
+  /// Removes every recording under [root] no note holds any more: its
+  /// folder is not in [owned], by name. A recording is its note's, so it
+  /// goes when the note leaves Recently deleted, from this computer or
+  /// another, and not before: a note in Recently deleted still holds it, and
+  /// Restore brings both back. Left as they are: a recording not finished,
+  /// one written to in the last [settled], which may not be in its note yet,
+  /// and anything not named as [create] names a folder. Answers how many
+  /// went.
+  static Future<int> sweepUnowned(
+    Directory root, {
+    required Set<String> owned,
+    required DateTime now,
+    Duration settled = const Duration(minutes: 30),
+  }) async {
+    if (!await root.exists()) return 0;
+    var swept = 0;
+    await for (final entry in root.list()) {
+      if (entry is! Directory) continue;
+      final folderName = entry.uri.pathSegments.lastWhere((s) => s.isNotEmpty);
+      if (!name.hasMatch(folderName) || owned.contains(folderName)) continue;
+      try {
+        final folder = MeetingFolder(entry);
+        if (await folder.unfinished) continue;
+        var latest = (await entry.stat()).modified;
+        await for (final file in entry.list()) {
+          final modified = (await file.stat()).modified;
+          if (modified.isAfter(latest)) latest = modified;
+        }
+        if (now.difference(latest) < settled) continue;
+        await folder.delete();
+        swept++;
+      } on FileSystemException {
+        continue;
+      }
+    }
+    return swept;
+  }
+
   MeetingTracks _tracks(Map<String, dynamic> manifest, DateTime startedAt) {
     final names = (manifest['tracks'] as List).cast<String>();
     File? file(MeetingTrack track) => names.contains('${track.name}.m4a')
@@ -285,6 +340,7 @@ class MeetingFolder {
       room: file(MeetingTrack.room),
       callPieces: pieces(MeetingTrack.call),
       roomPieces: pieces(MeetingTrack.room),
+      stoppedQuiet: manifest['stoppedQuiet'] == true,
     );
   }
 

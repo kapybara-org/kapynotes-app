@@ -9,7 +9,8 @@ import '../../core/theme.dart';
 import '../../core/toast.dart';
 
 /// The faint rule a line runs from where its writing stops to its result:
-/// square dots a dot apart, across the middle of the row.
+/// square dots a dot apart, on the foot of its box, which the line sets on
+/// its writing's baseline.
 class ResultLeader extends StatelessWidget {
   const ResultLeader({super.key, required this.color});
 
@@ -30,7 +31,7 @@ class _LeaderPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()..color = color;
-    final top = (size.height - _dot) / 2;
+    final top = size.height - _dot;
     for (var x = 0.0; x + _dot <= size.width; x += _dot * 2) {
       canvas.drawRect(Rect.fromLTWH(x, top, _dot, _dot), paint);
     }
@@ -296,7 +297,7 @@ class _ResultChipState extends State<ResultChip> {
       duration: const Duration(milliseconds: 130),
       curve: Curves.easeOutCubic,
       padding: pill
-          ? const EdgeInsets.symmetric(horizontal: 10, vertical: 5)
+          ? const EdgeInsets.symmetric(horizontal: 10, vertical: 2)
           : ResultChip._railPadding,
       decoration: BoxDecoration(
         color: fill,

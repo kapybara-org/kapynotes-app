@@ -166,6 +166,12 @@ void main() {
     File('${phone.support.path}/models/speech.bin')
       ..createSync(recursive: true)
       ..writeAsStringSync('weights');
+    File('${phone.support.path}/meetings/20261228T100000-0000aaaa/call.m4a')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('sound');
+    File(
+      '${phone.support.path}/meeting-notes.json',
+    ).writeAsStringSync('{"meetingNotes.waiting.v1": []}');
     File('${phone.temporary.path}/kapy-files/plan.pdf')
       ..createSync(recursive: true)
       ..writeAsStringSync('pdf');
@@ -272,6 +278,15 @@ void main() {
 
     expect(Directory('${phone.support.path}/images').listSync(), isEmpty);
     expect(Directory('${phone.support.path}/kapy-docs').listSync(), isEmpty);
+    expect(
+      Directory('${phone.support.path}/meetings').listSync(),
+      isEmpty,
+      reason: 'the meetings recorded here, with their sound',
+    );
+    expect(
+      File('${phone.support.path}/meeting-notes.json').existsSync(),
+      isFalse,
+    );
     expect(
       File('${phone.support.path}/models/speech.bin').existsSync(),
       isTrue,

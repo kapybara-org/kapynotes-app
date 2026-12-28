@@ -9,6 +9,7 @@ import '../../ai/kapy_ai.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../recaps/recap_story.dart';
+import '../focus_ring.dart';
 import '../regular_width.dart';
 import 'recap_cards.dart';
 
@@ -137,7 +138,7 @@ class _RecapStoryViewState extends State<RecapStoryView>
     duration: widget.cardTime,
   )..addStatusListener(_timeUp);
   final GlobalKey _shot = GlobalKey();
-  final FocusNode _focus = FocusNode(debugLabel: 'Recap story');
+  final FocusNode _focus = NoRingFocusNode(debugLabel: 'Recap story');
   int _index = 0;
   bool _held = false;
   bool _paused = false;

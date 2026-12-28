@@ -286,7 +286,7 @@ String? kapyFacts({
       'Tasks: ${open.length} open, ${tasks.length - open.length} done. Open ones:',
       [
         for (final task in open.take(60))
-          '- ${_clip(task.text)} (in “${_clip(task.note.title)}”, ${_iso(library.dayOf(task.note))}${_repeats(library, task)})',
+          '- ${_clip(task.text)} (in “${_clip(task.note.title)}”, ${_iso(library.dayOf(task.note))}${_due(library, task)}${_repeats(library, task)})',
       ],
     );
   }
@@ -425,6 +425,15 @@ bool _sameDay(DateTime a, DateTime b) =>
     a.year == b.year && a.month == b.month && a.day == b.day;
 
 String _two(int value) => value.toString().padLeft(2, '0');
+
+/// ", due 2026-12-27 at 10:00" for a task with a time, ", due 2026-12-27,
+/// no time" for one on a day with no hour, and nothing for one with no date.
+String _due(McpLibrary library, McpTask task) => switch (library.dueOf(task)) {
+  (:final day, time: final time?) =>
+    ', due ${_iso(day)} at ${_two(time.minute ~/ 60)}:${_two(time.minute % 60)}',
+  (:final day, time: null) => ', due ${_iso(day)}, no time',
+  null => '',
+};
 
 /// ", repeats every Friday, next 2026-12-18" for a repeating task.
 String _repeats(McpLibrary library, McpTask task) {

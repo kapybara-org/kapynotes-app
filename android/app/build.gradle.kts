@@ -28,7 +28,7 @@ android {
     // `checkReleaseAarMetadata` fails the build rather than warning.
     //
     // Compiling against a newer SDK does not change how the app behaves on a
-    // device — that is `targetSdk`, left on Flutter's default below. AGP 9.1.0
+    // device — that is `targetSdk`, left on Flutter's default below. AGP 9.1.1
     // names 36 as its highest *recommended* compileSdk and warns about 37; the
     // warning is the price of the dependency, and the alternative is holding
     // secure storage back on the one plugin that holds the account key.
