@@ -364,9 +364,9 @@ void main() {
     await tester.pump(MeetingControlFace.flow);
     await tester.pump(MeetingControl.startedFor - MeetingControlFace.flow);
     await tester.pump();
-    await tester.pump(MeetingControlFace.flow ~/ 4);
+    await tester.pump(MeetingControlFace.flow ~/ 8);
     expect(find.text('Recording'), findsOneWidget, reason: 'fading out');
-    await tester.pump(MeetingControlFace.flow ~/ 4);
+    await tester.pump(MeetingControlFace.flow * 3 ~/ 8);
     final between = size();
     expect(between.width, lessThan(open.width));
     await tester.pump(MeetingControlFace.flow);
@@ -397,6 +397,56 @@ void main() {
     expect(strength('Stop'), lessThan(0.6));
     await tester.pump(MeetingControlFace.flow ~/ 4);
     expect(strength('Stop'), 1);
+    await flow(tester);
+    expect(strength('Stop'), 1);
+    await end(tester);
+  });
+
+  // KAPY-35's N2: N1 in reverse. A face the shape shrinks round fades in
+  // 80 ms, before the edge reaches it; one the shape grows from keeps 160.
+  testWidgets('the face going is faded before a shrinking shape cuts it, '
+      'and fades as before when the shape grows', (tester) async {
+    double strength(String text) => tester
+        .widgetList<FadeTransition>(
+          find.ancestor(
+            of: find.text(text),
+            matching: find.byType(FadeTransition),
+          ),
+        )
+        .fold(1.0, (all, fade) => all * fade.opacity.value);
+    const frame = Duration(milliseconds: 16);
+    Future<void> frames(int count) async {
+      for (var i = 0; i < count; i++) {
+        await tester.pump(frame);
+      }
+    }
+
+    recorder.value = _recording();
+    await pump(tester);
+    await tester.pump(MeetingControl.startedFor);
+    await flow(tester);
+    await tester.tap(find.byKey(const ValueKey('meeting-control-small')));
+    await flow(tester);
+    await tester.tap(find.byKey(const ValueKey('meeting-more')));
+    await tester.pump();
+    await frames(3);
+    expect(
+      strength('Off the record'),
+      greaterThan(0.6),
+      reason: 'the shape grows from the open face: 160 ms',
+    );
+    await flow(tester);
+
+    control.toggleMenu();
+    await tester.pump();
+    await frames(3);
+    expect(
+      strength('Stop and delete'),
+      lessThan(0.5),
+      reason: 'the shape shrinks round the menu',
+    );
+    await frames(2);
+    expect(find.text('Stop and delete'), findsNothing);
     await flow(tester);
     expect(strength('Stop'), 1);
     await end(tester);

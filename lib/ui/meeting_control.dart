@@ -1051,6 +1051,10 @@ class _Flowing extends StatelessWidget {
 
   static const Duration morph = MeetingControlFace.flow;
   static const Duration fade = Duration(milliseconds: 160);
+
+  /// How long the face going takes to fade when the shape shrinks, whose
+  /// edge would otherwise cut it near full strength.
+  static const Duration shrinkFade = Duration(milliseconds: 80);
   static const Curve curve = Curves.easeOutCubic;
 
   @override
@@ -1060,6 +1064,7 @@ class _Flowing extends StatelessWidget {
     final crossFade = _CrossFade(
       duration: still ? fade : morph,
       out: still ? 1 : fade.inMicroseconds / morph.inMicroseconds,
+      shrinkOut: still ? 1 : shrinkFade.inMicroseconds / morph.inMicroseconds,
       inEnd: still ? 1 : 0.75,
       kind: kind,
       child: child,
@@ -1102,6 +1107,7 @@ class _CrossFade extends StatefulWidget {
   const _CrossFade({
     required this.duration,
     required this.out,
+    required this.shrinkOut,
     required this.inEnd,
     required this.kind,
     required this.child,
@@ -1113,6 +1119,11 @@ class _CrossFade extends StatefulWidget {
   /// in at full strength, 0 to 1.
   final double out;
   final double inEnd;
+
+  /// How far through [duration] the face going is gone when the face coming
+  /// in is smaller in either direction, so the shape's edge never cuts it
+  /// near full strength.
+  final double shrinkOut;
 
   /// Which face [child] is: a new kind fades in, the same kind changes in
   /// place.
@@ -1137,10 +1148,19 @@ class _CrossFadeState extends State<_CrossFade>
   Widget? _gone;
   String? _goneKind;
 
-  /// Made once for each [_CrossFade.out] and [_CrossFade.inEnd], never on a
-  /// build: each one listens to [_fade] until it is disposed.
+  /// Each face's size, by kind, as last laid out.
+  final Map<String, Size> _sizes = {};
+
+  /// Whether the face coming in is smaller than the one going.
+  bool _shrinking = false;
+
+  double get _outEnd => _shrinking ? widget.shrinkOut : widget.out;
+
+  /// Made once for each [_CrossFade.out] and [_CrossFade.inEnd], and when
+  /// the shape turns out to shrink, never on a build: each one listens to
+  /// [_fade] until it is disposed.
   void _curves() {
-    _out = CurvedAnimation(parent: _fade, curve: Interval(0, widget.out));
+    _out = CurvedAnimation(parent: _fade, curve: Interval(0, _outEnd));
     _in = CurvedAnimation(
       parent: _fade,
       curve: widget.inEnd < 1
@@ -1160,20 +1180,42 @@ class _CrossFadeState extends State<_CrossFade>
   void didUpdateWidget(_CrossFade oldWidget) {
     super.didUpdateWidget(oldWidget);
     _fade.duration = widget.duration;
-    if (oldWidget.out != widget.out || oldWidget.inEnd != widget.inEnd) {
-      _out.dispose();
-      _in.dispose();
-      _curves();
+    final changed = oldWidget.kind != widget.kind;
+    if (oldWidget.out != widget.out ||
+        oldWidget.shrinkOut != widget.shrinkOut ||
+        oldWidget.inEnd != widget.inEnd ||
+        (changed && _shrinking)) {
+      _shrinking = _shrinking && !changed;
+      _remakeCurves();
     }
-    if (oldWidget.kind == widget.kind) return;
+    if (!changed) return;
     _gone = oldWidget.child;
     _goneKind = oldWidget.kind;
     _fade.forward(from: 0);
   }
 
+  void _remakeCurves() {
+    _out.dispose();
+    _in.dispose();
+    _curves();
+  }
+
+  /// Keeps [kind]'s size, and once the face coming in is laid out, fades
+  /// the one going sooner if the shape is to shrink round it.
+  void _measured(String kind, Size size) {
+    _sizes[kind] = size;
+    final going = _goneKind == null ? null : _sizes[_goneKind];
+    if (!mounted || _shrinking || kind != widget.kind || going == null) return;
+    if (size.width >= going.width && size.height >= going.height) return;
+    setState(() {
+      _shrinking = true;
+      _remakeCurves();
+    });
+  }
+
   /// The face going is let go as soon as it has faded out.
   void _faded() {
-    if (_gone != null && _fade.value >= widget.out) {
+    if (_gone != null && _fade.value >= _outEnd) {
       setState(() {
         _gone = null;
         _goneKind = null;
@@ -1192,6 +1234,7 @@ class _CrossFadeState extends State<_CrossFade>
   @override
   Widget build(BuildContext context) {
     final gone = _gone;
+    final kind = widget.kind;
     return Stack(
       alignment: Alignment.topCenter,
       children: [
@@ -1207,10 +1250,13 @@ class _CrossFadeState extends State<_CrossFade>
           ),
         KeyedSubtree(
           key: ValueKey(widget.kind),
-          child: FadeTransition(
-            opacity: _in,
-            alwaysIncludeSemantics: true,
-            child: widget.child,
+          child: _SizeReporter(
+            onSize: (size) => _measured(kind, size),
+            child: FadeTransition(
+              opacity: _in,
+              alwaysIncludeSemantics: true,
+              child: widget.child,
+            ),
           ),
         ),
       ],
