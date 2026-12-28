@@ -217,7 +217,7 @@ extension _VoiceSection on _SettingsDialogState {
             ],
           ),
           actions: [
-            TextButton(
+            QuietTextButton(
               onPressed: () => Navigator.of(context).pop(),
               child: const Text('Not now'),
             ),

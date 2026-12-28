@@ -22,6 +22,7 @@ import 'package:kapy_notes/data/task_library.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/ui/command_menu.dart';
 import 'package:kapy_notes/ui/keycap.dart';
+import 'package:kapy_notes/ui/kapy_ai/kapy_ask_bar.dart' show KapyPageBar;
 import 'package:kapy_notes/ui/reminders/reminder_notices.dart';
 import 'package:kapy_notes/ui/settings_dialog.dart';
 import 'package:kapy_notes/ui/spaces_rail.dart';
@@ -116,6 +117,8 @@ void main() {
     bool drawings = false,
     Future<void> Function(TaskItem item, {required bool done})? onSetTaskDone,
     List<FoundMeeting>? meetings,
+    Rect? from,
+    bool? focusMode,
   }) async {
     await tester.binding.setSurfaceSize(
       phone ? const Size(393, 852) : const Size(1000, 900),
@@ -150,6 +153,8 @@ void main() {
             phone: phone,
             drawings: drawings,
             onSetTaskDone: onSetTaskDone,
+            from: from,
+            focusMode: focusMode,
             settingsIndex: withSettings
                 ? (lend) => SettingsDialog(
                     onIndex: lend,
@@ -398,10 +403,11 @@ void main() {
     expect(none, findsOneWidget);
     expect(use, findsOneWidget);
     expect(row('New note: zebracrossing'), findsOneWidget);
+    // Over the bar the first line sits nearest the field, at the bottom.
     expect(
       tester.getTopLeft(none).dy,
-      lessThan(tester.getTopLeft(use).dy),
-      reason: 'it reads first, then what the words can become',
+      greaterThan(tester.getTopLeft(use).dy),
+      reason: 'it reads first, then what the words can become, above it',
     );
     expect(
       tester.getTopLeft(none).dx,
@@ -544,7 +550,8 @@ void main() {
     );
     expect(
       tester.getTopLeft(find.text('Notebooks')).dy,
-      greaterThan(tester.getTopLeft(groupHeading('Notes')).dy),
+      lessThan(tester.getTopLeft(groupHeading('Notes')).dy),
+      reason: 'after the notes, so further from the field',
     );
 
     await tester.tap(row('Sintra clients'));
@@ -635,14 +642,142 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     expect((chosen! as OpenNoteChoice).note.title, 'Trip budget');
 
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    // The best result sits nearest the field, so ↑ goes on to the next.
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     expect(
       (chosen! as OpenTaskChoice).task.words,
       'Book the Sintra train tickets',
     );
+  });
+
+  group("over the bar at the page's foot (Liquid Glass check, item 2)", () {
+    Rect glass(WidgetTester tester) =>
+        tester.getRect(find.byKey(const ValueKey('command-menu')));
+    Rect field(WidgetTester tester) =>
+        tester.getRect(find.byKey(const ValueKey('command-menu-field')));
+
+    testWidgets('the field takes the bar\'s place and width, with the '
+        'results rising above it', (tester) async {
+      await setUpNotes(tester);
+      const bar = Rect.fromLTWH(300, 836, 560, 48);
+      await pumpMenu(tester, from: bar);
+      expect(glass(tester).left, bar.left);
+      expect(glass(tester).width, bar.width);
+      expect(glass(tester).bottom, bar.bottom);
+      expect(field(tester).center.dy, moreOrLessEquals(bar.center.dy));
+
+      await type(tester, 'sintra');
+      expect(
+        tester.getRect(row('Trip budget')).bottom,
+        lessThanOrEqualTo(field(tester).top),
+      );
+      expect(glass(tester).bottom, bar.bottom);
+    });
+
+    testWidgets('a bar narrower than a result grows to 480, kept clear of '
+        "the window's edges", (tester) async {
+      await setUpNotes(tester);
+      await pumpMenu(tester, from: const Rect.fromLTWH(20, 836, 300, 48));
+      expect(glass(tester).width, 480);
+      expect(glass(tester).left, KapyPageBar.margin);
+    });
+
+    testWidgets('with an on-screen keyboard up, the field stays above it', (
+      tester,
+    ) async {
+      await setUpNotes(tester);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetDevicePixelRatio);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+      addTearDown(tester.view.resetViewInsets);
+      await pumpMenu(tester, from: const Rect.fromLTWH(300, 836, 560, 48));
+      expect(field(tester).bottom, lessThanOrEqualTo(900 - 320));
+    });
+
+    testWidgets('opened as a dialog over a keyboard and a home indicator, '
+        'it keeps above both', (tester) async {
+      await setUpNotes(tester);
+      await tester.binding.setSurfaceSize(const Size(1000, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetDevicePixelRatio);
+      tester.view.padding = const FakeViewPadding(top: 24, bottom: 20);
+      addTearDown(tester.view.resetPadding);
+      const bar = Rect.fromLTWH(300, 900 - 20 - 16 - 48, 560, 48);
+      late BuildContext host;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.dark(),
+          home: Builder(
+            builder: (context) {
+              host = context;
+              return const SizedBox.expand();
+            },
+          ),
+        ),
+      );
+      Future<void> open() async {
+        unawaited(
+          showCommandMenu(
+            host,
+            notes: notes,
+            shortcuts: shortcuts,
+            space: LibrarySpace.notes,
+            destinations: const [LibrarySpace.notes],
+            recentIds: const [],
+            displayTime: (instant) => instant,
+            taskLabel: (note) => note.title,
+            from: bar,
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await open();
+      expect(glass(tester).bottom, bar.bottom);
+      expect(field(tester).center.dy, moreOrLessEquals(bar.center.dy));
+
+      Navigator.of(host).pop();
+      await tester.pumpAndSettle();
+      tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+      addTearDown(tester.view.resetViewInsets);
+      await open();
+      expect(glass(tester).bottom, 900 - 320 - 16);
+      expect(field(tester).bottom, lessThanOrEqualTo(900 - 320));
+    });
+
+    testWidgets("with no bar it stands 620 wide at the window's foot", (
+      tester,
+    ) async {
+      await setUpNotes(tester);
+      await pumpMenu(tester);
+      expect(glass(tester).width, 620);
+      expect(glass(tester).center.dx, 500);
+      expect(glass(tester).bottom, 900 - KapyPageBar.margin);
+    });
+
+    testWidgets('a screen reader meets the field first, then the results, '
+        'best first, though they are drawn above it', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await setUpNotes(tester);
+      await pumpMenu(tester);
+      await type(tester, 'sintra');
+      final order = [
+        for (final node in tester.semantics.simulatedAccessibilityTraversal())
+          if (node.flagsCollection.isTextField)
+            'field'
+          else if (node.label.contains('Book the Sintra train tickets'))
+            'task'
+          else if (node.label.contains('Trip budget'))
+            'Trip budget',
+      ];
+      expect(order.first, 'field');
+      expect(order.indexOf('Trip budget'), lessThan(order.indexOf('task')));
+      semantics.dispose();
+    });
   });
 
   testWidgets('with nothing found, the words can still become a task or a '
@@ -705,7 +840,8 @@ void main() {
     expect(row('Zoom'), findsOneWidget);
     expect(
       tester.getTopLeft(row('Zoom')).dy,
-      greaterThan(tester.getTopLeft(row('Text size').first).dy),
+      lessThan(tester.getTopLeft(row('Text size').first).dy),
+      reason: 'after it, so further from the field',
     );
 
     await type(tester, 'text size shortcut');
@@ -723,6 +859,97 @@ void main() {
     expect(find.text('Settings'), findsNothing);
   });
 
+  group('a name being typed comes first', () {
+    testWidgets('"lis" opens the note called Lisbon, not a setting whose name '
+        'only has a word starting so', (tester) async {
+      await setUpNotes(tester);
+      notes.create(body: 'Lisbon trip budget\nTrams and tiles');
+      await pumpMenu(tester, withSettings: true);
+      await type(tester, 'lis');
+      expect(find.text('Settings'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      expect((chosen! as OpenNoteChoice).note.name, 'Lisbon trip budget');
+    });
+
+    testWidgets('an older note of that name comes before newer ones that only '
+        'mention it, past how many of each kind show', (tester) async {
+      await setUpNotes(tester);
+      notes.create(body: 'Lisbon trip budget\nTrams and tiles');
+      for (var day = 1; day <= CommandMenu.perKind + 1; day++) {
+        notes.create(body: 'Packing day $day\nLisbon is warm in May');
+      }
+      expect(
+        notes.search('lis').take(CommandMenu.perKind).map((note) => note.name),
+        isNot(contains('Lisbon trip budget')),
+        reason: "the list's own order leaves it out",
+      );
+      await pumpMenu(tester, withSettings: true);
+      await type(tester, 'lis');
+      expect(row('Lisbon trip budget'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      expect((chosen! as OpenNoteChoice).note.name, 'Lisbon trip budget');
+    });
+
+    testWidgets('a name that starts with the words comes before one where '
+        'they only start its words, and pinned stays first among its like', (
+      tester,
+    ) async {
+      await setUpNotes(tester);
+      final pinned = notes.create(body: 'Lisbon flights\nTAP or easyJet');
+      notes.create(body: 'Lisbon trip budget\nTrams and tiles');
+      notes.create(body: 'Weekend in Lisbon\nFado');
+      notes.pinAll([pinned.id], pinned: true);
+      await pumpMenu(tester);
+      await type(tester, 'lis');
+      // Nearest the field first: the rows rise from it.
+      final order = [
+        for (final title in [
+          'Lisbon flights',
+          'Lisbon trip budget',
+          'Weekend in Lisbon',
+        ])
+          tester.getTopLeft(row(title)).dy,
+      ];
+      expect(order[0], greaterThan(order[1]));
+      expect(order[1], greaterThan(order[2]));
+    });
+
+    testWidgets("at a tie the person's own things win over a setting of the "
+        'same name', (tester) async {
+      await setUpNotes(tester);
+      notes.create(body: 'Shortcuts\nThe ones I keep forgetting');
+      await pumpMenu(tester, withSettings: true);
+      await type(tester, 'shortcuts');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      expect((chosen! as OpenNoteChoice).note.name, 'Shortcuts');
+    });
+
+    testWidgets('an action found by another of its names fits by that name', (
+      tester,
+    ) async {
+      await setUpNotes(tester);
+      notes.create(body: 'Reading list\nI want just the note on screen');
+      await pumpMenu(tester, focusMode: false);
+      await type(tester, 'just the note');
+      expect(row('Reading list'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      expect(chosen, isA<FocusModeChoice>());
+    });
+
+    testWidgets('on a phone too', (tester) async {
+      await setUpNotes(tester);
+      notes.create(body: 'Lisbon trip budget\nTrams and tiles');
+      for (var day = 1; day <= CommandMenu.perKind + 1; day++) {
+        notes.create(body: 'Packing day $day\nLisbon is warm in May');
+      }
+      await pumpMenu(tester, phone: true, withSettings: true);
+      await type(tester, 'lis');
+      await tester.testTextInput.receiveAction(TextInputAction.go);
+      await tester.pump();
+      expect((chosen! as OpenNoteChoice).note.name, 'Lisbon trip budget');
+    });
+  });
+
   testWidgets('settings follow the notes, tasks and drawings unless the words '
       'are the name of a setting', (tester) async {
     await setUpNotes(tester);
@@ -732,7 +959,8 @@ void main() {
     await type(tester, 'shortcuts');
     final notesHeading = tester.getTopLeft(groupHeading('Notes'));
     final settingsHeading = tester.getTopLeft(find.text('Settings'));
-    expect(settingsHeading.dy < notesHeading.dy, isTrue);
+    // First, so nearest the field at the bottom.
+    expect(settingsHeading.dy > notesHeading.dy, isTrue);
 
     await type(tester, 'trip');
     expect(find.text('Settings'), findsNothing);
@@ -837,7 +1065,8 @@ void main() {
         ),
         findsOneWidget,
       );
-      // D11: the footer says tab asks, and every key is plain text.
+      // D11: the keys at the field's end say tab asks, and every key is
+      // plain text.
       expect(find.text('Ask Kapy'), findsOneWidget);
       final caps = tester.widgetList<Keycap>(find.byType(Keycap));
       expect([
@@ -872,15 +1101,16 @@ void main() {
       await pumpMenu(tester, askKapyAi: true);
       await type(tester, 'buy stamps');
 
-      // Nothing matched, so the rows are New task, New note, then Ask.
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      // Nothing matched, so the rows are New task, New note, then Ask,
+      // rising from the field.
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       expect((chosen! as AskKapyAiChoice).text, 'buy stamps');
     });
 
-    testWidgets('Tab asks from anywhere, and says so in the footer', (
+    testWidgets("Tab asks from anywhere, and says so at the field's end", (
       tester,
     ) async {
       await setUpNotes(tester);
@@ -1208,6 +1438,26 @@ void main() {
       expect(find.textContaining('Hidden'), findsNothing);
       expect(store.tagsOf(trip.id).map((tag) => tag.id), [work.id]);
       expect(store.tags, hasLength(3));
+    });
+
+    testWidgets('Tag note… leads only while its name fits the words better '
+        'than a note found by them', (tester) async {
+      final tags = await shelf(tester);
+      notes.create(body: 'Tag ideas\nColours for work');
+      await pumpMenu(tester, tags: tags, tagNote: trip);
+      await type(tester, 'tag');
+      expect(row('Tag note…'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect((chosen! as OpenNoteChoice).note.name, 'Tag ideas');
+
+      chosen = null;
+      await tester.pumpWidget(const SizedBox.shrink());
+      await pumpMenu(tester, tags: tags, tagNote: trip);
+      await type(tester, 'tag note');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.text('Tag note · Trip budget'), findsOneWidget);
     });
 
     testWidgets('Tag note… is not offered with no open note', (tester) async {
@@ -1669,7 +1919,8 @@ void main() {
       expect(row('Call with Asha'), findsOneWidget);
       expect(
         tester.getTopLeft(row('Pricing review')).dy,
-        lessThan(tester.getTopLeft(row('Call with Asha')).dy),
+        greaterThan(tester.getTopLeft(row('Call with Asha')).dy),
+        reason: 'soonest nearest the field',
       );
       await tester.tap(row('Pricing review'));
       await tester.pump();

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -9,11 +10,13 @@ import '../../calendar/calendar_prefs.dart';
 import '../../calendar/calendar_region.dart';
 import '../../calendar/calendar_source.dart';
 import '../../calendar/calendar_times.dart';
+import '../../core/platform.dart';
 import '../../meetings/meeting_prefs.dart';
 import '../../core/theme.dart';
 import '../notes_list.dart' show listCardEdge;
 import '../reminders/reminder_notices.dart';
 import '../tasks/task_marks.dart';
+import '../tasks/task_sheet.dart' show TaskEditorBack;
 import 'calendar_when.dart';
 
 /// Where the calendar's items lead, wired by the window.
@@ -29,6 +32,10 @@ class CalendarActions {
     this.meetingNoteOf,
     this.earlierNoteOf,
     this.meetingPrefs,
+    this.taskPane,
+    this.taskSheet,
+    this.taskMenu,
+    this.taskOnDay,
   });
 
   /// Opens a note in Notes.
@@ -65,6 +72,29 @@ class CalendarActions {
   /// Opens When for a task's or a note's time, or an empty hour's new
   /// task or note.
   final CalendarWhen when;
+
+  /// A task in the pane beside the calendar (KAP-1031): the Tasks page's
+  /// own editor, under [back], the way to the day.
+  final Widget Function(AgendaTask task, TaskEditorBack back)? taskPane;
+
+  /// A task on a phone: the Tasks page's own sheet.
+  final void Function(BuildContext context, AgendaTask task)? taskSheet;
+
+  /// A task dropped on a day's All day, or on To plan with a null day:
+  /// Remove time on its own day, on another day without an hour, or
+  /// Remove from calendar, with Undo.
+  final void Function(BuildContext context, AgendaTask task, DateTime? day)?
+  taskOnDay;
+
+  /// A task's menu at [at], from a right-click, the menu key or a long
+  /// press, which a phone shows as a sheet; [open] is its Open task.
+  final void Function(
+    BuildContext context,
+    AgendaTask task,
+    Offset at, {
+    VoidCallback? open,
+  })?
+  taskMenu;
 }
 
 /// Icons only the calendar draws.
@@ -447,9 +477,14 @@ class CalendarTap extends StatefulWidget {
     double? radius,
     this.hover = true,
     this.hoverColor,
+    this.onMenu,
   }) : radius = radius ?? AppRadii.group;
 
   final VoidCallback? onTap;
+
+  /// Its menu at a point: a right-click, a long press on a touch screen,
+  /// or the menu key or Shift+F10 at its corner.
+  final ValueChanged<Offset>? onMenu;
   final Widget child;
   final String? label;
   final double radius;
@@ -463,6 +498,10 @@ class CalendarTap extends StatefulWidget {
   State<CalendarTap> createState() => _CalendarTapState();
 }
 
+class _MenuIntent extends Intent {
+  const _MenuIntent();
+}
+
 class _CalendarTapState extends State<CalendarTap> {
   bool _hovered = false;
   bool _focused = false;
@@ -471,6 +510,7 @@ class _CalendarTapState extends State<CalendarTap> {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final onTap = widget.onTap;
+    final onMenu = widget.onMenu;
     return Semantics(
       button: onTap != null,
       label: widget.label,
@@ -481,6 +521,13 @@ class _CalendarTapState extends State<CalendarTap> {
             : SystemMouseCursors.click,
         onShowHoverHighlight: (on) => setState(() => _hovered = on),
         onShowFocusHighlight: (on) => setState(() => _focused = on),
+        shortcuts: onMenu == null
+            ? null
+            : const {
+                SingleActivator(LogicalKeyboardKey.contextMenu): _MenuIntent(),
+                SingleActivator(LogicalKeyboardKey.f10, shift: true):
+                    _MenuIntent(),
+              },
         actions: {
           ActivateIntent: CallbackAction<ActivateIntent>(
             onInvoke: (_) {
@@ -488,10 +535,26 @@ class _CalendarTapState extends State<CalendarTap> {
               return null;
             },
           ),
+          if (onMenu != null)
+            _MenuIntent: CallbackAction<_MenuIntent>(
+              onInvoke: (_) {
+                final box = context.findRenderObject() as RenderBox?;
+                if (box != null) {
+                  onMenu(box.localToGlobal(box.size.bottomLeft(Offset.zero)));
+                }
+                return null;
+              },
+            ),
         },
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: onTap,
+          onSecondaryTapUp: onMenu == null
+              ? null
+              : (details) => onMenu(details.globalPosition),
+          onLongPressStart: onMenu == null || !AppPlatform.isMobile
+              ? null
+              : (details) => onMenu(details.globalPosition),
           child: DecoratedBox(
             position: DecorationPosition.foreground,
             decoration: BoxDecoration(
@@ -577,11 +640,12 @@ TextStyle taskWordsStyle(
   required bool done,
   (double, double) size = (13, 17),
   bool ahead = false,
+  double weight = AppWeight.regular,
 }) =>
     chromeStyle(
       size: size.$1,
       line: size.$2,
-      weight: AppWeight.regular,
+      weight: weight,
       color: done
           ? palette.textTertiary
           : ahead
@@ -701,8 +765,8 @@ class CalendarButton extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: chromeStyle(
-              size: large ? 16 : 13,
-              line: large ? 21 : 17,
+              size: AppTypeScale.control,
+              line: AppTypeScale.control + (large ? 5 : 4),
               weight: AppWeight.medium,
               color: ink,
             ),

@@ -1,4 +1,6 @@
 #include <glib.h>
+#include <stdio.h>
+#include <unistd.h>
 
 #include "my_application.h"
 
@@ -20,8 +22,17 @@ static void prepend_bundled_helpers_to_path() {
   g_setenv("PATH", value, TRUE);
 }
 
+// The app has saved before the main loop stops, but the engine's raster thread
+// can still be drawing a frame then. exit() would run the GL driver's own
+// teardown under it and crash the process on its way out, so the process ends
+// here without the exit-time handlers.
 int main(int argc, char** argv) {
   prepend_bundled_helpers_to_path();
-  g_autoptr(MyApplication) app = my_application_new();
-  return g_application_run(G_APPLICATION(app), argc, argv);
+  int status;
+  {
+    g_autoptr(MyApplication) app = my_application_new();
+    status = g_application_run(G_APPLICATION(app), argc, argv);
+  }
+  fflush(nullptr);
+  _exit(status);
 }

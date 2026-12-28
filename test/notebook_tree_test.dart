@@ -7,10 +7,11 @@ import 'package:kapy_notes/data/folders.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/ui/note_tabs.dart' show NoteTabRow;
+import 'package:kapy_notes/ui/chrome_capsule.dart' show CapsuleButton;
 import 'package:kapy_notes/ui/notebook_actions.dart';
 import 'package:kapy_notes/ui/notebook_page.dart';
 import 'package:kapy_notes/ui/notebook_tree.dart';
-import 'package:kapy_notes/ui/sidebar.dart' show NoteRow;
+import 'package:kapy_notes/ui/sidebar.dart' show NoteRow, SidebarWindowBar;
 import 'package:material_ui/material_ui.dart';
 
 import 'app_test.dart' show MemoryStore, pressShortcut;
@@ -151,40 +152,46 @@ void main() {
       semantics.dispose();
     });
 
-    testWidgets('the bar over the tree reads Notebooks, then New notebook, '
-        'then New note last, whose tooltip names the notebook in front', (
-      tester,
-    ) async {
+    testWidgets('the bar over the tree reads Notebooks, then New notebook; '
+        "New note is in the window's row after the way to the list, its "
+        'tooltip naming the notebook in front', (tester) async {
       await pumpWindow(tester);
       final work = goldenFolders.create('Work')!;
       await tester.pumpAndSettle();
       await tapKey(tester, 'rail-notebooks');
       final newNotebook = find.byKey(const ValueKey('sidebar-new-notebook'));
-      final newNote = find.byKey(const ValueKey('sidebar-new-note'));
-      final hide = find.byKey(const ValueKey('sidebar-hide'));
+      final newNote = find.byKey(const ValueKey('page-new'));
+      final hide = find.byKey(const ValueKey('page-show-list'));
       expect(
         tester.getRect(find.text('Notebooks').first).right,
         lessThan(tester.getRect(newNotebook).left),
       );
+      for (final control in [newNote, hide]) {
+        expect(
+          find.descendant(of: find.byType(SidebarWindowBar), matching: control),
+          findsNothing,
+        );
+      }
       expect(
-        tester.getRect(newNotebook).right,
+        tester.getRect(hide).right,
         lessThanOrEqualTo(tester.getRect(newNote).left),
       );
       expect(
-        tester.getRect(newNote).right,
-        lessThanOrEqualTo(tester.getRect(hide).left),
+        tester.getRect(newNote).bottom,
+        lessThanOrEqualTo(tester.getRect(newNotebook).top),
       );
       Finder tooltip(String start) => find.byWidgetPredicate(
         (widget) =>
             widget is Tooltip && (widget.message ?? '').startsWith(start),
       );
-      expect(tooltip('New note in'), findsNothing);
+      String newNoteTip() => tester.widget<CapsuleButton>(newNote).tooltip;
+      expect(newNoteTip(), isNot(startsWith('New note in')));
       expect(tooltip('New notebook'), findsOneWidget);
 
       await tester.tap(row(work));
       await tester.pumpAndSettle();
       expect(pageTitle(tester), 'Work');
-      expect(tooltip('New note in Work  '), findsOneWidget);
+      expect(newNoteTip(), startsWith('New note in Work  '));
     });
 
     testWidgets('the arrows walk the rows, unfold and step in and out, ↵ '

@@ -585,6 +585,55 @@ void main() {
         findsOne,
       );
     });
+
+    testWidgets('a .deb with its apt source has no row and no Download, '
+        "because the system's updates bring new versions", (tester) async {
+      AppPlatform.debugIsUpdatedByAptOverride = true;
+      addTearDown(() => AppPlatform.debugIsUpdatedByAptOverride = null);
+      final store = UpdateRowStore()..seedCheck(linux: true);
+      await pumpUpdateRow(
+        tester,
+        store,
+        updateRowChecker(store),
+        platform: TargetPlatform.linux,
+      );
+
+      expect(action(), findsNothing);
+      expect(find.text('Version 1.0.1 available'), findsNothing);
+      expect(find.byKey(const ValueKey('update-auto-download')), findsNothing);
+      expect(
+        find.text(
+          "Your system's software updates keep Kapy Notes up to date, "
+          'along with your other apps.',
+        ),
+        findsOne,
+      );
+    });
+
+    testWidgets('a .deb whose source was taken out keeps Download', (
+      tester,
+    ) async {
+      AppPlatform.debugIsUpdatedByAptOverride = false;
+      addTearDown(() => AppPlatform.debugIsUpdatedByAptOverride = null);
+      final store = UpdateRowStore()..seedCheck(linux: true);
+      await pumpUpdateRow(
+        tester,
+        store,
+        updateRowChecker(store),
+        platform: TargetPlatform.linux,
+      );
+
+      expectRow(
+        tester,
+        title: 'Version 1.0.1 available',
+        status: 'Current 1.0.0',
+        button: 'Download',
+      );
+      expect(
+        find.textContaining("Your system's software updates"),
+        findsNothing,
+      );
+    });
   });
 
   group('in the Microsoft Store', () {

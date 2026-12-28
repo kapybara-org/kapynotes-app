@@ -204,6 +204,38 @@ int startOfLine(String body, int index) {
 
 Finder chipWithText(String text) => find.widgetWithText(ResultChip, text);
 
+/// Where the figures in the result pill reading [text] stand, on the screen.
+double figuresBaseline(WidgetTester tester, String text) {
+  final words = tester.renderObject<RenderParagraph>(
+    find.descendant(of: chipWithText(text), matching: find.text(text)),
+  );
+  return words
+      .localToGlobal(
+        Offset(
+          0,
+          words.getDryBaseline(words.constraints, TextBaseline.alphabetic)!,
+        ),
+      )
+      .dy;
+}
+
+/// The result pill reading [text] stands inside [row], its figures on the
+/// same baseline as the dots leading to it from [line].
+void expectOnBaseline(
+  WidgetTester tester,
+  String text,
+  Rect row, {
+  required int line,
+}) {
+  final pill = tester.getRect(chipWithText(text));
+  final leader = tester.getRect(find.byKey(ValueKey('result-leader-$line')));
+  expect(pill.top, greaterThanOrEqualTo(row.top - 0.5), reason: text);
+  expect(pill.bottom, lessThanOrEqualTo(row.bottom + 0.5), reason: text);
+  expect(leader.bottom, greaterThan(row.center.dy), reason: text);
+  expect(leader.bottom, lessThan(row.bottom), reason: text);
+  expect(figuresBaseline(tester, text), closeTo(leader.bottom, 0.5));
+}
+
 Future<void> sendShortcut(WidgetTester tester, ShortcutBinding binding) async {
   if (binding.meta) {
     await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
@@ -2779,10 +2811,7 @@ void main() {
     );
     expect(heading.style?.fontSize, EditorMetrics.titleFontSize);
     expect(bodyText.style?.fontFamily, WritingFont.mixed.fontFamily);
-    expect(
-      tester.getRect(chipWithText('896.00 EUR')).center.dy,
-      closeTo(lineRect(tester, body, 2).center.dy, 1.5),
-    );
+    expectOnBaseline(tester, '896.00 EUR', lineRect(tester, body, 2), line: 2);
 
     await tester.pumpWidget(
       harness(
@@ -2807,10 +2836,7 @@ void main() {
       scaledHeading.style?.fontSize,
       closeTo(EditorMetrics.titleFontSize * 1.4, 0.001),
     );
-    expect(
-      tester.getRect(chipWithText('896.00 EUR')).center.dy,
-      closeTo(lineRect(tester, body, 2).center.dy, 1.5),
-    );
+    expectOnBaseline(tester, '896.00 EUR', lineRect(tester, body, 2), line: 2);
   });
 
   testWidgets('puts each result at the right-hand end of its own line', (
@@ -2838,11 +2864,7 @@ void main() {
     }.entries) {
       final row = lastRowRect(tester, body, entry.key);
       final pill = tester.getRect(chipWithText(entry.value));
-      expect(
-        pill.center.dy,
-        closeTo(row.center.dy, 1.5),
-        reason: '"${entry.value}" should sit on line ${entry.key}',
-      );
+      expectOnBaseline(tester, entry.value, row, line: entry.key);
       expect(pill.right, closeTo(columnRight, 1));
 
       final leader = tester.getRect(
@@ -2850,7 +2872,14 @@ void main() {
       );
       expect(leader.left, closeTo(row.right + lineTrailingGap, 1));
       expect(leader.right, closeTo(pill.left - lineTrailingGap, 1));
-      expect(leader.center.dy, closeTo(row.center.dy, 1.5));
+    }
+    // Pills on lines next to each other never touch.
+    final pills = [
+      for (final text in ['129.00 USD', '29.00 USD', '147.00 USD'])
+        tester.getRect(chipWithText(text)),
+    ];
+    for (var i = 1; i < pills.length; i++) {
+      expect(pills[i].top - pills[i - 1].bottom, greaterThanOrEqualTo(2));
     }
   });
 
@@ -5787,6 +5816,20 @@ total to usd''';
         expect(find.text('0 of 2 done'), findsOneWidget);
       });
     }
+
+    testWidgets('a box drawn as code counts for nothing (KAP-1030)', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        harness('Trip\n```\n- [ ] Book tickets\n```\n- [x] Pack bags'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('1 of 1 done'), findsOneWidget);
+
+      await tester.enterNote('```\n- [ ] Book tickets\n```');
+      await tester.pumpAndSettle();
+      expect(find.textContaining(' done'), findsNothing);
+    });
 
     testWidgets('each task counts once, and an empty box not at all', (
       tester,

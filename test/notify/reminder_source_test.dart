@@ -187,6 +187,17 @@ void main() {
     expect(reminders.first.minute, 900);
   });
 
+  test('a timed task whose line is drawn as code reminds of nothing until '
+      'the line is out again', () {
+    note('a', 'Trip\n☐ Book tickets');
+    timeTasks('a', 9 * 60);
+    expect(read(), hasLength(1));
+    note('a', 'Trip\n```\n☐ Book tickets');
+    expect(read(), isEmpty);
+    note('a', 'Trip\n☐ Book tickets');
+    expect(read().single.title, 'Book tickets');
+  });
+
   test('a hidden note never shows its name or words', () {
     note('a', 'Diary\nSecret line\n☐ Secret task', hiddenAt: DateTime(2026));
     days.setTime('a', day, 600, alert: true);
@@ -210,6 +221,34 @@ void main() {
       timeTasks(id, 700);
     }
     notes.remove('gone');
+    expect(read(), isEmpty);
+  });
+
+  test('a task on a day with no hour reminds of nothing, repeating or '
+      'not, and one whose hour was taken away stops reminding', () {
+    note('a', 'Errands\n☐ Call the bank');
+    note('b', 'Home\n☐ Water the plants');
+    note('c', 'Team\n☐ Send the report');
+    TaskEntry only(String noteId) =>
+        index.entries.singleWhere((e) => e.noteId == noteId);
+    index.update(
+      only('a').copyWith(time: const Stamped(null, 2), day: Stamped(day, 2)),
+    );
+    index.update(
+      only('b').copyWith(
+        time: const Stamped(null, 2),
+        day: Stamped(day, 2),
+        repeat: Stamped(TaskRepeat.daily(day), 2),
+      ),
+    );
+    timeTasks('c', 700);
+    expect(only('b').repeating, isNotNull);
+    expect([for (final r in read()) r.title], ['Send the report']);
+
+    index.update(
+      only('c').copyWith(time: const Stamped(null, 3), day: Stamped(day, 3)),
+    );
+    expect(only('c').onDay, day);
     expect(read(), isEmpty);
   });
 

@@ -1135,7 +1135,11 @@ class _DayNavigatorState extends State<DayNavigator> {
     if (open) _watchRoom();
     // For the actions' capsule, which holds its width while it is open,
     // and for what it comes to cover, which fades beneath it.
-    GrowsOpen(open, cover: _covering).dispatch(context);
+    GrowsOpen(
+      open,
+      cover: _covering,
+      rightwards: DayLeads.of(context) != null,
+    ).dispatch(context);
   }
 
   /// Its faces, whose right edge it grows leftwards from.

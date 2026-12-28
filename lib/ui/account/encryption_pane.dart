@@ -17,6 +17,7 @@ import '../control_surface.dart';
 import '../editor/editor_context_menu.dart';
 import '../settings_rows.dart';
 import 'recovery_key_dialog.dart';
+import '../tonal_button.dart';
 
 /// Sign-in and security's passphrase row: Change… asks for an emailed code,
 /// never the old passphrase.
@@ -899,7 +900,7 @@ class _RestoreDialogState extends State<_RestoreDialog> {
         ),
       ),
       actions: [
-        TextButton(
+        QuietTextButton(
           onPressed: _busy ? null : () => Navigator.of(context).pop(),
           child: const Text('Cancel'),
         ),

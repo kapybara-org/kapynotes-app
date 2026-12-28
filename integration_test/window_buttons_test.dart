@@ -1,7 +1,7 @@
 // The Mac's own close, minimise and zoom buttons against the window's row
 // (KAP-1008, direction A): where macOS draws them, nothing of ours within 8
 // of them in dark and light with the list open and hidden, and still so after
-// a resize, the smallest window, full screen and Just the note, and the
+// a resize, the smallest window, full screen and Focus mode, and the
 // window back at its own size and place after full screen (KAP-1024). The
 // page's date leading the row opens over the tabs and its month drops down
 // inside the window, while the row's empty stretches still drag it. Each
@@ -458,7 +458,7 @@ void main() {
     );
     await bounds(const Size(1000, 660));
 
-    // Just the note, with its keys, and back.
+    // Focus mode, with its keys, and back.
     Future<void> keys() async {
       await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
       await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
@@ -469,12 +469,12 @@ void main() {
 
     await keys();
     await settle();
-    await soft('Just the note', () async {
-      expect(prefs.justTheNote, isTrue);
+    await soft('Focus mode', () async {
+      expect(prefs.focusMode, isTrue);
     });
     // ignore: avoid_print
     print('BUTTONS only the note: ${(await frames())['buttons']}');
-    await shot('just-the-note');
+    await shot('focus-mode');
     // Where the close button is, and how clear, as the row comes back:
     // [x, y, width, height, shown, alpha, alpha on screen].
     await keys();
@@ -487,10 +487,10 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 30));
     }
     await settle();
-    await soft('back from Just the note', () async {
-      expect(prefs.justTheNote, isFalse);
+    await soft('back from Focus mode', () async {
+      expect(prefs.focusMode, isFalse);
     });
-    await check('back from Just the note');
+    await check('back from Focus mode');
     await shot('back');
     expect(failures, isEmpty, reason: failures.join('\n'));
   });

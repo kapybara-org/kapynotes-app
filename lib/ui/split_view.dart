@@ -6,7 +6,7 @@ import '../core/theme.dart';
 import '../core/toast.dart';
 import 'context_menu.dart';
 import 'glass_motion.dart';
-import 'just_the_note.dart';
+import 'focus_mode.dart';
 import 'window_pane.dart';
 
 /// The rail with the notes list, in one pane inset from the window's edges,
@@ -123,7 +123,7 @@ class _SplitViewState extends State<SplitView>
   double _fade = 1;
 
   /// How far the pane stands beside the body: 1 as usual, 0 put away for
-  /// Just the note.
+  /// Focus mode.
   late final _inPlace = GlassSpring(
     GlassMotion.morph,
     value: widget.railHidden ? 0 : 1,
@@ -400,8 +400,11 @@ class _SplitViewState extends State<SplitView>
                 child: ExcludeFocus(excluding: overlay && shown, child: body),
               ),
             ),
+            // A row across the window stays clear of the scrim, as the pane
+            // stands under it, so its New and its way to the list still work.
             if (overlay && shown)
               Positioned.fill(
+                top: rowHeight ?? 0,
                 child: ModalBarrier(
                   key: const ValueKey('sidebar-overlay-barrier'),
                   color: palette.scrim,

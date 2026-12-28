@@ -83,8 +83,9 @@ class ChromeCapsule extends StatefulWidget {
 
   /// What marks the open tab, the day shown or the open month inside a
   /// group, with [selected], or one under the pointer, with [hovered]: on
-  /// glass, a lit chip (the board's inner selection) or a faint wash; solid,
-  /// the control fill or the hover wash. Null for neither.
+  /// glass, a wash of the ink (7% in light, so it shows on white glass, as
+  /// a lit chip would not; a lit chip in dark), or a fainter wash under the
+  /// pointer; solid, the control fill or the hover wash. Null for neither.
   static BoxDecoration? innerFill(
     BuildContext context, {
     required bool selected,
@@ -102,29 +103,23 @@ class ChromeCapsule extends StatefulWidget {
     }
     if (!selected) {
       return BoxDecoration(
-        color: dark ? const Color(0x12FFFFFF) : const Color(0x0E000000),
+        color: dark ? const Color(0x12FFFFFF) : const Color(0x0A000000),
         borderRadius: shape,
       );
     }
+    if (!dark) {
+      return BoxDecoration(color: const Color(0x12000000), borderRadius: shape);
+    }
     return BoxDecoration(
-      color: dark ? const Color(0x24FFFFFF) : const Color(0xE6FFFFFF),
+      color: const Color(0x24FFFFFF),
       borderRadius: shape,
-      boxShadow: dark
-          ? const [
-              BoxShadow(
-                offset: Offset(0, 1),
-                blurRadius: 3,
-                color: Color(0x4D000000),
-              ),
-            ]
-          : const [
-              BoxShadow(color: Color(0x0F000000), spreadRadius: 0.5),
-              BoxShadow(
-                offset: Offset(0, 1),
-                blurRadius: 3,
-                color: Color(0x1A000000),
-              ),
-            ],
+      boxShadow: const [
+        BoxShadow(
+          offset: Offset(0, 1),
+          blurRadius: 3,
+          color: Color(0x4D000000),
+        ),
+      ],
     );
   }
 
@@ -735,6 +730,7 @@ class CapsuleButton extends StatefulWidget {
     this.semanticLabel,
     this.selected = false,
     this.color,
+    this.prominent = false,
   });
 
   final KapyIconData icon;
@@ -743,6 +739,11 @@ class CapsuleButton extends StatefulWidget {
   final VoidCallback? onPressed;
   final bool selected;
   final Color? color;
+
+  /// The screen's one main action, as New: the colour on a round fill
+  /// behind a white icon rather than on the icon (Liquid Glass's colour
+  /// rule). A fill on the group's glass, never a glass of its own.
+  final bool prominent;
 
   static double get width => AppPlatform.hasPointer ? 32 : 44;
 
@@ -808,34 +809,62 @@ class _CapsuleButtonState extends State<CapsuleButton>
                 scale: GlassMotion.still(context)
                     ? 1
                     : 1 + GlassMotion.buttonSwell * _press.value,
-                child: Container(
-                  width: CapsuleButton.width,
-                  height: ChromeCapsule.inner,
-                  alignment: Alignment.center,
-                  decoration: widget.selected
-                      ? BoxDecoration(
-                          color: palette.tonalBackground,
-                          borderRadius: BorderRadius.circular(
-                            ChromeCapsule.inner / 2,
-                          ),
-                        )
-                      : ChromeCapsule.innerFill(
-                          context,
-                          selected: false,
-                          hovered: _lit && onPressed != null,
+                child: widget.prominent
+                    ? _prominent(palette, lit: _lit && onPressed != null)
+                    : Container(
+                        width: CapsuleButton.width,
+                        height: ChromeCapsule.inner,
+                        alignment: Alignment.center,
+                        decoration: widget.selected
+                            ? BoxDecoration(
+                                color: palette.tonalBackground,
+                                borderRadius: BorderRadius.circular(
+                                  ChromeCapsule.inner / 2,
+                                ),
+                              )
+                            : ChromeCapsule.innerFill(
+                                context,
+                                selected: false,
+                                hovered: _lit && onPressed != null,
+                              ),
+                        child: KapyIcon(
+                          widget.icon,
+                          size: 17,
+                          color: onPressed == null
+                              ? palette.textTertiary
+                              : widget.selected
+                              ? palette.tonalForeground
+                              : widget.color ?? palette.textSecondary,
                         ),
-                  child: KapyIcon(
-                    widget.icon,
-                    size: 17,
-                    color: onPressed == null
-                        ? palette.textTertiary
-                        : widget.selected
-                        ? palette.tonalForeground
-                        : widget.color ?? palette.textSecondary,
-                  ),
-                ),
+                      ),
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// [CapsuleButton.prominent]'s round fill, darker under the pointer.
+  Widget _prominent(CalcPalette palette, {required bool lit}) {
+    final enabled = widget.onPressed != null;
+    final fill = enabled ? palette.accentFill : palette.controlBackground;
+    return SizedBox(
+      width: CapsuleButton.width,
+      height: ChromeCapsule.inner,
+      child: Center(
+        child: Container(
+          width: ChromeCapsule.inner,
+          height: ChromeCapsule.inner,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: lit ? Color.alphaBlend(const Color(0x1F000000), fill) : fill,
+          ),
+          child: KapyIcon(
+            widget.icon,
+            size: 17,
+            color: enabled ? palette.onAccent : palette.textTertiary,
           ),
         ),
       ),
@@ -888,9 +917,10 @@ class RowFold extends StatefulWidget {
   static CapsuleSplit? split(BuildContext context) =>
       context.getInheritedWidgetOfExactType<_RowFolded>()?.split;
 
-  /// [child] drawn as in a folded row, whatever the page's scrolling.
-  static Widget asFolded({required Widget child}) =>
-      _RowFolded(folded: true, child: child);
+  /// [child] drawn as in a folded row, whatever the page's scrolling, or,
+  /// with [folded] false, as the row is.
+  static Widget asFolded({bool folded = true, required Widget child}) =>
+      _RowFolded(folded: folded, child: child);
 
   /// The row tells it a pointer came onto it.
   static void pointed(BuildContext context) =>
@@ -1394,12 +1424,21 @@ class _RowStartScope extends InheritedWidget {
 /// Sent up as something in the row grows open or shuts: the day
 /// navigator, which hangs out over what sits before it.
 class GrowsOpen extends Notification {
-  const GrowsOpen(this.open, {this.cover});
+  const GrowsOpen(this.open, {this.cover, this.rightwards = false});
 
   final bool open;
 
   /// What it covers now, read each frame while it is open.
   final RenderObject? Function()? cover;
+
+  /// Whether it grows rightwards from the row's start, over what follows
+  /// it, rather than leftwards from its right edge.
+  final bool rightwards;
+
+  /// Where [cover] shows on screen: the whole capsule holding it, less what
+  /// a clipped row cuts away.
+  static Rect? shown(RenderObject? cover) =>
+      _FadesUnderCoverState._shown(cover);
 }
 
 /// A capsule the day navigator in it can take, open and short of room

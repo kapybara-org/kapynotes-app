@@ -125,7 +125,7 @@ void main() {
 
   testWidgets('a phone row opens the Task sheet over the list (Phone 1): '
       'the box and Done, the task and its description, When, Note with '
-      'Move, then Do now, Move to the end and Remove', (tester) async {
+      'Move, then Do now, Move to the end and Delete', (tester) async {
     await pumpPhone(tester);
 
     expect(page, findsNothing);
@@ -147,13 +147,13 @@ void main() {
       'task-move',
       'task-do-now',
       'task-move-to-end',
-      'task-remove',
+      'task-delete',
     ]) {
       expect(inPage(find.byKey(ValueKey(key))), findsOneWidget, reason: key);
     }
     expect(inPage(find.text('When')), findsOneWidget);
     expect(inPage(find.text('Errands')), findsOneWidget);
-    expect(inPage(find.text('Remove')), findsOneWidget);
+    expect(inPage(find.text('Delete')), findsOneWidget);
     final box = tester.getRect(find.byKey(const ValueKey('task-box')));
     final done = tester.getRect(find.byKey(const ValueKey('task-done')));
     expect(box.left, lessThan(40), reason: 'top left');
@@ -249,7 +249,7 @@ void main() {
       'task-move',
       'task-do-now',
       'task-move-to-end',
-      'task-remove',
+      'task-delete',
     ]) {
       expect(
         tester.getSize(find.byKey(ValueKey(key))).height,
@@ -287,12 +287,12 @@ void main() {
     final ratio = tester.view.devicePixelRatio;
     await openListed(tester);
     expect(page, findsOneWidget);
-    final remove = find.byKey(const ValueKey('task-remove'));
+    final delete = find.byKey(const ValueKey('task-delete'));
 
     await tester.drag(description, const Offset(0, -3000));
     await tester.pumpAndSettle();
     expect(
-      tester.getBottomLeft(remove).dy,
+      tester.getBottomLeft(delete).dy,
       lessThanOrEqualTo(844 - 102 / ratio),
     );
 
@@ -301,7 +301,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.drag(description, const Offset(0, -3000));
     await tester.pumpAndSettle();
-    expect(tester.getBottomLeft(remove).dy, lessThanOrEqualTo(844 - 300));
+    expect(tester.getBottomLeft(delete).dy, lessThanOrEqualTo(844 - 300));
     await tester.pump(const Duration(seconds: 3));
   });
 
@@ -406,15 +406,15 @@ void main() {
     await tester.pump(const Duration(seconds: 3));
   });
 
-  testWidgets('Remove takes the task out at once, with Undo over the list '
+  testWidgets('Delete takes the task out at once, with Undo over the list '
       'and no question', (tester) async {
     await pumpPhone(tester);
     await openListed(tester);
-    await tester.tap(find.byKey(const ValueKey('task-remove')));
+    await tester.tap(find.byKey(const ValueKey('task-delete')));
     await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsNothing);
     expect(page, findsNothing);
-    expect(find.text('Task removed'), findsOneWidget);
+    expect(find.text('Task deleted'), findsOneWidget);
     expect(notes.allNotes.first.body, isNot(contains('Hide the menu')));
     await tester.tap(find.text('Undo'));
     await tester.pumpAndSettle();

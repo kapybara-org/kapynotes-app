@@ -432,7 +432,7 @@ extension _GeneralSection on _SettingsDialogState {
     final prefs = widget.layoutPrefs;
     final chosen = await showDialog<NumberSystem>(
       context: context,
-      builder: (context) => _ListPickerDialog<NumberSystem>(
+      builder: (context) => ListPickerDialog<NumberSystem>(
         title: 'Number format',
         options: NumberSystem.values,
         selected: prefs.numberSystem,

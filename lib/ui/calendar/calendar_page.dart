@@ -15,7 +15,11 @@ import 'calendar_memory.dart';
 import 'calendar_parts.dart';
 import 'calendar_when.dart';
 import '../tasks/task_marks.dart';
-import '../kapy_ai/kapy_ask_bar.dart' show KapyBarRoom;
+import '../tasks/task_place.dart' show TaskUndo;
+import '../kapy_ai/kapy_ask_bar.dart' show KapyBarGround, KapyBarRoom;
+import '../context_menu.dart';
+import '../page_toolbar.dart'
+    show ActionsRoom, ToolbarActionsRoom, ToolbarCrumb;
 
 /// What can be dragged on the page: a task or a note, never a meeting,
 /// which stays where its calendar puts it.
@@ -33,7 +37,7 @@ class NoteDrag extends CalendarDrag {
   final AgendaNote note;
 }
 
-/// Puts what was dragged on [day] at [minute], or on [day] with no time
+/// Puts what was dragged on [day] at [minute], or on [day] with no hour
 /// when it was dropped into All day. A time keeps its alert. False when the
 /// time couldn't be kept.
 bool dropOnCalendar(
@@ -47,12 +51,12 @@ bool dropOnCalendar(
     case TaskDrag(:final task) when task.kind != AgendaTaskKind.live:
       return false;
     case TaskDrag(:final task):
-      return times.setTask(
-        task.item,
-        minute == null
-            ? null
-            : (day: date, minute: minute, alert: task.time?.alert ?? false),
-      );
+      if (minute == null) return times.setTaskDay(task.item, date);
+      return times.setTask(task.item, (
+        day: date,
+        minute: minute,
+        alert: task.time?.alert ?? false,
+      ));
     case NoteDrag(:final note):
       return times.setNote(
         note.note.id,
@@ -146,6 +150,11 @@ class _CalendarKeysState extends State<CalendarKeys> {
     if (!widget.enabled || event is KeyUpEvent || _typing) {
       return KeyEventResult.ignored;
     }
+    // ⌘Z takes back the last Remove time, Remove from calendar, move or
+    // Delete while its toast shows.
+    if (TaskUndo.isUndoKey(event) && TaskUndo.undo()) {
+      return KeyEventResult.handled;
+    }
     final keyboard = HardwareKeyboard.instance;
     if (keyboard.isMetaPressed ||
         keyboard.isControlPressed ||
@@ -197,39 +206,91 @@ class _CalendarKeysState extends State<CalendarKeys> {
   );
 }
 
-/// The page's title over its view: "Thursday 10 December" for a day, and
-/// "December 2026" for a week or a month.
-class CalendarPageTitle extends StatelessWidget {
+/// [text]'s width in [style] at the reader's text size.
+double _widthOf(BuildContext context, String text, TextStyle style) {
+  final painter = TextPainter(
+    text: TextSpan(
+      text: text,
+      style: DefaultTextStyle.of(context).style.merge(style),
+    ),
+    textDirection: TextDirection.ltr,
+    textScaler: MediaQuery.textScalerOf(context),
+    maxLines: 1,
+  )..layout();
+  final width = painter.width;
+  painter.dispose();
+  return width;
+}
+
+/// The page's title over its view, in the longest form that fits whole:
+/// "Thursday 10 December", "Thu 10 Dec", "Thu 10" or "10" for a day, and
+/// "December 2026", "Dec 2026" or "Dec" for a week or a month. Never cut
+/// short: with room for none, it shows none, and a screen reader still
+/// hears it whole.
+class CalendarPageTitle extends StatelessWidget implements ToolbarCrumb {
   const CalendarPageTitle({super.key, required this.memory});
 
   final CalendarMemory memory;
 
+  static const double _inset = 6;
+
+  static TextStyle _style(Color color) =>
+      chromeStyle(size: 15, line: 20, weight: AppWeight.semibold, color: color);
+
+  /// The title's forms, longest first.
+  static List<String> forms(CalendarView view, DateTime day) {
+    if (view == CalendarView.day) {
+      return [
+        longDate(day),
+        shortDate(day),
+        '${shortWeekday(day)} ${day.day}',
+        '${day.day}',
+      ];
+    }
+    final month = dayAndMonth(day).split(' ').last;
+    return ['${monthName(day)} ${day.year}', '$month ${day.year}', month];
+  }
+
+  double _width(BuildContext context, String form) =>
+      (_inset + _widthOf(context, form, _style(const Color(0xFF000000))))
+          .ceilToDouble();
+
+  @override
+  double leastWidth(BuildContext context) =>
+      _width(context, forms(memory.view, memory.day).first);
+
+  @override
+  double shortestWidth(BuildContext context) =>
+      _width(context, forms(memory.view, memory.day).last);
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: memory,
-    builder: (context, _) {
-      final day = memory.day;
-      return Padding(
-        padding: const EdgeInsets.only(left: 6),
-        child: Semantics(
-          header: true,
-          child: Text(
-            memory.view == CalendarView.day
-                ? longDate(day)
-                : '${monthName(day)} ${day.year}',
-            key: const ValueKey('calendar-page-title'),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: chromeStyle(
-              size: 15,
-              line: 20,
-              weight: AppWeight.semibold,
-              color: context.palette.textPrimary,
+    builder: (context, _) => LayoutBuilder(
+      builder: (context, box) {
+        final all = forms(memory.view, memory.day);
+        final form = all.firstWhere(
+          (form) => _width(context, form) <= box.maxWidth,
+          orElse: () => '',
+        );
+        return Padding(
+          padding: const EdgeInsets.only(left: _inset),
+          child: Semantics(
+            header: true,
+            label: all.first,
+            excludeSemantics: true,
+            child: Text(
+              form,
+              key: const ValueKey('calendar-page-title'),
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.clip,
+              style: _style(context.palette.textPrimary),
             ),
           ),
-        ),
-      );
-    },
+        );
+      },
+    ),
   );
 }
 
@@ -261,90 +322,214 @@ class CalendarViewControls extends StatelessWidget {
           ),
         ),
       );
+      // Without room for the switch whole, one button names the view and
+      // opens the three, as a segmented control does where it can't fit.
+      // With less room the gaps narrow, and with the least the way back,
+      // Today and the way forward move into the view's button.
+      final room = ToolbarActionsRoom.of(context);
+      final whole = room == ActionsRoom.whole;
+      final least = room == ActionsRoom.least;
+      final tight = least || room == ActionsRoom.shorter;
       return Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            padding: const EdgeInsets.all(2),
-            decoration: BoxDecoration(
-              color: palette.trackBackground,
-              borderRadius: BorderRadius.circular(AppRadii.group),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 2,
-              children: [
-                for (final view in CalendarView.values)
-                  Semantics(
-                    selected: view == memory.view,
-                    child: CalendarTap(
-                      key: ValueKey('calendar-view-${view.name}'),
-                      onTap: () => memory.setView(view),
-                      label: view.label,
-                      radius: 6,
-                      hover: view != memory.view,
-                      child: Container(
-                        height: 24,
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: view == memory.view
-                              ? palette.segmentSelected
-                              : null,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          view.label,
-                          style: chromeStyle(
-                            size: 12,
-                            line: 16,
-                            weight: view == memory.view
-                                ? AppWeight.medium
-                                : AppWeight.regular,
+          if (!whole)
+            _ViewMenuButton(memory: memory, travel: least)
+          else
+            Container(
+              padding: const EdgeInsets.all(2),
+              decoration: BoxDecoration(
+                color: palette.trackBackground,
+                borderRadius: BorderRadius.circular(AppRadii.group),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 2,
+                children: [
+                  for (final view in CalendarView.values)
+                    Semantics(
+                      selected: view == memory.view,
+                      child: CalendarTap(
+                        key: ValueKey('calendar-view-${view.name}'),
+                        onTap: () => memory.setView(view),
+                        label: view.label,
+                        radius: 6,
+                        hover: view != memory.view,
+                        child: Container(
+                          height: 24,
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
                             color: view == memory.view
-                                ? palette.textPrimary
-                                : palette.textSecondary,
+                                ? palette.segmentSelected
+                                : null,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            view.label,
+                            style: chromeStyle(
+                              size: 12,
+                              line: 16,
+                              weight: view == memory.view
+                                  ? AppWeight.medium
+                                  : AppWeight.regular,
+                              color: view == memory.view
+                                  ? palette.textPrimary
+                                  : palette.textSecondary,
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 16),
-          arrow(KapyIcons.chevronLeftRounded, 'Previous $unit', -1),
-          const SizedBox(width: 4),
-          CalendarTap(
-            key: const ValueKey('calendar-today'),
-            onTap: memory.showToday,
-            label: 'Today',
-            radius: AppRadii.control,
-            hover: false,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: BoxDecoration(
-                color: palette.selectedBackground,
-                borderRadius: BorderRadius.circular(AppRadii.control),
+                ],
               ),
-              child: Text(
-                'Today',
-                style: chromeStyle(
-                  size: 12,
-                  line: 16,
-                  weight: AppWeight.regular,
-                  color: palette.textPrimary,
+            ),
+          if (!least) ...[
+            SizedBox(width: tight ? 8 : 16),
+            arrow(KapyIcons.chevronLeftRounded, 'Previous $unit', -1),
+            const SizedBox(width: 4),
+            CalendarTap(
+              key: const ValueKey('calendar-today'),
+              onTap: memory.showToday,
+              label: 'Today',
+              radius: AppRadii.control,
+              hover: false,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: palette.selectedBackground,
+                  borderRadius: BorderRadius.circular(AppRadii.control),
+                ),
+                child: Text(
+                  'Today',
+                  style: chromeStyle(
+                    size: 12,
+                    line: 16,
+                    weight: AppWeight.regular,
+                    color: palette.textPrimary,
+                  ),
                 ),
               ),
             ),
-          ),
-          const SizedBox(width: 4),
-          arrow(KapyIcons.chevronRightRounded, 'Next $unit', 1),
-          const SizedBox(width: 8),
+            const SizedBox(width: 4),
+            arrow(KapyIcons.chevronRightRounded, 'Next $unit', 1),
+          ],
+          if (!tight) const SizedBox(width: 8),
         ],
       );
     },
   );
+}
+
+/// The view as one button, "Day ⌄", opening Day, Week and Month with a tick
+/// by the one showing.
+class _ViewMenuButton extends StatelessWidget {
+  const _ViewMenuButton({required this.memory, this.travel = false});
+
+  final CalendarMemory memory;
+
+  /// Whether the way back, Today and the way forward are in its menu too,
+  /// where the row has no room for them; then it is only as wide as the
+  /// view it names.
+  final bool travel;
+
+  static TextStyle _style(Color color) =>
+      chromeStyle(size: 12, line: 16, weight: AppWeight.medium, color: color);
+
+  Future<void> _open(BuildContext context) async {
+    final unit = memory.view.label.toLowerCase();
+    final box = context.findRenderObject()! as RenderBox;
+    final bounds = box.localToGlobal(Offset.zero) & box.size;
+    final picked = await showKapyContextMenu<String>(
+      context: context,
+      globalPosition: bounds.bottomLeft + const Offset(0, 4),
+      avoidGlobalBounds: bounds,
+      items: kapyMenuItems((
+        heading: null,
+        groups: [
+          [
+            for (final view in CalendarView.values)
+              KapyMenuAction(
+                value: view.name,
+                label: view.label,
+                checked: view == memory.view,
+              ),
+          ],
+          if (travel)
+            [
+              KapyMenuAction(value: 'previous', label: 'Previous $unit'),
+              const KapyMenuAction(value: 'today', label: 'Today'),
+              KapyMenuAction(value: 'next', label: 'Next $unit'),
+            ],
+        ],
+      ), key: (value) => 'calendar-view-$value'),
+    );
+    switch (picked) {
+      case null:
+        return;
+      case 'previous':
+        memory.step(-1);
+      case 'today':
+        memory.showToday();
+      case 'next':
+        memory.step(1);
+      default:
+        memory.setView(CalendarView.values.byName(picked));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    // As wide as its longest view, so it holds its place as the view
+    // changes, unless the row has room for nothing more.
+    final widest = (travel ? [memory.view] : CalendarView.values)
+        .map(
+          (view) => _widthOf(context, view.label, _style(palette.textPrimary)),
+        )
+        .reduce(math.max)
+        .ceilToDouble();
+    return Builder(
+      builder: (context) => CalendarTap(
+        key: const ValueKey('calendar-view-menu'),
+        onTap: () => _open(context),
+        label: 'View, ${memory.view.label}',
+        radius: AppRadii.group,
+        hover: false,
+        child: Container(
+          height: 28,
+          padding: const EdgeInsets.only(left: 12, right: 9),
+          decoration: BoxDecoration(
+            color: palette.trackBackground,
+            borderRadius: BorderRadius.circular(AppRadii.group),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 4,
+            children: [
+              SizedBox(
+                width: widest,
+                child: Text(
+                  memory.view.label,
+                  maxLines: 1,
+                  softWrap: false,
+                  style: _style(palette.textPrimary),
+                ),
+              ),
+              KapyIcon(
+                KapyIcons.chevronDownRounded,
+                size: 13,
+                color: palette.textSecondary,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// The Calendar page under its bar: Day (V03, V04), Week (V05) or Month
@@ -404,8 +589,16 @@ class CalendarPageBody extends StatelessWidget {
               );
               return switch (memory.view) {
                 CalendarView.day => _DayView(view),
-                CalendarView.week => _WeekView(view),
-                CalendarView.month => _MonthView(view),
+                CalendarView.week => _WithPane(
+                  view,
+                  labels: _labels,
+                  child: _WeekView(view),
+                ),
+                CalendarView.month => _WithPane(
+                  view,
+                  labels: 0,
+                  child: _MonthView(view),
+                ),
               };
             },
           );
@@ -453,14 +646,156 @@ class _ViewArgs {
     ];
   }
 
-  /// Opens [pick]'s Details: beside the day in Day, and from Week by
-  /// opening its day in Day.
-  void open(DateTime day, CalendarPick pick) => memory.view == CalendarView.day
-      ? memory.pickOnPage(pick)
-      : memory.showDay(day, inDay: true, pick: pick);
+  /// Opens [pick] in the pane beside the view, Day's, Week's or Month's
+  /// (KAP-1031), so the view stays where it was.
+  void open(DateTime day, CalendarPick pick) =>
+      memory.pickOnPage(pick, on: day);
+
+  /// The pane's way back, named for where the open item is: a task's own
+  /// day, or To plan for one without a day; anything else's [day].
+  String backFor(CalendarPick pick, DateTime day) {
+    if (pick case TaskPick(:final taskId)) {
+      if (agenda.task(taskId) case final task?) {
+        return switch (task.placedDay) {
+          final placed? => shortDate(placed),
+          null => 'To plan',
+        };
+      }
+    }
+    return shortDate(day);
+  }
+
+  /// [day]'s tasks with no hour as the grid draws them: only those put on
+  /// it.
+  List<AgendaTask> allDayOn(DateTime day) => agenda.allDayOn(day);
+
+  /// Whether [pick] is open in the pane, to be drawn as the open item.
+  bool picked(CalendarPick pick) => memory.pagePick == pick;
 
   void drop(CalendarDrag drag, DateTime day, {int? minute}) =>
       dropOnCalendar(times, drag, day, minute: minute);
+}
+
+/// Week or Month with the open item's pane beside it (KAP-1031), on the
+/// sidebar's surface, as Day has it right of its divider. In a window too
+/// narrow to keep the view's days beside it, the pane lies over the days
+/// instead, on whichever side keeps the open item's day in sight, narrowed
+/// when neither side would.
+class _WithPane extends StatelessWidget {
+  const _WithPane(this.args, {required this.labels, required this.child});
+
+  final _ViewArgs args;
+
+  /// The width of the hours' labels left of the days: Week's, or none.
+  final double labels;
+  final Widget child;
+
+  static const double _width = CalendarDetails.width + 40;
+
+  /// The narrowest the pane gets to keep the open item's day in sight.
+  static const double _narrowest = 320;
+
+  /// The least room a day keeps beside the pane.
+  static const double _dayRoom = 56;
+
+  /// Where the pane lies over a view [width] wide: its side and width.
+  ({bool left, double width}) _over(double width) {
+    final day = args.memory.pickDay;
+    final column =
+        (DateTime(day.year, day.month, day.day).difference(args.from).inHours /
+                24)
+            .round();
+    final full = math.min(_width, width);
+    if (column < 0 || !dateOf(day).isBefore(args.to)) {
+      return (left: false, width: full);
+    }
+    final dayWidth = (width - labels) / 7;
+    final start = labels + column % 7 * dayWidth;
+    final end = start + dayWidth;
+    if (end <= width - full) return (left: false, width: full);
+    if (start >= full) return (left: true, width: full);
+    final right = width - end;
+    final room = math.max(right, start);
+    if (room < _narrowest) return (left: false, width: full);
+    return (left: start > right, width: math.min(room, _width));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pick = args.memory.pagePick;
+    if (pick == null) return child;
+    final palette = context.palette;
+    final hairline = AppHairline.of(context);
+    final pane = SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(
+        20,
+        18,
+        20,
+        math.max(24, KapyBarRoom.of(context)),
+      ),
+      child: CalendarDetails(
+        pick: pick,
+        agenda: args.agenda,
+        events: args.events,
+        source: args.source,
+        actions: args.actions,
+        now: args.now,
+        back: args.backFor(pick, args.memory.pickDay),
+        onBack: () => args.memory.pickOnPage(null),
+      ),
+    );
+    return LayoutBuilder(
+      builder: (context, box) {
+        Widget framed({required bool over, bool left = false, double? width}) {
+          final edge = BorderSide(color: palette.pageBorder, width: hairline);
+          return KapyBarGround(
+            color: palette.sidebarBackground,
+            child: Container(
+              key: const ValueKey('calendar-pane'),
+              width: width ?? _width,
+              decoration: BoxDecoration(
+                color: palette.sidebarBackground,
+                border: left ? Border(right: edge) : Border(left: edge),
+                boxShadow: over
+                    ? [
+                        BoxShadow(
+                          color: palette.shadowAt(0x29),
+                          blurRadius: 24,
+                          offset: Offset(left ? 4 : -4, 0),
+                        ),
+                      ]
+                    : null,
+              ),
+              child: pane,
+            ),
+          );
+        }
+
+        if (box.maxWidth - _width < 7 * _dayRoom + labels) {
+          final (:left, :width) = _over(box.maxWidth);
+          return Stack(
+            children: [
+              Positioned.fill(child: child),
+              Positioned(
+                top: 0,
+                bottom: 0,
+                left: left ? 0 : null,
+                right: left ? null : 0,
+                child: framed(over: true, left: left, width: width),
+              ),
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(child: child),
+            framed(over: false),
+          ],
+        );
+      },
+    );
+  }
 }
 
 const double _hour = 46;
@@ -640,6 +975,9 @@ class _DayColumn extends StatelessWidget {
             child: _GridTask(
               task: task,
               actions: args.actions,
+              region: args.region,
+              now: args.now,
+              selected: args.picked(TaskPick(task.id)),
               onTap: () => args.open(day, TaskPick(task.id)),
             ),
           ),
@@ -826,7 +1164,7 @@ class _GridMeeting extends StatelessWidget {
                             ),
                         ],
                       ),
-                      if (box.maxHeight >= 34)
+                      if (box.maxHeight >= 34 && box.maxWidth >= _gridRoomy)
                         Text(
                           region.time(eventStart(event)),
                           maxLines: 1,
@@ -850,54 +1188,126 @@ class _GridMeeting extends StatelessWidget {
   }
 }
 
+/// Narrower than this, a block on the grid shows its words alone, and its
+/// hour reads from where it sits.
+const double _gridRoomy = 120;
+
+/// With less room inside it than this, as in a day under 96 px (less the
+/// day's 6 and the block's 8 of padding), a task's block gives its
+/// circle's room to its words; the menu and the pane still tick it.
+const double _circleRoom = 82;
+
+/// A task on the grid or in All day (KAP-1031): a raised card, its box,
+/// its words and its time at the end, tinted orange with a ring while it's
+/// open in the pane. A time gone by with the task still open reads in the
+/// danger colour; a done task fades. In a narrow column the words keep
+/// the room: the bell and time go first, then the circle.
 class _GridTask extends StatelessWidget {
   const _GridTask({
     required this.task,
     required this.actions,
+    required this.region,
+    required this.now,
+    required this.selected,
     required this.onTap,
   });
 
   final AgendaTask task;
   final CalendarActions actions;
+  final CalendarRegion region;
+  final DateTime now;
+  final bool selected;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final time = task.time;
+    final late =
+        time != null && !task.done && calendarTimeStart(time).isBefore(now);
+    final hairline = AppHairline.of(context);
+    final size = AppTypeScale.caption;
     return Align(
       alignment: Alignment.topLeft,
-      child: CalendarTap(
-        key: ValueKey('calendar-task-${task.id}'),
-        onTap: onTap,
-        label: task.words,
-        radius: 6,
-        child: Container(
-          height: 20,
-          padding: const EdgeInsets.only(left: 2, right: 6),
-          decoration: BoxDecoration(
-            color: palette.trackBackground,
-            borderRadius: BorderRadius.circular(6),
-          ),
-          child: Row(
-            spacing: 2,
-            children: [
-              Transform.scale(
-                scale: 0.8,
-                child: CalendarTick(task: task, onChanged: actions.setDone),
-              ),
-              Expanded(
-                child: Text(
-                  task.words,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: taskWordsStyle(
-                    palette,
-                    done: task.done,
-                    ahead: task.ahead,
-                  ).copyWith(fontSize: 11.5, height: 15 / 11.5),
+      child: Opacity(
+        opacity: task.done ? 0.7 : 1,
+        child: CalendarTap(
+          key: ValueKey('calendar-task-${task.id}'),
+          onTap: onTap,
+          onMenu: switch (actions.taskMenu) {
+            final menu? => (at) => menu(context, task, at, open: onTap),
+            null => null,
+          },
+          label: task.words,
+          radius: 6,
+          child: Container(
+            key: selected ? const ValueKey('calendar-task-selected') : null,
+            height: 22,
+            padding: const EdgeInsets.only(left: 2, right: 6),
+            decoration: BoxDecoration(
+              color: selected
+                  ? Color.alphaBlend(
+                      palette.accentFill.withAlpha(0x2E),
+                      palette.cardBackground,
+                    )
+                  : palette.cardBackground,
+              borderRadius: BorderRadius.circular(6),
+              border: selected
+                  ? Border.all(color: palette.accentFill, width: 1.5)
+                  : Border.all(color: palette.separator, width: hairline),
+              boxShadow: [
+                BoxShadow(
+                  color: palette.shadowAt(0x14),
+                  offset: const Offset(0, 1),
+                  blurRadius: 1,
                 ),
+              ],
+            ),
+            child: LayoutBuilder(
+              builder: (context, box) => Row(
+                spacing: 2,
+                children: [
+                  if (box.maxWidth >= _circleRoom)
+                    CalendarTick(task: task, onChanged: actions.setDone),
+                  Expanded(
+                    child: Text(
+                      task.words,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: taskWordsStyle(
+                        palette,
+                        done: task.done,
+                        ahead: task.ahead,
+                        size: (size, size + 4),
+                        weight: AppWeight.medium,
+                      ),
+                    ),
+                  ),
+                  if (box.maxWidth < _gridRoomy)
+                    ...[]
+                  else if (time != null) ...[
+                    if (time.alert)
+                      ReminderBell(
+                        size: size,
+                        color: late ? palette.dangerText : null,
+                      ),
+                    if (task.repeat case final rule?)
+                      RepeatMark(rule: rule, color: palette.textTertiary),
+                    Text(
+                      region.minute(time.minute),
+                      style: chromeStyle(
+                        size: size,
+                        line: size + 4,
+                        weight: AppWeight.regular,
+                        color: late ? palette.dangerText : palette.textTertiary,
+                        tabular: true,
+                      ),
+                    ),
+                  ] else if (task.repeat case final rule?)
+                    RepeatMark(rule: rule, color: palette.textTertiary),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),
@@ -1071,7 +1481,14 @@ class _AllDay extends StatelessWidget {
                 child: DragTarget<CalendarDrag>(
                   key: ValueKey('calendar-all-day-${day.toIso8601String()}'),
                   onAcceptWithDetails: (details) =>
-                      args.drop(details.data, day),
+                      switch ((details.data, args.actions.taskOnDay)) {
+                        (TaskDrag(:final task), final onDay?) => onDay(
+                          context,
+                          task,
+                          day,
+                        ),
+                        _ => args.drop(details.data, day),
+                      },
                   builder: (context, candidates, _) => Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 3,
@@ -1098,6 +1515,19 @@ class _AllDay extends StatelessWidget {
                               color: eventColor(args.source, event),
                               onTap: () => args.open(day, MeetingPick(event)),
                             ),
+                        for (final task in args.allDayOn(day))
+                          CalendarDraggable(
+                            drag: TaskDrag(task),
+                            label: task.words,
+                            child: _GridTask(
+                              task: task,
+                              actions: args.actions,
+                              region: args.region,
+                              now: args.now,
+                              selected: args.picked(TaskPick(task.id)),
+                              onTap: () => args.open(day, TaskPick(task.id)),
+                            ),
+                          ),
                       ],
                     ),
                   ),
@@ -1192,27 +1622,30 @@ class _DayView extends StatelessWidget {
                   args.memory.setDivider(args.memory.divider + by * 0.05),
             ),
             Expanded(
-              child: ColoredBox(
+              child: KapyBarGround(
                 color: palette.sidebarBackground,
-                child: SingleChildScrollView(
-                  padding: EdgeInsets.fromLTRB(
-                    20,
-                    18,
-                    20,
-                    math.max(24, KapyBarRoom.of(context)),
+                child: ColoredBox(
+                  color: palette.sidebarBackground,
+                  child: SingleChildScrollView(
+                    padding: EdgeInsets.fromLTRB(
+                      20,
+                      18,
+                      20,
+                      math.max(24, KapyBarRoom.of(context)),
+                    ),
+                    child: pick == null
+                        ? _DayLists(args: args, day: day)
+                        : CalendarDetails(
+                            pick: pick,
+                            agenda: args.agenda,
+                            events: args.events,
+                            source: args.source,
+                            actions: args.actions,
+                            now: args.now,
+                            back: args.backFor(pick, day),
+                            onBack: () => args.memory.pickOnPage(null),
+                          ),
                   ),
-                  child: pick == null
-                      ? _DayLists(args: args, day: day)
-                      : CalendarDetails(
-                          pick: pick,
-                          agenda: args.agenda,
-                          events: args.events,
-                          source: args.source,
-                          actions: args.actions,
-                          now: args.now,
-                          back: shortDate(day),
-                          onBack: () => args.memory.pickOnPage(null),
-                        ),
                 ),
               ),
             ),
@@ -1310,8 +1743,19 @@ class _DayLists extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final region = args.region;
-    final tasks = args.agenda.tasksOn(day);
-    final notes = args.agenda.notesOn(day);
+    // The day at a glance (KAP-1031): All day first, then Anytime on today
+    // alone, as To plan beside it has another day's, then by the hour; the
+    // notes with a time by it, then the rest as they were last edited.
+    final tasks = [
+      ...args.agenda.allDayOn(day),
+      if (sameDay(day, args.now)) ...args.agenda.anytimeOn(day),
+      ...args.agenda.timedTasksOn(day),
+    ];
+    final notes = [
+      ...args.agenda.timedNotesOn(day),
+      for (final note in args.agenda.notesOn(day))
+        if (note.time == null) note,
+    ];
     if (tasks.isEmpty && notes.isEmpty) {
       return Padding(
         padding: const EdgeInsets.only(top: 40),
@@ -1349,96 +1793,191 @@ class _DayLists extends StatelessWidget {
       margin: const EdgeInsets.symmetric(horizontal: 16),
       color: palette.pageBorder,
     );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (tasks.isNotEmpty) ...[
-          CalendarHeading(title: 'Tasks', count: tasks.length),
-          CalendarCard(
-            children: [
-              for (final (index, task) in tasks.indexed) ...[
-                if (index > 0) rule(),
-                CalendarDraggable(
-                  drag: TaskDrag(task),
-                  label: task.words,
-                  child: CalendarTap(
-                    key: ValueKey('calendar-day-task-${task.id}'),
-                    onTap: () => args.memory.pickOnPage(TaskPick(task.id)),
+    final next = sameDay(day, args.now)
+        ? AgendaDay.of(
+            args.agenda,
+            day,
+            args.eventsOn(day),
+          ).timed.where((item) => item.at.isAfter(args.now)).firstOrNull
+        : null;
+    // The page's header names the day, so the pane opens on what's next, if
+    // anything is, and names itself only for a screen reader.
+    return Semantics(
+      container: true,
+      label: longDate(day),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (next != null) ...[
+            Padding(
+              key: const ValueKey('calendar-day-summary'),
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Text(
+                'Next: ${switch (next) {
+                  TimedMeeting(:final event) => event.title,
+                  TimedTask(:final task) => task.words,
+                  TimedNote(:final note) => note.note.name,
+                }} ${next.at.difference(args.now).inMinutes < 60 ? inMinutes(next.at.difference(args.now)) : 'at ${region.time(next.at)}'}',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: chromeStyle(
+                  size: AppTypeScale.body,
+                  line: AppTypeScale.body + 5,
+                  weight: AppWeight.regular,
+                  color: palette.textSecondary,
+                ),
+              ),
+            ),
+            const SizedBox(height: 20),
+          ],
+          if (tasks.isNotEmpty) ...[
+            CalendarHeading(title: 'Tasks', count: tasks.length),
+            CalendarCard(
+              children: [
+                for (final (index, task) in tasks.indexed) ...[
+                  if (index > 0) rule(),
+                  CalendarDraggable(
+                    drag: TaskDrag(task),
                     label: task.words,
-                    radius: 0,
-                    child: Container(
-                      height: 38,
-                      padding: const EdgeInsets.only(left: 12, right: 14),
-                      child: Row(
-                        spacing: 8,
-                        children: [
-                          CalendarTick(
-                            task: task,
-                            onChanged: args.actions.setDone,
-                          ),
-                          Expanded(
-                            child: Text(
-                              task.words,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: taskWordsStyle(
-                                palette,
-                                done: task.done,
-                                ahead: task.ahead,
+                    child: CalendarTap(
+                      key: ValueKey('calendar-day-task-${task.id}'),
+                      onTap: () => args.memory.pickOnPage(TaskPick(task.id)),
+                      onMenu: switch (args.actions.taskMenu) {
+                        final menu? => (at) => menu(
+                          context,
+                          task,
+                          at,
+                          open: () => args.memory.pickOnPage(TaskPick(task.id)),
+                        ),
+                        null => null,
+                      },
+                      label: task.words,
+                      radius: 0,
+                      child: Container(
+                        constraints: const BoxConstraints(minHeight: 38),
+                        padding: const EdgeInsets.only(left: 12, right: 14),
+                        child: Row(
+                          spacing: 8,
+                          children: [
+                            CalendarTick(
+                              task: task,
+                              onChanged: args.actions.setDone,
+                            ),
+                            Expanded(child: _DayTaskWords(task: task)),
+                            if (task.repeat case final rule?
+                                when !task.done && !task.ahead)
+                              RepeatMark(
+                                rule: rule,
+                                color: palette.textSecondary,
                               ),
-                            ),
-                          ),
-                          if (!task.done)
-                            ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 160),
-                              child: Text(
-                                switch (task.time) {
-                                  final time? => region.minute(time.minute),
-                                  null => task.note.name,
-                                },
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: chromeStyle(
-                                  size: 12,
-                                  line: 16,
-                                  weight: AppWeight.regular,
-                                  color: task.time == null
-                                      ? palette.textTertiary
-                                      : palette.textSecondary,
-                                  tabular: true,
-                                ),
-                              ),
-                            ),
-                          if (task.repeat case final rule?
-                              when !task.done &&
-                                  !task.ahead &&
-                                  task.time != null)
-                            RepeatMark(
-                              rule: rule,
-                              color: palette.textSecondary,
-                            ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
-                ),
+                ],
               ],
-            ],
-          ),
-          const SizedBox(height: 20),
+            ),
+            const SizedBox(height: 20),
+          ],
+          if (notes.isNotEmpty) ...[
+            CalendarHeading(title: 'Notes', count: notes.length),
+            CalendarCard(
+              children: [
+                for (final (index, note) in notes.indexed) ...[
+                  if (index > 0) rule(),
+                  _DayNote(note: note, args: args),
+                ],
+              ],
+            ),
+          ],
         ],
-        if (notes.isNotEmpty) ...[
-          CalendarHeading(title: 'Notes', count: notes.length),
-          CalendarCard(
+      ),
+    );
+  }
+}
+
+/// A Day list task's words, then its time, All day or Anytime flush right.
+/// The words come first: where the two don't fit, All day and Anytime go,
+/// and an hour moves under the words.
+class _DayTaskWords extends StatelessWidget {
+  const _DayTaskWords({required this.task});
+
+  final AgendaTask task;
+
+  /// How much of the words keeps them readable beside the time.
+  static const int _leastLetters = 8;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final region = CalendarRegion.of(context);
+    final style = taskWordsStyle(palette, done: task.done, ahead: task.ahead);
+    final words = Text(
+      task.words,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: style,
+    );
+    final when = task.done
+        ? null
+        : switch (task.time) {
+            final time? => region.minute(time.minute),
+            null when task.day != null => 'All day',
+            null => 'Anytime',
+          };
+    if (when == null) {
+      return Align(alignment: Alignment.centerLeft, child: words);
+    }
+    final whenStyle = chromeStyle(
+      size: 12,
+      line: 16,
+      weight: AppWeight.regular,
+      color: task.time == null ? palette.textTertiary : palette.textSecondary,
+      tabular: true,
+    );
+    final label = Text(
+      when,
+      key: ValueKey('calendar-day-task-when-${task.id}'),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: whenStyle,
+    );
+    return LayoutBuilder(
+      builder: (context, box) {
+        final least = math.min(
+          _widthOf(context, task.words, style),
+          _widthOf(
+            context,
+            '${task.words.characters.take(_leastLetters)}…',
+            style,
+          ),
+        );
+        final side = math.min(160.0, _widthOf(context, when, whenStyle));
+        if (box.maxWidth - 8 - side >= least) {
+          return Row(
+            spacing: 8,
             children: [
-              for (final (index, note) in notes.indexed) ...[
-                if (index > 0) rule(),
-                _DayNote(note: note, args: args),
-              ],
+              Expanded(child: words),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 160),
+                child: label,
+              ),
             ],
+          );
+        }
+        if (task.time == null) {
+          return Align(alignment: Alignment.centerLeft, child: words);
+        }
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 3),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [words, label],
           ),
-        ],
-      ],
+        );
+      },
     );
   }
 }
@@ -1482,34 +2021,48 @@ class _WeekView extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Container(
-          height: 38,
+          constraints: const BoxConstraints(minHeight: 38),
           decoration: BoxDecoration(
             border: Border(
               bottom: BorderSide(color: palette.separator, width: hairline),
             ),
           ),
-          child: Row(
-            children: [
-              const SizedBox(width: _labels),
-              for (final day in days)
-                Expanded(
-                  child: Center(
-                    child: CalendarTap(
-                      key: ValueKey('calendar-week-day-${day.day}'),
-                      onTap: () => args.memory.showDay(day, inDay: true),
-                      label: longDate(day),
-                      radius: AppRadii.control,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 3,
+          // Where one day's weekday and number don't fit side by side in its
+          // column, every weekday stands over its number.
+          child: LayoutBuilder(
+            builder: (context, box) {
+              final column = (box.maxWidth - _labels) / days.length - 12;
+              final stacked = days.any(
+                (day) => _DayName.inlineWidth(context, day, args.now) > column,
+              );
+              return Row(
+                children: [
+                  const SizedBox(width: _labels),
+                  for (final day in days)
+                    Expanded(
+                      child: Center(
+                        child: CalendarTap(
+                          key: ValueKey('calendar-week-day-${day.day}'),
+                          onTap: () => args.memory.showDay(day, inDay: true),
+                          label: longDate(day),
+                          radius: AppRadii.control,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 3,
+                            ),
+                            child: _DayName(
+                              day: day,
+                              now: args.now,
+                              stacked: stacked,
+                            ),
+                          ),
                         ),
-                        child: _DayName(day: day, now: args.now),
                       ),
                     ),
-                  ),
-                ),
-            ],
+                ],
+              );
+            },
           ),
         ),
         _AllDay(args: args, days: days),
@@ -1522,61 +2075,75 @@ class _WeekView extends StatelessWidget {
 }
 
 class _DayName extends StatelessWidget {
-  const _DayName({required this.day, required this.now});
+  const _DayName({required this.day, required this.now, required this.stacked});
 
   final DateTime day;
   final DateTime now;
+
+  /// The weekday over the number, where they don't fit side by side.
+  final bool stacked;
+
+  static TextStyle _weekday(Color color) =>
+      chromeStyle(size: 12, line: 16, weight: AppWeight.regular, color: color);
+
+  static TextStyle _number(Color color) => chromeStyle(
+    size: 12,
+    line: 16,
+    weight: AppWeight.medium,
+    color: color,
+    tabular: true,
+  );
+
+  /// The width [day]'s name takes with its weekday beside its number.
+  static double inlineWidth(BuildContext context, DateTime day, DateTime now) {
+    const ink = Color(0xFF000000);
+    return _widthOf(context, shortWeekday(day), _weekday(ink)) +
+        5 +
+        (sameDay(day, now)
+            ? 22.0
+            : _widthOf(context, '${day.day}', _number(ink)));
+  }
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final today = sameDay(day, now);
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      spacing: 5,
-      children: [
-        Text(
-          shortWeekday(day),
-          style: chromeStyle(
-            size: 12,
-            line: 16,
-            weight: AppWeight.regular,
-            color: today ? palette.accentText : palette.textSecondary,
+    final children = [
+      Text(
+        shortWeekday(day),
+        style: _weekday(today ? palette.accentText : palette.textSecondary),
+      ),
+      if (today)
+        Container(
+          width: 22,
+          height: 22,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: palette.accentFill,
+            shape: BoxShape.circle,
           ),
-        ),
-        if (today)
-          Container(
-            width: 22,
-            height: 22,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: palette.accentFill,
-              shape: BoxShape.circle,
-            ),
-            child: Text(
-              '${day.day}',
-              style: chromeStyle(
-                size: 12,
-                line: 16,
-                weight: AppWeight.semibold,
-                color: palette.onAccent,
-                tabular: true,
-              ),
-            ),
-          )
-        else
-          Text(
+          child: Text(
             '${day.day}',
             style: chromeStyle(
               size: 12,
               line: 16,
-              weight: AppWeight.medium,
-              color: palette.textPrimary,
+              weight: AppWeight.semibold,
+              color: palette.onAccent,
               tabular: true,
             ),
           ),
-      ],
-    );
+        )
+      else
+        Text('${day.day}', style: _number(palette.textPrimary)),
+    ];
+    return stacked
+        ? Column(
+            key: ValueKey('calendar-week-day-stacked-${day.day}'),
+            mainAxisSize: MainAxisSize.min,
+            spacing: 1,
+            children: children,
+          )
+        : Row(mainAxisSize: MainAxisSize.min, spacing: 5, children: children);
   }
 }
 
@@ -1588,6 +2155,14 @@ typedef _MonthLine = ({
   Color? dot,
   AgendaTask? task,
   bool reminds,
+});
+
+/// What a month's task line does: open in the pane, its menu, and whether
+/// it's the open item.
+typedef _MonthTask = ({
+  VoidCallback open,
+  void Function(BuildContext context, Offset at)? menu,
+  bool selected,
 });
 
 /// Month (V06): each day's first four things, then "+n more"; a day opens
@@ -1615,6 +2190,15 @@ class _MonthView extends StatelessWidget {
           title: event.title,
           dot: eventColor(args.source, event),
           task: null,
+          reminds: false,
+        ),
+      for (final task in args.allDayOn(day))
+        (
+          order: -2,
+          time: null,
+          title: task.words,
+          dot: null,
+          task: task,
           reminds: false,
         ),
       for (final task in args.agenda.timedTasksOn(day))
@@ -1707,6 +2291,19 @@ class _MonthView extends StatelessWidget {
                         today: sameDay(day, args.now),
                         lines: _lines(day),
                         onTap: () => args.memory.showDay(day, inDay: true),
+                        taskOf: (task) => (
+                          open: () => args.open(day, TaskPick(task.id)),
+                          menu: switch (args.actions.taskMenu) {
+                            final menu? => (context, at) => menu(
+                              context,
+                              task,
+                              at,
+                              open: () => args.open(day, TaskPick(task.id)),
+                            ),
+                            null => null,
+                          },
+                          selected: args.picked(TaskPick(task.id)),
+                        ),
                       ),
                     ),
                   ),
@@ -1726,6 +2323,7 @@ class _MonthDay extends StatelessWidget {
     required this.today,
     required this.lines,
     required this.onTap,
+    required this.taskOf,
   });
 
   final DateTime day;
@@ -1733,6 +2331,7 @@ class _MonthDay extends StatelessWidget {
   final bool today;
   final List<_MonthLine> lines;
   final VoidCallback onTap;
+  final _MonthTask Function(AgendaTask task) taskOf;
 
   @override
   Widget build(BuildContext context) {
@@ -1788,7 +2387,10 @@ class _MonthDay extends StatelessWidget {
               ),
               const SizedBox(height: 4),
               for (final line in lines.take(_MonthView.shown))
-                _MonthItem(line: line),
+                switch (line.task) {
+                  final task? => _MonthItem(line: line, task: taskOf(task)),
+                  null => _MonthItem(line: line),
+                },
               if (more > 0)
                 Padding(
                   padding: const EdgeInsets.only(left: 2, top: 1),
@@ -1811,12 +2413,49 @@ class _MonthDay extends StatelessWidget {
 }
 
 class _MonthItem extends StatelessWidget {
-  const _MonthItem({required this.line});
+  const _MonthItem({required this.line, this.task});
 
   final _MonthLine line;
 
+  /// A task's line opens it in the pane, offers its menu, and is tinted
+  /// while it's open.
+  final _MonthTask? task;
+
   @override
   Widget build(BuildContext context) {
+    final item = _line(context);
+    final task = this.task;
+    final agendaTask = line.task;
+    if (task == null || agendaTask == null) return item;
+    final palette = context.palette;
+    return CalendarDraggable(
+      drag: TaskDrag(agendaTask),
+      label: line.title,
+      child: CalendarTap(
+        key: ValueKey('calendar-month-task-${agendaTask.id}'),
+        onTap: task.open,
+        onMenu: switch (task.menu) {
+          final menu? => (at) => menu(context, at),
+          null => null,
+        },
+        label: line.title,
+        radius: 4,
+        child: task.selected
+            ? DecoratedBox(
+                key: const ValueKey('calendar-task-selected'),
+                decoration: BoxDecoration(
+                  color: palette.accentFill.withAlpha(0x2E),
+                  borderRadius: BorderRadius.circular(4),
+                  border: Border.all(color: palette.accentFill, width: 1.5),
+                ),
+                child: item,
+              )
+            : item,
+      ),
+    );
+  }
+
+  Widget _line(BuildContext context) {
     final palette = context.palette;
     final dot = line.dot;
     final task = line.task;

@@ -253,6 +253,16 @@ class NoteLayout {
     _sliver?.markNeedsLayout();
   }
 
+  /// How far over and under the viewport the rows are drawn, where the page
+  /// fades them out under the row and the bar at its foot.
+  EdgeInsets get bleed => _bleed;
+  EdgeInsets _bleed = EdgeInsets.zero;
+  set bleed(EdgeInsets value) {
+    if (value == _bleed) return;
+    _bleed = value;
+    _sliver?.markNeedsPaint();
+  }
+
   /// What a line shows past its writing, built for the lines in view.
   LineTrailing? Function(int line)? trailingOf;
 
@@ -1505,6 +1515,25 @@ class RenderNoteSliver extends RenderSliverMultiBoxAdaptor {
     _lastEnd = math.max(0, total - shown);
     childManager.didFinishLayout();
   }
+
+  /// Every row in the viewport or in the bleed over and under it, whole:
+  /// the adaptor's own paint leaves out a row lying wholly outside the
+  /// viewport, which would pop away rather than slide under the row.
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    assert(constraints.axisDirection == AxisDirection.down);
+    final bleed = _noteLayout.bleed;
+    final end = constraints.remainingPaintExtent + bleed.bottom;
+    for (var child = firstChild; child != null; child = childAfter(child)) {
+      final top = childMainAxisPosition(child);
+      if (top < end && top + paintExtentOf(child) > -bleed.top) {
+        context.paintChild(
+          child,
+          offset + Offset(childCrossAxisPosition(child), top),
+        );
+      }
+    }
+  }
 }
 
 class _NoteLine extends MultiChildRenderObjectWidget {
@@ -1668,9 +1697,23 @@ class RenderNoteLine extends RenderBox
     _trailingAt = Offset(left, middle - child.size.height / 2);
     final leader = _leaderChild;
     if (leader == null) return;
+    // A result's figures and the dots that lead to them stand on the
+    // writing's baseline, as a contents page sets its leaders.
+    final metrics = paragraph.computeLineMetrics();
+    final baseline = metrics.isEmpty ? null : metrics.last.baseline;
+    final figures = child.getDistanceToBaseline(
+      TextBaseline.alphabetic,
+      onlyReal: true,
+    );
+    if (baseline != null && figures != null) {
+      _trailingAt = Offset(left, baseline - figures);
+    }
     leader.layout(
       BoxConstraints.tight(
-        Size(math.max(0.0, left - lineTrailingGap - start), row.height),
+        Size(
+          math.max(0.0, left - lineTrailingGap - start),
+          baseline == null ? row.height : baseline - row.top,
+        ),
       ),
     );
     _leaderAt = Offset(start, row.top);

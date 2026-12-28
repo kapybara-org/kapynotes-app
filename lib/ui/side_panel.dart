@@ -6,6 +6,8 @@ import '../core/theme.dart';
 import '../core/window_chrome.dart';
 import '../core/toast.dart';
 import 'glass_motion.dart';
+import 'page_toolbar.dart' show PageToolbar;
+import 'split_view.dart' show PageStart;
 import 'window_pane.dart';
 
 /// A panel at the window's right, the one kind of side panel the app has:
@@ -69,6 +71,11 @@ class SidePanelDock extends StatefulWidget {
   /// settled width at once rather than step by step; 0 otherwise.
   static double stillToGive(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_PaneComing>()?.width ?? 0;
+
+  /// How much of the right of the page that holds [context] a pane lying
+  /// over it covers, with its margin, as it stands now; 0 where none does.
+  static double coveredOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_PaneOver>()?.right ?? 0;
 
   /// Whether what [context] holds lies over the page, on the floating card's
   /// well, rather than in a column of its own.
@@ -267,27 +274,66 @@ class _SidePanelDockState extends State<SidePanelDock>
     // the page's width less the margins, rather than running off its left.
     return LayoutBuilder(
       builder: (context, box) {
-        final paneWidth = math.min(
+        final fullWidth = math.min(
           widget.width - WindowPane.inset,
           math.max(0.0, box.maxWidth - 2 * WindowPane.inset),
         );
+        final fills = fullWidth >= box.maxWidth - 2 * WindowPane.inset;
+        // Under a row across the window, a pane over the page stands beside
+        // the rail, never under it. One that leaves the page under it
+        // showing, as Kapy AI's or the calendar's does, starts level with
+        // the rail's top, under the row, so the row stays whole above it;
+        // so does one that would reach under a Mac's window buttons. One
+        // that hides the page under it, as a task's does, otherwise keeps
+        // the window's top, and the row's part under it goes with the page.
+        final acrossRow = WindowChrome.rowAcross;
+        final paneWidth = acrossRow
+            ? math.max(
+                0.0,
+                math.min(
+                  fullWidth,
+                  box.maxWidth - WindowPane.inset - PageStart.of(context),
+                ),
+              )
+            : fullWidth;
+        final underRow =
+            acrossRow &&
+            (!widget.hidesUnder ||
+                WindowChrome.overlaysContent &&
+                    !WindowChrome.fullScreen.value &&
+                    MediaQuery.sizeOf(context).width -
+                            WindowPane.inset -
+                            paneWidth <
+                        WindowChrome.trafficLightsWidth);
         // Where the pane stands now, sliding in or out, from the right.
         final slid =
             (1 - math.max(0.0, _open.value)) * (paneWidth + WindowPane.inset);
+        final covered = math.max(0.0, paneWidth + WindowPane.inset - slid);
+        final top = underRow
+            ? AppControlMetrics.scaleBar(context, PageToolbar.height)
+            : WindowChrome.captionHeight + WindowPane.inset;
+        final page = _PaneOver(
+          right: math.max(
+            underRow ? 0.0 : covered,
+            SidePanelDock.coveredOf(context),
+          ),
+          child: widget.child,
+        );
         return Stack(
           fit: StackFit.expand,
           children: [
-            if (widget.hidesUnder)
-              ClipRect(
-                clipper: RightCut(
-                  math.max(0.0, paneWidth + WindowPane.inset - slid),
-                ),
-                child: widget.child,
+            if (widget.hidesUnder && underRow)
+              ClipPath(
+                clipper: _CutUnder(right: covered, top: top),
+                child: page,
               )
+            else if (widget.hidesUnder)
+              ClipRect(clipper: RightCut(covered), child: page)
             else
-              widget.child,
+              page,
             if (onDismiss != null)
               Positioned.fill(
+                top: underRow ? top : 0,
                 child: IgnorePointer(
                   ignoring: widget.panel == null,
                   child: ModalBarrier(
@@ -300,7 +346,7 @@ class _SidePanelDockState extends State<SidePanelDock>
                 ),
               ),
             Positioned(
-              top: WindowChrome.captionHeight + WindowPane.inset,
+              top: top,
               right: WindowPane.inset,
               bottom: WindowPane.inset,
               width: paneWidth,
@@ -311,10 +357,7 @@ class _SidePanelDockState extends State<SidePanelDock>
                 child: ToastClearance.beside(
                   child: WindowPane(
                     key: widget.overlayKey,
-                    child: _Floating(
-                      fills: paneWidth >= box.maxWidth - 2 * WindowPane.inset,
-                      child: faded,
-                    ),
+                    child: _Floating(fills: fills, child: faded),
                   ),
                 ),
               ),
@@ -341,6 +384,33 @@ class RightCut extends CustomClipper<Rect> {
   bool shouldReclip(RightCut oldClipper) => right != oldClipper.right;
 }
 
+/// All of what it clips but the last [right] of its width below [top], so
+/// a page under a panel that starts under the row paints nothing beside or
+/// under it, and keeps its row whole above it.
+class _CutUnder extends CustomClipper<Path> {
+  const _CutUnder({required this.right, required this.top});
+
+  final double right;
+  final double top;
+
+  @override
+  Path getClip(Size size) => Path()
+    ..fillType = PathFillType.evenOdd
+    ..addRect(Offset.zero & size)
+    ..addRect(
+      Rect.fromLTRB(
+        math.max(0.0, size.width - right),
+        math.min(top, size.height),
+        size.width,
+        size.height,
+      ),
+    );
+
+  @override
+  bool shouldReclip(_CutUnder oldClipper) =>
+      right != oldClipper.right || top != oldClipper.top;
+}
+
 class _PaneBeside extends InheritedWidget {
   const _PaneBeside({required super.child});
 
@@ -355,6 +425,15 @@ class _PaneComing extends InheritedWidget {
 
   @override
   bool updateShouldNotify(_PaneComing oldWidget) => width != oldWidget.width;
+}
+
+class _PaneOver extends InheritedWidget {
+  const _PaneOver({required this.right, required super.child});
+
+  final double right;
+
+  @override
+  bool updateShouldNotify(_PaneOver oldWidget) => right != oldWidget.right;
 }
 
 class _Floating extends InheritedWidget {

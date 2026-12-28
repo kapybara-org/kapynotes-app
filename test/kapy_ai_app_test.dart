@@ -11,6 +11,7 @@ import 'package:kapy_notes/core/escape_key.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/core/toast.dart';
+import 'package:kapy_notes/core/window_chrome.dart';
 import 'package:kapy_notes/data/folders.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
@@ -982,12 +983,40 @@ void main() {
             find.byKey(const ValueKey('kapy-ai-overlay')),
           );
           if (dock.width >= kapyAiTakesPageBelow) continue;
+          // On a Mac it starts under the row, clear of the window's buttons,
+          // and beside the rail rather than under it.
+          final start = tester
+              .widget<PageStart>(
+                find
+                    .ancestor(
+                      of: find.byType(KapyAiDock),
+                      matching: find.byType(PageStart),
+                    )
+                    .first,
+              )
+              .start;
           expect(
-            overlay.left - dock.left,
-            dock.right - overlay.right,
+            overlay.left,
+            moreOrLessEquals(dock.left + start),
             reason: 'over the whole page at $width',
           );
-          expect(overlay.left - dock.left, lessThan(16), reason: 'at $width');
+          expect(
+            dock.right - overlay.right,
+            WindowPane.inset,
+            reason: 'at $width',
+          );
+          expect(
+            overlay.overlaps(
+              Rect.fromLTWH(
+                0,
+                0,
+                WindowChrome.trafficLightsWidth,
+                WindowChrome.rowMiddle.value + WindowChrome.buttonSize / 2,
+              ),
+            ),
+            isFalse,
+            reason: "clear of the window's buttons at $width",
+          );
           expect(find.byTooltip('Back to note'), findsOneWidget);
           expect(find.byTooltip('Close'), findsNothing, reason: 'at $width');
           expect(
@@ -1086,9 +1115,18 @@ void main() {
               .left,
         ),
       );
+      // Its corners share the pane's centre: 18, less the 8 between them.
       expect(
         tester.widget(find.byKey(const ValueKey('kapy-ai-composer-card'))),
-        isA<FloatingGlass>(),
+        isA<FloatingGlass>().having((glass) => glass.radius, 'radius', 10),
+      );
+      // No line under the header: the chat fades out under it instead.
+      expect(
+        find.descendant(
+          of: _panel,
+          matching: find.byKey(const ValueKey('kapy-ai-header-edge')),
+        ),
+        findsOneWidget,
       );
     });
 
@@ -1237,14 +1275,18 @@ void main() {
           find.descendant(of: chats, matching: find.byType(KapyIcon)),
         )
         .icon;
-    Border? hairline(WidgetTester tester) {
-      final box = tester.widget<DecoratedBox>(
-        find
-            .descendant(of: header(), matching: find.byType(DecoratedBox))
-            .first,
-      );
-      return (box.decoration as BoxDecoration).border as Border?;
-    }
+
+    /// Any line drawn along the header's foot.
+    Iterable<BorderSide> hairlines(WidgetTester tester) => tester
+        .widgetList<DecoratedBox>(
+          find.descendant(of: header(), matching: find.byType(DecoratedBox)),
+        )
+        .map((box) => box.decoration)
+        .whereType<BoxDecoration>()
+        .map((decoration) => decoration.border)
+        .whereType<Border>()
+        .map((border) => border.bottom)
+        .where((side) => side != BorderSide.none);
 
     for (final (platform, size) in [
       (TargetPlatform.macOS, const Size(1500, 800)),
@@ -1276,15 +1318,8 @@ void main() {
           icon(tester).paths,
           same(HugeIcons.strokeRoundedTransactionHistory),
         );
-        expect(
-          hairline(tester),
-          Border(
-            bottom: BorderSide(
-              color: tester.element(chats).palette.separator,
-              width: 1 / tester.view.devicePixelRatio,
-            ),
-          ),
-        );
+        // No line under it: the chat fades out under it (Liquid Glass).
+        expect(hairlines(tester), isEmpty);
         expect(tester.getSize(header()).height, 52);
       });
     }
@@ -1311,7 +1346,7 @@ void main() {
         expect(style?.fontFamily, AppFonts.ui);
         expect(style?.fontSize, 17);
         expect(icon(tester), same(KapyIcons.scheduleRounded));
-        expect(hairline(tester), isNull);
+        expect(hairlines(tester), isEmpty);
         expect(tester.getSize(header()).height, 56);
       },
     );
@@ -2110,8 +2145,9 @@ void main() {
       final id = await openMenuOverNote(tester);
 
       await type(tester, 'sintra');
+      // Rising from the field, where the best result sits.
       for (var step = 0; step < 3; step++) {
-        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
       }
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
@@ -2420,7 +2456,7 @@ void main() {
       expect(find.text('Kapy AI online comes with Pro'), findsNothing);
       expect(
         find.text(
-          'Kapy AI online is quickest, and your chats aren’t kept there.',
+          'Kapy AI online is quickest, and Kapy keeps nothing of what it sends to answer you.',
         ),
         findsOneWidget,
       );

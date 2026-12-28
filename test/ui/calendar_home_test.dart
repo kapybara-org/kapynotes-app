@@ -1,9 +1,11 @@
 import 'package:flutter/foundation.dart'
     show debugDefaultTargetPlatformOverride, defaultTargetPlatform;
+import 'package:flutter/rendering.dart' show OffsetLayer;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/calendar/calendar_source.dart';
+import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/calendar/calendar_memory.dart';
 import 'package:kapy_notes/ui/calendar/calendar_page.dart';
 import 'package:kapy_notes/ui/calendar/calendar_panel.dart';
@@ -11,10 +13,12 @@ import 'package:kapy_notes/ui/calendar/phone_calendar.dart';
 import 'package:kapy_notes/ui/chrome_capsule.dart'
     show ChromeCapsule, FirstFit, RenderFirstFit;
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_panel.dart';
+import 'package:kapy_notes/ui/kapy_ai/kapy_ask_bar.dart' show KapyPageBar;
 import 'package:kapy_notes/ui/calendar/calendar_day.dart' show CalendarDay;
 import 'package:kapy_notes/ui/note_tabs.dart' show NoteTabRow;
 import 'package:kapy_notes/ui/sidebar.dart' show FadingFoot;
-import 'package:kapy_notes/ui/spaces_rail.dart' show PhoneSpaces, PhoneTab;
+import 'package:kapy_notes/ui/spaces_rail.dart'
+    show PhoneSpaces, PhoneTab, SpacesRail;
 import 'package:material_ui/material_ui.dart';
 
 import '../fake_kapy_ai.dart';
@@ -65,6 +69,50 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(CalendarPageBody), findsNothing);
     expect(source.isOpen, isFalse);
+  }, variant: onMac);
+
+  testWidgets("under the bar at the page's foot, Day's pane keeps its own "
+      'colour down to the window\'s edge', (tester) async {
+    await app(tester);
+    await tester.tap(key('rail-calendar'));
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyD);
+    await tester.pumpAndSettle();
+    expect(find.byType(KapyPageBar), findsOneWidget);
+    final pane = tester
+        .element(find.byType(CalendarPageBody))
+        .palette
+        .sidebarBackground;
+    final page = tester
+        .element(find.byType(CalendarPageBody))
+        .palette
+        .paperColor;
+    expect(pane, isNot(page));
+
+    final image = (await tester.runAsync(() async {
+      final layer = tester.binding.renderViews.first.debugLayer! as OffsetLayer;
+      final picture = await layer.toImage(
+        const Offset(0, 0) & const Size(1440, 900),
+      );
+      final bytes = await picture.toByteData();
+      picture.dispose();
+      return bytes!;
+    }))!;
+    Color at(double x, double y) {
+      final i = (y.toInt() * 1440 + x.toInt()) * 4;
+      return Color.fromARGB(
+        image.getUint8(i + 3),
+        image.getUint8(i),
+        image.getUint8(i + 1),
+        image.getUint8(i + 2),
+      );
+    }
+
+    final bar = tester.getRect(find.byType(KapyPageBar));
+    for (final y in [bar.top - 20, 900 - 4.0]) {
+      final x = 1440 - 30.0;
+      expect(at(x, y), pane, reason: 'at ${Offset(x, y)}');
+    }
   }, variant: onMac);
 
   testWidgets('Option-Command-6 goes to Calendar', (tester) async {
@@ -162,7 +210,6 @@ void main() {
   }, variant: onMac);
 
   group('in the narrowest window', () {
-    final onWindows = TargetPlatformVariant.only(TargetPlatform.windows);
     final onMacAndWindows = TargetPlatformVariant({
       TargetPlatform.macOS,
       TargetPlatform.windows,
@@ -278,52 +325,19 @@ void main() {
       }
     }, variant: onMacAndWindows);
 
-    testWidgets('on a Mac the tabs take a row of their own, and the '
-        'calculations switch, the calendar and Kapy AI stay in the row', (
-      tester,
-    ) async {
+    testWidgets('on Linux the way to the list and New lead the first line, '
+        'in the corner over the rail, as in a wide window, with the tabs '
+        'in a row of their own and nothing gone into More', (tester) async {
       await narrow(tester);
       expect(ownRow, findsOneWidget);
-      expect(key('note-calculations'), findsOneWidget);
-      expect(key('page-calendar'), findsOneWidget);
-      expect(key('page-kapy-ai'), findsOneWidget);
-      expect(closeTab, findsOneWidget);
-      expect(key('day-strip-date'), findsOneWidget);
-    }, variant: onMac);
-
-    testWidgets('beside the caption buttons, calculations, the calendar and '
-        'Kapy AI wait in More, and the tabs keep their own row', (
-      tester,
-    ) async {
-      // The least room the page gets on Windows: the list shown beside it,
-      // in a window just wide enough to keep it there.
-      await narrow(tester, width: 720);
-      expect(find.text('My notes'), findsOneWidget, reason: 'the list shows');
-      expect(ownRow, findsOneWidget);
-      for (final gone in [
-        'note-calculations',
-        'page-calendar',
-        'page-kapy-ai',
-      ]) {
-        expect(key(gone), findsNothing, reason: gone);
-      }
-      expect(closeTab, findsOneWidget);
-      expect(key('day-strip-date'), findsOneWidget);
-      await openMore(tester);
-      for (final line in [
-        'page-more-calculations',
-        'page-more-show-calendar',
-        'page-more-kapy-ai',
-      ]) {
-        expect(key(line), findsOneWidget, reason: line);
-      }
-      await tester.tapAt(Offset.zero);
-      await tester.pumpAndSettle();
-
-      // Where the row stood whole before, it keeps it all, the tabs in it.
-      tester.view.physicalSize = const Size(1000, 760);
-      await tester.pumpAndSettle();
-      expect(ownRow, findsNothing);
+      final list = tester.getRect(key('page-show-list'));
+      final more = tester.getRect(key('page-more'));
+      expect(list.center.dy, moreOrLessEquals(more.center.dy, epsilon: 0.5));
+      expect(list.left, lessThan(tester.getRect(key('day-strip-date')).left));
+      expect(
+        tester.getRect(key('page-new')).right,
+        lessThanOrEqualTo(tester.getRect(find.byType(SpacesRail)).right + 16),
+      );
       for (final shown in [
         'note-calculations',
         'page-calendar',
@@ -331,10 +345,19 @@ void main() {
       ]) {
         expect(key(shown), findsOneWidget, reason: shown);
       }
-      await openMore(tester);
-      expect(key('page-more-show-calendar'), findsNothing);
-      expect(key('page-more-kapy-ai'), findsNothing);
-    }, variant: onWindows);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+    testWidgets('on a Mac and on Windows the tabs take a row of their own, '
+        'and the calculations switch, the calendar and Kapy AI stay in the '
+        'row across the window', (tester) async {
+      await narrow(tester);
+      expect(ownRow, findsOneWidget);
+      expect(key('note-calculations'), findsOneWidget);
+      expect(key('page-calendar'), findsOneWidget);
+      expect(key('page-kapy-ai'), findsOneWidget);
+      expect(closeTab, findsOneWidget);
+      expect(key('day-strip-date'), findsOneWidget);
+    }, variant: onMacAndWindows);
 
     testWidgets('at 740 px with the list shown, the tabs take a row of '
         'their own, and the calendar and Kapy AI stay', (tester) async {
@@ -345,18 +368,28 @@ void main() {
       expect(key('page-calendar'), findsOneWidget);
       expect(key('page-kapy-ai'), findsOneWidget);
       expect(closeTab, findsOneWidget);
-    }, variant: onMac);
+    }, variant: onMacAndWindows);
 
-    testWidgets('an update ready stays in More as the row gives way past '
-        'it, and comes back to the row with room', (tester) async {
+    testWidgets('an update ready waits in More on a Mac, whose row keeps '
+        'the way to the list and New on its first line, and comes back to '
+        'the row with room; on Windows the row across the window holds it', (
+      tester,
+    ) async {
       await narrow(tester, update: true);
       final restart = key('toolbar-update-restart');
       final dot = key('page-more-update-dot');
-      // The 56 rail leaves the narrowest window room for calculations and
-      // the calendar; Kapy AI goes first.
-      expect(key('page-kapy-ai'), findsNothing);
-      expect(key('note-calculations'), findsOneWidget);
-      expect(key('page-calendar'), findsOneWidget);
+      for (final shown in [
+        'note-calculations',
+        'page-calendar',
+        'page-kapy-ai',
+      ]) {
+        expect(key(shown), findsOneWidget, reason: shown);
+      }
+      if (defaultTargetPlatform == TargetPlatform.windows) {
+        expect(restart, findsOneWidget);
+        expect(dot, findsNothing);
+        return;
+      }
       expect(restart, findsNothing);
       expect(dot, findsOneWidget);
       await openMore(tester);
@@ -367,31 +400,37 @@ void main() {
       await tester.pumpAndSettle();
       expect(restart, findsOneWidget);
       expect(dot, findsNothing);
-    }, variant: onWindows);
+    }, variant: onMacAndWindows);
+
+    // At double-size text a Mac's narrowest row sends Kapy AI into More;
+    // the calculations switch is in More in every state.
+    Future<void> narrowDouble(WidgetTester tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await narrow(tester);
+      expect(key('page-kapy-ai'), findsNothing);
+    }
 
     testWidgets('each control in More does what its button did', (
       tester,
     ) async {
-      await narrow(tester, width: 720);
+      await narrowDouble(tester);
       await openMore(tester);
       expect(find.text('Hide calculations'), findsOneWidget);
       await tester.tap(key('page-more-calculations'));
       await tester.pumpAndSettle();
       await openMore(tester);
       expect(find.text('Show calculations'), findsOneWidget);
-      await tester.tap(key('page-more-show-calendar'));
-      await tester.pumpAndSettle();
-      expect(find.byType(CalendarPanel), findsOneWidget);
-    }, variant: onWindows);
+    }, variant: onMac);
 
     testWidgets('Kapy AI opens from More', (tester) async {
-      await narrow(tester);
+      await narrowDouble(tester);
       await openMore(tester);
       expect(find.text('Ask Kapy AI'), findsOneWidget);
       await tester.tap(key('page-more-kapy-ai'));
       await tester.pumpAndSettle();
       expect(find.byType(KapyAiPanel), findsOneWidget);
-    }, variant: onWindows);
+    }, variant: onMac);
   });
 
   testWidgets('Open in Calendar takes the panel\'s day to the page', (

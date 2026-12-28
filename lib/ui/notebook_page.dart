@@ -19,7 +19,8 @@ import 'notes_list.dart' show NotesFilterChip, NotesGroupHeading;
 import 'tonal_button.dart';
 
 /// What the pages about notebooks share: the 680 column, as wide as a
-/// note's, 48 from the top, and the title and meta lines.
+/// note's, the title as far under the row as a note's headline
+/// ([EditorMetrics.headRoom]), and the title and meta lines.
 abstract final class NotebookPageLayout {
   static const double width = 680;
 
@@ -52,9 +53,13 @@ abstract final class NotebookPageLayout {
   /// [rows], then [notes] under their headings, each by [noteTile], in the
   /// column, centred in what the page has. Only the rows in sight are made,
   /// so a notebook of a thousand notes opens and redraws within a frame.
+  ///
+  /// With [pathFirst] the rows open with a path line, which takes the top of
+  /// the room above the title, as a filed note's folders do.
   static Widget column({
     required Key key,
     required List<Widget> rows,
+    bool pathFirst = false,
     List<NoteGroup> notes = const [],
     Widget Function(Note note, {bool clockOnly})? noteTile,
   }) {
@@ -84,7 +89,8 @@ abstract final class NotebookPageLayout {
           key: key,
           padding: EdgeInsets.fromLTRB(
             side,
-            AppSpace.s48,
+            EditorMetrics.headRoom(MediaQuery.sizeOf(context)) -
+                (pathFirst ? EditorMetrics.pathRow + EditorMetrics.pathGap : 0),
             side,
             math.max(120, KapyBarRoom.of(context)),
           ),
@@ -438,6 +444,7 @@ class NotebookPage extends StatelessWidget {
     ].join(' · ');
     return NotebookPageLayout.column(
       key: const ValueKey('notebook-page'),
+      pathFirst: true,
       rows: [
         _Crumbs(
           tree: tree,
@@ -445,7 +452,7 @@ class NotebookPage extends StatelessWidget {
           onOpen: onOpen,
           onOpenRoot: onOpenRoot,
         ),
-        const SizedBox(height: AppSpace.s12),
+        SizedBox(height: EditorMetrics.pathGap),
         LayoutBuilder(
           builder: (context, constraints) => _header(
             context,

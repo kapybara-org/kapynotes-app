@@ -901,7 +901,7 @@ void main() {
     }
 
     testWidgets('docked, the header is D10’s: a handwritten title, the '
-        'notes-history icon on 28 buttons and a one-pixel hairline', (
+        'notes-history icon on 28 buttons, and no line under it', (
       tester,
     ) async {
       final controller = KapyAiPanelController()..open(noteId: 'n1');
@@ -941,15 +941,8 @@ void main() {
         );
       }
 
-      expect(
-        hairlineOf(tester, chats),
-        Border(
-          bottom: BorderSide(
-            color: palette.separator,
-            width: 1 / tester.view.devicePixelRatio,
-          ),
-        ),
-      );
+      // The chat fades out under it instead (Liquid Glass).
+      expect(hairlineOf(tester, chats), isNull);
       expect(tester.getSize(headerOf(chats)).height, 52);
     });
 
@@ -1405,63 +1398,59 @@ void main() {
 
   group('dock', () {
     for (final platform in [TargetPlatform.windows, TargetPlatform.macOS]) {
-      testWidgets(
-        'while the panel is open beside the page, its bar '
-        '${platform == TargetPlatform.macOS ? 'keeps New, in the window\'s row in the same place in every state,' : 'leaves out the list\'s New'} '
-        'and keeps the way back to the list (D10), on ${platform.name}',
-        (tester) async {
-          AppPlatform.debugTargetPlatformOverride = platform;
-          addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
-          tester.view.physicalSize = const Size(1440, 900);
-          tester.view.devicePixelRatio = 1;
-          addTearDown(tester.view.reset);
-          final controller = KapyAiPanelController();
-          addTearDown(controller.dispose);
-          await tester.pumpWidget(
-            MaterialApp(
-              theme: KapyTheme.dark(),
-              home: Scaffold(
-                body: KapyAiDock(
-                  kapyAi: FakeKapyAi(),
-                  controller: controller,
-                  panel: const SizedBox.expand(),
-                  child: Align(
-                    alignment: Alignment.topCenter,
-                    child: PageToolbar(
-                      path: const PagePath(
-                        icon: KapyIcons.noteOutlined,
-                        root: 'Notes',
-                      ),
-                      listVisible: false,
-                      onShowList: () {},
-                      create: (
-                        label: 'New note',
-                        tooltip: 'New note',
-                        onPressed: () {},
-                      ),
+      testWidgets('while the panel is open beside the page, its bar '
+          "keeps New, in the window's row in the same place in every state, "
+          'and keeps the way back to the list (D10), on ${platform.name}', (
+        tester,
+      ) async {
+        AppPlatform.debugTargetPlatformOverride = platform;
+        addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+        tester.view.physicalSize = const Size(1440, 900);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final controller = KapyAiPanelController();
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: KapyTheme.dark(),
+            home: Scaffold(
+              body: KapyAiDock(
+                kapyAi: FakeKapyAi(),
+                controller: controller,
+                panel: const SizedBox.expand(),
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: PageToolbar(
+                    path: const PagePath(
+                      icon: KapyIcons.noteOutlined,
+                      root: 'Notes',
+                    ),
+                    listVisible: false,
+                    onShowList: () {},
+                    create: (
+                      label: 'New note',
+                      tooltip: 'New note',
+                      onPressed: () {},
                     ),
                   ),
                 ),
               ),
             ),
-          );
-          const newNote = ValueKey('page-new');
-          const showList = ValueKey('page-show-list');
-          expect(find.byKey(newNote), findsOneWidget);
+          ),
+        );
+        const newNote = ValueKey('page-new');
+        const showList = ValueKey('page-show-list');
+        expect(find.byKey(newNote), findsOneWidget);
 
-          controller.open(noteId: 'n1');
-          await tester.pump();
-          expect(
-            find.byKey(newNote),
-            platform == TargetPlatform.macOS ? findsOneWidget : findsNothing,
-          );
-          expect(find.byKey(showList), findsOneWidget);
+        controller.open(noteId: 'n1');
+        await tester.pump();
+        expect(find.byKey(newNote), findsOneWidget);
+        expect(find.byKey(showList), findsOneWidget);
 
-          controller.close();
-          await tester.pump();
-          expect(find.byKey(newNote), findsOneWidget);
-        },
-      );
+        controller.close();
+        await tester.pump();
+        expect(find.byKey(newNote), findsOneWidget);
+      });
     }
   });
 

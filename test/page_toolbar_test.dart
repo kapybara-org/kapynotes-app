@@ -326,21 +326,34 @@ void main() {
   });
 
   group('New beside the way back to the list', () {
-    testWidgets('its plus is the sage that marks the main action', (
-      tester,
-    ) async {
+    testWidgets('it is the one filled button: a white plus on a round accent '
+        'fill, the colour behind the icon rather than on it', (tester) async {
       await tester.pumpWidget(
         harness(toolbar(listVisible: false, onNew: () {})),
       );
 
+      final palette = tester.element(newButton).palette;
       final plus = tester.widget<KapyIcon>(
         find.descendant(of: newButton, matching: find.byType(KapyIcon)),
       );
-      expect(plus.color, tester.element(newButton).palette.accentText);
+      expect(plus.color, palette.onAccent);
+      final fill = tester
+          .widgetList<Container>(
+            find.descendant(of: newButton, matching: find.byType(Container)),
+          )
+          .map((box) => box.decoration)
+          .whereType<BoxDecoration>()
+          .single;
+      expect(fill.shape, BoxShape.circle);
+      expect(fill.color, palette.accentFill);
+      final showsList = tester.widget<KapyIcon>(
+        find.descendant(of: showList, matching: find.byType(KapyIcon)),
+      );
+      expect(showsList.color, palette.textSecondary);
     });
 
     testWidgets(
-      'sits 2 after it in its capsule, the same quiet button, and makes what the '
+      'sits 2 after it in its capsule, the same size, and makes what the '
       'list\'s New makes',
       (tester) async {
         var made = 0;
@@ -398,10 +411,10 @@ void main() {
       },
     );
 
-    testWidgets('is left out while the list shows, beside the page or over '
-        'it, but on a Mac stays beside the way to the list, which leads the '
-        "window's row in every state", (tester) async {
-      AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
+    testWidgets('is left out on a tablet while the list shows, beside the '
+        'page or over it, but on every computer stays beside the way to the '
+        "list, which leads the window's row in every state", (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
       await tester.pumpWidget(harness(toolbar(onNew: () {})));
       expect(newButton, findsNothing);
       await tester.pumpWidget(
@@ -409,12 +422,18 @@ void main() {
       );
       expect(newButton, findsNothing);
 
-      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
-      await tester.pumpWidget(
-        harness(toolbar(listVisible: false, underList: true, onNew: () {})),
-      );
-      expect(newButton, findsOneWidget);
-      expect(showList, findsOneWidget);
+      for (final platform in [
+        TargetPlatform.macOS,
+        TargetPlatform.windows,
+        TargetPlatform.linux,
+      ]) {
+        AppPlatform.debugTargetPlatformOverride = platform;
+        await tester.pumpWidget(
+          harness(toolbar(listVisible: false, underList: true, onNew: () {})),
+        );
+        expect(newButton, findsOneWidget, reason: platform.name);
+        expect(showList, findsOneWidget, reason: platform.name);
+      }
     });
 
     testWidgets('names what it makes and its chord, and the keyboard reaches '

@@ -5,6 +5,7 @@ import '../core/theme.dart';
 import '../core/toast.dart';
 import 'safety_dialogs.dart';
 import 'touch_sheet.dart';
+import 'tonal_button.dart';
 
 /// Opens [build] as a sheet on a touch screen, and as a centred dialog on a
 /// Mac or a PC. Every sharing surface opens through here, so a phone gets one
@@ -169,7 +170,7 @@ class _AskFirstState extends State<_AskFirst> {
           ),
         ),
         actions: [
-          TextButton(
+          QuietTextButton(
             key: const ValueKey('sharing-ask-cancel'),
             onPressed: () => Navigator.of(context).pop(),
             child: const Text('Cancel'),

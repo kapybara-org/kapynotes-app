@@ -1167,6 +1167,24 @@ void main() {
       await settle(tester);
     });
 
+    testWidgets('a task on a day with no hour shows its day and no time, '
+        'and one on a later day waits for it', (tester) async {
+      await setUpTasks(tester, list(6));
+      final today = item('Errand 4');
+      final tomorrow = item('Errand 5');
+      tasks.setDay(today, DateTime(2026, 11, 17));
+      tasks.setDay(tomorrow, DateTime(2026, 11, 18));
+      await pumpScreen(tester, size: const Size(900, 900));
+      final time = find.descendant(
+        of: row('Errand 4'),
+        matching: find.byKey(const ValueKey('task-time')),
+      );
+      expect(tester.widget<Text>(time).data, 'Today');
+      expect(row('Errand 5'), findsNothing);
+      expect(find.text('1 task waits for its day'), findsOneWidget);
+      await settle(tester);
+    });
+
     testWidgets('where the offer of old tasks stacks, its action lines up '
         'with the words above it, and "weeks old" stays together', (
       tester,
@@ -1486,7 +1504,7 @@ void main() {
         'Edit',
         'Copy text',
         'Open task',
-        'Remove',
+        'Delete',
       ]) {
         expect(find.byKey(ValueKey('task-menu-$entry')), findsOneWidget);
       }
@@ -1554,7 +1572,7 @@ void main() {
         'Mark done',
         'Copy text',
         'Open task',
-        'Remove',
+        'Delete',
       ];
       for (final side in ['left', 'right']) {
         await rightClick(find.byKey(ValueKey('tasks-pair-$side')));
@@ -1649,7 +1667,7 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
       await tester.pumpAndSettle();
       expect(menu('Do now'), findsOneWidget);
-      expect(menu('Remove'), findsOneWidget);
+      expect(menu('Delete'), findsOneWidget);
       final card = tester.getRect(left);
       final shown = tester.getRect(
         find.byKey(const ValueKey('kapy-context-menu')),
@@ -1752,7 +1770,7 @@ void main() {
         );
         await tester.longPress(rent);
         await tester.pumpAndSettle();
-        expect(menu('Remove'), findsOneWidget);
+        expect(menu('Delete'), findsOneWidget);
         await tester.tap(menu('Do now'));
         await settle(tester);
         expect(item('Pay the rent').doNow, isTrue);
@@ -1775,7 +1793,7 @@ void main() {
       expect(target.width, greaterThanOrEqualTo(28));
       await tester.longPress(rent);
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('task-menu-Remove')), findsNothing);
+      expect(find.byKey(const ValueKey('task-menu-Delete')), findsNothing);
       await tester.longPress(find.byKey(const ValueKey('tasks-pair-right')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('task-menu-Do now')), findsNothing);
@@ -1800,7 +1818,27 @@ void main() {
             )
             .first,
       );
-      expect(node.getSemanticsData().customSemanticsActionIds, hasLength(10));
+      final labels = [
+        for (final id in node.getSemanticsData().customSemanticsActionIds!)
+          CustomSemanticsAction.getAction(id)!.label,
+      ];
+      expect(labels, [
+        'Mark done',
+        'Open task',
+        'Show note',
+        'Open in Notes',
+        'Add a time…',
+        'Move to Today',
+        'Move to Tomorrow',
+        'Move to Another day…',
+        'Repeat…',
+        'Do now',
+        'Pick',
+        'Move to the end',
+        'Edit',
+        'Copy text',
+        'Delete',
+      ]);
       semantics.dispose();
       await settle(tester);
     });

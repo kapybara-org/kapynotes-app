@@ -1821,6 +1821,57 @@ void main() {
       device.dispose();
     });
   });
+  group("the day's question's entry, never written in", () {
+    Note entry(Device device) =>
+        device.notes.create(body: Note.dayEntryBody, authored: false);
+
+    test('opened and left sends nothing: no note and no tombstone', () async {
+      final device = Device(server, name: 'a');
+      await device.boot();
+      await device.goLive();
+
+      final note = entry(device);
+      await device.sync.syncNow();
+      await settle(server);
+      expect(server.rows, isEmpty, reason: 'a bare My day was sent');
+
+      device.notes.deleteAll([note.id]);
+      await device.sync.syncNow();
+      await settle(server);
+
+      expect(server.rows, isEmpty);
+      expect(server.opsIn(device.personalId), isEmpty);
+      expect(device.notes.dirtyTombstones, isEmpty);
+      device.dispose();
+    });
+
+    test(
+      'one a quit left behind is gone after relaunch, and never sent',
+      () async {
+        final device = Device(server, name: 'a');
+        await device.boot();
+        await device.goLive();
+
+        final left = entry(device);
+
+        // Killed with the entry open: nothing ran that deletes it on the way out.
+        await device.relaunch(notesFromDisk: true);
+
+        expect(
+          device.notes.byId(left.id),
+          isNull,
+          reason: 'a bare My day stays',
+        );
+
+        await device.goLive();
+        await device.sync.syncNow();
+        await settle(server);
+        expect(server.rows, isEmpty);
+        device.dispose();
+      },
+    );
+  });
+
   group('a blank new note', () {
     Note blank(Device device) =>
         device.notes.create(body: Note.blankBody, authored: false);

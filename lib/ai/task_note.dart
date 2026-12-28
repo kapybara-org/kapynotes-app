@@ -3,6 +3,7 @@ import '../data/note_attachment.dart';
 import '../data/note_format.dart';
 import '../data/task_index.dart';
 import '../mcp/mcp_library.dart';
+import '../ui/editor/markdown_syntax.dart' show markdownCodeBlocks;
 import 'ask_dates.dart';
 import 'note_actions.dart';
 
@@ -291,6 +292,19 @@ List<String> _detailLines(Object? raw, {required List<String> files}) {
 /// A task's box at the start of a line, Markdown's or the app's own.
 final _box = RegExp(r'^([ \t]*)(?:[-*+] \[[ xX]\]|[☐☑]) ', multiLine: true);
 
+/// [text] with every task's box made a bullet, but in code, which stays as
+/// it was written.
+String _withoutBoxes(String text) {
+  final code = markdownCodeBlocks(text);
+  return text.replaceAllMapped(
+    _box,
+    (box) =>
+        code.any((block) => block.start <= box.end && block.end > box.start)
+        ? box[0]!
+        : '${box[1]}- ',
+  );
+}
+
 /// Makes the note [input], a [taskNoteAction]'s input, asks for: titled,
 /// with [media] at its top, then the task when [question] asks for one,
 /// then the details, then any "body" written as a new note's is, its tasks
@@ -346,9 +360,7 @@ Future<TaskNoteMade> makeTaskNote(
   final written = switch (input['body']) {
     final String text => noteTextOf(
       keepLinks(
-        asksForTask(question)
-            ? text
-            : text.replaceAllMapped(_box, (box) => '${box[1]}- '),
+        asksForTask(question) ? text : _withoutBoxes(text),
         linksIn(question),
       ),
       markdownNote: markdownNote,

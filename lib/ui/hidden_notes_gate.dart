@@ -13,6 +13,7 @@ import '../core/theme.dart';
 import '../sync/aead.dart' show randomBytes;
 import '../sync/key_store.dart';
 import 'editor/editor_context_menu.dart';
+import 'tonal_button.dart';
 
 const int _hiddenCredentialVersion = 1;
 
@@ -594,7 +595,7 @@ class _CreatePinDialogState extends State<_CreatePinDialog> {
       ),
     ),
     actions: [
-      TextButton(
+      QuietTextButton(
         onPressed: () => Navigator.of(context).pop(),
         child: const Text('Cancel'),
       ),
@@ -710,7 +711,7 @@ class _UnlockPinDialogState extends State<_UnlockPinDialog> {
         ),
       ),
       actions: [
-        TextButton(
+        QuietTextButton(
           onPressed: _checking ? null : () => Navigator.of(context).pop(false),
           child: const Text('Cancel'),
         ),

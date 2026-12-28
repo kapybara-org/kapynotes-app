@@ -132,9 +132,11 @@ class NoteGlance {
           .replaceAll(NoteAttachmentRef.placeholder, '')
           .trim();
       if (text.isNotEmpty) {
-        final fence = titled && _fence.hasMatch(text);
+        final fence = _fence.hasMatch(text);
         if (!titled) {
-          titled = true;
+          // A fence in front of the note's name opens the code it is
+          // named from.
+          titled = !fence;
         } else if (i != named && noteLineWords(text).isNotEmpty) {
           // The first line with words to show: not an empty item, a table's
           // header or its rule, nor a code block's fence. A table's row

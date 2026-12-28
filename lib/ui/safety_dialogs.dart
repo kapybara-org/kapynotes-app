@@ -10,6 +10,7 @@ import '../sync/safety.dart';
 import '../sync/sharing.dart';
 import '../sync/sync_api.dart';
 import 'editor/editor_context_menu.dart';
+import 'tonal_button.dart';
 
 /// The two screens sharing needs in order to be somewhere people can be
 /// protected from each other: the rules, and the way to report a breach of
@@ -117,7 +118,7 @@ class _TermsSheetState extends State<_TermsSheet> {
         ),
       ),
       actions: [
-        TextButton(
+        QuietTextButton(
           onPressed: _busy ? null : () => Navigator.of(context).pop(false),
           child: const Text('Not now'),
         ),
@@ -329,7 +330,7 @@ class _ReportDialogState extends State<_ReportDialog> {
         ),
       ),
       actions: [
-        TextButton(
+        QuietTextButton(
           onPressed: _busy ? null : () => Navigator.of(context).pop(false),
           child: const Text('Cancel'),
         ),

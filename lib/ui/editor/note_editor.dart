@@ -46,14 +46,14 @@ import '../../data/attachment_limits.dart';
 import '../../data/note.dart';
 import '../../data/task_details.dart';
 import '../../data/task_folds.dart';
-import '../../data/task_index.dart' show TaskTime, wordsDigest;
+import '../../data/task_index.dart' show TaskDue, wordsDigest;
 import '../../data/task_lines.dart';
 import '../../data/note_format.dart';
 import '../../data/shortcut_prefs.dart';
 import '../compact_icon_button.dart';
 import '../focus_ring.dart';
 import '../notebook_paper.dart';
-import '../page_toolbar.dart' show NotePathLine, PagePlace, RowInset;
+import '../page_toolbar.dart' show NotePathLine, PagePlace, RowInset, TopEdge;
 import '../page_turn.dart' show HiddenWhileTurning, PageTurn;
 import '../celebrate.dart';
 import '../kapy_cursor_peek.dart';
@@ -80,7 +80,7 @@ import '../meetings/meeting_block.dart';
 import '../../meetings/meeting_placement.dart';
 import '../reminders/note_time_mark.dart';
 import '../reminders/reminder_notices.dart' show ReminderIcons;
-import '../reminders/reminder_time.dart' show dateOnly, listWhen;
+import '../reminders/reminder_time.dart' show dateOnly, listWhen, reminderDay;
 import 'note_header.dart';
 import '../store_rating_scope.dart';
 import '../tag_ui.dart';
@@ -139,6 +139,7 @@ import 'slash_command_menu.dart';
 import 'slash_commands.dart';
 import '../../sync/presence.dart';
 import 'live_text_card.dart';
+import '../tonal_button.dart';
 
 /// [edit] is where in the old body the change happened, as the editor saw
 /// it; null when it cannot say. See [NotesStore.updateDocument].
@@ -174,12 +175,12 @@ typedef ImagePrepared =
 typedef AttachmentUploadProgressFor =
     ValueListenable<double?> Function(String hash);
 
-/// Where an editor reads the times of its note's open tasks: [of] gives them
-/// by [wordsDigest] of each task's words, and [changes] says when they may
-/// have changed.
+/// Where an editor reads the times of its note's open tasks, or their day
+/// when they have no hour: [of] gives them by [wordsDigest] of each task's
+/// words, and [changes] says when they may have changed.
 typedef NoteTaskTimes = ({
   Listenable changes,
-  Map<String, TaskTime> Function(String noteId) of,
+  Map<String, TaskDue> Function(String noteId) of,
 });
 
 /// Which of a note's open tasks repeat, by [wordsDigest] of their words, as
@@ -564,10 +565,8 @@ class NoteEditor extends StatefulWidget {
   State<NoteEditor> createState() => NoteEditorState();
 }
 
-class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
-  /// Between the window's toolbar row and the first line under it.
-  static const double _rowGap = 12;
-
+class NoteEditorState extends State<NoteEditor>
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   static const _pasteAsPlainTextLabel = 'Paste plain text';
 
   /// The first retry waits well past the 100 ms or so an IME that took the
@@ -729,7 +728,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
 
   /// The times [NoteEditor.taskTimes] gives this note, by the digest of each
   /// task's words.
-  Map<String, TaskTime> _taskTimes = const {};
+  Map<String, TaskDue> _taskTimes = const {};
 
   /// The digests of this note's tasks that repeat.
   Set<String> _taskRepeats = const {};
@@ -739,9 +738,9 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
 
   /// The time each task line shows, by line, for [_lineTimesText] and
   /// [_lineTimesFrom].
-  Map<int, TaskTime> _lineTimes = const {};
+  Map<int, TaskDue> _lineTimes = const {};
   String? _lineTimesText;
-  Map<String, TaskTime>? _lineTimesFrom;
+  Map<String, TaskDue>? _lineTimesFrom;
 
   /// The last [NoteEditor.onCalculations] answer, for the note it was about.
   (String, bool)? _calculationsSaid;
@@ -1072,6 +1071,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _focusMove.dispose();
     _releaseCardDrag();
     ChangeWash.latest.removeListener(_onChangeWash);
     ChangeWash.sheetCover.removeListener(_onSheetCover);
@@ -1133,6 +1133,29 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
 
   /// The note's field, once built.
   NoteFieldState? get _field => _fieldKey.currentState;
+
+  /// How far the field's lines go on under the row and the bar.
+  EdgeInsets _bleed = EdgeInsets.zero;
+
+  /// Whether Focus mode had put the row away, and where the words started,
+  /// when the note was last built.
+  bool? _focusWas;
+  double? _topWas;
+
+  /// Where turning Focus mode on stopped at the note's top, short of keeping
+  /// the words still, and where the note was before: turning it off again
+  /// from there puts the note back exactly where it was, whatever the
+  /// window's size has done meanwhile to the row it comes back under.
+  ({double at, double from})? _focusOwed;
+
+  /// The words' one short movement to their new place, when Focus mode
+  /// turns on or off at the note's top.
+  late final AnimationController _focusMove = AnimationController(
+    vsync: this,
+    duration: _focusMoveTime,
+  );
+  double _focusMoveFrom = 0;
+  static const _focusMoveTime = Duration(milliseconds: 220);
 
   void _onShortcutsChanged() {
     if (mounted) setState(() {});
@@ -2523,6 +2546,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         clipboardText: capturedText,
         startingValue: startingValue,
         clipboardFiles: snapshot.files,
+        choice: converted!.choice,
       );
       return;
     }
@@ -2623,27 +2647,52 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// quiet box while they download — and are prepared afterwards. Only their
   /// refs change when they are ready, never the text, so they add no undo
   /// steps of their own.
+  ///
+  /// [choice] is set for one preformatted block written in markdown, which
+  /// the chip then offers as code or formatted. [over] is the note as it was
+  /// before an earlier paste, which this one replaces as if it had been that
+  /// paste, still as one edit.
+  ///
+  /// A note still blank that is given a heading first takes the heading's
+  /// words as its name, in place of "New Note", rather than under it.
   void _insertConvertedPaste(
     PasteOutput output,
     SelectionChangedCause cause, {
     String? clipboardText,
     TextEditingValue? startingValue,
     List<String> clipboardFiles = const [],
+    PasteChoice? choice,
+    ({TextEditingValue value, List<NoteAttachmentRef> attachments})? over,
   }) {
     if (widget.readOnly) return;
     final field = _field;
     if (field == null) return;
     final store = widget.images;
-    final value = _controller.value;
-    final selection = _selectionForPaste(value, startingValue);
+    final value = over?.value ?? _controller.value;
+    final attachments = over?.attachments ?? _attachments;
+    final selection = over != null
+        ? value.selection
+        : _selectionForPaste(value, startingValue);
     final target = _pasteTargetAt(value.text, selection.start);
-    final insertion = planPaste(
-      note: value.text,
-      selection: selection,
-      output: store == null ? output.withoutPictures() : output,
-      target: target,
-      clipboardText: clipboardText,
-    );
+    final fitted = store == null ? output.withoutPictures() : output;
+    final blank = value.text == Note.blankBody && attachments.isEmpty;
+    final named = blank && target == PasteTarget.text
+        ? namedByHeading(fitted)
+        : null;
+    final insertion = named != null
+        ? PasteInsertion(
+            start: 0,
+            end: value.text.length,
+            text: named.text,
+            images: named.images,
+          )
+        : planPaste(
+            note: value.text,
+            selection: selection,
+            output: fitted,
+            target: target,
+            clipboardText: clipboardText,
+          );
     final nextText = value.text.replaceRange(
       insertion.start,
       insertion.end,
@@ -2661,7 +2710,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         ),
     ];
     _nextAttachments = normalizeNoteAttachments([
-      for (final ref in _attachments)
+      for (final ref in attachments)
         if (ref.offset < insertion.start)
           ref
         else if (ref.offset >= insertion.end)
@@ -2686,12 +2735,13 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
 
     // Written as something other than the clipboard's plain text, which a
     // code block or a table never is: the chip says so, and offers the plain
-    // text instead.
+    // text instead. A block that can go in as code or formatted always says
+    // which it went in as.
     final plain = clipboardText ?? '';
     final words = cleanPastedText(plain);
     if (target != PasteTarget.text ||
         words.trim().isEmpty ||
-        words == output.text) {
+        (choice == null && words == output.text)) {
       return;
     }
     final pasted = _controller.text;
@@ -2703,11 +2753,35 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           end: pasted.length - value.text.length + insertion.end,
         ),
         text: pasted,
-        plainText:
-            value.text.substring(insertion.start, selection.start) + plain,
+        plainText: named != null
+            ? namedByHeading(PasteOutput(text: words))?.text ?? words
+            : value.text.substring(insertion.start, selection.start) + plain,
+        clipboardText: plain,
+        choice: choice,
+        formatted: identical(output, choice?.formatted),
+        formattedText: choice == null || named == null
+            ? null
+            : namedByHeading(choice.formatted)?.text,
+        before: value.copyWith(selection: selection),
+        beforeAttachments: attachments,
       );
       _pasteChipShown = true;
     });
+  }
+
+  /// Keep as code or Format it: [output], the other way the last paste can
+  /// go in, takes its place, as if it had been the paste, in an edit of its
+  /// own, so one undo brings back what the paste wrote.
+  void _repasteAs(PasteOutput output) {
+    final paste = _convertedPaste;
+    if (paste == null || _controller.text != paste.text) return;
+    _insertConvertedPaste(
+      output,
+      SelectionChangedCause.toolbar,
+      clipboardText: paste.clipboardText,
+      choice: paste.choice,
+      over: (value: paste.before, attachments: paste.beforeAttachments),
+    );
   }
 
   /// Plain text instead: what the paste wrote becomes the clipboard's plain
@@ -2931,6 +3005,27 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     final startingValue = _controller.value;
     final text = await _clipboardText();
     if (!mounted || text == null) return;
+    // Markdown draws a heading written as words a heading all the same, so
+    // a blank note takes its words as its name here too.
+    final named =
+        widget.markdownEnabled &&
+            startingValue.text == Note.blankBody &&
+            _attachments.isEmpty
+        ? namedByHeading(PasteOutput(text: cleanPastedText(text)))
+        : null;
+    if (named != null) {
+      _insertPastedText(
+        named.text,
+        cause,
+        startingValue: startingValue.copyWith(
+          selection: TextSelection(
+            baseOffset: 0,
+            extentOffset: startingValue.text.length,
+          ),
+        ),
+      );
+      return;
+    }
     _insertPastedText(text, cause, startingValue: startingValue);
   }
 
@@ -4764,7 +4859,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           ),
         ),
         actions: [
-          TextButton(
+          QuietTextButton(
             onPressed: () => Navigator.of(context).pop(false),
             child: const Text('Cancel'),
           ),
@@ -7932,11 +8027,12 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     });
   }
 
-  /// The time each task line shows, by line. A task whose words were just
-  /// edited keeps the time its line showed until the tasks read the new
-  /// words, so typing never makes the time blink. With the text as it was,
-  /// only the tasks' own times count, so a time taken away goes at once.
-  Map<int, TaskTime> _timedLines() {
+  /// The time, or the day with no hour, each task line shows, by line. A
+  /// task whose words were just edited keeps what its line showed until the
+  /// tasks read the new words, so typing never makes the time blink. With
+  /// the text as it was, only the tasks' own times count, so a time taken
+  /// away goes at once.
+  Map<int, TaskDue> _timedLines() {
     final text = _controller.text;
     final times = _taskTimes;
     if (identical(text, _lineTimesText) && identical(times, _lineTimesFrom)) {
@@ -7948,7 +8044,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         before != null &&
         before != text &&
         '\n'.allMatches(before).length == '\n'.allMatches(text).length;
-    final timed = <int, TaskTime>{};
+    final timed = <int, TaskDue>{};
     final digests = <int, String>{};
     if (times.isNotEmpty) {
       var line = 0;
@@ -7977,19 +8073,23 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// The room between an inline time's bell and its time.
   static const double _bellGap = 4;
 
-  /// A task's time after its words, in the quiet ink of the line's own
-  /// size, with the bell before it when it reminds, or null on a line
-  /// without one.
+  /// A task's time after its words, or its day ("Tomorrow") when it has no
+  /// hour, in the quiet ink of the line's own size, with the bell before it
+  /// when it reminds, or null on a line without one.
   LineTrailing? _timeAfter(
     int line,
     TextStyle style,
     TextScaler scaler,
     Color ink,
   ) {
-    final time = _timedLines()[line];
-    if (time == null) return null;
+    final due = _timedLines()[line];
+    if (due == null) return null;
     final now = widget.now?.call() ?? DateTime.now();
-    final text = listWhen(time.day, time.minute, today: dateOnly(now));
+    final alert = due.time?.alert ?? false;
+    final text = switch (due.time) {
+      final time? => listWhen(time.day, time.minute, today: dateOnly(now)),
+      null => reminderDay(due.day, today: dateOnly(now)),
+    };
     final drawn = style.copyWith(color: ink);
     final painter = TextPainter(
       text: TextSpan(text: text, style: drawn),
@@ -7998,11 +8098,11 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       maxLines: 1,
     )..layout();
     final glyph = scaler.scale(drawn.fontSize ?? 16);
-    final bell = time.alert ? glyph : 0.0;
+    final bell = alert ? glyph : 0.0;
     final repeats = _taskRepeats.contains(_lineDigests[line]);
     final width =
         painter.width +
-        (time.alert ? bell + _bellGap : 0) +
+        (alert ? bell + _bellGap : 0) +
         (repeats ? glyph + _bellGap : 0);
     painter.dispose();
     final words = Text(
@@ -8015,11 +8115,11 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     );
     return (
       child: IgnorePointer(
-        child: time.alert || repeats
+        child: alert || repeats
             ? Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (time.alert) ...[
+                  if (alert) ...[
                     KapyIcon(
                       ReminderIcons.bell,
                       key: ValueKey('task-time-bell-$line'),
@@ -8192,6 +8292,52 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// them, and over a table's grips and buttons, which sit above the field.
   /// Wherever a scroll view is under the pointer, the field's own or one
   /// inside the note, that one scrolls instead.
+  /// Focus mode turning on or off moves where the words start, by the
+  /// row's height. The words on screen stay where they are: turning it on
+  /// brings more lines into view above them, and turning it off lets those
+  /// go back under the row. At the note's top there is nothing above to
+  /// bring in, so the title moves to its new place in one short movement,
+  /// or at once with Reduce Motion, and turning it off again puts the note
+  /// back exactly where it was. The caret never ends up under the row.
+  void _followFocus(double top, bool focus) {
+    final was = _topWas;
+    final focusWas = _focusWas;
+    _topWas = top;
+    _focusWas = focus;
+    if (was == null || focusWas == focus || was == top) return;
+    if (!_scrollController.hasClients) return;
+    final position = _scrollController.position;
+    final at = position.pixels;
+    final change = top - was;
+    final owed = _focusOwed;
+    _focusOwed = null;
+    double to;
+    if (change < 0) {
+      to = math.max(0.0, at + change);
+    } else {
+      to = owed != null && (owed.at - at).abs() < 0.5
+          ? owed.from
+          : at <= 0
+          ? at
+          : at + change;
+      final selection = _controller.selection;
+      final caret = selection.isValid && _focusNode.hasFocus
+          ? _field?.caretRectAt(selection.extent)
+          : null;
+      if (caret != null) to = math.min(to, caret.top + at);
+      to = math.max(0.0, to);
+    }
+    final moved = change - (to - at);
+    if (change < 0 && moved < 0) _focusOwed = (at: to, from: at);
+    if (to != at) position.correctPixels(to);
+    if (moved == 0 || (MediaQuery.maybeDisableAnimationsOf(context) ?? false)) {
+      _focusMove.value = 1;
+      return;
+    }
+    _focusMoveFrom = -moved;
+    _focusMove.forward(from: 0);
+  }
+
   Widget _scrollsThePage(Widget note) {
     final view = View.of(context).viewId;
     // Flung as the field's own scroll flings.
@@ -10526,13 +10672,23 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     if (askRoom > 0 && !widget.cramped) {
       basePadding = basePadding.copyWith(bottom: basePadding.bottom + askRoom);
     }
-    // Under the window's toolbar row the words start 12 below it and slide
-    // under it as the note scrolls; with the find bar open, the bar and the
-    // note stand below the row.
+    // Under the window's toolbar row the headline stands its room below it
+    // and the words slide under the row as the note scrolls; with the find
+    // bar open, the bar and the note stand below the row.
+    // While Focus mode has put the row away, the headline stands the same
+    // room below the window's edge, and the words fade out at the window's
+    // top as they scroll.
     final underRow = widget.phone ? 0.0 : RowInset.of(context);
-    if (underRow > 0 && !_findOpen) {
-      basePadding = basePadding.copyWith(top: underRow + _rowGap);
+    final underTheRow = underRow > 0 && !_findOpen;
+    final focus = !widget.phone && RowInset.focusOf(context);
+    final focusTop = focus && !_findOpen && !widget.cramped;
+    final headRoom = EditorMetrics.headRoom(MediaQuery.sizeOf(context));
+    if (underTheRow) {
+      basePadding = basePadding.copyWith(top: underRow + headRoom);
+    } else if (focusTop) {
+      basePadding = basePadding.copyWith(top: TopEdge.windowEdge + headRoom);
     }
+    _followFocus(basePadding.top, focus);
     final noteFolders = EditorMetrics.page || widget.phone
         ? NoteFolders.maybeOf(context)
         : null;
@@ -10541,7 +10697,12 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           in noteFolders?.tree.pathOfNote(widget.noteId) ?? const [])
         (name: folder.name, folderId: folder.id),
     ];
-    if (folders.isNotEmpty) {
+    // Under the row, under a phone's tabs, and in Focus mode's head room,
+    // the folders take the room above the title; anywhere else they make
+    // room for themselves.
+    final roomForFolders =
+        underTheRow || focusTop || (widget.phone && !widget.cramped);
+    if (folders.isNotEmpty && !roomForFolders) {
       basePadding = basePadding.copyWith(
         top: basePadding.top + EditorMetrics.pathRow + EditorMetrics.pathGap,
       );
@@ -10572,6 +10733,23 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
               (tableName == null ? metaGap : 0)
         : 0.0;
     basePadding = basePadding.copyWith(top: basePadding.top + metaAbove);
+    // Where the first words stand at rest, the path or the title, which the
+    // window's top edge has faded out by in Focus mode.
+    final topEdge = focusTop
+        ? basePadding.top -
+              metaAbove -
+              (folders.isEmpty
+                  ? 0
+                  : EditorMetrics.pathRow + EditorMetrics.pathGap)
+        : 0.0;
+    // The lines slide on under the row and the bar at the foot, where the
+    // page fades them out, instead of stopping short of them.
+    _bleed = EdgeInsets.only(
+      top: underTheRow || focusTop ? basePadding.top : 0,
+      bottom: barRoom > 0 && !recordingShown && !widget.cramped
+          ? basePadding.bottom
+          : 0,
+    );
     final writingSize = textStyle.fontSize ?? kDefaultFontSize;
     final mobileTableCell = AppPlatform.isMobile ? _activeTableCell() : null;
     final statusShown = widget.readOnly || widget.typing.isNotEmpty;
@@ -11164,6 +11342,21 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                                         ?.keycapLabel,
                                     onPlainText: _pastePlainInstead,
                                     onDismissed: _dismissPasteChip,
+                                    choice: switch (_convertedPaste) {
+                                      ConvertedPaste(
+                                        choice: final choice?,
+                                        :final formatted,
+                                        :final plainDiffers,
+                                      ) =>
+                                        PasteChipChoice(
+                                          formatted: formatted,
+                                          onCode: () => _repasteAs(choice.code),
+                                          onFormat: () =>
+                                              _repasteAs(choice.formatted),
+                                          plainDiffers: plainDiffers,
+                                        ),
+                                      _ => null,
+                                    },
                                   ),
                           ),
                         ),
@@ -11177,6 +11370,10 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     if (_findOpen && underRow > 0) SizedBox(height: underRow),
+                    // Clear of the window's own buttons, which come back
+                    // with the row, while Focus mode has put it away.
+                    if (_findOpen && focus && !widget.cramped)
+                      const SizedBox(height: TopEdge.windowEdge),
                     if (_findOpen)
                       NoteFindBar(
                         find: _find!,
@@ -11185,7 +11382,41 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                         onPrevious: () => _stepFind(back: true),
                         onClose: _closeFind,
                       ),
-                    Expanded(child: _scrollsThePage(note)),
+                    Expanded(
+                      child: _scrollsThePage(
+                        Stack(
+                          children: [
+                            Positioned.fill(
+                              child: AnimatedBuilder(
+                                animation: _focusMove,
+                                builder: (context, note) => Transform.translate(
+                                  offset: Offset(
+                                    0,
+                                    _focusMoveFrom *
+                                        (1 -
+                                            Curves.easeOutCubic.transform(
+                                              _focusMove.value,
+                                            )),
+                                  ),
+                                  child: note,
+                                ),
+                                child: note,
+                              ),
+                            ),
+                            if (topEdge > 0)
+                              Positioned(
+                                left: 0,
+                                top: 0,
+                                right: 0,
+                                child: TopEdge(
+                                  height: topEdge,
+                                  color: _ground(palette),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
                   ],
                 );
               },
@@ -11346,6 +11577,24 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
             ),
           ),
         ),
+        // The lines that slide on under the row and the bar at the foot take
+        // a click there as they do in the field.
+        if (_bleed.top > 0)
+          Positioned(
+            left: padding.left,
+            right: 0,
+            top: padding.top - _bleed.top,
+            height: _bleed.top,
+            child: NoteFieldBleed(field: _fieldKey, around: _pointerOverLines),
+          ),
+        if (_bleed.bottom > 0)
+          Positioned(
+            left: padding.left,
+            right: 0,
+            bottom: padding.bottom - _bleed.bottom,
+            height: _bleed.bottom,
+            child: NoteFieldBleed(field: _fieldKey, around: _pointerOverLines),
+          ),
         Positioned.fill(
           child: ListenableBuilder(
             listenable: _fieldLaidOut,
@@ -11366,6 +11615,17 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     );
   }
 
+  /// What the page hears of a pointer over the note's lines, in the field or
+  /// in the bleed over and under it.
+  Widget _pointerOverLines(Widget child) => Listener(
+    onPointerDown: _handlePointerDown,
+    onPointerMove: _handlePointerMove,
+    onPointerUp: _handlePointerUp,
+    onPointerCancel: _handlePointerCancel,
+    onPointerSignal: _handlePointerSignal,
+    child: child,
+  );
+
   Widget _textField(
     TextStyle textStyle,
     StrutStyle strut,
@@ -11381,16 +11641,11 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         // silently overridden.
         onHover: _handleHover,
         onExit: (_) => _handleHoverExit(),
-        child: Listener(
-          onPointerDown: _handlePointerDown,
-          onPointerMove: _handlePointerMove,
-          onPointerUp: _handlePointerUp,
-          onPointerCancel: _handlePointerCancel,
-          onPointerSignal: _handlePointerSignal,
+        child: _pointerOverLines(
           // The field builds its copy and paste with `Action.overridable`, so
           // these take their place: the rich copy, and the paste that brings
           // pictures along.
-          child: Actions(
+          Actions(
             actions: {
               CopySelectionTextIntent: CallbackAction<CopySelectionTextIntent>(
                 onInvoke: (intent) {
@@ -11503,6 +11758,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                 controller: _controller,
                 focusNode: _focusNode,
                 scrollController: _scrollController,
+                bleed: _bleed,
                 autofocus: !widget.readOnly && widget.autofocus,
                 revealOnOpen:
                     AppPlatform.isMobile && widget.ensureKeyboardVisible,

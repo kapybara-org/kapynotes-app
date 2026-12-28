@@ -176,9 +176,7 @@ Future<String?> showDesktopNotebookMenu(
     inside: folder.depth < folderDepthMax,
   );
   // Change cover…'s Kapy drawings, ready before it opens.
-  for (final asset in NotebookCover.kapyAssets.values) {
-    unawaited(precacheImage(AssetImage(asset), context));
-  }
+  unawaited(NotebookCover.ready(context));
   return showKapyContextMenu<String>(
     context: context,
     globalPosition: at,
@@ -421,7 +419,7 @@ Future<void> confirmDeleteNotebook(
     title: Text('Delete “${folder.name}”?'),
     content: Text(deleteNotebookWords(store.tree, notes, folder)),
     actions: [
-      TextButton(
+      QuietTextButton(
         onPressed: () => Navigator.of(dialog).pop(),
         child: const Text('Cancel'),
       ),

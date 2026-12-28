@@ -3208,8 +3208,9 @@ class SidebarWindowBar extends StatelessWidget {
   /// to.
   final int count;
 
-  /// New, as a + before hide. Null leaves it out, as over Calendar. A Mac
-  /// leaves both out: they are in the window's row ([WindowChrome.rowAcross]).
+  /// New, as a + before hide. Null leaves it out, as over Calendar. A
+  /// computer leaves both out: they are in the window's row
+  /// ([WindowChrome.rowAcross]).
   final VoidCallback? onCreate;
   final VoidCallback onHide;
 
@@ -3248,8 +3249,8 @@ class SidebarWindowBar extends StatelessWidget {
     // A tablet's buttons keep 8 between their 44 pt targets while the bar
     // has room for its title beside them; narrower, they give up both, so
     // nothing runs off the bar's end.
-    // On a Mac, New and the way to hide the list are in the window's row,
-    // in the same place whether the list shows or not.
+    // On a computer, New and the way to hide the list are in the window's
+    // row, in the same place whether the list shows or not.
     final inRow = WindowChrome.rowAcross;
     final onCreate = inRow ? null : this.onCreate;
     final buttons = [?view, ?onCreate, if (!inRow) onHide].length;

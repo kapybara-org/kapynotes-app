@@ -236,7 +236,10 @@ void main() {
     await _openCategory(tester, 'notes');
 
     expect(prefs.dailySeparatorsEnabled, isTrue);
-    await tester.tap(find.byKey(const ValueKey('daily-separators-toggle')));
+    final toggle = find.byKey(const ValueKey('daily-separators-toggle'));
+    await tester.ensureVisible(toggle);
+    await tester.pumpAndSettle();
+    await tester.tap(toggle);
     await tester.pumpAndSettle();
 
     expect(prefs.dailySeparatorsEnabled, isFalse);

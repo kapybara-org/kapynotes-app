@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../ai/kapy_ai.dart';
@@ -339,6 +340,203 @@ class KapyPageBar extends StatelessWidget {
   }
 }
 
+/// The page's soft edge over its foot, under [KapyPageBar], which a note
+/// slides beneath as it scrolls (Liquid Glass's scroll edge): the colour of
+/// what it lies on, solid behind the bar's lower part, then fading to
+/// nothing where a note's last line stands at rest. The page's colour,
+/// and over a pane of its own colour, a [KapyBarGround], that pane's. The
+/// same on glass and on the solid looks.
+class KapyBarEdge extends LeafRenderObjectWidget {
+  const KapyBarEdge({super.key, required this.grounds});
+
+  /// The panes it lies across, from the page's [KapyBarScope].
+  final KapyBarAsides grounds;
+
+  /// How much of the edge, from the bottom, is the colour at full strength.
+  static const double solid = 0.4;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => RenderKapyBarEdge(
+    grounds,
+    context.palette.paperColor,
+    KapyPageBar.roomOf(context),
+  );
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    RenderKapyBarEdge renderObject,
+  ) {
+    renderObject
+      ..grounds = grounds
+      ..paper = context.palette.paperColor
+      ..height = KapyPageBar.roomOf(context);
+  }
+}
+
+class RenderKapyBarEdge extends RenderBox {
+  RenderKapyBarEdge(this._grounds, this._paper, this._height);
+
+  KapyBarAsides _grounds;
+  set grounds(KapyBarAsides value) {
+    if (identical(value, _grounds)) return;
+    if (attached) {
+      _grounds._groundsMoved.removeListener(markNeedsPaint);
+      value._groundsMoved.addListener(markNeedsPaint);
+    }
+    _grounds = value;
+    markNeedsPaint();
+  }
+
+  Color _paper;
+  set paper(Color value) {
+    if (value == _paper) return;
+    _paper = value;
+    markNeedsPaint();
+  }
+
+  double _height;
+  set height(double value) {
+    if (value == _height) return;
+    _height = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _grounds._groundsMoved.addListener(markNeedsPaint);
+  }
+
+  @override
+  void detach() {
+    _grounds._groundsMoved.removeListener(markNeedsPaint);
+    super.detach();
+  }
+
+  @override
+  void performLayout() {
+    size = constraints.constrain(Size(constraints.maxWidth, _height));
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final origin = localToGlobal(Offset.zero);
+    final edge = offset & size;
+    // Each pane that reaches into the edge takes its colour inside its own
+    // shape, rounded foot and all, the last laid there over the others;
+    // the page's colour takes the rest, the margins under and beside them.
+    final shapes = [
+      for (final (:shape, :color) in _grounds._grounds.values)
+        if (shape.outerRect.shift(offset - origin).overlaps(edge))
+          (path: Path()..addRRect(shape.shift(offset - origin)), color: color),
+    ];
+    final canvas = context.canvas;
+    void fill(Path? within, Color color) {
+      canvas.save();
+      if (within != null) canvas.clipPath(within);
+      canvas.drawRect(
+        edge,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.bottomCenter,
+            end: Alignment.topCenter,
+            stops: const [0, KapyBarEdge.solid, 1],
+            colors: [color, color, color.withMultipliedAlpha(0)],
+          ).createShader(edge),
+      );
+      canvas.restore();
+    }
+
+    var rest = Path()..addRect(edge);
+    for (var i = 0; i < shapes.length; i++) {
+      var own = shapes[i].path;
+      for (final above in shapes.skip(i + 1)) {
+        own = Path.combine(PathOperation.difference, own, above.path);
+      }
+      rest = Path.combine(PathOperation.difference, rest, shapes[i].path);
+      fill(own, shapes[i].color);
+    }
+    fill(shapes.isEmpty ? null : rest, _paper);
+  }
+}
+
+/// A pane of its own colour standing down to the page's foot, as the
+/// Calendar's day pane or a task's pane does: [KapyBarEdge] over it takes
+/// [color], not the page's.
+class KapyBarGround extends SingleChildRenderObjectWidget {
+  const KapyBarGround({
+    super.key,
+    required this.color,
+    this.radius = 0,
+    super.child,
+  });
+
+  final Color color;
+
+  /// The pane's corners, which the edge keeps.
+  final double radius;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      RenderKapyBarGround(KapyBarScope.maybeOf(context), color, radius);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    RenderKapyBarGround renderObject,
+  ) {
+    renderObject
+      ..grounds = KapyBarScope.maybeOf(context)
+      ..color = color
+      ..radius = radius;
+  }
+}
+
+class RenderKapyBarGround extends RenderProxyBox {
+  RenderKapyBarGround(this._grounds, this._color, this._radius);
+
+  KapyBarAsides? _grounds;
+  set grounds(KapyBarAsides? value) {
+    if (identical(value, _grounds)) return;
+    _grounds?._setGround(this, null);
+    _grounds = value;
+    markNeedsPaint();
+  }
+
+  Color _color;
+  set color(Color value) {
+    if (value == _color) return;
+    _color = value;
+    markNeedsPaint();
+  }
+
+  double _radius;
+  set radius(double value) {
+    if (value == _radius) return;
+    _radius = value;
+    markNeedsPaint();
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    super.paint(context, offset);
+    _grounds?._setGround(this, (
+      shape: RRect.fromRectAndRadius(
+        localToGlobal(Offset.zero) & size,
+        Radius.circular(_radius),
+      ),
+      color: _color,
+    ));
+  }
+
+  @override
+  void detach() {
+    _grounds?._setGround(this, null);
+    super.detach();
+  }
+}
+
 /// How much of the page's foot [KapyPageBar] covers, for what scrolls under
 /// it to keep its last line, row or total clear of it. Zero where the bar
 /// isn't over the page.
@@ -364,6 +562,26 @@ class KapyBarAsides extends ChangeNotifier {
 
   bool _gone = false;
 
+  /// The panes of their own colour that stand down to the foot, where each
+  /// was painted last, for [KapyBarEdge].
+  final _grounds = <Object, ({RRect shape, Color color})>{};
+  final _groundsMoved = ChangeNotifier();
+  bool _groundsToTell = false;
+
+  /// Told as a pane paints, so the edge, painted after it in the same
+  /// frame or the next, finds it where it is.
+  void _setGround(Object owner, ({RRect shape, Color color})? ground) {
+    if (_gone || _grounds[owner] == ground) return;
+    ground == null ? _grounds.remove(owner) : _grounds[owner] = ground;
+    if (_groundsToTell) return;
+    _groundsToTell = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _groundsToTell = false;
+      if (!_gone) _groundsMoved.notifyListeners();
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
   void _set(Object owner, double? width) {
     if (_gone) return;
     final before = this.width;
@@ -374,6 +592,7 @@ class KapyBarAsides extends ChangeNotifier {
   @override
   void dispose() {
     _gone = true;
+    _groundsMoved.dispose();
     super.dispose();
   }
 }
