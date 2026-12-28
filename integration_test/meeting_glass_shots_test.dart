@@ -186,7 +186,9 @@ void main() {
           await host('/film/flow/45');
         }
         final store = _MemoryStore();
-        final prefs = MeetingPrefs(store)..place = place;
+        final prefs = MeetingPrefs(store)
+          ..place = place
+          ..offerChatLine = place == MeetingPlace.corner;
         final recorder = MeetingRecorder(
           audio: FakeMeetingAudio(),
           folders: () => throw StateError('never records here'),
@@ -240,7 +242,12 @@ void main() {
           startedAt: DateTime.now().subtract(const Duration(minutes: 12)),
           hearing: MeetingHearing.callAndRoom,
         );
-        await settle(MeetingControl.startedFor.inMilliseconds + 500);
+        if (place == MeetingPlace.corner) {
+          await shoot('2-started');
+          await settle(MeetingControl.startedFor.inMilliseconds - 1000);
+        } else {
+          await settle(MeetingControl.startedFor.inMilliseconds + 500);
+        }
         await shoot('2-recording');
         if (place == MeetingPlace.corner) {
           control.toggleOpen();
