@@ -648,10 +648,19 @@ class _RenderBesideOrUnder extends RenderBox
   RenderBox get _words => firstChild!;
   RenderBox get _control => lastChild!;
 
-  bool _beside(double width) =>
+  /// The control's width at the end of a row, where nothing bounds it, as
+  /// a [Row] gives it: laid out, since a control built with a
+  /// [LayoutBuilder] can't be asked its intrinsic size.
+  double _controlWidth({required bool dry}) => dry
+      ? _control.getMaxIntrinsicWidth(double.infinity)
+      : (_control..layout(const BoxConstraints(), parentUsesSize: true))
+            .size
+            .width;
+
+  bool _beside(double width, {required bool dry}) =>
       _words.getMinIntrinsicWidth(double.infinity) +
           gap +
-          _control.getMaxIntrinsicWidth(double.infinity) <=
+          _controlWidth(dry: dry) <=
       width;
 
   @override
@@ -691,8 +700,10 @@ class _RenderBesideOrUnder extends RenderBox
     }
 
     final rtl = direction == TextDirection.rtl;
-    if (_beside(width)) {
-      final control = measure(_control, BoxConstraints(maxWidth: width));
+    if (_beside(width, dry: dry)) {
+      final control = dry
+          ? _control.getDryLayout(const BoxConstraints())
+          : _control.size;
       final wordsWidth = math.max(0.0, width - gap - control.width);
       final words = measure(_words, BoxConstraints.tightFor(width: wordsWidth));
       final height = math.max(words.height, control.height);
