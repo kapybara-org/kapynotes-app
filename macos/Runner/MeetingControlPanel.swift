@@ -5,9 +5,8 @@ import FlutterMacOS
 /// a borderless panel above the menu bar, at the top edge of the screen or in
 /// its top right corner. Backs lib/core/meeting_control_panel.dart.
 ///
-/// Everything in it is Flutter; this places it, orders it in and out, puts
-/// the system's glass behind it on macOS 26 and later when asked, and says
-/// when the pointer comes over it or leaves. It never takes the
+/// Everything in it is Flutter; this places it, orders it in and out, and
+/// says when the pointer comes over it or leaves. It never takes the
 /// keyboard and never brings Kapy Notes forward, so a click on it leaves the
 /// call app in front.
 final class MeetingControlPanel: NSObject {
@@ -52,12 +51,8 @@ final class MeetingControlPanel: NSObject {
       }
       result(nil)
     case "place":
-      if let panel, let screen = Self.screen() {
-        place(panel, on: screen, args: args)
-        result(glass(args["glass"] as? Bool ?? false, radius: CGFloat(args["radius"] as? Double ?? 24)))
-      } else {
-        result(false)
-      }
+      if let panel, let screen = Self.screen() { place(panel, on: screen, args: args) }
+      result(nil)
     case "hide":
       panel?.orderOut(nil)
       result(nil)
@@ -145,40 +140,6 @@ final class MeetingControlPanel: NSObject {
     panel.hasShadow = corner
     panel.setFrame(frame, display: true)
     panel.invalidateShadow()
-  }
-
-  /// The corner card and the pill away from the notch stand on the system's
-  /// glass, tinted dark so the control's white words read over any desktop,
-  /// [radius] round. Says whether the glass is there, so Flutter draws the
-  /// control clear only then. Elsewhere, and on older systems, Flutter's own
-  /// view is the panel's content, as before.
-  private func glass(_ wanted: Bool, radius: CGFloat) -> Bool {
-    guard let panel, let controller else { return false }
-    if #available(macOS 26.0, *) {
-      if wanted {
-        let glass: NSGlassEffectView
-        if let current = panel.contentView as? NSGlassEffectView {
-          glass = current
-        } else {
-          glass = NSGlassEffectView()
-          glass.tintColor = NSColor.black.withAlphaComponent(0.35)
-          panel.contentViewController = nil
-          controller.view.removeFromSuperview()
-          glass.contentView = controller.view
-          panel.contentView = glass
-        }
-        glass.cornerRadius = radius
-        panel.invalidateShadow()
-        return true
-      }
-      if let glass = panel.contentView as? NSGlassEffectView {
-        glass.contentView = nil
-        controller.view.removeFromSuperview()
-        panel.contentViewController = controller
-        panel.invalidateShadow()
-      }
-    }
-    return false
   }
 
   private final class Panel: NSPanel {
