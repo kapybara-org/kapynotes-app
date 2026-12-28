@@ -40,7 +40,7 @@ void main() {
     );
   }
 
-  void make() {
+  void make({bool Function()? glass, Listenable? glassChanges}) {
     prefs = MeetingPrefs(MemoryLocalStore());
     recorder = MeetingRecorder(
       audio: FakeMeetingAudio(),
@@ -51,7 +51,12 @@ void main() {
       prefs: prefs,
       copy: (_) async {},
     );
-    panel = MeetingControlPanel(control: control, prefs: prefs);
+    panel = MeetingControlPanel(
+      control: control,
+      prefs: prefs,
+      glassAllowed: glass,
+      glassChanges: glassChanges,
+    );
     addTearDown(() {
       panel.dispose();
       control.dispose();
@@ -100,6 +105,8 @@ void main() {
       'width': 360.0,
       'height': 40.0,
       'place': 'topEdge',
+      'glass': false,
+      'radius': 24.0,
     });
     expect(panel.screen.hasNotch, isTrue);
     expect(panel.aroundNotch, isTrue);
@@ -358,6 +365,128 @@ void main() {
       await tester.pumpAndSettle();
     });
   }
+
+  group('glass', () {
+    Future<ValueNotifier<bool>> showAsked(
+      WidgetTester tester, {
+      bool notch = false,
+      bool given = true,
+    }) async {
+      native(tester);
+      answers['isSupported'] = (_) => true;
+      answers['screen'] = (_) => notch
+          ? <String, Object>{'notchWidth': 186.0, 'notchHeight': 37.0}
+          : <String, Object>{};
+      answers['show'] = (_) => tester.view.viewId;
+      answers['place'] = (call) =>
+          given && (call.arguments as Map)['glass'] == true;
+      final allowed = ValueNotifier(true);
+      addTearDown(allowed.dispose);
+      make(glass: () => allowed.value, glassChanges: allowed);
+      await tester.pumpWidget(
+        wrapWithView: false,
+        MeetingControlView(
+          panel: panel,
+          control: control,
+          level: ValueNotifier(0),
+          writtenOnDevice: () => true,
+          onEditLine: () {},
+          onOpenNotes: (_) {},
+          onOpenNote: (_) {},
+          onMicrophoneSettings: () {},
+          increaseContrast: () => false,
+          contrastChanges: const _NoChanges(),
+        ),
+      );
+      recorder.value = const Asked(_zoom);
+      await tester.pumpAndSettle();
+      return allowed;
+    }
+
+    Map<Object?, Object?> lastPlace() =>
+        calls.lastWhere((call) => call.method == 'place').arguments as Map;
+
+    Color? shell(WidgetTester tester) => tester
+        .widgetList<DecoratedBox>(
+          find.descendant(
+            of: find.byType(MeetingControlFace),
+            matching: find.byType(DecoratedBox),
+          ),
+        )
+        .map((box) => box.decoration)
+        .whereType<BoxDecoration>()
+        .firstWhere(
+          (look) =>
+              look.borderRadius == BorderRadius.circular(24) ||
+              look.borderRadius ==
+                  const BorderRadius.vertical(bottom: Radius.circular(26)),
+        )
+        .color;
+
+    testWidgets('away from the notch the card asks for glass, and once it is '
+        'there is drawn clear on it', (tester) async {
+      await showAsked(tester);
+      expect(lastPlace()['glass'], isTrue);
+      expect(lastPlace()['radius'], 24.0);
+      expect(panel.glass, isTrue);
+      expect(shell(tester), isNull);
+      control.notNow();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('where the system gives no glass it stays black', (
+      tester,
+    ) async {
+      await showAsked(tester, given: false);
+      expect(lastPlace()['glass'], isTrue);
+      expect(panel.glass, isFalse);
+      expect(shell(tester), const Color(0xFF0B0B0C));
+      control.notNow();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('around the notch it stays black and never asks', (
+      tester,
+    ) async {
+      await showAsked(tester, notch: true);
+      expect(calls.where((call) => call.method == 'place'), isNotEmpty);
+      for (final call in calls.where((call) => call.method == 'place')) {
+        expect((call.arguments as Map)['glass'], isFalse);
+      }
+      expect(shell(tester), const Color(0xFF0B0B0C));
+      control.notNow();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('Reduce Transparency or more contrast turns it black again, '
+        'at once', (tester) async {
+      final allowed = await showAsked(tester);
+      expect(panel.glass, isTrue);
+      allowed.value = false;
+      await tester.pumpAndSettle();
+      expect(lastPlace()['glass'], isFalse);
+      expect(panel.glass, isFalse);
+      expect(shell(tester), const Color(0xFF0B0B0C));
+      control.notNow();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('the small pill asks for its own corners', (tester) async {
+      await showAsked(tester);
+      recorder.value = Recording(
+        call: _zoom,
+        startedAt: DateTime.now(),
+        hearing: MeetingHearing.callAndRoom,
+      );
+      await tester.pumpAndSettle();
+      await tester.pump(MeetingControl.startedFor);
+      await tester.pumpAndSettle();
+      expect(control.face, isA<ControlLive>());
+      expect(lastPlace()['radius'], 15.0);
+      recorder.value = const Ended(EndReason.stopped, null);
+      await tester.pumpAndSettle();
+    });
+  });
 }
 
 class _NoChanges implements Listenable {

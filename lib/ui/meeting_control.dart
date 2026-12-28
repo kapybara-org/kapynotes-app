@@ -40,6 +40,7 @@ abstract final class _Ink {
   static const text = Color(0xFFFAFAFA);
   static const mute = Color(0xFFA1A1A6);
   static const button = Color(0xFF2C2C2E);
+  static const buttonOnGlass = Color(0x29FFFFFF);
   static const buttonText = Color(0xFFE5E5EA);
   static const red = meetingRed;
   static const amber = Color(0xFFF2C14E);
@@ -260,19 +261,22 @@ class MeetingControlView extends StatelessWidget {
                     : Alignment.topCenter,
                 child: _Measured(
                   onSize: panel.fit,
-                  child: ListenableBuilder(
-                    listenable: control,
-                    builder: (context, _) => MeetingControlFace(
-                      face: control.face,
-                      control: control,
-                      level: level,
-                      screen: panel.screen,
-                      aroundNotch: panel.aroundNotch,
-                      writtenOnDevice: writtenOnDevice(),
-                      onEditLine: onEditLine,
-                      onOpenNotes: onOpenNotes,
-                      onMicrophoneSettings: onMicrophoneSettings,
-                      onOpenNote: onOpenNote,
+                  child: MeetingGlass(
+                    on: panel.glass && !panel.aroundNotch,
+                    child: ListenableBuilder(
+                      listenable: control,
+                      builder: (context, _) => MeetingControlFace(
+                        face: control.face,
+                        control: control,
+                        level: level,
+                        screen: panel.screen,
+                        aroundNotch: panel.aroundNotch,
+                        writtenOnDevice: writtenOnDevice(),
+                        onEditLine: onEditLine,
+                        onOpenNotes: onOpenNotes,
+                        onMicrophoneSettings: onMicrophoneSettings,
+                        onOpenNote: onOpenNote,
+                      ),
                     ),
                   ),
                 ),
@@ -283,6 +287,21 @@ class MeetingControlView extends StatelessWidget {
       );
     },
   );
+}
+
+/// Whether the control stands on the system's glass (macOS 26 and later,
+/// away from the notch): its own black gives way to it, and what sits on it
+/// is a tint, never a second glass.
+class MeetingGlass extends InheritedWidget {
+  const MeetingGlass({super.key, required this.on, required super.child});
+
+  final bool on;
+
+  static bool of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<MeetingGlass>()?.on ?? false;
+
+  @override
+  bool updateShouldNotify(MeetingGlass oldWidget) => on != oldWidget.on;
 }
 
 /// Decodes the question's logo as soon as the view is there, so the
@@ -991,12 +1010,16 @@ class MeetingControlFace extends StatelessWidget {
 
 /// The control's black shape, [radius] round. Away from the notch a faint
 /// edge parts it from what is behind; with Increase Contrast, a clear
-/// outline, which around the notch leaves the screen's top edge open.
+/// outline, which around the notch leaves the screen's top edge open. On
+/// the system's glass, nothing: the glass is the shape.
 BoxDecoration _shell(
   BuildContext context, {
   required BorderRadius radius,
   required bool aroundNotch,
 }) {
+  if (!aroundNotch && MeetingGlass.of(context)) {
+    return BoxDecoration(borderRadius: radius);
+  }
   final outline = MediaQuery.highContrastOf(context)
       ? const BorderSide(color: _Ink.text, width: 1.5)
       : null;
@@ -1671,6 +1694,8 @@ class _Button extends StatelessWidget {
               ? _Ink.text
               : plain
               ? Colors.transparent
+              : MeetingGlass.of(context)
+              ? _Ink.buttonOnGlass
               : _Ink.button,
           shape: const StadiumBorder(),
           clipBehavior: Clip.antiAlias,
