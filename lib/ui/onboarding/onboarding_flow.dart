@@ -643,7 +643,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
         child: Container(
           key: _step == OnboardingStep.pro
               ? const ValueKey('onboarding-pro-picture')
-              : null,
+              : const ValueKey('onboarding-picture'),
           height: visualHeight,
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
@@ -667,6 +667,11 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
         ),
       ),
     );
+    // The least the picture shows before it is left out. Make it yours'
+    // phone runs off the panel's foot, which may cross its body but never
+    // its note: the panel reaches past the total's row, 174 pt down, with
+    // room under it.
+    final least = _art == OnboardingArt.appearance ? 186.0 : 100.0;
     final words = SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(24, 20, 24, 12),
       child: _words(context, phone: true),
@@ -717,25 +722,32 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
                           ),
                         )
                       else ...[
-                        if (_step == OnboardingStep.pro &&
-                            !dropsVisual(constraints.maxHeight))
-                          // Pro's picture gives way to its words, so the
-                          // price, the trial and Terms show whole on a short
+                        if (!dropsVisual(constraints.maxHeight))
+                          // The picture gives way to the words, so what a
+                          // step says and offers shows whole on a short
                           // phone.
                           Expanded(
                             child: CustomMultiChildLayout(
-                              delegate: _PictureGivesWay(visualHeight + 4),
+                              delegate: _PictureGivesWay(
+                                visualHeight + 4,
+                                least: least,
+                              ),
                               children: [
-                                LayoutId(id: #picture, child: picture),
+                                LayoutId(
+                                  id: #picture,
+                                  child: LayoutBuilder(
+                                    builder: (context, room) =>
+                                        room.maxHeight < least
+                                        ? const SizedBox.shrink()
+                                        : picture,
+                                  ),
+                                ),
                                 LayoutId(id: #words, child: words),
                               ],
                             ),
                           )
-                        else ...[
-                          if (!dropsVisual(constraints.maxHeight))
-                            Flexible(flex: 0, child: picture),
+                        else
                           Expanded(child: Center(child: words)),
-                        ],
                         Padding(
                           padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                           child: _actions(context, phone: true),
@@ -1819,11 +1831,10 @@ class _PlanCard extends StatelessWidget {
 /// and the picture what is left of [full], down to [least], and none below
 /// it. The words centre in the room under the picture, as a step's do.
 class _PictureGivesWay extends MultiChildLayoutDelegate {
-  _PictureGivesWay(this.full);
+  _PictureGivesWay(this.full, {required this.least});
 
   final double full;
-
-  static const double least = 100;
+  final double least;
 
   @override
   void performLayout(Size size) {
@@ -1843,5 +1854,6 @@ class _PictureGivesWay extends MultiChildLayoutDelegate {
   }
 
   @override
-  bool shouldRelayout(_PictureGivesWay old) => full != old.full;
+  bool shouldRelayout(_PictureGivesWay old) =>
+      full != old.full || least != old.least;
 }
