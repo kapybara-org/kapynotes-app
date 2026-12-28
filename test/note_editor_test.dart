@@ -26,11 +26,13 @@ import 'package:kapy_notes/ui/editor/note_sliver.dart'
 import 'package:kapy_notes/ui/celebrate.dart';
 import 'package:kapy_notes/ui/compact_icon_button.dart';
 import 'package:kapy_notes/ui/editor/note_field.dart';
+import 'package:kapy_notes/ui/editor/note_header.dart' show NoteMetaRow;
 import 'package:kapy_notes/ui/kapy_cursor_peek.dart';
 import 'package:kapy_notes/ui/editor/note_editor.dart';
 import 'package:kapy_notes/ui/editor/results_gutter.dart';
 import 'package:kapy_notes/ui/editor/editor_context_menu.dart';
 
+import 'support/haptics.dart';
 import 'support/note_driver.dart';
 import 'test_fonts.dart';
 
@@ -338,6 +340,24 @@ void main() {
     await tester.pump();
     expect(find.byKey(Celebrate.burstKey), findsNothing);
     await tester.pumpAndSettle();
+  });
+
+  testWidgets('a tick is felt as a light tap and an untick as a selection '
+      'tick, each once', (tester) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    final felt = listenForHaptics();
+    await tester.pumpWidget(harness('☐ milk\n☐ bread', autofocus: true));
+    await tester.pumpAndSettle();
+    final topLeft = tester.getTopLeft(noteField);
+
+    await tester.tapAt(topLeft + const Offset(6, 14));
+    await tester.pumpAndSettle();
+    expect(felt, [Felt.light]);
+
+    await tester.tapAt(topLeft + const Offset(6, 14));
+    await tester.pumpAndSettle();
+    expect(felt, [Felt.light, Felt.selection]);
   });
 
   testWidgets('finishing a checklist keeps its confetti but not Kapy', (
@@ -6297,6 +6317,165 @@ total to usd''';
       await tester.pumpWidget(harness('Plan\n$body', markdown: true));
       await tester.pumpAndSettle();
       expect(name, findsNothing);
+    });
+  });
+
+  // KAP-1042: a note that opened with a code block drew its date line on
+  // the top edge of the block's panel; one that opened with a quote drew it
+  // beside the quote's bar, and one that opened with a rule drew it on the
+  // rule.
+  group('a note that opens with a block', () {
+    final date = find.byKey(const ValueKey('note-edited'));
+    const code = '```\n- [ ] Book tickets\n- [ ] Pack bags\n```';
+
+    final meta = find.byType(NoteMetaRow);
+
+    /// Where line [index] starts, on the screen.
+    double lineTop(WidgetTester tester, int index) {
+      final field = NoteDriver(tester).state;
+      return field.box!.localToGlobal(Offset(0, field.lineTop(index)!)).dy;
+    }
+
+    /// The page's own room under its meta row, down to the writing.
+    Future<double> roomUnderTitle(WidgetTester tester) async {
+      await tester.pumpWidget(harness('Plan\nBook tickets', markdown: true));
+      await tester.pumpAndSettle();
+      return lineTop(tester, 1) - tester.getRect(meta).bottom;
+    }
+
+    for (final (kind, body) in [
+      ('code block', code),
+      ('code block with its language', '```dart\nvoid main() {}\n```'),
+      ('quote', '> Quoted words\n> and more\n\nUnder it'),
+      ('rule', '---\nWords'),
+      ('rule of stars', '***\nWords'),
+    ]) {
+      testWidgets('keeps its date line above a $kind, with the page\'s room '
+          'under it', (tester) async {
+        final room = await roomUnderTitle(tester);
+        await tester.pumpWidget(harness(body, markdown: true));
+        await tester.pumpAndSettle();
+        final row = tester.getRect(meta);
+        expect(lineTop(tester, 0) - row.bottom, closeTo(room, 1), reason: kind);
+        expect(
+          row.left,
+          closeTo(NoteDriver(tester).toGlobal(Offset.zero).dx, 0.5),
+          reason: 'in the writing column',
+        );
+        expect(NoteDriver(tester).value.text, body, reason: 'only what shows');
+      });
+    }
+
+    testWidgets('draws the code block\'s panel under the date line', (
+      tester,
+    ) async {
+      await tester.pumpWidget(harness(code, markdown: true));
+      await tester.pumpAndSettle();
+      final header = find.ancestor(
+        of: find.text('Copy'),
+        matching: find.byType(Positioned),
+      );
+      expect(
+        tester.getRect(date).bottom,
+        lessThan(tester.getRect(header.first).top),
+      );
+    });
+
+    testWidgets('sets a quote\'s first line as the rest of the quote, not '
+        'as a title', (tester) async {
+      await tester.pumpWidget(
+        harness('> Quoted words\n> and more', markdown: true),
+      );
+      await tester.pumpAndSettle();
+      double? sizeOf(String words) {
+        double? size;
+        NoteDriver(tester).span.visitChildren((span) {
+          if (span is! TextSpan || !(span.text?.contains(words) ?? false)) {
+            return true;
+          }
+          size = span.style?.fontSize;
+          return false;
+        });
+        return size;
+      }
+
+      expect(sizeOf('Quoted'), isNotNull);
+      expect(sizeOf('Quoted'), sizeOf('and more'));
+    });
+
+    testWidgets('a line written above it takes the title and the date line '
+        'under it, and undo puts the date line back above the block', (
+      tester,
+    ) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      Future<void> control(LogicalKeyboardKey key) async {
+        await tester.sendKeyDownEvent(
+          LogicalKeyboardKey.controlLeft,
+          platform: 'windows',
+        );
+        await tester.sendKeyEvent(key, platform: 'windows');
+        await tester.sendKeyUpEvent(
+          LogicalKeyboardKey.controlLeft,
+          platform: 'windows',
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await tester.pumpWidget(harness(code, markdown: true, autofocus: true));
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pumpAndSettle();
+      final above = tester.getRect(date);
+
+      const titled = 'Plan\n$code';
+      await tester.enterNote(titled);
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pumpAndSettle();
+      final title = lineRect(tester, titled, 0);
+      final under = tester.getRect(date);
+      expect(under.top, greaterThanOrEqualTo(title.bottom));
+      expect(under.bottom, lessThanOrEqualTo(lineRect(tester, titled, 1).top));
+
+      await control(LogicalKeyboardKey.keyZ);
+      expect(NoteDriver(tester).value.text, code);
+      expect(tester.getRect(date), above);
+
+      // With the block deleted, the words left take the title again.
+      await tester.enterNote('Plan');
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getRect(date).top,
+        greaterThanOrEqualTo(lineRect(tester, 'Plan', 0).bottom),
+      );
+      await tester.pump(const Duration(seconds: 2));
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets('the caret at its top stands in the block, under the date '
+        'line', (tester) async {
+      await tester.pumpWidget(harness(code, markdown: true, autofocus: true));
+      await tester.pumpAndSettle();
+      final driver = NoteDriver(tester);
+      driver.controller.selection = const TextSelection.collapsed(offset: 4);
+      await tester.pumpAndSettle();
+      final caret = driver.caretRect(const TextPosition(offset: 4));
+      final top = driver.toGlobal(caret.topLeft).dy;
+      final row = lineRect(tester, code, 1);
+      expect(top, greaterThanOrEqualTo(tester.getRect(date).bottom));
+      expect(top, greaterThanOrEqualTo(row.top - 0.5));
+      expect(driver.toGlobal(caret.bottomLeft).dy, lessThan(row.bottom + 0.5));
+    });
+
+    testWidgets('a note that opens with words keeps its date line under '
+        'its title', (tester) async {
+      const body = 'Trip\n$code';
+      await tester.pumpWidget(harness(body, markdown: true));
+      await tester.pumpAndSettle();
+      final line = tester.getRect(date);
+      expect(line.top, greaterThanOrEqualTo(lineRect(tester, body, 0).bottom));
+      expect(line.bottom, lessThanOrEqualTo(lineRect(tester, body, 1).top));
     });
   });
 }

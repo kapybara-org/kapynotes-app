@@ -614,6 +614,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
         calculator: () => _engines?.engine,
         deviceId: () => widget.account?.deviceId ?? '',
         talkLanguage: () => _voicePrefs?.language,
+        firstWeekday: () => _weekStart,
       );
     }
     final ai = _kapyAi;

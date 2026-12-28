@@ -61,6 +61,7 @@ KapyMessage _answer(
   List<KapyNoteRef> read = const [],
   int matching = 0,
   int latest = 0,
+  bool looked = false,
   List<String> leftOut = const [],
   int? credits,
 }) => KapyMessage(
@@ -71,6 +72,7 @@ KapyMessage _answer(
   read: read,
   matching: matching,
   latest: latest,
+  looked: looked,
   model: model,
   leftOut: leftOut,
   credits: credits,
@@ -200,7 +202,7 @@ void main() {
   });
 
   group('panel', () {
-    testWidgets('asks with the note the chip names, and ↵ sends', (
+    testWidgets('asks with the note on screen, untagged, and ↵ sends', (
       tester,
     ) async {
       final ai = FakeKapyAi();
@@ -208,7 +210,8 @@ void main() {
       addTearDown(controller.dispose);
       await tester.pumpWidget(_harness(_panel(ai, controller)));
 
-      expect(find.text('This note · Trip budget'), findsOneWidget);
+      expect(find.byKey(const ValueKey('kapy-ai-chip')), findsNothing);
+      expect(find.textContaining('This note'), findsNothing);
       expect(find.textContaining('opens and closes Kapy AI'), findsNothing);
       expect(find.text('Summarise this note'), findsOneWidget);
 
@@ -221,6 +224,7 @@ void main() {
       await tester.pump();
 
       expect(ai.calls, ['ask:What did I budget?:n1']);
+      expect(ai.askedMentions.single, isEmpty);
     });
 
     testWidgets('a screen reader hears each answer once as it lands, and '
@@ -682,17 +686,19 @@ void main() {
       expect(copied, 'What is left to pack?\nTwo things.');
     }, variant: TargetPlatformVariant.desktop());
 
-    testWidgets('the chip’s ✕ asks across every note', (tester) async {
+    testWidgets('setting the note on screen aside asks with none, until '
+        'another is opened', (tester) async {
       final ai = FakeKapyAi();
       final controller = KapyAiPanelController()..open(noteId: 'n1');
       addTearDown(controller.dispose);
       await tester.pumpWidget(_harness(_panel(ai, controller)));
 
-      await tester.tap(find.byKey(const ValueKey('kapy-ai-chip-remove')));
-      await tester.pump();
-
-      expect(find.byKey(const ValueKey('kapy-ai-chip')), findsNothing);
-      expect(controller.noteId, isNull);
+      controller.setAside();
+      expect(controller.onScreen, isNull);
+      controller.follow('n1');
+      expect(controller.onScreen, isNull);
+      controller.follow('n2');
+      expect(controller.onScreen, 'n2');
     });
 
     testWidgets('a note this device cannot open gets no chip', (tester) async {
@@ -1283,6 +1289,49 @@ void main() {
           _harness(_panel(ai, controller, onOpenNote: opened.add)),
         );
         expect(find.text(heading), findsOneWidget, reason: heading);
+        await tester.tap(find.byKey(const ValueKey('kapy-ai-read-n1')));
+        expect(opened, ['n1']);
+      }
+    });
+
+    testWidgets('an answer whose notes Kapy AI Cloud looked up itself says '
+        'how many it read, not that they were asked about or matched', (
+      tester,
+    ) async {
+      KapyNoteRef ref(String id) =>
+          KapyNoteRef(noteId: id, title: id, edited: DateTime(2026, 11, 16));
+      for (final (refs, matching, heading) in [
+        (['n1', 'n2'], 0, 'Read 2 notes'),
+        (['n1'], 0, 'Read 1 note'),
+        (['n1', 'n2', 'n3'], 7, 'Read 3 notes'),
+      ]) {
+        final opened = <String>[];
+        final ai = FakeKapyAi()
+          ..set(
+            current: _chat(
+              'c1',
+              'Lease',
+              model: KapyModel.cloud,
+              messages: [
+                _question('When does my lease end?'),
+                _answer(
+                  'On 31 August 2027.',
+                  model: KapyModel.cloud,
+                  read: [for (final id in refs) ref(id)],
+                  matching: matching,
+                  looked: true,
+                ),
+              ],
+            ),
+          );
+        final controller = KapyAiPanelController()..open();
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          _harness(_panel(ai, controller, onOpenNote: opened.add)),
+        );
+        expect(find.text(heading), findsOneWidget, reason: heading);
+        expect(find.textContaining('asked about'), findsNothing);
+        expect(find.textContaining('matching'), findsNothing);
         await tester.tap(find.byKey(const ValueKey('kapy-ai-read-n1')));
         expect(opened, ['n1']);
       }
@@ -1940,8 +1989,10 @@ void main() {
       );
       expect(
         find.textContaining(
-          'If no note matches well, or you ask what you’ve been up to, it '
-          'also sends the words you typed in your latest notes',
+          'To find them, it searches your notes, to-dos and earlier chats on '
+          'this device and sends what fits, or, if nothing does, your latest '
+          'notes and a short list of the past week’s note titles and open '
+          'tasks, with the names of your notebooks and tags.',
         ),
         findsOneWidget,
       );
@@ -4007,6 +4058,92 @@ void main() {
           width: phone ? 390 : 360,
           then: then,
         );
+      }
+
+      // KAP-1050.
+      for (final (phone, brightness) in [
+        (false, Brightness.light),
+        (true, Brightness.dark),
+      ]) {
+        final where = '${phone ? 'phone' : 'desktop'}_${brightness.name}';
+        testWidgets('looking something up on the device, $where', (
+          tester,
+        ) async {
+          final ai = FakeKapyAi(pro: true)
+            ..set(
+              model: KapyModel.cloud,
+              current: _chat(
+                'c1',
+                'Rent agreement',
+                model: KapyModel.cloud,
+                messages: [_question('When does my lease end?')],
+              ),
+              answering: true,
+            )
+            ..lookingLine = 'Looking for “rent agreement”';
+          final controller = KapyAiPanelController()..open();
+          addTearDown(controller.dispose);
+          await shoot(
+            tester,
+            'looking_up_$where',
+            _panel(ai, controller, inSheet: phone),
+            brightness: brightness,
+            width: phone ? 390 : 360,
+          );
+        });
+
+        testWidgets('kept without "remember", the first time, $where', (
+          tester,
+        ) async {
+          final ai = FakeKapyAi(pro: true)
+            ..set(
+              model: KapyModel.cloud,
+              current: _chat(
+                'c1',
+                'Recipes',
+                model: KapyModel.cloud,
+                messages: [
+                  _question("I'm vegetarian. Which recipes can I make?"),
+                  _answer(
+                    'Rajma chawal and the banana bread, from your Recipes '
+                    'notebook.',
+                    model: KapyModel.cloud,
+                    looked: true,
+                    read: [
+                      KapyNoteRef(
+                        noteId: 'n1',
+                        title: 'Rajma chawal',
+                        edited: DateTime(2026, 11, 16),
+                      ),
+                      KapyNoteRef(
+                        noteId: 'n2',
+                        title: 'Banana bread',
+                        edited: DateTime(2026, 11, 14),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            )
+            ..memoryNotes['q'] = const KapyMemoryNote(
+              remembered: ["You're vegetarian"],
+              firstNoticed: true,
+            );
+          final controller = KapyAiPanelController()..open();
+          addTearDown(controller.dispose);
+          await shoot(
+            tester,
+            'remembered_first_$where',
+            _panel(
+              ai,
+              controller,
+              titles: const {'n1': 'Rajma chawal', 'n2': 'Banana bread'},
+              inSheet: phone,
+            ),
+            brightness: brightness,
+            width: phone ? 390 : 360,
+          );
+        });
       }
 
       for (final phone in [false, true]) {

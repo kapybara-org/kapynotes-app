@@ -26,6 +26,7 @@ import 'app_test.dart' show MemoryStore;
 import 'kapy_icon_finder.dart';
 import 'test_fonts.dart';
 import 'support/ask_bar.dart';
+import 'support/haptics.dart';
 
 /// Wed 19 Nov 2025, 9:41.
 final _now = DateTime(2025, 11, 19, 9, 41);
@@ -548,28 +549,13 @@ void main() {
       expect(notes.byId('budget')!.isArchived, isTrue);
     });
 
-    testWidgets('has no tick on Android', (tester) async {
+    testWidgets('ticks once on Android too', (tester) async {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.android;
-      final ticks = <Object?>[];
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        SystemChannels.platform,
-        (call) async {
-          if (call.method == 'HapticFeedback.vibrate') {
-            ticks.add(call.arguments);
-          }
-          return null;
-        },
-      );
-      addTearDown(
-        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-          SystemChannels.platform,
-          null,
-        ),
-      );
+      final ticks = listenForHaptics(busy: false);
       await pump(tester);
       await _swipeAcross(tester, 'Budget');
       expect(notes.byId('budget')!.isArchived, isTrue);
-      expect(ticks, isEmpty);
+      expect(ticks, [Felt.light]);
     });
 
     testWidgets('a second drag while the row slides out still archives', (
@@ -726,13 +712,14 @@ void main() {
   });
 
   group('Back', () {
+    /// A folder's page one level in, from its pinned card on Notes, which
+    /// goes back (KAP-1046).
     Future<String> openFolder(WidgetTester tester) async {
       final work = folders.create('Work')!;
       folders.file(['offsite', 'budget'], work.id);
+      folders.setPinned(work.id, pinned: true);
       await pump(tester);
-      await tester.tap(find.byKey(const ValueKey('sidebar-menu')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(ValueKey('sidebar-notebook-${work.id}')));
+      await tester.tap(find.byKey(ValueKey('pinned-notebook-${work.id}')));
       await tester.pumpAndSettle();
       return 'phone-folder-${work.id}';
     }
@@ -950,7 +937,16 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('sidebar-menu')));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(ValueKey('sidebar-notebook-${clients.id}')));
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(ValueKey('sidebar-notebook-${work.id}')),
+          matching: find.text('Work'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(ValueKey('phone-folder-${work.id}')), findsOneWidget);
+      await expectSwipes(tester, 'Team offsite', 'offsite');
+      await tester.tap(find.byKey(ValueKey('page-notebook-${clients.id}')));
       await tester.pumpAndSettle();
       expect(
         find.byKey(ValueKey('phone-folder-${clients.id}')),
@@ -958,7 +954,7 @@ void main() {
       );
       await expectSwipes(tester, 'Budget', 'budget');
 
-      // Back goes up to the notebook it sits in.
+      // Back goes to the notebook it was opened from.
       await tester.tap(find.byKey(const ValueKey('page-back')));
       await tester.pumpAndSettle();
       expect(find.byKey(ValueKey('phone-folder-${work.id}')), findsOneWidget);

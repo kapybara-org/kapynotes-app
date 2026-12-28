@@ -60,6 +60,7 @@ Widget _page(
   ValueChanged<String>? onBody,
   WritingFont writingFont = WritingFont.mixed,
   bool phone = false,
+  bool markdown = false,
 }) => MaterialApp(
   theme: KapyTheme.dark(),
   home: Scaffold(
@@ -88,6 +89,7 @@ Widget _page(
           onSettingsPressed: () {},
           onRecordVoice: onRecordVoice,
           writingFont: writingFont,
+          markdownEnabled: markdown,
           shortcuts: ShortcutPrefs(_MemoryStore())..load(),
         ),
       ),
@@ -601,6 +603,51 @@ void main() {
       expect(meta.top, greaterThanOrEqualTo(0), reason: name);
       expect(meta.bottom, lessThanOrEqualTo(grid.dy), reason: name);
       expect(meta.left, moreOrLessEquals(grid.dx, epsilon: 1), reason: name);
+    }
+  });
+
+  testWidgets('a note that opens with a code block keeps its meta row above '
+      'the panel, in every window, at every text size (KAP-1042)', (
+    tester,
+  ) async {
+    window(tester);
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    const body = '```\n- [ ] Book tickets\n- [ ] Pack bags\n```\nUnder it';
+    for (final (name, platform, width, phone) in [
+      ('page at 1100', TargetPlatform.macOS, 1100.0, false),
+      ('page at 600', TargetPlatform.windows, 600.0, false),
+      ('page at 400', TargetPlatform.linux, 400.0, false),
+      ('tablet', TargetPlatform.iOS, 744.0, false),
+      ('phone', TargetPlatform.iOS, 390.0, true),
+      ('Android phone', TargetPlatform.android, 390.0, true),
+    ]) {
+      for (final scale in [1.0, 1.3, 2.0]) {
+        final reason = '$name at ${(scale * 100).round()}%';
+        AppPlatform.debugTargetPlatformOverride = platform;
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        await tester.pumpWidget(
+          _page(body, width: width, phone: phone, markdown: true),
+        );
+        await tester.pumpAndSettle();
+
+        final field = _editable(tester);
+        final meta = tester.getRect(find.byType(NoteMetaRow));
+        final panel = tester.getRect(
+          find
+              .ancestor(
+                of: find.text('Copy'),
+                matching: find.byType(Positioned),
+              )
+              .first,
+        );
+        final top = field.toGlobal(Offset.zero);
+        expect(meta.top, greaterThanOrEqualTo(0), reason: reason);
+        expect(meta.bottom, lessThan(panel.top), reason: reason);
+        expect(meta.left, moreOrLessEquals(top.dx, epsilon: 1), reason: reason);
+        expect(meta.right, lessThanOrEqualTo(width), reason: reason);
+        expect(tester.takeException(), isNull, reason: reason);
+      }
     }
   });
 

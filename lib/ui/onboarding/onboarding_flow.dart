@@ -8,6 +8,7 @@ import '../../billing/billing.dart';
 import '../../billing/entitlements.dart';
 import '../../billing/plan_terms.dart';
 import '../../billing/purchase_store.dart';
+import '../../core/haptics.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../core/toast.dart';
@@ -33,6 +34,7 @@ import '../theme_cards.dart';
 import '../link/link_join.dart';
 import '../link/link_parts.dart';
 import '../../sync/link_flow.dart' show JoiningLink;
+import '../large_text.dart';
 import 'onboarding_art.dart';
 
 /// The first-run steps, in order. Each is left out where it has nothing to
@@ -576,6 +578,10 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       _ when _step == OnboardingStep.done && _returning => 280.0,
       _ => 330.0,
     };
+    // At the accessibility text sizes the words need the screen: Pro's
+    // picture is left out, so the step opens on what it offers.
+    final dropsVisual =
+        _step == OnboardingStep.pro && accessibilityTextSize(context);
     return Material(
       color: p.sidebarBackground,
       child: SafeArea(
@@ -587,45 +593,48 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
                 reduce,
                 Column(
                   children: [
-                    Flexible(
-                      flex: 0,
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-                        child: ConstrainedBox(
-                          constraints: BoxConstraints(maxHeight: visualHeight),
-                          // Make it yours' phone is drawn large enough to
-                          // read, and runs off the panel's foot.
-                          child: Container(
-                            height: visualHeight,
-                            clipBehavior: Clip.antiAlias,
-                            decoration: BoxDecoration(
-                              color: onboardingPanel(p, dark),
-                              borderRadius: BorderRadius.circular(24),
+                    if (!dropsVisual)
+                      Flexible(
+                        flex: 0,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxHeight: visualHeight,
                             ),
-                            alignment: Alignment.center,
-                            padding: _art == OnboardingArt.appearance
-                                ? const EdgeInsets.fromLTRB(16, 20, 16, 0)
-                                : const EdgeInsets.all(16),
-                            child: _art == OnboardingArt.appearance
-                                ? OverflowBox(
-                                    alignment: Alignment.topCenter,
-                                    maxHeight: double.infinity,
-                                    child: OnboardingVisual(
-                                      art: _art,
-                                      phone: true,
+                            // Make it yours' phone is drawn large enough to
+                            // read, and runs off the panel's foot.
+                            child: Container(
+                              height: visualHeight,
+                              clipBehavior: Clip.antiAlias,
+                              decoration: BoxDecoration(
+                                color: onboardingPanel(p, dark),
+                                borderRadius: BorderRadius.circular(24),
+                              ),
+                              alignment: Alignment.center,
+                              padding: _art == OnboardingArt.appearance
+                                  ? const EdgeInsets.fromLTRB(16, 20, 16, 0)
+                                  : const EdgeInsets.all(16),
+                              child: _art == OnboardingArt.appearance
+                                  ? OverflowBox(
+                                      alignment: Alignment.topCenter,
+                                      maxHeight: double.infinity,
+                                      child: OnboardingVisual(
+                                        art: _art,
+                                        phone: true,
+                                      ),
+                                    )
+                                  : FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: OnboardingVisual(
+                                        art: _art,
+                                        phone: true,
+                                      ),
                                     ),
-                                  )
-                                : FittedBox(
-                                    fit: BoxFit.scaleDown,
-                                    child: OnboardingVisual(
-                                      art: _art,
-                                      phone: true,
-                                    ),
-                                  ),
+                            ),
                           ),
                         ),
                       ),
-                    ),
                     Expanded(
                       child: Center(
                         child: SingleChildScrollView(
@@ -858,6 +867,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
         Text(
           title,
           textAlign: TextAlign.center,
+          textScaler: displayTextScaler(context),
           style: chromeStyle(
             size: 28,
             line: 34,
@@ -938,7 +948,10 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           key: const ValueKey('onboarding-kapy-ai'),
-          onTap: () => ai.enabled = !ai.enabled,
+          onTap: () {
+            ai.enabled = !ai.enabled;
+            Haptics.switched();
+          },
           child: Semantics(
             toggled: ai.enabled,
             label: 'Kapy AI',
@@ -1449,45 +1462,74 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
         };
         Widget half(Widget child) =>
             phone ? Expanded(child: child) : SizedBox(width: 155, child: child);
-        return stack(
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              half(
-                SizedBox(
-                  height: height,
-                  child: FilledButton(
-                    key: const ValueKey('onboarding-not-now'),
-                    onPressed: _next,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: p.controlBackground,
-                      foregroundColor: p.textPrimary,
-                      shape: shape,
-                      textStyle: label.copyWith(color: p.textPrimary),
-                    ),
-                    child: const Text('Not now'),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              half(
-                SizedBox(
-                  height: height,
-                  child: FilledButton(
-                    key: const ValueKey('onboarding-buy'),
-                    onPressed: busy || !ready ? null : _buyPro,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: p.accentFill,
-                      foregroundColor: p.onAccent,
-                      shape: shape,
-                      textStyle: label,
-                    ),
-                    child: Text(buyLabel),
-                  ),
-                ),
-              ),
-            ],
+        final notNow = FilledButton(
+          key: const ValueKey('onboarding-not-now'),
+          onPressed: _next,
+          style: FilledButton.styleFrom(
+            backgroundColor: p.controlBackground,
+            foregroundColor: p.textPrimary,
+            shape: shape,
+            textStyle: label.copyWith(color: p.textPrimary),
           ),
+          child: Text(
+            'Not now',
+            textAlign: textEnlarged(context) ? TextAlign.center : null,
+          ),
+        );
+        final buy = FilledButton(
+          key: const ValueKey('onboarding-buy'),
+          onPressed: busy || !ready ? null : _buyPro,
+          style: FilledButton.styleFrom(
+            backgroundColor: p.accentFill,
+            foregroundColor: p.onAccent,
+            shape: shape,
+            textStyle: label,
+          ),
+          child: Text(
+            buyLabel,
+            textAlign: textEnlarged(context) ? TextAlign.center : null,
+          ),
+        );
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final inset = filledButtonPadding(context);
+            final room =
+                (phone ? (constraints.maxWidth - 10) / 2 : 155) -
+                inset.horizontal;
+            final side =
+                textWidth(context, 'Not now', label) <= room &&
+                textWidth(context, buyLabel, label) <= room &&
+                lineHeight(context, label) <= height - inset.vertical;
+            if (side) {
+              return stack(
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    half(SizedBox(height: height, child: notNow)),
+                    const SizedBox(width: 10),
+                    half(SizedBox(height: height, child: buy)),
+                  ],
+                ),
+              );
+            }
+            // Too large to share a line: one above the other, buying first,
+            // each as tall as its words need.
+            Widget grown(Widget button) => ConstrainedBox(
+              constraints: BoxConstraints(minHeight: height),
+              child: button,
+            );
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: phone
+                  ? CrossAxisAlignment.stretch
+                  : CrossAxisAlignment.center,
+              spacing: phone ? 10 : 8,
+              children: [
+                SizedBox(width: phone ? null : 320, child: grown(buy)),
+                SizedBox(width: phone ? null : 320, child: grown(notNow)),
+              ],
+            );
+          },
         );
       case OnboardingStep.done:
         return stack(primary('Start writing', widget.onFinish));
@@ -1529,17 +1571,40 @@ class _PlanCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (phone)
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              children: [
-                Expanded(child: Text(name, style: title)),
-                Text(
+            // The price goes under the name once the two can't share a line
+            // without breaking a word.
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final cost = Text(
                   price,
                   key: ValueKey('onboarding-price-$name'),
                   style: ladder(title, AppWeight.medium),
-                ),
-              ],
+                );
+                if (textWidth(context, name, title, words: true) +
+                        textWidth(
+                          context,
+                          price,
+                          ladder(title, AppWeight.medium),
+                        ) <=
+                    constraints.maxWidth) {
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
+                    children: [
+                      Expanded(child: Text(name, style: title)),
+                      cost,
+                    ],
+                  );
+                }
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(name, style: title),
+                    const SizedBox(height: 2),
+                    cost,
+                  ],
+                );
+              },
             )
           else ...[
             Text(name, style: title),
@@ -1548,7 +1613,7 @@ class _PlanCard extends StatelessWidget {
           ],
           SizedBox(height: phone ? 6 : 10),
           if (phone)
-            Text(points.join(' · '), style: detail)
+            WholeWordText(points.join(' · '), style: detail)
           else
             for (final point in points)
               Padding(

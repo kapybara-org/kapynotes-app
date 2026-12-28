@@ -6,6 +6,7 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/haptics.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../core/toast.dart';
@@ -530,6 +531,14 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
     final pair = _pair;
     if (pair == null) return false;
     _tasks.takeNext(pair);
+    return true;
+  }
+
+  /// esc in Focus mode, where the pair is part of the page: stops going
+  /// through old tasks, which changes no task. False when that isn't showing.
+  bool stopReview() {
+    if (!_reviewing) return false;
+    _stopReview();
     return true;
   }
 
@@ -1669,6 +1678,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
   }
 
   void _tick(TaskItem item, _Part? part, int index) {
+    item.line.done ? Haptics.unticked() : Haptics.ticked();
     if (item.line.done &&
         item.entry.repeating != null &&
         !(_tasks.read().byId(item.id)?.line.done ?? true)) {
@@ -1918,7 +1928,10 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
               label: board.isHome(item) ? null : widget.labelOf(item.note),
               phone: widget.phone,
               onUntick: _tasks.canEdit(item.note)
-                  ? () => unawaited(_tasks.setDone(item, done: false))
+                  ? () {
+                      Haptics.unticked();
+                      unawaited(_tasks.setDone(item, done: false));
+                    }
                   : null,
               onOpenNote: () => _openNoteAt(item),
             ),
@@ -3488,7 +3501,10 @@ class _TaskRowState extends State<_TaskRow> {
           onTap: editing ? null : _click,
           onSecondaryTapUp: (details) => _openMenu(details.globalPosition),
           onLongPressStart: touch
-              ? (details) => _openMenu(details.globalPosition)
+              ? (details) {
+                  Haptics.held();
+                  _openMenu(details.globalPosition);
+                }
               : null,
           child: TweenAnimationBuilder<double>(
             tween: Tween(begin: widget.wash ? 1 : 0, end: 0),
@@ -3754,7 +3770,10 @@ class _PhoneTodayTitle extends StatelessWidget {
                 onTap: onOpenNote,
                 onLongPressStart: onNoteMenu == null
                     ? null
-                    : (details) => onNoteMenu(details.globalPosition),
+                    : (details) {
+                        Haptics.held();
+                        onNoteMenu(details.globalPosition);
+                      },
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -3880,15 +3899,18 @@ class _PhoneTaskRow extends StatelessWidget {
           key: ValueKey('phone-task-${item.id}'),
           onTap: onOpen,
           child: GestureDetector(
-            onLongPressStart: (details) => unawaited(
-              showTaskMenu(
-                context,
-                details.globalPosition,
-                item,
-                menu,
-                phone: true,
-              ),
-            ),
+            onLongPressStart: (details) {
+              Haptics.held();
+              unawaited(
+                showTaskMenu(
+                  context,
+                  details.globalPosition,
+                  item,
+                  menu,
+                  phone: true,
+                ),
+              );
+            },
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 2),
               child: Row(

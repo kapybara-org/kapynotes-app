@@ -1657,15 +1657,14 @@ class CountBadge extends StatelessWidget {
 /// a tag or a letter in the tertiary grey, 12/16 beside a pointer and 13/18
 /// on a tablet. [strong] is today's and the day the page shows, in the
 /// secondary grey at medium; [section] is a run of days or folded months
-/// ("Earlier this week", "Earlier this year"), at medium. A day's heading
-/// picks that day when clicked ([onTap]), with a row's fill under the
-/// pointer. [trailing] goes at the far end: a period's recap mark.
-class NotesGroupHeading extends StatefulWidget {
+/// ("Earlier this week", "Earlier this year"), at medium. It is words only:
+/// a click on it does nothing. [trailing] goes at the far end: a period's
+/// recap mark.
+class NotesGroupHeading extends StatelessWidget {
   const NotesGroupHeading({
     super.key,
     required this.label,
     this.detail,
-    this.onTap,
     this.strong = false,
     this.section = false,
     this.trailing,
@@ -1674,7 +1673,6 @@ class NotesGroupHeading extends StatefulWidget {
 
   final String label;
   final String? detail;
-  final VoidCallback? onTap;
   final bool strong;
   final bool section;
   final Widget? trailing;
@@ -1698,17 +1696,9 @@ class NotesGroupHeading extends StatefulWidget {
   );
 
   @override
-  State<NotesGroupHeading> createState() => _NotesGroupHeadingState();
-}
-
-class _NotesGroupHeadingState extends State<NotesGroupHeading> {
-  bool _hovering = false;
-
-  @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final detail = widget.detail;
-    final onTap = widget.onTap;
+    final detail = this.detail;
     final words = Row(
       spacing: AppSpace.s8,
       children: [
@@ -1716,14 +1706,10 @@ class _NotesGroupHeadingState extends State<NotesGroupHeading> {
           child: Semantics(
             header: true,
             child: Text(
-              widget.label,
+              label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: NotesGroupHeading.style(
-                palette,
-                strong: widget.strong,
-                section: widget.section,
-              ),
+              style: style(palette, strong: strong, section: section),
             ),
           ),
         ),
@@ -1733,76 +1719,34 @@ class _NotesGroupHeadingState extends State<NotesGroupHeading> {
               detail,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: NotesGroupHeading.style(palette),
+              style: style(palette),
             ),
           ),
       ],
     );
     final heading = Container(
       constraints: BoxConstraints(
-        minHeight: MediaQuery.textScalerOf(
-          context,
-        ).scale(NotesGroupHeading.height),
+        minHeight: MediaQuery.textScalerOf(context).scale(height),
       ),
       padding: EdgeInsets.symmetric(horizontal: NoteListRowFace.padding),
-      decoration: BoxDecoration(
-        color: _hovering && onTap != null ? palette.desk.hover : null,
-        borderRadius: BorderRadius.circular(AppRadii.control),
-      ),
       child: Row(
         children: [
           Expanded(child: words),
-          if (widget.trailing case final trailing?) ...[
+          if (trailing case final trailing?) ...[
             const SizedBox(width: AppSpace.s8),
             trailing,
           ],
         ],
       ),
     );
-    final spoken = widget.spoken;
-    final shown = onTap == null
-        ? heading
-        : MouseRegion(
-            onEnter: (_) => setState(() => _hovering = true),
-            onExit: (_) => setState(() => _hovering = false),
-            child: PickDayHeading(onTap: onTap, child: heading),
-          );
-    if (spoken == null) return shown;
+    final spoken = this.spoken;
+    if (spoken == null) return heading;
     return Semantics(
       container: true,
-      button: onTap != null,
+      header: true,
       label: spoken,
-      hint: onTap == null ? null : "Shows this day's notes.",
-      onTap: onTap,
       excludeSemantics: true,
-      child: shown,
-    );
-  }
-}
-
-/// A day's heading in the list, which picks that day when clicked, as the
-/// week's own day does: its notes come up and the week centres it. Null
-/// [onTap] leaves it a label.
-class PickDayHeading extends StatelessWidget {
-  const PickDayHeading({super.key, required this.onTap, required this.child});
-
-  final VoidCallback? onTap;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final onTap = this.onTap;
-    if (onTap == null) return child;
-    return Semantics(
-      button: true,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onTap,
-          child: child,
-        ),
-      ),
+      child: heading,
     );
   }
 }

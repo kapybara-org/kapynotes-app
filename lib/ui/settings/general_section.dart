@@ -229,6 +229,21 @@ extension _GeneralSection on _SettingsDialogState {
           ],
         ),
       ]),
+      // An iPad has no haptics; an Android tablet may.
+      if (AppPlatform.isAndroid || AppPlatform.isIOS && !hasTabletScreen)
+        _Group(null, [
+          _toggle(
+            'haptics-toggle',
+            AppPlatform.isIOS ? 'Haptics' : 'Touch feedback',
+            AppPlatform.isIOS
+                ? 'A tap you can feel when you tick, hold or move something'
+                : 'A short vibration when you tick, hold or move something',
+            value: prefs.haptics,
+            onChanged: (value) => prefs.haptics = value,
+            byDefault: true,
+            keywords: ['haptics', 'vibration', 'vibrate', 'touch feedback'],
+          ),
+        ]),
       if (desktop)
         _Group('Window', [
           _toggle(

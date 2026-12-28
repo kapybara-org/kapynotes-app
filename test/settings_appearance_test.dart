@@ -16,6 +16,8 @@ import 'package:kapy_notes/ui/settings_rows.dart';
 import 'package:kapy_notes/ui/theme_cards.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'support/haptics.dart';
+
 class _Store extends LocalStore {
   _Store() : super(fileName: 'settings-appearance-test.json');
 
@@ -572,6 +574,77 @@ void main() {
       });
     });
   }
+
+  testWidgets("on an iPhone, General's Haptics is on, a light tap when "
+      'turned back on and nothing when turned off; any switch taps the same', (
+    tester,
+  ) async {
+    await on(TargetPlatform.iOS, () async {
+      final prefs = await open(tester, SettingsSection.general);
+      final felt = listenForHaptics();
+      final toggle = find.byKey(const ValueKey('haptics-toggle'));
+      await tester.ensureVisible(toggle);
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: toggle, matching: find.text('Haptics')),
+        findsOneWidget,
+      );
+      expect(prefs.haptics, isTrue);
+
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(prefs.haptics, isFalse);
+      expect(felt, isEmpty);
+      await tester.tap(
+        find.byKey(const ValueKey('ready-to-type-on-open-toggle')),
+      );
+      await tester.pumpAndSettle();
+      expect(felt, isEmpty, reason: 'off is off everywhere');
+
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(prefs.haptics, isTrue);
+      expect(felt, [Felt.light]);
+      await tester.tap(
+        find.byKey(const ValueKey('ready-to-type-on-open-toggle')),
+      );
+      await tester.pumpAndSettle();
+      expect(felt, [Felt.light, Felt.light]);
+    });
+  });
+
+  testWidgets("Android calls it Touch feedback; an iPad and a computer, which "
+      "can't play it, have no such switch", (tester) async {
+    await on(TargetPlatform.android, () async {
+      await open(tester, SettingsSection.general);
+      final toggle = find.byKey(const ValueKey('haptics-toggle'));
+      await tester.ensureVisible(toggle);
+      expect(
+        find.descendant(of: toggle, matching: find.text('Touch feedback')),
+        findsOneWidget,
+      );
+    });
+    for (final platform in [
+      TargetPlatform.macOS,
+      TargetPlatform.windows,
+      TargetPlatform.linux,
+    ]) {
+      await on(platform, () async {
+        await open(tester, SettingsSection.general);
+        expect(
+          find.byKey(const ValueKey('haptics-toggle')),
+          findsNothing,
+          reason: '$platform',
+        );
+      });
+    }
+    tester.view.display.size = const Size(1640, 2360);
+    addTearDown(tester.view.display.reset);
+    await on(TargetPlatform.iOS, () async {
+      await open(tester, SettingsSection.general);
+      expect(find.byKey(const ValueKey('haptics-toggle')), findsNothing);
+    });
+  });
 
   testWidgets('Notes keeps only its own settings: opening, dates, numbers, '
       'backup and Hidden Notes live elsewhere', (tester) async {

@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart' show kLongPressTimeout;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/core/platform.dart';
@@ -7,6 +8,7 @@ import 'package:kapy_notes/ui/context_menu.dart';
 import 'package:kapy_notes/ui/phone_tab_row.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'support/haptics.dart';
 import 'test_fonts.dart';
 
 void main() {
@@ -179,6 +181,42 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('phone-tab-menu-close')));
     await tester.pumpAndSettle();
     expect(calls, ['pin b', 'close b'], reason: 'any tab closes from its menu');
+  });
+
+  testWidgets('a hold is felt once, each new place a carried tab reaches '
+      'as a selection tick, and the drop as a light tap', (tester) async {
+    final felt = listenForHaptics();
+    await pumpRow(
+      tester,
+      notes: [note('a', 'Alpha'), note('b', 'Beta'), note('c', 'Gamma')],
+      open: 'a',
+    );
+
+    await tester.longPress(tab('b'));
+    await tester.pumpAndSettle();
+    expect(felt, [Felt.medium], reason: "only ours, not Flutter's own too");
+    await tester.tapAt(const Offset(400, 700));
+    await tester.pumpAndSettle();
+    felt.clear();
+
+    final from = tester.getCenter(tab('a'));
+    final to = tester.getCenter(tab('c'));
+    final gesture = await tester.startGesture(from);
+    await tester.pump(kLongPressTimeout + const Duration(milliseconds: 50));
+    expect(felt, [Felt.medium]);
+    for (var step = 1; step <= 10; step++) {
+      await gesture.moveTo(
+        Offset.lerp(from, to, step / 10)! + const Offset(20, 0),
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(felt.skip(1), everyElement(Felt.selection));
+    expect(felt.skip(1), hasLength(2), reason: 'past b, then past c');
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(calls, ['move a 2']);
+    expect(felt.last, Felt.light);
+    expect(felt, hasLength(4));
   });
 
   testWidgets('a pinned tab offers Keep tab on this day only, and a pin '

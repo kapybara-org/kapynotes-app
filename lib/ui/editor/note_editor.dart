@@ -34,6 +34,7 @@ import '../../calc/keyword_help.dart';
 import '../../crdt/text_diff.dart';
 import '../../crdt/text_merge.dart';
 import '../../core/editor_font.dart';
+import '../../core/haptics.dart';
 import '../../core/note_link.dart';
 import '../../core/platform.dart';
 import '../../core/platform_spell_check.dart';
@@ -3495,7 +3496,7 @@ class NoteEditorState extends State<NoteEditor>
     ContextMenuController.removeAny();
     _cardDrag = _CardDrag(line, lift);
     GestureBinding.instance.pointerRouter.addRoute(lift.pointer, _followCard);
-    unawaited(HapticFeedback.mediumImpact());
+    Haptics.pickedUp();
     overlay.insert(_cardLayer = OverlayEntry(builder: _cardDragLayer));
     _placeCard();
   }
@@ -3540,7 +3541,7 @@ class NoteEditorState extends State<NoteEditor>
           : gap;
       if (next != drag.gap) {
         drag.gap = next;
-        if (next != null) unawaited(HapticFeedback.selectionClick());
+        if (next != null) Haptics.movedOver();
       }
       _scrollForCard(y, box.size.height);
     }
@@ -3605,7 +3606,9 @@ class NoteEditorState extends State<NoteEditor>
       return;
     }
     final gap = drag.gap;
-    if (gap != null) _moveCard(drag.line, gap);
+    if (gap == null) return;
+    _moveCard(drag.line, gap);
+    Haptics.dropped();
   }
 
   void _releaseCardDrag() {
@@ -3736,6 +3739,16 @@ class NoteEditorState extends State<NoteEditor>
   /// where a title would be.
   bool get _opensWithTable =>
       markdownTableAt(_controller.markdownFor(_controller.text), 0)?.start == 0;
+
+  /// Whether the note's first line is a table's header or the start of a
+  /// block drawn behind its text, a code block's panel, a quote's bar or a
+  /// rule: the page draws it where a title would be, so the meta row stands
+  /// above it rather than in it (KAP-1042).
+  bool get _opensWithBlock {
+    final markdown = _controller.markdownFor(_controller.text);
+    return markdown.blocks.firstOrNull?.start == 0 ||
+        markdownTableAt(markdown, 0)?.start == 0;
+  }
 
   /// Whether the note opens with cards, or with an empty line over them:
   /// where its title goes, which says so until it is written.
@@ -5941,6 +5954,7 @@ class NoteEditorState extends State<NoteEditor>
       _controller.value = toggleMarkdownTask(unmoved, task.box);
       _focusAfterTick(field, down);
       if (!task.checked) _celebrateCheck(field, event.position);
+      if (task.checked) Haptics.unticked();
       return;
     }
     final checkboxStart = _checkboxAt(field, event.position, offset);
@@ -5960,6 +5974,7 @@ class NoteEditorState extends State<NoteEditor>
       // Only on the way in. Unticking something is a correction, and a
       // correction that throws confetti is mocking you.
       if (wasUnchecked) _celebrateCheck(field, event.position);
+      if (!wasUnchecked) Haptics.unticked();
       return;
     }
 
@@ -6053,6 +6068,7 @@ class NoteEditorState extends State<NoteEditor>
   /// than ticking a single stray item.
   void _celebrateCheck(NoteFieldState field, Offset tapPosition) {
     if (!mounted) return;
+    Haptics.ticked();
     final checklist = _checklist();
     final finale = checklist.done == checklist.total && checklist.total >= 2;
     Celebrate.at(context, tapPosition);
@@ -9753,7 +9769,7 @@ class NoteEditorState extends State<NoteEditor>
     }
     if (words.trim().isEmpty ||
         pictures.any((offset) => offset < end) ||
-        _opensWithTable) {
+        _opensWithBlock) {
       _titleKey = null;
       return _title = null;
     }
@@ -9965,7 +9981,7 @@ class NoteEditorState extends State<NoteEditor>
   );
 
   /// The meta row, [top] below the top of the writing: under the title, or
-  /// above a table the note opens with. Scrolled with the text it belongs to.
+  /// above a table, code block, quote or rule the note opens with. Scrolled with the text it belongs to.
   /// An untitled note's name where its title is, over the "New Note" the
   /// field leaves unpainted, as a placeholder that reads as one: the name
   /// its tab shows, or "New Note" with nothing under it. A screen reader
@@ -10636,9 +10652,10 @@ class NoteEditorState extends State<NoteEditor>
       editorScale: widget.editorTextScale,
     );
     final textScaler = MediaQuery.textScalerOf(context);
-    // A note that opens with a table has no title line for the meta row to
-    // sit under, so it gets a room of its own above the table, under the
-    // name its tab shows: its header row's words (KAP-897).
+    // A note that opens with a table, a code block, a quote or a rule has no
+    // title line for the meta row to sit under, so it gets a room of its own
+    // above it (KAP-1042); a table's under the name its tab shows, its header
+    // row's words (KAP-897).
     final tableName = _opensWithTable ? Note.tableName(_controller.text) : null;
     final tableNameRow = tableName == null
         ? 0.0
@@ -10646,7 +10663,7 @@ class NoteEditorState extends State<NoteEditor>
     final metaGap = textScaler.scale(
       EditorMetrics.metaGap * widget.editorTextScale,
     );
-    final metaAbove = _opensWithTable
+    final metaAbove = _opensWithBlock
         ? tableNameRow +
               _titleRoom(textScaler) -
               (tableName == null ? metaGap : 0)

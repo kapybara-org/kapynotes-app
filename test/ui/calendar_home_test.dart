@@ -16,6 +16,7 @@ import 'package:kapy_notes/ui/kapy_ai/kapy_ai_panel.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ask_bar.dart' show KapyPageBar;
 import 'package:kapy_notes/ui/calendar/calendar_day.dart' show CalendarDay;
 import 'package:kapy_notes/ui/note_tabs.dart' show NoteTabRow;
+import 'package:kapy_notes/ui/settings_dialog.dart' show SettingsDialog;
 import 'package:kapy_notes/ui/sidebar.dart' show FadingFoot;
 import 'package:kapy_notes/ui/spaces_rail.dart'
     show PhoneSpaces, PhoneTab, SpacesRail;
@@ -23,6 +24,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../fake_kapy_ai.dart';
 import '../golden_test.dart' show pumpForGolden;
+import '../support/haptics.dart';
 import '../test_fonts.dart';
 import 'calendar_harness.dart';
 
@@ -114,6 +116,52 @@ void main() {
       expect(at(x, y), pane, reason: 'at ${Offset(x, y)}');
     }
   }, variant: onMac);
+
+  testWidgets('beside Windows\' own buttons at 400 and 2× text, More holds '
+      'Day, Week and Month and the ways through time, and still opens the '
+      'calendar settings', (tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final source = await boardSource(tester);
+    await pumpForGolden(
+      tester,
+      size: const Size(1440, 900),
+      brightness: Brightness.light,
+      platform: TargetPlatform.windows,
+      calendars: source,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(key('rail-calendar'));
+    await tester.pumpAndSettle();
+    tester.view.physicalSize = const Size(400, 760);
+    await tester.pumpAndSettle();
+    final memory = tester
+        .widget<CalendarPageBody>(find.byType(CalendarPageBody))
+        .memory;
+    memory.setView(CalendarView.month);
+    await tester.pumpAndSettle();
+    expect(key('calendar-view-menu'), findsNothing);
+
+    await tester.tap(key('page-more'));
+    await tester.pumpAndSettle();
+    expect(key('page-more-calendar-view-today'), findsOneWidget);
+    await tester.tap(key('page-more-calendar-view-week'));
+    await tester.pumpAndSettle();
+    expect(memory.view, CalendarView.week);
+    expect(key('calendar-view-menu'), findsNothing);
+    expect(find.byType(SettingsDialog), findsNothing);
+
+    // Settings' Calendars pane doesn't fit this narrow at 2×, apart from
+    // this row, so it opens at the default text.
+    tester.platformDispatcher.textScaleFactorTestValue = 1;
+    await tester.pumpAndSettle();
+    await tester.tap(key('page-more'));
+    await tester.pumpAndSettle();
+    await tester.tap(key('page-more-calendar-settings'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SettingsDialog), findsOneWidget);
+    expect(memory.view, CalendarView.week);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
   testWidgets('Option-Command-6 goes to Calendar', (tester) async {
     await app(tester);
@@ -515,6 +563,25 @@ void main() {
       await tester.pumpAndSettle();
       expect(lit(tester), PhoneTab.calendar);
       expect(key('phone-calendar-day-2026-9-8'), findsOneWidget);
+    }, variant: onIPhone);
+
+    testWidgets('each week the strip turns to is felt once as a selection '
+        'tick', (tester) async {
+      await phone(tester);
+      await tester.tap(key('bar-calendar'));
+      await tester.pumpAndSettle();
+      final felt = listenForHaptics();
+
+      final week = key('phone-calendar-week');
+      await tester.fling(week, const Offset(240, 0), 1500);
+      await tester.pumpAndSettle();
+      await tester.fling(week, const Offset(-240, 0), 1500);
+      await tester.pumpAndSettle();
+      expect(felt, [Felt.selection, Felt.selection]);
+
+      await tester.tap(key('phone-calendar-day-2026-9-2'));
+      await tester.pumpAndSettle();
+      expect(felt, hasLength(2), reason: 'a tap on a day is silent');
     }, variant: onIPhone);
 
     // KAP-913: the day ran on under the bar and showed through its glass,

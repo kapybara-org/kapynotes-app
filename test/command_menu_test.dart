@@ -119,14 +119,22 @@ void main() {
     List<FoundMeeting>? meetings,
     Rect? from,
     bool? focusMode,
+    Size? size,
+    double textScale = 1,
   }) async {
     await tester.binding.setSurfaceSize(
-      phone ? const Size(393, 852) : const Size(1000, 900),
+      size ?? (phone ? const Size(393, 852) : const Size(1000, 900)),
     );
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
       MaterialApp(
         theme: KapyTheme.dark(),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(textScale)),
+          child: child!,
+        ),
         home: Scaffold(
           body: CommandMenu(
             notes: notes,
@@ -211,6 +219,17 @@ void main() {
         }(),
     ];
   }
+
+  /// The keys printed at the field's end, in order.
+  List<String> fieldEndKeys(WidgetTester tester) => [
+    for (final cap in tester.widgetList<Keycap>(
+      find.descendant(
+        of: find.byKey(const ValueKey('command-menu-keys')),
+        matching: find.byType(Keycap),
+      ),
+    ))
+      cap.label,
+  ];
 
   String? keycapOn(WidgetTester tester, String title) {
     final caps = find.descendant(of: row(title), matching: find.byType(Keycap));
@@ -799,7 +818,7 @@ void main() {
 
     expect(find.text('Settings'), findsOneWidget);
     expect(find.textContaining('Appearance'), findsWidgets);
-    expect(find.text('Open in Settings'), findsOneWidget);
+    expect(fieldEndKeys(tester), ['esc']);
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     final choice = chosen! as RevealSettingChoice;
     expect(choice.section, SettingsSection.appearance);
@@ -815,8 +834,6 @@ void main() {
 
     await type(tester, 'sintra');
     expect(find.text('Settings'), findsNothing);
-    expect(find.text('Open in Settings'), findsNothing);
-    expect(find.text('Open'), findsOneWidget);
   });
 
   testWidgets('settings that live elsewhere go nowhere, so they are not '
@@ -1065,13 +1082,11 @@ void main() {
         ),
         findsOneWidget,
       );
-      // D11: the keys at the field's end say tab asks, and every key is
-      // plain text.
-      expect(find.text('Ask Kapy'), findsOneWidget);
+      // D11: the row says tab asks, the field's end keeps only esc once
+      // something is typed, and every key is plain text.
+      expect(find.text('Ask Kapy'), findsNothing);
+      expect(fieldEndKeys(tester), ['esc']);
       final caps = tester.widgetList<Keycap>(find.byType(Keycap));
-      expect([
-        for (final cap in caps) cap.label,
-      ], containsAll(['esc', 'tab', '↑↓', '↵']));
       for (final cap in caps) {
         expect(cap.plain, isTrue, reason: cap.label);
       }
@@ -1110,15 +1125,12 @@ void main() {
       expect((chosen! as AskKapyAiChoice).text, 'buy stamps');
     });
 
-    testWidgets("Tab asks from anywhere, and says so at the field's end", (
-      tester,
-    ) async {
+    testWidgets('Tab asks from anywhere, and its row says so', (tester) async {
       await setUpNotes(tester);
       await pumpMenu(tester, askKapyAi: true);
-      expect(find.text('Ask Kapy'), findsNothing);
 
       await type(tester, '  sintra  ');
-      expect(find.text('Ask Kapy'), findsOneWidget);
+      expect(keycapOn(tester, 'Ask Kapy: sintra'), 'tab');
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
 
       expect((chosen! as AskKapyAiChoice).text, 'sintra');
@@ -1157,8 +1169,7 @@ void main() {
       await pumpMenu(tester, askKapyAi: true, withSettings: true);
       await type(tester, 'text size');
 
-      expect(find.text('Open in Settings'), findsOneWidget);
-      expect(find.text('Ask Kapy'), findsOneWidget);
+      expect(fieldEndKeys(tester), ['esc']);
       expect(row('Ask Kapy: text size'), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       expect(chosen, isA<RevealSettingChoice>());
@@ -1166,6 +1177,170 @@ void main() {
       chosen = null;
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       expect((chosen! as AskKapyAiChoice).text, 'text size');
+    });
+  });
+
+  group('typing comes first', () {
+    const widths = [390.0, 400.0, 600.0, 1100.0];
+    const scales = [1.0, 1.3, 2.0];
+    const question = 'there is very less space to type here';
+    final field = find.byKey(const ValueKey('command-menu-field'));
+
+    Finder placeholderOf(String words) =>
+        find.descendant(of: field, matching: find.text(words));
+
+    /// Whether [words] in the field are laid out whole: on one line, with
+    /// none of them cut or faded off.
+    bool whole(WidgetTester tester, Finder text) {
+      final paragraph = tester.renderObject<RenderParagraph>(text);
+      return !paragraph.didExceedMaxLines &&
+          paragraph.getMaxIntrinsicWidth(double.infinity) <=
+              paragraph.size.width + 0.01;
+    }
+
+    for (final width in widths) {
+      for (final scale in scales) {
+        testWidgets('${width.toInt()} wide at ${(scale * 100).toInt()}% text: '
+            'the typed words have the row, esc stays', (tester) async {
+          await setUpNotes(tester);
+          await pumpMenu(
+            tester,
+            askKapyAi: true,
+            size: Size(width, 800),
+            textScale: scale,
+          );
+          await type(tester, question);
+
+          expect(fieldEndKeys(tester), ['esc']);
+          expect(find.text('Move'), findsNothing);
+          expect(find.text('Open'), findsNothing);
+          final esc = tester.getRect(
+            find.descendant(
+              of: find.byKey(const ValueKey('command-menu-keys')),
+              matching: find.byType(Keycap),
+            ),
+          );
+          // The field reaches the row's one gap from esc: nothing else
+          // takes its room.
+          expect(esc.left - tester.getRect(field).right, closeTo(10, 0.01));
+          expect(
+            esc.right,
+            closeTo(
+              tester.getRect(find.byKey(const ValueKey('command-menu'))).right -
+                  16,
+              1,
+            ),
+          );
+        });
+
+        for (final ask in [false, true]) {
+          final words = ask ? 'Search or ask Kapy…' : 'Search…';
+          testWidgets('${width.toInt()} wide at ${(scale * 100).toInt()}% '
+              'text: "$words" is never cut', (tester) async {
+            await setUpNotes(tester);
+            await pumpMenu(
+              tester,
+              askKapyAi: ask,
+              size: Size(width, 800),
+              textScale: scale,
+            );
+
+            final shown = placeholderOf(words).evaluate().isEmpty
+                ? placeholderOf('Search…')
+                : placeholderOf(words);
+            expect(shown, findsOneWidget);
+            expect(whole(tester, shown), isTrue);
+            final keys = fieldEndKeys(tester);
+            expect(keys, anyOf(equals(['esc']), equals(['↑↓', '↵', 'esc'])));
+            // The hints stand beside the whole placeholder or not at all.
+            if (keys.length > 1) expect(placeholderOf(words), findsOneWidget);
+          });
+        }
+      }
+    }
+
+    testWidgets('the hints show beside an empty field with room for both', (
+      tester,
+    ) async {
+      await setUpNotes(tester);
+      await pumpMenu(tester, askKapyAi: true, size: const Size(1100, 800));
+      expect(fieldEndKeys(tester), ['↑↓', '↵', 'esc']);
+      expect(find.text('Move'), findsOneWidget);
+      expect(find.text('Open'), findsOneWidget);
+    });
+
+    testWidgets('a window too narrow for both keeps only esc beside the '
+        'whole placeholder', (tester) async {
+      await setUpNotes(tester);
+      await pumpMenu(
+        tester,
+        askKapyAi: true,
+        size: const Size(400, 800),
+        textScale: 1.3,
+      );
+      expect(fieldEndKeys(tester), ['esc']);
+      expect(whole(tester, placeholderOf('Search or ask Kapy…')), isTrue);
+    });
+
+    testWidgets('a placeholder too long even beside esc alone gives way to '
+        'the shortest', (tester) async {
+      await setUpNotes(tester);
+      await pumpMenu(
+        tester,
+        askKapyAi: true,
+        size: const Size(400, 800),
+        textScale: 2,
+      );
+      expect(placeholderOf('Search or ask Kapy…'), findsNothing);
+      expect(whole(tester, placeholderOf('Search…')), isTrue);
+      expect(fieldEndKeys(tester), ['esc']);
+    });
+
+    testWidgets('large text takes the hints away before it cuts the '
+        'placeholder', (tester) async {
+      await setUpNotes(tester);
+      await pumpMenu(
+        tester,
+        askKapyAi: true,
+        size: const Size(600, 800),
+        textScale: 2,
+      );
+      expect(fieldEndKeys(tester), ['esc']);
+      expect(whole(tester, placeholderOf('Search or ask Kapy…')), isTrue);
+    });
+
+    testWidgets('the typed words and the caret stay put as the hints leave '
+        'and come back', (tester) async {
+      await setUpNotes(tester);
+      await pumpMenu(tester, askKapyAi: true, size: const Size(1100, 800));
+      expect(find.text('Move'), findsOneWidget);
+      RenderEditable editable() => tester
+          .state<EditableTextState>(find.byType(EditableText))
+          .renderEditable;
+      Offset caret() => editable().localToGlobal(
+        editable()
+            .getLocalRectForCaret(
+              TextPosition(offset: editable().text!.toPlainText().length),
+            )
+            .topLeft,
+      );
+      final empty = caret();
+
+      await tester.enterText(field, 's');
+      await tester.pump();
+      expect(find.text('Move'), findsNothing);
+      final typed = caret();
+      final start = editable().localToGlobal(
+        editable().getLocalRectForCaret(const TextPosition(offset: 0)).topLeft,
+      );
+      expect(start, empty);
+      expect(typed.dy, empty.dy);
+      expect(typed.dx, greaterThan(empty.dx));
+
+      await tester.enterText(field, '');
+      await tester.pump();
+      expect(find.text('Move'), findsOneWidget);
+      expect(caret(), empty);
     });
   });
 
@@ -1349,7 +1524,7 @@ void main() {
       expect(row('Work'), findsOneWidget);
       expect(row('Travel'), findsOneWidget);
       expect(row('Secret'), findsNothing);
-      expect(find.text('Filter notes'), findsOneWidget);
+      expect(fieldEndKeys(tester), ['esc']);
 
       await type(tester, '#tr');
       expect(row('Work'), findsNothing);

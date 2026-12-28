@@ -366,38 +366,48 @@ void main() {
       );
     });
 
-    testWidgets('a day heading picks its day on a click, filled with the '
-        'hover grey under the pointer with a hand; one that picks nothing '
-        'stays a label', (tester) async {
+    testWidgets("a day heading is words: no hand and no fill under the "
+        'pointer, and a reader hears a heading with its date and count, '
+        'not a button (KAP-1048)', (tester) async {
       _on(TargetPlatform.macOS);
       final semantics = tester.ensureSemantics();
-      var picked = 0;
-      final palette = await _pump(
+      await _pump(
         tester,
-        Column(
+        const Column(
           children: [
-            NotesGroupHeading(label: 'Mon 7', onTap: () => picked++),
-            const NotesGroupHeading(label: 'Pinned'),
+            NotesGroupHeading(
+              label: 'Mon 7',
+              spoken: 'Monday, 7 December, 2 notes',
+            ),
+            NotesGroupHeading(label: 'Pinned'),
           ],
         ),
       );
       final day = find.widgetWithText(NotesGroupHeading, 'Mon 7');
-      final label = find.widgetWithText(NotesGroupHeading, 'Pinned');
       expect(_fill(tester, day), isNull);
-      final mouse = await _hover(tester, day);
-      expect(_fill(tester, day), palette.desk.hover);
+      await _hover(tester, day);
+      expect(_fill(tester, day), isNull);
       expect(
         RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
-        SystemMouseCursors.click,
+        SystemMouseCursors.basic,
       );
-      await mouse.moveTo(tester.getCenter(label));
-      await tester.pump();
-      expect(_fill(tester, label), isNull);
-      await tester.tap(day);
-      expect(picked, 1);
       expect(
-        tester.getSemantics(find.text('Mon 7')),
-        isSemantics(label: 'Mon 7', isHeader: true),
+        find.descendant(of: day, matching: find.byType(GestureDetector)),
+        findsNothing,
+      );
+      expect(
+        tester.getSemantics(day),
+        isSemantics(
+          label: 'Monday, 7 December, 2 notes',
+          isHeader: true,
+          isButton: false,
+          hasTapAction: false,
+          hint: '',
+        ),
+      );
+      expect(
+        tester.getSemantics(find.text('Pinned')),
+        isSemantics(label: 'Pinned', isHeader: true),
       );
       semantics.dispose();
     });

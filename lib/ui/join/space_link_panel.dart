@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/haptics.dart';
 import '../../core/theme.dart';
 import '../../core/toast.dart';
 import '../../sync/joining.dart';
@@ -465,7 +466,12 @@ class _ApproveFirst extends StatelessWidget {
       enabled: enabled,
       child: InkWell(
         key: const ValueKey('link-approval'),
-        onTap: enabled ? () => onChanged(!value) : null,
+        onTap: enabled
+            ? () {
+                onChanged(!value);
+                Haptics.switched();
+              }
+            : null,
         borderRadius: BorderRadius.circular(AppRadii.control),
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 6),

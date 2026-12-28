@@ -5,6 +5,7 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/haptics.dart';
 import '../core/platform.dart';
 import '../core/theme.dart';
 import '../core/toast.dart';
@@ -551,7 +552,10 @@ class _FolderRowState extends State<_FolderRow> {
         excludeFromSemantics: true,
         onTap: onTap,
         onSecondaryTapUp: (details) => widget.onMenu(details.globalPosition),
-        onLongPressStart: (details) => widget.onMenu(details.globalPosition),
+        onLongPressStart: (details) {
+          Haptics.held();
+          widget.onMenu(details.globalPosition);
+        },
         child: Container(
           constraints: const BoxConstraints(minHeight: _phoneRowHeight),
           decoration: BoxDecoration(
@@ -571,7 +575,10 @@ class _FolderRowState extends State<_FolderRow> {
                   if (!line.empty) line.open ? 'expanded' : 'collapsed',
                 ].join(', '),
                 onTap: onTap,
-                onLongPress: () => widget.onMenu(middle()),
+                onLongPress: () {
+                  Haptics.held();
+                  widget.onMenu(middle());
+                },
                 child: ExcludeSemantics(
                   child: Padding(
                     padding: EdgeInsets.fromLTRB(

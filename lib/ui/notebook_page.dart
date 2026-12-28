@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:material_ui/material_ui.dart';
 
+import '../core/haptics.dart';
 import '../core/platform.dart';
 import '../core/theme.dart';
 import '../core/toast.dart' show ToastClearance;
@@ -826,7 +827,10 @@ class _OpenArea extends StatelessWidget {
           // A finger's hold is its right click.
           onLongPressStart: onMenu == null
               ? null
-              : (details) => onMenu!(context, details.globalPosition),
+              : (details) {
+                  Haptics.held();
+                  onMenu!(context, details.globalPosition);
+                },
           child: child,
         ),
       ),

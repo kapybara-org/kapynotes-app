@@ -11,6 +11,7 @@ import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/recaps/recap_period.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_attach.dart';
+import 'package:kapy_notes/ui/kapy_ai/kapy_ai_parts.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ask_bar.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -307,15 +308,16 @@ void main() {
       final asked = await outcome as KapyAskQuestion;
       expect(asked.text, 'What’s still open from yesterday?');
       expect(asked.period, _yesterday);
-      expect(asked.noteId, isNull);
+      expect(asked.pick, isNull);
       expect(find.byKey(const ValueKey('kapy-ask-box')), findsNothing);
     });
 
-    testWidgets('a note’s suggestion carries the note', (tester) async {
+    testWidgets('a note’s suggestion picks the note', (tester) async {
       final outcome = await _open(tester, ai: _ai());
       await tester.tap(find.text('Sum up “Call with Arjun”'));
       await tester.pumpAndSettle();
-      expect((await outcome as KapyAskQuestion).noteId, 'arjun');
+      final asked = await outcome as KapyAskQuestion;
+      expect((asked.pick, asked.onScreen), ('arjun', null));
     });
 
     testWidgets('Chats and View close the box, and the keyboard, first', (
@@ -487,33 +489,28 @@ void main() {
   group('from a note', () {
     const note = (id: 'arjun', title: 'Call with Arjun');
 
-    testWidgets('it asks about the note, and finds nothing', (tester) async {
-      final seen = _Matches();
-      final outcome = await _open(tester, ai: _ai(), note: note, seen: seen);
-      expect(find.byKey(const ValueKey('kapy-ask-note')), findsOneWidget);
-      expect(find.text('Ask about this note'), findsOneWidget);
-      await tester.enterText(_field, 'What did he want?');
-      await tester.pump();
-      expect(find.byKey(const ValueKey('matches')), findsNothing);
-      await tester.testTextInput.receiveAction(TextInputAction.send);
-      await tester.pumpAndSettle();
-      final asked = await outcome as KapyAskQuestion;
-      expect((asked.text, asked.noteId), ('What did he want?', 'arjun'));
-    });
-
-    testWidgets('its ✕ takes the note off, and the box searches again', (
-      tester,
-    ) async {
+    testWidgets('no chip comes with it: the box knows the note is open, '
+        'searches every note, and asks beside it', (tester) async {
       final outcome = await _open(tester, ai: _ai(), note: note);
-      await tester.tap(find.byKey(const ValueKey('kapy-ask-note-remove')));
-      await tester.pump();
-      expect(find.text('Search or ask Kapy'), findsOneWidget);
+      expect(find.byKey(const ValueKey('kapy-ask-note')), findsNothing);
+      expect(find.text(kapyAiHintBesideNote), findsOneWidget);
       await tester.enterText(_field, 'sintra');
       await tester.pump();
       expect(find.text('Matches for sintra'), findsOneWidget);
       await tester.testTextInput.receiveAction(TextInputAction.send);
       await tester.pumpAndSettle();
-      expect((await outcome as KapyAskQuestion).noteId, isNull);
+      final asked = await outcome as KapyAskQuestion;
+      expect(
+        (asked.text, asked.onScreen, asked.pick),
+        ('sintra', 'arjun', null),
+      );
+    });
+
+    testWidgets('with Kapy AI off it only searches, and knows of no note', (
+      tester,
+    ) async {
+      await _open(tester, ai: null, note: note);
+      expect(find.text(kapyAiHintBesideNote), findsNothing);
     });
 
     testWidgets('a suggestion about the note carries it', (tester) async {
@@ -526,7 +523,8 @@ void main() {
       expect(find.text('Write the follow-up to Arjun'), findsOneWidget);
       await tester.tap(find.text('Sum it up'));
       await tester.pumpAndSettle();
-      expect((await outcome as KapyAskQuestion).noteId, 'arjun');
+      final asked = await outcome as KapyAskQuestion;
+      expect((asked.onScreen, asked.pick), ('arjun', null));
     });
   });
 
@@ -547,7 +545,7 @@ void main() {
       final asked = await outcome as KapyAskQuestion;
       expect(asked.text, 'What did I finish?');
       expect(asked.period, _yesterday);
-      expect(asked.noteId, isNull);
+      expect((asked.onScreen, asked.pick), (null, null));
     });
 
     testWidgets('its ✕ takes the period off, and the box searches again', (

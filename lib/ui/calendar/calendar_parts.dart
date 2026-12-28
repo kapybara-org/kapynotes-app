@@ -11,6 +11,7 @@ import '../../calendar/calendar_prefs.dart';
 import '../../calendar/calendar_region.dart';
 import '../../calendar/calendar_source.dart';
 import '../../calendar/calendar_times.dart';
+import '../../core/haptics.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../notes_list.dart' show listCardEdge;
@@ -548,7 +549,10 @@ class _CalendarTapState extends State<CalendarTap> {
               : (details) => onMenu(details.globalPosition),
           onLongPressStart: onMenu == null || !AppPlatform.isMobile
               ? null
-              : (details) => onMenu(details.globalPosition),
+              : (details) {
+                  Haptics.held();
+                  onMenu(details.globalPosition);
+                },
           child: DecoratedBox(
             position: DecorationPosition.foreground,
             decoration: BoxDecoration(

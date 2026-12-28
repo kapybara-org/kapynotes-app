@@ -1538,8 +1538,8 @@ void main() {
     await click(tester, find.byKey(const ValueKey('rail-notes')));
     await click(tester, row('5 lakh rupees'));
     await click(tester, find.byKey(const ValueKey('page-kapy-ai')));
-    expect(find.text('This note · 5 lakh rupees'), findsOneWidget);
-    await shot(tester, 'kap902-chip');
+    expect(find.byKey(const ValueKey('kapy-ai-chip')), findsNothing);
+    await shot(tester, 'kap902-panel');
   });
 
   testWidgets("KAP-377: Move to folder… on a row's menu opens its list "

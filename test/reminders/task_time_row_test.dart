@@ -129,17 +129,19 @@ void main() {
       );
       final line =
           (tester
-                      .widget<Container>(
-                        find
-                            .descendant(
-                              of: find.byKey(const ValueKey('task-time-row')),
-                              matching: find.byType(Container),
-                            )
-                            .first,
-                      )
-                      .decoration!
-                  as BoxDecoration)
-              .border!
+                          .widget<Container>(
+                            find
+                                .descendant(
+                                  of: find.byKey(
+                                    const ValueKey('task-time-row'),
+                                  ),
+                                  matching: find.byType(Container),
+                                )
+                                .first,
+                          )
+                          .decoration!
+                      as BoxDecoration)
+                  .border!
               as Border;
       expect(line.bottom.color, palette.pageBorder);
       expect(line.top, BorderSide.none);
@@ -250,6 +252,91 @@ void main() {
     testWidgets('a row with no time offers none', (tester) async {
       await pumpRow(tester, phone: false, width: 400, onShowInCalendar: () {});
       expect(link(), findsNothing);
+    });
+  });
+
+  group('Today, Tomorrow and Pick a day… (KAP-1051)', () {
+    setUpAll(loadTestFonts);
+
+    Future<List<DateTime?>> pumpPlan(
+      WidgetTester tester, {
+      required double width,
+      double scale = 1,
+      bool phone = false,
+    }) async {
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final planned = <DateTime?>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.light(),
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: width,
+                child: TaskTimeRow(
+                  time: null,
+                  today: today,
+                  phone: phone,
+                  onTap: () {},
+                  onPlan: planned.add,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      return planned;
+    }
+
+    Rect at(WidgetTester tester, String key) =>
+        tester.getRect(find.byKey(ValueKey('task-plan-$key')));
+
+    testWidgets('stand in one row beside When where the three fit, as in the '
+        "pane's 372", (tester) async {
+      final planned = await pumpPlan(tester, width: 372);
+      final when = tester.getRect(find.text('When'));
+      final chips = [
+        for (final key in ['today', 'tomorrow', 'pick']) at(tester, key),
+      ];
+      for (final chip in chips) {
+        expect(chip.center.dy, moreOrLessEquals(when.center.dy, epsilon: 1));
+        expect(chip.left, greaterThan(when.right));
+      }
+      for (var i = 1; i < chips.length; i++) {
+        expect(chips[i].left, greaterThan(chips[i - 1].right));
+      }
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byKey(const ValueKey('task-plan-tomorrow')));
+      await tester.tap(find.byKey(const ValueKey('task-plan-pick')));
+      expect(planned, [DateTime(2025, 11, 20), null]);
+    });
+
+    testWidgets('go together onto a line of their own under When, from its '
+        "words' start, where they don't", (tester) async {
+      await pumpPlan(tester, width: 280);
+      final when = tester.getRect(find.text('When'));
+      final chips = [
+        for (final key in ['today', 'tomorrow', 'pick']) at(tester, key),
+      ];
+      for (final chip in chips) {
+        expect(chip.top, greaterThan(when.bottom));
+        expect(chip.center.dy, moreOrLessEquals(chips.first.center.dy));
+      }
+      expect(chips.first.left, moreOrLessEquals(when.left, epsilon: 1));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('wrap under When, every chip whole, only where even a line '
+        'of their own is too narrow', (tester) async {
+      await pumpPlan(tester, width: 280, scale: 2);
+      final when = tester.getRect(find.text('When'));
+      final today = at(tester, 'today');
+      final pick = at(tester, 'pick');
+      expect(today.top, greaterThan(when.bottom));
+      expect(pick.top, greaterThan(today.top));
+      expect(pick.left, moreOrLessEquals(when.left, epsilon: 1));
+      expect(tester.takeException(), isNull);
     });
   });
 }

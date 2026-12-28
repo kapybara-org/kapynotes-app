@@ -20,6 +20,7 @@ import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/billing/billing.dart';
 import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/core/toast.dart';
 import 'package:kapy_notes/core/window_chrome.dart';
 import 'package:kapy_notes/data/auto_titles.dart';
@@ -59,6 +60,7 @@ import 'package:kapy_notes/ui/note_tabs.dart' show NoteTabRow;
 import 'package:kapy_notes/ui/notes_list.dart'
     show NoteListRowFace, PhoneCardFace;
 import 'package:kapy_notes/ui/sidebar.dart' show NoteRow, Sidebar;
+import 'package:kapy_notes/ui/spaces_rail.dart' show SpacesRail;
 import 'package:package_info_plus/package_info_plus.dart';
 
 import 'app_test.dart' show MemoryStore, openDayMonth, openNoteBody, pickDay;
@@ -67,6 +69,7 @@ import 'fake_kapy_ai.dart';
 import 'calendar/calendar_fakes.dart';
 import 'notify/fakes.dart' show FakeHost;
 import 'fake_update_installer.dart';
+import 'support/hover.dart' show pixelAt;
 import 'support/note_driver.dart';
 import 'support/store_updates.dart';
 import 'sync/fake_server.dart';
@@ -1540,6 +1543,34 @@ void main() {
     );
   });
 
+  for (final brightness in Brightness.values) {
+    // A note that opens with a code block, as a page of checklist lines
+    // copied as preformatted text pastes: its date line stands above the
+    // block's panel, not on its top edge (KAP-1042).
+    testWidgets('desktop ${brightness.name}, a note that opens with a code '
+        'block', (tester) async {
+      await pumpForGolden(
+        tester,
+        size: const Size(760, 520),
+        brightness: brightness,
+      );
+      goldenNotes.updateBody(
+        goldenNotes.notes
+            .firstWhere((note) => note.title == 'Lisbon trip budget')
+            .id,
+        '```\n- [ ] Book tickets\n- [ ] Pack bags\n```',
+      );
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 500));
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile(
+          'goldens/desktop_${brightness.name}_code_block_first.png',
+        ),
+      );
+    });
+  }
+
   testWidgets('desktop dark narrow, notes list over the page', (tester) async {
     // The window a new install opens at, too narrow for the list beside the
     // page: the rail and the page stay, and the list opens over the page.
@@ -2095,6 +2126,59 @@ void main() {
         find.byType(KapyNotesApp),
         matchesGoldenFile('goldens/desktop_${b}_drawings_page.png'),
       );
+    });
+  }
+
+  // The rail and whatever stands beside it in the panel are one surface in
+  // the rail's colour, on every page, with no seam or line (KAP-1054).
+  for (final brightness in Brightness.values) {
+    testWidgets('desktop ${brightness.name}: every page stands beside the '
+        "rail in the rail's colour", (tester) async {
+      await pumpForGolden(
+        tester,
+        size: const Size(1100, 720),
+        brightness: brightness,
+        withNote: false,
+        signedIn: true,
+        withSharedNotes: true,
+        withTasks: true,
+        withDrawings: true,
+        platform: TargetPlatform.macOS,
+      );
+      for (final page in [
+        'notes',
+        'notebooks',
+        'tasks',
+        'calendar',
+        'drawings',
+        'shared',
+      ]) {
+        await tester.tap(find.byKey(ValueKey('rail-$page')));
+        await tester.pumpAndSettle();
+        final rail = tester.getRect(find.byType(SpacesRail));
+        final palette = tester.element(find.byType(SpacesRail)).palette;
+        expect(palette.railBackground.a, 1, reason: page);
+        expect(palette.desk.side, palette.railBackground, reason: page);
+        // Across the rail's edge, clear of its tiles and of the rows' inset
+        // fills, at the window's middle and lower down.
+        for (final y in [rail.center.dy, rail.top + rail.height * 0.7]) {
+          for (var x = rail.right - 6; x <= rail.right + 4; x++) {
+            expect(
+              await pixelAt(tester, Offset(x, y)),
+              palette.railBackground,
+              reason: '$page at ($x, $y)',
+            );
+          }
+        }
+      }
+      // A shared note opened on the way tells Priya; that goes out before
+      // the test ends.
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 3));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 200)),
+      );
+      await tester.pump(const Duration(seconds: 3));
     });
   }
 

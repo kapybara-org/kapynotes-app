@@ -562,6 +562,55 @@ void main() {
       expect(await picksUp(AgendaTaskKind.tick), isFalse);
     }, variant: onMac);
 
+    testWidgets('what is carried is known from its pick-up until the pointer '
+        'lets go, even once the row it came from has gone, as To plan\'s '
+        'does when its list steps aside (KAP-1051)', (tester) async {
+      final task = boardAgenda().agenda.anytimeOn(calendarToday).first;
+      final seen = <CalendarDrag?>[];
+      void note() => seen.add(CalendarDraggable.carrying.value);
+      CalendarDraggable.carrying.addListener(note);
+      addTearDown(() => CalendarDraggable.carrying.removeListener(note));
+      final shown = ValueNotifier(true);
+      addTearDown(shown.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.dark(),
+          home: Material(
+            child: ValueListenableBuilder(
+              valueListenable: shown,
+              builder: (context, on, _) => Align(
+                alignment: Alignment.topLeft,
+                child: on
+                    ? CalendarDraggable(
+                        drag: TaskDrag(task),
+                        label: task.words,
+                        child: Text(task.words),
+                      )
+                    : const SizedBox.shrink(),
+              ),
+            ),
+          ),
+        ),
+      );
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.text(task.words)),
+      );
+      await gesture.moveBy(const Offset(40, 40));
+      await tester.pump();
+      await gesture.moveBy(const Offset(40, 40));
+      await tester.pump();
+      expect(CalendarDraggable.carrying.value, isA<TaskDrag>());
+      shown.value = false;
+      await tester.pump();
+      await gesture.moveBy(const Offset(40, 40));
+      await tester.pump();
+      expect(CalendarDraggable.carrying.value, isA<TaskDrag>());
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(CalendarDraggable.carrying.value, isNull);
+      expect(seen.length, 2);
+    }, variant: onMac);
+
     test('a refused write changes nothing and says so', () {
       final times = FakeCalendarTimes(keeps: false);
       final task = boardAgenda().agenda.anytimeOn(calendarToday).first;

@@ -79,6 +79,36 @@ class WindowChrome {
   static double get captionHeight => drawsCaption ? 32 : 0;
   static const double captionButtonWidth = 46;
 
+  /// How far round the buttons nothing of ours comes.
+  static const double buttonsClearance = 8;
+
+  /// The room the Mac's buttons keep for themselves while macOS draws them
+  /// over the window: the three on the row's middle line, and
+  /// [buttonsClearance] all round them. Null elsewhere, in full screen and
+  /// while they are hidden, where nothing is drawn over the window.
+  static Rect? get buttonsRoom {
+    if (!overlaysContent || fullScreen.value || !_buttonsShown.value) {
+      return null;
+    }
+    final middle = _rowMiddle.value;
+    return Rect.fromLTRB(
+      buttonsLeft,
+      middle - buttonSize / 2,
+      buttonsEnd,
+      middle + buttonSize / 2,
+    ).inflate(buttonsClearance);
+  }
+
+  /// Where the window's row, whose middle line the buttons sit on, ends.
+  static double get rowBottom => 2 * _rowMiddle.value;
+
+  /// Tells when [buttonsRoom] or [rowBottom] may have changed.
+  static final Listenable buttonsRoomChanges = Listenable.merge([
+    fullScreen,
+    _buttonsShown,
+    _rowMiddle,
+  ]);
+
   /// Shows or hides the Mac's close, minimise and zoom buttons, which go
   /// with the row over the note while only the note shows (MainFlutterWindow
   /// .swift's WindowButtons). Elsewhere, and in full screen, nothing changes.

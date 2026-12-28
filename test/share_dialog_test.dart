@@ -4182,6 +4182,7 @@ void main() {
       required SidebarTab tab,
       ValueChanged<SidebarTab>? onTabChanged,
       bool phone = false,
+      bool searchField = true,
     }) => harness(
       // The app rebuilds the sidebar whenever the account changes, sharing
       // included; this stands in for that.
@@ -4191,6 +4192,7 @@ void main() {
           width: phone ? 393 : 280,
           child: Sidebar(
             phone: phone,
+            searchField: searchField,
             notes: [
               for (final note in device.notes.notes)
                 if (sidebarTabLists(tab, note, device.sharing)) note,
@@ -4495,6 +4497,39 @@ void main() {
       expect(bob.sharing.invites, isEmpty);
       expect(bob.sharing.teams, isEmpty);
       expect(row, findsNothing);
+      bob.dispose();
+      await tester.pump(const Duration(seconds: 3));
+    });
+
+    testWidgets("on a phone's Shared, with no search well, the first "
+        "invitation starts 16 under the title, where a notebook page's first "
+        'card does', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      await tester.runAsync(() async {
+        await alice.boot();
+        await bob.boot();
+        final note = alice.notes.create(body: 'Plans');
+        await alice.sync.syncNow();
+        await alice.sharing.shareNoteWith(note.id, email: bob.email);
+        await bob.sharing.refresh();
+      });
+      final token = server.outbox.single.token;
+      await tester.pumpWidget(
+        tabbed(bob, tab: SidebarTab.shared, phone: true, searchField: false),
+      );
+      await tester.pumpAndSettle();
+      final card = find.byKey(ValueKey('sidebar-invite-$token'));
+      final list = tester.getTopLeft(find.byType(Sidebar)).dy;
+      expect(tester.getTopLeft(card).dy - list, 16);
+
+      // The regular layout's well keeps the card right under it.
+      await tester.pumpWidget(tabbed(bob, tab: SidebarTab.shared, phone: true));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(card).dy,
+        tester.getBottomLeft(find.byType(SidebarSearchField)).dy,
+      );
       bob.dispose();
       await tester.pump(const Duration(seconds: 3));
     });
