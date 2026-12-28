@@ -19,6 +19,7 @@ import 'package:kapy_notes/data/task_library.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/ui/editor/note_field.dart';
 import 'package:kapy_notes/ui/editor/voice_chip.dart';
+import 'package:kapy_notes/ui/hidden_notes_gate.dart';
 import 'package:kapy_notes/ui/meetings/meeting_transcript.dart';
 import 'package:kapy_notes/ui/note_tabs.dart';
 import 'package:kapy_notes/ui/side_panel.dart';
@@ -109,6 +110,7 @@ Future<void> _pump(
   bool sidebar = false,
   KapyAi? kapyAi,
   bool tasks = false,
+  HiddenNotesGate? hiddenNotesGate,
 }) async {
   AppPlatform.debugTargetPlatformOverride = platform;
   addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
@@ -139,9 +141,28 @@ Future<void> _pump(
       shortcuts: shortcuts,
       kapyAi: kapyAi,
       tasks: library,
+      hiddenNotesGate: hiddenNotesGate,
     ),
   );
   await tester.pumpAndSettle();
+}
+
+/// Hidden Notes that open without asking.
+class _OpenGate implements HiddenNotesGate {
+  @override
+  Future<bool> ensureConfigured(BuildContext context) async => true;
+
+  @override
+  Future<bool> unlock(BuildContext context) async => true;
+
+  @override
+  Future<bool> isConfigured() async => true;
+
+  @override
+  Future<bool> usesPin() async => false;
+
+  @override
+  Future<bool> changePin(BuildContext context) async => false;
 }
 
 Finder get _panel => find.byType(VoiceNoteView);
@@ -223,6 +244,26 @@ void main() {
   tearDown(() => kapyAiAvailable = wasAvailable);
 
   final mac = TargetPlatformVariant.only(TargetPlatform.macOS);
+
+  testWidgets('a recording in Hidden Notes goes with them when they lock, '
+      'and never stays beside another note', (tester) async {
+    _noteWithRecording('Plain');
+    final secret = _noteWithRecording('Secret');
+    notes.hide(secret);
+    await _pump(tester, sidebar: true, hiddenNotesGate: _OpenGate());
+    await _press(tester, ShortcutAction.toggleHiddenFolder);
+    expect(find.text('Secret'), findsWidgets);
+    await _openChip(tester);
+    expect(_panel, findsOneWidget);
+
+    // A computer's window put away locks Hidden Notes.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pumpAndSettle();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.text('Secret'), findsNothing);
+    expect(_panel, findsNothing, reason: 'what Hidden Notes hold is put away');
+  }, variant: mac);
 
   testWidgets('opens beside the note, which stays in view and keeps the '
       'keyboard', (tester) async {

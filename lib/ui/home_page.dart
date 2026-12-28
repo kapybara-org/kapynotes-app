@@ -2772,16 +2772,22 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   /// Follows the notes: a recording or a meeting deleted, here or on another
-  /// device, or its note gone, takes its panel with it.
+  /// device, or its note gone, takes its panel with it, and so does one in
+  /// Hidden Notes once they lock: what they hold never stays on screen.
   void _followVisit() {
-    if (_voicePanel.value case final at? when _voiceRefAt(at) == null) {
+    if (_voicePanel.value case final at?
+        when _voiceRefAt(at) == null || _lockedAway(at.noteId)) {
       _closeVisit();
     }
     if (_meetingTranscript.value case final at?
-        when _meetingRefAt(at) == null) {
+        when _meetingRefAt(at) == null || _lockedAway(at.noteId)) {
       _closeVisit();
     }
   }
+
+  /// Whether [noteId] is in Hidden Notes while they are locked.
+  bool _lockedAway(String noteId) =>
+      !_hiddenMode && (widget.notes.byId(noteId)?.isHidden ?? false);
 
   /// [page] with [panel] on the right, as Kapy AI's is: beside the page
   /// while it leaves the page as wide as Kapy AI's panel, over the whole
@@ -5556,6 +5562,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       _archiveQuery = '';
       _backFromShown(previous);
     });
+    _followVisit();
     widget.prefs.lastOpenedNoteId = _selectedId;
   }
 
