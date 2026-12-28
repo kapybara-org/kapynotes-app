@@ -24,6 +24,7 @@ class MainFlutterWindow: NSWindow {
   private var reduceTransparencyChannel: FlutterMethodChannel?
   private var updaterChannel: FlutterMethodChannel?
   private var toolRunnerChannel: FlutterMethodChannel?
+  private var oneCopyChannel: FlutterMethodChannel?
   private var permissionsChannel: FlutterMethodChannel?
   private var appleCalendar: AppleCalendar?
   private var screenCaptureChannel: FlutterMethodChannel?
@@ -88,6 +89,9 @@ class MainFlutterWindow: NSWindow {
 
     RegisterGeneratedPlugins(registry: flutterViewController)
     fileKeychainChannel = FileKeychain.register(
+      with: flutterViewController.engine.binaryMessenger
+    )
+    oneCopyChannel = OneCopy.register(
       with: flutterViewController.engine.binaryMessenger
     )
     loginItemChannel = LoginItem.register(

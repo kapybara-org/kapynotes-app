@@ -22,6 +22,7 @@ import 'calendar/calendar_source.dart';
 import 'calendar/next_meetings.dart';
 import 'calendar/upcoming_meetings.dart';
 import 'core/app_zoom.dart';
+import 'core/copy_guard.dart';
 import 'core/deep_links.dart';
 import 'core/desktop_integration.dart';
 import 'core/escape_key.dart';
@@ -81,6 +82,10 @@ Future<void> main([List<String> args = const []]) async {
     holdFocusWhileInactive(WidgetsBinding.instance.platformDispatcher);
   }
   EscapeKey.install();
+
+  // Before anything reads or writes the notes: one copy at a time, and none
+  // that would lose something a newer copy wrote.
+  if (AppPlatform.isDesktop && !await CopyGuard.letsThisCopyOpen()) return;
 
   // Flutter otherwise retains up to 100 MB of decoded images globally. Note
   // previews are durable on disk and cheap to decode again, so a smaller
