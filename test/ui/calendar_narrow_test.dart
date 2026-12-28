@@ -118,6 +118,25 @@ void main() {
       expect(key('calendar-week-day-stacked-10'), findsOneWidget);
       expect(whole(tester, key('calendar-page-title')), isTrue);
     }, variant: onMac);
+
+    testWidgets("it stands at 17, the page name's size, where its form fits "
+        'whole at it, and a size down where only that keeps the weekday', (
+      tester,
+    ) async {
+      double size() =>
+          tester.widget<Text>(key('calendar-page-title')).style!.fontSize!;
+      for (final width in [600.0, 716.0, 1100.0]) {
+        await narrow(tester, width);
+        expect(title(tester), 'Thursday 10 December', reason: '$width wide');
+        expect(size(), 17, reason: '$width wide');
+      }
+      await narrow(tester, 400);
+      expect(title(tester), 'Thu 10');
+      expect(size(), 15);
+      await narrow(tester, 400, view: CalendarView.week);
+      expect(title(tester), 'Dec');
+      expect(size(), 17);
+    }, variant: onMac);
   });
 
   group('Day, Week and Month', () {

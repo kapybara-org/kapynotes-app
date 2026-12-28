@@ -224,9 +224,12 @@ double _widthOf(BuildContext context, String text, TextStyle style) {
 
 /// The page's title over its view, in the longest form that fits whole:
 /// "Thursday 10 December", "Thu 10 Dec", "Thu 10" or "10" for a day, and
-/// "December 2026", "Dec 2026" or "Dec" for a week or a month. Never cut
-/// short: with room for none, it shows none, and a screen reader still
-/// hears it whole.
+/// "December 2026", "Dec 2026" or "Dec" for a week or a month. It stands at
+/// the page name's size wherever that form fits whole at it, and a size down
+/// where only the smaller size keeps it, so it never gives up words to be
+/// larger, and the row's right end makes room for it as at the smaller
+/// size. Never cut short: with room for none, it shows none, and a screen
+/// reader still hears it whole.
 class CalendarPageTitle extends StatelessWidget implements ToolbarCrumb {
   const CalendarPageTitle({super.key, required this.memory});
 
@@ -234,8 +237,12 @@ class CalendarPageTitle extends StatelessWidget implements ToolbarCrumb {
 
   static const double _inset = 6;
 
-  static TextStyle _style(Color color) =>
-      TextRole.headline.inColor(color, touch: false);
+  static TextStyle _style(
+    bool large, [
+    Color color = const Color(0xFF000000),
+  ]) => large
+      ? TextRole.headline.inColor(color, touch: false)
+      : TextRole.title.inColor(color, touch: false);
 
   /// The title's forms, longest first.
   static List<String> forms(CalendarView view, DateTime day) {
@@ -251,9 +258,8 @@ class CalendarPageTitle extends StatelessWidget implements ToolbarCrumb {
     return ['${monthName(day)} ${day.year}', '$month ${day.year}', month];
   }
 
-  double _width(BuildContext context, String form) =>
-      (_inset + _widthOf(context, form, _style(const Color(0xFF000000))))
-          .ceilToDouble();
+  double _width(BuildContext context, String form, {bool large = false}) =>
+      (_inset + _widthOf(context, form, _style(large))).ceilToDouble();
 
   @override
   double leastWidth(BuildContext context) =>
@@ -264,15 +270,21 @@ class CalendarPageTitle extends StatelessWidget implements ToolbarCrumb {
       _width(context, forms(memory.view, memory.day).last);
 
   @override
+  double? largeWidth(BuildContext context) => null;
+
+  @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: memory,
     builder: (context, _) => LayoutBuilder(
       builder: (context, box) {
         final all = forms(memory.view, memory.day);
-        final form = all.firstWhere(
-          (form) => _width(context, form) <= box.maxWidth,
-          orElse: () => '',
+        int fits({required bool large}) => all.indexWhere(
+          (form) => _width(context, form, large: large) <= box.maxWidth,
         );
+        final small = fits(large: false);
+        final larger = fits(large: true);
+        final large = larger >= 0 && larger == small;
+        final form = small < 0 ? '' : all[small];
         return Padding(
           padding: const EdgeInsets.only(left: _inset),
           child: Semantics(
@@ -285,7 +297,7 @@ class CalendarPageTitle extends StatelessWidget implements ToolbarCrumb {
               maxLines: 1,
               softWrap: false,
               overflow: TextOverflow.clip,
-              style: _style(context.palette.textPrimary),
+              style: _style(large, context.palette.textPrimary),
             ),
           ),
         );

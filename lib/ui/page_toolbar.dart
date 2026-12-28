@@ -85,7 +85,9 @@ abstract interface class ToolbarCrumb {
   /// The least width of its large form, at the page name's size, which it
   /// takes only while the row's right end stands whole beside it, so it
   /// steps down once as the row narrows, before anything else gives way.
-  double largeWidth(BuildContext context);
+  /// None where it has one size, as Calendar's title, which takes its
+  /// longest form that fits instead.
+  double? largeWidth(BuildContext context);
 }
 
 /// The window's one toolbar row over the page (Liquid Glass, Final M1): the
@@ -920,6 +922,12 @@ class PageToolbar extends StatelessWidget {
     final folded = RowFold.of(context);
     final right = _right(context);
     final whole = _RowWhole();
+    final crumbLarge = switch (crumb) {
+      final ToolbarCrumb measured when tabs == null => measured.largeWidth(
+        context,
+      ),
+      _ => null,
+    };
     return Padding(
       padding: EdgeInsets.only(
         // Past the list's pane, the row starts at the page's edge.
@@ -950,10 +958,10 @@ class PageToolbar extends StatelessWidget {
                       : tabs != null
                       ? _BesideDay(child: tabs)
                       : FadesUnder(
-                          child: switch (crumb) {
-                            final ToolbarCrumb measured => _CrumbRoom(
+                          child: switch ((crumb, crumbLarge)) {
+                            (final crumb?, final large?) => _CrumbRoom(
                               whole: whole,
-                              large: measured.largeWidth(context),
+                              large: large,
                               child: crumb,
                             ),
                             _ => crumb ?? _pathOf(pathWidth),
