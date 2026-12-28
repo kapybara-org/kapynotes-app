@@ -101,6 +101,23 @@ class _ReadingAi extends FakeKapyAi {
   }
 }
 
+/// Where the keyboard's focus is, for a run that finds no keyboard: the app's
+/// lifecycle state, the primary focus, and Kapy AI's field.
+String _focusReport() {
+  final field = find.byKey(const ValueKey('kapy-ai-field'));
+  final fieldFocus = field.evaluate().isEmpty
+      ? null
+      : (field.evaluate().first.widget as TextField).focusNode;
+  final primary = FocusManager.instance.primaryFocus;
+  return 'lifecycle ${WidgetsBinding.instance.lifecycleState?.name}, '
+      'primary focus ${primary?.debugLabel ?? primary?.runtimeType}, '
+      'field ${fieldFocus == null
+          ? 'not built'
+          : fieldFocus.hasFocus
+          ? 'focused'
+          : 'not focused'}';
+}
+
 void main() {
   offlineBinding();
 
@@ -262,6 +279,13 @@ void main() {
           await tester.pump(const Duration(milliseconds: 100));
         }
         await tester.pump(const Duration(seconds: 1));
+        // Without the keyboard, the run's log says where the focus is: the
+        // phones app prints nowhere the run reads, so it goes as a warning.
+        if (tester.view.viewInsets.bottom == 0) {
+          await deviceAction(
+            'warn:phone_share: no keyboard; ${_focusReport()}',
+          );
+        }
         await screenshot('share-sheet-question-iphone', device: true);
       } finally {
         stopped = await deviceAction('record-stop');
