@@ -358,12 +358,13 @@ class _SidebarGroupLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Larger text: the name wraps whole rather than stopping at "…".
+    // Larger text: the name wraps whole rather than stopping at "…", and
+    // keeps "Kapy AI" together.
     final whole = textEnlarged(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
       child: Text(
-        label,
+        whole ? label.replaceAll('Kapy AI', 'Kapy\u00A0AI') : label,
         maxLines: whole ? null : 1,
         overflow: whole ? null : TextOverflow.ellipsis,
         style: TextRole.meta.style(context.palette, touch: false),

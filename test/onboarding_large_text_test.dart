@@ -169,6 +169,12 @@ void main() {
         overflows.found.clear();
         await tester.pump();
 
+        expect(
+          find.text(
+            screen.scale > 1 ? 'Voice and Kapy\u00A0AI' : 'Voice and Kapy AI',
+          ),
+          findsOneWidget,
+        );
         final section = find.byKey(const ValueKey('settings-section-voice'));
         await expectWhole(
           tester,
