@@ -30,14 +30,14 @@ name: Mac open check
 on:
   push:
     branches:
-      - kapy116/mac-open-check-1381b
+      - kapy116/mac-open-check-1381c
 
 permissions:
   actions: read
   contents: read
 
 env:
-  RUN_ID: '52291122507'
+  RUN_ID: '52225986070'
   ARTIFACT: macos
   # yes for a release's notarized DMG; no for Desktop CI's macos-dmg-unsigned,
   # which opens without the quarantine mark and skips the control.
