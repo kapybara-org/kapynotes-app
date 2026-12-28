@@ -75,13 +75,16 @@ for pair in 'Stand-in Listener|com.example.kapy292.listener' 'Stand-in Call A|co
 done
 for db in "$system_db" "$user_db"; do
   [[ -f $db ]] || continue
-  # Kapy Notes itself, now that the user's database is there too.
+  # Kapy Notes itself, now that the user's database is there too, and the
+  # calls' sound, which it hears through a tap now that they play on
+  # another device.
   grant "$db" kTCCServiceMicrophone "$app_id" 0 "$app_req"
+  grant "$db" kTCCServiceAudioCapture "$app_id" 0 "$app_req"
   for c in /bin/bash /opt/hca/hosted-compute-agent /usr/local/opt/runner/provisioner/provisioner; do
     grant "$db" kTCCServiceMicrophone "$c" 1 NULL
   done
-  echo "microphone grants in $db:"
-  sudo sqlite3 "$db" "SELECT client, auth_value FROM access WHERE service = 'kTCCServiceMicrophone';"
+  echo "grants in $db:"
+  sudo sqlite3 "$db" "SELECT service, client, auth_value FROM access WHERE service IN ('kTCCServiceMicrophone', 'kTCCServiceAudioCapture');"
 done
 launchctl kickstart -k "gui/$(id -u)/com.apple.tccd" 2>/dev/null || true
 sudo killall tccd 2>/dev/null || true

@@ -669,8 +669,13 @@ class MeetingRecorder extends ValueNotifier<MeetingRecorderState> {
       _set(const NotRecording());
       _askNext();
     } else if (state is InProgress && state.call == app) {
-      // Another call still on keeps the recording going, as its call.
-      final other = _live.where((call) => !_ending.containsKey(call));
+      // Another call still on keeps the recording going, as its call,
+      // unless it was said no to.
+      final other = _live.where(
+        (call) =>
+            !_ending.containsKey(call) &&
+            !_declined.any((no) => no == call || _sameApp(no, call)),
+      );
       if (other.isNotEmpty) {
         _set(state.copyWith(call: other.first));
       } else if (stopWithCall?.call() ?? true) {
