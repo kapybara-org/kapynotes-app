@@ -673,6 +673,9 @@ class Sidebar extends StatelessWidget {
                   _pickBar(context),
                 Expanded(
                   child: _BelowInvitations(
+                    // With no well over them, a phone's invitations start
+                    // where a notebook page's first card does.
+                    top: phone && !searchField ? 16 : 0,
                     invitations:
                         !_specialMode &&
                             sharing != null &&
@@ -4003,10 +4006,17 @@ class _InvitationCard extends StatelessWidget {
 /// height, so a few invitations in a short window cannot push the list, and
 /// the footer under it, off the screen.
 class _BelowInvitations extends StatelessWidget {
-  const _BelowInvitations({required this.invitations, required this.child});
+  const _BelowInvitations({
+    required this.invitations,
+    required this.child,
+    this.top = 0,
+  });
 
   final Widget? invitations;
   final Widget child;
+
+  /// The room over [invitations].
+  final double top;
 
   @override
   Widget build(BuildContext context) {
@@ -4018,7 +4028,10 @@ class _BelowInvitations extends StatelessWidget {
           if (invitations != null)
             ConstrainedBox(
               constraints: BoxConstraints(maxHeight: constraints.maxHeight / 2),
-              child: SingleChildScrollView(child: invitations),
+              child: SingleChildScrollView(
+                padding: EdgeInsets.only(top: top),
+                child: invitations,
+              ),
             ),
           Expanded(key: const ValueKey('sidebar-note-list'), child: child),
         ],
