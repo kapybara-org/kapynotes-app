@@ -323,6 +323,18 @@ class _SplitViewState extends State<SplitView>
         }
         final inPlace = _inPlace.value.clamp(0.0, 1.0);
         final paneEnd = (hidden ? _paneEndShown : besideEnd) * inPlace;
+        // Where the pane's end comes to rest once the springs settle.
+        final settledEnd =
+            (hidden
+                ? _paneEndShown
+                : inset +
+                      widget.railWidth +
+                      (overlay || _dragging && !beside
+                          ? 0
+                          : _dragging
+                          ? width
+                          : width * _open.target.clamp(0.0, 1.0))) *
+            _inPlace.target.clamp(0.0, 1.0);
         // How much of the pane is in the window: all of it beside the body,
         // and while it is put away, as much as has slid back over the body.
         final there = math.max(inPlace, _over.value.clamp(0.0, 1.0));
@@ -383,7 +395,11 @@ class _SplitViewState extends State<SplitView>
           body = FocusTraversalOrder(
             order: const NumericFocusOrder(1),
             child: FocusTraversalGroup(
-              child: PageStart(start: paneEnd, child: body),
+              child: PageStart(
+                start: paneEnd,
+                settled: settledEnd,
+                child: body,
+              ),
             ),
           );
           pane = FocusTraversalOrder(
@@ -503,16 +519,30 @@ class _SplitViewState extends State<SplitView>
 /// across from the window's left, and what is under it keeps to the page
 /// with [PastPane].
 class PageStart extends InheritedWidget {
-  const PageStart({super.key, required this.start, required super.child});
+  const PageStart({
+    super.key,
+    required this.start,
+    double? settled,
+    required super.child,
+  }) : settled = settled ?? start;
 
   final double start;
+
+  /// Where [start] comes to rest while the pane springs open or shut: what
+  /// is laid out by the page's width once it has settled decides by this.
+  final double settled;
 
   /// Zero where the body stands beside the pane.
   static double of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<PageStart>()?.start ?? 0;
 
+  /// Where the page will start once the pane has settled ([settled]).
+  static double settledOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<PageStart>()?.settled ?? 0;
+
   @override
-  bool updateShouldNotify(PageStart oldWidget) => start != oldWidget.start;
+  bool updateShouldNotify(PageStart oldWidget) =>
+      start != oldWidget.start || settled != oldWidget.settled;
 }
 
 /// [child] kept to the page, clear of the pane, in a body under the row.
