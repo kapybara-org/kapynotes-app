@@ -1150,7 +1150,7 @@ class _VoiceNoteViewState extends State<VoiceNoteView> {
 }
 
 /// A transcript's words: [TextRole.body].
-TextStyle _reading(Color color) => TextRole.body.inColor(color);
+TextStyle _reading(Color color) => TextRole.reading.inColor(color);
 
 /// "English" for "en": a transcript's language by name where the app has
 /// one, its code otherwise.

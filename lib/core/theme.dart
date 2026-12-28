@@ -1491,8 +1491,8 @@ class AppTypeScale {
   static double get display => _touch ? 34 : 32;
 
   /// What a task's or the Calendar's pane holds, named over it: a task's
-  /// words, a meeting's or a note's name. Set semibold, 5 more for its line.
-  static double get paneTitle => _touch ? 22 : 17;
+  /// words, a meeting's or a note's name: [TextRole.headline].
+  static double get paneTitle => TextRole.headline.size;
 }
 
 /// Geist's tracking by size: tighter as text grows, a little open at 13 and
@@ -1767,6 +1767,10 @@ enum TextRole {
   /// A page's own title in the content: a notebook's page, the notebooks.
   pageTitle,
 
+  /// The page's name in the bar over it, Calendar's day or month and Tasks'
+  /// Today, and what a task's or a meeting's pane is about.
+  headline,
+
   /// A dialog's, a sheet's, a pane's or a Settings page's title.
   title,
 
@@ -1780,8 +1784,12 @@ enum TextRole {
   row,
 
   /// Sentences people read: a dialog's or a notice's words, an empty page's
-  /// hint, an answer.
+  /// hint.
   body,
+
+  /// Words read at length: Kapy AI's answers, a voice note's summary and its
+  /// transcript. A step up from [body], on a longer line.
+  reading,
 
   /// What a control says: buttons, menu items, fields, tabs, segments.
   control,
@@ -1818,11 +1826,13 @@ enum TextRole {
 
   double sizeOn({bool? touch}) => switch (this) {
     pageTitle => 28,
+    headline => _pick(17, 17, 22, touch),
     title => _pick(15, 16, 17, touch),
     heading => _pick(13, 13, 17, touch),
     groupHeading => _pick(12, 12, 13, touch),
     row => _pick(14, 14, 16, touch),
     body => _pick(13, 14, 15, touch),
+    reading => _pick(14, 15, 15, touch),
     control => _pick(13, 14, 15, touch),
     secondary => _pick(12, 13, 14, touch),
     meta => _pick(12, 13, 13, touch),
@@ -1832,11 +1842,13 @@ enum TextRole {
   /// The line box each sits on.
   double lineOn({bool? touch}) => switch (this) {
     pageTitle => 36,
+    headline => _pick(22, 22, 28, touch),
     title => _pick(20, 22, 22, touch),
     heading => _pick(16, 16, 22, touch),
     groupHeading => _pick(16, 16, 18, touch),
     row => _pick(18, 18, 21, touch),
     body => _pick(18, 20, 20, touch),
+    reading => _pick(21, 22, 22, touch),
     control => _pick(16, 18, 20, touch),
     secondary => _pick(16, 18, 19, touch),
     meta => _pick(16, 18, 18, touch),
@@ -1844,17 +1856,22 @@ enum TextRole {
   };
 
   double weightOn({bool? touch}) => switch (this) {
-    pageTitle || title || heading => AppWeight.semibold,
+    pageTitle || headline || title || heading => AppWeight.semibold,
     groupHeading =>
       (touch ?? !AppPlatform.hasPointer) ? AppWeight.regular : AppWeight.medium,
     row => AppWeight.medium,
-    body || control || secondary || meta || label => AppWeight.regular,
+    body ||
+    reading ||
+    control ||
+    secondary ||
+    meta ||
+    label => AppWeight.regular,
   };
 
   /// The ink it takes unless a place says otherwise.
   Color colorOf(CalcPalette palette) => switch (this) {
-    pageTitle || title || heading => palette.textHeading,
-    row || body || control => palette.textPrimary,
+    pageTitle || headline || title || heading => palette.textHeading,
+    row || body || reading || control => palette.textPrimary,
     groupHeading || secondary => palette.textSecondary,
     meta || label => palette.textTertiary,
   };

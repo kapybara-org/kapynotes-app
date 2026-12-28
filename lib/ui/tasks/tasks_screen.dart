@@ -3971,9 +3971,11 @@ class _PhoneTaskRow extends StatelessWidget {
 }
 
 /// The band over Today on a window: "Today" or the note's name, then the
-/// date, which stays whole while a note's name shortens, as far as "Today"
-/// is wide. With less room than that, the date gives way: "Today" says the
-/// day already (rc-log741 add.8).
+/// date, at the page name's size wherever both fit whole in the room the
+/// row's right end leaves, as Calendar's title. With less, both step down to
+/// the bar's size, and the date stays whole while a note's name shortens, as
+/// far as "Today" is wide. With less room than that, the date gives way:
+/// "Today" says the day already (rc-log741 add.8).
 class TasksTodayCrumb extends StatelessWidget implements ToolbarCrumb {
   const TasksTodayCrumb({
     super.key,
@@ -3991,29 +3993,53 @@ class TasksTodayCrumb extends StatelessWidget implements ToolbarCrumb {
 
   static const double _gap = 9;
 
-  /// "Today", or as much of a note's name as "Today" takes, then the date.
+  /// "Today", or as much of a note's name as "Today" takes, then the date,
+  /// at the bar's size.
   @override
   double leastWidth(BuildContext context) =>
       (_shortest(context) +
               _gap +
-              _width(context, SidebarTimestamp.dayAndDate(now)))
+              _width(context, SidebarTimestamp.dayAndDate(now), _date(false)))
           .ceilToDouble();
 
-  /// "Today", or as much of a note's name as "Today" takes.
+  /// "Today", or as much of a note's name as "Today" takes, at the bar's
+  /// size.
   @override
   double shortestWidth(BuildContext context) =>
       _shortest(context).ceilToDouble();
 
-  double _shortest(BuildContext context) =>
-      math.min(_width(context, title), _width(context, 'Today'));
+  double _shortest(BuildContext context) => math.min(
+    _width(context, title, _name(false)),
+    _width(context, 'Today', _name(false)),
+  );
 
-  double _width(BuildContext context, String text) {
+  /// The whole name and the date at the page name's size.
+  @override
+  double largeWidth(BuildContext context) =>
+      (_width(context, title, _name(true)) +
+              _gap +
+              _width(context, SidebarTimestamp.dayAndDate(now), _date(true)))
+          .ceilToDouble();
+
+  static TextStyle _name(bool large, [Color color = const Color(0xFF000000)]) =>
+      large
+      ? TextRole.headline.inColor(color, touch: false)
+      : TextRole.body.inColor(color, weight: AppWeight.semibold, touch: false);
+
+  static TextStyle _date(bool large, [Color color = const Color(0xFF000000)]) =>
+      large
+      ? TextRole.headline.inColor(
+          color,
+          weight: AppWeight.regular,
+          touch: false,
+        )
+      : TextRole.body.inColor(color, touch: false);
+
+  double _width(BuildContext context, String text, TextStyle style) {
     final painter = TextPainter(
       text: TextSpan(
         text: text,
-        style: DefaultTextStyle.of(context).style.merge(
-          TextRole.body.inColor(const Color(0xFF000000), touch: false),
-        ),
+        style: DefaultTextStyle.of(context).style.merge(style),
       ),
       textDirection: TextDirection.ltr,
       textScaler: MediaQuery.textScalerOf(context),
@@ -4028,15 +4054,16 @@ class TasksTodayCrumb extends StatelessWidget implements ToolbarCrumb {
   Widget build(BuildContext context) {
     final ink = TaskInk.of(context);
     final scope = ofNote ? TaskNoteScope.maybeOf(context) : null;
-    final name = Text(
-      title,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: TextRole.body.inColor(ink.text, touch: false),
-    );
     return LayoutBuilder(
       builder: (context, box) {
-        final dated = box.maxWidth >= leastWidth(context);
+        final large = box.maxWidth >= largeWidth(context);
+        final dated = large || box.maxWidth >= leastWidth(context);
+        final name = Text(
+          title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: _name(large, ink.text),
+        );
         return Row(
           key: const ValueKey('tasks-band-title'),
           mainAxisSize: MainAxisSize.min,
@@ -4067,7 +4094,7 @@ class TasksTodayCrumb extends StatelessWidget implements ToolbarCrumb {
               Text(
                 SidebarTimestamp.dayAndDate(now),
                 maxLines: 1,
-                style: TextRole.body.inColor(ink.quiet, touch: false),
+                style: _date(large, ink.quiet),
               ),
             ],
           ],
@@ -4109,6 +4136,14 @@ class TasksBandActions extends StatelessWidget {
       final room = ToolbarActionsRoom.of(context);
       final least = room == ActionsRoom.least;
       final iconOnly = least || room == ActionsRoom.shorter;
+      String said(int done) => switch (room) {
+        ActionsRoom.whole => '$done of $total done today',
+        ActionsRoom.short => '$done of $total done',
+        _ => '$done of $total',
+      };
+      final countStyle = TextRole.secondary
+          .inColor(ink.quiet, touch: false)
+          .copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
       return Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -4124,18 +4159,17 @@ class TasksBandActions extends StatelessWidget {
             ),
             const SizedBox(width: 6),
             ExcludeSemantics(
-              child: Text(
-                switch (room) {
-                  ActionsRoom.whole => '$done of $total done today',
-                  ActionsRoom.short => '$done of $total done',
-                  _ => '$done of $total',
-                },
-                key: const ValueKey('tasks-done-today'),
-                style: TextRole.secondary
-                    .inColor(ink.quiet, touch: false)
-                    .copyWith(
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
+              // As wide as its widest count, so ticking a task never moves
+              // what stands beside it or sets the page's name a size down.
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  minWidth: _countWidth(context, said(total), countStyle),
+                ),
+                child: Text(
+                  said(done),
+                  key: const ValueKey('tasks-done-today'),
+                  style: countStyle,
+                ),
               ),
             ),
           ],
@@ -4171,6 +4205,21 @@ class TasksBandActions extends StatelessWidget {
       );
     },
   );
+}
+
+double _countWidth(BuildContext context, String text, TextStyle style) {
+  final painter = TextPainter(
+    text: TextSpan(
+      text: text,
+      style: DefaultTextStyle.of(context).style.merge(style),
+    ),
+    textDirection: TextDirection.ltr,
+    textScaler: MediaQuery.textScalerOf(context),
+    maxLines: 1,
+  )..layout();
+  final width = painter.width;
+  painter.dispose();
+  return width;
 }
 
 /// The least of the page the list keeps beside the note; narrower, the
