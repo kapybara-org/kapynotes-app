@@ -8803,6 +8803,35 @@ void main() {
       expect(openNoteBody(tester), blank.body.trimRight());
     });
 
+    testWidgets('a new note is written on the day picked, and on today when '
+        "the day came with a note opened from the list (KAP-1049)", (
+      tester,
+    ) async {
+      final days = NoteDayStore(store);
+      await days.load();
+      await library(tester, days: days);
+      Note made() => notes.allNotes.singleWhere((note) => note.isEmpty);
+
+      await tap(tester, find.widgetWithText(NoteRow, 'Standup notes'));
+      expect(picked(tester), 18, reason: "the note's day comes with it");
+      await pressShortcut(
+        tester,
+        ShortcutPrefs.defaultFor(ShortcutAction.newNote)!,
+      );
+      final first = made();
+      expect(days.shownDayOf(first.id), isNull);
+      expect(headings(tester).first, 'Today');
+      await tester.enterNote('Written today');
+      await tester.pumpAndSettle();
+
+      await pick(tester, 18);
+      await pressShortcut(
+        tester,
+        ShortcutPrefs.defaultFor(ShortcutAction.newNote)!,
+      );
+      expect(days.shownDayOf(made().id), DateTime(2026, 11, 18));
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
     /// The tab on the row titled [title].
     Finder tabOf(String title) => find
         .ancestor(

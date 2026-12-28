@@ -1219,6 +1219,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           ?.id,
     );
     if (moved && _pickedDay != day) _pickedDay = null;
+    if (picked) {
+      _dayChosen = day;
+    } else if (moved && _dayChosen != day) {
+      _dayChosen = null;
+    }
     return moved;
   }
 
@@ -1236,11 +1241,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   /// Gives [id], a note just made, the day shown, where that isn't today: it
-  /// is written on the day picked.
+  /// is written on the day picked. On a computer only a day the person
+  /// picked, in the week or its month ([_dayChosen]): a day shown because a
+  /// note of it was opened is no pick, and the note is today's.
   void _writeOnShownDay(String id) {
     if (widget.days == null) return;
     final day = _shownDate;
-    if (day != _todayShown) widget.days?.startOn(id, day);
+    if (day != _todayShown && (!AppPlatform.isDesktop || day == _dayChosen)) {
+      widget.days?.startOn(id, day);
+    }
   }
 
   /// Coming back to the app on a day after the one it last started on does
@@ -3780,6 +3789,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// notes. Null while none is.
   DateTime? _pickedDay;
 
+  /// The day the person last picked in the week or its month, the one shown
+  /// already included, until another day is shown. Null while the day shown
+  /// came with a note opened from it, or is today.
+  DateTime? _dayChosen;
+
   /// The note a desktop's list opens its folded month and year for: one
   /// opened from search, a link, a task or Pinned. A note opened
   /// any other way leaves them folded, the card holding its day outlined.
@@ -3793,6 +3807,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Picking the day shown already changes nothing while it has tabs of its
   /// own; with none, its notes open.
   void _pickDay(DateTime day, List<Note> notes) {
+    _dayChosen = day;
     if (day == _shownDate && _dayHasTabs) return;
     setState(() {
       _leavePinned();
