@@ -30,7 +30,7 @@ name: Mac open check
 on:
   push:
     branches:
-      - kapy116/mac-open-check-1381
+      - kapy116/mac-open-check-1381b
 
 permissions:
   actions: read
@@ -354,195 +354,51 @@ jobs:
           if within 20 /tmp/wins | grep -qE "pid=$pid[[:space:]]+layer=0"; then echo "its window is on screen"; else echo "NO WINDOW of pid $pid on screen"; ok=0; fi
           after=$(reports)
           if [ "$before" != "$after" ]; then echo "NEW CRASH REPORT:"; comm -13 <(echo "$before") <(echo "$after"); ok=0; else echo "no crash report"; fi
-          step "Kapy AI, Tasks and Focus mode (print only, 1.38.0)"
+          step "Keyboard after Quick find (focused rerun, 1.38.1)"
           after_reports=$(reports)
-          front
-          echo "first window: $(frame)"
-          code 53; sleep 3; front
-          pic 6a-first-window
-          echo "-- a new note with ⌘N, Kapy AI with ⌘J, at the first window's width"
-          keys n "command down"; sleep 2; typed "Kapy AI at 600"; sleep 2
-          pic 6b-note
-          keys j "command down"; sleep 5
-          pic 6c-note-kapy-ai
-          ax find "Kapy AI"; ax find "Ask, or ask"
-          code 53; sleep 2
-          echo "-- the same at 400 wide"
-          h=$(frame | awk -F', ' '{print $4}'); se "set size of window 1 to {400, ${h:-662}}"; sleep 3
-          pic 6d-note-400
-          keys j "command down"; sleep 5
-          pic 6e-note-400-kapy-ai
-          ax find "Ask, or ask"
-          code 53; sleep 2
-          echo "-- Tasks at 400 (⌥⌘2), a task with ⇧⌘N, opened, then Kapy AI"
-          osa 'tell application "System Events" to key code 19 using {command down, option down}'; sleep 3
-          keys n "command down, shift down"; sleep 2; typed "Call the installer"; code 36; sleep 3
-          pic 6f-tasks-400
-          code 53; sleep 1
-          if ! ax press "Call the installer"; then echo "no AX element for the task"; fi
-          sleep 3; pic 6g-task-open-400
-          keys j "command down"; sleep 5
-          pic 6h-task-400-kapy-ai
-          ax find "Ask Kapy"
-          code 53; sleep 2; code 53; sleep 2
-          echo "-- ⌥⌘1 after the task, Kapy AI and two Escapes (it stayed on Tasks in 1.38.0 part 1)"
-          ontasks() { ax find "0 of 1 done" | grep -q '^found'; }
-          osa 'tell application "System Events" to key code 18 using {command down, option down}'; sleep 3; shot 7x-opt-cmd-1
-          if ontasks; then
-            echo "⌥⌘1: STILL ON TASKS"
-            f=$(frame); cx=$(echo "$f" | awk -F', ' '{print int($1+$3/2)}'); cy=$(echo "$f" | awk -F', ' '{print int($2+$4-150)}')
-            echo "clicking the empty page at $cx, $cy"; ax at "$cx" "$cy"; sleep 2
-            osa 'tell application "System Events" to key code 18 using {command down, option down}'; sleep 3; shot 7y-click-then-opt-cmd-1
-            ontasks && echo "after a click on the page, ⌥⌘1: STILL ON TASKS" || echo "after a click on the page, ⌥⌘1 went to Notes"
-          else
-            echo "⌥⌘1: went to Notes"
-          fi
-          echo "opt-cmd-1 after the task steps: $(ontasks && echo 'still on Tasks' || echo 'left Tasks')" >> "$GITHUB_STEP_SUMMARY"
-          echo "-- Focus mode with ⇧⌘S, in Notes on the note, at 900 wide from the left edge"
-          ontasks && { ax press "notes | notes"; sleep 3; }
-          ax press "Kapy AI at 600"; sleep 3
-          se 'set position of window 1 to {0, 31}'; sleep 1; se 'set size of window 1 to {900, 600}'; sleep 3
-          ontasks && echo "STILL ON TASKS before Focus mode"
-          fbefore=$(ax find "Kapy AI at 600"); echo "before: $fbefore"
-          pic 7a-before-focus
-          keys s "command down, shift down"; sleep 4
-          echo "in focus: $(ax find "Kapy AI at 600")"
-          pic 7b-focus-on
-          keys s "command down, shift down"; sleep 4
-          fafter=$(ax find "Kapy AI at 600"); echo "after: $fafter"
-          pic 7c-focus-off
-          [ "${fbefore#found}" != "$fbefore" ] && [ "$fbefore" = "$fafter" ] && echo "focus: the note came back at its place" || echo "FOCUS: the note's title isn't where it was (or AX didn't find it); see 7a and 7c"
-          echo "kapy ai, tasks, focus: pictures 6a-6h, 7a-7c; focus $([ "${fbefore#found}" != "$fbefore" ] && [ "$fbefore" = "$fafter" ] && echo 'back at its place' || echo 'see 7a/7c')" >> "$GITHUB_STEP_SUMMARY"
-          [ "$(reports)" != "$after_reports" ] && { echo "CRASH REPORT during these steps:"; comm -13 <(echo "$after_reports") <(reports); }
-          echo "-- ⌥⌘2 and ⌥⌘1 from the note, three ways of pressing them (pictures 8-1 to 8-6)"
-          ontasks2() { ax find "New task" | grep -q "^found AXButton 'New task"; }
-          where() { ontasks2 && echo Tasks || echo "not Tasks"; }
-          n=0
-          for how in keystroke keycode cgevent; do
-            for d in 2 1; do
-              case "$d" in 2) kc=19 ;; 1) kc=18 ;; esac
-              if [ "$d" = 1 ] && ! ontasks2; then echo "($how ⌥⌘2 didn't reach Tasks; pressing the rail's Tasks)"; ax press "tasks | tasks" >/dev/null; sleep 2; fi
-              if [ "$d" = 2 ] && ontasks2; then ax press "notes | notes" >/dev/null; sleep 2; fi
-              case "$how" in
-                keystroke) keys "$d" "command down, option down" >/dev/null ;;
-                keycode) osa "tell application \"System Events\" to key code $kc using {command down, option down}" >/dev/null ;;
-                cgevent) /tmp/ax key "$kc" cmd,opt ;;
-              esac
-              sleep 3; n=$((n+1)); shot "8-$n-$how-opt-cmd-$d"; w=$(where); eval "r_${how}_$d=\"\$w\""; echo "$how ⌥⌘$d: now on $w"
-            done
-          done
-          echo "opt-cmd keys: $(grep -E '^(keystroke|keycode|cgevent) ⌥⌘' "$O/run.txt" | tr '\n' ';')" >> "$GITHUB_STEP_SUMMARY"
-          ax dump > "$O/ax-dump.txt"; echo "ax dump: $(wc -l < "$O/ax-dump.txt") lines"
-          step "Esc in full screen with Focus mode (print only, 1.38.1)"
-          fsq() { se 'get value of attribute "AXFullScreen" of window 1'; }
-          fsset() { se "set value of attribute \"AXFullScreen\" of window 1 to $1" >/dev/null; }
+          r_keycode_2=Tasks; r_keycode_1=Notes
           focusq() { m=$(osa 'tell application "System Events" to tell process "Kapy Notes" to get value of attribute "AXMenuItemMarkChar" of menu item "Focus Mode" of menu "View" of menu bar 1'); case "$m" in *✓*) echo on ;; *missing*|"") echo off ;; *) echo "? ($m)" ;; esac; }
           park() { /tmp/ax move 600 450; sleep 1; }
-          settingsq() { ax exact Appearance >/dev/null && echo open || echo closed; }
-          state() { echo "full screen $(fsq) | window $(frame) | system window $(within 20 /tmp/wins | grep -E "pid=$pid[[:space:]]+layer=0" | awk '{print $NF}' | tr '\n' ' ')| Focus mode $(focusq) | Settings $(settingsq)"; }
-          esc() {
-            local b a; park; b=$(state); /tmp/ax key 53 none; sleep 4; a=$(state)
-            if [ "$b" = "$a" ]; then echo "   (the CGEvent Esc changed nothing; pressing Esc again with System Events key code 53)"; code 53; sleep 4; a=$(state); fi
-            echo "$1: $a"; shot "$1"; eval "$2=\"\$a\""
-          }
-          log stream --style compact --level debug --predicate 'process == "Kapy Notes" OR (process == "WindowServer" AND eventMessage CONTAINS[c] "full")' > "$O/esc-log.txt" 2>&1 & lpid=$!
-          pid=$(pgrep -x "$exe" | head -1); front; code 53; sleep 1
-          keys n "command down"; sleep 2; typed "Esc check"; sleep 2
-          se 'set position of window 1 to {60, 60}'; se 'set size of window 1 to {900, 600}'; sleep 2
-          echo "start: $(state)"; shot 10-0-start
-          echo "-- W: Focus mode in a window, Esc"
-          park; keys s "command down, shift down"; sleep 3; park
-          echo "W0 Focus mode on, in a window: $(state)"; shot 10-w0-focus-window
-          esc 10-w1-esc W1
-          [ "$(focusq)" = on ] && { keys s "command down, shift down"; sleep 3; }
-          echo "-- A: Focus mode, full screen, Esc, Esc"
-          park; keys s "command down, shift down"; sleep 3; fsset true; sleep 5; park; sleep 2
-          echo "A0 Focus mode on, full screen: $(state)"; shot 10-a0-focus-full-screen
-          esc 10-a1-first-esc A1; esc 10-a2-second-esc A2
-          [ "$(fsq)" = true ] && esc 10-a3-extra-esc A3
-          [ "$(fsq)" = true ] && { fsset false; sleep 4; }
-          [ "$(focusq)" = on ] && { keys s "command down, shift down"; sleep 3; }
-          echo "-- B: Focus mode, full screen, Settings, Esc, Esc, Esc"
-          front; park; keys s "command down, shift down"; sleep 3; fsset true; sleep 5; park
-          keys "," "command down"; sleep 4
-          echo "B0 Focus mode on, full screen, Settings open: $(state)"; shot 10-b0-settings
-          esc 10-b1-first-esc B1; esc 10-b2-second-esc B2; esc 10-b3-third-esc B3
-          [ "$(fsq)" = true ] && esc 10-b4-extra-esc B4
-          [ "$(fsq)" = true ] && { fsset false; sleep 4; }
-          echo "-- C: Calendar, Focus mode off, no text field, full screen, Esc"
-          front; ax press "calendar | calendar" >/dev/null; sleep 3; fsset true; sleep 5; park
-          echo "C0 Calendar in full screen: $(state)"; shot 10-c0-calendar-full-screen
-          esc 10-c1-esc C1
-          [ "$(fsq)" = true ] && { fsset false; sleep 4; }
-          ax press "notes | notes" >/dev/null; sleep 2
-          kill "$lpid" 2>/dev/null
-          # With the caret in a note, Esc never leaves full screen, in 1.38.0 too
-          # (52267106602): the text field takes AppKit's cancel. C is where it leaves.
-          ok_w=$([[ "$W1" == "full screen false"*"Focus mode off"* ]] && echo yes || echo NO)
-          ok_a=$([[ "$A1" == "full screen true"*"Focus mode off"* ]] && echo yes || echo NO)
-          ok_b=$([[ "$B1" == "full screen true"*"Focus mode on | Settings closed" && "$B2" == "full screen true"*"Focus mode off"* ]] && echo yes || echo NO)
-          ok_c=$([[ "$C1" == "full screen false"* ]] && echo yes || echo NO)
-          echo "esc: W Esc ends Focus mode in a window: $ok_w"
-          echo "esc in a window: W $ok_w" >> "$GITHUB_STEP_SUMMARY"
-          echo "esc: A first Esc ends Focus mode in full screen: $ok_a; B Settings, then Focus mode, in full screen: $ok_b; C Calendar's Esc leaves full screen: $ok_c"
-          echo "esc in full screen: A $ok_a, B $ok_b, C $ok_c" >> "$GITHUB_STEP_SUMMARY"
-          echo "-- the app's and the window server's log around the presses: $(wc -l < "$O/esc-log.txt") lines"; grep -iE "full ?screen|escape|cancelOperation|keyDown" "$O/esc-log.txt" | tail -20
-
-          step "One colour for the rail and the panel beside it (print only, 1.38.1)"
-          dark() { osa "tell application \"System Events\" to tell appearance preferences to set dark mode to $1" >/dev/null; sleep 4; }
           listshown() { osa 'tell application "System Events" to tell process "Kapy Notes" to get name of every menu item of menu "View" of menu bar 1' | grep -q "Hide Notes List"; }
-          colours() {
-            local f="$O/$1.png" b bx by bw bh rx px y wx
-            b=$(ax exact Notes AXButton | head -1); echo "   rail's Notes: $b"
-            read bx by bw bh <<<"$(echo "$b" | sed -E 's/.* at ([0-9-]+),([0-9-]+) ([0-9]+)x([0-9]+).*/\1 \2 \3 \4/')"
-            wx=$(frame | awk -F', ' '{print $1}'); y=$(frame | awk -F', ' '{print $2+$4-150}')
-            rx=$((bx + bw / 2)); px=$((bx + bw + 40))
-            r=$(/tmp/ax px "$f" $((rx - 3)) $((y - 3)) 6 6); s=$(/tmp/ax px "$f" $((px - 3)) $((y - 3)) 6 6)
-            echo "$1: rail at $rx,$y: $r; beside at $px,$y: $s"
-            echo "   along y=$y: $(/tmp/ax row "$f" "$wx" $((wx + 420)) "$y")"
-            [ "${r%% *}" = "${s%% *}" ] && echo "$1: ONE colour (${r%% *})" || echo "$1: TWO COLOURS (rail ${r%% *}, beside ${s%% *})"
-            echo "colour $1: rail ${r%% *}, beside ${s%% *}" >> "$GITHUB_STEP_SUMMARY"
+          lst() { listshown && echo shown || echo hidden; }
+          frontapp() { osa 'tell application "System Events" to get name of first process whose frontmost is true'; }
+          keyfocus() { osa 'tell application "System Events" to tell process "Kapy Notes" to get {role, description} of (value of attribute "AXFocusedUIElement")' | cut -c1-100; }
+          listmenu() { osa 'tell application "System Events" to tell process "Kapy Notes" to click menu item 1 of menu "View" of menu bar 1' >/dev/null; }
+          focusmenu() { osa 'tell application "System Events" to tell process "Kapy Notes" to click menu item "Focus Mode" of menu "View" of menu bar 1' >/dev/null; }
+          probe() {
+            local b a
+            b=$(lst); keys s "command down"; sleep 3; a=$(lst)
+            echo "$1: frontmost $(frontapp) | focused: $(keyfocus) | ⌘S: list $b -> $a: $([ "$b" != "$a" ] && echo WORKS || echo 'DID NOTHING')"
+            echo "keys $1: $([ "$b" != "$a" ] && echo works || echo DEAD)" >> "$GITHUB_STEP_SUMMARY"
+            away; shot "$1"
+            [ "$b" != "$a" ] && { keys s "command down"; sleep 3; }
+            [ "$b" != "$a" ]
           }
           front; code 53; sleep 1
           se 'set position of window 1 to {0, 31}'; sleep 1; se 'set size of window 1 to {900, 600}'; sleep 2
-          for mode in light dark; do
-            [ $mode = dark ] && dark true || dark false
-            front; ax press "notes | notes" >/dev/null; sleep 3
-            listshown || { echo "   (the notes list was hidden; ⌘S)"; keys s "command down"; sleep 3; }
-            away; shot 11-notes-$mode; colours 11-notes-$mode
-            ax press "calendar | calendar" >/dev/null; sleep 4
-            away; shot 11-calendar-$mode; colours 11-calendar-$mode
-          done
-          dark false; front; ax press "notes | notes" >/dev/null; sleep 2
-
-          step "Quick find in a narrow window (print only, 1.38.1)"
-          for wd in 400 700; do
+          ax press "notes | notes" >/dev/null; sleep 2
+          keys n "command down"; sleep 2; typed "Quick find check"; sleep 2
+          probe 20-0-before-quick-find
+          n=0
+          for wd in 700 400 700; do
+            n=$((n+1)); tag="$n-$wd"
+            echo "-- round $n at $wd wide"
             se "set size of window 1 to {$wd, 600}"; sleep 3
-            keys k "command down"; sleep 3; away; shot 12-quick-find-$wd-empty
-            typed "there is very less space to type here"; sleep 3; away; shot 12-quick-find-$wd-typed
-            echo "quick find at $wd: field $(ax find 'there is very less space' | head -1)"
-            for h in Move Open "Ask Kapy" esc; do echo "   hint '$h': $(ax exact "$h" | head -2 | tr '\n' ' ')"; done
-            hints=$(ax exact Move >/dev/null && echo "↑↓ Move still shows" || echo "the hints are gone")
-            echo "quick find at $wd, typed: $hints"; echo "quick find at $wd: $hints" >> "$GITHUB_STEP_SUMMARY"
-            code 53; sleep 1; code 53; sleep 1
+            probe 20-$tag-a-resized
+            keys k "command down"; sleep 3; away; shot 12-qf-$tag-empty
+            typed "there is very less space to type here"; sleep 3; away; shot 12-qf-$tag-typed
+            echo "quick find $tag: field $(ax find 'there is very less space' | head -1)"
+            for h in Move Open "Ask Kapy" esc; do echo "   hint '$h': $(ax exact "$h" | head -1)"; done
+            echo "quick find $tag: $(ax find 'there is very less space' >/dev/null && echo open || echo 'NOT OPEN'), $(ax exact Move >/dev/null && echo 'Move hint still shows' || echo 'no Move hint')" | tee -a "$GITHUB_STEP_SUMMARY"
+            code 53; sleep 2; probe 20-$tag-b-one-esc || { front; probe 20-$tag-c-after-front || { ax click "Quick find check"; sleep 1; probe 20-$tag-d-after-click; }; }
+            code 53; sleep 2; probe 20-$tag-e-two-esc || { front; probe 20-$tag-f-after-front || { ax click "Quick find check"; sleep 1; probe 20-$tag-g-after-click; }; }
           done
           se 'set size of window 1 to {900, 600}'; sleep 2
 
-          step "File, View, Note and Window (print only, 1.38.1)"
-          front; code 53; sleep 1; ax press "notes | notes" >/dev/null; sleep 2; ax press "Esc check" >/dev/null; sleep 2
-          for m in File View Note Window; do
-            items=$(osa "tell application \"System Events\" to tell process \"Kapy Notes\" to get name of every menu item of menu \"$m\" of menu bar 1" | sed 's/missing value/—/g')
-            echo "menu $m: $items"
-            osa "tell application \"System Events\" to tell process \"Kapy Notes\" to click menu bar item \"$m\" of menu bar 1" >/dev/null; sleep 2
-            shot 13-menu-$(echo $m | tr A-Z a-z); code 53; sleep 1
-          done
-
-          step "The list slides open with the date at the left (print only, KAP-1058)"
+          step "The list slides open with the date at the left (KAP-1058, list moved from the View menu)"
           front; code 53; sleep 1
           se 'set position of window 1 to {0, 31}'; sleep 1; se 'set size of window 1 to {900, 600}'; sleep 2
           ax press "notes | notes" >/dev/null; sleep 2
-          listshown && { keys s "command down"; sleep 3; }
-          echo "list hidden: $(listshown && echo NO || echo yes)"; park; shot 14-0-list-hidden
           film() {
             local name=$1; shift
             rm -f "$O/$name.mov"
@@ -554,48 +410,27 @@ jobs:
           burst() { local name=$1; shift; "$@" & for i in $(seq 1 12); do screencapture -x -R 0,31,900,140 "$O/$name-$(printf %02d $i).png"; done; wait; }
           edge() { /tmp/ax move 900 400; sleep 0.3; /tmp/ax move 2 300; }
           away2() { /tmp/ax move 700 450; }
-          keyopen() { keys s "command down"; }
-          echo "-- pointing at the left edge, list hidden"
-          away2; sleep 2; film 14-a-edge-open edge; sleep 2; shot 14-a-after-edge; echo "after pointing: list $(listshown && echo shown || echo hidden)"
-          away2; sleep 3; shot 14-b-after-leaving
-          listshown && { keys s "command down"; sleep 3; }
-          echo "-- ⌘S opens the list, ⌘S shuts it"
-          film 14-c-key-open keyopen; sleep 2; shot 14-c-after-key-open
-          film 14-d-key-shut keyopen; sleep 2; shot 14-d-after-key-shut
-          echo "-- Focus mode, pointing at the left edge"
-          park; keys s "command down, shift down"; sleep 3
-          away2; sleep 2; film 14-e-focus-edge edge; sleep 1; shot 14-e-after-focus-edge
-          away2; sleep 3; code 53; sleep 2; [ "$(focusq)" = on ] && { keys s "command down, shift down"; sleep 3; }
-          burst 14-f-key-open-still keyopen; sleep 2; keys s "command down"; sleep 3
+          listshown && { listmenu; sleep 3; }
+          echo "list hidden: $(listshown && echo NO || echo yes)"; park; shot 14-0-list-hidden
+          echo "-- pointing at the left edge, list hidden, Focus mode $(focusq)"
+          away2; sleep 2; film 14-a-edge-open edge; sleep 2; shot 14-a-after-edge; echo "after pointing (Focus mode off): list $(lst)"
+          away2; sleep 3; shot 14-b-after-leaving; echo "after leaving the edge: list $(lst)"
+          listshown && { listmenu; sleep 3; }
+          echo "-- View menu opens the list, then shuts it"
+          film 14-c-menu-open listmenu; sleep 2; shot 14-c-after-menu-open; echo "after the View menu (open): list $(lst)"
+          film 14-d-menu-shut listmenu; sleep 2; shot 14-d-after-menu-shut; echo "after the View menu (shut): list $(lst)"
+          listshown && { listmenu; sleep 3; }
+          echo "-- ⌘S opens it"
+          front; film 14-g-key-open keys s "command down"; sleep 2; shot 14-g-after-key-open; echo "after ⌘S: list $(lst)"
+          listshown && { listmenu; sleep 3; }
+          echo "-- Focus mode from the View menu, pointing at the left edge"
+          focusmenu; sleep 3; echo "Focus mode: $(focusq)"
+          away2; sleep 2; film 14-e-focus-edge edge; sleep 1; shot 14-e-after-focus-edge; echo "after pointing in Focus mode: list $(lst)"
+          away2; sleep 3; [ "$(focusq)" = on ] && { focusmenu; sleep 3; }
+          listshown && { listmenu; sleep 3; }
+          burst 14-f-menu-open-still listmenu; sleep 2
           ls "$O" | grep -c '^14-' | sed 's/^/KAP-1058 files: /'
-
-          step "Full screen and the window's frame (print only, KAP-1024)"
-          se() { osa "tell application \"System Events\" to tell process \"Kapy Notes\" to $1"; }
-          frame() { se 'get {position, size} of window 1'; }
-          fs() { se 'get value of attribute "AXFullScreen" of window 1'; }
-          setfs() { se "set value of attribute \"AXFullScreen\" of window 1 to $1"; }
-          se 'set position of window 1 to {60, 60}'; se 'set size of window 1 to {900, 600}'; sleep 2
-          own=$(frame); echo "own frame, set to 900 x 600 at 60, 60: $own"; shot 5a-own-frame
-          echo "-- round 1: into full screen and out again"
-          setfs true; sleep 4; echo "in full screen ($(fs)): $(frame)"; shot 5b-full-screen
-          setfs false; sleep 3; r1=$(frame); echo "3 s after leaving: $r1"; shot 5c-after-leaving
-          [ "$r1" = "$own" ] && echo "round 1: back at its own frame" || echo "ROUND 1: NOT its own frame ($own before, $r1 after)"
-          echo "-- round 2: into full screen, quit there, open again, leave full screen"
-          setfs true; sleep 4; echo "in full screen ($(fs)): $(frame)"; shot 5d-full-screen-before-quit
-          se 'set frontmost to true'; sleep 1
-          osa 'tell application "System Events" to keystroke "q" using command down'
-          for i in $(seq 1 15); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
-          if kill -0 "$pid" 2>/dev/null; then echo "Cmd-Q didn't quit it in 15 s; sending TERM"; kill "$pid"; sleep 3; else echo "quit with Cmd-Q from full screen"; fi
-          sleep 2; open "$app" > "$O/open3.txt" 2>&1 & opid=$!
-          for i in 1 2 3 4 5; do osa 'tell application "System Events" to tell process "CoreServicesUIAgent" to click button "Open" of window 1' >/dev/null && { echo "the question came back; pressed Open"; break; }; pgrep -x "$exe" >/dev/null && break; sleep 1; done
-          pid=""; for i in $(seq 1 20); do pid=$(pgrep -x "$exe" | head -1); haswin && break; sleep 1; done
-          kill "$opid" 2>/dev/null; sleep 4
-          echo "opened again as pid '$pid', full screen: $(fs), frame: $(frame)"; shot 5e-opened-again; wins
-          if [ "$(fs)" = true ]; then setfs false; sleep 3; else echo "it did not open in full screen"; fi
-          r2=$(frame); echo "after leaving full screen: $r2"; shot 5f-after-reopen; wins
-          [ "$r2" = "$own" ] && echo "round 2: back at its own frame" || echo "ROUND 2: NOT its own frame ($own before, $r2 after)"
-          echo "full screen: round 1 $([ "$r1" = "$own" ] && echo kept || echo CHANGED), round 2 $([ "$r2" = "$own" ] && echo kept || echo CHANGED) ($own / $r1 / $r2)" >> "$GITHUB_STEP_SUMMARY"
-          after2=$(reports); [ "$after" != "$after2" ] && { echo "CRASH REPORT during full screen:"; comm -13 <(echo "$after") <(echo "$after2"); }
+          after=$(reports); [ "$after_reports" != "$after" ] && { echo "CRASH REPORT during the rerun:"; comm -13 <(echo "$after_reports") <(echo "$after"); }
           pkill -x "$exe"; sleep 3; save_logs; logs_saved=0
 
           if [ "$SIGNED" = yes ]; then
