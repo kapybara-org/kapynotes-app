@@ -1036,8 +1036,10 @@ BoxDecoration _shell(
 }
 
 /// The control's shape, flowing from one face's to the next: its size and
-/// corners move together while the faces cross-fade inside it. With Reduce
-/// Motion, the faces only fade.
+/// corners move together while the faces cross-fade inside it, the one
+/// coming in reaching full strength only once the shape nearly fits it, so
+/// no word is cut at full strength. With Reduce Motion, the faces only
+/// fade.
 class _Flowing extends StatelessWidget {
   const _Flowing({
     required this.aroundNotch,
@@ -1061,7 +1063,13 @@ class _Flowing extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final still = MediaQuery.disableAnimationsOf(context);
-    final faces = _CrossFade(duration: fade, kind: kind, child: child);
+    final faces = _CrossFade(
+      duration: still ? fade : morph,
+      out: still ? 1 : fade.inMicroseconds / morph.inMicroseconds,
+      inEnd: still ? 1 : 0.75,
+      kind: kind,
+      child: child,
+    );
     return TweenAnimationBuilder<BorderRadius?>(
       tween: BorderRadiusTween(end: radius),
       duration: still ? Duration.zero : morph,
@@ -1093,11 +1101,18 @@ class _Flowing extends StatelessWidget {
 class _CrossFade extends StatefulWidget {
   const _CrossFade({
     required this.duration,
+    required this.out,
+    required this.inEnd,
     required this.kind,
     required this.child,
   });
 
   final Duration duration;
+
+  /// How far through [duration] the face going is gone, and the one coming
+  /// in at full strength, 0 to 1.
+  final double out;
+  final double inEnd;
 
   /// Which face [child] is: a new kind fades in, the same kind changes in
   /// place.
@@ -1115,21 +1130,23 @@ class _CrossFadeState extends State<_CrossFade>
     duration: widget.duration,
     value: 1,
     animationBehavior: AnimationBehavior.preserve,
-  )..addStatusListener(_faded);
+  )..addListener(_faded);
   Widget? _gone;
   String? _goneKind;
 
   @override
   void didUpdateWidget(_CrossFade oldWidget) {
     super.didUpdateWidget(oldWidget);
+    _fade.duration = widget.duration;
     if (oldWidget.kind == widget.kind) return;
     _gone = oldWidget.child;
     _goneKind = oldWidget.kind;
     _fade.forward(from: 0);
   }
 
-  void _faded(AnimationStatus status) {
-    if (status == AnimationStatus.completed && _gone != null) {
+  /// The face going is let go as soon as it has faded out.
+  void _faded() {
+    if (_gone != null && _fade.value >= widget.out) {
       setState(() {
         _gone = null;
         _goneKind = null;
@@ -1156,7 +1173,12 @@ class _CrossFadeState extends State<_CrossFade>
             child: IgnorePointer(
               child: ExcludeSemantics(
                 child: FadeTransition(
-                  opacity: ReverseAnimation(_fade),
+                  opacity: ReverseAnimation(
+                    CurvedAnimation(
+                      parent: _fade,
+                      curve: Interval(0, widget.out),
+                    ),
+                  ),
                   child: gone,
                 ),
               ),
@@ -1165,7 +1187,12 @@ class _CrossFadeState extends State<_CrossFade>
         KeyedSubtree(
           key: ValueKey(widget.kind),
           child: FadeTransition(
-            opacity: _fade,
+            opacity: widget.inEnd < 1
+                ? CurvedAnimation(
+                    parent: _fade,
+                    curve: Interval(0, widget.inEnd, curve: Curves.easeIn),
+                  )
+                : _fade,
             alwaysIncludeSemantics: true,
             child: widget.child,
           ),
