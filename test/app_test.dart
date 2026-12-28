@@ -11958,6 +11958,13 @@ void main() {
 
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('tasks-do-now')),
+          findsNothing,
+          reason: 'Esc never starts a task (KAP-1049)',
+        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
         expect(find.byKey(const ValueKey('tasks-do-now')), findsOneWidget);
       });
 
