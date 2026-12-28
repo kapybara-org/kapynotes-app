@@ -111,10 +111,10 @@ extension _MeetingsSection on _SettingsDialogState {
         _Setting(
           'meeting-write-down',
           'Write it down',
-          subtitle: 'In the language you speak, set in Voice',
+          subtitle: 'In the language you speak, set in Voice notes',
           about:
               'Meetings are always written down on $kapyThisDevice, in the '
-              'language set in Voice',
+              'language set in Voice notes',
           keywords: const ['transcribe', 'transcript', 'speech to text'],
           value: writes,
           control: SettingsValue(writes),
