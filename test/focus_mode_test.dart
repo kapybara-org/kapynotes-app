@@ -1377,6 +1377,66 @@ void main() {
     );
 
     testWidgets(
+      'in Tasks, going through old tasks counts as open: Esc stops it, as in '
+      '1.38.0, its Stop keeps esc, and the next Esc ends Focus mode',
+      (tester) async {
+        await notes.load();
+        var ago = const Duration(days: 20);
+        final library = TaskLibrary(
+          notes: notes,
+          store: store,
+          storage: MemoryDocStorage(),
+          now: () => DateTime.now().subtract(ago),
+        );
+        await library.load();
+        notes.create(
+          body: 'Errands\n☐ Errand 1\n☐ Errand 2\n☐ Errand 3\n☐ Errand 4',
+        );
+        await library.reconcileNow();
+        ago = Duration.zero;
+        notes.create(body: 'Fresh\n☐ New today');
+        await library.reconcileNow();
+        await pump(tester, tasks: library);
+        await press(tester, ShortcutAction.showTasks);
+        await press(tester, ShortcutAction.focusMode);
+        await escape(tester);
+        expect(find.text('Description'), findsNothing);
+        expect(prefs.focusMode, isTrue);
+
+        await tester.tap(find.byKey(const ValueKey('tasks-old-offer')));
+        await tester.pumpAndSettle();
+        final review = find.byKey(const ValueKey('tasks-review'));
+        expect(review, findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('tasks-review-stop')),
+            matching: find.text('esc'),
+          ),
+          findsOneWidget,
+        );
+        String tasksNow() => [
+          for (final entry in library.index.entries)
+            '${entry.anchor} ${entry.doNow.v} ${entry.doNow.at}',
+        ].join('\n');
+        final before = tasksNow();
+        final bodies = [for (final note in notes.allNotes) note.body];
+
+        await escape(tester);
+        expect(review, findsNothing);
+        expect(prefs.focusMode, isTrue);
+        expect(prefs.oldTasksAsked, isNotNull);
+
+        await escape(tester);
+        expect(prefs.focusMode, isFalse);
+        expect(rail, findsOneWidget);
+        expect(tasksNow(), before);
+        expect([for (final note in notes.allNotes) note.body], bodies);
+        expect(library.chosenOver, isNull);
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+
+    testWidgets(
       'with Focus mode off, Esc does and passes on what it did before: in '
       'Calendar and Drawings it goes on to the system, so a Mac in full '
       'screen leaves it',

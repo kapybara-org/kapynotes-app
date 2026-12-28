@@ -8361,6 +8361,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             onStartEarly: _tasksMode
                 ? () => _tasksPage.currentState?.startEarly() ?? false
                 : null,
+            onStopReview: _tasksMode
+                ? () => _tasksPage.currentState?.stopReview() ?? false
+                : null,
             inFocusMode: _focusMode,
             onSearch: _openCommandMenu,
             onFindInNote: _tasksMode || _calendarMode
@@ -10089,7 +10092,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           onShowInCalendar: _calendars == null ? null : _openCalendarAt,
           key: _tasksPage,
           prefs: widget.prefs,
-          inFocusMode: _focusMode,
           controller: tasks,
           filter: filter,
           addFocus: _taskAddFocus,
@@ -12991,6 +12993,7 @@ class _DesktopShortcuts extends StatelessWidget {
     this.onKeepChoice,
     this.onTakeNext,
     this.onStartEarly,
+    this.onStopReview,
     required this.inFocusMode,
     required this.onSearch,
     required this.onFindInNote,
@@ -13047,7 +13050,7 @@ class _DesktopShortcuts extends StatelessWidget {
     final action = switch (event.logicalKey) {
       LogicalKeyboardKey.arrowLeft => onKeepChoice,
       LogicalKeyboardKey.arrowRight => onTakeNext,
-      LogicalKeyboardKey.escape when inFocusMode => null,
+      LogicalKeyboardKey.escape when inFocusMode => onStopReview,
       LogicalKeyboardKey.escape ||
       LogicalKeyboardKey.enter ||
       LogicalKeyboardKey.numpadEnter => onStartEarly,
@@ -13078,9 +13081,13 @@ class _DesktopShortcuts extends StatelessWidget {
   final bool Function()? onTakeNext;
   final bool Function()? onStartEarly;
 
-  /// Whether the window is in Focus mode, where the pair is part of the page
-  /// and esc is the mode's: it goes on to [EscapeLast] and never stops
-  /// choosing.
+  /// esc on Tasks in Focus mode: stops going through old tasks, which the
+  /// person opened, and nothing else.
+  final bool Function()? onStopReview;
+
+  /// Whether the window is in Focus mode, where the pair is part of the page:
+  /// esc never stops choosing, and goes on to [EscapeLast] once nothing open
+  /// takes it.
   final bool inFocusMode;
   final VoidCallback onSearch;
 
