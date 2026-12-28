@@ -39,7 +39,7 @@ permissions:
   contents: read
 
 env:
-  RUN_ID: 'SET-ME'
+  RUN_ID: '52310211182'
   ARTIFACT: macos-dmg-unsigned
   # yes for a release's notarized DMG; no for Desktop CI's macos-dmg-unsigned,
   # which opens without the quarantine mark and skips the control.
