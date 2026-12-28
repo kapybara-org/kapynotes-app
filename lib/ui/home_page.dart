@@ -11958,7 +11958,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         body: ListenableBuilder(
           listenable: _toolbarSources,
           builder: (context, _) {
-            final head = _phoneNoteHeader(null, typing: false);
+            final head = _phoneNoteHeader(null);
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -11997,19 +11997,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 MediaQuery.sizeOf(context),
                 MediaQuery.viewInsetsOf(context).bottom,
               );
-              final head = cramped
-                  ? null
-                  : _phoneNoteHeader(
-                      note,
-                      // The Scaffold takes the keyboard out of its own body's
-                      // insets, so the page's are read from above it, where
-                      // only this page rebuilds as the keyboard slides. A blank
-                      // page (M11) keeps its header as it is until the first
-                      // words.
-                      typing:
-                          note.body.isNotEmpty &&
-                          MediaQuery.viewInsetsOf(outer).bottom > 0,
-                    );
+              final head = cramped ? null : _phoneNoteHeader(note);
               // The header turns with the note to the tab beside it, and shows
               // that note's once the turn is let go.
               return PageTurn(
@@ -12028,14 +12016,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                         bottom: false,
                         child: switch (turning) {
                           null => head.header,
-                          true => _phoneNoteHeader(
-                            after!,
-                            typing: false,
-                          ).header,
-                          false => _phoneNoteHeader(
-                            before!,
-                            typing: false,
-                          ).header,
+                          true => _phoneNoteHeader(after!).header,
+                          false => _phoneNoteHeader(before!).header,
                         },
                       ),
                 child: KeyedSubtree(
@@ -12138,7 +12120,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         editor,
         cramped: cramped,
         ahead: true,
-        end: cramped ? null : _phoneNoteHeader(note, typing: false).end,
+        end: cramped ? null : _phoneNoteHeader(note).end,
       ),
     );
   }
@@ -12194,10 +12176,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// and its day's tasks; and its end, which the page draws under it so it
   /// turns with the note: the open tabs (A1), then the hairline. The week is
   /// only for My notes, as on a Mac.
-  ({Widget header, Widget end}) _phoneNoteHeader(
-    Note? note, {
-    required bool typing,
-  }) {
+  ({Widget header, Widget end}) _phoneNoteHeader(Note? note) {
     final displayTime = widget.prefs.displayTime;
     final today = dayShown(widget.notes.now(), displayTime);
     final day = _shownDate;
@@ -12243,7 +12222,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       onList: regular ? () => _setListShown(!_listShown) : null,
       listShown: _listShown,
       onPickDay: hasDays ? () => unawaited(_pickDayFromChip(day, today)) : null,
-      typing: typing,
       day: hasDays ? day : null,
       today: today,
       weekOpen: widget.prefs.phoneWeekShown,

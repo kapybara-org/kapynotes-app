@@ -37,7 +37,6 @@ class PhoneNoteHeader extends StatelessWidget {
     this.currentUserId = '',
     this.onMembers,
     this.assistant,
-    this.typing = false,
   });
 
   /// Back to the list the note was opened from, as the phone's own back
@@ -75,10 +74,6 @@ class PhoneNoteHeader extends StatelessWidget {
   /// Kapy AI's button, between the day and More. Null where it is off.
   final Widget? assistant;
 
-  /// While a note with words in it is being typed in (M08) the row of
-  /// buttons steps back, and the week and the tasks line stay as they are.
-  final bool typing;
-
   /// The row of buttons, and the line that opens the tasks.
   static const double rowHeight = 52;
 
@@ -107,55 +102,51 @@ class PhoneNoteHeader extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            AnimatedOpacity(
+            SizedBox(
               key: const ValueKey('phone-note-header-row'),
-              opacity: typing ? 0.5 : 1,
-              duration: const Duration(milliseconds: 150),
-              child: SizedBox(
-                height: rowHeight,
-                child: Padding(
-                  padding: regular
-                      ? const EdgeInsets.symmetric(horizontal: 8)
-                      : const EdgeInsets.only(left: 12, right: 6),
-                  child: Row(
-                    children: [
-                      if (onList case final onList?)
-                        _ListButton(shown: listShown, onPressed: onList)
-                      else
-                        _BackButton(onPressed: onBack),
-                      const Spacer(),
-                      if (members.any((m) => m.userId != currentUserId))
-                        Flexible(
-                          child: Padding(
-                            padding: const EdgeInsets.only(right: 6),
-                            child: MemberAvatars(
-                              members: members,
-                              present: present,
-                              currentUserId: currentUserId,
-                              onPressed: onMembers,
-                            ),
-                          ),
-                        ),
-                      if (day != null && today != null)
-                        _DayButton(day: day, onPressed: onPickDay),
-                      ?assistant,
-                      Builder(
-                        builder: (button) => CompactIconButton(
-                          key: const ValueKey('page-more'),
-                          tooltip: 'More',
-                          extent: AppControlMetrics.iconButtonExtent,
-                          radius: 10,
-                          onPressed: menu.groups.every((group) => group.isEmpty)
-                              ? null
-                              : () => _showMenu(button),
-                          icon: KapyIcon(
-                            KapyIcons.moreVerticalRounded,
-                            size: AppControlMetrics.iconAction,
+              height: rowHeight,
+              child: Padding(
+                padding: regular
+                    ? const EdgeInsets.symmetric(horizontal: 8)
+                    : const EdgeInsets.only(left: 12, right: 6),
+                child: Row(
+                  children: [
+                    if (onList case final onList?)
+                      _ListButton(shown: listShown, onPressed: onList)
+                    else
+                      _BackButton(onPressed: onBack),
+                    const Spacer(),
+                    if (members.any((m) => m.userId != currentUserId))
+                      Flexible(
+                        child: Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: MemberAvatars(
+                            members: members,
+                            present: present,
+                            currentUserId: currentUserId,
+                            onPressed: onMembers,
                           ),
                         ),
                       ),
-                    ],
-                  ),
+                    if (day != null && today != null)
+                      _DayButton(day: day, onPressed: onPickDay),
+                    ?assistant,
+                    Builder(
+                      builder: (button) => CompactIconButton(
+                        key: const ValueKey('page-more'),
+                        tooltip: 'More',
+                        extent: AppControlMetrics.iconButtonExtent,
+                        radius: 10,
+                        onPressed: menu.groups.every((group) => group.isEmpty)
+                            ? null
+                            : () => _showMenu(button),
+                        icon: KapyIcon(
+                          KapyIcons.moreVerticalRounded,
+                          size: AppControlMetrics.iconAction,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),

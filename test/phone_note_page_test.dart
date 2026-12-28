@@ -612,24 +612,28 @@ void main() {
       }),
     );
 
-    testWidgets('while the keyboard is up its buttons step back, and the '
-        'week, its tasks line and the path stay (M08)', (tester) async {
+    testWidgets('while the keyboard is up its buttons stay at full strength, '
+        'and the week, its tasks line and the path stay (M08, KAP-1049)', (
+      tester,
+    ) async {
       seed();
       await pump(tester);
       final row = find.byKey(const ValueKey('phone-note-header-row'));
-      double opacity() => tester.widget<AnimatedOpacity>(row).opacity;
-      expect(opacity(), 1);
+      Finder dimmed() => find.ancestor(
+        of: row,
+        matching: find.byWidgetPredicate(
+          (widget) => widget is Opacity || widget is AnimatedOpacity,
+        ),
+      );
+      expect(dimmed(), findsNothing);
 
       tester.view.viewInsets = const FakeViewPadding(bottom: 300);
       await tester.pumpAndSettle();
-      expect(opacity(), 0.5);
+      expect(row, findsOneWidget);
+      expect(dimmed(), findsNothing);
       expect(day(19), findsOneWidget);
       expect(tasksLine, findsOneWidget);
       expect(find.byKey(const ValueKey('note-path')), findsOneWidget);
-
-      tester.view.viewInsets = FakeViewPadding.zero;
-      await tester.pumpAndSettle();
-      expect(opacity(), 1);
     });
   });
 
@@ -711,33 +715,6 @@ void main() {
         await tester.pump();
       }
       expect(rebuilds, 0);
-      expect(
-        tester
-            .widget<AnimatedOpacity>(
-              find.byKey(const ValueKey('phone-note-header-row')),
-            )
-            .opacity,
-        0.5,
-      );
-    });
-
-    testWidgets("a blank day's page keeps the header's buttons at full "
-        'strength with the keyboard up, until its first words (M11)', (
-      tester,
-    ) async {
-      seed();
-      await pump(tester);
-      await writeOn(tester, 20);
-      final row = find.byKey(const ValueKey('phone-note-header-row'));
-      double opacity() => tester.widget<AnimatedOpacity>(row).opacity;
-
-      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
-      await tester.pumpAndSettle();
-      expect(opacity(), 1);
-
-      await tester.enterNote('Lunch');
-      await tester.pumpAndSettle();
-      expect(opacity(), 0.5);
     });
 
     testWidgets('a day with none opens a blank page: no title and no time, '
