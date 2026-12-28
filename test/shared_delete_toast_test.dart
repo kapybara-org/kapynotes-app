@@ -255,10 +255,12 @@ void main() {
     final row = find.widgetWithText(NoteRow, 'Trip budget');
     await tester.tap(row);
     await tester.pumpAndSettle();
-    final tab = find.text('Trip budget').evaluate().where(
-      (element) =>
-          element.findAncestorWidgetOfExactType<NoteRow>() == null,
-    );
+    final tab = find
+        .text('Trip budget')
+        .evaluate()
+        .where(
+          (element) => element.findAncestorWidgetOfExactType<NoteRow>() == null,
+        );
     expect(tab, isNotEmpty, reason: 'the note opens in a tab');
     await tester.tap(
       find.byElementPredicate(tab.contains).first,

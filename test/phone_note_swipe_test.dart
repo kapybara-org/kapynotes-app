@@ -346,7 +346,9 @@ void main() {
         expect(notes.byId('budget')!.isTrashed, isTrue, reason: '$size');
         expect(find.text('Moved to Recently deleted'), findsOneWidget);
 
-        final card = tester.getRect(find.byKey(const ValueKey('toast-surface')));
+        final card = tester.getRect(
+          find.byKey(const ValueKey('toast-surface')),
+        );
         final clear = find.byType(ToastClearance);
         expect(clear, findsWidgets, reason: '$size');
         // What it keeps above: the bar, Ask Kapy and the +. A tablet's list,
@@ -379,7 +381,11 @@ void main() {
       await pump(tester, kapyAi: ai);
       unawaited(
         ai.host!.take(
-          const KapyStep(KapyStepKind.deleteNote, 'Delete “Budget”', id: 'budget'),
+          const KapyStep(
+            KapyStepKind.deleteNote,
+            'Delete “Budget”',
+            id: 'budget',
+          ),
         ),
       );
       await tester.pumpAndSettle();

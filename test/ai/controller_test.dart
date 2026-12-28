@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:file_selector/file_selector.dart' show XFile;
+import 'package:kapy_notes/core/talk_in_build.dart';
 import 'package:kapy_notes/ai/answer_engine.dart';
 import 'package:kapy_notes/ai/device_model.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
@@ -170,6 +171,23 @@ void main() {
   }
 
   group('whether this account may talk', () {
+    test('a build without talking never asks, and never shows Talk', () async {
+      talkInBuild = false;
+      addTearDown(() => talkInBuild = true);
+      server = (request) => request.url.path.endsWith('/voice/usage')
+          ? http.Response('{"usedSeconds":0}', 200)
+          : http.Response('{}', 200);
+      store.data['kapyAi.v1'] = {
+        'talkOffered': true,
+        'talkAskedAt': testNow.millisecondsSinceEpoch,
+      };
+      final ai = await build(billing: await billingOn(pro: true));
+      ai.checkTalk();
+      await settle();
+      expect(ai.talkOffered, isFalse);
+      expect(sent.where((r) => r.url.path.endsWith('/voice/usage')), isEmpty);
+    });
+
     test('Talk shows once the server answers for the account, and hides '
         'on its 404', () async {
       var answer = http.Response('{"error":"voice-off"}', 404);

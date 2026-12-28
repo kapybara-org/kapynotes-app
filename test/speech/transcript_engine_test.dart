@@ -233,7 +233,9 @@ void main() {
       );
 
       expect(
-        find.textContaining('Online is quicker and needs you signed in. On this'),
+        find.textContaining(
+          'Online is quicker and needs you signed in. On this',
+        ),
         findsOneWidget,
       );
     });

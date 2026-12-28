@@ -14,6 +14,7 @@ import '../audio/audio_decode.dart';
 import '../billing/billing.dart';
 import '../core/haptics.dart';
 import '../core/platform.dart';
+import '../core/talk_in_build.dart';
 import '../data/local_store.dart';
 import '../calc/engine.dart';
 import '../data/note.dart';
@@ -400,10 +401,11 @@ class KapyAiController extends KapyAi {
   static const Duration talkRecheck = Duration(hours: 3);
 
   @override
-  bool get talkOffered => _signedIn && _store.talkOffered;
+  bool get talkOffered => talkInBuild && _signedIn && _store.talkOffered;
 
   @override
   void checkTalk() {
+    if (!talkInBuild) return;
     final asked = _store.talkAskedAt;
     if (asked != null && _now().difference(asked).abs() < talkRecheck) return;
     unawaited(_askTalk());
@@ -416,6 +418,7 @@ class KapyAiController extends KapyAi {
   /// answer from the server (talk time, sign in, Pro needed) means it is on.
   /// Offline or a server error leaves what it last said.
   Future<void> _askTalk() async {
+    if (!talkInBuild) return;
     final token = _token();
     if (token == null) return;
     if (_askingTalk) {

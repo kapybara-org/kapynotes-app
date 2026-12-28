@@ -24,27 +24,30 @@ Note remoteNote(String id, String body, DateTime updatedAt) =>
 
 void main() {
   group('migration', () {
-    test('reads a v1 store, rewrites it as v2, and leaves it pending', () async {
-      final store = _MemoryStore();
-      store.data['notes.v1'] = [
-        {
-          'id': 'a',
-          'body': 'Legacy note',
-          'createdAt': at(1).millisecondsSinceEpoch,
-          'updatedAt': at(2).millisecondsSinceEpoch,
-        },
-      ];
+    test(
+      'reads a v1 store, rewrites it as v2, and leaves it pending',
+      () async {
+        final store = _MemoryStore();
+        store.data['notes.v1'] = [
+          {
+            'id': 'a',
+            'body': 'Legacy note',
+            'createdAt': at(1).millisecondsSinceEpoch,
+            'updatedAt': at(2).millisecondsSinceEpoch,
+          },
+        ];
 
-      final notes = NotesStore(store);
-      await notes.load();
+        final notes = NotesStore(store);
+        await notes.load();
 
-      expect(notes.notes.single.body, 'Legacy note');
-      // The server has never seen it, so the first sync must push it.
-      expect(notes.dirtyNotes, hasLength(1));
-      expect(store.data['notes.v2'], isNotNull);
-      // The old key is cleared in the same atomic write, not left to diverge.
-      expect(store.data['notes.v1'], isNull);
-    });
+        expect(notes.notes.single.body, 'Legacy note');
+        // The server has never seen it, so the first sync must push it.
+        expect(notes.dirtyNotes, hasLength(1));
+        expect(store.data['notes.v2'], isNotNull);
+        // The old key is cleared in the same atomic write, not left to diverge.
+        expect(store.data['notes.v1'], isNull);
+      },
+    );
 
     test('a v2 store is read as-is without re-migrating', () async {
       final store = _MemoryStore();
@@ -85,37 +88,40 @@ void main() {
       expect(notes.dirtyTombstones, hasLength(1));
     });
 
-    test('drops synced tombstones once they age out, and keeps the rest', () async {
-      final store = _MemoryStore();
-      final old = at(1).subtract(const Duration(days: 60));
-      store.data['notes.v2'] = {
-        'notes': const [],
-        'tombstones': [
-          // Synced and long past retention: safe to forget.
-          {
-            'id': 'expired',
-            'deletedAt': old.millisecondsSinceEpoch,
-            'syncedAt': old.millisecondsSinceEpoch,
-          },
-          // Just as old but never pushed — dropping it would resurrect the note.
-          {'id': 'unsynced', 'deletedAt': old.millisecondsSinceEpoch},
-          // Synced but recent.
-          {
-            'id': 'recent',
-            'deletedAt': at(2).millisecondsSinceEpoch,
-            'syncedAt': at(2).millisecondsSinceEpoch,
-          },
-        ],
-      };
+    test(
+      'drops synced tombstones once they age out, and keeps the rest',
+      () async {
+        final store = _MemoryStore();
+        final old = at(1).subtract(const Duration(days: 60));
+        store.data['notes.v2'] = {
+          'notes': const [],
+          'tombstones': [
+            // Synced and long past retention: safe to forget.
+            {
+              'id': 'expired',
+              'deletedAt': old.millisecondsSinceEpoch,
+              'syncedAt': old.millisecondsSinceEpoch,
+            },
+            // Just as old but never pushed — dropping it would resurrect the note.
+            {'id': 'unsynced', 'deletedAt': old.millisecondsSinceEpoch},
+            // Synced but recent.
+            {
+              'id': 'recent',
+              'deletedAt': at(2).millisecondsSinceEpoch,
+              'syncedAt': at(2).millisecondsSinceEpoch,
+            },
+          ],
+        };
 
-      final notes = NotesStore(store, now: () => at(5));
-      await notes.load();
+        final notes = NotesStore(store, now: () => at(5));
+        await notes.load();
 
-      expect(
-        notes.tombstones.map((stone) => stone.id).toSet(),
-        {'unsynced', 'recent'},
-      );
-    });
+        expect(notes.tombstones.map((stone) => stone.id).toSet(), {
+          'unsynced',
+          'recent',
+        });
+      },
+    );
   });
 
   group('markSynced', () {
@@ -175,7 +181,9 @@ void main() {
       final stone = Tombstone(
         id: 'a',
         deletedAt: utc,
-        syncedAt: DateTime.fromMillisecondsSinceEpoch(utc.millisecondsSinceEpoch),
+        syncedAt: DateTime.fromMillisecondsSinceEpoch(
+          utc.millisecondsSinceEpoch,
+        ),
       );
       expect(stone.isDirty, isFalse);
     });
@@ -186,7 +194,9 @@ void main() {
       final notes = NotesStore(_MemoryStore(), now: () => at(5));
       await notes.load();
 
-      notes.applyRemote(notes: [remoteNote('r1', 'From another device', at(4))]);
+      notes.applyRemote(
+        notes: [remoteNote('r1', 'From another device', at(4))],
+      );
 
       expect(notes.notes.single.body, 'From another device');
       expect(notes.notes.single.isDirty, isFalse);
@@ -230,10 +240,10 @@ void main() {
 
       // The remote copy wins the note, but the local text is not destroyed.
       expect(created, hasLength(1));
-      expect(
-        notes.notes.map((n) => n.body).toSet(),
-        {'Written at the desk', 'Written on the plane'},
-      );
+      expect(notes.notes.map((n) => n.body).toSet(), {
+        'Written at the desk',
+        'Written on the plane',
+      });
       final copy = notes.byId(created.single)!;
       expect(copy.isDirty, isTrue, reason: 'the copy has to be pushed too');
     });
@@ -253,21 +263,24 @@ void main() {
       expect(notes.notes, hasLength(1));
     });
 
-    test('a remote delete newer than the local edit removes the note', () async {
-      var now = at(3);
-      final notes = NotesStore(_MemoryStore(), now: () => now);
-      await notes.load();
-      final note = notes.create(body: 'Deleted elsewhere');
+    test(
+      'a remote delete newer than the local edit removes the note',
+      () async {
+        var now = at(3);
+        final notes = NotesStore(_MemoryStore(), now: () => now);
+        await notes.load();
+        final note = notes.create(body: 'Deleted elsewhere');
 
-      now = at(6);
-      notes.applyRemote(
-        tombstones: [Tombstone(id: note.id, deletedAt: at(5))],
-      );
+        now = at(6);
+        notes.applyRemote(
+          tombstones: [Tombstone(id: note.id, deletedAt: at(5))],
+        );
 
-      expect(notes.notes, isEmpty);
-      expect(notes.tombstones.single.id, note.id);
-      expect(notes.tombstones.single.isDirty, isFalse);
-    });
+        expect(notes.notes, isEmpty);
+        expect(notes.tombstones.single.id, note.id);
+        expect(notes.tombstones.single.isDirty, isFalse);
+      },
+    );
 
     test('a local edit newer than the remote delete keeps the note', () async {
       var now = at(6);
@@ -298,19 +311,22 @@ void main() {
       expect(notes.dirtyTombstones, hasLength(1));
     });
 
-    test('a remote edit newer than the local delete brings the note back', () async {
-      var now = at(3);
-      final notes = NotesStore(_MemoryStore(), now: () => now);
-      await notes.load();
-      final note = notes.create(body: 'Gone');
+    test(
+      'a remote edit newer than the local delete brings the note back',
+      () async {
+        var now = at(3);
+        final notes = NotesStore(_MemoryStore(), now: () => now);
+        await notes.load();
+        final note = notes.create(body: 'Gone');
 
-      now = at(4);
-      notes.delete(note.id);
-      notes.applyRemote(notes: [remoteNote(note.id, 'Edited later', at(6))]);
+        now = at(4);
+        notes.delete(note.id);
+        notes.applyRemote(notes: [remoteNote(note.id, 'Edited later', at(6))]);
 
-      expect(notes.notes.single.body, 'Edited later');
-      expect(notes.tombstones, isEmpty);
-    });
+        expect(notes.notes.single.body, 'Edited later');
+        expect(notes.tombstones, isEmpty);
+      },
+    );
   });
 
   group('persistence', () {
@@ -346,8 +362,9 @@ void main() {
       now = at(3, 2);
       notes.updateBody(note.id, 'Three');
 
-      final stored = (store.data['notes.v2'] as Map<String, Object?>)['notes']
-          as List<Object?>;
+      final stored =
+          (store.data['notes.v2'] as Map<String, Object?>)['notes']
+              as List<Object?>;
       expect((stored.single as Map<String, Object?>)['body'], 'Three');
     });
   });

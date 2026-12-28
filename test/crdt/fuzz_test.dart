@@ -44,12 +44,8 @@ String _mutate(Random rng, String text) {
 
 void _runFuzz(int seed, {required int replicas, required int rounds}) {
   final rng = Random(seed);
-  final docs = [
-    for (var i = 0; i < replicas; i++) NoteDoc(replica: 'r$i'),
-  ];
-  final inboxes = [
-    for (var i = 0; i < replicas; i++) <_InFlight>[],
-  ];
+  final docs = [for (var i = 0; i < replicas; i++) NoteDoc(replica: 'r$i')];
+  final inboxes = [for (var i = 0; i < replicas; i++) <_InFlight>[]];
 
   void send(int from, List<Object?> ops, int round) {
     if (ops.isEmpty) return;

@@ -81,17 +81,20 @@ void main() {
 
   tearDown(() => billing.dispose());
 
-  test('signing in ties the store to the account and asks the server', () async {
-    session.signIn('user-1');
-    await settle();
+  test(
+    'signing in ties the store to the account and asks the server',
+    () async {
+      session.signIn('user-1');
+      await settle();
 
-    expect(store.log, contains('logIn user-1'));
-    // Claiming whatever was bought before, then asking what the account has.
-    expect(api.tokens, ['token-user-1', 'token-user-1']);
-    expect(api.adoptCalls, 1);
-    expect(billing.entitlements?.plan, 'free');
-    expect(billing.isSignedIn, isTrue);
-  });
+      expect(store.log, contains('logIn user-1'));
+      // Claiming whatever was bought before, then asking what the account has.
+      expect(api.tokens, ['token-user-1', 'token-user-1']);
+      expect(api.adoptCalls, 1);
+      expect(billing.entitlements?.plan, 'free');
+      expect(billing.isSignedIn, isTrue);
+    },
+  );
 
   test('a cached answer shows at once, but only for its own account', () async {
     cache.data['billing.v1'] = {
@@ -136,31 +139,37 @@ void main() {
     expect(calls, greaterThanOrEqualTo(3));
   });
 
-  test('a payment the server never hears of says so, and keeps asking no more', () async {
-    session.signIn('user-1');
-    await settle();
+  test(
+    'a payment the server never hears of says so, and keeps asking no more',
+    () async {
+      session.signIn('user-1');
+      await settle();
 
-    final outcome = await billing.buy(Sku.proLifetime);
+      final outcome = await billing.buy(Sku.proLifetime);
 
-    expect(outcome, isA<PurchaseCompleted>());
-    expect(billing.entitlements?.isPro, isFalse);
-    expect(billing.notice, contains('payment has gone through'));
-    expect(billing.activity, BillingActivity.idle);
-  });
+      expect(outcome, isA<PurchaseCompleted>());
+      expect(billing.entitlements?.isPro, isFalse);
+      expect(billing.notice, contains('payment has gone through'));
+      expect(billing.activity, BillingActivity.idle);
+    },
+  );
 
-  test('a cancelled purchase is not an error and leaves nothing behind', () async {
-    session.signIn('user-1');
-    await settle();
-    store.next = const PurchaseCancelled();
-    final before = api.calls;
+  test(
+    'a cancelled purchase is not an error and leaves nothing behind',
+    () async {
+      session.signIn('user-1');
+      await settle();
+      store.next = const PurchaseCancelled();
+      final before = api.calls;
 
-    final outcome = await billing.buy(Sku.proLifetime);
+      final outcome = await billing.buy(Sku.proLifetime);
 
-    expect(outcome, isA<PurchaseCancelled>());
-    expect(billing.notice, isNull);
-    // Nothing was bought, so there is nothing to wait for.
-    expect(api.calls, before);
-  });
+      expect(outcome, isA<PurchaseCancelled>());
+      expect(billing.notice, isNull);
+      // Nothing was bought, so there is nothing to wait for.
+      expect(api.calls, before);
+    },
+  );
 
   test('a purchase waiting on Ask to Buy leaves a notice', () async {
     session.signIn('user-1');
@@ -173,16 +182,19 @@ void main() {
   });
 
   group('bought before signing in', () {
-    test('Pro unlocks this device, and waits for an account for the rest', () async {
-      final outcome = await billing.buy(Sku.proLifetime);
+    test(
+      'Pro unlocks this device, and waits for an account for the rest',
+      () async {
+        final outcome = await billing.buy(Sku.proLifetime);
 
-      expect(outcome, isA<PurchaseCompleted>());
-      expect(store.log, contains('buy pro_lifetime as nobody'));
-      expect(billing.proOnThisDevice, isTrue);
-      // Nothing was asked of the server: there is no account to ask about.
-      expect(api.calls, 0);
-      expect(billing.entitlements, isNull);
-    });
+        expect(outcome, isA<PurchaseCompleted>());
+        expect(store.log, contains('buy pro_lifetime as nobody'));
+        expect(billing.proOnThisDevice, isTrue);
+        // Nothing was asked of the server: there is no account to ask about.
+        expect(api.calls, 0);
+        expect(billing.entitlements, isNull);
+      },
+    );
 
     test('a pack is not, because it has nowhere to go', () async {
       final outcome = await billing.buy(Sku.storage5gb);
@@ -231,27 +243,33 @@ void main() {
       expect(billing.proOnThisDevice, isFalse);
     });
 
-    test('one that belongs to another account says so rather than nothing', () async {
-      await billing.buy(Sku.proLifetime);
-      api.heldByAnother = true;
+    test(
+      'one that belongs to another account says so rather than nothing',
+      () async {
+        await billing.buy(Sku.proLifetime);
+        api.heldByAnother = true;
 
-      session.signIn('user-2');
-      await settle();
+        session.signIn('user-2');
+        await settle();
 
-      expect(billing.notice, contains('different Kapy Notes account'));
-      expect(billing.entitlements?.isPro, isFalse);
-    });
+        expect(billing.notice, contains('different Kapy Notes account'));
+        expect(billing.entitlements?.isPro, isFalse);
+      },
+    );
 
-    test('a server that cannot claim it leaves the account as it was', () async {
-      await billing.buy(Sku.proLifetime);
-      api.adoptFailure = Exception('no route');
+    test(
+      'a server that cannot claim it leaves the account as it was',
+      () async {
+        await billing.buy(Sku.proLifetime);
+        api.adoptFailure = Exception('no route');
 
-      session.signIn('user-1');
-      await settle();
+        session.signIn('user-1');
+        await settle();
 
-      expect(api.calls, greaterThan(0), reason: 'it still asks what it has');
-      expect(billing.notice, isNull);
-    });
+        expect(api.calls, greaterThan(0), reason: 'it still asks what it has');
+        expect(billing.notice, isNull);
+      },
+    );
   });
 
   test('a storage pack is confirmed by the storage growing', () async {
@@ -270,7 +288,10 @@ void main() {
 
     expect(outcome, isA<PurchaseCompleted>());
     expect(billing.notice, isNull);
-    expect(billing.entitlements?.storageBytes, proStorageBytes + storagePackBytes);
+    expect(
+      billing.entitlements?.storageBytes,
+      proStorageBytes + storagePackBytes,
+    );
   });
 
   test('no more storage packs once the cap is reached', () async {
@@ -343,17 +364,20 @@ void main() {
     expect(store.log.last, 'ownsProHere');
   });
 
-  test('prices are shown before signing in, because buying does not need it', () async {
-    await billing.loadOffers();
-    expect(billing.offerFor(Sku.proLifetime)?.price, r'$24.00');
-    expect(store.log, contains('offers as nobody'));
+  test(
+    'prices are shown before signing in, because buying does not need it',
+    () async {
+      await billing.loadOffers();
+      expect(billing.offerFor(Sku.proLifetime)?.price, r'$24.00');
+      expect(store.log, contains('offers as nobody'));
 
-    session.signIn('user-1');
-    await settle();
-    await billing.loadOffers();
-    expect(billing.offerFor(Sku.proLifetime)?.price, r'$24.00');
-    expect(store.log, contains('offers as user-1'));
-  });
+      session.signIn('user-1');
+      await settle();
+      await billing.loadOffers();
+      expect(billing.offerFor(Sku.proLifetime)?.price, r'$24.00');
+      expect(store.log, contains('offers as user-1'));
+    },
+  );
 
   group('desktop web checkout', () {
     setUp(() {
@@ -363,25 +387,28 @@ void main() {
 
     tearDown(() => AppPlatform.debugTargetPlatformOverride = null);
 
-    test('opens an identified checkout and refreshes when the app returns', () async {
-      session.signIn('user-1');
-      await settle();
-      final before = api.calls;
+    test(
+      'opens an identified checkout and refreshes when the app returns',
+      () async {
+        session.signIn('user-1');
+        await settle();
+        final before = api.calls;
 
-      final result = await billing.buy(Sku.proLifetime);
+        final result = await billing.buy(Sku.proLifetime);
 
-      expect(result, isA<PurchaseOpened>());
-      expect(api.checkoutCalls, 1);
-      expect(openedCheckouts, [api.checkoutUrl]);
-      expect(billing.notice, contains('Finish the purchase in your browser'));
-      expect(billing.canBuyPacks, isFalse);
-      expect(billing.canRestorePurchases, isFalse);
+        expect(result, isA<PurchaseOpened>());
+        expect(api.checkoutCalls, 1);
+        expect(openedCheckouts, [api.checkoutUrl]);
+        expect(billing.notice, contains('Finish the purchase in your browser'));
+        expect(billing.canBuyPacks, isFalse);
+        expect(billing.canRestorePurchases, isFalse);
 
-      api.answer = () => entitlementsFor(pro: true);
-      await billing.refreshIfStale();
-      expect(api.calls, before + 1);
-      expect(billing.notice, isNull);
-    });
+        api.answer = () => entitlementsFor(pro: true);
+        await billing.refreshIfStale();
+        expect(api.calls, before + 1);
+        expect(billing.notice, isNull);
+      },
+    );
 
     test('requires an account and never opens a public checkout', () async {
       final result = await billing.buy(Sku.proLifetime);
@@ -392,17 +419,20 @@ void main() {
       expect(openedCheckouts, isEmpty);
     });
 
-    test('does not claim a browser was opened when the launcher refused', () async {
-      session.signIn('user-1');
-      await settle();
-      canOpenCheckout = false;
+    test(
+      'does not claim a browser was opened when the launcher refused',
+      () async {
+        session.signIn('user-1');
+        await settle();
+        canOpenCheckout = false;
 
-      final result = await billing.buy(Sku.proLifetime);
+        final result = await billing.buy(Sku.proLifetime);
 
-      expect(result, isA<PurchaseFailed>());
-      expect((result as PurchaseFailed).message, contains('Could not open'));
-      expect(billing.notice, isNull);
-    });
+        expect(result, isA<PurchaseFailed>());
+        expect((result as PurchaseFailed).message, contains('Could not open'));
+        expect(billing.notice, isNull);
+      },
+    );
   });
 
   test('a store with nothing to sell reads as a failure to answer', () async {
@@ -413,17 +443,20 @@ void main() {
     expect(billing.offersFailed, isTrue);
   });
 
-  test('an answer for an account that has since signed out is dropped', () async {
-    session.signIn('user-1');
-    await settle();
-    api.answer = () {
-      session.signOut();
-      return entitlementsFor(pro: true);
-    };
+  test(
+    'an answer for an account that has since signed out is dropped',
+    () async {
+      session.signIn('user-1');
+      await settle();
+      api.answer = () {
+        session.signOut();
+        return entitlementsFor(pro: true);
+      };
 
-    expect(await billing.refresh(), isNull);
-    expect(billing.entitlements, isNull);
-  });
+      expect(await billing.refresh(), isNull);
+      expect(billing.entitlements, isNull);
+    },
+  );
 
   group('the trial', () {
     test('is read from the answer, with the days counted from today', () async {
@@ -474,30 +507,33 @@ void main() {
       expect(billing.entitlements!.noteLimit, 5);
     });
 
-    test('coming back asks again only once the answer is old or the trial over', () async {
-      var clock = DateTime.utc(2026, 10, 1, 12);
-      billing.dispose();
-      billing = Billing(
-        session: session,
-        userId: () => session.userId,
-        token: () => session.token,
-        api: (_) => api,
-        store: store,
-        now: () => clock,
-      );
-      api.answer = () => trialFor(const Duration(days: 2), from: clock);
-      session.signIn('user-1');
-      await settle();
-      final asked = api.calls;
+    test(
+      'coming back asks again only once the answer is old or the trial over',
+      () async {
+        var clock = DateTime.utc(2026, 10, 1, 12);
+        billing.dispose();
+        billing = Billing(
+          session: session,
+          userId: () => session.userId,
+          token: () => session.token,
+          api: (_) => api,
+          store: store,
+          now: () => clock,
+        );
+        api.answer = () => trialFor(const Duration(days: 2), from: clock);
+        session.signIn('user-1');
+        await settle();
+        final asked = api.calls;
 
-      await billing.refreshIfStale();
-      expect(api.calls, asked, reason: 'fresh, and the trial still running');
+        await billing.refreshIfStale();
+        expect(api.calls, asked, reason: 'fresh, and the trial still running');
 
-      // Suspended past the end of it: no timer fired, so resuming asks.
-      clock = clock.add(const Duration(days: 2, minutes: 1));
-      await billing.refreshIfStale(maxAge: const Duration(days: 30));
-      expect(api.calls, asked + 1);
-    });
+        // Suspended past the end of it: no timer fired, so resuming asks.
+        clock = clock.add(const Duration(days: 2, minutes: 1));
+        await billing.refreshIfStale(maxAge: const Duration(days: 30));
+        expect(api.calls, asked + 1);
+      },
+    );
 
     test('survives in the cache the way the rest of the answer does', () {
       final ends = DateTime.utc(2026, 10, 15, 9, 30);
@@ -531,10 +567,16 @@ void main() {
         expect(request.method, 'POST');
         expect(request.url.path, '/billing/web-checkout');
         expect(request.headers['authorization'], 'Bearer account-token');
-        return http.Response('{"url":"https://pay.rev.cat/pro-link/user-1"}', 200);
+        return http.Response(
+          '{"url":"https://pay.rev.cat/pro-link/user-1"}',
+          200,
+        );
       }),
     );
 
-    expect(await api.webCheckout(), Uri.parse('https://pay.rev.cat/pro-link/user-1'));
+    expect(
+      await api.webCheckout(),
+      Uri.parse('https://pay.rev.cat/pro-link/user-1'),
+    );
   });
 }

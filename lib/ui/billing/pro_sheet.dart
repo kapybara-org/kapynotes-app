@@ -17,6 +17,7 @@ import '../touch_sheet.dart';
 import 'talk_time_format.dart';
 import 'talk_time_sheet.dart';
 import 'trial_offer.dart';
+import '../../core/talk_in_build.dart';
 
 /// Opens what Pro is and the way to buy it: a dialog on desktop, a sheet on a
 /// phone, a card on a wide touch screen, the same split every other panel in
@@ -496,7 +497,9 @@ class _ProSheetState extends State<ProSheet> {
   /// Talk time is on sale and this build can take money for it: through the
   /// store on a phone, in the browser on a computer.
   bool get _sellsTalkTime =>
-      _billing.entitlements?.talkTime != null && _billing.canPurchase;
+      talkInBuild &&
+      _billing.entitlements?.talkTime != null &&
+      _billing.canPurchase;
 
   Widget _packs(BuildContext context) {
     final palette = context.palette;
