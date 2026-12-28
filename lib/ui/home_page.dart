@@ -983,8 +983,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     // Opens on the tab that lists the note it opens on.
     _showTabOf(_selectedId);
     widget.notes.addListener(_onNotesChanged);
-    _meetingTranscript.addListener(_onMeetingPanel);
-    _voicePanel.addListener(_onVoicePanel);
+    _meetingTranscript.addListener(_onVisit);
+    _voicePanel.addListener(_onVisit);
     _onTopWas = widget.prefs.alwaysOnTop;
     widget.prefs.addListener(_onTopChanged);
     _focusModeWas = widget.prefs.focusMode;
@@ -1115,7 +1115,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _unwireMeetings(widget);
     _meetingTranscript.dispose();
     _voicePanel.dispose();
-    if (_voiceEscapes) EscapeKey.releaseLast(_escapeVoicePanel);
+    if (_visitEscapes) EscapeKey.releaseLast(_escapeVisit);
     _tasksScroll.dispose();
     _writingBack?.cancel();
     widget.account?.sync?.leaveNote(_selectedId);
@@ -2687,27 +2687,41 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// The recording open in the panel beside the note, while one is.
   final ValueNotifier<_VoiceAt?> _voicePanel = ValueNotifier(null);
 
-  /// Opens what the recording's panel took the place of once it closes:
-  /// Kapy AI, the calendar or a meeting's words. Looking at a recording is a
-  /// short visit.
-  VoidCallback? _voiceBack;
+  /// Opens what a recording's or a meeting's words took the place of on the
+  /// right once they close: Kapy AI or the calendar. Looking at either is a
+  /// short visit, and going from one to the other is still the same visit.
+  VoidCallback? _visitBack;
 
-  /// Whether Escape is waiting to close the recording's panel.
-  bool _voiceEscapes = false;
+  /// Whether Escape is waiting to close the words on the right.
+  bool _visitEscapes = false;
+
+  /// Whether a recording's or a meeting's words are open on the right.
+  bool get _visiting =>
+      _voicePanel.value != null || _meetingTranscript.value != null;
+
+  /// Whether they stand aside while Tasks or Calendar has the page, as the
+  /// calendar's panel does, to come back with the notes.
+  bool get _visitAside => _tasksMode || _calendarMode;
+
+  /// Takes the right side for a recording's or a meeting's words: Kapy AI or
+  /// the calendar goes, to come back once they close.
+  void _startVisit() {
+    if (!_visiting) _visitBack = _sidePanelBack();
+    _kapyPanel.close();
+    _calendarMemory.setPanelOpen(false);
+  }
 
   /// One thing on the right at a time: the recording takes the place of
   /// what is there, and pressing the same chip again puts it away.
   void _showVoicePanel(_VoiceAt at) {
-    final open = _voicePanel.value;
-    if (open == at) return _closeVoicePanel();
-    if (open == null) _voiceBack = _sidePanelBack();
-    _kapyPanel.close();
-    _calendarMemory.setPanelOpen(false);
+    if (_voicePanel.value == at) return _closeVisit();
+    _startVisit();
     _meetingTranscript.value = null;
     _voicePanel.value = at;
   }
 
-  /// Reopens whichever panel is open on the right now, or null for none.
+  /// Reopens Kapy AI or the calendar, whichever is open on the right now, or
+  /// null for neither.
   VoidCallback? _sidePanelBack() {
     if (_kapyPanel.isOpen) {
       final period = _kapyPanel.period;
@@ -2716,90 +2730,107 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (_calendarMemory.panelOpen) {
       return () => _calendarMemory.setPanelOpen(true);
     }
-    if (_meetingTranscript.value case final meeting?) {
-      return () => _meetingTranscript.value = meeting;
-    }
     return null;
   }
 
-  /// ✕, Back to note, Escape, or the recording gone: the panel closes and
-  /// what it stood in for comes back.
-  void _closeVoicePanel() {
-    if (_voicePanel.value == null) return;
-    final back = _voiceBack;
-    _voiceBack = null;
+  /// ✕, Back to note, Escape, or what they show gone: the words on the
+  /// right close and what they stood in for comes back.
+  void _closeVisit() {
+    if (!_visiting) return;
+    final back = _visitBack;
+    _visitBack = null;
     _voicePanel.value = null;
+    _meetingTranscript.value = null;
     back?.call();
   }
 
-  /// Another panel opened in the recording's place, for good.
-  void _dropVoicePanel() {
-    _voiceBack = null;
+  /// Kapy AI or the calendar opened in their place, for good.
+  void _dropVisit() {
+    _visitBack = null;
     _voicePanel.value = null;
+    _meetingTranscript.value = null;
   }
 
-  void _onMeetingPanel() {
-    if (_meetingTranscript.value != null) _dropVoicePanel();
-  }
-
-  void _onVoicePanel() {
-    final open = _voicePanel.value != null;
-    if (open == _voiceEscapes) return;
-    _voiceEscapes = open;
+  void _onVisit() {
+    final open = _visiting;
+    if (open == _visitEscapes) return;
+    _visitEscapes = open;
     if (open) {
-      EscapeKey.takeLast(_escapeVoicePanel);
+      EscapeKey.takeLast(_escapeVisit);
     } else {
-      EscapeKey.releaseLast(_escapeVoicePanel);
+      EscapeKey.releaseLast(_escapeVisit);
     }
   }
 
-  /// Escape that nothing nearer used, from the note too, closes the panel.
-  bool _escapeVoicePanel() {
-    if (!mounted || _voicePanel.value == null || _somethingOver()) {
+  /// Escape that nothing nearer used, from the note too, closes them.
+  bool _escapeVisit() {
+    if (!mounted || !_visiting || _visitAside || _somethingOver()) {
       return false;
     }
-    _closeVoicePanel();
+    _closeVisit();
     return true;
   }
 
-  /// Follows the notes: a recording deleted, here or on another device, or
-  /// its note gone, takes its panel with it.
-  void _followVoicePanel() {
-    final at = _voicePanel.value;
-    if (at != null && _voiceRefAt(at) == null) _closeVoicePanel();
+  /// Follows the notes: a recording or a meeting deleted, here or on another
+  /// device, or its note gone, takes its panel with it.
+  void _followVisit() {
+    if (_voicePanel.value case final at? when _voiceRefAt(at) == null) {
+      _closeVisit();
+    }
+    if (_meetingTranscript.value case final at?
+        when _meetingRefAt(at) == null) {
+      _closeVisit();
+    }
   }
 
-  /// The page with the recording's panel beside it, as Kapy AI's is: beside
-  /// the page while it leaves the page as wide as Kapy AI's panel, over the
-  /// whole page below that, with Back to note. Beside, its edge drags, and
-  /// it never takes the page below that width.
+  /// [page] with [panel] on the right, as Kapy AI's is: beside the page
+  /// while it leaves the page as wide as Kapy AI's panel, over the whole
+  /// page below that, with Back to note. Beside, its edge drags, to a width
+  /// kept for both the recording's and the meeting's, and it never takes the
+  /// page below that width. It stands aside while Tasks or Calendar has the
+  /// page.
+  Widget _wordsDock(
+    Widget page, {
+    required Widget? panel,
+    required Key overlayKey,
+    required String resizeLabel,
+  }) => LayoutBuilder(
+    builder: (context, box) {
+      final beside = box.maxWidth >= kapyAiTakesPageBelow;
+      final most = math.max(
+        LayoutPrefs.minTranscriptPanelWidth,
+        math.min(
+          LayoutPrefs.maxTranscriptPanelWidth,
+          box.maxWidth - kapyAiPanelWidth,
+        ),
+      );
+      return SidePanelDock(
+        beside: beside,
+        width: beside
+            ? math.min(widget.prefs.transcriptPanelWidth, most)
+            : double.infinity,
+        minWidth: LayoutPrefs.minTranscriptPanelWidth,
+        maxWidth: most,
+        onWidthChanged: (width) => widget.prefs.transcriptPanelWidth = width,
+        resizeLabel: resizeLabel,
+        overlayKey: overlayKey,
+        panel: _visitAside ? null : panel,
+        child: page,
+      );
+    },
+  );
+
+  /// The page with the recording's panel beside it: see [_wordsDock].
   Widget _withVoicePanel(Widget page) => ListenableBuilder(
     listenable: Listenable.merge([_voicePanel, widget.prefs]),
-    builder: (context, _) => LayoutBuilder(
-      builder: (context, box) {
-        final at = _voicePanel.value;
-        final beside = box.maxWidth >= kapyAiTakesPageBelow;
-        final most = math.max(
-          LayoutPrefs.minVoicePanelWidth,
-          math.min(
-            LayoutPrefs.maxVoicePanelWidth,
-            box.maxWidth - kapyAiPanelWidth,
-          ),
-        );
-        return SidePanelDock(
-          beside: beside,
-          width: beside
-              ? math.min(widget.prefs.voicePanelWidth, most)
-              : double.infinity,
-          minWidth: LayoutPrefs.minVoicePanelWidth,
-          maxWidth: most,
-          onWidthChanged: (width) => widget.prefs.voicePanelWidth = width,
-          resizeLabel: 'Resize recording',
-          overlayKey: const ValueKey('voice-panel-overlay'),
-          panel: at == null ? null : _voicePanelOf(at),
-          child: page,
-        );
+    builder: (context, _) => _wordsDock(
+      page,
+      panel: switch (_voicePanel.value) {
+        final at? => _voicePanelOf(at),
+        null => null,
       },
+      overlayKey: const ValueKey('voice-panel-overlay'),
+      resizeLabel: 'Resize recording',
     ),
   );
 
@@ -2817,7 +2848,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         player: widget.player,
         recordedAt: widget.notes.byId(at.noteId)?.createdAt,
         actions: _voiceActions(at, ref),
-        onClose: _closeVoicePanel,
+        onClose: _closeVisit,
       );
     },
   );
@@ -2863,7 +2894,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   void _onNotesChanged() {
-    _followVoicePanel();
+    _followVisit();
     if (widget.days case final days?) {
       for (final id in days.unwrittenIds.toList()) {
         final note = widget.notes.byId(id);
@@ -7185,13 +7216,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// The person's calendars; null where the app was built without them.
   CalendarSource? get _calendars => CalendarScope.peek(context);
 
-  /// Kapy AI and the calendar share the right side: opening one closes the
-  /// other. Putting Kapy AI away ends a talk, which is never left going
+  /// Kapy AI, the calendar and a recording's or a meeting's words share the
+  /// right side: opening one closes the others. Putting Kapy AI away ends a talk, which is never left going
   /// where it can't be seen.
   void _onKapyPanel() {
     if (_kapyPanel.isOpen) {
       _calendarMemory.setPanelOpen(false);
-      _dropVoicePanel();
+      _dropVisit();
     } else if (_kapyAi?.talk != null) {
       _kapyAi!.closeTalk();
     }
@@ -7204,7 +7235,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void _onCalendarPanel() {
     if (!_calendarMemory.panelOpen) return;
     if (_kapyPanel.isOpen) _kapyPanel.close();
-    _dropVoicePanel();
+    _dropVisit();
   }
 
   /// The person's own tasks and notes by day, for the panel and the page.
@@ -7714,9 +7745,20 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       );
       return;
     }
-    _calendarMemory.setPanelOpen(false);
+    _startVisit();
+    _voicePanel.value = null;
     _meetingTranscript.value = (noteId: noteId, hash: ref.hash, atMs: atMs);
   }
+
+  /// The meeting [at] names as its note has it now, or null once it or the
+  /// note is gone.
+  NoteMeetingRef? _meetingRefAt(({String noteId, String hash, int? atMs}) at) =>
+      widget.notes
+          .byId(at.noteId)
+          ?.attachments
+          .whereType<NoteMeetingRef>()
+          .where((ref) => ref.hash == at.hash)
+          .firstOrNull;
 
   /// The words of the meeting [at] names, kept up to date as they are
   /// written; nothing once the note or its recording is gone.
@@ -7726,12 +7768,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }) => ListenableBuilder(
     listenable: widget.notes,
     builder: (context, _) {
-      final ref = widget.notes
-          .byId(at.noteId)
-          ?.attachments
-          .whereType<NoteMeetingRef>()
-          .where((ref) => ref.hash == at.hash)
-          .firstOrNull;
+      final ref = _meetingRefAt(at);
       if (ref == null) return const SizedBox.shrink();
       final writer = widget.meetingNotes;
       return MeetingTranscript(
@@ -7753,25 +7790,22 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   );
 
   /// The page with the Transcript panel beside it, while a meeting's words
-  /// are open.
-  Widget _withMeetingTranscript(Widget page) =>
-      ValueListenableBuilder<({String noteId, String hash, int? atMs})?>(
-        valueListenable: _meetingTranscript,
-        builder: (context, at, _) {
-          final beside = MediaQuery.sizeOf(context).width >= kapyAiOverlayBelow;
-          void close() => _meetingTranscript.value = null;
-          return SidePanelDock(
-            beside: beside,
-            width: meetingTranscriptWidth,
-            overlayKey: const ValueKey('meeting-transcript-overlay'),
-            onDismiss: beside ? null : close,
-            panel: at == null || _touchLayout
-                ? null
-                : _meetingTranscriptOf(at, onClose: close),
-            child: page,
-          );
-        },
-      );
+  /// are open: see [_wordsDock].
+  Widget _withMeetingTranscript(Widget page) => ListenableBuilder(
+    listenable: Listenable.merge([_meetingTranscript, widget.prefs]),
+    builder: (context, _) => _wordsDock(
+      page,
+      panel: switch (_meetingTranscript.value) {
+        final at? when !_touchLayout => _meetingTranscriptOf(
+          at,
+          onClose: _closeVisit,
+        ),
+        _ => null,
+      },
+      overlayKey: const ValueKey('meeting-transcript-overlay'),
+      resizeLabel: 'Resize transcript',
+    ),
+  );
 
   /// Adds the to-dos at [indices] of [ref] to Tasks, each on its day, and
   /// marks them added in the note.

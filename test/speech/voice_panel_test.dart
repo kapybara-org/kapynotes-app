@@ -11,8 +11,11 @@ import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/rates.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
+import 'package:kapy_notes/data/task_library.dart';
+import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/ui/editor/note_field.dart';
 import 'package:kapy_notes/ui/editor/voice_chip.dart';
+import 'package:kapy_notes/ui/meetings/meeting_transcript.dart';
 import 'package:kapy_notes/ui/note_tabs.dart';
 import 'package:kapy_notes/ui/sidebar.dart' show NoteRow;
 import 'package:kapy_notes/ui/voice_note_dialog.dart';
@@ -24,7 +27,7 @@ import '../test_fonts.dart';
 
 /// A recording opened from its note on a computer: the panel beside the
 /// note, which follows the note while the person goes on writing in it
-/// (KAP-1065).
+/// (KAP-1065). A meeting's words open on the same terms.
 
 class _Store extends LocalStore {
   _Store() : super(fileName: 'voice-panel-test.json');
@@ -89,6 +92,7 @@ Future<void> _pump(
   TargetPlatform platform = TargetPlatform.macOS,
   bool sidebar = false,
   KapyAi? kapyAi,
+  bool tasks = false,
 }) async {
   AppPlatform.debugTargetPlatformOverride = platform;
   addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
@@ -98,6 +102,15 @@ Future<void> _pump(
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await notes.load();
+  TaskLibrary? library;
+  if (tasks) {
+    library = TaskLibrary(
+      notes: notes,
+      store: store,
+      storage: MemoryDocStorage(),
+    );
+    await library.load();
+  }
   prefs.load();
   if (prefs.sidebarVisible != sidebar) prefs.toggleSidebar();
   shortcuts.load();
@@ -109,6 +122,7 @@ Future<void> _pump(
       prefs: prefs,
       shortcuts: shortcuts,
       kapyAi: kapyAi,
+      tasks: library,
     ),
   );
   await tester.pumpAndSettle();
@@ -121,6 +135,58 @@ Future<void> _openChip(WidgetTester tester, [String name = 'Standup']) async {
   await tester.tap(
     find.descendant(of: find.byType(NoteVoiceChip), matching: find.text(name)),
   );
+  await tester.pumpAndSettle();
+}
+
+final String _meetingHash = 'meeting-20270108T101500-a9ee088e';
+
+/// A note named [title] with a meeting on the line under its title, whose
+/// one decision opens its words.
+String _noteWithMeeting(String title) {
+  final note = notes.create();
+  notes.updateDocument(note.id, '$title\n$_gap\nAfter', const [], [
+    NoteMeetingRef(
+      offset: title.length + 1,
+      hash: _meetingHash,
+      key: Uint8List(32),
+      startedAt: DateTime(2027, 1, 8, 10, 15).millisecondsSinceEpoch,
+      durationMs: 42 * 60000,
+      stage: MeetingNoteStage.done,
+      transcript: _transcript(),
+      outline: MeetingOutline(
+        engine: 'test',
+        at: 1,
+        summary: 'The launch moves a week.',
+        decisions: const [MeetingMoment(30000, 'Launch on Friday')],
+      ),
+    ),
+  ]);
+  return note.id;
+}
+
+Finder get _meeting => find.byType(MeetingTranscript);
+
+Future<void> _openMeeting(WidgetTester tester) async {
+  await tester.tap(find.text('Launch on Friday'));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _press(WidgetTester tester, ShortcutAction action) async {
+  final binding = shortcuts.bindingFor(action)!;
+  final held = [
+    if (binding.meta) LogicalKeyboardKey.metaLeft,
+    if (binding.control) LogicalKeyboardKey.controlLeft,
+    if (binding.alt) LogicalKeyboardKey.altLeft,
+    if (binding.shift) LogicalKeyboardKey.shiftLeft,
+  ];
+  for (final key in held) {
+    await tester.sendKeyDownEvent(key);
+  }
+  await tester.sendKeyDownEvent(binding.logicalKey);
+  await tester.sendKeyUpEvent(binding.logicalKey);
+  for (final key in held.reversed) {
+    await tester.sendKeyUpEvent(key);
+  }
   await tester.pumpAndSettle();
 }
 
@@ -360,7 +426,7 @@ void main() {
     final edge = find.byKey(const ValueKey('side-panel-edge'));
     await tester.drag(edge, const Offset(-120, 0));
     await tester.pumpAndSettle();
-    expect(prefs.voicePanelWidth, 500);
+    expect(prefs.transcriptPanelWidth, 500);
     expect(tester.getRect(_panel).width, closeTo(500 - 8, 0.5));
 
     await _openChip(tester);
@@ -392,6 +458,115 @@ void main() {
     await tester.pumpAndSettle();
     expect(_panel, findsNothing);
   }, variant: mac);
+
+  testWidgets('it stands aside while Tasks has the page, and comes back '
+      'with the notes', (tester) async {
+    _noteWithRecording('Monday');
+    await _pump(tester, tasks: true);
+    await _openChip(tester);
+    expect(_panel, findsOneWidget);
+
+    await _press(tester, ShortcutAction.showTasks);
+    expect(_panel, findsNothing);
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    await _press(tester, ShortcutAction.showNotes);
+    expect(_panel, findsOneWidget, reason: 'Escape on Tasks left it be');
+  }, variant: mac);
+
+  group("a meeting's words", () {
+    testWidgets('open beside the note from 760 wide, and stand aside while '
+        'Tasks has the page', (tester) async {
+      _noteWithMeeting('Planning');
+      await _pump(tester, size: const Size(900, 800), tasks: true);
+      await _openMeeting(tester);
+      expect(_meeting, findsOneWidget);
+      expect(
+        tester.getRect(_meeting).left,
+        greaterThanOrEqualTo(tester.getRect(noteField).right),
+        reason: 'beside the note, not over it',
+      );
+      expect(find.byTooltip('Back to note'), findsNothing);
+
+      await _press(tester, ShortcutAction.showTasks);
+      expect(_meeting, findsNothing);
+      await _press(tester, ShortcutAction.showNotes);
+      expect(_meeting, findsOneWidget);
+    }, variant: mac);
+
+    testWidgets('lie over the whole page of a narrower window, with Back to '
+        'note as the way back', (tester) async {
+      _noteWithMeeting('Planning');
+      await _pump(tester, size: const Size(700, 800));
+      await _openMeeting(tester);
+      expect(_meeting, findsOneWidget);
+      expect(find.byTooltip('Back to note'), findsOneWidget);
+      expect(find.byTooltip('Close'), findsNothing);
+      await tester.tap(find.byTooltip('Back to note'));
+      await tester.pumpAndSettle();
+      expect(_meeting, findsNothing);
+      expect(tester.takeException(), isNull);
+    }, variant: mac);
+
+    testWidgets("take Kapy AI's place and give it back on ✕, even by way of "
+        "a recording's", (tester) async {
+      kapyAiAvailable = true;
+      final ai = FakeKapyAi();
+      final id = _noteWithMeeting('Planning');
+      notes.updateDocument(id, 'Planning\n$_gap\nAfter\n$_gap', const [], [
+        ...notes.byId(id)!.attachments,
+        _recording(17),
+      ]);
+      await _pump(tester, kapyAi: ai);
+      final kapy = find.byKey(const ValueKey('kapy-ai-panel'));
+      await tester.tap(find.byKey(const ValueKey('page-kapy-ai')));
+      await tester.pumpAndSettle();
+      expect(kapy, findsOneWidget);
+
+      await _openMeeting(tester);
+      expect(_meeting, findsOneWidget);
+      expect(kapy, findsNothing);
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+      expect(_meeting, findsNothing);
+      expect(kapy, findsOneWidget, reason: 'what it replaced comes back');
+
+      await _openMeeting(tester);
+      await _openChip(tester);
+      expect(_meeting, findsNothing);
+      expect(_panel, findsOneWidget);
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+      expect(_panel, findsNothing);
+      expect(kapy, findsOneWidget, reason: 'one visit, however many stops');
+    }, variant: mac);
+
+    testWidgets("drag to the width a recording's words open at too", (
+      tester,
+    ) async {
+      final id = _noteWithMeeting('Planning');
+      notes.updateDocument(id, 'Planning\n$_gap\nAfter\n$_gap', const [], [
+        ...notes.byId(id)!.attachments,
+        _recording(17),
+      ]);
+      await _pump(tester);
+      await _openMeeting(tester);
+      expect(tester.getRect(_meeting).width, closeTo(380 - 8, 0.5));
+
+      await tester.drag(
+        find.byKey(const ValueKey('side-panel-edge')),
+        const Offset(-120, 0),
+      );
+      await tester.pumpAndSettle();
+      expect(prefs.transcriptPanelWidth, 500);
+      expect(tester.getRect(_meeting).width, closeTo(500 - 8, 0.5));
+
+      await _openChip(tester);
+      expect(tester.getRect(_panel).width, closeTo(500 - 8, 0.5));
+    }, variant: mac);
+  });
 
   testWidgets('a phone keeps its sheet', (tester) async {
     _noteWithRecording('Monday');

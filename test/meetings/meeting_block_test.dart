@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/audio/voice_player.dart';
 import 'package:kapy_notes/core/region_time.dart';
 import 'package:kapy_notes/core/theme.dart';
+import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/meetings/meeting_folder.dart';
 import 'package:kapy_notes/meetings/meeting_player.dart';
@@ -579,7 +580,7 @@ void main() {
       MeetingTracks? tracks,
       int? keptDays = 30,
     }) => SizedBox(
-      width: meetingTranscriptWidth,
+      width: LayoutPrefs.defaultTranscriptPanelWidth,
       height: 700,
       child: MeetingTranscript(
         ref: ref,
