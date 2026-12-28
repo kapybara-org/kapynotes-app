@@ -36,7 +36,7 @@ import 'package:kapy_notes/ui/settings_dialog.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
 import 'package:kapy_notes/ui/spaces_rail.dart';
 import 'package:kapy_notes/core/theme.dart'
-    show CalcPaletteAccess, waitingMarker;
+    show AppFonts, CalcPaletteAccess, waitingMarker;
 import 'package:material_ui/material_ui.dart';
 
 import 'fake_kapy_ai.dart';
@@ -1168,8 +1168,8 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
   });
 
-  testWidgets('on an iPhone, a swipe in from the left edge takes Shared '
-      'back to Notes', (tester) async {
+  testWidgets('on an iPhone, a swipe in from the left edge opens the '
+      "sidebar on Shared, as it takes Notes' place (KAP-1046)", (tester) async {
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
     await signIn(tester);
@@ -1184,12 +1184,16 @@ void main() {
       const Offset(300, 0),
     );
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('shared-page')), findsNothing);
-    expect(homeTitle, findsOneWidget);
+    expect(find.byKey(const ValueKey('sidebar-panel')), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('shared-page')), findsOneWidget);
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
-  testWidgets('on a phone, Shared is a page whose arrow goes back to '
-      'Notes', (tester) async {
+  testWidgets("on a phone, Shared takes Notes' place: ☰ and no ←, titled in "
+      'the hand, and Notes in the bar or Back goes to All notes (KAP-1046)', (
+    tester,
+  ) async {
     await signIn(tester);
     await shareWithPriya(tester);
     await pumpApp(tester, phone: true);
@@ -1202,11 +1206,32 @@ void main() {
     expect(find.byKey(const ValueKey('sidebar-search-field')), findsNothing);
     expect(find.byKey(const ValueKey('kapy-ask-bar')), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('page-back')));
+    expect(find.byKey(const ValueKey('page-back')), findsNothing);
+    expect(find.byKey(const ValueKey('sidebar-menu')), findsOneWidget);
+    final title = find.byKey(const ValueKey('phone-list-title'));
+    expect(tester.widget<Text>(title).data, 'Shared');
+    expect(tester.widget<Text>(title).style!.fontFamily, AppFonts.hand);
+
+    await tester.tap(find.byKey(const ValueKey('bar-notes')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('shared-page')), findsNothing);
     expect(homeTitle, findsOneWidget);
     expect(lit(tester, 'bar-notes'), isTrue);
+
+    await openTab(tester, SidebarTab.shared, phone: true);
+    await tester.tap(find.byKey(const ValueKey('bar-calendar')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('bar-notes')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('shared-page')),
+      findsOneWidget,
+      reason: "Calendar and back bring Notes' tab back as it was left",
+    );
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('shared-page')), findsNothing);
+    expect(homeTitle, findsOneWidget);
   });
 
   for (final phone in [false, true]) {

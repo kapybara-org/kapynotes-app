@@ -389,7 +389,9 @@ void main() {
 
     await tap('sidebar-place-drawings');
     expect(tester.widget<Text>(title).data, 'Drawings');
-    expect(find.byKey(const ValueKey('page-back')), findsOneWidget);
+    // Drawings takes Notes' place: ☰, and no ← (KAP-1046).
+    expect(find.byKey(const ValueKey('page-back')), findsNothing);
+    expect(find.byKey(const ValueKey('sidebar-menu')), findsOneWidget);
     expect(find.text('Recent'), findsOneWidget);
     await board('m03-drawings');
 
@@ -490,7 +492,7 @@ void main() {
       await tester.tap(find.text('Undo'));
       await pumpUntil(tester, () => row('Invoice, April').evaluate().isEmpty);
       expect(row('Invoice, April'), findsNothing);
-      await tap(find.byKey(const ValueKey('page-back')));
+      await tap(find.byKey(const ValueKey('bar-notes')));
     }
   });
 

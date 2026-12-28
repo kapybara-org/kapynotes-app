@@ -164,37 +164,41 @@ void main() {
       await _open(tester);
       await _tap(tester, _name(trips));
       expect(_page(trips), findsOneWidget);
-      expect(_menu, findsOneWidget, reason: "inside a notebook, ☰ beside ←");
+      expect(_menu, findsOneWidget, reason: 'a notebook takes Notes\' place');
+      expect(find.byKey(const ValueKey('page-back')), findsNothing);
       await _open(tester);
       semantics.dispose();
     });
 
-    testWidgets("a row opens its notebook's page over Notes and closes the "
-        'sidebar, which then marks where you are', (tester) async {
-      final semantics = tester.ensureSemantics();
-      await _pump(tester);
-      await _open(tester);
-      expect(
-        tester.getSemantics(_row(trips)),
-        isSemantics(isButton: true, isSelected: false),
-      );
-      await _tap(tester, _name(trips));
-      expect(_panel, findsNothing);
-      expect(_page(trips), findsOneWidget);
-      expect(find.text('Lisbon'), findsOneWidget);
-      expect(_lit(tester), PhoneTab.notes);
+    testWidgets(
+      "a row opens its notebook's page in Notes' place and closes the "
+      'sidebar, which then marks where you are',
+      (tester) async {
+        final semantics = tester.ensureSemantics();
+        await _pump(tester);
+        await _open(tester);
+        expect(
+          tester.getSemantics(_row(trips)),
+          isSemantics(isButton: true, isSelected: false),
+        );
+        await _tap(tester, _name(trips));
+        expect(_panel, findsNothing);
+        expect(_page(trips), findsOneWidget);
+        expect(find.text('Lisbon'), findsOneWidget);
+        expect(_lit(tester), PhoneTab.notes);
 
-      await _open(tester);
-      expect(
-        tester.getSemantics(_row(trips)),
-        isSemantics(isButton: true, isSelected: true),
-      );
-      expect(
-        tester.getSemantics(_row(work)),
-        isSemantics(isButton: true, isSelected: false),
-      );
-      semantics.dispose();
-    });
+        await _open(tester);
+        expect(
+          tester.getSemantics(_row(trips)),
+          isSemantics(isButton: true, isSelected: true),
+        );
+        expect(
+          tester.getSemantics(_row(work)),
+          isSemantics(isButton: true, isSelected: false),
+        );
+        semantics.dispose();
+      },
+    );
 
     testWidgets('All notes, Shared and Drawings are places at the top, and '
         'All notes is where Home is', (tester) async {
@@ -216,10 +220,11 @@ void main() {
             .data,
         'Drawings',
       );
-      // A place keeps only its arrow, back to Notes, where ☰ is.
-      expect(_menu, findsNothing);
-      expect(find.byKey(const ValueKey('page-back')), findsOneWidget);
-      await _tap(tester, find.byKey(const ValueKey('page-back')));
+      // A place takes Notes' place, with ☰ and no ← (KAP-1046); Notes in
+      // the bar goes back to All notes.
+      expect(_menu, findsOneWidget);
+      expect(find.byKey(const ValueKey('page-back')), findsNothing);
+      await _tap(tester, find.byKey(const ValueKey('bar-notes')));
       expect(_home, findsOneWidget);
       await _open(tester);
       expect(tester.getSemantics(all), isSemantics(isSelected: true));
@@ -294,17 +299,20 @@ void main() {
       expect(tester.getRect(_panel).left, 0, reason: 'it opens whole');
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
-    testWidgets("on an iPhone a notebook's page goes back from its edge "
-        'rather than opening the sidebar', (tester) async {
+    testWidgets("on an iPhone a notebook's page from the sidebar opens it "
+        "from its edge too, as it takes Notes' place (KAP-1046)", (
+      tester,
+    ) async {
       await _pump(tester);
       await _open(tester);
       await _tap(tester, _name(trips));
-      expect(find.byKey(const ValueKey('edge-pull')), findsNothing);
+      expect(find.byKey(const ValueKey('edge-pull')), findsOneWidget);
       await tester.dragFrom(const Offset(4, 400), const Offset(300, 0));
       await tester.pumpAndSettle();
-      expect(_page(trips), findsNothing);
-      expect(_panel, findsNothing);
-      expect(_home, findsOneWidget);
+      expect(_panel, findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(_page(trips), findsOneWidget);
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
     testWidgets("on Android ☰ opens it everywhere, a swipe right opens it "
