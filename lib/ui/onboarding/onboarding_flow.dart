@@ -647,9 +647,10 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
         ),
       ),
     );
-    // The least the picture shows before it is left out: Make it yours'
-    // phone is cut by the panel's foot, so it keeps its note's lines whole.
-    final least = _art == OnboardingArt.appearance ? 170.0 : 100.0;
+    // The least the picture shows before it is left out. Make it yours'
+    // phone is cut by the panel's foot, which crosses its note's lines at
+    // any smaller height, so it shows whole or not at all.
+    final least = _art == OnboardingArt.appearance ? visualHeight + 4 : 100.0;
     final words = SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(24, 20, 24, 12),
       child: _words(context, phone: true),
