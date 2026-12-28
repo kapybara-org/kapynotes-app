@@ -14,17 +14,18 @@
 # Refused: symbols that aren't letters, digits or punctuation (Unicode's
 # "other symbol", which holds ☰, ⌘, ⇧, dingbats and emoji), except the few that
 # print as ordinary text; maths symbols past Latin-1, such as arrows, except the
-# minus sign; emoji modifiers and joiners; variation selectors; private-use,
-# unassigned and surrogate code points; and control characters other than a
-# newline, a carriage return or a tab. Letters with accents, typographic
-# quotes and dashes, the bullet and the ellipsis stay allowed: the stores have
-# taken them in earlier releases.
+# minus sign; emoji modifiers; variation selectors; format characters, which
+# print as nothing (a byte order mark, zero-width spaces and joiners, and
+# direction marks); private-use, unassigned and surrogate code points; and
+# control characters other than a newline, a carriage return or a tab.
+# Letters with accents, typographic quotes and dashes, the bullet and the
+# ellipsis stay allowed: the stores have taken them in earlier releases.
 
 import sys
 import unicodedata
 
 ALLOWED_SYMBOLS = frozenset("©®™°−\t\r")
-REFUSED_CATEGORIES = {"So", "Co", "Cn", "Cs"}
+REFUSED_CATEGORIES = {"So", "Cf", "Co", "Cn", "Cs"}
 
 
 def refused(text):
@@ -38,10 +39,8 @@ def refused(text):
             if (category in REFUSED_CATEGORIES
                     or (category == "Sm" and ord(char) > 0xFF)
                     or category == "Cc"
-                    or char == "\u200d"
                     or 0xFE00 <= ord(char) <= 0xFE0F
-                    or 0x1F3FB <= ord(char) <= 0x1F3FF
-                    or 0xE0000 <= ord(char) <= 0xE007F):
+                    or 0x1F3FB <= ord(char) <= 0x1F3FF):
                 found.append((line_number, column, char))
     return found
 
@@ -60,8 +59,9 @@ def main(argv):
         text = handle.read()
     found = refused(text)
     for line, column, char in found:
+        fix = "remove it" if unicodedata.category(char) == "Cf" else "write it in words"
         print(f"::error file={path},line={line},col={column}::{label} has {describe(char)}, "
-              "which the stores refuse; write it in words")
+              f"which the stores refuse; {fix}")
     return 1 if found else 0
 
 

@@ -28,6 +28,15 @@ class RefusedTest(unittest.TestCase):
         self.assertEqual(self.chars("ok\ufe0f"), ["\ufe0f"])
         self.assertEqual(self.chars("x\U0001F3FD"), ["\U0001F3FD"])
 
+    def test_characters_that_print_as_nothing_are_refused(self):
+        self.assertEqual(self.chars("\ufeffFolders are now notebooks."), ["\ufeff"])
+        self.assertEqual(self.chars("note\u200bbooks"), ["\u200b"])
+        self.assertEqual(self.chars("a\u200cb\u200ec\u2060d\U000E0041"),
+                         ["\u200c", "\u200e", "\u2060", "\U000E0041"])
+
+    def test_a_byte_order_mark_is_named_at_the_start_of_the_file(self):
+        self.assertEqual(st.refused("\ufeffLine one\nLine two"), [(1, 1, "\ufeff")])
+
     def test_private_use_unassigned_and_control_characters_are_refused(self):
         self.assertEqual(self.chars("a\ue000b"), ["\ue000"])
         self.assertEqual(self.chars("a\u0378b"), ["\u0378"])
@@ -67,6 +76,12 @@ class MainTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn(",line=2,col=3::ios_notes_file has U+2630 TRIGRAM FOR HEAVEN (☰)", out)
         self.assertTrue(out.startswith("::error file="))
+
+    def test_an_invisible_character_is_to_be_removed(self):
+        code, out = self.run_on("\ufeffFolders are now called notebooks.\n")
+        self.assertEqual(code, 1)
+        self.assertIn(",line=1,col=1::ios_notes_file has U+FEFF ZERO WIDTH NO-BREAK SPACE, "
+                      "which the stores refuse; remove it", out)
 
 
 if __name__ == "__main__":
