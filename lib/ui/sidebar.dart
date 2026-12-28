@@ -2216,7 +2216,12 @@ extension on Sidebar {
                       ? 'years'
                       : _recapKey(period)}',
                 ),
-                label: week ? 'Earlier this week' : recapSectionLabel(period),
+                label: week
+                    ? 'Earlier this week'
+                    : recapSectionLabel(
+                        period,
+                        today: AppPlatform.isDesktop ? rail.today : null,
+                      ),
                 section: true,
                 trailing: week && weekFolds
                     ? null

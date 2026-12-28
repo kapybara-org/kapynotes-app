@@ -83,7 +83,12 @@ void main() {
         final tops = [for (final key in order) _top(tester, key)];
         expect(tops, orderedEquals([...tops]..sort()), reason: '$order');
         expect(_key('day-heading-2026-11-17'), findsNothing);
-        expect(find.text('November 2026'), findsOneWidget);
+        expect(
+          find.text('Earlier in November'),
+          findsOneWidget,
+          reason: 'under Today, this month is its earlier days (KAP-1049)',
+        );
+        expect(find.text('November 2026'), findsNothing);
         expect(find.text('Earlier this year'), findsOneWidget);
         expect(find.text('Earlier years'), findsOneWidget);
         expect(find.byType(RecapRailLine), findsNothing);

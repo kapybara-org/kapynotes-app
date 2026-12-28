@@ -7879,7 +7879,7 @@ void main() {
       // in view to fold it (KAP-960).
       expect(headings(tester), [
         'Today',
-        'November 2026',
+        'Earlier in November',
         'Yesterday',
         'Tue 17',
         'October 2026',
@@ -9612,7 +9612,7 @@ void main() {
         // keep open (KAP-960).
         expect(headings(tester), [
           'Today',
-          'November 2026',
+          platform == null ? 'Earlier in November' : 'November 2026',
           'Yesterday',
           'Tue 17',
           'October 2026',

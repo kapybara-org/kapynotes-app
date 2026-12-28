@@ -484,6 +484,16 @@ void main() {
         final heading = rows.whereType<RecapSectionRow>().first;
         expect(heading.period, january);
         expect(recapSectionLabel(heading.period), 'January 2027');
+        expect(
+          recapSectionLabel(heading.period, today: DateTime(2027, 1, 8)),
+          'Earlier in January',
+          reason: 'a computer\'s list, under Today (KAP-1049)',
+        );
+        expect(
+          recapSectionLabel(heading.period, today: DateTime(2027, 2, 1)),
+          'January 2027',
+          reason: 'a month that is over keeps its name',
+        );
         expect(heading.counts, made.countsOf(january));
         expect(heading.counts!.notes, 3);
         expect(heading.state!.stage, made.stateOf(january).stage);
