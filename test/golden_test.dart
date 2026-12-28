@@ -1543,6 +1543,34 @@ void main() {
     );
   });
 
+  for (final brightness in Brightness.values) {
+    // A note that opens with a code block, as a page of checklist lines
+    // copied as preformatted text pastes: its date line stands above the
+    // block's panel, not on its top edge (KAP-1042).
+    testWidgets('desktop ${brightness.name}, a note that opens with a code '
+        'block', (tester) async {
+      await pumpForGolden(
+        tester,
+        size: const Size(760, 520),
+        brightness: brightness,
+      );
+      goldenNotes.updateBody(
+        goldenNotes.notes
+            .firstWhere((note) => note.title == 'Lisbon trip budget')
+            .id,
+        '```\n- [ ] Book tickets\n- [ ] Pack bags\n```',
+      );
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 500));
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile(
+          'goldens/desktop_${brightness.name}_code_block_first.png',
+        ),
+      );
+    });
+  }
+
   testWidgets('desktop dark narrow, notes list over the page', (tester) async {
     // The window a new install opens at, too narrow for the list beside the
     // page: the rail and the page stay, and the list opens over the page.
@@ -2783,13 +2811,13 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(tabTitled('Gym plan'), buttons: kSecondaryButton);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Pin tab'));
+    await tester.tap(find.text('Keep tab on every day'));
     await tester.pumpAndSettle();
   }
 
   // Mon 31 picked with Gym plan pinned: its tab first, a pin in its icon's
   // place, its × as on any tab, and its menu, opened from the tab's right
-  // end so that it covers none of the tab, on Unpin tab.
+  // end so that it covers none of the tab, on Keep tab on this day only.
   for (final brightness in Brightness.values) {
     testWidgets('desktop ${brightness.name} week, a day with a pinned tab', (
       tester,
@@ -2814,7 +2842,7 @@ void main() {
         buttons: kSecondaryButton,
       );
       await tester.pumpAndSettle();
-      expect(find.text('Unpin tab'), findsOneWidget);
+      expect(find.text('Keep tab on this day only'), findsOneWidget);
       await expectLater(
         find.byType(KapyNotesApp),
         matchesGoldenFile(

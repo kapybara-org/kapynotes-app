@@ -1,13 +1,13 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../calendar/calendar_agenda.dart';
 import '../../calendar/calendar_model.dart';
 import '../../calendar/calendar_region.dart';
 import '../../calendar/calendar_source.dart';
+import '../../core/haptics.dart';
 import '../../core/theme.dart';
 import '../notes_list.dart' show listCardEdge;
 import '../page_turn.dart' show SidewaysDragOwner;
@@ -678,7 +678,7 @@ class _WeekStrip extends StatelessWidget {
       onHorizontalDragEnd: (drag) {
         final speed = drag.primaryVelocity ?? 0;
         if (speed.abs() < 200) return;
-        unawaited(HapticFeedback.selectionClick());
+        Haptics.stepped();
         onSwipe(speed < 0 ? 1 : -1);
       },
       child: Padding(

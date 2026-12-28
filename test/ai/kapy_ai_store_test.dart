@@ -217,6 +217,31 @@ void main() {
     expect(chatToJson(back), chatToJson(chat));
   });
 
+  test('an answer whose notes Kapy AI Cloud looked up itself reads back '
+      'so, and one saved before reads as not', () {
+    KapyChat chat({required bool looked}) => KapyChat(
+      id: 'c1',
+      title: 'Lease',
+      createdAt: DateTime.fromMillisecondsSinceEpoch(1000),
+      updatedAt: DateTime.fromMillisecondsSinceEpoch(2000),
+      model: KapyModel.cloud,
+      messages: [
+        KapyMessage(
+          id: 'm1',
+          role: KapyRole.assistant,
+          text: 'On 31 August 2027.',
+          at: DateTime.fromMillisecondsSinceEpoch(2000),
+          looked: looked,
+        ),
+      ],
+    );
+    final saved = jsonDecode(jsonEncode(chatToJson(chat(looked: true))));
+    expect(chatFromJson(saved)!.messages.single.looked, isTrue);
+    final before = jsonDecode(jsonEncode(chatToJson(chat(looked: false))));
+    expect(jsonEncode(before), isNot(contains('looked')));
+    expect(chatFromJson(before)!.messages.single.looked, isFalse);
+  });
+
   test('a talk reads back with when it began', () {
     final began = DateTime.fromMillisecondsSinceEpoch(5000);
     final chat = KapyChat(

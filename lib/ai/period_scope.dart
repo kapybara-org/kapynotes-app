@@ -136,8 +136,8 @@ String kapyPeriodLine(RecapPeriod period) {
 String kapyPeriodQuestion(RecapPeriod period, String question) =>
     kapyAboutQuestion(kapyPeriodLine(period), question);
 
-/// What a question asked with the "This note" chip is about, so "these" and
-/// "it" are that note: 'About the note "Trip budget":'.
+/// What a question about the open note is about, so "these" and "it" are
+/// that note: 'About the note "Trip budget":'.
 String kapyNoteLine(String title) =>
     'About the note "${title.replaceAll(RegExp(r'\s+'), ' ').trim()}":';
 

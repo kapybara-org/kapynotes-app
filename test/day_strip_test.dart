@@ -568,6 +568,51 @@ void main() {
       );
     });
 
+    testWidgets("today's date is in the calendar's orange circle, picked or "
+        "not, and the picked day keeps the grey tile (KAP-1049)", (
+      tester,
+    ) async {
+      await pumpRegular(tester, room: 491, pick: DateTime(2026, 11, 17));
+      final palette = tester.element(day(19)).palette;
+      final circle = find.descendant(
+        of: day(19),
+        matching: find.byKey(const ValueKey('day-strip-today')),
+      );
+      expect(circle, findsOneWidget);
+      final decoration =
+          tester.widget<DecoratedBox>(circle).decoration as BoxDecoration;
+      expect(decoration.color, palette.accentFill);
+      expect(decoration.shape, BoxShape.circle);
+      expect(tester.getSize(circle), const Size(26, 26));
+      expect(
+        tester
+            .widget<Text>(
+              find.descendant(of: day(19), matching: find.text('19')),
+            )
+            .style!
+            .color,
+        palette.onAccent,
+      );
+      for (final other in [17, 18]) {
+        expect(
+          find.descendant(
+            of: day(other),
+            matching: find.byKey(const ValueKey('day-strip-today')),
+          ),
+          findsNothing,
+        );
+      }
+      await pumpRegular(tester, room: 491);
+      expect(
+        find.descendant(
+          of: day(19),
+          matching: find.byKey(const ValueKey('day-strip-today')),
+        ),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('every target is at least 44 by 44, at any width and size of '
         'text', (tester) async {
       for (final (room, scale) in const [

@@ -27,7 +27,9 @@ class _Suggestion {
 
 extension _GeneralSection on _SettingsDialogState {
   /// The suggestions that apply here and now, minus any closed with ×.
-  List<_Suggestion> _suggestions() {
+  /// [besideAccount] leaves out signing in, which the phone's account card
+  /// right above them already offers.
+  List<_Suggestion> _suggestions({bool besideAccount = false}) {
     final prefs = widget.layoutPrefs;
     final dismissed = prefs.settingsSuggestionsDismissed;
     final account = widget.account;
@@ -42,13 +44,13 @@ extension _GeneralSection on _SettingsDialogState {
     final microphone = _permissions[AppPermission.microphone];
     final touch = !AppPlatform.hasPointer;
     final all = [
-      if (account != null && account.state == AccountState.signedOut)
+      if (account != null &&
+          account.state == AccountState.signedOut &&
+          !besideAccount)
         _Suggestion(
           id: 'sign-in',
           title: 'Sign in to sync your notes',
-          line: account.planTerms?.devicePlaces == null
-              ? 'Keep them on every device, encrypted.'
-              : 'Keep them on your other devices, encrypted.',
+          line: 'Keep them on your other devices, encrypted.',
           icon: SettingsIcon(
             SettingsSection.account,
             size: touch ? 20 : 18,
@@ -108,8 +110,8 @@ extension _GeneralSection on _SettingsDialogState {
   }
 
   /// The suggestions as a group, or null when there are none.
-  _Group? _suggestionsGroup() {
-    final suggestions = _suggestions();
+  _Group? _suggestionsGroup({bool besideAccount = false}) {
+    final suggestions = _suggestions(besideAccount: besideAccount);
     if (suggestions.isEmpty) return null;
     final touch = !AppPlatform.hasPointer;
     return _Group('Suggestions', [
@@ -143,7 +145,7 @@ extension _GeneralSection on _SettingsDialogState {
     final prefs = widget.layoutPrefs;
     final integration = widget.desktopIntegration;
     final desktop = AppPlatform.isDesktop;
-    final phone = phoneWindow(context);
+    final touch = AppPlatform.isMobile;
     final rates = widget.rates;
     final suggestions = _suggestionsGroup();
     return [
@@ -207,16 +209,16 @@ extension _GeneralSection on _SettingsDialogState {
         ),
         _toggle(
           'ready-to-type-on-open-toggle',
-          phone
+          touch
               ? 'Open notes ready to type'
               : 'Put the cursor where you left off',
-          phone
+          touch
               ? 'A note opened from a list brings up the keyboard where '
                     'you left off'
               : 'The cursor goes back where it was when a note opens',
-          value: prefs.readyToTypeOnOpenFor(phone: phone),
+          value: prefs.readyToTypeOnOpenFor(touch: touch),
           onChanged: (value) => prefs.readyToTypeOnOpen = value,
-          byDefault: !phone,
+          byDefault: !touch,
           keywords: [
             'ready to type on open',
             'keyboard',
@@ -227,6 +229,21 @@ extension _GeneralSection on _SettingsDialogState {
           ],
         ),
       ]),
+      // An iPad has no haptics; an Android tablet may.
+      if (AppPlatform.isAndroid || AppPlatform.isIOS && !hasTabletScreen)
+        _Group(null, [
+          _toggle(
+            'haptics-toggle',
+            AppPlatform.isIOS ? 'Haptics' : 'Touch feedback',
+            AppPlatform.isIOS
+                ? 'A tap you can feel when you tick, hold or move something'
+                : 'A short vibration when you tick, hold or move something',
+            value: prefs.haptics,
+            onChanged: (value) => prefs.haptics = value,
+            byDefault: true,
+            keywords: ['haptics', 'vibration', 'vibrate', 'touch feedback'],
+          ),
+        ]),
       if (desktop)
         _Group('Window', [
           _toggle(
@@ -509,6 +526,51 @@ class _SuggestionRowState extends State<_SuggestionRow> {
     final palette = context.palette;
     final suggestion = widget.suggestion;
     final dismiss = widget.onDismiss;
+    final stacked = accessibilityTextSize(context);
+    final copy = SettingsRowCopy(
+      title: suggestion.title,
+      subtitle: suggestion.line,
+      titleWeight: AppPlatform.hasPointer
+          ? AppWeight.medium
+          : AppWeight.regular,
+      attention: true,
+    );
+    final action = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SettingsRowButton(
+          key: ValueKey('suggestion-${suggestion.id}-action'),
+          label: suggestion.action,
+          prominent: suggestion.prominent,
+          padded: !AppPlatform.hasPointer,
+          onPressed: suggestion.onAction,
+        ),
+        if (dismiss != null) ...[
+          const SizedBox(width: 12),
+          SizedBox(
+            width: 20,
+            child: Opacity(
+              opacity: _hovered ? 1 : 0,
+              child: IconButton(
+                key: ValueKey('suggestion-${suggestion.id}-dismiss'),
+                tooltip: 'Not now',
+                onPressed: dismiss,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints.tightFor(
+                  width: 20,
+                  height: 20,
+                ),
+                icon: KapyIcon(
+                  KapyIcons.closeRounded,
+                  size: 11,
+                  color: palette.textTertiary,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
@@ -526,54 +588,33 @@ class _SuggestionRowState extends State<_SuggestionRow> {
             dismiss == null ? SettingsMetrics.inset : 10,
             8,
           ),
-          child: Row(
-            children: [
-              suggestion.icon,
-              const SizedBox(width: 12),
-              Expanded(
-                child: SettingsRowCopy(
-                  title: suggestion.title,
-                  subtitle: suggestion.line,
-                  titleWeight: AppPlatform.hasPointer
-                      ? AppWeight.medium
-                      : AppWeight.regular,
-                  attention: true,
-                ),
-              ),
-              const SizedBox(width: 12),
-              SettingsRowButton(
-                key: ValueKey('suggestion-${suggestion.id}-action'),
-                label: suggestion.action,
-                prominent: suggestion.prominent,
-                padded: !AppPlatform.hasPointer,
-                onPressed: suggestion.onAction,
-              ),
-              if (dismiss != null) ...[
-                const SizedBox(width: 12),
-                SizedBox(
-                  width: 20,
-                  child: Opacity(
-                    opacity: _hovered ? 1 : 0,
-                    child: IconButton(
-                      key: ValueKey('suggestion-${suggestion.id}-dismiss'),
-                      tooltip: 'Not now',
-                      onPressed: dismiss,
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints.tightFor(
-                        width: 20,
-                        height: 20,
-                      ),
-                      icon: KapyIcon(
-                        KapyIcons.closeRounded,
-                        size: 11,
-                        color: palette.textTertiary,
-                      ),
+          child: stacked
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        suggestion.icon,
+                        const SizedBox(width: 12),
+                        Expanded(child: copy),
+                      ],
                     ),
-                  ),
+                    const SizedBox(height: 10),
+                    Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: action,
+                    ),
+                  ],
+                )
+              : Row(
+                  children: [
+                    suggestion.icon,
+                    const SizedBox(width: 12),
+                    Expanded(child: copy),
+                    const SizedBox(width: 12),
+                    action,
+                  ],
                 ),
-              ],
-            ],
-          ),
         ),
       ),
     );

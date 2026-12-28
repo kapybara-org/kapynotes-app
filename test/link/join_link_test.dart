@@ -1,10 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/sync/link_flow.dart';
 import 'package:kapy_notes/ui/link/link_join.dart';
 import 'package:kapy_notes/ui/link/link_parts.dart';
 import 'package:kapy_notes/ui/link/link_scanner.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../support/haptics.dart';
 import '../test_fonts.dart';
 import 'fake_link_flows.dart';
 import 'link_harness.dart';
@@ -291,6 +293,41 @@ void main() {
 
       await tester.tap(find.text('Continue'));
       expect(said, ['finished settings=true']);
+    });
+
+    testWidgets('a link that finishes is felt once, as success, when All '
+        'set lands; the camera finding the code is silent', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      final felt = listenForHaptics();
+      fakeCamera(fakeLinkUrl);
+      await pumpJoin(tester, phone: true);
+      const steps = [LinkStep.signingIn, LinkStep.unlocking, LinkStep.notes];
+      link.value = const LinkView(
+        phase: LinkPhase.progressing,
+        peer: samsMac,
+        steps: steps,
+        step: LinkStep.signingIn,
+      );
+      await tester.pumpAndSettle();
+      expect(felt, isEmpty);
+      link.value = const LinkView(
+        phase: LinkPhase.done,
+        peer: samsMac,
+        steps: steps,
+      );
+      await pace(tester);
+      await tester.pumpAndSettle();
+      expect(find.text('All set'), findsOneWidget);
+      expect(felt, [Felt.success]);
+      link.value = const LinkView(
+        phase: LinkPhase.done,
+        peer: samsMac,
+        steps: steps,
+        notesProgress: 1,
+      );
+      await tester.pumpAndSettle();
+      expect(felt, [Felt.success]);
     });
 
     testWidgets('without settings, three marks and Make it yours stays', (

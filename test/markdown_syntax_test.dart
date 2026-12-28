@@ -188,6 +188,19 @@ void main() {
       const quoted = '> - [x] Quoted\n> next';
       expect(under(quoted, 'Quoted'), contains(MarkdownStyle.doneTask));
       expect(under(quoted, 'next'), isNot(contains(MarkdownStyle.doneTask)));
+      const quotedUnder = '> - [x] Quoted\n>   still it';
+      expect(under(quotedUnder, 'still it'), contains(MarkdownStyle.doneTask));
+
+      // A tab reaches the next stop of four, as far as two spaces and more.
+      const tabbed = '- [x] Send the deck\n\twith the numbers\nAgenda';
+      expect(under(tabbed, 'with the numbers'), {MarkdownStyle.doneTask});
+      expect(under(tabbed, 'Agenda'), isEmpty);
+      const tabbedTask = '- [ ] Trip\n\t- [x] Pack\n\t  socks too\n\tThen go';
+      expect(under(tabbedTask, 'socks too'), contains(MarkdownStyle.doneTask));
+      expect(
+        under(tabbedTask, 'Then go'),
+        isNot(contains(MarkdownStyle.doneTask)),
+      );
     });
 
     test('a quote, its markers, and the bar drawn beside it', () {

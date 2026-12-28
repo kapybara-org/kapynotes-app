@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/platform.dart';
 import '../core/theme.dart';
+import 'clear_of_window_buttons.dart';
 import 'regular_width.dart';
 
 /// The card's width at [WindowLayout.regular].
@@ -76,7 +77,8 @@ Future<T?> showTouchSheet<T>(
 
 /// Opens [builder] as a dialog on a Mac, a PC or Linux, and as
 /// [showTouchSheet] does on a touch screen, with `asSheet` true there. The one
-/// place a panel chooses between the two.
+/// place a panel chooses between the two. A dialog's [WindowButtonsCard]
+/// stays clear of a Mac's window buttons.
 Future<T?> showSheetOrDialog<T>(
   BuildContext context, {
   required Widget Function(bool asSheet) builder,
@@ -85,7 +87,7 @@ Future<T?> showSheetOrDialog<T>(
   if (!AppPlatform.isMobile) {
     return showDialog<T>(
       context: context,
-      builder: (_) => builder(false),
+      builder: (_) => ClearOfWindowButtons(child: builder(false)),
       routeSettings: routeSettings,
     );
   }

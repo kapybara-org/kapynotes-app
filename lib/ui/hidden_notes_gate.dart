@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/haptics.dart';
 import '../core/keyring.dart';
 import '../core/platform.dart';
 import '../core/theme.dart';
@@ -539,9 +540,11 @@ class _CreatePinDialogState extends State<_CreatePinDialog> {
       return;
     }
     if (pin != _confirmation.text) {
+      Haptics.failed();
       setState(() => _error = 'The PINs do not match.');
       return;
     }
+    Haptics.succeeded();
     Navigator.of(context).pop(pin);
   }
 
@@ -663,9 +666,11 @@ class _UnlockPinDialogState extends State<_UnlockPinDialog> {
     await widget.attempts.record(correct: correct);
     if (!mounted) return;
     if (correct) {
+      Haptics.succeeded();
       Navigator.of(context).pop(true);
       return;
     }
+    Haptics.failed();
     _pin.clear();
     _countDownIfLocked();
     setState(() {

@@ -1010,10 +1010,12 @@ void main() {
   });
 
   // A tab pinned from its menu: it comes to the front with a pin in its
-  // icon's place and keeps its ×, and Unpin tab gives it back its icon where
-  // it is.
-  testWidgets("A tab's menu: Pin tab brings the tab to the front with a pin, "
-      'and Unpin tab takes the pin away', (tester) async {
+  // icon's place and keeps its ×, and Keep tab on this day only gives it back
+  // its icon where it is.
+  testWidgets("A tab's menu: Keep tab on every day brings the tab to the "
+      'front with a pin, and Keep tab on this day only takes the pin away', (
+    tester,
+  ) async {
     await board(tester);
     await click(tester, row('Call with Arjun'));
     await click(tester, row('Reading list'));
@@ -1033,11 +1035,11 @@ void main() {
       kind: mouse,
     );
     await tester.pumpAndSettle();
-    expect(find.text('Pin tab'), findsOneWidget);
+    expect(find.text('Keep tab on every day'), findsOneWidget);
     expect(find.text('Close tab'), findsOneWidget);
     await boardShot(tester, 'tab-menu');
 
-    await click(tester, find.text('Pin tab'));
+    await click(tester, find.text('Keep tab on every day'));
     expect(shown().first.title, 'Reading list');
     expect(shown().first.pinned, isTrue);
     expect(
@@ -1052,7 +1054,7 @@ void main() {
       kind: mouse,
     );
     await tester.pumpAndSettle();
-    await click(tester, find.text('Unpin tab'));
+    await click(tester, find.text('Keep tab on this day only'));
     expect(shown().first.title, 'Reading list');
     expect(shown().first.pinned, isFalse);
     await boardShot(tester, 'tab-unpinned');
@@ -1536,8 +1538,8 @@ void main() {
     await click(tester, find.byKey(const ValueKey('rail-notes')));
     await click(tester, row('5 lakh rupees'));
     await click(tester, find.byKey(const ValueKey('page-kapy-ai')));
-    expect(find.text('This note · 5 lakh rupees'), findsOneWidget);
-    await shot(tester, 'kap902-chip');
+    expect(find.byKey(const ValueKey('kapy-ai-chip')), findsNothing);
+    await shot(tester, 'kap902-panel');
   });
 
   testWidgets("KAP-377: Move to folder… on a row's menu opens its list "

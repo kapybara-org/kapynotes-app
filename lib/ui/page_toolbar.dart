@@ -126,6 +126,7 @@ class PageToolbar extends StatelessWidget {
     this.moreActions = const [],
     this.assistantInMore,
     this.calendarInMore,
+    this.actionsInMore,
     this.calculationsInMore = false,
     this.onMore,
     this.onSubmenu,
@@ -226,6 +227,12 @@ class PageToolbar extends StatelessWidget {
 
   /// A page that is not a note puts its own actions before the capsule.
   final List<Widget>? actions;
+
+  /// The page's own [actions] as lines of More, read as More opens, in
+  /// groups: a row with no room for them even at their least, beside the
+  /// page's name in its shortest form, moves them there, ahead of the rest.
+  /// Without it they stay.
+  final List<List<KapyMenuAction>> Function()? actionsInMore;
 
   /// The row: 14 above and below a 36 capsule.
   static const double height = WindowChrome.rowHeight;
@@ -1097,7 +1104,9 @@ class PageToolbar extends StatelessWidget {
                 listenable: Listenable.merge([?updates]),
                 builder: (context, _) => FirstFit(
                   maxWidth: trailingRoom,
-                  stages: _TrailingStage.values.length,
+                  stages: actionsInMore == null || onMore == null
+                      ? _TrailingStage.actionsInMore.index
+                      : _TrailingStage.values.length,
                   // The open day navigator hangs over the row
                   // rather than send buttons into More.
                   stagesWhileGrown: _TrailingStage.updateInMore.index + 1,
@@ -1286,6 +1295,9 @@ class PageToolbar extends StatelessWidget {
       if (assistantInMore == null) ?assistant,
     ];
     final tools = [?calendarInMore, ?assistantInMore];
+    final actionsInMore = stage == _TrailingStage.actionsInMore
+        ? this.actionsInMore
+        : null;
     return [
       if (unloadedPictures > 0)
         FadesUnder(
@@ -1314,12 +1326,13 @@ class PageToolbar extends StatelessWidget {
             ),
           ),
         ),
-      for (final action in actions ?? const <Widget>[]) ...[
-        FadesUnder(
-          child: ToolbarActionsRoom(room: room, child: action),
-        ),
-        const SizedBox(width: 8),
-      ],
+      if (actionsInMore == null)
+        for (final action in actions ?? const <Widget>[]) ...[
+          FadesUnder(
+            child: ToolbarActionsRoom(room: room, child: action),
+          ),
+          const SizedBox(width: 8),
+        ],
       if (!folded) ?date,
       if (buttons.isNotEmpty || onMore != null || (folded && date != null)) ...[
         if (date != null && !folded) const SizedBox(width: 8),
@@ -1355,9 +1368,10 @@ class PageToolbar extends StatelessWidget {
                                     ? updates
                                     : null,
                                 tools: tools,
+                                lines: actionsInMore,
                               ),
                             )
-                          : _more(onMore, tools: tools),
+                          : _more(onMore, tools: tools, lines: actionsInMore),
                     ),
                   ],
                 ],
@@ -1370,11 +1384,13 @@ class PageToolbar extends StatelessWidget {
   }
 
   /// More, with a dot while [update] waits at the top of its menu, and
-  /// the capsule's buttons moved into it as [tools], its next lines.
+  /// the capsule's buttons moved into it as [tools], its next lines, after
+  /// the page's own actions as [lines] where they moved there.
   Widget _more(
     void Function(String value, MenuSpot at) onMore, {
     UpdateChecker? update,
     List<KapyMenuAction Function()> tools = const [],
+    List<List<KapyMenuAction>> Function()? lines,
   }) => Builder(
     builder: (buttonContext) {
       final button = CapsuleButton(
@@ -1382,13 +1398,21 @@ class PageToolbar extends StatelessWidget {
         tooltip: 'More',
         semanticLabel: update == null ? null : 'More, update ready',
         icon: KapyIcons.moreVerticalRounded,
-        onPressed: moreActions.isEmpty && update == null && tools.isEmpty
+        onPressed:
+            moreActions.isEmpty &&
+                update == null &&
+                tools.isEmpty &&
+                lines == null
             ? null
             : () => _showMore(
                 buttonContext,
                 onMore,
                 update: update,
                 tools: [for (final tool in tools) tool()],
+                lines: [
+                  for (final group in lines?.call() ?? const [])
+                    if (group.isNotEmpty) group,
+                ],
               ),
       );
       return _dotted(
@@ -1432,17 +1456,28 @@ class PageToolbar extends StatelessWidget {
 
   /// Opens under More, its right edge on the button's. A choice that opens
   /// a list of its own opens it there too. With [update], "Update and
-  /// restart" leads it, then any of the capsule's buttons in [tools].
+  /// restart" leads it, then the page's own actions in their groups of
+  /// [lines], then any of the capsule's buttons in [tools].
   void _showMore(
     BuildContext context,
     void Function(String value, MenuSpot at) onMore, {
     UpdateChecker? update,
     List<KapyMenuAction> tools = const [],
+    List<List<KapyMenuAction>> lines = const [],
   }) {
     final box = context.findRenderObject() as RenderBox?;
     if (box == null) return;
     final at = box.localToGlobal(Offset(box.size.width, box.size.height + 8));
     var spot = spotAt(at);
+    PopupMenuItem<String> line(KapyMenuAction action) => PopupMenuItem(
+      key: ValueKey('page-more-${action.value}'),
+      value: action.value,
+      enabled: action.enabled,
+      // A touch screen gives each action a 44 pt target.
+      height: AppControlMetrics.menuRow(touch: 44),
+      child: KapyMenuActionRow(action, touch: false),
+    );
+    final rest = [...tools, ...moreActions];
     unawaited(
       showKapyContextMenu<String>(
         context: context,
@@ -1465,15 +1500,12 @@ class PageToolbar extends StatelessWidget {
                 touch: false,
               ),
             ),
-          for (final action in [...tools, ...moreActions])
-            PopupMenuItem(
-              key: ValueKey('page-more-${action.value}'),
-              value: action.value,
-              enabled: action.enabled,
-              // A touch screen gives each action a 44 pt target.
-              height: AppControlMetrics.menuRow(touch: 44),
-              child: KapyMenuActionRow(action, touch: false),
-            ),
+          for (final (index, group) in lines.indexed) ...[
+            for (final action in group) line(action),
+            if (index < lines.length - 1 || rest.isNotEmpty)
+              const PopupMenuDivider(height: 9),
+          ],
+          for (final action in rest) line(action),
         ],
       ).then((choice) {
         if (choice == null) return;
@@ -2099,6 +2131,10 @@ enum _TrailingStage {
   /// date, so its actions keep their count (rc-log741 add.8).
   crumbShort,
   actionsLeast,
+
+  /// The page's own actions as lines of More, where even their least
+  /// leaves the page's name no room.
+  actionsInMore,
 }
 
 /// Whether the row's right end, laid out before the row's start, stands in

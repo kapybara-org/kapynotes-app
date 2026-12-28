@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../core/haptics.dart';
 import '../core/theme.dart';
 import '../data/folders.dart';
 import 'notes_list.dart' show listCardEdge;
@@ -551,6 +552,7 @@ class NotebookCard extends StatelessWidget {
   }
 
   void _hold(BuildContext context) {
+    Haptics.held();
     final box = context.findRenderObject();
     if (box is RenderBox && box.hasSize) {
       onHold?.call(box.localToGlobal(Offset.zero) & box.size);

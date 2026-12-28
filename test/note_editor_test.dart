@@ -26,11 +26,13 @@ import 'package:kapy_notes/ui/editor/note_sliver.dart'
 import 'package:kapy_notes/ui/celebrate.dart';
 import 'package:kapy_notes/ui/compact_icon_button.dart';
 import 'package:kapy_notes/ui/editor/note_field.dart';
+import 'package:kapy_notes/ui/editor/note_header.dart' show NoteMetaRow;
 import 'package:kapy_notes/ui/kapy_cursor_peek.dart';
 import 'package:kapy_notes/ui/editor/note_editor.dart';
 import 'package:kapy_notes/ui/editor/results_gutter.dart';
 import 'package:kapy_notes/ui/editor/editor_context_menu.dart';
 
+import 'support/haptics.dart';
 import 'support/note_driver.dart';
 import 'test_fonts.dart';
 
@@ -338,6 +340,24 @@ void main() {
     await tester.pump();
     expect(find.byKey(Celebrate.burstKey), findsNothing);
     await tester.pumpAndSettle();
+  });
+
+  testWidgets('a tick is felt as a light tap and an untick as a selection '
+      'tick, each once', (tester) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    final felt = listenForHaptics();
+    await tester.pumpWidget(harness('☐ milk\n☐ bread', autofocus: true));
+    await tester.pumpAndSettle();
+    final topLeft = tester.getTopLeft(noteField);
+
+    await tester.tapAt(topLeft + const Offset(6, 14));
+    await tester.pumpAndSettle();
+    expect(felt, [Felt.light]);
+
+    await tester.tapAt(topLeft + const Offset(6, 14));
+    await tester.pumpAndSettle();
+    expect(felt, [Felt.light, Felt.selection]);
   });
 
   testWidgets('finishing a checklist keeps its confetti but not Kapy', (
@@ -4936,9 +4956,10 @@ total to usd''';
   });
 
   group('the edit menu on a phone', () {
-    // Selected text on a phone has to show Copy where a phone shows it, and a
-    // tap into a note has to offer Paste. Copy used to wait behind More on a
-    // formatting row, and Paste came only from a press-and-hold.
+    // Selected text on a phone has to show Copy where a phone shows it, and
+    // Paste comes on a second tap on the caret or a press-and-hold. Copy used
+    // to wait behind More on a formatting row. A plain tap only places the
+    // caret: a menu on every tap covered the line being written (KAP-1049).
     late List<String> copied;
 
     setUp(() {
@@ -4978,6 +4999,13 @@ total to usd''';
       await tester.pumpAndSettle();
     }
 
+    /// Puts the caret elsewhere first, so the next tap at [position] is the
+    /// one that moves it there.
+    Future<void> caretAwayFrom(WidgetTester tester, String body) async {
+      await tapAndWait(tester, _centerOf(tester, body, body.split(' ').first));
+      expect(find.byType(TextSelectionToolbar), findsNothing);
+    }
+
     Future<void> selectFirstWord(WidgetTester tester) async {
       final field = tester.widget<NoteField>(noteField);
       field.controller.selection = const TextSelection(
@@ -4988,58 +5016,108 @@ total to usd''';
       await tester.pumpAndSettle();
     }
 
-    testWidgets(
-      'a tap offers Paste and Paste plain text when there is text to paste',
-      (tester) async {
-        tester.view.physicalSize = const Size(360, 720);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.reset);
-        clipboardHolds(tester, 'from elsewhere');
-        String? body;
+    testWidgets('a second tap on the caret offers Paste and Paste plain text', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(360, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      clipboardHolds(tester, 'from elsewhere');
+      String? body;
+      await tester.pumpWidget(
+        harness(
+          'First line',
+          autofocus: true,
+          resultsVisible: false,
+          onBodyChanged: (value) => body = value,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await caretAwayFrom(tester, 'First line');
+      final spot = besideLine(tester, 'First line', 'line');
+
+      await tapAndWait(tester, spot);
+      expect(
+        find.byType(TextSelectionToolbar),
+        findsNothing,
+        reason: 'the tap that places the caret only places it',
+      );
+
+      await tapAndWait(tester, spot);
+      final paste = find.text('Paste').hitTestable();
+      final pastePlainText = find.text('Paste plain text').hitTestable();
+      expect(paste, findsOneWidget);
+      expect(pastePlainText, findsNothing, reason: 'it waits behind More');
+      expect(
+        find.descendant(
+          of: find.byType(TextSelectionToolbarTextButton).first,
+          matching: find.text('Paste'),
+        ),
+        findsOneWidget,
+        reason: 'Paste leads, where a phone always has room for it',
+      );
+
+      await tester.tap(find.byTooltip('More'));
+      await tester.pumpAndSettle();
+      expect(pastePlainText, findsOneWidget);
+      await tester.tap(pastePlainText);
+      await tester.pumpAndSettle();
+      expect(body, 'First linefrom elsewhere');
+    });
+
+    testWidgets('a tap that moves the caret opens no menu, whatever there is '
+        'to paste', (tester) async {
+      for (final clipboard in ['from elsewhere', null]) {
+        clipboardHolds(tester, clipboard);
         await tester.pumpWidget(
           harness(
-            'First line',
+            'First line\nSecond line',
             autofocus: true,
             resultsVisible: false,
-            onBodyChanged: (value) => body = value,
           ),
         );
         await tester.pumpAndSettle();
 
-        await tapAndWait(tester, besideLine(tester, 'First line', 'line'));
+        for (final word in ['First', 'Second', 'line']) {
+          await tapAndWait(
+            tester,
+            _centerOf(tester, 'First line\nSecond line', word),
+          );
+          expect(
+            find.byType(TextSelectionToolbar),
+            findsNothing,
+            reason: '$word, clipboard: $clipboard',
+          );
+        }
+      }
+    });
 
-        final paste = find.text('Paste').hitTestable();
-        final pastePlainText = find.text('Paste plain text').hitTestable();
-        expect(paste, findsOneWidget);
-        expect(pastePlainText, findsNothing, reason: 'it waits behind More');
-        expect(
-          find.descendant(
-            of: find.byType(TextSelectionToolbarTextButton).first,
-            matching: find.text('Paste'),
-          ),
-          findsOneWidget,
-          reason: 'Paste leads, where a phone always has room for it',
-        );
+    testWidgets('a tap into a note without the caret only places it', (
+      tester,
+    ) async {
+      clipboardHolds(tester, 'from elsewhere');
+      await tester.pumpWidget(harness('First line', resultsVisible: false));
+      await tester.pumpAndSettle();
+      final field = tester.widget<NoteField>(noteField);
+      field.controller.selection = const TextSelection.collapsed(offset: 10);
 
-        await tester.tap(find.byTooltip('More'));
-        await tester.pumpAndSettle();
-        expect(pastePlainText, findsOneWidget);
-        await tester.tap(pastePlainText);
-        await tester.pumpAndSettle();
-        expect(body, 'First linefrom elsewhere');
-      },
-    );
+      await tapAndWait(tester, besideLine(tester, 'First line', 'line'));
 
-    testWidgets('a tap with nothing to paste opens no menu', (tester) async {
-      clipboardHolds(tester, null);
+      expect(field.focusNode.hasFocus, isTrue);
+      expect(find.byType(TextSelectionToolbar), findsNothing);
+    });
+
+    testWidgets('a press-and-hold offers Paste', (tester) async {
+      clipboardHolds(tester, 'from elsewhere');
       await tester.pumpWidget(
         harness('First line', autofocus: true, resultsVisible: false),
       );
       await tester.pumpAndSettle();
 
-      await tapAndWait(tester, besideLine(tester, 'First line', 'line'));
+      await tester.longPressAt(besideLine(tester, 'First line', 'line'));
+      await tester.pumpAndSettle();
 
-      expect(find.byType(TextSelectionToolbar), findsNothing);
+      expect(find.text('Paste').hitTestable(), findsOneWidget);
     });
 
     testWidgets('a second tap on the caret puts the menu away', (tester) async {
@@ -5048,8 +5126,10 @@ total to usd''';
         harness('First line', autofocus: true, resultsVisible: false),
       );
       await tester.pumpAndSettle();
+      await caretAwayFrom(tester, 'First line');
       final spot = besideLine(tester, 'First line', 'line');
 
+      await tapAndWait(tester, spot);
       await tapAndWait(tester, spot);
       expect(find.text('Paste').hitTestable(), findsOneWidget);
 
@@ -5137,9 +5217,8 @@ total to usd''';
       expect(find.text('Copy').hitTestable(), findsOneWidget);
     });
 
-    testWidgets('a compact iPhone menu offers both paste choices after a tap', (
-      tester,
-    ) async {
+    testWidgets('a compact iPhone menu offers both paste choices after a '
+        'second tap on the caret', (tester) async {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
       tester.view.physicalSize = const Size(375, 720);
       tester.view.devicePixelRatio = 1;
@@ -5154,7 +5233,9 @@ total to usd''';
         ),
       );
       await tester.pumpAndSettle();
+      await caretAwayFrom(tester, 'First line');
 
+      await tapAndWait(tester, besideLine(tester, 'First line', 'line'));
       await tapAndWait(tester, besideLine(tester, 'First line', 'line'));
 
       final menu = tester.widget<NoteEditorContextMenu>(
@@ -6236,6 +6317,165 @@ total to usd''';
       await tester.pumpWidget(harness('Plan\n$body', markdown: true));
       await tester.pumpAndSettle();
       expect(name, findsNothing);
+    });
+  });
+
+  // KAP-1042: a note that opened with a code block drew its date line on
+  // the top edge of the block's panel; one that opened with a quote drew it
+  // beside the quote's bar, and one that opened with a rule drew it on the
+  // rule.
+  group('a note that opens with a block', () {
+    final date = find.byKey(const ValueKey('note-edited'));
+    const code = '```\n- [ ] Book tickets\n- [ ] Pack bags\n```';
+
+    final meta = find.byType(NoteMetaRow);
+
+    /// Where line [index] starts, on the screen.
+    double lineTop(WidgetTester tester, int index) {
+      final field = NoteDriver(tester).state;
+      return field.box!.localToGlobal(Offset(0, field.lineTop(index)!)).dy;
+    }
+
+    /// The page's own room under its meta row, down to the writing.
+    Future<double> roomUnderTitle(WidgetTester tester) async {
+      await tester.pumpWidget(harness('Plan\nBook tickets', markdown: true));
+      await tester.pumpAndSettle();
+      return lineTop(tester, 1) - tester.getRect(meta).bottom;
+    }
+
+    for (final (kind, body) in [
+      ('code block', code),
+      ('code block with its language', '```dart\nvoid main() {}\n```'),
+      ('quote', '> Quoted words\n> and more\n\nUnder it'),
+      ('rule', '---\nWords'),
+      ('rule of stars', '***\nWords'),
+    ]) {
+      testWidgets('keeps its date line above a $kind, with the page\'s room '
+          'under it', (tester) async {
+        final room = await roomUnderTitle(tester);
+        await tester.pumpWidget(harness(body, markdown: true));
+        await tester.pumpAndSettle();
+        final row = tester.getRect(meta);
+        expect(lineTop(tester, 0) - row.bottom, closeTo(room, 1), reason: kind);
+        expect(
+          row.left,
+          closeTo(NoteDriver(tester).toGlobal(Offset.zero).dx, 0.5),
+          reason: 'in the writing column',
+        );
+        expect(NoteDriver(tester).value.text, body, reason: 'only what shows');
+      });
+    }
+
+    testWidgets('draws the code block\'s panel under the date line', (
+      tester,
+    ) async {
+      await tester.pumpWidget(harness(code, markdown: true));
+      await tester.pumpAndSettle();
+      final header = find.ancestor(
+        of: find.text('Copy'),
+        matching: find.byType(Positioned),
+      );
+      expect(
+        tester.getRect(date).bottom,
+        lessThan(tester.getRect(header.first).top),
+      );
+    });
+
+    testWidgets('sets a quote\'s first line as the rest of the quote, not '
+        'as a title', (tester) async {
+      await tester.pumpWidget(
+        harness('> Quoted words\n> and more', markdown: true),
+      );
+      await tester.pumpAndSettle();
+      double? sizeOf(String words) {
+        double? size;
+        NoteDriver(tester).span.visitChildren((span) {
+          if (span is! TextSpan || !(span.text?.contains(words) ?? false)) {
+            return true;
+          }
+          size = span.style?.fontSize;
+          return false;
+        });
+        return size;
+      }
+
+      expect(sizeOf('Quoted'), isNotNull);
+      expect(sizeOf('Quoted'), sizeOf('and more'));
+    });
+
+    testWidgets('a line written above it takes the title and the date line '
+        'under it, and undo puts the date line back above the block', (
+      tester,
+    ) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      Future<void> control(LogicalKeyboardKey key) async {
+        await tester.sendKeyDownEvent(
+          LogicalKeyboardKey.controlLeft,
+          platform: 'windows',
+        );
+        await tester.sendKeyEvent(key, platform: 'windows');
+        await tester.sendKeyUpEvent(
+          LogicalKeyboardKey.controlLeft,
+          platform: 'windows',
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await tester.pumpWidget(harness(code, markdown: true, autofocus: true));
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pumpAndSettle();
+      final above = tester.getRect(date);
+
+      const titled = 'Plan\n$code';
+      await tester.enterNote(titled);
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pumpAndSettle();
+      final title = lineRect(tester, titled, 0);
+      final under = tester.getRect(date);
+      expect(under.top, greaterThanOrEqualTo(title.bottom));
+      expect(under.bottom, lessThanOrEqualTo(lineRect(tester, titled, 1).top));
+
+      await control(LogicalKeyboardKey.keyZ);
+      expect(NoteDriver(tester).value.text, code);
+      expect(tester.getRect(date), above);
+
+      // With the block deleted, the words left take the title again.
+      await tester.enterNote('Plan');
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getRect(date).top,
+        greaterThanOrEqualTo(lineRect(tester, 'Plan', 0).bottom),
+      );
+      await tester.pump(const Duration(seconds: 2));
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets('the caret at its top stands in the block, under the date '
+        'line', (tester) async {
+      await tester.pumpWidget(harness(code, markdown: true, autofocus: true));
+      await tester.pumpAndSettle();
+      final driver = NoteDriver(tester);
+      driver.controller.selection = const TextSelection.collapsed(offset: 4);
+      await tester.pumpAndSettle();
+      final caret = driver.caretRect(const TextPosition(offset: 4));
+      final top = driver.toGlobal(caret.topLeft).dy;
+      final row = lineRect(tester, code, 1);
+      expect(top, greaterThanOrEqualTo(tester.getRect(date).bottom));
+      expect(top, greaterThanOrEqualTo(row.top - 0.5));
+      expect(driver.toGlobal(caret.bottomLeft).dy, lessThan(row.bottom + 0.5));
+    });
+
+    testWidgets('a note that opens with words keeps its date line under '
+        'its title', (tester) async {
+      const body = 'Trip\n$code';
+      await tester.pumpWidget(harness(body, markdown: true));
+      await tester.pumpAndSettle();
+      final line = tester.getRect(date);
+      expect(line.top, greaterThanOrEqualTo(lineRect(tester, body, 0).bottom));
+      expect(line.bottom, lessThanOrEqualTo(lineRect(tester, body, 1).top));
     });
   });
 }

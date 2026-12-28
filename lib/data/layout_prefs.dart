@@ -7,6 +7,7 @@ import '../calc/format.dart';
 import '../calc/region_currency.dart';
 import '../core/appearance.dart';
 import '../core/editor_font.dart';
+import '../core/haptics.dart';
 import '../core/platform.dart';
 import '../core/system_region.dart';
 import 'check_in_prefs.dart';
@@ -156,10 +157,12 @@ class LayoutPrefs extends ChangeNotifier {
   static const String _alwaysOnTopKey = 'alwaysOnTop.v1';
   static const String _loginItemDefaultKey = 'loginItemDefaulted.v1';
   static const String _menuBarTasksKey = 'menuBarOpensTasks.v1';
+  static const String _hapticsKey = 'haptics.v1';
   static const String _lastSlashCommandKey = 'lastSlashCommand.v1';
   static const String _cameraVideoKey = 'cameraVideo.v1';
   static const String _phoneNoteOpenKey = 'phoneNoteOpen.v1';
   static const String _phoneFoldersKey = 'phoneFoldersHeading.v1';
+  static const String _phoneWeekShownKey = 'phoneWeekShown.v1';
   static const String _notebooksGridKey = 'notebooksGrid.v1';
   static const String _cameraDeviceKey = 'cameraDevice.v1';
 
@@ -254,10 +257,12 @@ class LayoutPrefs extends ChangeNotifier {
   bool _keepRunningInBackground = false;
   bool _loginItemDefaultApplied = false;
   bool _menuBarOpensTasks = false;
+  bool _haptics = true;
   String? _lastSlashCommand;
   bool _cameraVideo = false;
   bool _phoneNoteOpen = true;
   bool _phoneFoldersHeading = false;
+  bool _phoneWeekShown = true;
   bool _notebooksGrid = false;
   String? _cameraDevice;
   String? _dismissedWhatsNewVersion;
@@ -369,10 +374,10 @@ class LayoutPrefs extends ChangeNotifier {
   /// on unless turned off.
   bool get readyToTypeOnOpen => _readyToTypeOnOpen ?? true;
 
-  /// [readyToTypeOnOpen] on a [phone] or not: a phone's note opens to be
-  /// read, with the keyboard down, unless turned on.
-  bool readyToTypeOnOpenFor({required bool phone}) =>
-      _readyToTypeOnOpen ?? !phone;
+  /// [readyToTypeOnOpen] on a [touch] screen or not: a phone's or tablet's
+  /// note opens to be read, with the keyboard down, unless turned on.
+  bool readyToTypeOnOpenFor({required bool touch}) =>
+      _readyToTypeOnOpen ?? !touch;
   bool get dailySeparatorsEnabled => _dailySeparatorsEnabled;
   bool get spellCheckEnabled => _spellCheckEnabled;
 
@@ -502,6 +507,17 @@ class LayoutPrefs extends ChangeNotifier {
     if (value == _menuBarOpensTasks) return;
     _menuBarOpensTasks = value;
     _store.putNow(_menuBarTasksKey, value);
+  }
+
+  /// Whether the phone plays its small taps (Settings › General), on until
+  /// turned off. [Haptics] follows it.
+  bool get haptics => _haptics;
+
+  set haptics(bool value) {
+    if (value == _haptics) return;
+    _haptics = Haptics.on = value;
+    _store.putNow(_hapticsKey, value);
+    notifyListeners();
   }
 
   /// Whether this install has already introduced itself to the login items.
@@ -683,10 +699,12 @@ class LayoutPrefs extends ChangeNotifier {
         _store.read<bool>(_keepRunningKey) ?? AppPlatform.isDesktop;
     _loginItemDefaultApplied = _store.read<bool>(_loginItemDefaultKey) ?? false;
     _menuBarOpensTasks = _store.read<bool>(_menuBarTasksKey) ?? false;
+    _haptics = Haptics.on = _store.read<bool>(_hapticsKey) ?? true;
     _lastSlashCommand = _store.read<String>(_lastSlashCommandKey);
     _cameraVideo = _store.read<bool>(_cameraVideoKey) ?? false;
     _phoneNoteOpen = _store.read<bool>(_phoneNoteOpenKey) ?? true;
     _phoneFoldersHeading = _store.read<bool>(_phoneFoldersKey) ?? false;
+    _phoneWeekShown = _store.read<bool>(_phoneWeekShownKey) ?? true;
     _notebooksGrid = _store.read<bool>(_notebooksGridKey) ?? false;
     _cameraDevice = _store.read<String>(_cameraDeviceKey);
     final dismissed = _store.read<String>(_whatsNewDismissedKey)?.trim();
@@ -1189,6 +1207,16 @@ class LayoutPrefs extends ChangeNotifier {
     if (value == _phoneFoldersHeading) return;
     _phoneFoldersHeading = value;
     _store.put(_phoneFoldersKey, value);
+  }
+
+  /// Whether a phone note's week shows under its header: shown until More's
+  /// Hide week, and as it was last left after that.
+  bool get phoneWeekShown => _phoneWeekShown;
+
+  set phoneWeekShown(bool value) {
+    if (value == _phoneWeekShown) return;
+    _phoneWeekShown = value;
+    _store.put(_phoneWeekShownKey, value);
   }
 
   /// Whether a phone's sidebar shows the notebooks as a grid of covers

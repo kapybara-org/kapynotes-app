@@ -50,11 +50,12 @@ String _noteCount(int count) => switch (count) {
   _ => '$count notes',
 };
 
-/// A day as a screen reader says it: "Today, Thursday, 19 November, 3 notes".
-String _spoken(DateTime day, {required bool today, required int notes}) => [
+/// A day as a screen reader says it: "Today, Thursday, 19 November, 3 notes",
+/// with no count where [notes] isn't known.
+String _spoken(DateTime day, {required bool today, required int? notes}) => [
   if (today) 'Today',
   SidebarTimestamp.fullDay(day),
-  _noteCount(notes),
+  if (notes != null) _noteCount(notes),
 ].join(', ');
 
 /// A phone's or a regular touch layout's days: a phone note's week, or a
@@ -524,6 +525,9 @@ class _DayState extends State<_Day> {
         ],
       ),
     );
+    // Today's date sits in the orange circle the calendar's week gives it,
+    // a little past its line so the day keeps its height.
+    final todaySize = MediaQuery.textScalerOf(context).scale(16) / 16 * 26;
     final column = widget.stacked
         ? Container(
             constraints: const BoxConstraints(minHeight: _Day.phoneHeight),
@@ -540,15 +544,37 @@ class _DayState extends State<_Day> {
                     filled ? palette.textPrimary : palette.textTertiary,
                   ),
                 ),
-                Text(
-                  '${day.day}',
-                  maxLines: 1,
-                  style: _chrome(
-                    16,
-                    22,
-                    FontWeight.w500,
-                    palette.textPrimary,
-                  ).copyWith(fontFeatures: _figures),
+                Stack(
+                  alignment: Alignment.center,
+                  clipBehavior: Clip.none,
+                  children: [
+                    if (widget.today)
+                      Positioned.fill(
+                        child: OverflowBox(
+                          minWidth: todaySize,
+                          maxWidth: todaySize,
+                          minHeight: todaySize,
+                          maxHeight: todaySize,
+                          child: DecoratedBox(
+                            key: const ValueKey('day-strip-today'),
+                            decoration: BoxDecoration(
+                              color: palette.accentFill,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                        ),
+                      ),
+                    Text(
+                      '${day.day}',
+                      maxLines: 1,
+                      style: _chrome(
+                        16,
+                        22,
+                        widget.today ? FontWeight.w600 : FontWeight.w500,
+                        widget.today ? palette.onAccent : palette.textPrimary,
+                      ).copyWith(fontFeatures: _figures),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 3),
                 dotRow,
@@ -674,7 +700,7 @@ class DayPicker extends StatefulWidget {
     required this.month,
     required this.today,
     required this.filled,
-    required this.counts,
+    this.counts,
     required this.firstWeekday,
     required this.onPicked,
     this.sheet = false,
@@ -684,7 +710,10 @@ class DayPicker extends StatefulWidget {
   final DateTime month;
   final DateTime today;
   final DateTime filled;
-  final Map<DateTime, int> Function(Iterable<DateTime> days) counts;
+
+  /// How many notes each day holds, which marks the days with any; null
+  /// where the picker isn't about notes, which then names no count.
+  final Map<DateTime, int> Function(Iterable<DateTime> days)? counts;
   final int firstWeekday;
   final ValueChanged<DateTime> onPicked;
 
@@ -715,7 +744,7 @@ class _DayPickerState extends State<DayPicker> {
       for (var date = 1; date <= length; date++)
         DateTime(month.year, month.month, date),
     ];
-    final counts = widget.counts(days);
+    final counts = widget.counts?.call(days);
     final cells = <DateTime?>[
       ...List.filled((month.weekday - widget.firstWeekday) % 7, null),
       ...days,
@@ -724,7 +753,7 @@ class _DayPickerState extends State<DayPicker> {
     Widget cell(DateTime? day) {
       if (day == null) return SizedBox(width: extent, height: extent);
       final filled = day == widget.filled;
-      final notes = counts[day] ?? 0;
+      final notes = counts?[day] ?? 0;
       final (weight, color) = filled
           ? (FontWeight.w500, palette.tonalForeground)
           : day == today
@@ -768,7 +797,11 @@ class _DayPickerState extends State<DayPicker> {
         ),
         child: Semantics(
           selected: filled,
-          label: _spoken(day, today: day == today, notes: notes),
+          label: _spoken(
+            day,
+            today: day == today,
+            notes: counts == null ? null : notes,
+          ),
           excludeSemantics: true,
           child: Text('${day.day}'),
         ),
@@ -926,12 +959,13 @@ Future<DateTime?> showDayPicker(
   required int firstWeekday,
   bool sheet = false,
   String title = 'Move to another day',
+  Map<DateTime, int> Function(Iterable<DateTime> days)? counts,
 }) {
   Widget picker(BuildContext context) => DayPicker(
     month: DateTime(filled.year, filled.month),
     today: today,
     filled: filled,
-    counts: (_) => const {},
+    counts: counts,
     firstWeekday: firstWeekday,
     sheet: sheet,
     onPicked: (day) => Navigator.of(context).pop(day),

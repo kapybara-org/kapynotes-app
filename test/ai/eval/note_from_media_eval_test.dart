@@ -127,7 +127,7 @@ void main() {
           videoMetadata: (_) async =>
               const VideoMetadata(width: 160, height: 120, durationMs: 1000),
         );
-        store.data['kapyAi.v1'] = {'cloudLatestConsent': true};
+        store.data['kapyAi.v1'] = {'cloudLookupsConsent': true};
         final sentActions = <String>[];
         final ai = KapyAiController(
           store: store,

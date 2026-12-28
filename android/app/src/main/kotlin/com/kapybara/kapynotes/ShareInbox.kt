@@ -111,7 +111,8 @@ object ShareInbox {
                     ) ?: emptyList()
                 else -> return null
             }.ifEmpty { clipUris(shared) }.distinct()
-        if (all.isEmpty()) return null
+        // A share with nothing in it still opens an empty share, so the app
+        // can say it couldn't add it rather than open as if nothing came.
         val (readable, unreadable) = all.partition { isOthers(context, it) && mayRead(context, it) }
         val clip = readable.firstOrNull()?.let { ClipData.newRawUri(null, it) }
         for (uri in readable.drop(1)) clip?.addItem(ClipData.Item(uri))
