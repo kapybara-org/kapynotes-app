@@ -25,6 +25,10 @@ import UserNotifications
   private var screenCaptureChannel: FlutterMethodChannel?
   private var webAuthSessionChannel: FlutterMethodChannel?
   private var appleSignInChannel: FlutterMethodChannel?
+  private var uprightChannel: FlutterMethodChannel?
+  /// Whether a full-screen photo or video is open, which an iPhone turns
+  /// while it is: everything else stands upright, as Info.plist starts it.
+  private var letsTurn = false
 
   override func application(
     _ application: UIApplication,
@@ -104,6 +108,41 @@ import UserNotifications
     RecordingActivity.shared.register(with: engineBridge.applicationRegistrar.messenger())
     ShareInbox.shared.register(with: engineBridge.applicationRegistrar.messenger())
     reminderClock = ReminderClock(messenger: engineBridge.applicationRegistrar.messenger())
+    uprightChannel = FlutterMethodChannel(
+      name: "kapynotes/upright",
+      binaryMessenger: engineBridge.applicationRegistrar.messenger()
+    )
+    uprightChannel?.setMethodCallHandler { [weak self] call, result in
+      guard call.method == "letTurn", let turn = call.arguments as? Bool else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      self?.letTurn(turn)
+      result(nil)
+    }
+  }
+
+  func application(
+    _ application: UIApplication,
+    supportedInterfaceOrientationsFor window: UIWindow?
+  ) -> UIInterfaceOrientationMask {
+    if UIDevice.current.userInterfaceIdiom == .pad { return .all }
+    return letsTurn ? .allButUpsideDown : .portrait
+  }
+
+  /// Asks UIKit for the sides again, so a phone already held on its side
+  /// turns as a photo opens, and stands upright again as it closes.
+  private func letTurn(_ turn: Bool) {
+    letsTurn = turn
+    if #available(iOS 16.0, *) {
+      for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+        for window in scene.windows {
+          window.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+        }
+      }
+    } else {
+      UIViewController.attemptRotationToDeviceOrientation()
+    }
   }
 
   override func applicationWillTerminate(_ application: UIApplication) {

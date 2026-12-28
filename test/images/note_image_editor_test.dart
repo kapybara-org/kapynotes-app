@@ -1878,6 +1878,60 @@ void main() {
         expect(find.byType(NoteImageViewer), findsNothing);
       });
     }
+
+    testWidgets('a phone held upright turns while it is open, and stands '
+        'upright again as it closes', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.android;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 2.625;
+      tester.view.display.size = const Size(1080, 2400);
+      tester.view.display.devicePixelRatio = 2.625;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.view.display.reset);
+      final asked = <Object?>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'SystemChrome.setPreferredOrientations') {
+            asked.add(call.arguments);
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.dark(),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => NoteImageViewer.open(
+                  context,
+                  ref: refs.first,
+                  store: store,
+                ),
+                child: const Text('Open image'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open image'));
+      await tester.pumpAndSettle();
+      expect(asked.last, isEmpty);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(NoteImageViewer), findsNothing);
+      expect(asked.last, ['DeviceOrientation.portraitUp']);
+    });
   });
 
   group('undo restores the attachment, not just its character', () {

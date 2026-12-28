@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
@@ -439,6 +440,40 @@ void main() {
       expect(player.positions[0], const Duration(seconds: 7));
     });
   }
+
+  testWidgets('full screen lets an iPhone turn while it is open, and stands '
+      'it upright again as it closes', (tester) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+    final asked = <Object?>[];
+    const upright = MethodChannel('kapynotes/upright');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(upright, (
+      call,
+    ) async {
+      asked.add('${call.method} ${call.arguments}');
+      return null;
+    });
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        upright,
+        null,
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: NoteVideoViewer(
+          ref: video(kept),
+          store: store,
+          start: Duration.zero,
+          play: false,
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(asked, ['letTurn true']);
+
+    await tester.pumpWidget(const SizedBox());
+    expect(asked, ['letTurn true', 'letTurn false']);
+  });
 
   testWidgets('full screen has the time at both ends of its bar', (
     tester,
