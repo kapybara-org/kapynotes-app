@@ -1332,16 +1332,16 @@ class CalendarIntro extends StatelessWidget {
     if (!style.forPhone) {
       return Stack(
         children: [
+          // An inset card, as the phone's is, so its × reads as the card's
+          // own and not as a second close beside the panel's.
           Container(
             key: const ValueKey('calendar-panel-intro'),
-            padding: const EdgeInsets.fromLTRB(16, 20, 16, 18),
+            margin: EdgeInsets.fromLTRB(style.inset - 2, 8, style.inset - 2, 6),
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
             decoration: BoxDecoration(
-              border: Border(
-                bottom: BorderSide(
-                  color: palette.separator,
-                  width: AppHairline.of(context),
-                ),
-              ),
+              color: palette.cardBackground,
+              borderRadius: BorderRadius.circular(AppRadii.card),
+              boxShadow: listCardEdge(palette),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1361,8 +1361,8 @@ class CalendarIntro extends StatelessWidget {
             ),
           ),
           Positioned(
-            top: 15,
-            right: 12,
+            top: 8 + 11,
+            right: style.inset - 2 + 10,
             child: SizedBox.square(
               dimension: style.forPhone ? 44 : 28,
               child: close,
