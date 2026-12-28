@@ -16,6 +16,9 @@
 # no notification server: nothing can show, so nothing may ask or record.
 set -u
 export XDG_RUNTIME_DIR=/tmp/xdg HOME=/tmp/home WAYLAND_DISPLAY=wayland-0
+# Every copy started below is on CI and sends no usage counts: the container
+# doesn't pass the runner's CI=true on.
+export CI=true
 mkdir -p $XDG_RUNTIME_DIR $HOME && chmod 700 $XDG_RUNTIME_DIR
 # dconf, started by the bus, has to write where gsettings reads.
 dbus-update-activation-environment HOME XDG_RUNTIME_DIR
