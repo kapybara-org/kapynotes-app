@@ -9106,8 +9106,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                                                       null
                                                                   ? _calculationsButton(
                                                                       selected,
-                                                                      phone:
-                                                                          false,
                                                                       extent: PageToolbar
                                                                           .buttonExtent,
                                                                       radius: PageToolbar
@@ -9808,12 +9806,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// they are hidden, and a tooltip for what a press does.
   Widget? _calculationsButton(
     Note? note, {
-    required bool phone,
     required double extent,
     required double radius,
     required double iconSize,
   }) {
-    final action = _calculationsAction(note, phone: phone);
+    final action = _calculationsAction(note, phone: false);
     if (note == null || action == null) return null;
     final hidden = widget.notes.calculationsHidden(note.id);
     return CompactIconButton(
@@ -12265,13 +12262,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       present: _selectedPresence,
       currentUserId: widget.account?.sharing?.userId ?? '',
       onMembers: _shareSelected,
-      calculations: _calculationsButton(
-        note,
-        phone: true,
-        extent: AppControlMetrics.iconButtonExtent,
-        radius: 10,
-        iconSize: AppControlMetrics.iconAction,
-      ),
       // A phone asks about the note from the pill at its foot and the
       // format bar instead (KAP-1000).
       assistant: _windowLayout == WindowLayout.phone

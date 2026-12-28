@@ -7,7 +7,6 @@ import 'package:flutter/semantics.dart'
     show CustomSemanticsAction, SemanticsAction, SemanticsNode;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kapy_notes/ui/compact_icon_button.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/audio/voice_recording_controller.dart';
 import 'package:kapy_notes/core/platform.dart';
@@ -398,55 +397,34 @@ void main() {
       expect(find.byKey(const ValueKey('home-title-notes')), findsOneWidget);
     });
 
-    testWidgets(
-      'a note with a calculation has its switch before Kapy AI from 360 pt '
-      'up, and in the menu alone on a narrower phone (KAP-601)',
-      (tester) async {
-        final seeded = store.data['notes.v1']! as List;
-        final arjun = seeded.indexWhere((n) => (n as Map)['id'] == 'arjun');
-        seeded[arjun] = _note(
-          'arjun',
-          'Call with Arjun\n40 × 12\n☐ Send the deck',
-          DateTime(2025, 11, 19, 8, 55),
-        );
-        final calculations = find.descendant(
-          of: header,
-          matching: find.byKey(const ValueKey('note-calculations')),
-        );
-
-        await pump(tester, width: 375);
+    testWidgets('a note with a calculation has its switch in More alone, at '
+        'any width, saying what it does (KAP-601, KAP-1049)', (tester) async {
+      final seeded = store.data['notes.v1']! as List;
+      final arjun = seeded.indexWhere((n) => (n as Map)['id'] == 'arjun');
+      seeded[arjun] = _note(
+        'arjun',
+        'Call with Arjun\n40 × 12\n☐ Send the deck',
+        DateTime(2025, 11, 19, 8, 55),
+      );
+      for (final width in [430.0, 375.0, 320.0]) {
+        await pump(tester, width: width);
         expect(openNoteBody(tester), startsWith('Call with Arjun'));
-        expect(calculations, findsOneWidget);
         expect(
-          find.descendant(
-            of: calculations,
-            matching: findKapyIcon(KapyIcons.calculatorOutlined),
-          ),
-          findsOneWidget,
+          find.byKey(const ValueKey('note-calculations')),
+          findsNothing,
+          reason: 'no lone calculator in the header at $width',
         );
-        expect(
-          tester.widget<CompactIconButton>(calculations).foregroundColor,
-          isNull,
-        );
-        await tester.tap(calculations);
-        await tester.pumpAndSettle();
-        expect(notes.calculationsHidden('arjun'), isTrue);
-        expect(
-          tester.widget<CompactIconButton>(calculations).foregroundColor,
-          isNotNull,
-          reason: 'the off look',
-        );
-
-        await pump(tester, width: 359);
-        expect(calculations, findsNothing);
-        await openMore(tester);
-        await tester.tap(find.byKey(const ValueKey('page-more-calculations')));
-        await tester.pumpAndSettle();
-        expect(notes.calculationsHidden('arjun'), isFalse);
-        await openMore(tester);
-        expect(find.text('Hide calculations'), findsOneWidget);
-      },
-    );
+      }
+      await openMore(tester);
+      expect(find.text('Hide calculations'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('page-more-calculations')));
+      await tester.pumpAndSettle();
+      expect(notes.calculationsHidden('arjun'), isTrue);
+      await openMore(tester);
+      await tester.tap(find.byKey(const ValueKey('page-more-calculations')));
+      await tester.pumpAndSettle();
+      expect(notes.calculationsHidden('arjun'), isFalse);
+    });
 
     testWidgets('the whole page lies on the canvas, not the pane, the header '
         'with it, and its paper is told so (N1, 2IW2-0 / 2J0E-0)', (
