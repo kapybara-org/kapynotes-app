@@ -1266,6 +1266,18 @@ class NoteEditorState extends State<NoteEditor>
     _scheduleKeyboardRetry();
   }
 
+  /// Puts the caret at [offset] and scrolls it to the middle of the note,
+  /// unless it shows already, as the find does a match: a note opened at the
+  /// words Quick find found, or at a task's line.
+  void showCaretAt(int offset) {
+    if (!mounted) return;
+    final at = offset.clamp(0, _controller.text.length);
+    if (!widget.readOnly) {
+      _controller.selection = TextSelection.collapsed(offset: at);
+    }
+    _reveal(at, () => mounted);
+  }
+
   /// Lets go of the keyboard, and of the one a closing menu is about to hand
   /// back to this editor.
   void releaseKeyboard() => _focusNode.unfocus();

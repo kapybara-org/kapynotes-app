@@ -8614,6 +8614,58 @@ void main() {
       );
     });
 
+    testWidgets('Quick find opens a note at the words it found, brought on '
+        'screen, with nothing added at its end (KAP-1049)', (tester) async {
+      await library(tester);
+      final body = [
+        'October plan',
+        for (var i = 0; i < 80; i++) 'Line $i of the plan',
+        'A day in Cascais, by train',
+        for (var i = 0; i < 40; i++) 'More $i',
+      ].join('\n');
+      notes.updateBody('October plan', body);
+      await tester.pumpAndSettle();
+
+      await pressShortcut(
+        tester,
+        shortcuts.bindingFor(ShortcutAction.findNotes)!,
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('command-menu-field')),
+        'Cascais',
+      );
+      await tester.pumpAndSettle();
+      await tap(
+        tester,
+        find
+            .descendant(
+              of: find.byKey(const ValueKey('command-menu')),
+              matching: find.text('October plan'),
+            )
+            .first,
+      );
+
+      expect(openNoteBody(tester), body);
+      final field = tester.widget<NoteField>(noteField);
+      expect(field.controller.text, body, reason: 'no blank line is added');
+      expect(
+        field.controller.selection,
+        TextSelection.collapsed(offset: body.indexOf('Cascais')),
+      );
+      final shown = tester.state<NoteFieldState>(noteField);
+      final box = shown.context.findRenderObject()! as RenderBox;
+      final caret = box.localToGlobal(
+        shown
+            .caretRectAt(TextPosition(offset: body.indexOf('Cascais')))!
+            .center,
+      );
+      expect(
+        tester.getRect(find.byType(NoteEditor)).contains(caret),
+        isTrue,
+        reason: 'the line found is on screen',
+      );
+    });
+
     testWidgets('the week counts what the filter shows, and is only in My '
         'notes', (tester) async {
       await library(tester);

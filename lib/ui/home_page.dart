@@ -4016,6 +4016,26 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _select(id);
   }
 
+  /// On a computer, opens [id] with its caret at [at], brought to the middle
+  /// of the note: where Quick find found its words, or a task's line.
+  void _openNoteAt(String id, int at) {
+    widget.prefs.rememberCaret(id, at);
+    _scrolled.remove(id);
+    _openTaskNote(id);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _selectedId == id) _mountedEditorFor(id)?.showCaretAt(at);
+    });
+  }
+
+  /// Opens [id] from the Calendar or Tasks where it was last left, its caret
+  /// there even on a later day, rather than at its end.
+  void _openWhereLeft(String id, void Function(String id) open) {
+    if (widget.prefs.lastCaretIn(id) case final at?) {
+      widget.prefs.rememberCaret(id, at);
+    }
+    open(id);
+  }
+
   /// Opens Tasks with [taskId]'s Details, as a tapped reminder asks.
   void _openTask(String taskId) {
     if (_onPhone) {
@@ -6775,7 +6795,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             onTick: onTick,
             openTask: open,
             showNote: () => _showTaskInNote(item),
-            openInNotes: () => _openCalendarNote(item.note.id),
+            openInNotes: () => _touchLayout
+                ? _openCalendarNote(item.note.id)
+                : _openNoteAt(item.note.id, item.line.end),
             openInTasks: () => _openCalendarTask(item.id),
           ),
         ),
@@ -7025,8 +7047,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// A note from the calendar, in Notes: from the page, where it lives; from
   /// the panel, beside it, leaving the list as it is.
   void _openCalendarNote(String id) {
-    if (_calendarMode || _touchLayout) return _openTaskNote(id);
-    _openKapySource(id);
+    if (_touchLayout) return _openTaskNote(id);
+    _openWhereLeft(id, _calendarMode ? _openTaskNote : _openKapySource);
   }
 
   /// A task from the calendar, in Tasks, with its Details.
@@ -7504,12 +7526,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void _doCommandChoice(CommandChoice choice) {
     _dismissListOverlay();
     switch (choice) {
-      case OpenNoteChoice(:final note):
+      case OpenNoteChoice(:final note, :final at):
         if (note.isHidden) {
           _select(note.id);
         } else if (note.isDrawing) {
           if (_shownNote(note.id) == null) _showSpace(LibrarySpace.drawings);
           _select(note.id);
+        } else if (at != null && AppPlatform.isDesktop) {
+          _openNoteAt(note.id, at);
         } else {
           _openTaskNote(note.id);
         }
@@ -10154,7 +10178,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           addFocus: _taskAddFocus,
           words: _taskWords,
           labelOf: _taskNoteLabel,
-          onOpenNote: _openTaskNote,
+          onOpenNote: (id) => _openWhereLeft(id, _openTaskNote),
+          onOpenTask: (item) => _openNoteAt(item.note.id, item.line.end),
           onOpenDone: _openTasksDone,
           images: widget.notes.blobs,
           displayTime: widget.prefs.displayTime,

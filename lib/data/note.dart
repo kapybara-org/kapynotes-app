@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart' show StringCharacters;
@@ -501,6 +502,31 @@ class Note {
       }
     }
     return best;
+  }
+
+  /// Where in [body] the words of [query] are: the start of the first of
+  /// them on the line that holds the most, the earliest such line. Null when
+  /// none is in the note's own lines, as for words only its recordings say.
+  int? matchOffset(String query) {
+    final terms = noteSearchTerms(query);
+    if (terms.isEmpty) return null;
+    int? best;
+    var bestCount = 0;
+    var start = 0;
+    for (final line in body.split('\n')) {
+      final lower = line.toLowerCase();
+      final found = [
+        for (final term in terms)
+          if (lower.indexOf(term) case final at when at >= 0) at,
+      ];
+      if (found.length > bestCount) {
+        bestCount = found.length;
+        best = start + found.reduce(math.min);
+        if (bestCount == terms.length) break;
+      }
+      start += line.length + 1;
+    }
+    return best == null ? null : math.min(best, body.length);
   }
 
   /// Everything [matches] searches, one line each, as the note shows it: its

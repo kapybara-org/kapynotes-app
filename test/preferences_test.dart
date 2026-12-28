@@ -789,7 +789,8 @@ void main() {
       expect(prefs.caretIn('n2'), isNull);
     });
 
-    test('is not offered back on another day, and is thrown away', () {
+    test("is not offered back as today's on another day, but is kept as "
+        'where the note was last left (KAP-1049)', () {
       final yesterday = DateTime.now().subtract(const Duration(days: 1));
       final store = _MemoryStore()
         ..data['caret.v1'] = {
@@ -798,9 +799,33 @@ void main() {
       final prefs = LayoutPrefs(store)..load();
 
       expect(prefs.caretIn('n1'), isNull);
-      // And not merely refused: a position nothing will ever offer back is
-      // what would otherwise grow this map for the life of the install.
-      expect(store.data['caret.v1'], isEmpty);
+      expect(prefs.lastCaretIn('n1'), 42);
+      expect(prefs.lastCaretIn('n2'), isNull);
+
+      // Put back at the same place, it is today's again.
+      prefs.rememberCaret('n1', 42);
+      expect(prefs.caretIn('n1'), 42);
+    });
+
+    test('only the most recently left are kept', () {
+      final now = DateTime.now();
+      final store = _MemoryStore()
+        ..data['caret.v1'] = {
+          for (var i = 0; i < LayoutPrefs.keptCarets + 5; i++)
+            'n$i': [
+              i,
+              now.subtract(Duration(minutes: i)).millisecondsSinceEpoch,
+            ],
+        };
+      final prefs = LayoutPrefs(store)..load();
+
+      expect(prefs.lastCaretIn('n0'), 0);
+      expect(
+        prefs.lastCaretIn('n${LayoutPrefs.keptCarets - 1}'),
+        LayoutPrefs.keptCarets - 1,
+      );
+      expect(prefs.lastCaretIn('n${LayoutPrefs.keptCarets}'), isNull);
+      expect(store.data['caret.v1'], hasLength(LayoutPrefs.keptCarets));
     });
 
     test('a record this version cannot read is dropped, not thrown on', () {

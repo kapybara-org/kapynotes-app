@@ -1008,6 +1008,9 @@ class LayoutPrefs extends ChangeNotifier {
         : null;
   }
 
+  /// Where the caret was last left in [noteId], whatever the day.
+  int? lastCaretIn(String noteId) => _carets[noteId]?.offset;
+
   /// Records where the caret is, to be offered back by [caretIn].
   ///
   /// Written through the coalescing [LocalStore.put] rather than [putNow]:
@@ -1015,8 +1018,13 @@ class LayoutPrefs extends ChangeNotifier {
   /// note body it belongs to, and the two should cost the same.
   void rememberCaret(String noteId, int offset) {
     final existing = _carets[noteId];
-    if (existing != null && existing.offset == offset) return;
-    _carets[noteId] = (offset: offset, at: DateTime.now());
+    final now = DateTime.now();
+    if (existing != null &&
+        existing.offset == offset &&
+        DailySeparator.isSameDay(existing.at, now, displayTime: displayTime)) {
+      return;
+    }
+    _carets[noteId] = (offset: offset, at: now);
     _store.put(_caretKey, _caretsToJson());
     // No notifyListeners: nothing on screen is drawn from this, and telling
     // the whole app the cursor moved would rebuild the sidebar on every key.
@@ -1040,19 +1048,23 @@ class LayoutPrefs extends ChangeNotifier {
     _store.put(_keyboardRoomKey, Map.of(_keyboardRooms));
   }
 
-  /// Drops yesterday's positions, which [caretIn] would refuse anyway.
+  /// How many notes keep where their caret was last left, the most recently
+  /// left: [lastCaretIn] offers it back on any day.
+  static const keptCarets = 200;
+
+  /// Drops all but the [keptCarets] most recent positions.
   ///
-  /// Called from [load], and that is enough to bound the map: what survives
-  /// is the notes touched today, and a note deleted since is one entry that
-  /// expires at midnight rather than something to go hunting for.
+  /// Called from [load], and that is enough to bound the map: a note deleted
+  /// since is one entry that falls off the end rather than something to go
+  /// hunting for.
   void _pruneCarets() {
-    final now = DateTime.now();
-    final before = _carets.length;
-    _carets.removeWhere(
-      (id, caret) =>
-          !DailySeparator.isSameDay(caret.at, now, displayTime: displayTime),
-    );
-    if (_carets.length != before) _store.put(_caretKey, _caretsToJson());
+    if (_carets.length <= keptCarets) return;
+    final newest = _carets.entries.toList()
+      ..sort((a, b) => b.value.at.compareTo(a.value.at));
+    _carets
+      ..clear()
+      ..addEntries(newest.take(keptCarets));
+    _store.put(_caretKey, _caretsToJson());
   }
 
   Map<String, Object?> _caretsToJson() => {
