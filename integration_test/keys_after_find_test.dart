@@ -144,7 +144,9 @@ void main() {
 
     /// ⌘K, a letter, ⌘S in the field, then esc: Quick find opens, takes
     /// the letter, and closes, each key arriving once.
-    Future<void> findAndClose(String where) async {
+    /// Without [handBack], the hand-back is off from just before esc, so
+    /// only the close itself can lose the keys.
+    Future<void> findAndClose(String where, {bool handBack = true}) async {
       reset();
       await press('k', _keyK, command: true);
       expect(commandK, 1, reason: '$where: ⌘K arrives once');
@@ -154,6 +156,9 @@ void main() {
       expect(commandS, 1, reason: '$where: ⌘S in the field arrives once');
       expect(quickFind, findsOneWidget, reason: '$where: still open');
       await screenshot('keys-after-find-$where-open');
+      if (!handBack) {
+        await _keys.invokeMethod<void>('keepsKeys', {'on': false});
+      }
       await press('\u{1b}', _escape);
       expect(escape, 1, reason: '$where: esc arrives once');
       expect(quickFind, findsNothing, reason: '$where: esc closes Quick find');
@@ -177,8 +182,7 @@ void main() {
     // at 400, where KAPY-116 saw it: the window keeps the keyboard and no
     // key reaches Flutter. The next key with the hand-back takes it back.
     Future<String> without(String where) async {
-      await _keys.invokeMethod<void>('keepsKeys', {'on': false});
-      await findAndClose('without-$where');
+      await findAndClose('without-$where', handBack: false);
       final lostTo = await holder();
       // ignore: avoid_print
       print(
