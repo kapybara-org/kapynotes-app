@@ -527,6 +527,26 @@ void main() {
     expect(opened, 2);
   });
 
+  test('on a Mac, the window coming forward after the person hid the app '
+      'is coming back', () async {
+    await integration.initialize(ShortcutPrefs(_MemoryStore())..load());
+    var opened = 0;
+    integration.onOpenRequested = () => opened++;
+
+    await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .handlePlatformMessage(
+          DesktopIntegration.appHidden.name,
+          const StandardMethodCodec().encodeMethodCall(
+            const MethodCall('hidden'),
+          ),
+          (_) {},
+        );
+    integration.onWindowFocus();
+    expect(opened, 1);
+    integration.onWindowFocus();
+    expect(opened, 1, reason: 'a later plain focus is not');
+  });
+
   test('follows the window into full screen and out, for the bar that steps '
       "past a Mac's window buttons only outside it", () {
     addTearDown(() => WindowChrome.fullScreen.value = false);

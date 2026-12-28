@@ -30,6 +30,11 @@ class MainFlutterWindow: NSWindow {
   private var menuBarIcon: MenuBarIcon?
   private var reminderClock: ReminderClock?
   private var windowButtons: WindowButtons?
+  /// Tells Dart when the person hides the app (⌘H, or Hide in the App menu):
+  /// Flutter reports a window covered by others as hidden too, and only one
+  /// the person put away should be treated as coming back.
+  private var appHiddenChannel: FlutterMethodChannel?
+  private var appHiddenObserver: NSObjectProtocol?
   #if DEBUG
     private var testClicksChannel: FlutterMethodChannel?
   #endif
@@ -165,6 +170,12 @@ class MainFlutterWindow: NSWindow {
     menuBarPanel = MenuBarPanel(engine: flutterViewController.engine)
     menuBarIcon = MenuBarIcon(messenger: flutterViewController.engine.binaryMessenger)
     reminderClock = ReminderClock(messenger: flutterViewController.engine.binaryMessenger)
+    let appHidden = FlutterMethodChannel(
+      name: "kapynotes/app_hidden", binaryMessenger: flutterViewController.engine.binaryMessenger)
+    appHiddenChannel = appHidden
+    appHiddenObserver = NotificationCenter.default.addObserver(
+      forName: NSApplication.didHideNotification, object: nil, queue: .main
+    ) { _ in appHidden.invokeMethod("hidden", arguments: nil) }
 
     for quitSignal in [SIGTERM, SIGINT] {
       signal(quitSignal, SIG_IGN)

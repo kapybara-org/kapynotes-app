@@ -3614,18 +3614,21 @@ void main() {
       tester,
     ) async {
       yesterdaysNote();
-      await pumpApp(tester);
+      final integration = DesktopIntegration(layoutPrefs: prefs);
+      await pumpApp(tester, desktopIntegration: integration);
       await caretAtFive(tester);
       final text = field(tester).controller.text;
       field(tester).focusNode.unfocus();
       await tester.pump();
 
+      integration.onWindowMinimize();
       lifecycle(tester, [
         AppLifecycleState.inactive,
         AppLifecycleState.hidden,
         AppLifecycleState.inactive,
         AppLifecycleState.resumed,
       ]);
+      integration.onWindowFocus();
       await tester.pumpAndSettle();
 
       expect(field(tester).focusNode.hasFocus, isTrue);
@@ -6601,14 +6604,22 @@ void main() {
         tester.binding.handleAppLifecycleStateChanged(
           AppLifecycleState.resumed,
         );
+        await tester.pump(HomePage.pressWithFocus);
         await tester.pumpAndSettle();
       }
 
-      Future<Note> pumpOnEighteenth(WidgetTester tester) async {
+      Future<Note> pumpOnEighteenth(
+        WidgetTester tester, {
+        DesktopIntegration? desktopIntegration,
+      }) async {
         clock = DateTime(2026, 11, 18, 22);
         notes = NotesStore(store, now: () => clock);
         final note = notes.create(body: 'Written on the 18th');
-        await pumpApp(tester, size: const Size(1400, 800));
+        await pumpApp(
+          tester,
+          size: const Size(1400, 800),
+          desktopIntegration: desktopIntegration,
+        );
         expect(openNoteBody(tester), 'Written on the 18th');
         return note;
       }
@@ -6679,7 +6690,37 @@ void main() {
 
       testWidgets("on a computer, coming back from minimised on a later day "
           "brings today's tabs, even within the hour", (tester) async {
-        await pumpOnEighteenth(tester);
+        final integration = DesktopIntegration(layoutPrefs: prefs);
+        await pumpOnEighteenth(tester, desktopIntegration: integration);
+        clock = DateTime(2026, 11, 18, 23, 58);
+        await tester.sendKeyEvent(LogicalKeyboardKey.shiftLeft);
+        clock = DateTime(2026, 11, 19, 0, 2);
+        notes.create(body: 'Written on the 19th');
+        integration.onWindowMinimize();
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        clock = DateTime(2026, 11, 19, 0, 5);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        integration.onWindowFocus();
+        await tester.pumpAndSettle();
+
+        expect(tabTitles(tester), ['Written on the 19th']);
+      });
+
+      testWidgets('on a computer, a window only covered by other windows '
+          '(which macOS reports as hidden) and shown again after midnight '
+          'leaves the tabs, when it was touched within the hour', (
+        tester,
+      ) async {
+        final integration = DesktopIntegration(layoutPrefs: prefs);
+        await pumpOnEighteenth(tester, desktopIntegration: integration);
         clock = DateTime(2026, 11, 18, 23, 58);
         await tester.sendKeyEvent(LogicalKeyboardKey.shiftLeft);
         clock = DateTime(2026, 11, 19, 0, 2);
@@ -6695,9 +6736,36 @@ void main() {
         tester.binding.handleAppLifecycleStateChanged(
           AppLifecycleState.resumed,
         );
+        integration.onWindowFocus();
+        await tester.pump(HomePage.pressWithFocus);
         await tester.pumpAndSettle();
 
-        expect(tabTitles(tester), ['Written on the 19th']);
+        expect(tabTitles(tester), ['Written on the 18th']);
+        expect(openNoteBody(tester), 'Written on the 18th');
+      });
+
+      testWidgets('on a computer, a click that brings the window forward '
+          'after an hour lands on what was shown, and the tabs stay', (
+        tester,
+      ) async {
+        await pumpOnEighteenth(tester);
+        clock = DateTime(2026, 11, 19, 7);
+        notes.create(body: 'Written on the 19th');
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        clock = DateTime(2026, 11, 19, 8);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pump(const Duration(milliseconds: 30));
+        expect(tabTitles(tester), ['Written on the 18th']);
+        await tester.tapAt(tester.getCenter(find.byType(NoteEditor)));
+        await tester.pump(HomePage.pressWithFocus);
+        await tester.pumpAndSettle();
+
+        expect(tabTitles(tester), ['Written on the 18th']);
+        expect(openNoteBody(tester), 'Written on the 18th');
       });
 
       testWidgets('the same day, coming back changes nothing', (tester) async {

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' show Offset, Rect, Size;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:hotkey_manager/hotkey_manager.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:window_manager/window_manager.dart';
@@ -98,10 +99,15 @@ class DesktopIntegration extends ChangeNotifier with WindowListener {
   /// nothing in it should move for that.
   VoidCallback? onOpenRequested;
 
-  /// Whether the window went out of sight since it was last on screen:
-  /// minimised, or hidden by this app (closed to the tray, or put away by
-  /// the summon shortcut).
+  /// Whether the person put the window out of sight since it was last on
+  /// screen: minimised it, hid the app (⌘H), closed it to the tray or menu
+  /// bar, or put it away with the summon shortcut. A window only covered by
+  /// others is not out of sight, though macOS tells Flutter it is hidden.
   bool _outOfSight = false;
+
+  /// The macOS runner saying the person hid the app, the one way out of
+  /// sight the window manager doesn't report.
+  static const MethodChannel appHidden = MethodChannel('kapynotes/app_hidden');
 
   /// Run before the process ends, so unsaved work reaches disk. Set by the
   /// app root, which owns the store.
@@ -244,6 +250,12 @@ class DesktopIntegration extends ChangeNotifier with WindowListener {
     // level, so it asks for the pin before it puts one up rather than let it
     // arrive underneath this one. See [releaseAlwaysOnTop].
     WindowPin.listen(releaseAlwaysOnTop);
+    if (AppPlatform.isMacOS) {
+      appHidden.setMethodCallHandler((call) async {
+        if (call.method == 'hidden') _outOfSight = true;
+        return null;
+      });
+    }
     if (AppPlatform.isLinux) await _initializeLinux();
     for (final action in _globalActions) {
       // Registered with the menu bar icon instead, in _applyBackgroundBehavior.
@@ -816,6 +828,7 @@ class DesktopIntegration extends ChangeNotifier with WindowListener {
     windowManager.removeListener(this);
     SystemShutdown.stopListening();
     WindowPin.stopListening();
+    appHidden.setMethodCallHandler(null);
     LinuxDesktop.stopListening();
     layoutPrefs.removeListener(_onPrefsChanged);
     layoutPrefs.zoomListenable.removeListener(_onZoomChanged);

@@ -427,6 +427,11 @@ class HomePage extends StatefulWidget {
   /// updates on a phone. Null on a computer, which has [updates].
   final StoreUpdates? storeUpdates;
 
+  /// How soon after a computer's window gets the focus back a key or pointer
+  /// press counts as having come with it, as the click that brought it
+  /// forward does.
+  static const pressWithFocus = Duration(milliseconds: 400);
+
   @override
   State<HomePage> createState() => _HomePageState();
 }
@@ -1022,6 +1027,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
     Toast.up.removeListener(_toastCame);
     _focusTipWait?.cancel();
+    _pressWithFocus?.cancel();
     _railReveal.dispose();
     _rowReveal.dispose();
     widget.folders?.removeListener(_onFoldersChanged);
@@ -1096,10 +1102,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       unawaited(_runWidgetActions(QuickCapture.launchIntent()));
       unawaited(_takeShares());
     } else {
-      if (state == AppLifecycleState.hidden ||
-          state == AppLifecycleState.paused) {
-        _windowOutOfSight = true;
-      }
       _namer?.left(_selectedId);
     }
   }
@@ -1309,39 +1311,45 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
-  /// On a computer: whether the window went out of sight (hidden or
-  /// minimised) since it was last on screen.
-  bool _windowOutOfSight = false;
-
   /// On a computer: the last key or pointer press in the window, on the
-  /// notes' clock, while [_watchingTouch].
+  /// notes' clock, and how many there have been, while [_watchingTouch].
   bool _watchingTouch = false;
   DateTime _lastTouch = DateTime.fromMillisecondsSinceEpoch(0);
+  int _touches = 0;
+  Timer? _pressWithFocus;
 
   /// How long a computer's window must go untouched before getting the
   /// focus back counts as coming back to it, which may start a new day.
   static const untouchedForNewDay = Duration(hours: 1);
 
   bool _touchedByKey(KeyEvent event) {
-    if (event is KeyDownEvent) _lastTouch = widget.notes.now();
+    if (event is KeyDownEvent) _touched();
     return false;
   }
 
   void _touchedByPointer(PointerEvent event) {
-    if (event is PointerDownEvent) _lastTouch = widget.notes.now();
+    if (event is PointerDownEvent) _touched();
   }
 
-  /// A computer's window became the one in front. If it was out of sight,
-  /// that is coming back to it; if it only lost the focus to another app,
-  /// nothing in it moves, unless it went untouched for an hour, when a new
-  /// day may start as it would on coming back.
+  void _touched() {
+    _lastTouch = widget.notes.now();
+    _touches++;
+  }
+
+  /// A computer's window became the one in front, from another app or from
+  /// behind other windows: nothing in it moves, unless it went untouched for
+  /// an hour, when a new day may start as it would on coming back. Coming
+  /// back from out of sight is [_returnToWindow]'s, which the window manager
+  /// reports. A press that comes with the focus, as a click into the window
+  /// does, lands on what the person saw, so the tabs stay as they are.
   void _windowBack() {
-    if (_windowOutOfSight) {
-      _returnToWindow();
-      return;
-    }
     final untouched = widget.notes.now().difference(_lastTouch);
-    if (untouched >= untouchedForNewDay) _startNewDay();
+    if (untouched < untouchedForNewDay) return;
+    final touches = _touches;
+    _pressWithFocus?.cancel();
+    _pressWithFocus = Timer(HomePage.pressWithFocus, () {
+      if (mounted && _touches == touches) _startNewDay();
+    });
   }
 
   /// Coming back to a computer's window from out of sight: from minimised
@@ -1351,7 +1359,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// where it was. Nothing is appended and nothing scrolls to the end: that
   /// is a launch's, which still opens ready to type.
   void _returnToWindow() {
-    _windowOutOfSight = false;
+    _pressWithFocus?.cancel();
     _startNewDay();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
