@@ -324,19 +324,45 @@ void main() {
       semantics.dispose();
     });
 
-    testWidgets('Suggestions offer signing in, and Sign in there signs in', (
-      tester,
-    ) async {
+    testWidgets('the account card is the one Sign in: Suggestions under it '
+        'offer none (KAP-1049)', (tester) async {
       await pumpPhone(tester);
       await tester.tap(phoneAccount);
       await tester.pumpAndSettle();
-      expect(find.text('Sign in to sync your notes'), findsOneWidget);
-      final action = find.byKey(const ValueKey('suggestion-sign-in-action'));
-      await tester.ensureVisible(action);
+      expect(find.byKey(const ValueKey('account-row-sign-in')), findsOneWidget);
+      expect(find.text('Sign in to sync your notes'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('suggestion-sign-in-action')),
+        findsNothing,
+      );
+      expect(find.text('Sign in'), findsOneWidget);
+    });
+
+    testWidgets('off an iPhone, the card also says what signing in keeps, '
+        'as Account & sync does (KAP-1049)', (tester) async {
+      await pumpForGolden(
+        tester,
+        size: iphone,
+        brightness: Brightness.dark,
+        platform: TargetPlatform.android,
+        accountFor: (store, notes) => signedOutAccount(store, notes),
+      );
+      await tester.tap(find.byKey(const ValueKey('note-back')));
       await tester.pumpAndSettle();
-      await tester.tap(action);
+      await tester.tap(phoneAccount);
       await tester.pumpAndSettle();
-      expect(signInForm(), findsOneWidget);
+      final row = find.byKey(const ValueKey('settings-section-account'));
+      expect(
+        find.descendant(
+          of: row,
+          matching: find.text(
+            'Notes are only on this phone. Sign in to keep them on every '
+            'device, encrypted.',
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Sign in to sync your notes'), findsNothing);
     });
 
     testWidgets('signed in, there is no sign-in suggestion', (tester) async {

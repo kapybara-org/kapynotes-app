@@ -27,7 +27,9 @@ class _Suggestion {
 
 extension _GeneralSection on _SettingsDialogState {
   /// The suggestions that apply here and now, minus any closed with ×.
-  List<_Suggestion> _suggestions() {
+  /// [besideAccount] leaves out signing in, which the phone's account card
+  /// right above them already offers.
+  List<_Suggestion> _suggestions({bool besideAccount = false}) {
     final prefs = widget.layoutPrefs;
     final dismissed = prefs.settingsSuggestionsDismissed;
     final account = widget.account;
@@ -42,7 +44,9 @@ extension _GeneralSection on _SettingsDialogState {
     final microphone = _permissions[AppPermission.microphone];
     final touch = !AppPlatform.hasPointer;
     final all = [
-      if (account != null && account.state == AccountState.signedOut)
+      if (account != null &&
+          account.state == AccountState.signedOut &&
+          !besideAccount)
         _Suggestion(
           id: 'sign-in',
           title: 'Sign in to sync your notes',
@@ -108,8 +112,8 @@ extension _GeneralSection on _SettingsDialogState {
   }
 
   /// The suggestions as a group, or null when there are none.
-  _Group? _suggestionsGroup() {
-    final suggestions = _suggestions();
+  _Group? _suggestionsGroup({bool besideAccount = false}) {
+    final suggestions = _suggestions(besideAccount: besideAccount);
     if (suggestions.isEmpty) return null;
     final touch = !AppPlatform.hasPointer;
     return _Group('Suggestions', [

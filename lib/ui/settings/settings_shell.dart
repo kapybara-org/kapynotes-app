@@ -620,7 +620,9 @@ class _SettingsToolbar extends StatelessWidget {
 /// The account at the head of the phone's list: the face and name of whoever
 /// is signed in, with their plan and sync, or how far signing in has got.
 /// Signed out, it says the notes are only on this phone and offers Sign in,
-/// which drops under the words at large text.
+/// which drops under the words at large text. It is the list's one Sign in,
+/// so off an iPhone or iPad it also says what signing in keeps, as Account
+/// & sync does.
 class _PhoneAccountCard extends StatelessWidget {
   const _PhoneAccountCard({
     super.key,
@@ -645,7 +647,14 @@ class _PhoneAccountCard extends StatelessWidget {
         final signedOut = account.state == AccountState.signedOut;
         final line = signedIn && !AppPlatform.isAndroid
             ? '${SettingsSection.account.label} · $words'
-            : words.replaceFirst('this device', 'this $thisPhoneWord');
+            : (signedOut && !AppPlatform.isIOS
+                      ? signedOutLine(
+                          wasSignedIn:
+                              wasSignedIn || account.signedOutReason != null,
+                          limited: account.planTerms?.devicePlaces != null,
+                        )
+                      : words)
+                  .replaceFirst('this device', 'this $thisPhoneWord');
         final stacked = MediaQuery.textScalerOf(context).scale(10) > 15;
         final signIn = signedOut ? _SignInPill(onTap: onTap) : null;
         final text = Column(
