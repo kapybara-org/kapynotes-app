@@ -1,5 +1,6 @@
-# One-off (KAPY-292, KAP-1009): real calls on GitHub's Mac, Zoom first. See
-# integration_test/zz_kapy292_zoom_test.dart and tool/ci/real_calls/.
+# One-off (KAPY-292, KAP-1009): real calls on GitHub's Mac, Zoom first, then
+# the on-device outline's time. See integration_test/zz_kapy292_*_test.dart
+# and tool/ci/real_calls/.
 # Started only by a push to its own branch; ships nothing and uses no
 # secrets. Never merged; deleted with the branch.
 name: KAPY-292 real calls
@@ -18,7 +19,7 @@ env:
 jobs:
   zoom:
     runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@v4
         with:
@@ -49,7 +50,7 @@ jobs:
         shell: bash
         env:
           OUT: ${{ github.workspace }}/out
-        run: bash tool/ci/mac_tests.sh integration_test/zz_kapy292_zoom_test.dart 2>&1 | tee out/test.log
+        run: bash tool/ci/mac_tests.sh integration_test/zz_kapy292_zoom_test.dart integration_test/zz_kapy292_outline_time_test.dart 2>&1 | tee out/test.log
 
       - uses: actions/upload-artifact@v4
         if: always()
