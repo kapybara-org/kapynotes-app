@@ -470,6 +470,37 @@ void main() {
           phone ? findsNothing : findsOneWidget,
           reason: phone ? 'no notes list beside the note' : 'the list beside',
         );
+        final lights = find.descendant(
+          of: find.byKey(const ValueKey('appearance-window-light')),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is DecoratedBox &&
+                widget.decoration is BoxDecoration &&
+                (widget.decoration as BoxDecoration).color ==
+                    const Color(0xFFFF5F57),
+          ),
+        );
+        expect(
+          lights,
+          phone ? findsNothing : findsOneWidget,
+          reason: 'a phone has no traffic lights',
+        );
+        if (phone) {
+          final art = find.byType(OnboardingVisual);
+          expect(
+            tester.getSize(art).width,
+            moreOrLessEquals(118 * 1.5),
+            reason: 'large enough to read',
+          );
+          final panel = find
+              .ancestor(of: art, matching: find.byType(Container))
+              .first;
+          expect(
+            tester.getRect(art).bottom,
+            greaterThan(tester.getRect(panel).bottom),
+            reason: "it runs off the panel's foot",
+          );
+        }
         await tester.pumpWidget(const SizedBox());
       }
     });

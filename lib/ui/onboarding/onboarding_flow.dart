@@ -593,18 +593,35 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
                         padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
                         child: ConstrainedBox(
                           constraints: BoxConstraints(maxHeight: visualHeight),
+                          // Make it yours' phone is drawn large enough to
+                          // read, and runs off the panel's foot.
                           child: Container(
                             height: visualHeight,
+                            clipBehavior: Clip.antiAlias,
                             decoration: BoxDecoration(
                               color: onboardingPanel(p, dark),
                               borderRadius: BorderRadius.circular(24),
                             ),
                             alignment: Alignment.center,
-                            padding: const EdgeInsets.all(16),
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: OnboardingVisual(art: _art, phone: true),
-                            ),
+                            padding: _art == OnboardingArt.appearance
+                                ? const EdgeInsets.fromLTRB(16, 20, 16, 0)
+                                : const EdgeInsets.all(16),
+                            child: _art == OnboardingArt.appearance
+                                ? OverflowBox(
+                                    alignment: Alignment.topCenter,
+                                    maxHeight: double.infinity,
+                                    child: OnboardingVisual(
+                                      art: _art,
+                                      phone: true,
+                                    ),
+                                  )
+                                : FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: OnboardingVisual(
+                                      art: _art,
+                                      phone: true,
+                                    ),
+                                  ),
                           ),
                         ),
                       ),
@@ -881,6 +898,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
                 theme: widget.prefs.theme,
                 selected: widget.prefs.appearance,
                 onSelected: (mode) => widget.prefs.appearance = mode,
+                phone: phone,
               ),
               SizedBox(height: phone ? 22 : 20),
               ThemeSwatches(
