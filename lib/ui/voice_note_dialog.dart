@@ -1871,10 +1871,7 @@ class _SwitchRow extends StatelessWidget {
                                 const SizedBox(width: 6),
                                 Text(
                                   insertLabel,
-                                  style: TextRole.control.inColor(
-                                    colour,
-                                    touch: false,
-                                  ),
+                                  style: TextRole.control.inColor(colour),
                                 ),
                               ],
                             ),

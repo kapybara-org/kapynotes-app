@@ -542,7 +542,6 @@ class ImportAppList extends StatelessWidget {
                             ),
                             subtitleStyle: TextRole.label.inColor(
                               palette.textSecondary,
-                              touch: false,
                             ),
                           ),
                         ),

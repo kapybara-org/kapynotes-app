@@ -319,11 +319,7 @@ class _Keycap extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final text = TextRole.label.inColor(
-      palette.textSecondary,
-      tabular: true,
-      touch: false,
-    );
+    final text = TextRole.label.inColor(palette.textSecondary, tabular: true);
     if (recording) {
       return Container(
         height: 24,

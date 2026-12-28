@@ -3665,10 +3665,7 @@ class _DoneRow extends StatelessWidget {
                 textAlign: TextAlign.right,
                 maxLines: 1,
                 softWrap: false,
-                style: TextRole.meta.inColor(
-                  palette.textTertiary,
-                  touch: false,
-                ),
+                style: TextRole.meta.inColor(palette.textTertiary),
               ),
             ),
           ],

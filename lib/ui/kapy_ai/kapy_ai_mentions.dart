@@ -297,11 +297,7 @@ class KapyMentionList extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         child: Text(
           empty ?? 'No notes, days or notebooks match',
-          style: TextRole.meta.inColor(
-            palette.textTertiary,
-            line: 18,
-            touch: false,
-          ),
+          style: TextRole.meta.inColor(palette.textTertiary, line: 18),
         ),
       );
     }
@@ -342,10 +338,7 @@ class KapyMentionList extends StatelessWidget {
                     const SizedBox(width: 8),
                     Text(
                       offer.detail,
-                      style: TextRole.meta.inColor(
-                        palette.textTertiary,
-                        touch: false,
-                      ),
+                      style: TextRole.meta.inColor(palette.textTertiary),
                     ),
                   ],
                 ),

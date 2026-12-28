@@ -356,7 +356,7 @@ class SpacesRail extends StatelessWidget {
 /// The words on the rail: a space's name under its icon, and the streak's
 /// run of days under its flame. 11 on a Mac, a floor above that elsewhere.
 TextStyle _railLabel(Color color, {double weight = AppWeight.regular}) =>
-    TextRole.label.inColor(color, weight: weight, tabular: true, touch: false);
+    TextRole.label.inColor(color, weight: weight, tabular: true);
 
 /// One space on the computer's rail (A · Quiet rail): an 18 icon on a 36
 /// square, the square in [DeskRoles.selected] while the list shows the space

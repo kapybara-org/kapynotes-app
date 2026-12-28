@@ -371,7 +371,7 @@ class _SwipeActionFace extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.clip,
             softWrap: false,
-            style: TextRole.label.inColor(foreground),
+            style: TextRole.meta.inColor(foreground),
           ),
         ],
       ),

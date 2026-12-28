@@ -251,7 +251,7 @@ abstract final class LiveTextLines {
       style: TextStyle(
         fontSize: wide
             ? TextRole.body.sizeOn(touch: true)
-            : TextRole.secondary.sizeOn(touch: false),
+            : TextRole.secondary.size,
         height: 1.35,
         color: translated == null
             ? palette.textTertiary

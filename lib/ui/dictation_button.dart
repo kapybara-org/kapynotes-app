@@ -598,13 +598,7 @@ class _DictationButtonState extends State<DictationButton>
               style: TextRole.body.inColor(palette.textPrimary, touch: false),
             ),
             if (card.detail case final detail?)
-              Text(
-                detail,
-                style: TextRole.meta.inColor(
-                  palette.textTertiary,
-                  touch: false,
-                ),
-              ),
+              Text(detail, style: TextRole.meta.inColor(palette.textTertiary)),
             if (card.actions.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 6),
@@ -625,7 +619,6 @@ class _DictationButtonState extends State<DictationButton>
                               index == 0
                                   ? palette.accentText
                                   : palette.textSecondary,
-                              touch: false,
                             ),
                           ),
                         ),

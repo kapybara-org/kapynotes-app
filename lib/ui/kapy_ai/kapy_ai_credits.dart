@@ -192,10 +192,7 @@ class _KapyAiCreditsState extends State<KapyAiCredits> {
               Text(
                 'Renews ${resetsAt.day} '
                 '${kapyMonths[resetsAt.month - 1].substring(0, 3)}',
-                style: TextRole.meta.inColor(
-                  palette.textTertiary,
-                  touch: false,
-                ),
+                style: TextRole.meta.inColor(palette.textTertiary),
               ),
             if (onPlan != null)
               InkWell(
@@ -209,10 +206,7 @@ class _KapyAiCreditsState extends State<KapyAiCredits> {
                   padding: const EdgeInsets.only(top: 8, bottom: 2),
                   child: Text(
                     'See your plan',
-                    style: TextRole.secondary.inColor(
-                      palette.accentText,
-                      touch: false,
-                    ),
+                    style: TextRole.secondary.inColor(palette.accentText),
                   ),
                 ),
               ),

@@ -1818,7 +1818,7 @@ enum TextRole {
 
   double sizeOn({bool? touch}) => switch (this) {
     pageTitle => 28,
-    title => _pick(15, 15, 17, touch),
+    title => _pick(15, 16, 17, touch),
     heading => _pick(13, 13, 17, touch),
     groupHeading => _pick(12, 12, 13, touch),
     row => _pick(14, 14, 16, touch),
@@ -1832,7 +1832,7 @@ enum TextRole {
   /// The line box each sits on.
   double lineOn({bool? touch}) => switch (this) {
     pageTitle => 36,
-    title => _pick(20, 20, 22, touch),
+    title => _pick(20, 22, 22, touch),
     heading => _pick(16, 16, 22, touch),
     groupHeading => _pick(16, 16, 18, touch),
     row => _pick(18, 18, 21, touch),

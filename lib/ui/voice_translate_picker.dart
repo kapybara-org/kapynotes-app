@@ -172,17 +172,12 @@ class _TranslatePickerState extends State<TranslatePicker> {
                     contextMenuBuilder: kapyTextFieldMenu,
                     controller: _query,
                     cursorColor: palette.accent,
-                    style: TextRole.body.inColor(
-                      palette.textPrimary,
-                      line: 20,
-                      touch: false,
-                    ),
+                    style: TextRole.body.inColor(palette.textPrimary, line: 20),
                     decoration: InputDecoration.collapsed(
                       hintText: 'Search every language',
                       hintStyle: TextRole.body.inColor(
                         palette.textTertiary,
                         line: 20,
-                        touch: false,
                       ),
                     ),
                   ),

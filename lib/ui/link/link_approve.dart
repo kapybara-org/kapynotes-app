@@ -246,7 +246,14 @@ class _LinkPromptState extends State<_LinkPrompt> {
           'It will be able to read all your notes. Only link it if it’s with '
           'you right now',
           textAlign: TextAlign.center,
-          style: TextRole.body.inColor(p.textSecondary),
+          style: phone
+              ? TextRole.row.inColor(
+                  p.textSecondary,
+                  weight: AppWeight.regular,
+                  line: 22,
+                  touch: true,
+                )
+              : TextRole.body.inColor(p.textSecondary),
         ),
         if (linkWaitsLine(widget.places) case final waits?) ...[
           SizedBox(height: phone ? 14 : 10),

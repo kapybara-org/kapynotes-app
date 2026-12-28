@@ -156,7 +156,7 @@ class _KapyAiChatsState extends State<KapyAiChats> {
                 ? 'Kept on this $thisDeviceWord. Sign in to sync them'
                 : 'Kept on this $thisDeviceWord. Pro syncs them',
             textAlign: TextAlign.center,
-            style: TextRole.meta.inColor(palette.textTertiary, touch: false),
+            style: TextRole.meta.inColor(palette.textTertiary),
           ),
         ),
       ],
@@ -411,11 +411,7 @@ class _KapyAiChatsState extends State<KapyAiChats> {
         children: [
           Text(
             'Delete “${chat.title}”? This can’t be undone.',
-            style: TextRole.secondary.inColor(
-              palette.textSubheading,
-              line: 18,
-              touch: false,
-            ),
+            style: TextRole.secondary.inColor(palette.textSubheading, line: 18),
           ),
           const SizedBox(height: 8),
           Row(

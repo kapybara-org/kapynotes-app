@@ -1756,14 +1756,12 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                                   style: TextRole.body.inColor(
                                     palette.textPrimary,
                                     line: 20,
-                                    touch: false,
                                   ),
                                   decoration: InputDecoration.collapsed(
                                     hintText: hint,
                                     hintStyle: TextRole.body.inColor(
                                       palette.textTertiary,
                                       line: 20,
-                                      touch: false,
                                     ),
                                   ),
                                 ),
@@ -1851,7 +1849,6 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                                                   lead: 12,
                                                   style: TextRole.meta.inColor(
                                                     palette.textTertiary,
-                                                    touch: false,
                                                   ),
                                                 ),
                                               ),
@@ -1950,10 +1947,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
               child: Text(
                 line,
                 textAlign: TextAlign.center,
-                style: TextRole.meta.inColor(
-                  palette.textTertiary,
-                  touch: false,
-                ),
+                style: TextRole.meta.inColor(palette.textTertiary),
               ),
             ),
         ],

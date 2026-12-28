@@ -21,7 +21,7 @@ class KapyMemoryLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final undo = onUndo;
-    final style = TextRole.meta.inColor(palette.textTertiary, touch: false);
+    final style = TextRole.meta.inColor(palette.textTertiary);
     return Padding(
       padding: const EdgeInsets.only(left: 40),
       child: Row(
@@ -66,11 +66,7 @@ class KapyMemoryLine extends StatelessWidget {
               ),
               child: Text(
                 'Undo',
-                style: TextRole.label.inColor(
-                  palette.accentText,
-                  line: 16,
-                  touch: false,
-                ),
+                style: TextRole.label.inColor(palette.accentText, line: 16),
               ),
             ),
           ],
@@ -137,11 +133,7 @@ class _MemoryList extends StatelessWidget {
                 Expanded(
                   child: Text(
                     memory.text.v,
-                    style: TextRole.body.inColor(
-                      palette.textPrimary,
-                      line: 19,
-                      touch: false,
-                    ),
+                    style: TextRole.body.inColor(palette.textPrimary, line: 19),
                   ),
                 ),
                 const SizedBox(width: 8),

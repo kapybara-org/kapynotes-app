@@ -856,7 +856,7 @@ class _NoAnswerLine extends StatelessWidget {
     child: Text(
       'No answer',
       key: const ValueKey('kapy-ai-no-answer'),
-      style: TextRole.meta.inColor(context.palette.textTertiary, touch: false),
+      style: TextRole.meta.inColor(context.palette.textTertiary),
     ),
   );
 }
@@ -1042,11 +1042,7 @@ class _QuestionState extends State<_Question> {
                 ),
                 child: Text(
                   text,
-                  style: TextRole.body.inColor(
-                    palette.textPrimary,
-                    line: 20,
-                    touch: false,
-                  ),
+                  style: TextRole.body.inColor(palette.textPrimary, line: 20),
                 ),
               ),
             ),
@@ -1342,10 +1338,7 @@ class _Answer extends StatelessWidget {
                       key: const ValueKey('kapy-ai-source'),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextRole.meta.inColor(
-                        palette.textTertiary,
-                        touch: false,
-                      ),
+                      style: TextRole.meta.inColor(palette.textTertiary),
                     ),
                   ),
                 ] else if (period != null)
@@ -1374,10 +1367,7 @@ class _Answer extends StatelessWidget {
                 const SizedBox(width: 4),
                 Text(
                   talked,
-                  style: TextRole.meta.inColor(
-                    palette.textTertiary,
-                    touch: false,
-                  ),
+                  style: TextRole.meta.inColor(palette.textTertiary),
                 ),
               ],
             ),
@@ -1466,10 +1456,7 @@ class _VersionsState extends State<_Versions> {
                 ),
                 Text(
                   '${at + 1}/${versions.length}',
-                  style: TextRole.meta.inColor(
-                    palette.textTertiary,
-                    touch: false,
-                  ),
+                  style: TextRole.meta.inColor(palette.textTertiary),
                 ),
                 button(
                   'version-next',
@@ -1879,11 +1866,7 @@ class _Thinking extends StatelessWidget {
     child: Text(
       working ?? 'Reading your notes…',
       key: const ValueKey('kapy-ai-thinking'),
-      style: TextRole.meta.inColor(
-        context.palette.textTertiary,
-        line: 18,
-        touch: false,
-      ),
+      style: TextRole.meta.inColor(context.palette.textTertiary, line: 18),
     ),
   );
 }
@@ -2231,11 +2214,7 @@ class KapyAiNotice extends StatelessWidget {
                 Expanded(
                   child: Text(
                     title,
-                    style: TextRole.body.inColor(
-                      palette.textPrimary,
-                      line: 16,
-                      touch: false,
-                    ),
+                    style: TextRole.body.inColor(palette.textPrimary, line: 16),
                   ),
                 ),
               ],
@@ -2252,7 +2231,6 @@ class KapyAiNotice extends StatelessWidget {
                       style: TextRole.secondary.inColor(
                         palette.textSecondary,
                         line: 18,
-                        touch: false,
                       ),
                     ),
                   ],
@@ -2266,7 +2244,6 @@ class KapyAiNotice extends StatelessWidget {
                   style: TextRole.secondary.inColor(
                     palette.textSecondary,
                     line: 18,
-                    touch: false,
                   ),
                 ),
               ),
@@ -2294,11 +2271,7 @@ class KapyAiNotice extends StatelessWidget {
         Text(
           line,
           key: const ValueKey('kapy-ai-signed-out-line'),
-          style: TextRole.body.inColor(
-            palette.textPrimary,
-            line: 21,
-            touch: false,
-          ),
+          style: TextRole.body.inColor(palette.textPrimary, line: 21),
         ),
         if (connect)
           Padding(

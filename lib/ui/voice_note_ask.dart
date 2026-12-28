@@ -635,11 +635,7 @@ class _VoiceAskState extends State<VoiceAsk> {
                   LengthLimitingTextInputFormatter(instructionMaxChars),
                 ],
                 cursorColor: palette.accent,
-                style: TextRole.body.inColor(
-                  palette.textPrimary,
-                  line: 20,
-                  touch: false,
-                ),
+                style: TextRole.body.inColor(palette.textPrimary, line: 20),
                 decoration: InputDecoration.collapsed(
                   hintText: custom
                       ? 'What should it create?'
@@ -651,7 +647,6 @@ class _VoiceAskState extends State<VoiceAsk> {
                   hintStyle: TextRole.body.inColor(
                     palette.textTertiary,
                     line: 20,
-                    touch: false,
                   ),
                 ),
               ),
@@ -817,7 +812,6 @@ class _VoiceAskState extends State<VoiceAsk> {
                     palette.textSecondary,
                     weight: AppWeight.medium,
                     line: 19,
-                    touch: false,
                   ),
                 )
               : Row(
@@ -840,7 +834,6 @@ class _VoiceAskState extends State<VoiceAsk> {
                           palette.textSecondary,
                           weight: AppWeight.medium,
                           line: 19,
-                          touch: false,
                         ),
                       ),
                     ),
@@ -884,7 +877,7 @@ class _VoiceAskState extends State<VoiceAsk> {
         : null;
     final insert = widget.onInsert;
     final copy = widget.onCopy;
-    final meta = TextRole.meta.inColor(palette.textTertiary, touch: false);
+    final meta = TextRole.meta.inColor(palette.textTertiary);
     final heard = languageNamed(widget.ref.transcript?.lang ?? '');
     final source = Row(
       mainAxisSize: MainAxisSize.min,
@@ -1236,7 +1229,6 @@ class _VoiceAskState extends State<VoiceAsk> {
                     palette.textSecondary,
                     weight: AppWeight.medium,
                     line: 19,
-                    touch: false,
                   ),
                 ),
               ),
@@ -1633,7 +1625,6 @@ class _EarlierRow extends StatelessWidget {
                       style: TextRole.meta.inColor(
                         palette.textTertiary,
                         line: 18,
-                        touch: false,
                       ),
                     ),
                 ],
@@ -1642,11 +1633,7 @@ class _EarlierRow extends StatelessWidget {
             const SizedBox(width: 12),
             Text(
               _when(at, DateTime.now()),
-              style: TextRole.meta.inColor(
-                palette.textTertiary,
-                line: 20,
-                touch: false,
-              ),
+              style: TextRole.meta.inColor(palette.textTertiary, line: 20),
             ),
           ],
         ),
