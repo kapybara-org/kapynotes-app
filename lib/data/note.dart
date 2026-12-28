@@ -544,6 +544,10 @@ class Note {
     }
 
     for (final ref in attachments) {
+      if (ref is NoteMeetingRef) {
+        yield* _meetingCandidates(ref);
+        continue;
+      }
       if (ref is! NoteVoiceRef) continue;
       final summary = ref.summary;
       if (summary != null) {
@@ -594,6 +598,45 @@ class Note {
           );
         }
       }
+    }
+  }
+
+  /// What a meeting recorded in this note came to, then what was said in
+  /// it, as the note shows them: its summary, decisions and to-dos weigh as
+  /// a voice note's summary does, its words as a transcript's.
+  static Iterable<_NoteSearchCandidate> _meetingCandidates(
+    NoteMeetingRef ref,
+  ) sync* {
+    final outline = ref.outline;
+    if (outline != null) {
+      for (final line in [
+        outline.summary,
+        for (final decision in outline.decisions) decision.t,
+        for (final todo in outline.todos) todo.t,
+      ]) {
+        if (line.trim().isEmpty) continue;
+        yield _NoteSearchCandidate(
+          line,
+          display: '🎙 ${line.trim()}',
+          priority: 50,
+        );
+      }
+    }
+    final transcript = ref.transcript;
+    if (transcript == null) return;
+    for (final name in transcript.speakers.values) {
+      yield _NoteSearchCandidate(
+        name,
+        display: '🎙 ${name.trim()}',
+        priority: 20,
+      );
+    }
+    for (final segment in transcript.segments) {
+      yield _NoteSearchCandidate(
+        segment.t,
+        display: '🎙 ${segment.t.trim()}',
+        priority: 20,
+      );
     }
   }
 
