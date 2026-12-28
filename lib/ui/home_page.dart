@@ -541,6 +541,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   set _phonePageOpen(bool open) {
     _pageOpen = open;
     widget.prefs.phoneNoteOpen = open;
+    if (!open && _signedOutHintWaiting) {
+      _signedOutHintWaiting = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _hintSignedOut();
+      });
+    }
   }
 
   /// The notes as [_reconcileSelection] last saw them, to tell what the note
@@ -4310,11 +4316,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Once on an install, when the third note is made while nobody is signed
   /// in to a build with accounts: a toast that the notes are only on this
   /// device, with Sign in. Gone, by its time or its action, it never returns.
+  /// On a phone it waits until the page is put away and the list is back,
+  /// never coming up over the note.
   void _hintSignedOut() {
     if (!_signedOut ||
         _wasSignedIn ||
         widget.prefs.signedOutHintShown ||
         widget.notes.notes.length < signedOutHintNotes) {
+      return;
+    }
+    if (_windowLayout == WindowLayout.phone && _phonePageOpen) {
+      _signedOutHintWaiting = true;
       return;
     }
     widget.prefs.markSignedOutHintShown();
@@ -4339,6 +4351,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// How many notes the signed-out hint waits for.
   static const int signedOutHintNotes = 3;
+
+  /// Whether the signed-out hint is due once a phone's page is put away.
+  bool _signedOutHintWaiting = false;
 
   /// The note already on screen, when asking for a new one would only produce
   /// a second one exactly like it.
@@ -12715,7 +12730,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       if (!_apart(note)) note,
   ];
 
-  /// The notes the list shows under [day], earliest started first.
   /// How many notes the list shows under each of [days], as the week counts
   /// them.
   Map<DateTime, int> _noteCountsOn(Iterable<DateTime> days) {
@@ -12728,6 +12742,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     return counts;
   }
 
+  /// The notes the list shows under [day], earliest started first.
   List<Note> _listedOn(DateTime day) => [
     for (final note in _notesOn(day))
       if (!_apart(note)) note,

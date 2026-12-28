@@ -2817,7 +2817,7 @@ void main() {
 
   // Mon 31 picked with Gym plan pinned: its tab first, a pin in its icon's
   // place, its × as on any tab, and its menu, opened from the tab's right
-  // end so that it covers none of the tab, on Unpin tab.
+  // end so that it covers none of the tab, on Keep tab on this day only.
   for (final brightness in Brightness.values) {
     testWidgets('desktop ${brightness.name} week, a day with a pinned tab', (
       tester,

@@ -602,18 +602,35 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
                             constraints: BoxConstraints(
                               maxHeight: visualHeight,
                             ),
+                            // Make it yours' phone is drawn large enough to
+                            // read, and runs off the panel's foot.
                             child: Container(
                               height: visualHeight,
+                              clipBehavior: Clip.antiAlias,
                               decoration: BoxDecoration(
                                 color: onboardingPanel(p, dark),
                                 borderRadius: BorderRadius.circular(24),
                               ),
                               alignment: Alignment.center,
-                              padding: const EdgeInsets.all(16),
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: OnboardingVisual(art: _art),
-                              ),
+                              padding: _art == OnboardingArt.appearance
+                                  ? const EdgeInsets.fromLTRB(16, 20, 16, 0)
+                                  : const EdgeInsets.all(16),
+                              child: _art == OnboardingArt.appearance
+                                  ? OverflowBox(
+                                      alignment: Alignment.topCenter,
+                                      maxHeight: double.infinity,
+                                      child: OnboardingVisual(
+                                        art: _art,
+                                        phone: true,
+                                      ),
+                                    )
+                                  : FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: OnboardingVisual(
+                                        art: _art,
+                                        phone: true,
+                                      ),
+                                    ),
                             ),
                           ),
                         ),
@@ -891,6 +908,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
                 theme: widget.prefs.theme,
                 selected: widget.prefs.appearance,
                 onSelected: (mode) => widget.prefs.appearance = mode,
+                phone: phone,
               ),
               SizedBox(height: phone ? 22 : 20),
               ThemeSwatches(
@@ -1359,17 +1377,32 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
         child: Text(text),
       ),
     );
-    Widget stack(Widget first, [Widget? second]) => Column(
+    final across = phone
+        ? CrossAxisAlignment.stretch
+        : CrossAxisAlignment.center;
+    // Every step keeps room under its main button for a second one, so the
+    // main button is in one place throughout and a second tap there never
+    // lands on Not now.
+    Widget stack(Widget first, [Widget? second, double? gap]) => Column(
       mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: phone
-          ? CrossAxisAlignment.stretch
-          : CrossAxisAlignment.center,
+      crossAxisAlignment: across,
       children: [
         if (second == null)
           first
         else
           SizedBox(width: phone ? null : 320, child: first),
-        if (second != null) ...[SizedBox(height: phone ? 4 : 6), second],
+        SizedBox(
+          height: (phone ? 10 : 8) + height,
+          child: second == null
+              ? null
+              : Column(
+                  crossAxisAlignment: across,
+                  children: [
+                    SizedBox(height: gap ?? (phone ? 4 : 6)),
+                    second,
+                  ],
+                ),
+        ),
       ],
     );
 
@@ -1378,34 +1411,25 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
         if (!_offerSignIn || _account == null) {
           return stack(primary('Get started', _next));
         }
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: phone
-              ? CrossAxisAlignment.stretch
-              : CrossAxisAlignment.center,
-          spacing: phone ? 10 : 8,
-          children: [
-            SizedBox(
-              width: phone ? null : 320,
-              child: primary('Get started', _next),
-            ),
-            SizedBox(
-              height: height,
-              width: phone ? null : 320,
-              child: FilledButton(
-                key: const ValueKey('onboarding-sign-in'),
-                onPressed: _haveAccount,
-                style: FilledButton.styleFrom(
-                  backgroundColor: p.controlBackground,
-                  foregroundColor: p.textPrimary,
-                  shape: shape,
-                  padding: const EdgeInsets.symmetric(horizontal: 22),
-                  textStyle: label.copyWith(color: p.textPrimary),
-                ),
-                child: const Text('Sign in'),
+        return stack(
+          primary('Get started', _next),
+          SizedBox(
+            height: height,
+            width: phone ? null : 320,
+            child: FilledButton(
+              key: const ValueKey('onboarding-sign-in'),
+              onPressed: _haveAccount,
+              style: FilledButton.styleFrom(
+                backgroundColor: p.controlBackground,
+                foregroundColor: p.textPrimary,
+                shape: shape,
+                padding: const EdgeInsets.symmetric(horizontal: 22),
+                textStyle: label.copyWith(color: p.textPrimary),
               ),
+              child: const Text('Sign in'),
             ),
-          ],
+          ),
+          phone ? 10 : 8,
         );
       case OnboardingStep.appearance || OnboardingStep.kapyAi:
         return stack(primary('Continue', _next));
@@ -1466,44 +1490,46 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
             textAlign: textEnlarged(context) ? TextAlign.center : null,
           ),
         );
-        return LayoutBuilder(
-          builder: (context, constraints) {
-            final inset = filledButtonPadding(context);
-            final room =
-                (phone ? (constraints.maxWidth - 10) / 2 : 155) -
-                inset.horizontal;
-            final side =
-                textWidth(context, 'Not now', label) <= room &&
-                textWidth(context, buyLabel, label) <= room &&
-                lineHeight(context, label) <= height - inset.vertical;
-            if (side) {
-              return Row(
-                mainAxisAlignment: MainAxisAlignment.center,
+        return stack(
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final inset = filledButtonPadding(context);
+              final room =
+                  (phone ? (constraints.maxWidth - 10) / 2 : 155) -
+                  inset.horizontal;
+              final side =
+                  textWidth(context, 'Not now', label) <= room &&
+                  textWidth(context, buyLabel, label) <= room &&
+                  lineHeight(context, label) <= height - inset.vertical;
+              if (side) {
+                return Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    half(SizedBox(height: height, child: notNow)),
+                    const SizedBox(width: 10),
+                    half(SizedBox(height: height, child: buy)),
+                  ],
+                );
+              }
+              // Too large to share a line: one above the other, buying first,
+              // each as tall as its words need.
+              Widget grown(Widget button) => ConstrainedBox(
+                constraints: BoxConstraints(minHeight: height),
+                child: button,
+              );
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: phone
+                    ? CrossAxisAlignment.stretch
+                    : CrossAxisAlignment.center,
+                spacing: phone ? 10 : 8,
                 children: [
-                  half(SizedBox(height: height, child: notNow)),
-                  const SizedBox(width: 10),
-                  half(SizedBox(height: height, child: buy)),
+                  SizedBox(width: phone ? null : 320, child: grown(buy)),
+                  SizedBox(width: phone ? null : 320, child: grown(notNow)),
                 ],
               );
-            }
-            // Too large to share a line: one above the other, buying first,
-            // each as tall as its words need.
-            Widget grown(Widget button) => ConstrainedBox(
-              constraints: BoxConstraints(minHeight: height),
-              child: button,
-            );
-            return Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: phone
-                  ? CrossAxisAlignment.stretch
-                  : CrossAxisAlignment.center,
-              spacing: phone ? 10 : 8,
-              children: [
-                SizedBox(width: phone ? null : 320, child: grown(buy)),
-                SizedBox(width: phone ? null : 320, child: grown(notNow)),
-              ],
-            );
-          },
+            },
+          ),
         );
       case OnboardingStep.done:
         return stack(primary('Start writing', widget.onFinish));

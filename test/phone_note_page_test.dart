@@ -1401,10 +1401,9 @@ void main() {
       ]);
     });
 
-    testWidgets('a hold, let go, offers Pin tab and Close tab; Pin tab moves '
-        'the tab to the front with a pin, and held again offers Unpin tab', (
-      tester,
-    ) async {
+    testWidgets('a hold, let go, offers Keep tab on every day and Close tab; '
+        'Keep tab on every day moves the tab to the front with a pin, and held '
+        'again offers Keep tab on this day only', (tester) async {
       await threeTabs(tester);
       await showTab(tester, 'mon-a');
       await tester.longPress(tab('mon-a'));
@@ -1538,8 +1537,8 @@ void main() {
       expect(tester.widget<Text>(why('tue')).data, ' · Pinned');
     });
 
-    testWidgets("a tab tells a screen reader it's open, and offers Pin tab, "
-        'Close tab and a move', (tester) async {
+    testWidgets("a tab tells a screen reader it's open, and offers Keep tab "
+        'on every day, Close tab and a move', (tester) async {
       final semantics = tester.ensureSemantics();
       await threeTabs(tester);
       expect(

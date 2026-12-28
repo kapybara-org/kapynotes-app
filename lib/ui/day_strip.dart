@@ -525,6 +525,9 @@ class _DayState extends State<_Day> {
         ],
       ),
     );
+    // Today's date sits in the orange circle the calendar's week gives it,
+    // a little past its line so the day keeps its height.
+    final todaySize = MediaQuery.textScalerOf(context).scale(16) / 16 * 26;
     final column = widget.stacked
         ? Container(
             constraints: const BoxConstraints(minHeight: _Day.phoneHeight),
@@ -541,15 +544,37 @@ class _DayState extends State<_Day> {
                     filled ? palette.textPrimary : palette.textTertiary,
                   ),
                 ),
-                Text(
-                  '${day.day}',
-                  maxLines: 1,
-                  style: _chrome(
-                    16,
-                    22,
-                    FontWeight.w500,
-                    palette.textPrimary,
-                  ).copyWith(fontFeatures: _figures),
+                Stack(
+                  alignment: Alignment.center,
+                  clipBehavior: Clip.none,
+                  children: [
+                    if (widget.today)
+                      Positioned.fill(
+                        child: OverflowBox(
+                          minWidth: todaySize,
+                          maxWidth: todaySize,
+                          minHeight: todaySize,
+                          maxHeight: todaySize,
+                          child: DecoratedBox(
+                            key: const ValueKey('day-strip-today'),
+                            decoration: BoxDecoration(
+                              color: palette.accentFill,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                        ),
+                      ),
+                    Text(
+                      '${day.day}',
+                      maxLines: 1,
+                      style: _chrome(
+                        16,
+                        22,
+                        widget.today ? FontWeight.w600 : FontWeight.w500,
+                        widget.today ? palette.onAccent : palette.textPrimary,
+                      ).copyWith(fontFeatures: _figures),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 3),
                 dotRow,

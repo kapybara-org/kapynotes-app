@@ -29,9 +29,13 @@ enum OnboardingArt {
 /// every move. Under Reduce Motion the clock is a 150 ms fade of the finished
 /// picture, with nothing sliding, scaling or counting.
 class OnboardingVisual extends StatefulWidget {
-  const OnboardingVisual({super.key, required this.art});
+  const OnboardingVisual({super.key, required this.art, this.phone = false});
 
   final OnboardingArt art;
+
+  /// Whether the steps are on a phone, where Make it yours shows the look
+  /// on a phone rather than on a computer's window.
+  final bool phone;
 
   /// How long each step's motion runs, in milliseconds.
   static double lengthOf(OnboardingArt art) => switch (art) {
@@ -89,7 +93,12 @@ class _OnboardingVisualState extends State<OnboardingVisual>
     return switch (widget.art) {
       OnboardingArt.welcome => _welcome(p, t),
       OnboardingArt.everywhere => _everywhere(p, t),
-      OnboardingArt.appearance => _rise(_at(t, 0, 300), _MiniWindow(p)),
+      OnboardingArt.appearance => _rise(
+        _at(t, 0, 300),
+        widget.phone
+            ? _PhoneFrame(p, scale: 1.5, child: _NoteCard(p, width: 236))
+            : _MiniWindow(p),
+      ),
       OnboardingArt.import => _import(p, t),
       OnboardingArt.kapyAi => _kapyAi(p, t),
       OnboardingArt.checkIn => _checkIn(p, t),
@@ -652,22 +661,24 @@ class _NoteCard extends StatelessWidget {
   }
 }
 
-/// A phone, its screen showing [child] scaled to fit.
+/// A phone, its screen showing [child] scaled to fit, [scale] times the
+/// size it is drawn at beside a computer.
 class _PhoneFrame extends StatelessWidget {
-  const _PhoneFrame(this.p, {required this.child});
+  const _PhoneFrame(this.p, {required this.child, this.scale = 1});
 
   final CalcPalette p;
   final Widget child;
+  final double scale;
 
   @override
   Widget build(BuildContext context) => Container(
-    width: 118,
-    height: 228,
-    padding: const EdgeInsets.fromLTRB(4, 20, 4, 4),
+    width: 118 * scale,
+    height: 228 * scale,
+    padding: EdgeInsets.fromLTRB(4 * scale, 20 * scale, 4 * scale, 4 * scale),
     decoration: BoxDecoration(
       color: p.cardBackground,
-      borderRadius: BorderRadius.circular(24),
-      border: Border.all(color: p.checkboxBorder, width: 3),
+      borderRadius: BorderRadius.circular(24 * scale),
+      border: Border.all(color: p.checkboxBorder, width: 3 * scale),
     ),
     child: Align(
       alignment: Alignment.topCenter,

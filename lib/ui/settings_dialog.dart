@@ -2171,7 +2171,9 @@ class _SettingsDialogState extends State<SettingsDialog>
           ],
         ),
     ].where((group) => group.shown.isNotEmpty).toList();
-    final suggestions = _suggestionsGroup();
+    final suggestions = _suggestionsGroup(
+      besideAccount: widget.account != null,
+    );
     // The suggestions sit on this list itself rather than in General.
     final counts = {..._sectionCounts}..remove(SettingsSection.general);
     return [

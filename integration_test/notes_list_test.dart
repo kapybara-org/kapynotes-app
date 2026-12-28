@@ -1010,10 +1010,12 @@ void main() {
   });
 
   // A tab pinned from its menu: it comes to the front with a pin in its
-  // icon's place and keeps its ×, and Unpin tab gives it back its icon where
-  // it is.
-  testWidgets("A tab's menu: Pin tab brings the tab to the front with a pin, "
-      'and Unpin tab takes the pin away', (tester) async {
+  // icon's place and keeps its ×, and Keep tab on this day only gives it back
+  // its icon where it is.
+  testWidgets("A tab's menu: Keep tab on every day brings the tab to the "
+      'front with a pin, and Keep tab on this day only takes the pin away', (
+    tester,
+  ) async {
     await board(tester);
     await click(tester, row('Call with Arjun'));
     await click(tester, row('Reading list'));

@@ -9255,8 +9255,9 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets("Pin tab in a tab's menu moves it first with a pin in its "
-        "icon's place, and Unpin tab puts the pin away", (tester) async {
+    testWidgets("Keep tab on every day in a tab's menu moves it first with a "
+        "pin in its icon's place, and Keep tab on this day only puts the pin "
+        'away', (tester) async {
       await library(
         tester,
         tabs: ['Call with Arjun', 'Standup notes', 'Pricing ideas'],
@@ -9289,8 +9290,8 @@ void main() {
       ]);
       expect(openNoteBody(tester), 'Pricing ideas');
 
-      // A pin stays through the note's own edits, and Unpin tab leaves the
-      // tab just after the tabs still pinned.
+      // A pin stays through the note's own edits, and Keep tab on this day
+      // only leaves the tab just after the tabs still pinned.
       notes.updateBody('Standup notes', 'Standup notes\nmoved on');
       await tester.pumpAndSettle();
       expect(pinOn('Standup notes'), findsOneWidget);
@@ -15459,8 +15460,8 @@ void main() {
     tearDown(() => AppPlatform.debugTargetPlatformOverride = null);
 
     testWidgets("a phone's tab held and let go opens its note's menu, the "
-        "one its row in the list has, with Pin tab and Close tab under it "
-        '(KAP-751)', (tester) async {
+        'one its row in the list has, with Keep tab on every day and Close tab '
+        'under it (KAP-751)', (tester) async {
       final alpha = notes.create(body: 'Alpha');
       final beta = notes.create(body: 'Beta');
       await pumpApp(tester, size: const Size(420, 800));
