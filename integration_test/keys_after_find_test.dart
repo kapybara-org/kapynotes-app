@@ -204,53 +204,9 @@ void main() {
     await _keys.invokeMethod<void>('accessibility', {'on': true});
     await settle();
 
-    // Without the hand-back, as 1.38.1 shipped, at an ordinary width and
-    // at 400, where KAPY-116 saw it: the window keeps the keyboard and no
-    // key reaches Flutter. The next key with the hand-back takes it back.
-    Future<String> without(String where) async {
-      await findAndClose('without-$where', handBack: false);
-      final lostTo = await holder();
-      // ignore: avoid_print
-      print(
-        'KEYS without the hand-back at $where, the keyboard is with $lostTo',
-      );
-      if (lostTo == 'MainFlutterWindow') {
-        reset();
-        await press('s', _keyS, command: true);
-        await press('k', _keyK, command: true);
-        expect((commandS, commandK), (0, 0), reason: '$where: no key arrives');
-        expect(quickFind, findsNothing);
-      }
-      await _keys.invokeMethod<void>('keepsKeys', {'on': true});
-      reset();
-      await press('s', _keyS, command: true);
-      expect(commandS, 1, reason: '$where: the next ⌘S arrives, once');
-      expect(await holder(), 'FlutterView');
-      return lostTo;
-    }
-
-    expect(
-      await without('1280'),
-      'MainFlutterWindow',
-      reason: 'the window kept the keyboard, as on 1.38.1',
-    );
+    // 400 wide.
     await width(400);
     await settle();
-    // Only told, since the run at 1280 has shown it: what matters at 400 is
-    // the keys with the hand-back, below.
-    try {
-      await without('400');
-    } on TestFailure catch (failure) {
-      // ignore: avoid_print
-      print('KEYS without the hand-back at 400: $failure');
-      await _keys.invokeMethod<void>('keepsKeys', {'on': true});
-      for (var i = 0; i < 3 && open(); i++) {
-        await press('\u{1b}', _escape);
-        await until(() => !open());
-      }
-    }
-
-    // With it, at 400.
     await findAndClose('400');
     reset();
     await press('k', _keyK, command: true);
@@ -330,5 +286,41 @@ void main() {
     expect((commandS, escape), (0, 0), reason: 'nothing reached Flutter');
     await press('s', _keyS, command: true);
     expect(commandS, 1, reason: 'after the alert, ⌘S arrives once');
+
+    // Last, without the hand-back, as 1.38.1 shipped: the window keeps the
+    // keyboard and no key reaches Flutter. The next key with the hand-back
+    // takes it back.
+    await width(1280);
+    await settle();
+    await findAndClose('without', handBack: false);
+    final lostTo = await holder();
+    // ignore: avoid_print
+    print('KEYS without the hand-back, the keyboard is with $lostTo');
+    expect(lostTo, 'MainFlutterWindow', reason: 'as on 1.38.1');
+    reset();
+    await press('s', _keyS, command: true);
+    await press('k', _keyK, command: true);
+    expect((commandS, commandK), (0, 0), reason: 'no key reaches Flutter');
+    expect(quickFind, findsNothing);
+    await _keys.invokeMethod<void>('keepsKeys', {'on': true});
+    reset();
+    await press('s', _keyS, command: true);
+    expect(commandS, 1, reason: 'with it, the next ⌘S arrives, once');
+    expect(await holder(), 'FlutterView');
+
+    // Only told: whether Quick find still closes with esc after the keys
+    // were lost and taken back.
+    reset();
+    await press('k', _keyK, command: true);
+    await until(open);
+    await press('a', _keyA);
+    await press('\u{1b}', _escape);
+    await until(() => !open());
+    // ignore: avoid_print
+    print(
+      'KEYS after taking the keys back, ⌘K ${commandK == 1 ? 'arrived' : 'lost'}'
+      ', esc ${open() ? 'left Quick find open' : 'closed Quick find'}, the '
+      'keyboard is with ${await holder()}',
+    );
   });
 }
