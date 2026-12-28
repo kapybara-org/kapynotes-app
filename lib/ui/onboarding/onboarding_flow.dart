@@ -957,35 +957,42 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       listenable: integration,
       builder: (context, _) {
         final on = integration.loginItemEnabled;
-        return SizedBox(
-          width: 360,
-          child: Material(
-            color: p.cardBackground,
-            borderRadius: BorderRadius.circular(AppRadii.group),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              key: const ValueKey('onboarding-login-item'),
-              onTap: () => unawaited(integration.setLoginItemEnabled(!on)),
-              child: Semantics(
-                toggled: on,
-                label: opensAtLoginWords,
-                excludeSemantics: true,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 12,
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          opensAtLoginWords,
-                          style: TextRole.row.inColor(p.textPrimary, line: 18),
+        // As wide as its one line, up to the column's width.
+        return ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: IntrinsicWidth(
+            child: Material(
+              color: p.cardBackground,
+              borderRadius: BorderRadius.circular(AppRadii.group),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                key: const ValueKey('onboarding-login-item'),
+                onTap: () => unawaited(integration.setLoginItemEnabled(!on)),
+                child: Semantics(
+                  toggled: on,
+                  label: opensAtLoginWords,
+                  excludeSemantics: true,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            opensAtLoginWords,
+                            style: TextRole.row.inColor(
+                              p.textPrimary,
+                              line: 18,
+                            ),
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 12),
-                      SettingsSwitch(value: on),
-                    ],
+                        const SizedBox(width: 12),
+                        SettingsSwitch(value: on),
+                      ],
+                    ),
                   ),
                 ),
               ),
