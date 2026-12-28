@@ -45,7 +45,7 @@ enum OnboardingStep { welcome, appearance, import, kapyAi, checkIn, pro, done }
 
 /// All set's line about the login item, beside its switch.
 const String opensAtLoginWords =
-    'Opens with your computer, so reminders come on time';
+    'Open with your computer, so reminders come on time';
 
 /// Shows the first-run steps over the app: a window on a desktop, full-screen
 /// pages on a phone. Returns when they are done or skipped. With [replay],
