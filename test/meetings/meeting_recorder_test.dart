@@ -658,6 +658,21 @@ void main() {
       expect((recorder.value as Asked).call, teams);
     });
 
+    test('a recording ends with its call though a call said no to is '
+        'still on', () async {
+      audio.startCall(_zoom);
+      await settle();
+      audio.startCall(teams);
+      await settle();
+      recorder.decline();
+      expect((recorder.value as Asked).call, teams);
+      await recorder.record();
+      expect((recorder.value as Recording).call, teams);
+
+      audio.endCall(teams);
+      expect((await whenEnded()).reason, EndReason.callEnded);
+    });
+
     test(
       'Siri’s listener is never asked about, nor what Spokenly hears',
       () async {

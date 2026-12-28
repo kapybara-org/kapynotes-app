@@ -66,13 +66,15 @@ done
 for db in "$system_db" "$user_db"; do
   [[ -f $db ]] || continue
   # Kapy Notes itself, as mac_microphone.sh grants it, now that the user's
-  # database is there too.
+  # database is there too, and the calls' sound, which it hears through a
+  # tap now that they play on another device.
   grant "$db" kTCCServiceMicrophone com.kapybara.kapynotes 0 NULL
+  grant "$db" kTCCServiceAudioCapture com.kapybara.kapynotes 0 NULL
   for c in /bin/bash /opt/hca/hosted-compute-agent /usr/local/opt/runner/provisioner/provisioner; do
     grant "$db" kTCCServiceMicrophone "$c" 1 NULL
   done
-  echo "microphone grants in $db:"
-  sudo sqlite3 "$db" "SELECT client, auth_value FROM access WHERE service = 'kTCCServiceMicrophone';"
+  echo "grants in $db:"
+  sudo sqlite3 "$db" "SELECT service, client, auth_value FROM access WHERE service IN ('kTCCServiceMicrophone', 'kTCCServiceAudioCapture');"
 done
 launchctl kickstart -k "gui/$(id -u)/com.apple.tccd" 2>/dev/null || true
 sudo killall tccd 2>/dev/null || true
