@@ -3,14 +3,15 @@
 //
 //   swift integration_test/login_launch_probe.swift <path to Kapy Notes.app>
 //
-// It launches the app twice, each time from empty data, so Keep running is
-// on as a new install has it. First as Finder does, which must bring the
-// window up: that shows this can see it. Then as macOS does at login, its
-// open event saying so (keyAELaunchedAsLogInItem): the window must never be
-// on screen, not even for a frame, and after twice as long as the first
-// launch took to show its window, 20 seconds at least, the app must still be
-// running with its menu bar icon. It prints what it saw as LOGIN_LAUNCH lines
-// and exits 1 when either launch fails.
+// It launches the app twice from empty data, so Keep running is on as a new
+// install has it. First as Finder does, which must bring the window up: that
+// shows this can see it, and it is the first run that opening at login needs
+// before it can be switched on. Then as macOS does at login, its open event
+// saying so (keyAELaunchedAsLogInItem): the window must never be on screen,
+// not even for a frame, and after twice as long as the first launch took to
+// show its window, 20 seconds at least, the app must still be running with
+// its menu bar icon. It prints what it saw as LOGIN_LAUNCH lines and exits 1
+// when either launch fails.
 import AppKit
 
 let appURL = URL(fileURLWithPath: CommandLine.arguments[1])
@@ -37,7 +38,9 @@ struct Seen {
   var firstWindow: Int?
   var lastWindow: Int?
   var windowAtEnd = false
-  var icon = false
+  /// Menu bar items that came up during the launch, by window id, with the
+  /// app each one's window says it belongs to.
+  var newItems: [Int: String] = [:]
 }
 
 func number(_ window: [String: Any], _ key: CFString) -> Int? {
@@ -50,6 +53,20 @@ func onScreen() -> [[String: Any]] {
   let all =
     CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
   return all.filter { ($0[kCGWindowOwnerName as String] as? String) == appName }
+}
+
+/// Every menu bar item, on screen or not, by window id, with its owner's
+/// name. Some versions of macOS give every item's window to the system's
+/// own menu bar process rather than to the app that put it there.
+func menuBarItems() -> [Int: String] {
+  let all = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] ?? []
+  var items: [Int: String] = [:]
+  for window in all where number(window, kCGWindowLayer) == statusLayer {
+    if let id = number(window, kCGWindowNumber) {
+      items[id] = window[kCGWindowOwnerName as String] as? String ?? "?"
+    }
+  }
+  return items
 }
 
 func isMainWindow(_ window: [String: Any]) -> Bool {
@@ -93,6 +110,7 @@ func watch(atLogin: Bool, seconds: Double) -> (Launch, Seen) {
       forKeyword: AEKeyword(keyAEPropData))
     configuration.appleEvent = event
   }
+  let itemsBefore = menuBarItems()
   let launch = Launch()
   let start = Date()
   NSWorkspace.shared.openApplication(at: appURL, configuration: configuration) { app, error in
@@ -103,6 +121,7 @@ func watch(atLogin: Bool, seconds: Double) -> (Launch, Seen) {
     }
   }
   var seen = Seen()
+  var itemsRead = start
   while Date().timeIntervalSince(start) < seconds {
     let ms = Int(Date().timeIntervalSince(start) * 1000)
     let ours = onScreen()
@@ -111,7 +130,10 @@ func watch(atLogin: Bool, seconds: Double) -> (Launch, Seen) {
       seen.firstWindow = seen.firstWindow ?? ms
       seen.lastWindow = ms
     }
-    if ours.contains(where: { number($0, kCGWindowLayer) == statusLayer }) { seen.icon = true }
+    if atLogin && Date().timeIntervalSince(itemsRead) >= 0.25 {
+      itemsRead = Date()
+      for (id, owner) in menuBarItems() where itemsBefore[id] == nil { seen.newItems[id] = owner }
+    }
     if !atLogin && launch.done && seen.firstWindow != nil { break }
     if launch.done && launch.app == nil { break }
     spin(0.004)
@@ -134,9 +156,10 @@ if let first = ordinarySeen.firstWindow {
   say("FAIL ordinary launch: no window in 90 s, so the login launch below proves nothing")
   failed = true
 }
+// The first run gets to finish starting, as a person's would, before it quits.
+spin(10)
 quitAll()
 
-emptyData()
 let loginSeconds = max(20, 2 * Double(ordinarySeen.firstWindow ?? 0) / 1000)
 let (login, loginSeen) = watch(atLogin: true, seconds: loginSeconds)
 if let error = login.error {
@@ -150,15 +173,24 @@ if let first = loginSeen.firstWindow, let last = loginSeen.lastWindow {
 } else {
   say("login launch: the window never came on screen in \(Int(loginSeconds)) s")
 }
-if login.app?.isTerminated ?? true {
+let running = !(login.app?.isTerminated ?? true)
+quitAll()
+// An item is the app's when its window says so, or when quitting the app
+// took it away.
+let itemsAfterQuit = menuBarItems()
+let icons = loginSeen.newItems.filter { $0.value == appName || itemsAfterQuit[$0.key] == nil }
+let described = loginSeen.newItems.sorted { $0.key < $1.key }.map { id, owner in
+  "\(id) of \(owner)\(itemsAfterQuit[id] == nil ? ", gone at quit" : "")"
+}
+say("login launch: menu bar items that came up: \(described.isEmpty ? "none" : described.joined(separator: "; "))")
+if !running {
   say("FAIL login launch: the app isn't running")
   failed = true
-} else if !loginSeen.icon {
+} else if icons.isEmpty {
   say("FAIL login launch: the app runs with no menu bar icon, so nothing brings the window back")
   failed = true
 } else {
   say("login launch: running, with its menu bar icon")
 }
-quitAll()
 emptyData()
 exit(failed ? 1 : 0)

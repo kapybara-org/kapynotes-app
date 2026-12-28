@@ -148,8 +148,12 @@ void main() {
     // ignore: avoid_print
     print('HIDE ${await _keys.invokeMethod<String>('active')}');
 
-    // The caret in the note, mid-line.
-    await tester.tap(find.textContaining('The caret stays here').first);
+    // The note open, from its row in the list, and the caret in it, mid-line.
+    // The page draws its lines itself, so no text finder sees them.
+    await tester.tap(find.textContaining('Hide check').first);
+    final page = find.byType(NoteEditor);
+    await until(() => page.evaluate().isNotEmpty);
+    await tester.tap(page.first);
     await settle();
     final at = field().controller.text.indexOf('stays');
     field().controller.selection = TextSelection.collapsed(offset: at);

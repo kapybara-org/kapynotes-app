@@ -408,8 +408,8 @@ Future<void> _configureWindow(
   // dark, and the first frame should already wear the app's.
   await WindowMaterial.setTitleBar(titleBar);
   await placeInitialDesktopWindow(prefs);
-  // Linux and Windows never showed it, and a Mac put it away as it launched
-  // (AppDelegate.applicationDidFinishLaunching).
+  // Linux and Windows never showed it, and a Mac shows it only for a launch
+  // that isn't at login (AppDelegate.applicationDidFinishLaunching).
   if (hidden) return;
   await windowManager.show();
   await windowManager.focus();
