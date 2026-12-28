@@ -27,7 +27,9 @@
 # itself, and no other file's app should meet it.
 #
 # Every file runs even when one fails, and the script exits 1 if any did. A
-# test that hangs is stopped after 10 minutes.
+# file still running after 10 minutes, build included, is stopped with the app
+# it runs and counts as failed: flutter drive's own --timeout doesn't end a
+# test that waits for ever.
 set -u
 
 if [[ ${CI:-} != true ]]; then
@@ -52,6 +54,41 @@ else
   tests+=(integration_test/one_copy_mac_test.dart)
 fi
 
+# Runs a command for at most 10 minutes. The command gets its own process
+# group, so stopping it stops flutter drive, its build and its tools at once;
+# the app goes by its name, since macOS may start it outside that group.
+within_limit() {
+  local stopped="${TMPDIR:-/tmp}/mac-tests-stopped.$$"
+  rm -f "$stopped"
+  set -m
+  "$@" &
+  local job=$!
+  set +m
+  (
+    sleep 600
+    kill -0 "$job" 2>/dev/null || exit
+    touch "$stopped"
+    echo "::error::$test ran for 10 minutes and was stopped"
+    kill -TERM -- "-$job" 2>/dev/null
+    pkill -TERM -x 'Kapy Notes'
+    sleep 15
+    kill -KILL -- "-$job" 2>/dev/null
+    pkill -KILL -x 'Kapy Notes'
+  ) 2>/dev/null &
+  local watchdog=$!
+  wait "$job"
+  local code=$?
+  if [[ -e $stopped ]]; then
+    wait "$watchdog"
+    rm -f "$stopped"
+    return 1
+  fi
+  pkill -P "$watchdog" sleep
+  kill "$watchdog" 2>/dev/null
+  wait "$watchdog" 2>/dev/null
+  return "$code"
+}
+
 # MAC_PROFILE=true builds in profile mode, for a test that times frames.
 mode=()
 [[ ${MAC_PROFILE:-} == true ]] && mode=(--profile)
@@ -59,7 +96,7 @@ mode=()
 status=0
 for test in "${tests[@]}"; do
   if [[ $test == *.sh ]]; then
-    bash "$test" || status=1
+    within_limit bash "$test" || status=1
     continue
   fi
   # window_buttons_test reads the window off the screen, the buttons macOS
@@ -72,7 +109,7 @@ for test in "${tests[@]}"; do
   else
     unset KAPYNOTES_DEVICE_SHOTS
   fi
-  flutter drive --no-pub -d macos ${mode[@]+"${mode[@]}"} \
+  within_limit flutter drive --no-pub -d macos ${mode[@]+"${mode[@]}"} \
     ${shots[@]+"${shots[@]}"} \
     --driver test_driver/integration_test.dart \
     --target "$test" \

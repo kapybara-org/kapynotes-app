@@ -81,7 +81,8 @@ void main() {
     await notes.load();
     final private = notes.create(body: 'Private note');
     notes.hide(private.id);
-    notes.create(body: 'Hide check\nThe caret stays here');
+    const written = 'Hide check\nThe caret stays here';
+    final check = notes.create(body: written);
     if (!prefs.sidebarVisible) prefs.toggleSidebar();
     expect(
       shortcuts.bindingFor(ShortcutAction.toggleHiddenFolder)!.keycapLabel,
@@ -113,15 +114,29 @@ void main() {
       }
     }
 
+    /// Says what comes next, so a test that stops names its place.
+    void step(String what) {
+      // ignore: avoid_print
+      print('HIDE $what');
+    }
+
     var hidden = false;
+    // A test that stops while the app is hidden would leave the teardown
+    // pumping for a frame that never comes.
+    addTearDown(() => _keys.invokeMethod<void>('unhide'));
+
+    /// Asks AppKit until the app is hidden or not, as [want] says, for up to
+    /// 4 seconds. A hidden app draws no frames, and a pump waits for one, so
+    /// this pumps only once the app is back.
     Future<void> untilHidden(bool want) async {
       for (var i = 0; i < 40; i++) {
         hidden = (await _keys.invokeMethod<bool>('hidden'))!;
         if (hidden == want) break;
         await Future<void>.delayed(const Duration(milliseconds: 100));
-        await tester.pump();
       }
-      await settle();
+      // ignore: avoid_print
+      print('HIDE hidden $hidden');
+      if (!hidden) await settle();
     }
 
     Future<void> press({bool control = false}) =>
@@ -150,6 +165,7 @@ void main() {
 
     // The note open, from its row in the list, and the caret in it, mid-line.
     // The page draws its lines itself, so no text finder sees them.
+    step('opening the note');
     await tester.tap(find.textContaining('Hide check').first);
     final page = find.byType(NoteEditor);
     await until(() => page.evaluate().isNotEmpty);
@@ -161,10 +177,12 @@ void main() {
     expect(field().focusNode.hasFocus, isTrue);
     final body = field().controller.text;
 
+    step('⌘H');
     await press();
     await untilHidden(true);
     expect(hidden, isTrue, reason: '⌘H hides the app');
 
+    step('back');
     await _keys.invokeMethod<void>('unhide');
     await untilHidden(false);
     await until(() => field().focusNode.hasFocus);
@@ -174,22 +192,24 @@ void main() {
     expect(field().controller.selection, TextSelection.collapsed(offset: at));
     expect(field().controller.text, body, reason: '⌘H typed nothing');
 
+    step('⌃⌘H');
     await press(control: true);
     await until(() => space() == 'Hidden');
     await screenshot('hide-app-hidden-notes');
     expect(space(), 'Hidden', reason: '⌃⌘H opens Hidden Notes');
     expect(await _keys.invokeMethod<bool>('hidden'), isFalse);
-    expect(
-      notes.notes.any((note) => note.body == body),
-      isTrue,
-      reason: '⌃⌘H typed nothing',
-    );
+    final stored = notes.notes.firstWhere((note) => note.id == check.id).body;
+    // ignore: avoid_print
+    print('HIDE after ⌃⌘H the note holds "${stored.replaceAll('\n', r'\n')}"');
+    expect(stored, written, reason: '⌃⌘H typed and deleted nothing');
 
     // Out of sight with ⌘H, Hidden Notes locks, as it does when the app is
     // hidden from its menu or another app comes in front.
+    step('⌘H from Hidden Notes');
     await press();
     await untilHidden(true);
     expect(hidden, isTrue);
+    step('back again');
     await _keys.invokeMethod<void>('unhide');
     await untilHidden(false);
     await until(() => space() != 'Hidden');

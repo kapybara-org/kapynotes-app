@@ -44,6 +44,7 @@ class MainFlutterWindow: NSWindow {
   #if DEBUG
     private var testClicksChannel: FlutterMethodChannel?
     private var testKeysChannel: FlutterMethodChannel?
+    private var startupMarksChannel: FlutterMethodChannel?
   #endif
 
   /// `kill` and Ctrl+C in a terminal would end the process on the spot, with
@@ -67,7 +68,12 @@ class MainFlutterWindow: NSWindow {
       animate: animateFlag)
   }
 
-  private weak var flutterViewController: FlutterViewController?
+  private weak var flutterViewController: KapyFlutterViewController?
+
+  /// Starts the app with the window kept off screen, for a launch at login.
+  func runOffScreen() {
+    flutterViewController?.runOffScreen()
+  }
 
   override func sendEvent(_ event: NSEvent) {
     if event.type == .keyDown || event.type == .keyUp || event.type == .flagsChanged {
@@ -209,6 +215,8 @@ class MainFlutterWindow: NSWindow {
         window: self, messenger: flutterViewController.engine.binaryMessenger)
       testKeysChannel = TestKeys.register(
         window: self, messenger: flutterViewController.engine.binaryMessenger)
+      startupMarksChannel = StartupMarks.register(
+        messenger: flutterViewController.engine.binaryMessenger)
     #endif
     visualEffectView.onLayout = { [weak self] in self?.windowButtons?.place() }
 
@@ -282,6 +290,20 @@ final class KapyFlutterViewController: FlutterViewController {
 
   override func viewWillAppear() {
     super.viewWillAppear()
+    serveAssistiveTools()
+  }
+
+  /// Runs the app's Dart code with the window off screen, as a launch at
+  /// login keeps it: the engine otherwise starts only in `viewWillAppear`,
+  /// so without this the app would sit with no menu bar icon, no shortcut
+  /// and no reminders. When the window comes up later, `viewWillAppear`
+  /// finds the engine running and leaves it be.
+  func runOffScreen() {
+    guard engine.run(withEntrypoint: nil) else { return }
+    serveAssistiveTools()
+  }
+
+  private func serveAssistiveTools() {
     accessibilityTree.enable()
     AccessibilityText.routeWritesToEngine()
     AccessibilityTextMirror.editIncrementally()
@@ -736,6 +758,36 @@ final class ReminderClock {
           view = shown.superview
         }
         result(chain)
+      }
+      return channel
+    }
+  }
+
+  /// For tool/ci/mac_login_launch.sh, in debug builds only: writes each stage
+  /// of start-up that lib/core/startup_log.dart marks, one name a line, to
+  /// kapynotes-startup.log in the app's temporary folder. A launch at login
+  /// shows nothing, and this is how the probe sees how far it got.
+  enum StartupMarks {
+    static func register(messenger: FlutterBinaryMessenger) -> FlutterMethodChannel {
+      let channel = FlutterMethodChannel(
+        name: "kapynotes/startup_log", binaryMessenger: messenger)
+      let file = FileManager.default.temporaryDirectory
+        .appendingPathComponent("kapynotes-startup.log")
+      let allowed = Set("abcdefghijklmnopqrstuvwxyz0123456789-")
+      channel.setMethodCallHandler { call, result in
+        guard call.method == "mark", let stage = call.arguments as? String else {
+          result(FlutterMethodNotImplemented)
+          return
+        }
+        let line = Data((String(stage.filter { allowed.contains($0) }.prefix(40)) + "\n").utf8)
+        if let handle = try? FileHandle(forWritingTo: file) {
+          handle.seekToEndOfFile()
+          handle.write(line)
+          handle.closeFile()
+        } else {
+          try? line.write(to: file)
+        }
+        result(nil)
       }
       return channel
     }
