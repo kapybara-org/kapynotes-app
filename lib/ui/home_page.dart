@@ -11857,6 +11857,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               newFolder: _newFolder,
             )
           : null,
+      fileTo: tree ? null : widget.folders,
       onAddNotes: folder == null || tree
           ? null
           : () => unawaited(_openAddNotes(folder)),

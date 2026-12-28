@@ -253,6 +253,7 @@ class Sidebar extends StatelessWidget {
     this.when = NotesWhen.anyTime,
     this.onWhenChanged,
     this.folders,
+    this.fileTo,
     this.onAddNotes,
     this.timeline,
   });
@@ -545,6 +546,10 @@ class Sidebar extends StatelessWidget {
   /// notes. Null leaves folders out. While the tree shows, [notes] are the
   /// notes it files.
   final SidebarFolders? folders;
+
+  /// Where a held row's Move to notebook… files the note while [folders] is
+  /// left out, as on a phone's lists, whose rows show no notebook.
+  final FolderStore? fileTo;
 
   /// Add notes on a phone's folder page, beside the search and on the page
   /// while the folder is empty: the sheet of the notes in no folder.
@@ -1472,6 +1477,7 @@ extension on Sidebar {
     laterDay: clockOnly ? null : _laterDay(note),
     givenDay: clockOnly ? _givenDay(note) : null,
     folders: _files(note) && !note.isTrashed ? folders?.store : null,
+    fileTo: folders == null && _carries(note) ? fileTo : null,
     cover: covered && !phone ? _coverOf(note) : null,
     inside: inside,
     engine: engine,
@@ -4569,6 +4575,7 @@ class NoteRow extends StatefulWidget {
     this.engine,
     this.now = DateTime.now,
     this.folders,
+    this.fileTo,
     this.placeUnder,
     this.cover,
     this.inside,
@@ -4734,6 +4741,10 @@ class NoteRow extends StatefulWidget {
   /// Where Move to folder… files the note. Null leaves it out of the menu.
   final FolderStore? folders;
 
+  /// Where its menu's Move to notebook… files the note when the row shows
+  /// no notebook, so has no [folders].
+  final FolderStore? fileTo;
+
   /// The folder whose notes the row is listed under, so its place line
   /// names only the folders inside that one.
   final String? placeUnder;
@@ -4876,7 +4887,7 @@ class _NoteRowState extends State<NoteRow> {
     onOpenToSide: _canOpenToSide ? widget.onOpenToSide : null,
     onTogglePin: widget.onTogglePin,
     pinned: widget.pinned,
-    folders: widget.folders,
+    folders: widget.folders ?? widget.fileTo,
     onShare: widget.onShare,
     shared: widget.shared,
     onExport: widget.onExport,

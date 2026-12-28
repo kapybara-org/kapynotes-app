@@ -270,6 +270,20 @@ void main() {
       expect(find.byKey(const ValueKey('note-back')), findsNothing);
     });
 
+    testWidgets("a row held offers Move to notebook…, as the note's own More "
+        'does (KAP-1049)', (tester) async {
+      final work = folders.create('Work')!;
+      await pump(tester);
+      await tester.longPress(_row('Groceries'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('pin-note-groceries')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('folder-note-groceries')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Work').last);
+      await tester.pumpAndSettle();
+      expect(folders.tree.folderOf('groceries'), work.id);
+    });
+
     testWidgets('closes when its list scrolls', (tester) async {
       await pump(tester);
       await _open(tester, 'Groceries');
