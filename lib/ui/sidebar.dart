@@ -1026,7 +1026,7 @@ extension on Sidebar {
             : notes.every(_theirs)
             ? 'Remove ${_count(notes.length)}…'
             : 'Delete ${_count(notes.length)}'
-                  '${notes.any(asksBeforeDeleting) ? '…' : ''}',
+                  '${!AppPlatform.isDesktop || notes.any(asksBeforeDeleting) ? '…' : ''}',
       PickedAction.deleteNow =>
         notes.length == 1
             ? _deleteLabel(notes.single)

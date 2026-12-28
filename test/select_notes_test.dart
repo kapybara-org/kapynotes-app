@@ -917,6 +917,20 @@ void main() {
       expect(_picked(tester), isEmpty);
     });
 
+    testWidgets('on a phone, several picked still ask, and say so, after '
+        '"Don\'t ask again" (${platform.name})', (tester) async {
+      store.data['askBeforeDeleting.v1'] = false;
+      await _pumpPhone(tester, platform);
+      await _selectFromMenu(tester, 'Second');
+      await tester.longPress(_row('Third'));
+      await tester.pumpAndSettle();
+      final delete = _item('delete', _note('Third'));
+      expect(_label(tester, delete), 'Delete 2 notes…');
+      await tester.tap(delete);
+      await tester.pumpAndSettle();
+      expect(find.text('Delete 2 notes?'), findsOneWidget);
+    });
+
     testWidgets('on a phone, a long press while picking opens the menu for '
         'every picked note, and deleting them asks with how many '
         '(${platform.name})', (tester) async {
