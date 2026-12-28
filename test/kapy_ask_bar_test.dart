@@ -70,6 +70,7 @@ Future<Future<KapyAskOutcome?>> _open(
   double keyboard = 0,
   Size size = const Size(393, 852),
   DictationController? dictation,
+  ValueChanged<String>? onWordsLeft,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -112,6 +113,7 @@ Future<Future<KapyAskOutcome?>> _open(
     words: words,
     isOffline: () async => offline,
     onUpgrade: onUpgrade,
+    onWordsLeft: onWordsLeft,
     talks: talks,
     matches: (context, field, matches, pick) {
       seen?.field = field;
@@ -133,6 +135,33 @@ Finder get _field => find.byKey(const ValueKey('kapy-ask-field'));
 
 void main() {
   setUpAll(loadTestFonts);
+
+  testWidgets('hands back unsent words as it goes, and none once sent '
+      '(KAP-1049)', (tester) async {
+    final left = <String>[];
+    await _open(tester, ai: _ai(), onWordsLeft: left.add);
+    await tester.enterText(_field, 'What is due Fri');
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('kapy-ask-box')), findsNothing);
+    expect(left, ['What is due Fri']);
+
+    final outcome = await _open(
+      tester,
+      ai: _ai(),
+      words: left.last,
+      onWordsLeft: left.add,
+    );
+    expect(
+      tester.widget<TextField>(_field).controller!.text,
+      'What is due Fri',
+    );
+    await tester.enterText(_field, 'What is due Friday?');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await tester.pumpAndSettle();
+    expect((await outcome as KapyAskQuestion).text, 'What is due Friday?');
+    expect(left, ['What is due Fri', '']);
+  });
 
   group('the bar', () {
     Future<void> pump(

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -25,7 +26,8 @@ typedef NoteRowSwipeAction = ({
 /// trailing edge, such as Pin and Delete; a swipe past [fullFraction] of the
 /// row does [full], such as Archive, with a tick on iOS as it passes, and the
 /// row slides out. A swipe back, a tap anywhere but on the row's buttons, or
-/// a scroll of its list closes it, so only one row stays open. So does Back:
+/// a scroll of its list closes it, so only one row stays open; a tap on a
+/// row, this one or another, then does nothing else. So does Back:
 /// an open row is a [BackEntry], which closes before the page goes. A shut
 /// row takes no drag to the right, which has nothing behind it, so that
 /// drag goes on to what holds the row, such as the phone's tabs.
@@ -84,6 +86,15 @@ class _NoteRowSwipeState extends State<NoteRowSwipe>
   /// Whether the row is shut, and so slides only left.
   bool get _shut => _offset.value == 0 && !_leaving;
 
+  /// The row standing open, if any. While one is, a tap on any row only
+  /// closes it, so tapping away to cancel never opens another note.
+  static _NoteRowSwipeState? _openRow;
+
+  /// Whether a tap on this row's words is taken from it: while it is open,
+  /// or while another row is.
+  bool _tapTaken() =>
+      _offset.value > 0 || (_openRow != null && _openRow != this);
+
   ScrollPosition? _scroll;
 
   late final _back = BackEntry(_close);
@@ -106,8 +117,10 @@ class _NoteRowSwipeState extends State<NoteRowSwipe>
 
   void _onSlide() {
     if (_offset.value > 0) {
+      _openRow = this;
       _back.open(context);
     } else {
+      if (_openRow == this) _openRow = null;
       _back.close();
     }
   }
@@ -124,6 +137,7 @@ class _NoteRowSwipeState extends State<NoteRowSwipe>
   @override
   void dispose() {
     _scroll?.isScrollingNotifier.removeListener(_onScroll);
+    if (_openRow == this) _openRow = null;
     _back.close();
     _offset.dispose();
     super.dispose();
@@ -247,8 +261,8 @@ class _NoteRowSwipeState extends State<NoteRowSwipe>
                       child: GestureDetector(
                         onTap: open ? _close : null,
                         behavior: HitTestBehavior.opaque,
-                        child: AbsorbPointer(
-                          absorbing: open,
+                        child: _AbsorbWhile(
+                          _tapTaken,
                           child: ColoredBox(
                             color: open ? paper : const Color(0x00000000),
                             child: child,
@@ -304,6 +318,36 @@ class _NoteRowSwipeState extends State<NoteRowSwipe>
       ],
     );
   }
+}
+
+/// An [AbsorbPointer] that asks [absorbing] at each press, so a row knows
+/// about another row opened since it was built.
+class _AbsorbWhile extends SingleChildRenderObjectWidget {
+  const _AbsorbWhile(this.absorbing, {super.child});
+
+  final bool Function() absorbing;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderAbsorbWhile(absorbing);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderAbsorbWhile renderObject,
+  ) => renderObject.absorbing = absorbing;
+}
+
+class _RenderAbsorbWhile extends RenderProxyBox {
+  _RenderAbsorbWhile(this.absorbing);
+
+  bool Function() absorbing;
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) =>
+      absorbing()
+      ? size.contains(position)
+      : super.hitTest(result, position: position);
 }
 
 /// A row's sideways drag, which while [shut] gives up a drag that goes

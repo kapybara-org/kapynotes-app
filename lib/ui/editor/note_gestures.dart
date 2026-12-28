@@ -190,6 +190,7 @@ class NoteGestures {
   }
 
   void onSingleTapUp(TapDragUpDetails details) {
+    if (field.takePassedOverTap()) return;
     final at = details.globalPosition;
     final shift = _shift && _selection.isValid;
     switch (defaultTargetPlatform) {

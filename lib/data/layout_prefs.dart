@@ -160,6 +160,7 @@ class LayoutPrefs extends ChangeNotifier {
   static const String _cameraVideoKey = 'cameraVideo.v1';
   static const String _phoneNoteOpenKey = 'phoneNoteOpen.v1';
   static const String _phoneFoldersKey = 'phoneFoldersHeading.v1';
+  static const String _phoneWeekShownKey = 'phoneWeekShown.v1';
   static const String _notebooksGridKey = 'notebooksGrid.v1';
   static const String _cameraDeviceKey = 'cameraDevice.v1';
 
@@ -258,6 +259,7 @@ class LayoutPrefs extends ChangeNotifier {
   bool _cameraVideo = false;
   bool _phoneNoteOpen = true;
   bool _phoneFoldersHeading = false;
+  bool _phoneWeekShown = true;
   bool _notebooksGrid = false;
   String? _cameraDevice;
   String? _dismissedWhatsNewVersion;
@@ -369,10 +371,10 @@ class LayoutPrefs extends ChangeNotifier {
   /// on unless turned off.
   bool get readyToTypeOnOpen => _readyToTypeOnOpen ?? true;
 
-  /// [readyToTypeOnOpen] on a [phone] or not: a phone's note opens to be
-  /// read, with the keyboard down, unless turned on.
-  bool readyToTypeOnOpenFor({required bool phone}) =>
-      _readyToTypeOnOpen ?? !phone;
+  /// [readyToTypeOnOpen] on a [touch] screen or not: a phone's or tablet's
+  /// note opens to be read, with the keyboard down, unless turned on.
+  bool readyToTypeOnOpenFor({required bool touch}) =>
+      _readyToTypeOnOpen ?? !touch;
   bool get dailySeparatorsEnabled => _dailySeparatorsEnabled;
   bool get spellCheckEnabled => _spellCheckEnabled;
 
@@ -687,6 +689,7 @@ class LayoutPrefs extends ChangeNotifier {
     _cameraVideo = _store.read<bool>(_cameraVideoKey) ?? false;
     _phoneNoteOpen = _store.read<bool>(_phoneNoteOpenKey) ?? true;
     _phoneFoldersHeading = _store.read<bool>(_phoneFoldersKey) ?? false;
+    _phoneWeekShown = _store.read<bool>(_phoneWeekShownKey) ?? true;
     _notebooksGrid = _store.read<bool>(_notebooksGridKey) ?? false;
     _cameraDevice = _store.read<String>(_cameraDeviceKey);
     final dismissed = _store.read<String>(_whatsNewDismissedKey)?.trim();
@@ -1189,6 +1192,16 @@ class LayoutPrefs extends ChangeNotifier {
     if (value == _phoneFoldersHeading) return;
     _phoneFoldersHeading = value;
     _store.put(_phoneFoldersKey, value);
+  }
+
+  /// Whether a phone note's week shows under its header: shown until More's
+  /// Hide week, and as it was last left after that.
+  bool get phoneWeekShown => _phoneWeekShown;
+
+  set phoneWeekShown(bool value) {
+    if (value == _phoneWeekShown) return;
+    _phoneWeekShown = value;
+    _store.put(_phoneWeekShownKey, value);
   }
 
   /// Whether a phone's sidebar shows the notebooks as a grid of covers

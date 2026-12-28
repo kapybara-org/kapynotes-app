@@ -866,6 +866,7 @@ Future<KapyAskOutcome?> showKapyAskBox(
   Future<void> Function()? onUpgrade,
   KapyFilesToNote? onFilesToNote,
   ValueChanged<String>? onOpenNote,
+  ValueChanged<String>? onWordsLeft,
   bool talks = false,
 }) {
   final navigator = Navigator.of(context, rootNavigator: true);
@@ -890,6 +891,7 @@ Future<KapyAskOutcome?> showKapyAskBox(
         onUpgrade: onUpgrade,
         onFilesToNote: onFilesToNote,
         onOpenNote: onOpenNote,
+        onWordsLeft: onWordsLeft,
         talks: talks,
         onDone: (outcome) => Navigator.of(context).pop(outcome),
       ),
@@ -969,6 +971,7 @@ class KapyAskBox extends StatefulWidget {
     this.onUpgrade,
     this.onFilesToNote,
     this.onOpenNote,
+    this.onWordsLeft,
     this.talks = false,
   });
 
@@ -1001,6 +1004,11 @@ class KapyAskBox extends StatefulWidget {
   final KapyFilesToNote? onFilesToNote;
   final ValueChanged<String>? onOpenNote;
 
+  /// What the field holds as the box goes, for [words] the next time it
+  /// opens: empty once they were used, by a question sent or a note opened,
+  /// so only words put away unused come back.
+  final ValueChanged<String>? onWordsLeft;
+
   /// Closes the box with what was chosen, or null to put it away.
   final ValueChanged<KapyAskOutcome?> onDone;
 
@@ -1015,6 +1023,7 @@ class _KapyAskBoxState extends State<KapyAskBox> {
   final _matches = KapyAskMatches();
   bool _picking = false;
   bool _done = false;
+  bool _used = false;
   bool _offline = false;
   late KapyAskPeriod? _period = widget.kapyAi?.enabled ?? false
       ? widget.period
@@ -1064,6 +1073,7 @@ class _KapyAskBoxState extends State<KapyAskBox> {
 
   @override
   void dispose() {
+    widget.onWordsLeft?.call(_used ? '' : _field.text);
     _field.dispose();
     _focus.dispose();
     _attachments.dispose();
@@ -1078,6 +1088,7 @@ class _KapyAskBoxState extends State<KapyAskBox> {
   void _close([KapyAskOutcome? outcome]) {
     if (_done) return;
     _done = true;
+    _used = outcome != null;
     _focus.unfocus();
     widget.onDone(outcome);
   }

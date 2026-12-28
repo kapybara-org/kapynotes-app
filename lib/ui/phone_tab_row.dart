@@ -21,8 +21,8 @@ import 'touch_sheet.dart';
 /// lists them all, and + at the end, which never scrolls away. The open tab
 /// is underlined and carries the × that closes it.
 ///
-/// A hold lifts a tab. Let go and it offers Pin tab, or Unpin tab on a
-/// pinned one, and Close tab; slide instead and the tab follows the finger
+/// A hold lifts a tab. Let go and it offers Keep tab on every day, or Keep
+/// tab on this day only on a pinned one, and Close tab; slide instead and the tab follows the finger
 /// while the others make room, and near either end the row glides on by
 /// itself. Pinned tabs come first, each with a small pin, and a drag keeps a
 /// tab among its kind.
@@ -66,7 +66,7 @@ class PhoneTabRow extends StatefulWidget {
   /// The count: every tab, in a list.
   final VoidCallback onList;
 
-  /// Pin tab, or with [pin] false Unpin tab.
+  /// Keep tab on every day, or with [pin] false Keep tab on this day only.
   final void Function(String noteId, {required bool pin}) onPin;
 
   /// A tab let go of [to] places from the front.
@@ -436,7 +436,9 @@ class _PhoneTabRowState extends State<PhoneTabRow>
         [
           KapyMenuAction(
             value: 'tab-pin',
-            label: pinned ? 'Unpin tab' : 'Pin tab',
+            label: pinned
+                ? 'Keep tab on this day only'
+                : 'Keep tab on every day',
             icon: KapyIcons.pinOutlined,
           ),
           const KapyMenuAction(
@@ -576,7 +578,9 @@ class _PhoneTabRowState extends State<PhoneTabRow>
       ].join(', '),
       onTap: () => widget.onOpen(note.id),
       customSemanticsActions: {
-        CustomSemanticsAction(label: pinned ? 'Unpin tab' : 'Pin tab'): () =>
+        CustomSemanticsAction(
+          label: pinned ? 'Keep tab on this day only' : 'Keep tab on every day',
+        ): () =>
             widget.onPin(note.id, pin: !pinned),
         const CustomSemanticsAction(label: 'Close tab'): () =>
             widget.onClose(note.id),

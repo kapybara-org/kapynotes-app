@@ -518,10 +518,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// keeps the room, and the button beside the search brings it back.
   bool _phoneFiltersOpen = false;
 
-  /// Whether a phone note's week is open under its header. It opens by
-  /// default, and only the day button closes it (M11).
-  bool _phoneWeekOpen = true;
-
   /// The notes whose editor found a calculation, answered or hidden, which
   /// are the only ones that offer to hide or show them (KAP-601).
   final Set<String> _calculating = {};
@@ -1754,6 +1750,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   Future<void> _receiveShared(SharedItems items) async {
     final ai = _kapyAi;
     if (ai == null) return;
+    if (items.isEmpty) {
+      _uncoverShare();
+      Toast.show(context, 'Couldn’t add what you shared', isError: true);
+      return;
+    }
     final words = items.words;
     final toNote = !ai.enabled || items.toNote;
     if (toNote || (items.files.isEmpty && words == null)) {
@@ -5227,9 +5228,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       note.id != _untouchedWelcomeId;
 
   /// Whether a note opened takes the cursor where it was left: Settings'
-  /// switch, off by default on a phone.
+  /// switch, off by default on a phone or tablet.
   bool get _readyToTypeOnOpen =>
-      widget.prefs.readyToTypeOnOpenFor(phone: _onPhone);
+      widget.prefs.readyToTypeOnOpenFor(touch: AppPlatform.isMobile);
 
   /// Whether the app is on a phone, in any of its layouts.
   bool get _onPhone {
@@ -9342,8 +9343,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                                                       null
                                                                   ? _calculationsButton(
                                                                       selected,
-                                                                      phone:
-                                                                          false,
                                                                       extent: PageToolbar
                                                                           .buttonExtent,
                                                                       radius: PageToolbar
@@ -9921,6 +9920,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           ],
         ],
         [
+          if (_windowLayout == WindowLayout.phone && _noteDays)
+            KapyMenuAction(
+              value: 'week',
+              label: widget.prefs.phoneWeekShown ? 'Hide week' : 'Show week',
+              icon: KapyIcons.calendarDateOutlined,
+            ),
           ?_calculationsAction(note, phone: true),
           if (!_specialMode)
             KapyMenuAction(
@@ -10038,12 +10043,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// they are hidden, and a tooltip for what a press does.
   Widget? _calculationsButton(
     Note? note, {
-    required bool phone,
     required double extent,
     required double radius,
     required double iconSize,
   }) {
-    final action = _calculationsAction(note, phone: phone);
+    final action = _calculationsAction(note, phone: false);
     if (note == null || action == null) return null;
     final hidden = widget.notes.calculationsHidden(note.id);
     return CompactIconButton(
@@ -10084,6 +10088,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         _calendarMemory.togglePanel();
       case 'kapy-ai':
         _toggleKapyAi();
+      case 'week':
+        setState(
+          () => widget.prefs.phoneWeekShown = !widget.prefs.phoneWeekShown,
+        );
     }
     if (_notebookInFront case final folderId?) {
       if (widget.folders!.tree.byId(folderId) case final folder?) {
@@ -10447,7 +10455,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
-  /// Pin tab, or with [pin] false Unpin tab, on the tab with [tabId].
+  /// Keep tab on every day, or with [pin] false Keep tab on this day only,
+  /// on the tab with [tabId].
   void _pinTab(String tabId, {required bool pin}) {
     if (_workspace.pin(_tabIndex(tabId), pin: pin)) setState(() {});
   }
@@ -11261,6 +11270,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Whether the ask bar's box is up, so a second tap doesn't open another.
   bool _askOpen = false;
 
+  /// Words typed into the ask box and not sent, which it opens with again
+  /// while it asks about the same note, period, or nothing in particular.
+  ({String about, String words})? _askDraft;
+
   /// Whether an answer was put away before it was read: the ask bar carries
   /// a dot, and a tap on it brings the answer back.
   bool _kapyUnread = false;
@@ -11290,6 +11303,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (_askOpen) return;
     _askOpen = true;
     _askOnBack = null;
+    final about = note?.id ?? period?.label ?? '';
+    // Words a found note's Back brings back are that search's, there once.
+    final carried = words.isNotEmpty;
+    final draft = _askDraft;
+    if (!carried && draft != null && draft.about == about) {
+      words = draft.words;
+    }
     FocusManager.instance.primaryFocus?.unfocus();
     final ai = _kapyAiOn ? _kapyAi : null;
     final person = note == null
@@ -11326,6 +11346,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         onUpgrade: _kapyUpgrade,
         onFilesToNote: _kapyFilesToNote,
         onOpenNote: _openKapySource,
+        onWordsLeft: (left) => _askDraft = carried || left.trim().isEmpty
+            ? null
+            : (about: about, words: left),
         matches: _askMatches,
         talks: platformTalks && (ai?.talkOffered ?? false),
       );
@@ -12168,6 +12191,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               newFolder: _newFolder,
             )
           : null,
+      fileTo: tree ? null : widget.folders,
       onAddNotes: folder == null || tree
           ? null
           : () => unawaited(_openAddNotes(folder)),
@@ -12268,7 +12292,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         body: ListenableBuilder(
           listenable: _toolbarSources,
           builder: (context, _) {
-            final head = _phoneNoteHeader(null, typing: false);
+            final head = _phoneNoteHeader(null);
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -12307,19 +12331,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 MediaQuery.sizeOf(context),
                 MediaQuery.viewInsetsOf(context).bottom,
               );
-              final head = cramped
-                  ? null
-                  : _phoneNoteHeader(
-                      note,
-                      // The Scaffold takes the keyboard out of its own body's
-                      // insets, so the page's are read from above it, where
-                      // only this page rebuilds as the keyboard slides. A blank
-                      // page (M11) keeps its header as it is until the first
-                      // words.
-                      typing:
-                          note.body.isNotEmpty &&
-                          MediaQuery.viewInsetsOf(outer).bottom > 0,
-                    );
+              final head = cramped ? null : _phoneNoteHeader(note);
               // The header turns with the note to the tab beside it, and shows
               // that note's once the turn is let go.
               return PageTurn(
@@ -12338,14 +12350,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                         bottom: false,
                         child: switch (turning) {
                           null => head.header,
-                          true => _phoneNoteHeader(
-                            after!,
-                            typing: false,
-                          ).header,
-                          false => _phoneNoteHeader(
-                            before!,
-                            typing: false,
-                          ).header,
+                          true => _phoneNoteHeader(after!).header,
+                          false => _phoneNoteHeader(before!).header,
                         },
                       ),
                 child: KeyedSubtree(
@@ -12448,7 +12454,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         editor,
         cramped: cramped,
         ahead: true,
-        end: cramped ? null : _phoneNoteHeader(note, typing: false).end,
+        end: cramped ? null : _phoneNoteHeader(note).end,
       ),
     );
   }
@@ -12504,10 +12510,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// and its day's tasks; and its end, which the page draws under it so it
   /// turns with the note: the open tabs (A1), then the hairline. The week is
   /// only for My notes, as on a Mac.
-  ({Widget header, Widget end}) _phoneNoteHeader(
-    Note? note, {
-    required bool typing,
-  }) {
+  ({Widget header, Widget end}) _phoneNoteHeader(Note? note) {
     final displayTime = widget.prefs.displayTime;
     final today = dayShown(widget.notes.now(), displayTime);
     final day = _shownDate;
@@ -12516,7 +12519,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final tasks = hasDays ? _phoneTasksOn(day, today) : 0;
     final tabs = _ownPage ? null : _phoneTabs;
     final end = PhoneNoteHeaderEnd(
-      weekOpen: hasDays && _phoneWeekOpen,
+      weekOpen: hasDays && widget.prefs.phoneWeekShown,
       tasksLine: tasks == 0
           ? null
           : PhoneNoteHeader.tasksLine(tasks, day, today),
@@ -12552,14 +12555,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       onBack: () => unawaited(_phoneNavigator.currentState?.maybePop()),
       onList: regular ? () => _setListShown(!_listShown) : null,
       listShown: _listShown,
-      onPickDay: regular && hasDays
-          ? () => unawaited(_pickRegularDay(day, today))
-          : null,
-      typing: typing,
+      onPickDay: hasDays ? () => unawaited(_pickDayFromChip(day, today)) : null,
       day: hasDays ? day : null,
       today: today,
-      weekOpen: _phoneWeekOpen,
-      onWeekToggled: () => setState(() => _phoneWeekOpen = !_phoneWeekOpen),
+      weekOpen: widget.prefs.phoneWeekShown,
       week: hasDays
           ? DayStrip(
               regular: regular,
@@ -12576,13 +12575,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       present: _selectedPresence,
       currentUserId: widget.account?.sharing?.userId ?? '',
       onMembers: _shareSelected,
-      calculations: _calculationsButton(
-        note,
-        phone: true,
-        extent: AppControlMetrics.iconButtonExtent,
-        radius: 10,
-        iconSize: AppControlMetrics.iconAction,
-      ),
       // A phone asks about the note from the pill at its foot and the
       // format bar instead (KAP-1000).
       assistant: _windowLayout == WindowLayout.phone
@@ -12600,9 +12592,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     return (header: header, end: end);
   }
 
-  /// The regular layout's day chip: the calendar, on [day] as the note's
-  /// week has it, whose pick goes where a day picked in the week goes.
-  Future<void> _pickRegularDay(DateTime day, DateTime today) async {
+  /// The day chip: the calendar, on [day] as the note's week has it, whose
+  /// pick goes where a day picked in the week goes.
+  Future<void> _pickDayFromChip(DateTime day, DateTime today) async {
     final picked = await showDayPicker(
       context,
       today: today,
@@ -12610,6 +12602,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       firstWeekday: firstWeekday(context),
       sheet: true,
       title: 'Go to a day',
+      counts: _noteCountsOn,
     );
     if (picked == null || !mounted) return;
     _pickPhoneDay(picked);
@@ -12695,6 +12688,18 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   ];
 
   /// The notes the list shows under [day], earliest started first.
+  /// How many notes the list shows under each of [days], as the week counts
+  /// them.
+  Map<DateTime, int> _noteCountsOn(Iterable<DateTime> days) {
+    final counts = {for (final day in days) day: 0};
+    for (final note in _filtered(widget.notes.search(''), anyTime: true)) {
+      final day = _dayOfNote(note);
+      if (!counts.containsKey(day) || _apart(note)) continue;
+      counts[day] = counts[day]! + 1;
+    }
+    return counts;
+  }
+
   List<Note> _listedOn(DateTime day) => [
     for (final note in _notesOn(day))
       if (!_apart(note)) note,
@@ -12732,19 +12737,19 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (id != null && mounted) _select(id, focusEditor: false);
   }
 
-  /// How many tasks the line under a phone note's week counts: today's list
-  /// for a note of today or before, whose tasks are on it, or the tasks
-  /// waiting for a later [day] in that day's notes.
+  /// How many tasks the line under a phone note's week counts: on today,
+  /// today's list as Tasks counts it; on a later [day], the tasks waiting for
+  /// it, by their own day or their note's. An earlier day has no line, since
+  /// its tasks are today's.
   int _phoneTasksOn(DateTime day, DateTime today) {
-    final open = _taskController?.read().open ?? const [];
-    final displayTime = widget.prefs.displayTime;
-    return open.where((item) {
-      final ownDay = _ownDayOf(item.note);
-      final waits = ownDay != null && ownDay.isAfter(today);
-      return day.isAfter(today)
-          ? waits && noteDay(item.note, displayTime, ownDay: ownDay) == day
-          : !waits;
-    }).length;
+    final tasks = _taskController;
+    if (tasks == null || day.isBefore(today)) return 0;
+    if (day == today) return _todayTasks(tasks).length;
+    return tasks
+        .read()
+        .open
+        .where((item) => taskDay(item, widget.days) == day)
+        .length;
   }
 
   /// The tasks sheet over a phone note (M15): Tasks' own list, with Do now

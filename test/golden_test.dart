@@ -2811,7 +2811,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(tabTitled('Gym plan'), buttons: kSecondaryButton);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Pin tab'));
+    await tester.tap(find.text('Keep tab on every day'));
     await tester.pumpAndSettle();
   }
 
@@ -2842,7 +2842,7 @@ void main() {
         buttons: kSecondaryButton,
       );
       await tester.pumpAndSettle();
-      expect(find.text('Unpin tab'), findsOneWidget);
+      expect(find.text('Keep tab on this day only'), findsOneWidget);
       await expectLater(
         find.byType(KapyNotesApp),
         matchesGoldenFile(

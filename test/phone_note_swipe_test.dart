@@ -15,6 +15,7 @@ import 'package:kapy_notes/data/tags.dart';
 import 'package:kapy_notes/data/task_library.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/ui/back_entry.dart';
+import 'package:kapy_notes/ui/command_menu.dart' show CommandMenu;
 import 'package:kapy_notes/ui/note_row_swipe.dart';
 import 'package:kapy_notes/ui/notes_list.dart' show NotesShow;
 import 'package:kapy_notes/ui/sidebar.dart' show NoteRow, archiveIcon;
@@ -238,6 +239,49 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.getTopLeft(_row('Groceries')).dx, _rest);
       expect(find.byKey(const ValueKey('note-back')), findsNothing);
+    });
+
+    testWidgets('a tap on another row only closes the open one, and the next '
+        'tap opens that note (KAP-1049)', (tester) async {
+      await pump(tester);
+      await _open(tester, 'Groceries');
+
+      await tester.tap(_row('Budget'));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(_row('Groceries')).dx, _rest);
+      expect(find.byKey(const ValueKey('note-back')), findsNothing);
+
+      await tester.tap(_row('Budget'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('note-back')), findsOneWidget);
+    });
+
+    testWidgets('a pull down at the top of the list opens nothing '
+        '(KAP-1049)', (tester) async {
+      await pump(tester);
+      await tester.timedDrag(
+        _row('Groceries'),
+        const Offset(0, 240),
+        const Duration(milliseconds: 600),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(CommandMenu), findsNothing);
+      expect(tester.testTextInput.isVisible, isFalse);
+      expect(find.byKey(const ValueKey('note-back')), findsNothing);
+    });
+
+    testWidgets("a row held offers Move to notebook…, as the note's own More "
+        'does (KAP-1049)', (tester) async {
+      final work = folders.create('Work')!;
+      await pump(tester);
+      await tester.longPress(_row('Groceries'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('pin-note-groceries')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('folder-note-groceries')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Work').last);
+      await tester.pumpAndSettle();
+      expect(folders.tree.folderOf('groceries'), work.id);
     });
 
     testWidgets('closes when its list scrolls', (tester) async {
