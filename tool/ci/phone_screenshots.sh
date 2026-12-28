@@ -125,7 +125,7 @@ limit=$(( ${PHONE_FIRST_FILE_MINUTES:-35} * 60 ))
 launch=${PHONE_LAUNCH_SECONDS:-150}
 stall=${PHONE_STALL_SECONDS:-240}
 anr_seconds=${PHONE_ANR_SECONDS:-60}
-anrs=0 anr_known=0 anr_pid= anr_when= reshown=0 wait_bounds= close_bounds=
+anrs=0 anr_known=0 anr_pid= anr_when= anr_mark= reshown=0 wait_bounds= close_bounds=
 stopped_files=
 
 wanted() {
@@ -297,8 +297,16 @@ app_responsive() {
     END { exit !hung }'
 }
 
+# When Android's newest ANR of the app's was, from am_anr in the events
+# log, which it writes before the dialog shows; empty if none is there.
+app_anr_mark() {
+  timeout 15 adb -s "$device" logcat -d -b events 2>/dev/null | tr -d '\r' |
+    grep -E 'am_anr *: *\[[0-9]+,[0-9]+,com\.kapybara\.kapynotes,' | tail -1 | cut -d' ' -f1-2
+}
+
 # How many ANRs Android has recorded for the app, in its drop box, which
-# keeps them past the log's reach; empty if it can't be read.
+# keeps them past the log's reach but writes them after the dialog shows;
+# empty if it can't be read.
 app_anrs() {
   local listed
   listed=$(timeout 30 adb -s "$device" shell dumpsys dropbox --print data_app_anr 2>/dev/null) || return 0
@@ -364,10 +372,13 @@ press_wait() {
 # what it left behind, presses Wait, and notes when the app comes back.
 # Fails once the app hasn't come back PHONE_ANR_SECONDS after Wait.
 anr_watch() {
-  local known
+  local known mark
   if app_dialog; then
-    known=$(app_anrs)
-    if [[ -n $known ]] && (( known <= anr_known )); then
+    known=$(app_anrs) mark=$(app_anr_mark)
+    # Only a dialog this script has pressed Wait on can come back, and a new
+    # ANR is in the events log by the time its dialog shows, if not yet in
+    # the drop box; one old enough to have left the log is judged by the box.
+    if [[ -n $anr_pid && -n $known && ( -z $mark || $mark == "$anr_mark" ) ]] && (( known <= anr_known )); then
       reshown=$(( reshown + 1 ))
       if (( reshown == 1 )); then
         echo "::warning::Android showed Kapy Notes' \"isn't responding\" dialog again at $1_test.dart for the ANR at ${anr_when:-an earlier time}, with no new ANR recorded. It does that after Wait until the app's input resumes; later showings go uncounted"
@@ -382,7 +393,8 @@ anr_watch() {
       fi
       return 0
     fi
-    anr_known=${known:-$(( anr_known + 1 ))}
+    if [[ -n $known ]] && (( known > anr_known )); then anr_known=$known; else anr_known=$(( anr_known + 1 )); fi
+    anr_mark=$mark
     if [[ -z $anr_at ]]; then
       anrs=$(( anrs + 1 )) anr_seen=$(( anr_seen + 1 ))
       anr_evidence "$1" "$anrs"
@@ -424,7 +436,7 @@ restart_emulator() {
   local sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}} began=$SECONDS
   restarts=$(( restarts + 1 ))
   # A wiped emulator has no ANRs recorded and no old dialog to show again.
-  anr_known=0 anr_pid=
+  anr_known=0 anr_pid= anr_mark=
   if [[ -z $sdk || ! -x $sdk/emulator/emulator ]]; then
     emulator_fail lost "there is no emulator at \$ANDROID_HOME/emulator to restart"
   fi

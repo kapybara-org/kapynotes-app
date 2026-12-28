@@ -31,8 +31,11 @@
 #   anr-again  connects, then has the same dialog up with no new ANR
 #              recorded, as Android shows an old one again, until a button on
 #              it is pressed, then passes
-# Each ANR the fake app has is recorded in the fake drop box, whose /data/anr
-# also holds a newer trace of another app's.
+#   anr-late   the same as anr, a minute later, by another process, whose
+#              drop box entry comes 7 seconds after its dialog, as Android
+#              writes it
+# Each ANR the fake app has goes in the fake events log and drop box, whose
+# /data/anr also holds a newer trace of another app's.
 # On the fake emulator, where flutter drive builds the app, each run first
 # prints a build and an install. The case checks the script's exit code, how
 # many runs it made, how long it took, what it said and what it wrote to the
@@ -122,11 +125,17 @@ case $mode in
     echo "  mCurrentFocus=Window{4a1f u0 Application Not Responding: com.kapybara.kapynotes}" > "$FAKE_DIR/dialog"
     while [[ -f $FAKE_DIR/dialog ]]; do echo "flutter: 00:00 +0: a test"; sleep 1; done
     echo "flutter: 00:02 +1: All tests passed!" ;;
-  anr | anr-stuck)
+  anr | anr-stuck | anr-late)
     trap 'exit 0' TERM
     connect
     touch "$FAKE_DIR/hung"
-    echo 4242 >> "$FAKE_DIR/recorded"
+    if [[ $mode == anr-late ]]; then
+      echo "12-26 08:27:20.100   654   700 I am_anr  : [0,5151,com.kapybara.kapynotes,1,Input dispatching timed out]" >> "$FAKE_DIR/events"
+      (sleep 7; echo 5151 >> "$FAKE_DIR/recorded") > /dev/null 2>&1 &
+    else
+      echo "12-26 08:26:20.100   654   700 I am_anr  : [0,4242,com.kapybara.kapynotes,1,Input dispatching timed out]" >> "$FAKE_DIR/events"
+      echo 4242 >> "$FAKE_DIR/recorded"
+    fi
     if [[ $mode == anr-stuck ]]; then touch "$FAKE_DIR/stuck"; fi
     echo "  mCurrentFocus=Window{4a1f u0 Application Not Responding: com.kapybara.kapynotes}" > "$FAKE_DIR/dialog"
     for (( waited = 0; waited < 60; waited++ )); do
@@ -203,6 +212,7 @@ case $* in
         'Process: com.kapybara.kapynotes' "PID: $pid" 'Subject: Input dispatching timed out'
     done < <(cat "$FAKE_DIR/recorded" 2>/dev/null) ;;
   *pidof*) echo 5151 ;;
+  *logcat\ -d\ -b\ events*) cat "$FAKE_DIR/events" 2>/dev/null ;;
   *input\ tap*)
     echo "fake adb: tap ${*: -2}"
     rm -f "$FAKE_DIR/dialog"
@@ -520,6 +530,12 @@ ios=FAKE-UDID
       "!kapy_ai_sheet_test.dart passed, but" 'progress:its app gone, Close app pressed' \
       "summary:- Android showed Kapy Notes' \"isn't responding\" dialog again for the ANR at 08:26:20" \
       'progress:done, exit 0' 'restarts:0' &
+    # A new ANR whose drop box entry comes after its dialog is still new.
+    TESTS='phone_home kapy_ai_sheet' check android-new-anr-late-in-the-drop-box emulator-5554 'anr anr-late' 0 2 45 \
+      "::warning::Kapy Notes isn't responding at phone_home_test.dart" \
+      "::warning::Kapy Notes isn't responding at kapy_ai_sheet_test.dart" \
+      "::warning::kapy_ai_sheet_test.dart passed, but Kapy Notes wasn't responding 1 time(s) during it" \
+      '!dialog again' 'saved:anr-kapy_ai_sheet-2/anr/anr_2026-12-26-08-26-20-123' 'progress:done, exit 0' &
     # The app's own dialog before a file is the app hanging, which its tests report.
     BEFORE='echo "  mCurrentFocus=Window{4a1f u0 Application Not Responding: com.kapybara.kapynotes}" > dialog' \
       check android-apps-own-dialog-is-left-to-its-tests emulator-5554 'pass' 0 1 20 '!Unhealthy emulator' 'restarts:0' &
