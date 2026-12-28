@@ -1267,6 +1267,18 @@ class NoteEditorState extends State<NoteEditor>
     _scheduleKeyboardRetry();
   }
 
+  /// Puts the caret at [offset] and scrolls it to the middle of the note,
+  /// unless it shows already, as the find does a match: a note opened at the
+  /// words Quick find found, or at a task's line.
+  void showCaretAt(int offset) {
+    if (!mounted) return;
+    final at = offset.clamp(0, _controller.text.length);
+    if (!widget.readOnly) {
+      _controller.selection = TextSelection.collapsed(offset: at);
+    }
+    _reveal(at, () => mounted);
+  }
+
   /// Lets go of the keyboard, and of the one a closing menu is about to hand
   /// back to this editor.
   void releaseKeyboard() => _focusNode.unfocus();
@@ -12414,11 +12426,7 @@ class _DailySeparatorFormatter extends TextInputFormatter {
     }
 
     final separated = pendingSeparatorLine == null
-        ? DailySeparator.append(
-            value.text,
-            previousEdit,
-            displayTime: displayTime,
-          )
+        ? DailySeparator.append(value.text, editedAt, displayTime: displayTime)
         : DailySeparator.appendLine(value.text, pendingSeparatorLine);
     _pendingSeparatorLine = null;
     if (separated == value.text) return value;
@@ -12466,7 +12474,7 @@ class _DailySeparatorFormatter extends TextInputFormatter {
     final separated = pendingSeparatorLine == null
         ? DailySeparator.append(
             oldValue.text,
-            previousEdit,
+            editedAt,
             displayTime: displayTime,
           )
         : DailySeparator.appendLine(oldValue.text, pendingSeparatorLine);

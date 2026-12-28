@@ -17,6 +17,22 @@ Note noteWith({
 );
 
 void main() {
+  test('the words found are where they first are on the line that holds the '
+      'most of them (KAP-1049)', () {
+    final note = noteWith(
+      body:
+          'Trip\nBook the hotel in Lisbon\nA day in Cascais, by train\n'
+          'Cascais again',
+    );
+    final cascais = note.body.indexOf('Cascais');
+    expect(note.matchOffset('cascais'), cascais);
+    expect(note.matchOffset('train cascais'), cascais);
+    expect(note.matchOffset('LISBON'), note.body.indexOf('Lisbon'));
+    expect(note.matchOffset('"in cascais"'), note.body.indexOf('in Cascais'));
+    expect(note.matchOffset('Porto'), isNull);
+    expect(note.matchOffset(''), isNull);
+  });
+
   test('global terms can span a title and a deeply nested note line', () {
     final note = noteWith(
       body:

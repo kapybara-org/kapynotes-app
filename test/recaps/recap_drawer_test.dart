@@ -116,7 +116,7 @@ void main() {
     await open(tester, w.month);
 
     expect(text('November recap'), findsOneWidget);
-    expect(text('This month so far · 1 to 30\u00A0November'), findsOneWidget);
+    expect(text('This month so far · 1 to 17\u00A0November'), findsOneWidget);
     for (final label in ['November', '2026']) {
       expect(text(label), findsOneWidget);
     }
@@ -177,7 +177,7 @@ void main() {
     expect(text('2026 recap'), findsOneWidget);
     expect(text('Uses 3 Kapy AI credits'), findsOneWidget);
     expect(
-      text('This year so far · 1\u00A0January to 31\u00A0December'),
+      text('This year so far · 1\u00A0January to 17\u00A0November'),
       findsOneWidget,
     );
     await tester.tap(text('November'));
@@ -239,7 +239,8 @@ void main() {
         periodOf(DateTime(2026, 12, 2), RecapKind.year),
         today: DateTime(2026, 12, 2),
       ),
-      'This year so far · 1\u00A0January to 31\u00A0December',
+      'This year so far · 1\u00A0January to 2\u00A0December',
+      reason: 'up to today while it lasts (KAP-1049)',
     );
     expect(
       recapSpan(
@@ -558,7 +559,7 @@ void main() {
       tester.getTopLeft(text('Ask Kapy AI')).dy,
       closeTo(tester.getTopLeft(text('Create recap')).dy, 1),
     );
-    expect(text('This month so far · 1 to 30\u00A0November'), findsOneWidget);
+    expect(text('This month so far · 1 to 17\u00A0November'), findsOneWidget);
   });
 
   testWidgets('on a desktop its buttons lift by their fill alone', (

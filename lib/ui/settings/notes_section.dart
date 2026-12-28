@@ -242,7 +242,7 @@ extension _NotesSection on _SettingsDialogState {
           'Adds a dated line when a new day begins',
           value: prefs.dailySeparatorsEnabled,
           onChanged: (value) => prefs.dailySeparatorsEnabled = value,
-          byDefault: true,
+          byDefault: false,
           keywords: [
             'daily separators',
             'date',
@@ -305,8 +305,8 @@ extension _NotesSection on _SettingsDialogState {
           note: touch
               ? 'A note takes its first tag’s colour. Touch and hold to '
                     'reorder.'
-              : 'A note takes its first tag’s colour. Drag to reorder '
-                    'everywhere. Only you see your tags.',
+              : 'A note takes its first tag’s colour. Drag to reorder. '
+                    'Only you see your tags.',
         ),
       _Group(
         'Deleting',
@@ -317,7 +317,7 @@ extension _NotesSection on _SettingsDialogState {
             'Deleted notes wait in Recently deleted for 30 days',
             value: prefs.askBeforeDeleting,
             onChanged: (value) => prefs.askBeforeDeleting = value,
-            byDefault: true,
+            byDefault: !AppPlatform.isDesktop,
             keywords: [
               'ask before deleting notes',
               'delete',
@@ -329,7 +329,10 @@ extension _NotesSection on _SettingsDialogState {
             ],
           ),
         ],
-        note: touch
+        note: AppPlatform.isDesktop
+            ? 'Deleted notes wait in Recently deleted for 30 days. A note '
+                  'shared with others always asks.'
+            : touch
             ? 'Deleted notes wait in Recently deleted for 30 days.'
             : 'Deleted notes wait in Recently deleted for 30 days. Deleting '
                   'several at once always asks.',

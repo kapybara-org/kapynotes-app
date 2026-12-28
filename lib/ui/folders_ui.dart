@@ -16,7 +16,7 @@ import 'compact_icon_button.dart';
 import 'context_menu.dart';
 import 'editor/editor_context_menu.dart';
 import 'editor_panes.dart' show NoteDragData, NoteDraggable;
-import 'notebook_actions.dart' show showCoverPopover;
+import 'notebook_actions.dart' show deleteNotebook, showCoverPopover;
 import 'notebook_cover.dart' show NotebookMark, lookOf;
 import 'notes_list.dart' show PickBox;
 import 'notes_list.dart' show NoteListRowFace, PhoneCardFace;
@@ -24,7 +24,6 @@ import 'sidebar.dart' show PhoneDayHeading;
 import 'tag_ui.dart' show TagPopover, notesCount;
 import 'touch_sheet.dart';
 import 'empty_state.dart';
-import 'tonal_button.dart';
 
 TextStyle _chrome(
   double size,
@@ -1071,9 +1070,9 @@ List<List<KapyMenuAction>> folderActions({bool newInside = true}) => [
     ),
   ],
   [
-    const KapyMenuAction(
+    KapyMenuAction(
       value: 'delete',
-      label: 'Delete notebook…',
+      label: AppPlatform.isDesktop ? 'Delete notebook' : 'Delete notebook…',
       icon: KapyIcons.deleteOutlined,
       destructive: true,
     ),
@@ -1143,7 +1142,7 @@ Future<bool> runFolderAction(
     case 'cover':
       return showCoverPopover(context, spot, store, folder.id);
     case 'delete':
-      await _deleteFolder(context, store, notes, folder);
+      await deleteNotebook(context, store, notes, folder);
   }
   return true;
 }
@@ -1188,55 +1187,6 @@ Future<void> _nameFolderAt(
           onCancel: () => Navigator.of(context).pop(),
         ),
       ),
-    ),
-  );
-}
-
-/// Asks once, deletes, and offers Undo, which puts the folder back with
-/// whatever is still in it. Nothing in it is deleted: it moves up a level.
-Future<void> _deleteFolder(
-  BuildContext context,
-  FolderStore store,
-  List<Note> notes,
-  Folder folder,
-) {
-  final tree = store.tree;
-  final held = tree.notesIn(notes, folder.id).length;
-  final folders = tree.childrenOf(folder.id).length;
-  final into = _placeName(tree, folder.parentId);
-  final what = _contents(held, folders);
-  final content = switch ((held, folders)) {
-    (0, 0) => 'It’s empty.',
-    (1, 0) => 'Its note moves to $into.',
-    (0, 1) => 'Its notebook moves to $into.',
-    _ => 'Its ${what.join(' and ')} move to $into.',
-  };
-  return showDialog<void>(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: Text('Delete “${folder.name}”?'),
-      content: Text(content),
-      actions: [
-        QuietTextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          key: const ValueKey('folder-delete-confirm'),
-          style: KapyTheme.destructiveButton(context),
-          onPressed: () {
-            store.delete(folder.id);
-            Toast.show(
-              context,
-              'Deleted “${folder.name}”',
-              action: 'Undo',
-              onAction: () => store.restore(folder.id),
-            );
-            Navigator.of(context).pop();
-          },
-          child: const Text('Delete'),
-        ),
-      ],
     ),
   );
 }
@@ -1750,13 +1700,6 @@ class _FolderPickerState extends State<_FolderPicker> {
     },
   );
 }
-
-/// What a folder holds, as "6 notes" and "1 folder", leaving out a kind it
-/// has none of.
-List<String> _contents(int notes, int folders) => [
-  if (notes > 0) notesCount(notes),
-  if (folders > 0) folders == 1 ? '1 notebook' : '$folders notebooks',
-];
 
 /// Whether Add notes is open over a folder's page too narrow to keep it
 /// beside the notes: only once the page's own Add notes asks for it, until

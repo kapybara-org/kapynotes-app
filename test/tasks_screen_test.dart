@@ -62,6 +62,7 @@ void main() {
     ThemeData? theme,
     bool phone = false,
     ValueChanged<String>? onOpenNote,
+    ValueChanged<TaskItem>? onOpenTask,
     VoidCallback? onOpenDone,
     ValueChanged<TaskFilter>? onFilter,
     NoteDayStore? days,
@@ -82,6 +83,7 @@ void main() {
         addFocus: addFocus,
         labelOf: (note) => note.title,
         onOpenNote: onOpenNote ?? (_) {},
+        onOpenTask: onOpenTask,
         onOpenDone: onOpenDone ?? () {},
         onFilter: onFilter,
         newTaskShortcut: '⌘N',
@@ -1513,6 +1515,26 @@ void main() {
       await settle(tester);
       expect(item('Pay the rent').dotted, isTrue);
       await settle(tester);
+    });
+
+    testWidgets("a window's Open in Notes opens the note at the task, not as "
+        'a note opened from the list (KAP-1049)', (tester) async {
+      await setUpTasks(tester, errands);
+      final notes = <String>[];
+      final tasks = <String>[];
+      await pumpScreen(
+        tester,
+        onOpenNote: notes.add,
+        onOpenTask: (item) => tasks.add(item.words),
+      );
+      await hoverOn(tester, find.text('Pay the rent'));
+      await tester.tap(find.byTooltip('More'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('task-menu-Open in Notes')));
+      await settle(tester);
+
+      expect(tasks, ['Pay the rent']);
+      expect(notes, isEmpty);
     });
 
     testWidgets('an Up next row offers Clear pick, from a right-click', (

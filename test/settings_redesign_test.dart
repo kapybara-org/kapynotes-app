@@ -665,8 +665,8 @@ void main() {
     );
     expect(
       find.text(
-        'Deleted notes wait in Recently deleted for 30 days. Deleting several '
-        'at once always asks.',
+        'Deleted notes wait in Recently deleted for 30 days. A note shared '
+        'with others always asks.',
       ),
       findsOneWidget,
       reason: 'what deleting keeps is said in the group footer',

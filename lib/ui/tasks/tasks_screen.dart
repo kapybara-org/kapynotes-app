@@ -164,8 +164,9 @@ class TasksScreen extends StatefulWidget {
   final String Function(Note note) labelOf;
   final ValueChanged<String> onOpenNote;
 
-  /// Opens a task's note at the task's line, from a phone's Task sheet.
-  /// Without it the page opens the note as [onOpenNote] does.
+  /// Opens a task's note at the task's line: from a phone's Task sheet, and
+  /// from a window's Open in Notes for a task. Without it the page opens the
+  /// note as [onOpenNote] does.
   final ValueChanged<TaskItem>? onOpenTask;
 
   /// Opens the Calendar at a day: Show in Calendar in a timed task's
@@ -358,6 +359,12 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
   void _hideNote() {
     widget.notePanel?.hide();
     _listFocus.requestFocus();
+  }
+
+  /// A window's Open in Notes for a task: its note, at the task's line.
+  void _openInNotes(TaskItem item) {
+    final open = widget.onOpenTask;
+    open == null ? widget.onOpenNote(item.note.id) : open(item);
   }
 
   /// A task's mark: its note beside the list, at the task, the words
@@ -631,7 +638,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
         close();
         // A window opens the note in Notes, as Open in Notes does; a phone
         // opens it at the task's line.
-        widget.phone ? _openNoteAt(item) : widget.onOpenNote(item.note.id);
+        widget.phone ? _openNoteAt(item) : _openInNotes(item);
       },
       onRemove: () {
         close();
@@ -695,7 +702,8 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
       onTick: onTick,
       openTask: widget.phone || item.line.done ? null : () => _openSheet(item),
       showNote: () => _openNoteAt(item),
-      openInNotes: () => widget.onOpenNote(item.note.id),
+      openInNotes: () =>
+          widget.phone ? widget.onOpenNote(item.note.id) : _openInNotes(item),
       edit: card ? null : () => setState(() => _editingId = item.id),
       upNext: upNext,
       doingNow: doingNow,

@@ -52,13 +52,38 @@ void main() {
     expect(prefs.resultsVisible, isTrue);
     expect(prefs.hiddenFolderVisible, isTrue);
     expect(prefs.readyToTypeOnOpen, isTrue);
-    expect(prefs.dailySeparatorsEnabled, isTrue);
+    expect(prefs.dailySeparatorsEnabled, isFalse);
     expect(prefs.spellCheckEnabled, isTrue);
     expect(prefs.writingFont, WritingFont.clean);
     expect(prefs.editorTextScale, LayoutPrefs.defaultEditorTextScale);
     expect(prefs.appTextSize, AppTextSize.standard);
     expect(prefs.transparencyEnabled, isFalse);
     expect(prefs.timeZoneId, isNull);
+  });
+
+  test('a date line each day is off on a new install, and stays on where '
+      'the app was used before and never turned it off (KAP-1049)', () {
+    final fresh = _MemoryStore();
+    expect((LayoutPrefs(fresh)..load()).dailySeparatorsEnabled, isFalse);
+    // Kept, so the welcome note this install makes next changes nothing.
+    fresh.data['onboarding.v1'] = 1;
+    expect((LayoutPrefs(fresh)..load()).dailySeparatorsEnabled, isFalse);
+
+    for (final key in ['onboarding.v1', 'notes.v2', 'notes.v1']) {
+      final before = _MemoryStore()
+        ..data[key] = key == 'onboarding.v1' ? 1 : [];
+      expect(
+        (LayoutPrefs(before)..load()).dailySeparatorsEnabled,
+        isTrue,
+        reason: key,
+      );
+      expect(before.data['dailySeparators.v1'], isTrue);
+    }
+
+    final turnedOff = _MemoryStore()
+      ..data['notes.v2'] = []
+      ..data['dailySeparators.v1'] = false;
+    expect((LayoutPrefs(turnedOff)..load()).dailySeparatorsEnabled, isFalse);
   });
 
   test('window, divider, and daily-section preferences survive reload', () {
@@ -228,8 +253,13 @@ void main() {
     expect((LayoutPrefs(store)..load()).hiddenFolderVisible, isFalse);
   });
 
-  test('deleting a note asks by default, and a no survives a launch', () {
+  test('deleting a note asks by default only off a computer, and a no '
+      'survives a launch (KAP-1049)', () {
     final store = _MemoryStore();
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    expect((LayoutPrefs(_MemoryStore())..load()).askBeforeDeleting, isFalse);
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
     final prefs = LayoutPrefs(store)..load();
     expect(prefs.askBeforeDeleting, isTrue);
 
@@ -792,7 +822,8 @@ void main() {
       expect(prefs.caretIn('n2'), isNull);
     });
 
-    test('is not offered back on another day, and is thrown away', () {
+    test("is not offered back as today's on another day, but is kept as "
+        'where the note was last left (KAP-1049)', () {
       final yesterday = DateTime.now().subtract(const Duration(days: 1));
       final store = _MemoryStore()
         ..data['caret.v1'] = {
@@ -801,9 +832,33 @@ void main() {
       final prefs = LayoutPrefs(store)..load();
 
       expect(prefs.caretIn('n1'), isNull);
-      // And not merely refused: a position nothing will ever offer back is
-      // what would otherwise grow this map for the life of the install.
-      expect(store.data['caret.v1'], isEmpty);
+      expect(prefs.lastCaretIn('n1'), 42);
+      expect(prefs.lastCaretIn('n2'), isNull);
+
+      // Put back at the same place, it is today's again.
+      prefs.rememberCaret('n1', 42);
+      expect(prefs.caretIn('n1'), 42);
+    });
+
+    test('only the most recently left are kept', () {
+      final now = DateTime.now();
+      final store = _MemoryStore()
+        ..data['caret.v1'] = {
+          for (var i = 0; i < LayoutPrefs.keptCarets + 5; i++)
+            'n$i': [
+              i,
+              now.subtract(Duration(minutes: i)).millisecondsSinceEpoch,
+            ],
+        };
+      final prefs = LayoutPrefs(store)..load();
+
+      expect(prefs.lastCaretIn('n0'), 0);
+      expect(
+        prefs.lastCaretIn('n${LayoutPrefs.keptCarets - 1}'),
+        LayoutPrefs.keptCarets - 1,
+      );
+      expect(prefs.lastCaretIn('n${LayoutPrefs.keptCarets}'), isNull);
+      expect(store.data['caret.v1'], hasLength(LayoutPrefs.keptCarets));
     });
 
     test('a record this version cannot read is dropped, not thrown on', () {

@@ -4377,9 +4377,8 @@ total to usd''';
     expect(field.controller.text, 'Earlier today\n\nMore');
   });
 
-  testWidgets('starts a dated section only on the first new-day append', (
-    tester,
-  ) async {
+  testWidgets('starts a section dated when its words were begun, only on the '
+      'first new-day append (KAP-1049)', (tester) async {
     final previousEdit = DateTime(2026, 9, 1, 21, 42);
     await tester.pumpWidget(
       harness(
@@ -4398,7 +4397,7 @@ total to usd''';
     await tester.enterNote('Yesterday\n\nT');
     await tester.pumpAndSettle();
 
-    expect(field.controller.text, 'Yesterday\n\n// ─ 1 Sep · 21:42 ─\nT');
+    expect(field.controller.text, 'Yesterday\n\n// ─ 2 Sep · 00:01 ─\nT');
   });
 
   testWidgets('uses the selected time zone for a new-day append', (
@@ -4421,7 +4420,7 @@ total to usd''';
     await tester.pumpAndSettle();
 
     final field = tester.widget<NoteField>(noteField);
-    expect(field.controller.text, 'Late entry\n\n// ─ 1 Sep · 23:30 ─\nN');
+    expect(field.controller.text, 'Late entry\n\n// ─ 2 Sep · 00:30 ─\nN');
   });
 
   testWidgets('skipped days produce only one separator when typing resumes', (
@@ -4442,7 +4441,7 @@ total to usd''';
     await tester.pumpAndSettle();
 
     final text = tester.widget<NoteField>(noteField).controller.text;
-    expect(text, 'Last entry\n\n// ─ 1 Sep · 21:42 ─\nBack again');
+    expect(text, 'Last entry\n\n// ─ 5 Sep · 08:15 ─\nBack again');
     expect(RegExp(r'^// ─', multiLine: true).allMatches(text), hasLength(1));
   });
 

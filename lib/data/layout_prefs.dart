@@ -13,6 +13,8 @@ import '../core/system_region.dart';
 import 'check_in_prefs.dart';
 import 'daily_separator.dart';
 import 'local_store.dart';
+import 'notes_store.dart';
+import 'onboarding.dart';
 import 'time_zones.dart';
 
 /// How the user wants grouped numbers written, including deferring to the
@@ -317,10 +319,11 @@ class LayoutPrefs extends ChangeNotifier {
   int get focusModeHints => _focusModeHints;
   bool get hiddenFolderVisible => _hiddenFolderVisible;
 
-  /// Whether deleting one note asks first. Turned off by the question's own
-  /// "Don't ask again", and back on from Settings. Deleting several notes at
-  /// once asks whatever this says. Kept on this device, as every other
-  /// preference here is.
+  /// Whether deleting notes asks first, besides the questions that always
+  /// come: for good, a note shared with others, and Kapy AI's deletes. Off
+  /// on a computer, where Undo brings a deleted note back, until the person
+  /// turns it on in Settings; on elsewhere, until the question's own "Don't
+  /// ask again". Kept on this device, as every other preference here is.
   bool get askBeforeDeleting => _askBeforeDeleting;
 
   /// Whether the app sends its anonymous daily usage count (UsageCounts).
@@ -379,6 +382,24 @@ class LayoutPrefs extends ChangeNotifier {
   bool readyToTypeOnOpenFor({required bool touch}) =>
       _readyToTypeOnOpen ?? !touch;
   bool get dailySeparatorsEnabled => _dailySeparatorsEnabled;
+
+  /// A date line each day: off on a new install, and on, as it always was,
+  /// on one that had the app before and never turned it off. Settled and kept
+  /// on the first launch that asks, before the welcome note makes a new
+  /// install look like an old one.
+  bool _readDailySeparators() {
+    if (_store.read<bool>(_dailySeparatorsKey) case final chosen?) {
+      return chosen;
+    }
+    final before = [
+      Onboarding.storeKey,
+      NotesStore.storeKey,
+      NotesStore.legacyStoreKey,
+    ].any((key) => _store.read<Object>(key) != null);
+    _store.putNow(_dailySeparatorsKey, before);
+    return before;
+  }
+
   bool get spellCheckEnabled => _spellCheckEnabled;
 
   /// Name new notes from what is in them, where a model on the device can.
@@ -627,7 +648,8 @@ class LayoutPrefs extends ChangeNotifier {
           const <String>[],
     );
     _hiddenFolderVisible = _store.read<bool>(_hiddenFolderVisibleKey) ?? true;
-    _askBeforeDeleting = _store.read<bool>(_askBeforeDeletingKey) ?? true;
+    _askBeforeDeleting =
+        _store.read<bool>(_askBeforeDeletingKey) ?? !AppPlatform.isDesktop;
     _shareUsageCounts = _store.read<bool>(_shareUsageCountsKey) ?? true;
     final grouping = _store.read<String>(_notesGroupingKey);
     _notesGrouping = NotesGrouping.values.firstWhere(
@@ -655,7 +677,7 @@ class LayoutPrefs extends ChangeNotifier {
     );
     _windowPosition = _readWindowPosition();
     _readyToTypeOnOpen = _store.read<bool>(_readyToTypeOnOpenKey);
-    _dailySeparatorsEnabled = _store.read<bool>(_dailySeparatorsKey) ?? true;
+    _dailySeparatorsEnabled = _readDailySeparators();
     _spellCheckEnabled = _store.read<bool>(_spellCheckKey) ?? true;
     _autoTitlesEnabled =
         _store.read<bool>(_autoTitlesKey) ?? autoTitlesByDefault;
@@ -1026,6 +1048,9 @@ class LayoutPrefs extends ChangeNotifier {
         : null;
   }
 
+  /// Where the caret was last left in [noteId], whatever the day.
+  int? lastCaretIn(String noteId) => _carets[noteId]?.offset;
+
   /// Records where the caret is, to be offered back by [caretIn].
   ///
   /// Written through the coalescing [LocalStore.put] rather than [putNow]:
@@ -1033,8 +1058,13 @@ class LayoutPrefs extends ChangeNotifier {
   /// note body it belongs to, and the two should cost the same.
   void rememberCaret(String noteId, int offset) {
     final existing = _carets[noteId];
-    if (existing != null && existing.offset == offset) return;
-    _carets[noteId] = (offset: offset, at: DateTime.now());
+    final now = DateTime.now();
+    if (existing != null &&
+        existing.offset == offset &&
+        DailySeparator.isSameDay(existing.at, now, displayTime: displayTime)) {
+      return;
+    }
+    _carets[noteId] = (offset: offset, at: now);
     _store.put(_caretKey, _caretsToJson());
     // No notifyListeners: nothing on screen is drawn from this, and telling
     // the whole app the cursor moved would rebuild the sidebar on every key.
@@ -1058,19 +1088,23 @@ class LayoutPrefs extends ChangeNotifier {
     _store.put(_keyboardRoomKey, Map.of(_keyboardRooms));
   }
 
-  /// Drops yesterday's positions, which [caretIn] would refuse anyway.
+  /// How many notes keep where their caret was last left, the most recently
+  /// left: [lastCaretIn] offers it back on any day.
+  static const keptCarets = 200;
+
+  /// Drops all but the [keptCarets] most recent positions.
   ///
-  /// Called from [load], and that is enough to bound the map: what survives
-  /// is the notes touched today, and a note deleted since is one entry that
-  /// expires at midnight rather than something to go hunting for.
+  /// Called from [load], and that is enough to bound the map: a note deleted
+  /// since is one entry that falls off the end rather than something to go
+  /// hunting for.
   void _pruneCarets() {
-    final now = DateTime.now();
-    final before = _carets.length;
-    _carets.removeWhere(
-      (id, caret) =>
-          !DailySeparator.isSameDay(caret.at, now, displayTime: displayTime),
-    );
-    if (_carets.length != before) _store.put(_caretKey, _caretsToJson());
+    if (_carets.length <= keptCarets) return;
+    final newest = _carets.entries.toList()
+      ..sort((a, b) => b.value.at.compareTo(a.value.at));
+    _carets
+      ..clear()
+      ..addEntries(newest.take(keptCarets));
+    _store.put(_caretKey, _caretsToJson());
   }
 
   Map<String, Object?> _caretsToJson() => {

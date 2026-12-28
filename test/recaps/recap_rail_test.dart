@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/period_scope.dart';
@@ -834,6 +835,22 @@ void main() {
         const Size(24, 24),
       );
       semantics.dispose();
+    });
+
+    testWidgets('resting the pointer on it says the same (KAP-1049)', (
+      tester,
+    ) async {
+      final app = TimelineApp()..sample();
+      await app.pump(tester, phone: false);
+      await _tall(tester, 6000);
+      final icon = _key('recap-icon-month-2026-10-1');
+      await _reach(tester, icon);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(location: Offset.zero);
+      await mouse.moveTo(tester.getCenter(icon));
+      await tester.pumpAndSettle(const Duration(seconds: 1));
+      expect(find.text('Make a recap of October'), findsOneWidget);
     });
 
     for (final phone in [true, false]) {

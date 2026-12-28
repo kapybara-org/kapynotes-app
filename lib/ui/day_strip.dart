@@ -1037,15 +1037,15 @@ class DayLeads extends InheritedWidget {
 /// The page's day in the toolbar row (Liquid Glass, Final M1): "‹ Fri 21
 /// Nov ›" at rest, where ‹ and › step a day.
 ///
-/// Pointed at for [openDelay], clicked or focused, it grows leftwards from
-/// its right edge into the navigator, "Nov ⌄ ‹ Thu 20 · Fri 21 · Sat 22 ›",
-/// each day with a dot for each of its notes up to three, floating over what
-/// is beside it so nothing moves; short of room back to the row's start
-/// ([RowStart]) it takes a shorter form rather than reach under the rail or
-/// the list. "Nov ⌄" opens the month. It closes
-/// [closeDelay] after the pointer leaves it, unless the month is open or the
-/// keyboard is inside it; Escape closes it and leaves the keyboard on the
-/// date. ← and → step a day while the keyboard is on it.
+/// Clicked or focused, never merely pointed at (resting the pointer on it
+/// says what a click does), it grows leftwards from its right edge into the
+/// navigator, "Nov ⌄ ‹ Thu 20 · Fri 21 · Sat 22 ›", each day with a dot for
+/// each of its notes up to three, floating over what is beside it so nothing
+/// moves; short of room back to the row's start ([RowStart]) it takes a
+/// shorter form rather than reach under the rail or the list. "Nov ⌄" opens
+/// the month. It closes [closeDelay] after the pointer leaves it, unless the
+/// month is open or the keyboard is inside it; Escape closes it and leaves
+/// the keyboard on the date. ← and → step a day while the keyboard is on it.
 class DayNavigator extends StatefulWidget {
   const DayNavigator({
     super.key,
@@ -1070,7 +1070,6 @@ class DayNavigator extends StatefulWidget {
   final DateTime? Function(Note note)? ownDay;
   final int firstWeekday;
 
-  static const Duration openDelay = Duration(milliseconds: 120);
   static const Duration closeDelay = Duration(milliseconds: 400);
 
   /// How wide it stands at rest in [rest] form at the start of the row, in
@@ -1327,21 +1326,12 @@ class _DayNavigatorState extends State<DayNavigator> {
 
   void _enter() {
     _pointed = true;
-    if (_open) {
-      _timer?.cancel();
-      return;
-    }
     _timer?.cancel();
-    _timer = Timer(DayNavigator.openDelay, () => _setOpen(true));
   }
 
   void _exit() {
     _pointed = false;
-    if (_open) {
-      _closeSoon();
-    } else {
-      _timer?.cancel();
-    }
+    if (_open) _closeSoon();
   }
 
   void _close() {
@@ -1423,6 +1413,14 @@ class _DayNavigatorState extends State<DayNavigator> {
           onPressed: () => _step(by),
         );
 
+    Widget weekTip(Widget date, {bool live = true}) => live
+        ? Tooltip(
+            message: 'Show the week',
+            excludeFromSemantics: true,
+            child: date,
+          )
+        : date;
+
     // The date at rest; [live] false is its place-holder, with no keys.
     Widget restRow({bool live = true}) => ExcludeFocusTraversal(
       child: Row(
@@ -1435,28 +1433,31 @@ class _DayNavigatorState extends State<DayNavigator> {
               KapyIcons.chevronLeftRounded,
               -1,
             ),
-          GestureDetector(
-            key: live ? const ValueKey('day-strip-date') : null,
-            behavior: HitTestBehavior.opaque,
-            onTap: () {
-              _focus.requestFocus();
-              _setOpen(true);
-            },
-            child: MouseRegion(
-              cursor: SystemMouseCursors.click,
-              child: Container(
-                height: ChromeCapsule.inner,
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                alignment: Alignment.center,
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  style: _chrome(
-                    13,
-                    16,
-                    FontWeight.w500,
-                    palette.textPrimary,
-                  ).copyWith(fontFeatures: _figures),
+          weekTip(
+            live: live,
+            GestureDetector(
+              key: live ? const ValueKey('day-strip-date') : null,
+              behavior: HitTestBehavior.opaque,
+              onTap: () {
+                _focus.requestFocus();
+                _setOpen(true);
+              },
+              child: MouseRegion(
+                cursor: SystemMouseCursors.click,
+                child: Container(
+                  height: ChromeCapsule.inner,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  alignment: Alignment.center,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    style: _chrome(
+                      13,
+                      16,
+                      FontWeight.w500,
+                      palette.textPrimary,
+                    ).copyWith(fontFeatures: _figures),
+                  ),
                 ),
               ),
             ),
@@ -1472,28 +1473,30 @@ class _DayNavigatorState extends State<DayNavigator> {
       ),
     );
 
-    Widget inlineDay() => GestureDetector(
-      key: const ValueKey('day-strip-date'),
-      behavior: HitTestBehavior.opaque,
-      onTap: () {
-        _focus.requestFocus();
-        _setOpen(true);
-      },
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: Container(
-          height: ChromeCapsule.inner,
-          padding: const EdgeInsets.only(left: 6, right: 8),
-          alignment: Alignment.center,
-          child: Text(
-            SidebarTimestamp.dayAndDate(shown),
-            maxLines: 1,
-            style: _chrome(
-              13,
-              16,
-              FontWeight.w500,
-              palette.textPrimary,
-            ).copyWith(fontFeatures: _figures),
+    Widget inlineDay() => weekTip(
+      GestureDetector(
+        key: const ValueKey('day-strip-date'),
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          _focus.requestFocus();
+          _setOpen(true);
+        },
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: Container(
+            height: ChromeCapsule.inner,
+            padding: const EdgeInsets.only(left: 6, right: 8),
+            alignment: Alignment.center,
+            child: Text(
+              SidebarTimestamp.dayAndDate(shown),
+              maxLines: 1,
+              style: _chrome(
+                13,
+                16,
+                FontWeight.w500,
+                palette.textPrimary,
+              ).copyWith(fontFeatures: _figures),
+            ),
           ),
         ),
       ),

@@ -3858,7 +3858,7 @@ void main() {
               onSelect: (_) {},
               onArchive: (_) {},
               onDelete: (_) {},
-              asksBeforeDeleting: asks,
+              asksBeforeDeleting: (_) => asks,
               sharing: bob.sharing,
               windowBar: const SizedBox(),
             ),

@@ -413,18 +413,15 @@ void main() {
     expect(picked(), ['Fifth', 'Fourth', 'Third']);
 
     // Its Delete, done as VoiceOver does it, picks the row and deletes it
-    // with the picks.
+    // with the picks, at once, since Undo brings them back.
     final first = node('First');
     first.owner!.performAction(
       first.id,
       SemanticsAction.customAction,
-      actions('First')['Delete 4 notes…'],
+      actions('First')['Delete 4 notes'],
     );
-    await tester.pumpAndSettle();
-    expect(picked(), ['Fifth', 'Fourth', 'Third', 'First']);
-    expect(find.text('Delete 4 notes?'), findsOneWidget);
-    await shot(tester, 'picked-delete');
-    await tester.tap(find.byKey(const ValueKey('confirm-delete')), kind: mouse);
+    await tester.pump();
+    expect(find.text('Delete 4 notes?'), findsNothing);
     // The toast goes after 3 s, so it is looked for as it arrives rather
     // than once everything has settled.
     final toast = find.text('Moved 4 notes to Recently deleted');
@@ -1421,7 +1418,9 @@ void main() {
     final pointer = await tester.createGesture(kind: mouse);
     await pointer.addPointer(location: spot - const Offset(24, 0));
     await pointer.moveTo(spot);
-    await Future<void>.delayed(const Duration(milliseconds: 600));
+    await Future<void>.delayed(
+      NotePreview.rest + const Duration(milliseconds: 500),
+    );
     await tester.pumpAndSettle();
     expect(card, findsOneWidget);
     expect(

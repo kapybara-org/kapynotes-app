@@ -43,7 +43,9 @@ class TagMarks extends InheritedWidget {
 
 /// A note's tags as dots, side by side: 6 px, 2 apart on the Mac and the
 /// desktops and 4 apart on phones, where a list may space them wider. A tag
-/// with no colour is a hollow dot.
+/// with no colour is a hollow dot on a phone and a grey one with a pointer,
+/// where a ring would read as the to-do pie; there the pointer resting on
+/// them names every tag.
 class TagDots extends StatelessWidget {
   const TagDots({super.key, required this.tags, this.spacing});
 
@@ -64,14 +66,22 @@ class TagDots extends StatelessWidget {
     return shown == 0 ? 0 : size * shown + gap * (shown - 1);
   }
 
+  /// What resting on the dots says: every tag, not only those shown.
+  static String named(List<TagMark> tags) =>
+      'Tagged: ${tags.map((tag) => tag.name).join(', ')}';
+
   @override
   Widget build(BuildContext context) {
-    return Row(
+    final pointer = AppPlatform.hasPointer;
+    final dots = Row(
       mainAxisSize: MainAxisSize.min,
       spacing: spacing ?? gap,
       children: [
-        for (final tag in tags.take(most)) TagDot(tag.colour, size: size),
+        for (final tag in tags.take(most))
+          TagDot(tag.colour, size: size, solid: pointer),
       ],
     );
+    if (!pointer || tags.isEmpty) return dots;
+    return Tooltip(message: named(tags), child: dots);
   }
 }

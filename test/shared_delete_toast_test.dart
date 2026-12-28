@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/app.dart';
@@ -173,6 +174,30 @@ void main() {
       find.text('Moved to Recently deleted, and 1 removed from your notes'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('on a computer a note shared with others asks before it goes, '
+      'without offering to stop asking', (tester) async {
+    await signIn(tester);
+    await shareBothWays(tester);
+    await pumpShared(tester);
+    expect(prefs.askBeforeDeleting, isFalse);
+
+    await tester.tap(
+      find.widgetWithText(NoteRow, 'Trip budget'),
+      buttons: kSecondaryButton,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Delete note…'), findsOneWidget, reason: 'it will ask');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+
+    await deletePicked(tester, ['Trip budget']);
+    expect(find.text('Delete note?'), findsOneWidget);
+    expect(find.text('Don’t ask again'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('confirm-delete')));
+    await tester.pumpAndSettle();
+    expect(find.text('Moved to Recently deleted'), findsOneWidget);
   });
 
   testWidgets('a pick of notes shared with you only says they left your '

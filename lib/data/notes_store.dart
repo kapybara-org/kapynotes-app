@@ -34,8 +34,13 @@ import 'writing_streak.dart';
 /// exactly as they always have, so opening the app costs no crypto; sealing
 /// happens in the sync layer, on the way out.
 class NotesStore extends ChangeNotifier {
-  static const String _key = 'notes.v2';
-  static const String _legacyKey = 'notes.v1';
+  static const String _key = storeKey;
+  static const String _legacyKey = legacyStoreKey;
+
+  /// Where the notes are kept, and where builds before it kept them: an
+  /// install that holds either has had the app before.
+  static const String storeKey = 'notes.v2';
+  static const String legacyStoreKey = 'notes.v1';
   static const String _pinnedKey = 'pinnedNoteIds.v1';
   static const String _calculationsHiddenKey = 'calculationsHiddenNoteIds.v1';
   static const String _writingDaysKey = 'writingDays.v1';

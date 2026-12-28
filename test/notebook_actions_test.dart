@@ -1426,6 +1426,40 @@ void main() {
       );
     });
 
+    test("on a computer, its toast says in two short lines where what was "
+        'in it is now', () async {
+      await notes.load();
+      final all = notes.search('');
+      expect(
+        deletedNotebookWords(folders.tree, all, work),
+        'Deleted “Work”. Its notes are in Notes, its notebooks in Notebooks.',
+      );
+      expect(
+        deletedNotebookWords(folders.tree, all, clients),
+        'Deleted “Clients”. Its note is in Work.',
+      );
+      expect(
+        deletedNotebookWords(folders.tree, all, trips),
+        'Deleted “Trips”. Its note is in Notes.',
+      );
+      folders.file(['groceries'], clients.id);
+      final lisbon = folders.create('Lisbon', parentId: clients.id)!;
+      expect(
+        deletedNotebookWords(folders.tree, all, clients),
+        'Deleted “Clients”. Its notes and notebooks are in Work.',
+      );
+      expect(
+        deletedNotebookWords(folders.tree, all, lisbon),
+        'Deleted “Lisbon”',
+      );
+      folders.file(['groceries', 'invoice'], null);
+      folders.create('Porto', parentId: clients.id);
+      expect(
+        deletedNotebookWords(folders.tree, all, clients),
+        'Deleted “Clients”. Its 2 notebooks are in Work.',
+      );
+    });
+
     testWidgets('asks first in plain words, then deletes it, and Undo puts '
         'it back with everything in it', (tester) async {
       await _pump(tester);

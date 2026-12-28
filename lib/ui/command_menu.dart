@@ -42,10 +42,12 @@ sealed class CommandChoice {
   const CommandChoice();
 }
 
-/// Open a note or a drawing where it lives.
+/// Open a note or a drawing where it lives, at [at] in its text where the
+/// words searched for are there.
 class OpenNoteChoice extends CommandChoice {
-  const OpenNoteChoice(this.note);
+  const OpenNoteChoice(this.note, {this.at});
   final Note note;
+  final int? at;
 }
 
 /// Show a folder in the tab in front.
@@ -604,22 +606,23 @@ class _CommandMenuState extends State<CommandMenu> {
 
   /// A note as a result. The note new tasks go into opens Tasks, which
   /// shows what it holds.
-  _Line _noteRow(Note note, {String? detail, bool asNote = true}) => _Line.row(
-    icon: !asNote
-        ? KapyIcons.tasksOutlined
-        : note.isHidden
-        ? KapyIcons.lockRounded
-        : note.isDrawing
-        ? KapyIcons.penRounded
-        : KapyIcons.noteOutlined,
-    title: note.name,
-    detail: detail,
-    trailing: _date(note),
-    noteId: note.id,
-    choice: asNote
-        ? OpenNoteChoice(note)
-        : const GoToChoice(LibrarySpace.tasks),
-  );
+  _Line _noteRow(Note note, {String? detail, int? at, bool asNote = true}) =>
+      _Line.row(
+        icon: !asNote
+            ? KapyIcons.tasksOutlined
+            : note.isHidden
+            ? KapyIcons.lockRounded
+            : note.isDrawing
+            ? KapyIcons.penRounded
+            : KapyIcons.noteOutlined,
+        title: note.name,
+        detail: detail,
+        trailing: _date(note),
+        noteId: note.id,
+        choice: asNote
+            ? OpenNoteChoice(note, at: at)
+            : const GoToChoice(LibrarySpace.tasks),
+      );
 
   _Line _taskRow(TaskItem task) => _Line.row(
     icon: KapyIcons.tasksOutlined,
@@ -1065,7 +1068,12 @@ class _CommandMenuState extends State<CommandMenu> {
       if (_shows(_Scope.notes) && written.isNotEmpty) ...[
         const _Line.heading('Notes'),
         for (final note in written.take(CommandMenu.perKind))
-          _noteRow(note, detail: note.matchSnippet(text), asNote: listed(note)),
+          _noteRow(
+            note,
+            detail: note.matchSnippet(text),
+            at: note.matchOffset(text),
+            asNote: listed(note),
+          ),
       ],
       if (all && tree != null && folders.isNotEmpty) ...[
         const _Line.heading('Notebooks'),

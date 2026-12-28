@@ -1269,6 +1269,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           ?.id,
     );
     if (moved && _pickedDay != day) _pickedDay = null;
+    if (picked) {
+      _dayChosen = day;
+    } else if (moved && _dayChosen != day) {
+      _dayChosen = null;
+    }
     return moved;
   }
 
@@ -1286,11 +1291,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   /// Gives [id], a note just made, the day shown, where that isn't today: it
-  /// is written on the day picked.
+  /// is written on the day picked. On a computer only a day the person
+  /// picked, in the week or its month ([_dayChosen]): a day shown because a
+  /// note of it was opened is no pick, and the note is today's.
   void _writeOnShownDay(String id) {
     if (widget.days == null) return;
     final day = _shownDate;
-    if (day != _todayShown) widget.days?.startOn(id, day);
+    if (day != _todayShown && (!AppPlatform.isDesktop || day == _dayChosen)) {
+      widget.days?.startOn(id, day);
+    }
   }
 
   /// Coming back to the app on a day after the one it last started on does
@@ -1860,6 +1869,22 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
+  /// The results key: hides or shows every result. Hidden, nothing on the
+  /// page says where they went, so a toast does, with the way back. Shown
+  /// again by the key, the toast's offer is done, and goes.
+  void _toggleResults() {
+    widget.prefs.toggleResults();
+    if (widget.prefs.resultsVisible) return Toast.withdraw(_showResults);
+    Toast.show(
+      context,
+      'Results hidden',
+      action: 'Show',
+      onAction: _showResults,
+    );
+  }
+
+  void _showResults() => widget.prefs.resultsVisible = true;
+
   /// With Kapy AI switched off, what was shared goes into a note, as the
   /// quick option Add to a note puts it.
   Future<void> _addSharedToNote(List<XFile> files, {String? words}) =>
@@ -2358,7 +2383,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
     return DailySeparator.append(
       note.body,
-      note.updatedAt,
+      now,
       displayTime: widget.prefs.displayTime,
     );
   }
@@ -3869,7 +3894,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           _openFolder(folder.id, behind: false);
         }
       case 'delete':
-        unawaited(confirmDeleteNotebook(context, store, _folderNotes, folder));
+        unawaited(deleteNotebook(context, store, _folderNotes, folder));
     }
   }
 
@@ -3926,6 +3951,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// notes. Null while none is.
   DateTime? _pickedDay;
 
+  /// The day the person last picked in the week or its month, the one shown
+  /// already included, until another day is shown. Null while the day shown
+  /// came with a note opened from it, or is today.
+  DateTime? _dayChosen;
+
   /// The note a desktop's list opens its folded month and year for: one
   /// opened from search, a link, a task or Pinned. A note opened
   /// any other way leaves them folded, the card holding its day outlined.
@@ -3939,6 +3969,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Picking the day shown already changes nothing while it has tabs of its
   /// own; with none, its notes open.
   void _pickDay(DateTime day, List<Note> notes) {
+    _dayChosen = day;
     if (day == _shownDate && _dayHasTabs) return;
     setState(() {
       _leavePinned();
@@ -4146,6 +4177,26 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           : LibrarySpace.notes,
     );
     _select(id);
+  }
+
+  /// On a computer, opens [id] with its caret at [at], brought to the middle
+  /// of the note: where Quick find found its words, or a task's line.
+  void _openNoteAt(String id, int at) {
+    widget.prefs.rememberCaret(id, at);
+    _scrolled.remove(id);
+    _openTaskNote(id);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _selectedId == id) _mountedEditorFor(id)?.showCaretAt(at);
+    });
+  }
+
+  /// Opens [id] from the Calendar or Tasks where it was last left, its caret
+  /// there even on a later day, rather than at its end.
+  void _openWhereLeft(String id, void Function(String id) open) {
+    if (widget.prefs.lastCaretIn(id) case final at?) {
+      widget.prefs.rememberCaret(id, at);
+    }
+    open(id);
   }
 
   /// Opens Tasks with [taskId]'s Details, as a tapped reminder asks.
@@ -4723,13 +4774,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Recently deleted on every device it syncs to, and one already there
   /// goes for good, behind [_deleteNow]'s question. A note somebody else
   /// shares with this account only leaves its own notes. A question goes
-  /// first; it offers not to be asked again, and Settings asks it again.
-  Future<void> _deleteNote(String id) async {
+  /// first while the person wants one ([LayoutPrefs.askBeforeDeleting]),
+  /// offering not to be asked again, and on a computer always for a note
+  /// shared with others and for Kapy AI's step ([ask]). Otherwise Undo is
+  /// the way back.
+  Future<void> _deleteNote(String id, {bool ask = false}) async {
     final note = widget.notes.byId(id);
     if (note == null || !_canRemoveNote(note)) return;
     final owner = _sharedBy(note);
     if (note.isTrashed && owner == null) return _deleteNow([id]);
-    if (widget.prefs.askBeforeDeleting) {
+    final always = AppPlatform.isDesktop && (ask || _sharedWithOthers(note));
+    if (always || widget.prefs.askBeforeDeleting) {
       final title = note.name.trim();
       final name = title.isEmpty ? 'this note' : '"$title"';
       final confirmed = await _confirmDelete(
@@ -4741,12 +4796,23 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   'once they are up to date. $owner and '
                   "everyone it's shared with keep it.",
         action: owner == null ? 'Delete' : 'Remove',
-        canStopAsking: true,
+        canStopAsking: !always,
       );
       if (!confirmed || !mounted) return;
     }
     _forget([id]);
   }
+
+  /// Whether deleting [note] asks first, as [_deleteNote] does when no
+  /// step of Kapy AI's asked for it, so its menu item ends in an ellipsis.
+  bool _asksToDelete(Note note) =>
+      widget.prefs.askBeforeDeleting ||
+      (AppPlatform.isDesktop && _sharedWithOthers(note));
+
+  /// Whether [note] is in a space shared with other people, theirs or this
+  /// account's: deleting it asks first, whatever Settings says.
+  bool _sharedWithOthers(Note note) =>
+      widget.account?.sharing?.spaceOf(note)?.isTeam ?? false;
 
   /// Who owns [note]'s shared space, when that is somebody else. Only they
   /// delete it for everyone; here it only leaves this account's notes.
@@ -4791,14 +4857,26 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _forget(ids);
   }
 
-  /// Deletes picked notes. One goes as its row's Delete does, asking only if
-  /// the reader still wants to be asked; several always ask, with how many.
+  /// Deletes picked notes. One goes as its row's Delete does; several ask,
+  /// with how many, except on a computer when none of them is shared with
+  /// others and the person doesn't want to be asked: those go with Undo.
   Future<void> _deletePicked(List<String> picked) async {
     if (picked.length == 1) return _deleteNote(picked.single);
     final ids = picked
         .where((id) => _canRemoveNote(widget.notes.byId(id)))
         .toList();
     if (ids.isEmpty) return;
+    final shared = ids.any(
+      (id) => switch (widget.notes.byId(id)) {
+        final note? => _sharedWithOthers(note),
+        null => false,
+      },
+    );
+    if (AppPlatform.isDesktop && !shared && !widget.prefs.askBeforeDeleting) {
+      _forget(ids);
+      _picks.clear();
+      return;
+    }
     final removed = _sharedByOthers(ids);
     final theirs = removed == ids.length;
     final confirmed = await _confirmDelete(
@@ -5611,13 +5689,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     widget.notes.updateDocument(id, body, formats, attachments, edit);
     _saveStatus.edited();
     _namer?.typed(id);
-    if (before != null) _followToToday(before);
+    if (before != null && !AppPlatform.isDesktop) _followToToday(before);
   }
 
-  /// The page follows a note on an earlier day's page that an edit has just
-  /// moved to today: today's tabs come on screen with its tab in front, and
-  /// the editor, the same one, keeps its caret and focus. The day left keeps
-  /// its other tabs, and a note that has a day of its own stays on it.
+  /// On a tablet, the page follows a note on an earlier day's page that an
+  /// edit has just moved to today: today's tabs come on screen with its tab
+  /// in front, and the editor, the same one, keeps its caret and focus. The
+  /// day left keeps its other tabs, and a note that has a day of its own
+  /// stays on it. A computer keeps the page as it is ([_holdingOpenNote]).
   void _followToToday(Note before) {
     final id = before.id;
     final after = widget.notes.byId(id);
@@ -6102,7 +6181,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
     final recaps = widget.recaps;
     return SidebarTimeline(
-      notes: widget.notes.notes,
+      notes: _holdingOpenNote(widget.notes.notes),
       tasks: _taskBoard,
       firstWeekday: firstWeekday(context),
       folds: _recapFolds,
@@ -6929,7 +7008,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             onTick: onTick,
             openTask: open,
             showNote: () => _showTaskInNote(item),
-            openInNotes: () => _openCalendarNote(item.note.id),
+            openInNotes: () => _touchLayout
+                ? _openCalendarNote(item.note.id)
+                : _openNoteAt(item.note.id, item.line.end),
             openInTasks: () => _openCalendarTask(item.id),
           ),
         ),
@@ -7179,8 +7260,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// A note from the calendar, in Notes: from the page, where it lives; from
   /// the panel, beside it, leaving the list as it is.
   void _openCalendarNote(String id) {
-    if (_calendarMode || _touchLayout) return _openTaskNote(id);
-    _openKapySource(id);
+    if (_touchLayout) return _openTaskNote(id);
+    _openWhereLeft(id, _calendarMode ? _openTaskNote : _openKapySource);
   }
 
   /// A task from the calendar, in Tasks, with its Details.
@@ -7660,12 +7741,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void _doCommandChoice(CommandChoice choice) {
     _dismissListOverlay();
     switch (choice) {
-      case OpenNoteChoice(:final note):
+      case OpenNoteChoice(:final note, :final at):
         if (note.isHidden) {
           _select(note.id);
         } else if (note.isDrawing) {
           if (_shownNote(note.id) == null) _showSpace(LibrarySpace.drawings);
           _select(note.id);
+        } else if (at != null && AppPlatform.isDesktop) {
+          _openNoteAt(note.id, at);
         } else {
           _openTaskNote(note.id);
         }
@@ -8148,7 +8231,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         unawaited(_openAddNotes(folder));
       case 'delete':
         unawaited(
-          confirmDeleteNotebook(
+          deleteNotebook(
             context,
             store,
             _folderNotes,
@@ -8564,12 +8647,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       : TaskBoard.listsAsNote(widget.notes.notes);
 
   List<Note> get _visibleNotes {
-    final notes = _filtered(
-      _archiveMode
-          ? widget.notes.searchArchived(_archiveQuery)
-          : _specialMode
-          ? _collection
-          : widget.notes.search(''),
+    final notes = _holdingOpenNote(
+      _filtered(
+        _archiveMode
+            ? widget.notes.searchArchived(_archiveQuery)
+            : _specialMode
+            ? _collection
+            : widget.notes.search(''),
+      ),
+      pinnedFirst: !_archiveMode && !_specialMode,
     );
     if (!_showingPinnedOnly) return notes;
     final pinned = widget.notes.pinnedNoteIds;
@@ -8577,6 +8663,48 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       for (final note in notes)
         if (pinned.contains(note.id)) note,
     ];
+  }
+
+  /// On a computer, the note open and the last change it had when it was
+  /// opened.
+  String? _heldId;
+  DateTime? _heldAt;
+
+  /// On a computer, the open note keeps the place in [notes], newest first
+  /// and with the pinned ones first where [pinnedFirst], it had when it was
+  /// opened: an edit, here or from another device, moves it to the top of
+  /// Today, or of its day, only once another note is opened. The page's day
+  /// and tabs stay as they are, the note's tab with them.
+  List<Note> _holdingOpenNote(List<Note> notes, {bool pinnedFirst = false}) {
+    final id = _selectedId;
+    if (!AppPlatform.isDesktop || id == null) {
+      _heldId = null;
+      return notes;
+    }
+    if (_heldId != id) {
+      _heldId = id;
+      _heldAt = widget.notes.byId(id)?.updatedAt;
+    }
+    final at = _heldAt;
+    final index = notes.indexWhere((note) => note.id == id);
+    if (at == null || index < 0 || !notes[index].updatedAt.isAfter(at)) {
+      return notes;
+    }
+    final held = notes[index].copyWith(updatedAt: at);
+    final rest = [...notes]..removeAt(index);
+    bool pinned(Note note) => pinnedFirst && widget.notes.isPinned(note.id);
+    final heldPinned = pinned(held);
+    var place = rest.length;
+    for (var i = 0; i < rest.length; i++) {
+      final other = rest[i];
+      final otherPinned = pinned(other);
+      if ((heldPinned && !otherPinned) ||
+          (heldPinned == otherPinned && other.updatedAt.isBefore(at))) {
+        place = i;
+        break;
+      }
+    }
+    return [...rest.take(place), held, ...rest.skip(place)];
   }
 
   @override
@@ -8688,7 +8816,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             onToggleSidebar: _toggleList,
             onFocusMode: _touchLayout ? null : _toggleFocusMode,
             onToggleHiddenFolder: () => unawaited(_toggleHiddenFromShortcut()),
-            onToggleResults: widget.prefs.toggleResults,
+            onToggleResults: _toggleResults,
             onToggleAlwaysOnTop: AppPlatform.isDesktop
                 ? widget.prefs.toggleAlwaysOnTop
                 : null,
@@ -8869,7 +8997,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       hiddenMode: _hiddenMode,
                       trashMode: _trashMode,
                       onDelete: _deleteNote,
-                      asksBeforeDeleting: widget.prefs.askBeforeDeleting,
+                      asksBeforeDeleting: _asksToDelete,
                       onDeleteAll: !_trashMode
                           ? () => unawaited(_deleteAllArchived())
                           : _emptiable.isEmpty
@@ -9696,9 +9824,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       if (!mayEdit && note != null && _sharedBy(note) != null)
         KapyMenuAction(
           value: 'delete',
-          label: widget.prefs.askBeforeDeleting
-              ? 'Remove note…'
-              : 'Remove note',
+          label: _asksToDelete(note) ? 'Remove note…' : 'Remove note',
           icon: deleteIcon,
           destructive: true,
         ),
@@ -10066,16 +10192,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             KapyMenuAction(
               value: 'delete',
               label: theirs
-                  ? [
-                      'Remove note',
-                      if (widget.prefs.askBeforeDeleting) '…',
-                    ].join()
+                  ? ['Remove note', if (_asksToDelete(note)) '…'].join()
                   : trashed
                   ? 'Delete now…'
-                  : [
-                      'Delete note',
-                      if (widget.prefs.askBeforeDeleting) '…',
-                    ].join(),
+                  : ['Delete note', if (_asksToDelete(note)) '…'].join(),
               icon: trashed || theirs ? deleteIcon : trashIcon,
               destructive: true,
             ),
@@ -10395,7 +10515,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           addFocus: _taskAddFocus,
           words: _taskWords,
           labelOf: _taskNoteLabel,
-          onOpenNote: _openTaskNote,
+          onOpenNote: (id) => _openWhereLeft(id, _openTaskNote),
+          onOpenTask: (item) => _openNoteAt(item.note.id, item.line.end),
           onOpenDone: _openTasksDone,
           images: widget.notes.blobs,
           displayTime: widget.prefs.displayTime,
@@ -12168,7 +12289,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       hiddenMode: _hiddenMode,
       trashMode: _trashMode,
       onDelete: _deleteNote,
-      asksBeforeDeleting: widget.prefs.askBeforeDeleting,
+      asksBeforeDeleting: _asksToDelete,
       onDeleteAll: !_trashMode
           ? () => unawaited(_deleteAllArchived())
           : _emptiable.isEmpty
@@ -13763,7 +13884,7 @@ class _HomeKapyHost implements KapyHost {
     final id = step.id;
     switch (step.kind) {
       case KapyStepKind.deleteNote when id != null:
-        await _page._deleteNote(id);
+        await _page._deleteNote(id, ask: true);
       case KapyStepKind.hideNote when id != null:
         await _page._hideNote(id);
       case KapyStepKind.shareNote when id != null:
@@ -13772,11 +13893,12 @@ class _HomeKapyHost implements KapyHost {
         final folders = _widget.folders;
         final folder = folders?.tree.byId(id);
         if (folders == null || folder == null) return;
-        await confirmDeleteNotebook(
+        await deleteNotebook(
           _page.context,
           folders,
           _page._folderNotes,
           folder,
+          ask: true,
         );
       case KapyStepKind.deleteTag when id != null:
         final store = _widget.tags;
@@ -13785,7 +13907,7 @@ class _HomeKapyHost implements KapyHost {
             .where((entry) => entry.tag.name.v == id)
             .firstOrNull;
         if (store == null || entry == null) return;
-        await deleteTag(_page.context, store, entry);
+        await deleteTag(_page.context, store, entry, ask: true);
       case KapyStepKind.showHidden:
         if (!_page._hiddenMode) await _page._toggleHiddenNotes();
       case KapyStepKind.signOut:

@@ -19,7 +19,6 @@ import 'package:kapy_notes/data/update_checker.dart';
 import 'package:kapy_notes/data/update_installer.dart';
 import 'package:kapy_notes/ui/chrome_capsule.dart'
     show CapsuleButton, FadesUnder, FirstFit;
-import 'package:kapy_notes/ui/day_strip.dart' show DayNavigator;
 import 'package:kapy_notes/ui/settings_dialog.dart';
 import 'package:kapy_notes/ui/settings_rows.dart';
 import 'package:material_ui/material_ui.dart';
@@ -505,7 +504,10 @@ void main() {
     await mouse.moveTo(
       tester.getCenter(find.byKey(const ValueKey('day-strip-date'))),
     );
-    await tester.pump(DayNavigator.openDelay);
+    await mouse.down(
+      tester.getCenter(find.byKey(const ValueKey('day-strip-date'))),
+    );
+    await mouse.up();
     await tester.pumpAndSettle();
     final navigator = tester.getRect(
       find.byKey(const ValueKey('day-navigator')),
@@ -669,14 +671,17 @@ void main() {
       await mouse.moveTo(
         tester.getCenter(find.byKey(const ValueKey('day-strip-date'))),
       );
-      await tester.pump(DayNavigator.openDelay);
+      await mouse.down(
+        tester.getCenter(find.byKey(const ValueKey('day-strip-date'))),
+      );
+      await mouse.up();
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('day-navigator')), findsOneWidget);
       expect(opacity(), 0);
       expect(ignoring(), isTrue);
 
       await mouse.moveTo(Offset(width / 2, 600));
-      await tester.pump(DayNavigator.closeDelay);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('day-navigator')), findsNothing);
       expect(opacity(), 1);
@@ -702,14 +707,17 @@ void main() {
     await mouse.moveTo(
       tester.getCenter(find.byKey(const ValueKey('day-strip-date'))),
     );
-    await tester.pump(DayNavigator.openDelay);
+    await mouse.down(
+      tester.getCenter(find.byKey(const ValueKey('day-strip-date'))),
+    );
+    await mouse.up();
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('day-navigator')), findsOneWidget);
 
     tester.view.physicalSize = const Size(840, 700);
     await tester.pumpAndSettle();
     await mouse.moveTo(const Offset(420, 600));
-    await tester.pump(DayNavigator.closeDelay);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('day-navigator')), findsNothing);
     expect(restart.evaluate().isNotEmpty, widths[840]);

@@ -2259,7 +2259,7 @@ class KapyTheme {
       Color(0xFFB25C72),
     ],
     floating: Color(0xFFFFFFFF),
-    rowHover: Color(0xFFEFEFEF),
+    rowHover: Color(0xFFEDEDED),
     rowSelected: Color(0xFFE8E8E8),
     line: Color(0xFFE5E5E5),
   );
