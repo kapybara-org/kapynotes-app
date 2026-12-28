@@ -224,15 +224,24 @@ void main() {
       today(),
       DateTime(yesterday.year, yesterday.month, yesterday.day),
     ]);
-    // Picked from its date in the list, which works at any window width;
-    // the week folds into one date button in a narrow window.
+    // Picked from the day in the toolbar, whose three days open from its
+    // date at any window width.
+    if (find.byKey(const ValueKey('day-navigator')).evaluate().isEmpty) {
+      await tester.tap(
+        find.byKey(const ValueKey('day-strip-date')),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+    }
     await tester.tap(
-      find.byWidgetPredicate(
-        (widget) =>
-            widget is NotesGroupHeading &&
-            widget.label == 'Yesterday' &&
-            widget.onTap != null,
-      ),
+      find
+          .byKey(
+            ValueKey(
+              'day-strip-${yesterday.year}-${yesterday.month}-${yesterday.day}',
+            ),
+          )
+          .hitTestable()
+          .first,
       kind: PointerDeviceKind.mouse,
     );
     await tester.pumpAndSettle();
