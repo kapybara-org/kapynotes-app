@@ -586,17 +586,21 @@ class RecapIcon extends StatelessWidget {
         button: true,
         label: words,
         onTap: () => _open(context),
-        child: _Hover(
-          builder: (hovered) => GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () => _open(context),
-            child: DecoratedBox(
-              position: DecorationPosition.foreground,
-              decoration: BoxDecoration(
-                color: hovered ? context.palette.hoverWash : null,
-                shape: BoxShape.circle,
+        child: Tooltip(
+          message: words,
+          excludeFromSemantics: true,
+          child: _Hover(
+            builder: (hovered) => GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => _open(context),
+              child: DecoratedBox(
+                position: DecorationPosition.foreground,
+                decoration: BoxDecoration(
+                  color: hovered ? context.palette.hoverWash : null,
+                  shape: BoxShape.circle,
+                ),
+                child: target,
               ),
-              child: target,
             ),
           ),
         ),
