@@ -643,6 +643,18 @@ void main() {
     expect(await writer().sweep(const {}), 0, reason: 'no folders: no sweep');
   });
 
+  test('a sweep takes a fresh recording at once only when its note was '
+      'deleted for good', () async {
+    now = DateTime.now();
+    final fresh = await _finishedFolder(root);
+    final name = fresh.uri.pathSegments.lastWhere((s) => s.isNotEmpty);
+    final made = writer(withFolders: true);
+    expect(await made.sweep(const {}), 0, reason: 'its half hour');
+    expect(fresh.existsSync(), isTrue);
+    expect(await made.sweep(const {}, {name}), 1);
+    expect(fresh.existsSync(), isFalse);
+  });
+
   test('after a quit, the window being ready places what waited, now there '
       'is room', () async {
     var room = false;

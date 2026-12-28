@@ -460,15 +460,15 @@ class MeetingNotes extends ChangeNotifier {
       if (tracks.folder.path == fresh && !waited) {
         _announced.add(hash);
         // A drain that settled it meanwhile has said Ready already.
-        if (await _canWrite(tracks) &&
-            _announced.contains(hash) &&
-            !_disposed) {
+        final canWrite = await _canWrite(tracks);
+        final notes = canWrite && await _ai() != null;
+        if (canWrite && _announced.contains(hash) && !_disposed) {
           onNews?.call(
             MeetingNoteWriting(
               noteId,
               about,
               left: _timeFor(tracks),
-              notes: await _ai() != null,
+              notes: notes,
             ),
           );
         }

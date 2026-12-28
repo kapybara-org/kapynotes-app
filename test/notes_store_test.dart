@@ -857,6 +857,11 @@ void main() {
     await notes.sweepMeetingFolders();
     expect(released.last, isEmpty, reason: 'handed on once');
 
+    const single = '20261228T102000-0000eeee';
+    notes.delete(meetingNote(single, MeetingNoteStage.done));
+    await notes.sweepMeetingFolders();
+    expect(released.last, {single}, reason: 'one note deleted on its own');
+
     notes.trashAll([old]);
     now = now.add(const Duration(days: 31));
     expect(notes.emptyExpiredTrash(), 1);
