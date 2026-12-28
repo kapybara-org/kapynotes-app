@@ -161,8 +161,10 @@ void main() {
     /// the letter, and closes, each key arriving once.
     /// Without [handBack], the hand-back is off from just before esc, so
     /// only the close itself can lose the keys.
-    /// With [commandSInField] false, no ⌘S in the field: where the list doesn't fit
-    /// beside the page, ⌘S opens it over the page as well.
+    /// With [commandSInField] false, no ⌘S in the field: where the list
+    /// doesn't fit beside the page, ⌘S opens it over the page as well, and
+    /// after a switch back the press may find no key window and go through
+    /// the menus' key equivalents, which tests the test.
     Future<void> findAndClose(
       String where, {
       bool handBack = true,
@@ -261,7 +263,7 @@ void main() {
     await _keys.invokeMethod<void>('activate', {'on': true});
     await settle();
     await inFront();
-    await findAndClose('switched-back');
+    await findAndClose('switched-back', commandSInField: false);
     reset();
     await press('s', _keyS, command: true);
     expect((commandS, listSwitches), (1, 1), reason: 'after a switch back');
