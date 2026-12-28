@@ -44,7 +44,6 @@ abstract final class _Ink {
   static const red = meetingRed;
   static const amber = Color(0xFFF2C14E);
   static const danger = Color(0xFFFF8F92);
-  static const line = Color(0xFF1C1C1E);
   static const rule = Color(0xFF3A3A3C);
   static const edge = Color(0x26FFFFFF);
 }
@@ -418,6 +417,10 @@ class MeetingControlFace extends StatelessWidget {
     _ => _Panel(
       aroundNotch: aroundNotch,
       notchHeight: screen.notchHeight ?? 0,
+      menu: switch (face) {
+        ControlLive(:final menu) || ControlAsking(:final menu) => menu,
+        _ => false,
+      },
       child: _body(context),
     ),
   };
@@ -692,23 +695,16 @@ class MeetingControlFace extends StatelessWidget {
         ],
       ),
       if (line != null) ...[
-        const SizedBox(height: 14),
-        Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: _Ink.line,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const KapyIcon(MeetingIcons.message, size: 16, color: _Ink.mute),
-              const SizedBox(width: 10),
-              Expanded(child: Text(line, style: _style(13, line: 19))),
-            ],
-          ),
+        const SizedBox(height: 16),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const KapyIcon(MeetingIcons.message, size: 16, color: _Ink.mute),
+            const SizedBox(width: 10),
+            Expanded(child: Text(line, style: _style(13, line: 19))),
+          ],
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 16),
         Row(
           children: [
             Text(
@@ -984,31 +980,62 @@ class _Panel extends StatelessWidget {
   const _Panel({
     required this.aroundNotch,
     required this.notchHeight,
+    this.menu = false,
     required this.child,
   });
 
   final bool aroundNotch;
   final double notchHeight;
+
+  /// Holding a menu, whose rows' highlights sit [menuInset] in from its
+  /// edges, their corners sharing its corners' centre.
+  final bool menu;
   final Widget child;
+
+  static const double radius = 24;
+  static const double notchRadius = 26;
+  static const double menuInset = 8;
 
   @override
   Widget build(BuildContext context) => Container(
     width: MeetingControlFace.width,
-    padding: EdgeInsets.fromLTRB(
-      20,
-      aroundNotch ? notchHeight + 4 : 18,
-      20,
-      20,
-    ),
+    padding: menu
+        ? EdgeInsets.fromLTRB(
+            menuInset,
+            aroundNotch ? notchHeight + 4 : menuInset,
+            menuInset,
+            menuInset,
+          )
+        : EdgeInsets.fromLTRB(20, aroundNotch ? notchHeight + 4 : 18, 20, 20),
     decoration: _shell(
       context,
       radius: aroundNotch
-          ? const BorderRadius.vertical(bottom: Radius.circular(26))
-          : BorderRadius.circular(24),
+          ? const BorderRadius.vertical(bottom: Radius.circular(notchRadius))
+          : BorderRadius.circular(radius),
       aroundNotch: aroundNotch,
     ),
-    child: Material(type: MaterialType.transparency, child: child),
+    child: Material(
+      type: MaterialType.transparency,
+      child: _MenuCorner(
+        radius: (aroundNotch ? notchRadius : radius) - menuInset,
+        child: child,
+      ),
+    ),
   );
+}
+
+/// The radius a menu row's highlight takes inside a [_Panel].
+class _MenuCorner extends InheritedWidget {
+  const _MenuCorner({required this.radius, required super.child});
+
+  final double radius;
+
+  static double of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_MenuCorner>()?.radius ??
+      _Panel.radius - _Panel.menuInset;
+
+  @override
+  bool updateShouldNotify(_MenuCorner oldWidget) => radius != oldWidget.radius;
 }
 
 /// Recording around the notch: the dot and the time to its left, the level
@@ -1558,10 +1585,12 @@ class _MenuItem extends StatelessWidget {
       child: ExcludeSemantics(
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(_MenuCorner.of(context)),
           child: Container(
             height: 44,
-            padding: const EdgeInsets.only(left: 6),
+            padding: const EdgeInsets.symmetric(
+              horizontal: 20 - _Panel.menuInset,
+            ),
             child: Row(
               children: [
                 KapyIcon(
