@@ -105,8 +105,8 @@ bool accessibilityTextSize(BuildContext context) =>
     MediaQuery.textScalerOf(context).scale(17) > 17 * 1.35;
 
 /// The person's text size for [text] in [style], made smaller only as far
-/// as its widest word needs to fit [width]: at the accessibility sizes one
-/// long word can be wider than a narrow screen, and it shrinks rather than
+/// as its widest word needs to fit [width]: at a larger size one long word
+/// can be wider than a narrow screen or segment, and it shrinks rather than
 /// breaks.
 TextScaler wholeWordScaler(
   BuildContext context,
@@ -148,9 +148,9 @@ final class _ShrunkTextScaler extends TextScaler {
   int get hashCode => Object.hash(device, by);
 }
 
-/// [text] as a [Text] that, at the accessibility sizes, shrinks only as far
-/// as its widest word needs to fit its width (see [wholeWordScaler]), and
-/// is a plain [Text] at every other size.
+/// [text] as a [Text] that, at any larger text size, shrinks only as far as
+/// its widest word needs to fit its width (see [wholeWordScaler]), and is a
+/// plain [Text] at the normal size.
 class WholeWordText extends StatelessWidget {
   const WholeWordText(
     this.text, {
@@ -167,7 +167,7 @@ class WholeWordText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!accessibilityTextSize(context)) {
+    if (!textEnlarged(context)) {
       return Text(
         text,
         style: style,

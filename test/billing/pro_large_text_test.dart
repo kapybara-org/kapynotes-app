@@ -597,11 +597,13 @@ Future<void> _toThePro(WidgetTester tester) async {
     step++
   ) {
     final quiet = find.byKey(const ValueKey('onboarding-not-now'));
-    await tester.tap(
-      quiet.evaluate().isEmpty
-          ? find.byKey(const ValueKey('onboarding-primary'))
-          : quiet,
-    );
+    final button = quiet.evaluate().isEmpty
+        ? find.byKey(const ValueKey('onboarding-primary'))
+        : quiet;
+    // At the accessibility sizes the buttons scroll with the words.
+    await tester.ensureVisible(button);
+    await tester.pumpAndSettle();
+    await tester.tap(button);
     await tester.pumpAndSettle();
   }
   expect(find.text('Write without limits'), findsOneWidget);

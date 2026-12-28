@@ -16,6 +16,7 @@ import 'package:kapy_notes/ui/settings_rows.dart';
 import 'package:kapy_notes/ui/theme_cards.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'support/large_text_screens.dart';
 import 'support/store_updates.dart';
 
 class MemoryFakeStore extends LocalStore {
@@ -625,4 +626,46 @@ void main() {
     }
     expect(find.byKey(const ValueKey('appearance-preview')), findsNothing);
   });
+
+  // KAP-1060: Speech to text's choices never break a word at a larger
+  // text size on the smallest phones.
+  for (final screen in phoneScreens.where(
+    (s) => s.size.width <= 375 && s.scale > 1,
+  )) {
+    testWidgets('phone Speech to text reads whole: $screen', (tester) async {
+      useScreen(tester, screen);
+      final overflows = Overflows();
+      await _pumpPhone(
+        tester,
+        size: screen.size,
+        voicePrefs: VoicePrefs(store)..load(),
+      );
+      await _openSettings(tester);
+      final voice = find.byKey(const ValueKey('settings-section-voice'));
+      await tester.scrollUntilVisible(
+        voice,
+        100,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(voice);
+      await tester.pumpAndSettle();
+      final place = find.byKey(const ValueKey('transcribe-with'));
+      await tester.scrollUntilVisible(
+        place,
+        100,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.pumpAndSettle();
+      final unread = await unreadable(
+        tester,
+        place,
+        scrolling: find.byType(Scrollable).last,
+      );
+      // Only the choices' words: the Voice notes page's value row above
+      // them is short of room on the 320 phone at 200%, as before this.
+      overflows.stop();
+      expect(unread, isEmpty);
+    });
+  }
 }
