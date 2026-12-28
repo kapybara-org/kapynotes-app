@@ -2791,8 +2791,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   );
   bool _focusTipShown = false;
 
-  /// Kapy's one peek from the caret a day, shared by every tab and pane.
-  late final KapyPeekDay _kapyPeekDay = KapyPeekDay(
+  /// Kapy's one peek from the caret a day, and its one look-in from the
+  /// page's corner, each shared by every tab and pane.
+  late final KapyPeekDay _kapyPeekDay = KapyPeekDay.cursor(
+    widget.store,
+    today: () => WritingStreak.dayOf(_todayShown),
+  );
+  late final KapyPeekDay _kapyPagePeekDay = KapyPeekDay.page(
     widget.store,
     today: () => WritingStreak.dayOf(_todayShown),
   );
@@ -13172,6 +13177,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           lastUpdatedAt: note.updatedAt,
           idlePeekHeld: () => _kapyAi?.answering ?? false,
           cursorPeekDay: _kapyPeekDay,
+          pagePeekDay: _kapyPagePeekDay,
           dailySeparatorsEnabled: widget.prefs.dailySeparatorsEnabled,
           paperStyle: widget.prefs.paperStyle,
           pageWidth: widget.prefs.pageWidth,
@@ -13293,6 +13299,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           lastUpdatedAt: note.updatedAt,
           idlePeekHeld: () => _kapyAi?.answering ?? false,
           cursorPeekDay: _kapyPeekDay,
+          pagePeekDay: _kapyPagePeekDay,
           dailySeparatorsEnabled: widget.prefs.dailySeparatorsEnabled,
           paperStyle: widget.prefs.paperStyle,
           pageWidth: widget.prefs.pageWidth,

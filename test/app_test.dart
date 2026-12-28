@@ -13227,7 +13227,7 @@ void main() {
     await tester.pump(NoteEditor.kapyPeekIdleDelay);
     await tester.pump();
     expect(peek, findsOneWidget);
-    expect(store.data[KapyPeekDay.storeKey], WritingStreak.dayOf(notes.now()));
+    expect(store.data[KapyPeekDay.cursorKey], WritingStreak.dayOf(notes.now()));
     await tester.pump(KapyCursorPeek.defaultDuration);
     await tester.pumpAndSettle();
 

@@ -53,7 +53,7 @@ keeps lib/billing/trial_notice.dart: when the trial notice was shown
 keeps lib/calendar/calendar_prefs.dart: calendar settings
 keeps lib/data/editor_workspace.dart: which notes are open in tabs
 keeps lib/data/focus_tip.dart: a hint shown once
-keeps lib/data/kapy_peek_day.dart: the day Kapy last peeked from the cursor
+keeps lib/data/kapy_peek_day.dart: the days Kapy last peeked, from the cursor and from the page's corner
 keeps lib/data/layout_prefs.dart: settings, one value per key
 keeps lib/data/onboarding.dart: how far the introduction got
 keeps lib/data/rates.dart: exchange rates, fetched again
