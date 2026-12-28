@@ -8,6 +8,7 @@ import '../../calendar/calendar_model.dart';
 import '../../calendar/calendar_region.dart';
 import '../../calendar/calendar_source.dart';
 import '../../calendar/calendar_times.dart';
+import '../../core/haptics.dart';
 import '../../core/theme.dart';
 import 'calendar_day.dart';
 import 'calendar_details.dart';
@@ -1053,6 +1054,12 @@ class _DayColumn extends StatelessWidget {
 
     return DragTarget<CalendarDrag>(
       key: ValueKey('calendar-hours-${day.toIso8601String()}'),
+      onMove: (details) {
+        final box = context.findRenderObject() as RenderBox?;
+        if (box == null) return;
+        final y = box.globalToLocal(details.offset).dy;
+        CalendarDraggable._over(day, _minuteAt(y, hour));
+      },
       onAcceptWithDetails: (details) {
         final box = context.findRenderObject() as RenderBox?;
         if (box == null) return;
@@ -1061,6 +1068,7 @@ class _DayColumn extends StatelessWidget {
           day,
           minute: _minuteAt(box.globalToLocal(details.offset).dy, hour),
         );
+        Haptics.dropped();
       },
       builder: (context, candidates, _) => LayoutBuilder(
         builder: (context, box) => GestureDetector(
@@ -1488,9 +1496,20 @@ class CalendarDraggable extends StatelessWidget {
           ),
         ),
         childWhenDragging: Opacity(opacity: 0.4, child: child),
+        onDragEnd: (_) => _slot = null,
         child: child,
       ),
     );
+  }
+
+  /// Where the carried item would land: a day, and a quarter hour on it or
+  /// null for All day. Reaching a new one is felt once.
+  static (DateTime, int?)? _slot;
+
+  static void _over(DateTime day, int? minute) {
+    if (_slot == (day, minute)) return;
+    _slot = (day, minute);
+    Haptics.movedOver();
   }
 }
 
@@ -1537,15 +1556,16 @@ class _AllDay extends StatelessWidget {
               Expanded(
                 child: DragTarget<CalendarDrag>(
                   key: ValueKey('calendar-all-day-${day.toIso8601String()}'),
-                  onAcceptWithDetails: (details) =>
-                      switch ((details.data, args.actions.taskOnDay)) {
-                        (TaskDrag(:final task), final onDay?) => onDay(
-                          context,
-                          task,
-                          day,
-                        ),
-                        _ => args.drop(details.data, day),
-                      },
+                  onMove: (_) => CalendarDraggable._over(day, null),
+                  onAcceptWithDetails: (details) {
+                    switch ((details.data, args.actions.taskOnDay)) {
+                      case (TaskDrag(:final task), final onDay?):
+                        onDay(context, task, day);
+                      default:
+                        args.drop(details.data, day);
+                    }
+                    Haptics.dropped();
+                  },
                   builder: (context, candidates, _) => Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 3,

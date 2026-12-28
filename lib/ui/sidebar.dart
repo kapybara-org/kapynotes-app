@@ -9,6 +9,7 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/haptics.dart';
 import '../core/platform.dart';
 import '../core/theme.dart';
 import '../core/toast.dart';
@@ -4792,6 +4793,7 @@ class _NoteRowState extends State<NoteRow> {
   /// to see whether the finger moves: let go in place, the menu opens, as
   /// one opened under the finger would take it from the drag.
   void _held(BuildContext context, LongPressStartDetails details) {
+    Haptics.held();
     if (!widget.lifts) {
       unawaited(_showContextMenu(context, details.globalPosition));
       return;

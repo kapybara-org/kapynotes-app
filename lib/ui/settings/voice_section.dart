@@ -203,7 +203,10 @@ extension _VoiceSection on _SettingsDialogState {
               const SizedBox(height: 12),
               InkWell(
                 key: const ValueKey('voice-live-wifi-only'),
-                onTap: () => setDialogState(() => wifiOnly = !wifiOnly),
+                onTap: () {
+                  setDialogState(() => wifiOnly = !wifiOnly);
+                  Haptics.switched();
+                },
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   child: Row(

@@ -23,6 +23,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../fake_kapy_ai.dart';
 import '../golden_test.dart' show pumpForGolden;
+import '../support/haptics.dart';
 import '../test_fonts.dart';
 import 'calendar_harness.dart';
 
@@ -515,6 +516,25 @@ void main() {
       await tester.pumpAndSettle();
       expect(lit(tester), PhoneTab.calendar);
       expect(key('phone-calendar-day-2026-9-8'), findsOneWidget);
+    }, variant: onIPhone);
+
+    testWidgets('each week the strip turns to is felt once as a selection '
+        'tick', (tester) async {
+      await phone(tester);
+      await tester.tap(key('bar-calendar'));
+      await tester.pumpAndSettle();
+      final felt = listenForHaptics();
+
+      final week = key('phone-calendar-week');
+      await tester.fling(week, const Offset(240, 0), 1500);
+      await tester.pumpAndSettle();
+      await tester.fling(week, const Offset(-240, 0), 1500);
+      await tester.pumpAndSettle();
+      expect(felt, [Felt.selection, Felt.selection]);
+
+      await tester.tap(key('phone-calendar-day-2026-9-2'));
+      await tester.pumpAndSettle();
+      expect(felt, hasLength(2), reason: 'a tap on a day is silent');
     }, variant: onIPhone);
 
     // KAP-913: the day ran on under the bar and showed through its glass,

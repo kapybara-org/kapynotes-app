@@ -34,6 +34,7 @@ import '../../calc/keyword_help.dart';
 import '../../crdt/text_diff.dart';
 import '../../crdt/text_merge.dart';
 import '../../core/editor_font.dart';
+import '../../core/haptics.dart';
 import '../../core/note_link.dart';
 import '../../core/platform.dart';
 import '../../core/platform_spell_check.dart';
@@ -3495,7 +3496,7 @@ class NoteEditorState extends State<NoteEditor>
     ContextMenuController.removeAny();
     _cardDrag = _CardDrag(line, lift);
     GestureBinding.instance.pointerRouter.addRoute(lift.pointer, _followCard);
-    unawaited(HapticFeedback.mediumImpact());
+    Haptics.pickedUp();
     overlay.insert(_cardLayer = OverlayEntry(builder: _cardDragLayer));
     _placeCard();
   }
@@ -3540,7 +3541,7 @@ class NoteEditorState extends State<NoteEditor>
           : gap;
       if (next != drag.gap) {
         drag.gap = next;
-        if (next != null) unawaited(HapticFeedback.selectionClick());
+        if (next != null) Haptics.movedOver();
       }
       _scrollForCard(y, box.size.height);
     }
@@ -3605,7 +3606,9 @@ class NoteEditorState extends State<NoteEditor>
       return;
     }
     final gap = drag.gap;
-    if (gap != null) _moveCard(drag.line, gap);
+    if (gap == null) return;
+    _moveCard(drag.line, gap);
+    Haptics.dropped();
   }
 
   void _releaseCardDrag() {
@@ -5940,6 +5943,7 @@ class NoteEditorState extends State<NoteEditor>
       _controller.value = toggleMarkdownTask(unmoved, task.box);
       _focusNode.requestFocus();
       if (!task.checked) _celebrateCheck(field, event.position);
+      if (task.checked) Haptics.unticked();
       return;
     }
     final checkboxStart = _checkboxAt(field, event.position, offset);
@@ -5959,6 +5963,7 @@ class NoteEditorState extends State<NoteEditor>
       // Only on the way in. Unticking something is a correction, and a
       // correction that throws confetti is mocking you.
       if (wasUnchecked) _celebrateCheck(field, event.position);
+      if (!wasUnchecked) Haptics.unticked();
       return;
     }
 
@@ -6053,6 +6058,7 @@ class NoteEditorState extends State<NoteEditor>
   /// than ticking a single stray item.
   void _celebrateCheck(NoteFieldState field, Offset tapPosition) {
     if (!mounted) return;
+    Haptics.ticked();
     final checklist = _checklist();
     final finale = checklist.done == checklist.total && checklist.total >= 2;
     Celebrate.at(context, tapPosition);

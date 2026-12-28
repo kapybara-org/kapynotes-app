@@ -31,6 +31,7 @@ import 'package:kapy_notes/ui/editor/note_editor.dart';
 import 'package:kapy_notes/ui/editor/results_gutter.dart';
 import 'package:kapy_notes/ui/editor/editor_context_menu.dart';
 
+import 'support/haptics.dart';
 import 'support/note_driver.dart';
 import 'test_fonts.dart';
 
@@ -338,6 +339,24 @@ void main() {
     await tester.pump();
     expect(find.byKey(Celebrate.burstKey), findsNothing);
     await tester.pumpAndSettle();
+  });
+
+  testWidgets('a tick is felt as a light tap and an untick as a selection '
+      'tick, each once', (tester) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    final felt = listenForHaptics();
+    await tester.pumpWidget(harness('☐ milk\n☐ bread', autofocus: true));
+    await tester.pumpAndSettle();
+    final topLeft = tester.getTopLeft(noteField);
+
+    await tester.tapAt(topLeft + const Offset(6, 14));
+    await tester.pumpAndSettle();
+    expect(felt, [Felt.light]);
+
+    await tester.tapAt(topLeft + const Offset(6, 14));
+    await tester.pumpAndSettle();
+    expect(felt, [Felt.light, Felt.selection]);
   });
 
   testWidgets('finishing a checklist keeps its confetti but not Kapy', (

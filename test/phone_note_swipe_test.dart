@@ -25,6 +25,7 @@ import 'app_test.dart' show MemoryStore;
 import 'kapy_icon_finder.dart';
 import 'test_fonts.dart';
 import 'support/ask_bar.dart';
+import 'support/haptics.dart';
 
 /// Wed 19 Nov 2025, 9:41.
 final _now = DateTime(2025, 11, 19, 9, 41);
@@ -504,28 +505,13 @@ void main() {
       expect(notes.byId('budget')!.isArchived, isTrue);
     });
 
-    testWidgets('has no tick on Android', (tester) async {
+    testWidgets('ticks once on Android too', (tester) async {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.android;
-      final ticks = <Object?>[];
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        SystemChannels.platform,
-        (call) async {
-          if (call.method == 'HapticFeedback.vibrate') {
-            ticks.add(call.arguments);
-          }
-          return null;
-        },
-      );
-      addTearDown(
-        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-          SystemChannels.platform,
-          null,
-        ),
-      );
+      final ticks = listenForHaptics(busy: false);
       await pump(tester);
       await _swipeAcross(tester, 'Budget');
       expect(notes.byId('budget')!.isArchived, isTrue);
-      expect(ticks, isEmpty);
+      expect(ticks, [Felt.light]);
     });
 
     testWidgets('a second drag while the row slides out still archives', (

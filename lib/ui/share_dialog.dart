@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../billing/billing.dart';
+import '../core/haptics.dart';
 import '../core/platform.dart';
 import '../core/popup_keyboard.dart';
 import '../core/theme.dart';
@@ -310,6 +311,7 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
             ? 'Shared with ${_nameOf(addresses.single)}'
             : 'Shared with ${addresses.length} people';
       });
+      Haptics.succeeded();
     });
   }
 
@@ -1195,6 +1197,7 @@ class _SpaceShareSheetState extends State<_SpaceShareSheet> {
       await _sharing.invite(space.id, email, role: _role);
       _email.clear();
       if (mounted) setState(() => _notice = 'Invitation sent to $email');
+      Haptics.succeeded();
     });
   }
 
@@ -2713,7 +2716,12 @@ class _LinkRow extends StatelessWidget {
                   label: 'Invite link',
                   child: GestureDetector(
                     key: const ValueKey('share-link-switch'),
-                    onTap: enabled ? () => onToggle(!on) : null,
+                    onTap: enabled
+                        ? () {
+                            onToggle(!on);
+                            Haptics.switched();
+                          }
+                        : null,
                     behavior: HitTestBehavior.opaque,
                     child: _LinkSwitch(value: on, enabled: enabled),
                   ),

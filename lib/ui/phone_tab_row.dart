@@ -4,10 +4,9 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
-import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:material_ui/material_ui.dart';
 
-import '../core/platform.dart';
+import '../core/haptics.dart';
 import '../core/theme.dart';
 import '../data/note.dart';
 import 'compact_icon_button.dart';
@@ -314,11 +313,7 @@ class _PhoneTabRowState extends State<PhoneTabRow>
       _area.currentContext?.findRenderObject() as RenderBox?;
 
   void _lift(Note note, LongPressStartDetails details) {
-    if (AppPlatform.isIOS) {
-      unawaited(HapticFeedback.lightImpact());
-    } else {
-      unawaited(Feedback.forLongPress(context));
-    }
+    Haptics.pickedUp();
     setState(() {
       _lifted = note.id;
       _holdAt = details.globalPosition;
@@ -381,6 +376,7 @@ class _PhoneTabRowState extends State<PhoneTabRow>
       if (index < widths.length) at += _slot(widths[index]);
       before++;
     }
+    if (place != drag.to) Haptics.movedOver();
     setState(
       () => _drag = (id: drag.id, finger: finger, grab: drag.grab, to: place),
     );
@@ -416,6 +412,7 @@ class _PhoneTabRowState extends State<PhoneTabRow>
         _holdAt = null;
       });
       widget.onMove(drag.id, drag.to);
+      Haptics.dropped();
       return;
     }
     final area = _areaBox;

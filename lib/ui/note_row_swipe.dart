@@ -2,10 +2,9 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../core/platform.dart';
+import '../core/haptics.dart';
 import '../core/theme.dart';
 import 'back_entry.dart';
 import 'page_turn.dart';
@@ -164,7 +163,7 @@ class _NoteRowSwipeState extends State<NoteRowSwipe>
     final past = full && next >= _threshold;
     if (past == _past) return;
     setState(() => _past = past);
-    if (AppPlatform.isIOS) unawaited(HapticFeedback.lightImpact());
+    Haptics.swipePassed();
   }
 
   void _end(DragEndDetails details) {

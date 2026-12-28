@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/haptics.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../data/folders.dart';
@@ -967,7 +968,10 @@ class ImportListChoice extends StatelessWidget {
             label: 'Bring finished tasks too',
             excludeSemantics: true,
             child: InkWell(
-              onTap: () => onFinished(!finished),
+              onTap: () {
+                onFinished(!finished);
+                Haptics.switched();
+              },
               borderRadius: BorderRadius.circular(AppRadii.control),
               child: Padding(
                 padding: phone

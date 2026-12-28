@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../core/haptics.dart';
 import '../core/platform.dart';
 import '../core/theme.dart';
 import 'notes_list.dart' show NoteListRowFace;
@@ -68,6 +69,7 @@ class _SideListRowState extends State<SideListRow> {
         onLongPress: onMenu == null
             ? null
             : () {
+                Haptics.held();
                 final box = context.findRenderObject() as RenderBox?;
                 onMenu(
                   context,

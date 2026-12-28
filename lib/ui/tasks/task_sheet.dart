@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/haptics.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../data/blob_store.dart';
@@ -743,7 +744,10 @@ class _TaskEditorState extends State<TaskEditor> {
     final done = item.line.done;
     final editable = _editable;
     final tick = editable
-        ? () => unawaited(tickTask(context, widget.tasks, item, done: !done))
+        ? () {
+            done ? Haptics.unticked() : Haptics.ticked();
+            unawaited(tickTask(context, widget.tasks, item, done: !done));
+          }
         : null;
     final size = widget.phone || !AppPlatform.hasPointer ? 44.0 : 28.0;
     return Semantics(

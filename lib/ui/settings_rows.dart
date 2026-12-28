@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/haptics.dart';
 import '../core/platform.dart';
 import '../core/theme.dart';
 
@@ -649,7 +650,10 @@ class SettingsToggleRow extends StatelessWidget {
       child: onChanged == null
           ? row
           : InkWell(
-              onTap: () => onChanged(!value),
+              onTap: () {
+                onChanged(!value);
+                Haptics.switched();
+              },
               hoverColor: context.palette.hoverWash,
               child: row,
             ),

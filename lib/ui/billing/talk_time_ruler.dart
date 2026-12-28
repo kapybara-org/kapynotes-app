@@ -5,6 +5,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/haptics.dart';
 import '../../core/theme.dart';
 
 /// The shortest and longest talk time sold, and the step between lengths:
@@ -152,11 +153,9 @@ class _TalkTimeRulerState extends State<TalkTimeRuler>
     final index = _landing(_position.round().clamp(0, _last));
     if (index == _index) return;
     _index = index;
-    unawaited(
-      index == _first || index == _final
-          ? HapticFeedback.mediumImpact()
-          : HapticFeedback.selectionClick(),
-    );
+    index == _first || index == _final
+        ? Haptics.reachedEnd()
+        : Haptics.stepped();
     widget.onChanged(_minutesAt(index));
   }
 

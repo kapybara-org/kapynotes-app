@@ -7,6 +7,7 @@ import '../calc/format.dart';
 import '../calc/region_currency.dart';
 import '../core/appearance.dart';
 import '../core/editor_font.dart';
+import '../core/haptics.dart';
 import '../core/platform.dart';
 import '../core/system_region.dart';
 import 'check_in_prefs.dart';
@@ -156,6 +157,7 @@ class LayoutPrefs extends ChangeNotifier {
   static const String _alwaysOnTopKey = 'alwaysOnTop.v1';
   static const String _loginItemDefaultKey = 'loginItemDefaulted.v1';
   static const String _menuBarTasksKey = 'menuBarOpensTasks.v1';
+  static const String _hapticsKey = 'haptics.v1';
   static const String _lastSlashCommandKey = 'lastSlashCommand.v1';
   static const String _cameraVideoKey = 'cameraVideo.v1';
   static const String _phoneNoteOpenKey = 'phoneNoteOpen.v1';
@@ -254,6 +256,7 @@ class LayoutPrefs extends ChangeNotifier {
   bool _keepRunningInBackground = false;
   bool _loginItemDefaultApplied = false;
   bool _menuBarOpensTasks = false;
+  bool _haptics = true;
   String? _lastSlashCommand;
   bool _cameraVideo = false;
   bool _phoneNoteOpen = true;
@@ -504,6 +507,17 @@ class LayoutPrefs extends ChangeNotifier {
     _store.putNow(_menuBarTasksKey, value);
   }
 
+  /// Whether the phone plays its small taps (Settings › General), on until
+  /// turned off. [Haptics] follows it.
+  bool get haptics => _haptics;
+
+  set haptics(bool value) {
+    if (value == _haptics) return;
+    _haptics = Haptics.on = value;
+    _store.putNow(_hapticsKey, value);
+    notifyListeners();
+  }
+
   /// Whether this install has already introduced itself to the login items.
   ///
   /// "Open at login" is not a preference this class stores — it lives in the
@@ -683,6 +697,7 @@ class LayoutPrefs extends ChangeNotifier {
         _store.read<bool>(_keepRunningKey) ?? AppPlatform.isDesktop;
     _loginItemDefaultApplied = _store.read<bool>(_loginItemDefaultKey) ?? false;
     _menuBarOpensTasks = _store.read<bool>(_menuBarTasksKey) ?? false;
+    _haptics = Haptics.on = _store.read<bool>(_hapticsKey) ?? true;
     _lastSlashCommand = _store.read<String>(_lastSlashCommandKey);
     _cameraVideo = _store.read<bool>(_cameraVideoKey) ?? false;
     _phoneNoteOpen = _store.read<bool>(_phoneNoteOpenKey) ?? true;
