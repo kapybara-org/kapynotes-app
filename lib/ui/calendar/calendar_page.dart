@@ -185,6 +185,8 @@ class _CalendarKeysState extends State<CalendarKeys> {
         memory.showToday();
       case LogicalKeyboardKey.escape when memory.pagePick != null:
         memory.pickOnPage(null);
+      case LogicalKeyboardKey.escape when memory.dayFrom != null:
+        memory.setView(memory.dayFrom!);
       default:
         return KeyEventResult.ignored;
     }

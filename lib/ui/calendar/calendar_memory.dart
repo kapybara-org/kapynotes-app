@@ -71,6 +71,7 @@ class CalendarMemory extends ChangeNotifier {
   bool _panelOpen = false;
   CalendarPick? _panelPick;
   CalendarView _view = CalendarView.day;
+  CalendarView? _dayFrom;
   DateTime? _day;
   CalendarPick? _pagePick;
   DateTime? _pickDay;
@@ -79,6 +80,11 @@ class CalendarMemory extends ChangeNotifier {
   bool get panelOpen => _panelOpen;
   CalendarPick? get panelPick => _panelPick;
   CalendarView get view => _view;
+
+  /// Week or Month, while Day shows a day a click there opened: where one
+  /// Escape goes back to (KAP-1049). Null once the view is changed any other
+  /// way.
+  CalendarView? get dayFrom => _dayFrom;
   CalendarPick? get pagePick => _pagePick;
 
   /// The day the page's pick was opened from, for its way back in Week and
@@ -110,6 +116,7 @@ class CalendarMemory extends ChangeNotifier {
   }
 
   void setView(CalendarView view) {
+    _dayFrom = null;
     if (_view == view) return;
     _view = view;
     _pagePick = null;
@@ -119,7 +126,10 @@ class CalendarMemory extends ChangeNotifier {
   /// Shows [day] on the page: in Day when [inDay], with [pick]'s Details.
   void showDay(DateTime day, {bool inDay = false, CalendarPick? pick}) {
     _day = DateTime(day.year, day.month, day.day);
-    if (inDay) _view = CalendarView.day;
+    if (inDay && _view != CalendarView.day) {
+      _dayFrom = _view;
+      _view = CalendarView.day;
+    }
     _pagePick = pick;
     notifyListeners();
   }

@@ -944,6 +944,39 @@ void main() {
     expect(memory.day, DateTime(2026, 12, 14));
   }, variant: onMac);
 
+  testWidgets('one Esc takes a day opened from Month or Week back there, '
+      'and none after D (KAP-1049)', (tester) async {
+    final source = await boardSource(tester);
+    final (:memory, log: _, times: _) = await pumpCalendarPage(
+      tester,
+      source: source,
+      view: CalendarView.month,
+    );
+    await tester.tap(key('calendar-month-day-12-14'));
+    await tester.pumpAndSettle();
+    expect(memory.view, CalendarView.day);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(memory.view, CalendarView.month);
+    expect(memory.day, DateTime(2026, 12, 14), reason: 'on the day clicked');
+
+    memory.setView(CalendarView.week);
+    await tester.pumpAndSettle();
+    await tester.tap(key('calendar-week-day-14'));
+    await tester.pumpAndSettle();
+    expect(memory.view, CalendarView.day);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(memory.view, CalendarView.week);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyD);
+    await tester.pumpAndSettle();
+    expect(memory.view, CalendarView.day);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(memory.view, CalendarView.day, reason: 'D is no click on a day');
+  }, variant: onMac);
+
   group('the sidebar', () {
     testWidgets('To plan lists what has no day; a row opens the task in the '
         'pane, its menu on a right-click, and Today in one click under the '
