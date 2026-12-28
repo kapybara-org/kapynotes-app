@@ -329,7 +329,10 @@ extension _NotesSection on _SettingsDialogState {
             ],
           ),
         ],
-        note: touch
+        note: AppPlatform.isDesktop
+            ? 'Deleted notes wait in Recently deleted for 30 days. A note '
+                  'shared with others always asks.'
+            : touch
             ? 'Deleted notes wait in Recently deleted for 30 days.'
             : 'Deleted notes wait in Recently deleted for 30 days. Deleting '
                   'several at once always asks.',

@@ -582,8 +582,8 @@ void main() {
       expect(find.text('Ask before deleting a note'), findsOneWidget);
       expect(
         find.text(
-          'Deleted notes wait in Recently deleted for 30 days. Deleting '
-          'several at once always asks.',
+          'Deleted notes wait in Recently deleted for 30 days. A note '
+          'shared with others always asks.',
         ),
         findsOneWidget,
       );

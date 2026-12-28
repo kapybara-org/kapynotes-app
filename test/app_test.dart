@@ -4497,8 +4497,8 @@ void main() {
     expect(styleOf('A date line each day').fontFamily, isNot('Shantell Sans'));
     expect(
       styleOf(
-            'Deleted notes wait in Recently deleted for 30 days. Deleting '
-            'several at once always asks.',
+            'Deleted notes wait in Recently deleted for 30 days. A note '
+            'shared with others always asks.',
           ).fontWeight ??
           FontWeight.w400,
       FontWeight.w400,
