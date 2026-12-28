@@ -10,7 +10,7 @@ import 'package:flutter/foundation.dart';
 /// test/data/stored_fields_test.dart holds it to that. It lists every field
 /// the store's own files write, and fails when one is added and this has
 /// not risen.
-const int kDataVersion = 1;
+const int kDataVersion = 2;
 
 /// What [DataVersionMark.check] found.
 sealed class DataVersionCheck {
