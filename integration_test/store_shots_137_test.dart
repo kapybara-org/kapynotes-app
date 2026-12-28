@@ -70,6 +70,7 @@ import 'offline_binding.dart';
 import 'rates_support.dart';
 import 'screenshot.dart';
 
+/// One shot, or several with commas between them.
 const _shot = String.fromEnvironment('KAPYNOTES_STORE_SHOT');
 
 /// Where a run takes every shot of a set in one file: `iphone` (or `phone`
@@ -94,7 +95,7 @@ final _computer =
 
 /// Whether [name] is left out of this run.
 bool _skip(String name) =>
-    _shot != name &&
+    !_shot.split(',').contains(name) &&
     !switch (_set) {
       'iphone' || 'phone' => name.startsWith('phone-'),
       'ipad' => _ipad.contains(name),
