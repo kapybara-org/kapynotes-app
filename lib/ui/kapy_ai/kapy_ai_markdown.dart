@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../ai/meeting_brief.dart';
 
+import '../../ai/answer_handles.dart';
 import '../../ai/answer_markdown.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
@@ -21,11 +22,14 @@ import 'punycode.dart';
 /// linked words.
 ///
 /// An answer is untrusted text, so this is deliberately small and owns every
-/// rule rather than handing the text to a general renderer: there is no HTML,
-/// no image and nothing fetched, so `<img>` or `<script>` stays the literal
-/// characters it was. A link is live only for http, https and mailto, opens
-/// only when it is clicked, and opens outside the app; any other scheme
-/// (`javascript:`, `file:`, an app's own) is left as its words.
+/// rule rather than handing the text to a general renderer: there is no HTML
+/// and nothing fetched, so `<img>` or `<script>` stays the literal
+/// characters it was. The only picture is one of the person's own, by the
+/// handle the answer kept ([picture]). A link is live only for http, https
+/// and mailto, opens only when it is clicked, and opens outside the app; a
+/// link to one of the person's notes shows that note's own title and opens
+/// it ([noteTitle]); any other scheme (`javascript:`, `file:`, an app's own)
+/// is left as its words.
 ///
 /// It is live only when its address is written in [sources], too. A note
 /// someone else wrote can ask the model for a link that carries the person's
@@ -41,9 +45,23 @@ class KapyAiMarkdown extends StatefulWidget {
     this.launch = _openOutside,
     this.links = const [],
     this.onLink,
+    this.noteTitle,
+    this.onOpenNote,
+    this.picture,
   });
 
   final String text;
+
+  /// The title now of a note the answer links to (`kapy:note/<noteId>`),
+  /// shown in place of the words the model gave it, and what opens it. A
+  /// link to a note this gives no title for, unknown, deleted or hidden, is
+  /// its words and opens nothing.
+  final String? Function(String noteId)? noteTitle;
+  final ValueChanged<String>? onOpenNote;
+
+  /// The person's own picture the answer shows by the handle it kept. One
+  /// this gives none for, or that comes to nothing, is its words.
+  final Future<Uint8List?>? Function(String handle)? picture;
 
   /// For an answer about a meeting: the meetings, notes and tasks whose
   /// names it underlines, each opening through [onLink] (V10).
@@ -189,13 +207,50 @@ class _KapyAiMarkdownState extends State<KapyAiMarkdown> {
         padding: const EdgeInsets.symmetric(vertical: 4),
         child: Container(height: 1, color: palette.separator),
       ),
+      AnswerPicture() => _picture(block, body),
       AnswerPage() ||
       AnswerChart() ||
       AnswerCalc() ||
-      AnswerDiagram() ||
-      AnswerPicture() => _column(answerBasicBlocks(block), body),
+      AnswerDiagram() => _column(answerBasicBlocks(block), body),
     };
   }
+
+  /// One of the person's own pictures as it is, while it can be read here,
+  /// and otherwise, or until it is, its words.
+  Widget _picture(AnswerPicture picture, TextStyle body) {
+    final words = _column(answerBasicBlocks(picture), body);
+    final bytes = widget.streaming
+        ? null
+        : widget.picture?.call(picture.handle);
+    if (bytes == null) return words;
+    return FutureBuilder<Uint8List?>(
+      future: bytes,
+      builder: (context, read) {
+        final data = read.data;
+        if (data == null) return words;
+        return Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: _pictureHeight),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(AppRadii.control),
+              child: Image.memory(
+                data,
+                key: ValueKey('kapy-ai-picture-${picture.handle}'),
+                semanticLabel: picture.words,
+                fit: BoxFit.contain,
+                gaplessPlayback: true,
+                errorBuilder: (_, _, _) => words,
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  /// The tallest a picture in an answer is drawn.
+  static const double _pictureHeight = 320;
 
   /// A heading's type: a step up from the body for each level above the
   /// third, the third the body's own size, and every one in the heading ink.
@@ -518,6 +573,31 @@ class _KapyAiMarkdownState extends State<KapyAiMarkdown> {
       } else {
         final label = match[7]!;
         final address = match[8]!;
+        if (_noteLinked(address) case final noteId?) {
+          final title = widget.streaming
+              ? null
+              : widget.noteTitle?.call(noteId);
+          final open = widget.onOpenNote;
+          if (title == null || title.trim().isEmpty || open == null) {
+            spans.addAll(_spans(label, style));
+            continue;
+          }
+          final recognizer = TapGestureRecognizer()..onTap = () => open(noteId);
+          _recognizers.add(recognizer);
+          spans.add(
+            TextSpan(
+              text: title,
+              recognizer: recognizer,
+              mouseCursor: SystemMouseCursors.click,
+              style: style.copyWith(
+                color: palette.accentText,
+                decoration: TextDecoration.underline,
+                decorationColor: palette.accentText.withValues(alpha: 0.5),
+              ),
+            ),
+          );
+          continue;
+        }
         final uri = KapyAiMarkdown.safeLink(address);
         if (uri == null) {
           spans.addAll(_spans(label, style));
@@ -571,6 +651,14 @@ class _KapyAiMarkdownState extends State<KapyAiMarkdown> {
     }
     if (at < text.length) spans.addAll(_named(text.substring(at), style));
     return spans;
+  }
+
+  /// The note [address] links to, when it is a link an answer kept to one of
+  /// the person's notes.
+  static String? _noteLinked(String address) {
+    if (!address.startsWith('kapy:')) return null;
+    final kept = AnswerKept.parse(address.substring(5));
+    return kept != null && kept.link ? kept.noteId : null;
   }
 
   /// [text] with each name in [KapyAiMarkdown.links] it holds underlined,

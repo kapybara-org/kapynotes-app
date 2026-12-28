@@ -6,6 +6,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../ai/answer_handles.dart';
 import '../../ai/answer_markdown.dart';
 import '../../ai/follow_ups.dart';
 import '../../ai/kapy_ai.dart';
@@ -1152,7 +1153,11 @@ class _Answer extends StatelessWidget {
       radius: AppRadii.control,
       color: palette.textTertiary,
       onPressed: () {
-        unawaited(Clipboard.setData(ClipboardData(text: message.shown)));
+        unawaited(
+          Clipboard.setData(
+            ClipboardData(text: AnswerHandles.words(message.shown)),
+          ),
+        );
         Toast.show(context, 'Copied', icon: KapyIcons.copyRounded);
       },
     );
@@ -1160,7 +1165,7 @@ class _Answer extends StatelessWidget {
     final title = addToNoteTitle;
     final saves = kapyAi.canSaveAsNote(message);
     void added() {
-      if (add!(message.shown)) {
+      if (add!(AnswerHandles.words(message.shown))) {
         Toast.show(
           context,
           'Added to the note',
@@ -1262,6 +1267,9 @@ class _Answer extends StatelessWidget {
                 : null,
             links: links ?? const [],
             onLink: KapyLinkScope.maybeOf(context)?.open,
+            noteTitle: kapyAi.linkedNote,
+            onOpenNote: onOpenNote,
+            picture: kapyAi.answerPicture,
           ),
         if (message.act == null && KapyWebFooter.shows(kapyAi, message)) ...[
           SizedBox(height: said ? 12 : 0),

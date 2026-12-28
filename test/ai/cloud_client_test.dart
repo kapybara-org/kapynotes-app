@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:kapy_notes/ai/answer_engine.dart';
+import 'package:kapy_notes/ai/answer_handles.dart';
 import 'package:kapy_notes/ai/cloud_client.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/retrieval.dart';
@@ -87,6 +88,63 @@ void main() {
       'history': [
         {'role': 'user', 'text': 'Earlier'},
       ],
+    });
+  });
+
+  group('a rich answer', () {
+    AnswerRequest rich() => AnswerRequest(
+      question: request.question,
+      notes: [
+        ...request.notes,
+        ReadNote(
+          id: '',
+          title: 'Attached: Lease.txt',
+          text: '[File m1 "Lease.txt"]',
+          edited: DateTime.utc(2026, 11, 2),
+        ),
+      ],
+      history: request.history,
+      today: request.today,
+      handles: AnswerHandles(),
+    );
+
+    Future<Map<String, Object?>> sent(
+      Future<void> Function(KapyCloudClient cloud) ask,
+    ) async {
+      final log = <http.Request>[];
+      final cloud = client(
+        (_) =>
+            http.Response(jsonEncode({'answer': 'Yes.', 'usage': usage}), 200),
+        log: log,
+      );
+      await ask(cloud);
+      return jsonDecode(log.single.body) as Map<String, Object?>;
+    }
+
+    test('a streamed answer asks for one, and each note goes with its ref, '
+        'never its id', () async {
+      final body = await sent(
+        (cloud) => cloud.stream(KapyModel.cloud, rich()).join(),
+      );
+      expect(body['rich'], 1);
+      final notes = (body['notes']! as List).cast<Map<String, Object?>>();
+      expect(notes.first['ref'], 'n1');
+      expect(notes.last.containsKey('ref'), isFalse);
+      expect(jsonEncode(body), isNot(contains('never-sent')));
+      expect(body.containsKey('lookups'), isFalse);
+    });
+
+    test('without handles, or for the whole answer at once, it is as '
+        'before', () async {
+      for (final body in [
+        await sent((cloud) => cloud.stream(KapyModel.cloud, request).join()),
+        await sent((cloud) => cloud.answer(KapyModel.cloud, rich())),
+      ]) {
+        expect(body.containsKey('rich'), isFalse);
+        expect([
+          for (final note in body['notes']! as List) (note as Map)['ref'],
+        ], everyElement(isNull));
+      }
     });
   });
 

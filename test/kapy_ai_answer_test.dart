@@ -578,6 +578,156 @@ void main() {
     });
   });
 
+  group("the person's own notes and pictures", () {
+    final picture = Uint8List.fromList(const [
+      0x89,
+      0x50,
+      0x4E,
+      0x47,
+      0x0D,
+      0x0A,
+      0x1A,
+      0x0A,
+      0x00,
+      0x00,
+      0x00,
+      0x0D,
+      0x49,
+      0x48,
+      0x44,
+      0x52,
+      0x00,
+      0x00,
+      0x00,
+      0x01,
+      0x00,
+      0x00,
+      0x00,
+      0x01,
+      0x08,
+      0x06,
+      0x00,
+      0x00,
+      0x00,
+      0x1F,
+      0x15,
+      0xC4,
+      0x89,
+      0x00,
+      0x00,
+      0x00,
+      0x0D,
+      0x49,
+      0x44,
+      0x41,
+      0x54,
+      0x78,
+      0x9C,
+      0x63,
+      0xF8,
+      0xCF,
+      0xC0,
+      0xF0,
+      0x1F,
+      0x00,
+      0x05,
+      0x00,
+      0x01,
+      0xFF,
+      0x89,
+      0x99,
+      0x3D,
+      0x1D,
+      0x00,
+      0x00,
+      0x00,
+      0x00,
+      0x49,
+      0x45,
+      0x4E,
+      0x44,
+      0xAE,
+      0x42,
+      0x60,
+      0x82,
+    ]);
+
+    Future<List<String>> show(
+      WidgetTester tester,
+      String text, {
+      bool streaming = false,
+    }) async {
+      final opened = <String>[];
+      await tester.pumpWidget(
+        _app(
+          SingleChildScrollView(
+            child: KapyAiMarkdown(
+              text,
+              sources: '',
+              streaming: streaming,
+              noteTitle: (id) => switch (id) {
+                'trip' => 'Lisbon trip 2027',
+                _ => null,
+              },
+              onOpenNote: opened.add,
+              picture: (handle) => switch (handle) {
+                'media/trip/aa11' => Future.value(picture),
+                'media/trip/gone' => Future.value(null),
+                _ => null,
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      return opened;
+    }
+
+    testWidgets("a link to a note shows the note's own title and opens it; "
+        'one to a note that is gone is its words', (tester) async {
+      final opened = await show(
+        tester,
+        'See [Read this first!](kapy:note/trip) and '
+        '[Old plan](kapy:note/gone).',
+      );
+      expect(_shown(tester), 'See Lisbon trip 2027 and Old plan.');
+      await tester.tapOnText(find.textRange.ofSubstring('Lisbon trip 2027'));
+      expect(opened, ['trip']);
+      await tester.tapOnText(find.textRange.ofSubstring('Old plan'));
+      expect(opened, ['trip']);
+    });
+
+    testWidgets('while it is written a link to a note is its words', (
+      tester,
+    ) async {
+      await show(tester, 'See [Lisbon](kapy:note/trip) now', streaming: true);
+      expect(_shown(tester), contains('See Lisbon'));
+      expect(_shown(tester), isNot(contains('2027')));
+    });
+
+    testWidgets('a picture that may be read shows; one that may not, or '
+        'whose bytes are not here, is its words', (tester) async {
+      await show(
+        tester,
+        '![the receipt](kapy:media/trip/aa11)\n\n'
+        '![the old receipt](kapy:media/trip/gone)\n\n'
+        '![hidden one](kapy:media/secret/aa11)\n\n'
+        '![a guess](kapy:m3)',
+      );
+      expect(
+        find.byKey(const ValueKey('kapy-ai-picture-media/trip/aa11')),
+        findsOneWidget,
+      );
+      expect(find.bySemanticsLabel('the receipt'), findsOneWidget);
+      final words = _shown(tester);
+      expect(words, isNot(contains('the receipt\n')));
+      expect(words, contains('the old receipt'));
+      expect(words, contains('hidden one'));
+      expect(words, contains('a guess'));
+      expect(find.byType(Image), findsOneWidget);
+    });
+  });
+
   group('as it is written', () {
     testWidgets('no prefix of a rich answer shows a raw mark', (tester) async {
       final marks = RegExp(r'\*|`|\||#|\[|\]|^[-+>] |^\d\. ', multiLine: true);

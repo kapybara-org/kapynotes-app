@@ -1340,6 +1340,17 @@ abstract class KapyAi extends ChangeNotifier {
   /// live.
   String linkSources(KapyChat chat, KapyMessage answer) => '';
 
+  /// The title now of the note an answer links to (`kapy:note/<noteId>`),
+  /// while Kapy AI may still read it; null for a note this device doesn't
+  /// know, deleted or hidden, whose link is then its words.
+  String? linkedNote(String noteId) => null;
+
+  /// The picture an answer shows by the handle it kept (`AnswerKept`): a
+  /// note's picture or drawing, or a picture attached to a question, while
+  /// Kapy AI may still read it and its bytes are on this device. Null, or a
+  /// picture that comes to nothing, shows its words.
+  Future<Uint8List?>? answerPicture(String handle) => null;
+
   /// Where a question that asks to get ready for a meeting finds it, the
   /// last note with the same people and what's still open (F11). Set by the
   /// window that holds the calendar; null where there is none.

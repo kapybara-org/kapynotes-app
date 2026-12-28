@@ -166,6 +166,7 @@ class FakeLocalTool implements LocalTool {
   KapyToolTrouble trouble = KapyToolTrouble.signedOut;
   final List<AnswerRequest> asked = [];
   Object? failure;
+  String reply = 'tool answer';
 
   KapyModel get model => KapyModel(
     kind: kind == KapyAccountKind.codex
@@ -187,7 +188,7 @@ class FakeLocalTool implements LocalTool {
     asked.add(request);
     final failure = this.failure;
     if (failure != null) throw failure;
-    return 'tool answer';
+    return reply;
   }
 
   @override

@@ -36,6 +36,7 @@ import '../sync/key_store.dart';
 import '../sync/sync_api.dart' show protocolHeader, protocolVersion;
 import '../ui/editor/change_wash.dart';
 import 'answer_engine.dart';
+import 'answer_handles.dart';
 import 'asked_span.dart';
 import 'cloud_client.dart';
 import 'device_model.dart';
@@ -1233,7 +1234,10 @@ class KapyAiController extends KapyAi {
         if (message.role == KapyRole.user) message.text,
     ].lastOrNull;
     final made = noteTextOf(
-      keepLinks(answer.shown, linksIn(linkSources(chat, answer))),
+      keepLinks(
+        AnswerHandles.words(answer.shown),
+        linksIn(linkSources(chat, answer)),
+      ),
       markdownNote: _markdownNote(),
     );
     if (made.text.length > McpLibrary.maxNoteText) {
@@ -1259,6 +1263,67 @@ class KapyAiController extends KapyAi {
     _linkSources.clear();
     _readWhole.clear();
     _periodReads.clear();
+    _answerPictures.clear();
+  }
+
+  /// [noteId]'s note while Kapy AI may read it, as [readableNotes] has it:
+  /// not deleted, and not hidden while Hidden Notes is locked.
+  Note? _readable(String noteId) {
+    final note = _notes.byId(noteId);
+    return note == null || note.isTrashed || (note.isHidden && !_hiddenOpen)
+        ? null
+        : note;
+  }
+
+  @override
+  String? linkedNote(String noteId) => _readable(noteId)?.name;
+
+  /// [answerPicture]'s pictures by handle, until a note changes.
+  final _answerPictures = <String, Future<Uint8List?>>{};
+
+  @override
+  Future<Uint8List?>? answerPicture(String handle) {
+    final kept = AnswerKept.parse(handle);
+    if (kept == null || kept.link) return null;
+    Future<Uint8List?> read(Future<Uint8List?> Function() bytes) =>
+        _answerPictures[handle] ??= bytes().catchError((Object _) => null);
+    final noteId = kept.noteId;
+    final hash = kept.hash;
+    if (noteId == null) {
+      final attached = _all.any(
+        (chat) => chat.messages.any(
+          (message) => message.attached.any(
+            (file) =>
+                file.hash == hash && file.kind == KapyAttachmentKind.picture,
+          ),
+        ),
+      );
+      return attached && hash != null
+          ? read(() => _attachments.blobs.read(hash))
+          : null;
+    }
+    final note = _readable(noteId);
+    if (note == null) return null;
+    if (kept.drawing) {
+      final drawing = note.drawing;
+      return drawing == null || drawing.isEmpty
+          ? null
+          : read(() => drawingPicture(drawing.elements));
+    }
+    for (final ref in note.attachments) {
+      if (ref is NoteImageRef &&
+          ref.hash == hash &&
+          ref.src == null &&
+          !ref.isPreparing) {
+        return read(() async {
+          final bytes = await _notes.blobs.read(ref.hash);
+          return bytes == null
+              ? null
+              : shrinkPicture(bytes, NoteMediaCaps.pictureSide);
+        });
+      }
+    }
+    return null;
   }
 
   KapyPeriodReader? _periods;
@@ -1639,9 +1704,12 @@ class KapyAiController extends KapyAi {
       budget = budgetBeside(null);
       retrieval = search();
     }
+    final rich = !changes && using.kind != KapyModelKind.device;
+    AnswerHandles? handles;
     // A period's tasks and its recap go as notes of no note of their own,
     // made from what the period holds this moment.
     Future<(ReadNote?, GatheredMedia)> readOf(Retrieval retrieval) async {
+      handles = rich ? AnswerHandles() : null;
       final readable = readableNotes(
         _notes,
         retrieval.notes,
@@ -1671,6 +1739,7 @@ class KapyAiController extends KapyAi {
                 wordsOnly: retrieval.latestIds,
                 attached: files,
                 attachedAt: question.at,
+                handles: handles,
               ),
         keepUnnamed: gathered != null || files.isNotEmpty,
       );
@@ -1692,6 +1761,14 @@ class KapyAiController extends KapyAi {
             engine: () => _calculator?.call(),
           )
         : null;
+    final given = handles?..lookups = lookups;
+    final sent = {
+      for (final note in media.notes)
+        if (note.id.isNotEmpty) note.id,
+    };
+    for (final id in sent) {
+      given?.refOf(id);
+    }
     final heldNote = held;
     final about =
         heldNote != null && media.notes.any((note) => note.id == heldNote.id)
@@ -1821,7 +1898,15 @@ class KapyAiController extends KapyAi {
               ? AnswerRequest.maxDeviceHistory
               : AnswerRequest.maxHistory,
         ))
-          _clipped(message),
+          _clipped(
+            message,
+            AnswerHandles.forModel(
+              message.text,
+              handles: given,
+              notes: sent,
+              kindOf: _kindOf,
+            ),
+          ),
       ],
       today: _now(),
       act: act,
@@ -1830,6 +1915,7 @@ class KapyAiController extends KapyAi {
       searchFor: searchFor,
       searchAgreed: agreed?.agreed,
       lookups: lookups,
+      handles: given,
       rememberCheck:
           using.kind == KapyModelKind.cloud &&
           act == null &&
@@ -1854,7 +1940,7 @@ class KapyAiController extends KapyAi {
     final cloud = using.kind == KapyModelKind.cloud;
     final searched = cloud && kapyAiResearch ? _cloud.web : null;
     final id = NotesStore.newId();
-    var said = text;
+    var said = given?.kept(text) ?? text;
     KapyAct? changed;
     if (act != null) {
       final reply = parseActReply(text);
@@ -2879,8 +2965,11 @@ class KapyAiController extends KapyAi {
         message,
   ];
 
-  static KapyMessage _clipped(KapyMessage message) =>
-      message.text.isEmpty && message.attached.isNotEmpty
+  /// [message] as it goes to a model, its words [text] (as
+  /// [AnswerHandles.forModel] made them), cut to
+  /// [AnswerRequest.maxHistoryChars].
+  static KapyMessage _clipped(KapyMessage message, String text) =>
+      text.isEmpty && message.attached.isNotEmpty
       ? KapyMessage(
           id: message.id,
           role: message.role,
@@ -2888,15 +2977,26 @@ class KapyAiController extends KapyAi {
           at: message.at,
           web: message.web,
         )
-      : message.text.length <= AnswerRequest.maxHistoryChars
+      : text == message.text && text.length <= AnswerRequest.maxHistoryChars
       ? message
       : KapyMessage(
           id: message.id,
           role: message.role,
-          text: message.text.substring(0, AnswerRequest.maxHistoryChars),
+          text: text.length <= AnswerRequest.maxHistoryChars
+              ? text
+              : text.substring(0, AnswerRequest.maxHistoryChars),
           at: message.at,
           web: message.web,
         );
+
+  /// What the attachment [hash] of the note [noteId] is, for an earlier
+  /// answer's picture told as words.
+  AnswerMediaKind? _kindOf(String noteId, String hash) {
+    for (final ref in _notes.byId(noteId)?.attachments ?? const []) {
+      if (ref.hash == hash) return AnswerMediaKind.ofNote(ref);
+    }
+    return null;
+  }
 
   @override
   Future<void> proceed() async {

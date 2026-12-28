@@ -90,6 +90,9 @@ class KapyCloudClient implements StreamingAnswerEngine {
   /// With [AnswerRequest.lookups], the server may end a round with lookups
   /// instead of words: they run here, and the question is asked again with
   /// every round so far and the round's token, until the answer comes.
+  ///
+  /// With [AnswerRequest.handles], it asks for a rich answer (`rich`), and
+  /// every note goes with its ref. The whole answer, [answer], never does.
   @override
   Stream<String> stream(KapyModel model, AnswerRequest request) => answerStream(
     (add, stop) async {
@@ -382,6 +385,7 @@ class KapyCloudClient implements StreamingAnswerEngine {
     final lookups = stream && request.act == null && !pictures
         ? request.lookups
         : null;
+    final rich = stream && request.act == null ? request.handles : null;
     return http.AbortableRequest(
         'POST',
         _baseUrl.resolve(request.act == null ? 'ai/answer' : 'ai/act'),
@@ -402,8 +406,8 @@ class KapyCloudClient implements StreamingAnswerEngine {
         'notes': [
           for (final note in request.notes)
             {
-              if (lookups != null && note.id.isNotEmpty)
-                'ref': lookups.refOf(note.id),
+              if ((rich ?? lookups) != null && note.id.isNotEmpty)
+                'ref': rich?.refOf(note.id) ?? lookups!.refOf(note.id),
               'title': note.title,
               'text': note.text,
               'edited': note.edited.toUtc().toIso8601String(),
@@ -477,6 +481,7 @@ class KapyCloudClient implements StreamingAnswerEngine {
             request.rememberCheck &&
             remembered == null)
           'rememberCheck': 1,
+        if (rich != null) 'rich': 1,
       });
   }
 

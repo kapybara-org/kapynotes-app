@@ -5,6 +5,7 @@ import '../data/folders.dart';
 import '../data/note.dart';
 import '../mcp/mcp_library.dart';
 import '../mcp/mcp_tools.dart';
+import 'answer_handles.dart';
 import 'kapy_ai.dart';
 import 'retrieval.dart';
 
@@ -78,6 +79,9 @@ class KapyLookups {
     _idOf[ref] = noteId;
     return ref;
   }();
+
+  /// The note [ref] stands for, when this question gave it.
+  String? noteOf(String ref) => _idOf[ref];
 
   /// What the model is told of the library: today, how many notes there are,
   /// and the names of the notebooks and tags a note it may read carries. The
@@ -418,12 +422,11 @@ class KapyLookups {
       if (pick.isEmpty) continue;
       final said = [
         for (final index in (pick.toList()..sort()).take(12))
-          {
-            'role': messages[index].role.name,
-            'text': messages[index].text.length > 800
-                ? '${messages[index].text.substring(0, 800)}…'
-                : messages[index].text,
-          },
+          if (AnswerHandles.forModel(messages[index].text) case final text)
+            {
+              'role': messages[index].role.name,
+              'text': text.length > 800 ? '${text.substring(0, 800)}…' : text,
+            },
       ];
       final hit = {
         'chat': chat.title,

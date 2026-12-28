@@ -282,6 +282,47 @@ void main() {
     expect(lookups.chatsRead, {'c1'});
   });
 
+  test("find_chats tells a rich answer's pictures and links as words, never "
+      "a note's id", () async {
+    final world = await _World.build();
+    final lookups = world.lookups(
+      chats: [
+        KapyChat(
+          id: 'c1',
+          title: 'Lisbon plans',
+          createdAt: DateTime(2026, 11, 20),
+          updatedAt: DateTime(2026, 11, 20),
+          model: KapyModel.cloud,
+          messages: [
+            KapyMessage(
+              id: 'm1',
+              role: KapyRole.user,
+              text: 'Show me the Alfama receipt',
+              at: DateTime(2026, 11, 20),
+            ),
+            KapyMessage(
+              id: 'm2',
+              role: KapyRole.assistant,
+              text:
+                  '![the receipt](kapy:media/note-7f3a/aa11)\n\n'
+                  'From [Alfama stay](kapy:note/note-7f3a).',
+              at: DateTime(2026, 11, 20),
+            ),
+          ],
+        ),
+      ],
+    );
+    final (found, _) = await run(lookups, 'find_chats', {'words': 'Alfama'});
+    final chat = (found['chats']! as List).single as Map;
+    expect(
+      [for (final m in chat['messages'] as List) m['text']],
+      [
+        'Show me the Alfama receipt',
+        '[picture: the receipt]\n\nFrom Alfama stay.',
+      ],
+    );
+  });
+
   test('calculate uses the app\'s calculator, one line at a time', () async {
     final world = await _World.build();
     final lookups = world.lookups();
