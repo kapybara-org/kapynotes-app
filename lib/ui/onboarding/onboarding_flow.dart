@@ -131,7 +131,10 @@ class _FirstRunStepsState extends State<FirstRunSteps> {
     super.initState();
     final onboarding = Onboarding(widget.store);
     if (widget.held || !onboarding.setupDue) return;
-    if (AppPlatform.isDesktop) unawaited(_seeWhatsNew());
+    if (AppPlatform.isDesktop) {
+      unawaited(_seeWhatsNew());
+      widget.prefs.expectClosedToTray();
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       await showOnboarding(

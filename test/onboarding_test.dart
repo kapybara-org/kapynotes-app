@@ -482,6 +482,11 @@ void main() {
           expect(_flow, findsOneWidget);
           expect(prefs.showWhatsNew('1.39.0'), !computer);
           expect(prefs.showWhatsNew('1.40.0'), isTrue);
+          expect(
+            prefs.closedToTray,
+            !computer,
+            reason: 'a first run\'s first × to the tray says so (KAP-1049)',
+          );
         },
       );
     }

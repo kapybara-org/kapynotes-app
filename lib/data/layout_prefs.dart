@@ -157,6 +157,7 @@ class LayoutPrefs extends ChangeNotifier {
   static const String _keepRunningKey = 'keepRunningInBackground.v1';
   static const String _alwaysOnTopKey = 'alwaysOnTop.v1';
   static const String _loginItemDefaultKey = 'loginItemDefaulted.v1';
+  static const String _closedToTrayKey = 'closedToTray.v1';
   static const String _menuBarTasksKey = 'menuBarOpensTasks.v1';
   static const String _lastSlashCommandKey = 'lastSlashCommand.v1';
   static const String _cameraVideoKey = 'cameraVideo.v1';
@@ -255,6 +256,7 @@ class LayoutPrefs extends ChangeNotifier {
   String? _timeZoneId;
   bool _keepRunningInBackground = false;
   bool _loginItemDefaultApplied = false;
+  bool _closedToTray = false;
   bool _menuBarOpensTasks = false;
   String? _lastSlashCommand;
   bool _cameraVideo = false;
@@ -704,6 +706,9 @@ class LayoutPrefs extends ChangeNotifier {
     _keepRunningInBackground =
         _store.read<bool>(_keepRunningKey) ?? AppPlatform.isDesktop;
     _loginItemDefaultApplied = _store.read<bool>(_loginItemDefaultKey) ?? false;
+    // Somebody who used the app before the note existed has closed it to the
+    // tray already; only a first run asks for it ([expectClosedToTray]).
+    _closedToTray = _store.read<bool>(_closedToTrayKey) ?? true;
     _menuBarOpensTasks = _store.read<bool>(_menuBarTasksKey) ?? false;
     _lastSlashCommand = _store.read<String>(_lastSlashCommandKey);
     _cameraVideo = _store.read<bool>(_cameraVideoKey) ?? false;
@@ -1193,6 +1198,23 @@ class LayoutPrefs extends ChangeNotifier {
     if (_loginItemDefaultApplied) return;
     _loginItemDefaultApplied = true;
     _store.putNow(_loginItemDefaultKey, true);
+  }
+
+  /// Whether × has put the window away to the tray or the menu bar on this
+  /// device before, which the first time says in a quiet note (KAP-1049).
+  bool get closedToTray => _closedToTray;
+
+  void markClosedToTray() {
+    if (_closedToTray) return;
+    _closedToTray = true;
+    _store.putNow(_closedToTrayKey, true);
+  }
+
+  /// A first run on this device: its first × to the tray gets the note.
+  void expectClosedToTray() {
+    if (!_closedToTray) return;
+    _closedToTray = false;
+    _store.putNow(_closedToTrayKey, false);
   }
 
   /// The command last chosen from Commands on this device, by name.
