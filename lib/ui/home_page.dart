@@ -2690,7 +2690,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   );
 
   /// Puts away everything but the note, or brings back all of it as it was,
-  /// the notes list included. The first two times it says how to come back.
+  /// the notes list included. The first two times it says how to come back,
+  /// unless the tip already said what Focus mode is: one of the two, never
+  /// both (KAP-1049).
   void _toggleFocusMode() {
     if (!AppPlatform.isDesktop || _touchLayout) return;
     final on = !widget.prefs.focusMode;
@@ -2698,7 +2700,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _placeWindowButtons();
     _focusSelectedEditorHere();
     if (!on) return Toast.withdraw(_endFocusMode);
-    if (widget.prefs.focusModeHints >= 2 || !mounted) return;
+    if (widget.prefs.focusModeHints >= 2 || _focusTip.shown || !mounted) {
+      return;
+    }
     widget.prefs.countFocusModeHint();
     Toast.show(
       context,
