@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart' show RenderParagraph, RenderViewport;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/app.dart';
+import 'package:kapy_notes/core/mac_menu_bar.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart' show EditorMetrics;
 import 'package:kapy_notes/core/window_chrome.dart';
@@ -761,11 +762,11 @@ void main() {
     "the Mac's View menu ticks it while it is on, and choosing it there "
     'turns it off',
     (tester) async {
-      final updates = <List<Object?>>[];
-      const channel = MethodChannel('kapynotes/view_menu');
+      final updates = <Map<Object?, Object?>>[];
+      const channel = MacMenuBar.channel;
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
         channel,
-        (call) async => updates.add(call.arguments as List),
+        (call) async => updates.add(call.arguments as Map),
       );
       addTearDown(
         () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -773,9 +774,10 @@ void main() {
           null,
         ),
       );
-      Map<Object?, Object?> item(String id) => updates.last
-          .cast<Map<Object?, Object?>>()
-          .firstWhere((entry) => entry['id'] == id);
+      Map<Object?, Object?> item(String id) => [
+        for (final group in updates.last['view']! as List)
+          ...(group as List).cast<Map<Object?, Object?>>(),
+      ].firstWhere((entry) => entry['id'] == id);
 
       await pump(tester);
       expect(item('focusMode')['checked'], isFalse);
