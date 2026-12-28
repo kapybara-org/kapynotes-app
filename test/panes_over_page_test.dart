@@ -50,6 +50,64 @@ void main() {
     },
   };
 
+  /// A window [width] wide on [platform], with the pane [show] opens over
+  /// its page, at the text size [scale] where given; the pane's own finder.
+  Future<Finder> showPane(
+    WidgetTester tester,
+    TargetPlatform platform,
+    Future<String> Function(WidgetTester tester) show,
+    double width, {
+    double? scale,
+  }) async {
+    final wasAvailable = kapyAiAvailable;
+    kapyAiAvailable = true;
+    addTearDown(() => kapyAiAvailable = wasAvailable);
+    await pumpForGolden(
+      tester,
+      size: const Size(1440, 760),
+      brightness: Brightness.light,
+      platform: platform,
+      calendars: await boardSource(tester),
+      kapyAi: FakeKapyAi(),
+      withTasks: true,
+      sidebarVisible: false,
+    );
+    goldenNotes.create(
+      body:
+          'Errands\n'
+          '☐ Renew the passport before the trip to Lisbon in the '
+          'spring\n'
+          '☐ Find the receipts for the new laptop and send them on\n'
+          '☐ Call the bank\n'
+          '☐ Water the plants',
+    );
+    if (scale != null) {
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    }
+    await tester.pumpAndSettle();
+    tester.view.physicalSize = Size(width, 720);
+    await tester.pumpAndSettle();
+    return key(await show(tester));
+  }
+
+  /// The way to the list and New, each where a click reaches it, beside a
+  /// pane at [at] and over its scrim (KAP-1038).
+  void listAndNewInReach(WidgetTester tester, Rect at) {
+    for (final button in ['page-show-list', 'page-new']) {
+      expect(
+        key(button).hitTestable(),
+        findsOneWidget,
+        reason: '$button with the pane at $at',
+      );
+      expect(
+        tester.getRect(key(button)).overlaps(at),
+        isFalse,
+        reason: '$button at ${tester.getRect(key(button))}, the pane at $at',
+      );
+    }
+  }
+
   for (final (platform, name) in [
     (TargetPlatform.macOS, 'a Mac'),
     (TargetPlatform.windows, 'Windows'),
@@ -60,32 +118,7 @@ void main() {
         testWidgets('on $name ${width.toInt()} wide, $pane over the page '
             'stands beside the rail, clear of the window\'s buttons, and '
             'cuts through no button in the row', (tester) async {
-          final wasAvailable = kapyAiAvailable;
-          kapyAiAvailable = true;
-          addTearDown(() => kapyAiAvailable = wasAvailable);
-          await pumpForGolden(
-            tester,
-            size: const Size(1440, 760),
-            brightness: Brightness.light,
-            platform: platform,
-            calendars: await boardSource(tester),
-            kapyAi: FakeKapyAi(),
-            withTasks: true,
-            sidebarVisible: false,
-          );
-          goldenNotes.create(
-            body:
-                'Errands\n'
-                '☐ Renew the passport before the trip to Lisbon in the '
-                'spring\n'
-                '☐ Find the receipts for the new laptop and send them on\n'
-                '☐ Call the bank\n'
-                '☐ Water the plants',
-          );
-          await tester.pumpAndSettle();
-          tester.view.physicalSize = Size(width, 720);
-          await tester.pumpAndSettle();
-          final overlay = key(await show(tester));
+          final overlay = await showPane(tester, platform, show, width);
           expect(overlay, findsOneWidget);
           final at = tester.getRect(overlay);
 
@@ -152,6 +185,8 @@ void main() {
             );
           }
 
+          if (pane != "a task's pane") listAndNewInReach(tester, at);
+
           if (pane == 'Kapy AI') {
             for (final part in ['kapy-ai-close', 'kapy-ai-field']) {
               final rect = tester.getRect(key(part).first);
@@ -163,6 +198,28 @@ void main() {
               expect(key(part).hitTestable(), findsWidgets, reason: part);
             }
           }
+        });
+      }
+    }
+  }
+
+  for (final (platform, name) in [
+    (TargetPlatform.macOS, 'a Mac'),
+    (TargetPlatform.windows, 'Windows'),
+    (TargetPlatform.linux, 'Linux'),
+  ]) {
+    for (final pane in ['Kapy AI', "the calendar's panel"]) {
+      for (final scale in [1.3, 2.0]) {
+        testWidgets('on $name 400 wide at ${scale}x text, $pane over the '
+            'page leaves the way to the list and New in reach', (tester) async {
+          final overlay = await showPane(
+            tester,
+            platform,
+            panes[pane]!,
+            400,
+            scale: scale,
+          );
+          listAndNewInReach(tester, tester.getRect(overlay));
         });
       }
     }
