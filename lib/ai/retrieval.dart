@@ -603,16 +603,26 @@ List<Note> namedNotes(String question, List<Note> notes) {
 
 final RegExp _quoted = RegExp(r"""'[^']*'|"[^"]*"|“[^”]*”|‘[^’]*’""");
 
-/// Every word of [text], lowercased and stemmed, in order.
+/// Every word of [text], lowercased and stemmed, in order, with
+/// [_clauseEnd] where a stop, comma or the like ends a clause.
 List<String> _wordStems(String text) => [
   for (final match in _wordRun.allMatches(text.toLowerCase()))
-    wordStem(match[0]!),
+    match[1] != null ? _clauseEnd : wordStem(match[0]!),
 ];
 
-final RegExp _wordRun = RegExp(r'[\p{L}\p{M}\p{N}]+', unicode: true);
+final RegExp _wordRun = RegExp(
+  r'[\p{L}\p{M}\p{N}]+|([,.;:!?\u0964\n]+)',
+  unicode: true,
+);
+
+const _clauseEnd = '|';
 
 /// Whether [said] has [title] where it points at a note: after a word that
 /// puts something in it, as "the … note" or "my … list", or before "mein".
+///
+/// A bare "to Tasks" points only where the title ends the clause ("add it to
+/// Tasks", "put this in Links."), as "to plan the offsite" is a verb. "to
+/// the gym" after an earlier "to go" is where to go, not where to write.
 bool _pointsAtTitle(List<String> said, List<String> title) {
   if (title.isEmpty || title.length > said.length) return false;
   for (var at = 0; at + title.length <= said.length; at++) {
@@ -626,12 +636,27 @@ bool _pointsAtTitle(List<String> said, List<String> title) {
     if (owned) before--;
     final after = at + title.length;
     final next = after < said.length ? said[after] : null;
-    if (before >= 0 && _into.contains(said[before])) return true;
-    if (owned && next != null && _noteKinds.contains(next)) return true;
+    final ends = next == null || next == _clauseEnd || _andSo.contains(next);
+    final kind = next != null && _noteKinds.contains(next);
+    if (before >= 0 && _into.contains(said[before])) {
+      if (owned ? !_afterAVerb(said, before) : ends || kind) return true;
+    }
+    if (owned && kind) return true;
     if (next != null && _inHindi.contains(next)) return true;
   }
   return false;
 }
+
+/// Whether a bare "to" and a word that is no note's owner come before
+/// [at] in its clause: "add a note to go to the gym".
+bool _afterAVerb(List<String> said, int at) {
+  for (var i = at - 1; i >= 0 && said[i] != _clauseEnd; i--) {
+    if (said[i] == 'to' && !_owners.contains(said[i + 1])) return true;
+  }
+  return false;
+}
+
+final Set<String> _andSo = {'and', 'too', 'also', 'please', 'pls'};
 
 const _owners = {'the', 'my', 'our'};
 final Set<String> _into = {
