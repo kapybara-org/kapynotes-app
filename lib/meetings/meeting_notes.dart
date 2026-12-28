@@ -277,11 +277,17 @@ class MeetingNotes extends ChangeNotifier {
   }
 
   /// The recordings this writer still holds, by folder name: waiting for
-  /// a note, or being written into one.
+  /// a note, or being written into a note that still holds them. A job
+  /// whose note has gone, past Recently deleted, holds nothing, even while
+  /// it waits for the speech model before it is next worked.
   Future<Set<String>> held() async {
     await open();
     return {
-      for (final path in [...waiting, for (final job in _jobs) job.folder])
+      for (final path in [
+        ...waiting,
+        for (final job in _jobs)
+          if (_ref(job) != null) job.folder,
+      ])
         Directory(path).uri.pathSegments.lastWhere((s) => s.isNotEmpty),
     };
   }
