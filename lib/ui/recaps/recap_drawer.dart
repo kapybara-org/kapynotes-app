@@ -409,7 +409,7 @@ class _RecapDrawerState extends State<RecapDrawer> {
       children: [
         Text(name, style: nameStyle),
         const SizedBox(height: 2),
-        Text(span, style: spanStyle),
+        WholeWordText(span, style: spanStyle),
       ],
     );
     if (!textEnlarged(context)) {
