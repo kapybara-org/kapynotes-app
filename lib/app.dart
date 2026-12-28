@@ -1378,10 +1378,6 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   static Future<Directory> _meetingsFolder() async =>
       Directory('${(await getApplicationSupportDirectory()).path}/meetings');
 
-  bool _meetingsWrittenOnDevice() =>
-      (_cloudAccess?.transcription.engine ?? _voicePrefs?.transcriptEngine) !=
-      TranscriptEngine.cloud;
-
   void _editMeetingLine() {
     final integration = widget.desktopIntegration;
     if (integration == null) return _meetingLineEdits.add(null);
@@ -1873,7 +1869,6 @@ class _KapyNotesAppState extends State<KapyNotesApp>
               panel: meetingPanel,
               control: meetingControl,
               level: meetingRecorder.level,
-              writtenOnDevice: _meetingsWrittenOnDevice,
               onEditLine: _editMeetingLine,
               onOpenNotes: _openMeetingNotes,
               onMicrophoneSettings: _openMicrophoneSettings,

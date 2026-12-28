@@ -100,7 +100,6 @@ void main() {
                 level: recorder.level,
                 screen: screen,
                 aroundNotch: aroundNotch,
-                writtenOnDevice: true,
                 onEditLine: () => edits++,
                 onOpenNotes: opened.add,
                 onMicrophoneSettings: () => settings++,

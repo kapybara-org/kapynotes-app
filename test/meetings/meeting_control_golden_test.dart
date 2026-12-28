@@ -53,7 +53,6 @@ void main() {
           level: recorder.level,
           screen: aroundNotch ? notch : const ControlScreen(),
           aroundNotch: aroundNotch,
-          writtenOnDevice: true,
           onEditLine: () {},
           onOpenNotes: (_) {},
           onMicrophoneSettings: () {},

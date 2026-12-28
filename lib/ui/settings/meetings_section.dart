@@ -6,10 +6,7 @@ extension _MeetingsSection on _SettingsDialogState {
   List<_Group> _meetingsGroups() {
     final prefs = widget.meetingPrefs;
     if (prefs == null) return const [];
-    final voice = widget.voicePrefs;
-    final writes = voice != null && !_transcribesOnline(voice)
-        ? 'On $kapyThisDevice'
-        : 'Online';
+    final writes = 'On $kapyThisDevice';
     final keep = _keepSoundLabel(prefs.keepSound);
     final place = prefs.place;
     return [
@@ -114,8 +111,10 @@ extension _MeetingsSection on _SettingsDialogState {
         _Setting(
           'meeting-write-down',
           'Write it down',
-          subtitle: 'Same as voice notes',
-          about: 'Meetings are written down the way voice notes are',
+          subtitle: 'In the language you speak, set in Voice',
+          about:
+              'Meetings are always written down on $kapyThisDevice, in the '
+              'language set in Voice',
           keywords: const ['transcribe', 'transcript', 'speech to text'],
           value: writes,
           control: SettingsValue(writes),

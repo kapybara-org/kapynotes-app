@@ -132,9 +132,14 @@ void main() {
     expectChecked(tester, 'Top right corner', false);
     expect(find.text('“$meetingChatLineByDefault”'), findsOneWidget);
     expect(find.text('30 days'), findsOneWidget);
-    // Signed out, voice notes are written down on this Mac, and so are
-    // meetings.
+    // Meetings are written down on this Mac whatever voice notes are set
+    // to: the row says where, and opens Voice for the language.
     expect(find.text('On this Mac'), findsOneWidget);
+    expect(
+      find.text('In the language you speak, set in Voice'),
+      findsOneWidget,
+    );
+    expect(find.text('Same as voice notes'), findsNothing);
     semantics.dispose();
   });
 

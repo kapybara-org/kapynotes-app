@@ -163,19 +163,13 @@ String askingTitle(String app, CalendarEvent? meeting) =>
 String neverInBrowserTitle(String app) =>
     app.isEmpty ? 'Don’t ask in this browser' : 'Don’t ask in $app';
 
-/// The question's lines under its title: who is in the meeting, and where
-/// its words are written down.
-List<String> askingLines(
-  CalendarEvent? meeting, {
-  required bool writtenOnDevice,
-}) {
-  final where = writtenOnDevice ? 'written down on $kapyThisDevice' : '';
+/// The question's lines under its title: who is in the meeting, and that
+/// its words are written down on this computer, as a meeting's always are,
+/// whatever voice notes are set to.
+List<String> askingLines(CalendarEvent? meeting) {
+  final where = 'written down on $kapyThisDevice';
   final people = meetingPeople(meeting);
-  return [
-    for (final one in people)
-      [one, where].where((part) => part.isNotEmpty).join(' · '),
-    if (people.isEmpty) where,
-  ];
+  return [for (final one in people) '$one · $where', if (people.isEmpty) where];
 }
 
 /// Why a recording couldn't start, and what was kept.
@@ -205,7 +199,6 @@ class MeetingControlView extends StatelessWidget {
     required this.panel,
     required this.control,
     required this.level,
-    required this.writtenOnDevice,
     required this.onEditLine,
     required this.onOpenNotes,
     required this.onMicrophoneSettings,
@@ -217,7 +210,6 @@ class MeetingControlView extends StatelessWidget {
   final MeetingControlPanel panel;
   final MeetingControl control;
   final ValueListenable<double> level;
-  final bool Function() writtenOnDevice;
   final VoidCallback onEditLine;
   final ValueChanged<CalendarEvent> onOpenNotes;
 
@@ -269,7 +261,6 @@ class MeetingControlView extends StatelessWidget {
                         level: level,
                         screen: panel.screen,
                         aroundNotch: panel.aroundNotch,
-                        writtenOnDevice: writtenOnDevice(),
                         onEditLine: onEditLine,
                         onOpenNotes: onOpenNotes,
                         onMicrophoneSettings: onMicrophoneSettings,
@@ -398,7 +389,6 @@ class MeetingControlFace extends StatelessWidget {
     required this.level,
     required this.screen,
     required this.aroundNotch,
-    required this.writtenOnDevice,
     required this.onEditLine,
     required this.onOpenNotes,
     required this.onMicrophoneSettings,
@@ -410,7 +400,6 @@ class MeetingControlFace extends StatelessWidget {
   final ValueListenable<double> level;
   final ControlScreen screen;
   final bool aroundNotch;
-  final bool writtenOnDevice;
   final VoidCallback onEditLine;
   final ValueChanged<CalendarEvent> onOpenNotes;
 
@@ -622,7 +611,7 @@ class MeetingControlFace extends StatelessWidget {
   }
 
   Widget _asking(String app, CalendarEvent? meeting, {bool inBrowser = false}) {
-    final subs = askingLines(meeting, writtenOnDevice: writtenOnDevice);
+    final subs = askingLines(meeting);
     final title = askingTitle(app, meeting);
     return Row(
       children: [
