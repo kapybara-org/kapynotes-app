@@ -2518,13 +2518,13 @@ class _BesideDayState extends State<_BesideDay> {
       context.findAncestorRenderObjectOfType<RenderPositionedBox>(),
     );
     if (cover == null || mine == null || room == null) return;
-    // What they hold past the room they stand off the open day.
-    final width = mine.width - (_shift ?? 0);
     final beside = cover.top < mine.bottom && mine.top < cover.bottom;
     final shift = beside
         ? math.max(0.0, cover.right + _BesideDay.gap - mine.left)
         : 0.0;
-    final fits = mine.left + shift + width <= room.right;
+    // The folded chip whole, its title given way: any less and its count
+    // and ⌄ are cut.
+    final fits = mine.left + shift + NoteTabRow.foldedMinWidth <= room.right;
     if (shift != _shift || fits != _fits) {
       setState(() {
         _shift = shift;
@@ -2585,8 +2585,9 @@ class _BesideDayState extends State<_BesideDay> {
         excluding: hidden,
         child: Opacity(
           opacity: hidden ? 0 : 1,
+          // Hidden, they keep their place, so nothing squeezes the chip.
           child: Padding(
-            padding: EdgeInsets.only(left: folded ? _shift ?? 0 : 0),
+            padding: EdgeInsets.only(left: hidden ? 0 : _shift ?? 0),
             child: Focus(
               focusNode: _focus,
               child: RowFold.asFolded(
