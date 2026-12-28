@@ -1,13 +1,21 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:image/image.dart' as img;
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/kapy_ai_controller.dart';
+import 'package:kapy_notes/ai/media_native.dart';
+import 'package:kapy_notes/ai/note_media.dart';
 import 'package:kapy_notes/calc/engine.dart';
+import 'package:kapy_notes/data/blob_store.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
+import 'package:kapy_notes/data/note.dart';
+import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/mcp/mcp_library.dart';
 import 'package:kapy_notes/mcp/mcp_settings.dart';
@@ -67,8 +75,9 @@ void main() {
     ('lookup', {'calls': calls, 'roundToken': token}),
   ]);
 
-  Future<KapyAiController> build() async {
+  Future<KapyAiController> build({NoteMediaReader? media}) async {
     final ai = KapyAiController(
+      media: media,
       store: store,
       notes: notes,
       device: FakeDeviceModel(),
@@ -151,6 +160,11 @@ void main() {
       expect(answered.text, 'It runs to 31 August 2027.');
       expect(answered.read.map((ref) => ref.noteId), contains('lease'));
       expect(answered.looked, isTrue);
+      expect(
+        answered.matching,
+        answered.read.length,
+        reason: 'an older app then says "Read the 2 matching notes"',
+      );
     },
   );
 
@@ -186,6 +200,61 @@ void main() {
     expect(body['lookups'], 1);
     expect(titles(body), isNot(contains('Lisbon')));
     expect(titles(body), contains('Your Kapy Notes'));
+  });
+
+  testWidgets('a question with a picture is never offered the lookups, so '
+      'the latest notes go with it after all', (tester) async {
+    await tester.runAsync(() async {
+      final temp = await Directory.systemTemp.createTemp('kapy-lookups-');
+      addTearDown(() => temp.delete(recursive: true));
+      final blobs = BlobStore(directory: Directory('${temp.path}/blobs'));
+      final picture = NoteImageRef(
+        offset: 11,
+        hash: await blobs.put(
+          img.encodePng(img.Image(width: 64, height: 32)),
+          extension: 'png',
+        ),
+        key: Uint8List(32),
+        mime: 'image/png',
+        width: 64,
+        height: 32,
+        bytes: 1,
+      );
+      store = MemoryStore();
+      notes = await notesWith([
+        noteJson('lease', 'Rent agreement\nThe lease runs to 31 August 2027.'),
+        noteJson(
+          'march',
+          'Lisbon\nTram 28',
+          updated: testNow.subtract(const Duration(days: 3)),
+        ),
+        Note(
+          id: 'board',
+          body: 'Whiteboard\n${NoteAttachmentRef.placeholder}',
+          attachments: [picture],
+          createdAt: testNow,
+          updatedAt: testNow,
+        ).toJson(),
+      ], store: store);
+      final ai = await build(
+        media: NoteMediaReader(
+          blobs: blobs,
+          native: const PlatformMediaNative(),
+          cache: () async => Directory('${temp.path}/cache'),
+        ),
+      );
+      await ask(ai, 'zebra quokka?');
+      await ask(ai, 'zebra quokka?');
+      expect(sent.last['lookups'], 1, reason: 'the server has said it looks');
+      expect(titles(sent.last), isNot(contains('Lisbon')));
+
+      await ask(ai, 'What does the whiteboard say about zebra quokka mango?');
+      final body = sent.last;
+      expect(body['images'], hasLength(1));
+      expect(body.containsKey('lookups'), isFalse);
+      expect(body.containsKey('library'), isFalse);
+      expect(titles(body), containsAll(['Whiteboard', 'Lisbon']));
+    });
   });
 
   test('while the server doesn\'t look things up, the latest notes go as '

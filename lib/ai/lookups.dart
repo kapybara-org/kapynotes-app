@@ -467,14 +467,15 @@ class KapyLookups {
   }
 
   /// [from] to [to] as the person reads it: "1 to 30 November", "28 November
-  /// to 3 December", with the year when it isn't this one.
+  /// to 3 December", "notes up to 30 November", with the year when it isn't
+  /// this one.
   String _span(DateTime? from, DateTime? to) {
     final year = now().year;
     String day(DateTime d, {bool month = true}) =>
         '${d.day}${month ? ' ${_months[d.month - 1]}' : ''}'
         '${month && d.year != year ? ' ${d.year}' : ''}';
-    if (from == null) return 'up to ${day(to!)}';
-    if (to == null) return 'from ${day(from)}';
+    if (from == null) return 'notes up to ${day(to!)}';
+    if (to == null) return 'notes from ${day(from)}';
     if (from == to) return day(from);
     final sameMonth = from.year == to.year && from.month == to.month;
     return '${day(from, month: !sameMonth)} to ${day(to)}';

@@ -1916,6 +1916,27 @@ class KapyAiController extends KapyAi {
       ].take(NoteMediaCaps.leftOut).toList();
     }
     if (meeting != null) _meetingLinks[id] = meeting.links;
+    final notesRead = [
+      for (final note in {
+        for (final note in media.notes)
+          for (final one in note.parts.isEmpty ? [note] : note.parts)
+            if (one.id.isNotEmpty) one.id: one,
+      }.values)
+        KapyNoteRef(
+          noteId: note.id,
+          title: note.title,
+          edited: note.edited,
+          media: looked[note.id],
+        ),
+      for (final note in lookups?.read.values ?? const <Note>[])
+        if (!media.notes.any((read) => read.id == note.id))
+          KapyNoteRef(
+            noteId: note.id,
+            title: note.title,
+            edited: note.updatedAt,
+          ),
+    ];
+    final lookedUp = lookups?.read.isNotEmpty ?? false;
     final now = _chat(chat.id);
     if (now != null) {
       _replace(
@@ -1928,29 +1949,12 @@ class KapyAiController extends KapyAi {
               role: KapyRole.assistant,
               text: said,
               at: _now(),
-              read: [
-                for (final note in {
-                  for (final note in media.notes)
-                    for (final one in note.parts.isEmpty ? [note] : note.parts)
-                      if (one.id.isNotEmpty) one.id: one,
-                }.values)
-                  KapyNoteRef(
-                    noteId: note.id,
-                    title: note.title,
-                    edited: note.edited,
-                    media: looked[note.id],
-                  ),
-                for (final note in lookups?.read.values ?? const <Note>[])
-                  if (!media.notes.any((read) => read.id == note.id))
-                    KapyNoteRef(
-                      noteId: note.id,
-                      title: note.title,
-                      edited: note.updatedAt,
-                    ),
-              ],
-              matching: retrieval.matching,
+              read: notesRead,
+              // An app from before [KapyMessage.looked] then says "Read the
+              // 8 matching notes", not that they were asked about.
+              matching: lookedUp ? notesRead.length : retrieval.matching,
               latest: retrieval.latest,
-              looked: lookups?.read.isNotEmpty ?? false,
+              looked: lookedUp,
               model: using,
               readTo: heard?.readTo,
               leftOut: leftOut,

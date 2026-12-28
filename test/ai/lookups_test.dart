@@ -186,6 +186,14 @@ void main() {
       'to': '2026-11-30',
     });
     expect(spanLines, ['Looking at 1 to 30 November']);
+    final (_, upToLines) = await run(lookups, 'find_notes', {
+      'to': '2026-11-30',
+    });
+    expect(upToLines, ['Looking at notes up to 30 November']);
+    final (_, fromLines) = await run(lookups, 'find_notes', {
+      'from': '2026-11-01',
+    });
+    expect(fromLines, ['Looking at notes from 1 November']);
   });
 
   test('read_notes shows the calculator beside each line, and past what fits '

@@ -116,7 +116,7 @@ void main() {
     expect(
       tester.widget<Text>(hint).data,
       'Kapy AI remembers things like this by itself. See them all, or turn '
-      'Memory off, in Settings › Kapy AI.',
+      'Memory off, in Settings\u00A0›\u00A0Kapy\u00A0AI.',
     );
     final line = tester.getRect(
       find.byKey(const ValueKey('kapy-ai-memory-line')),
@@ -142,6 +142,10 @@ void main() {
       expect(
         const KapyMemoryNote(remembered: ['Your daughter is Meera']).line,
         'Remembered: your daughter is Meera',
+      );
+      expect(
+        const KapyMemoryNote(remembered: ['You’re vegetarian']).line,
+        'Remembered: you’re vegetarian',
       );
       expect(
         const KapyMemoryNote(remembered: ['Yoga at 6 every morning']).line,

@@ -1101,11 +1101,11 @@ class KapyMemoryNote {
   /// [fact] after "Remembered:": one Kapy AI Cloud wrote to the person,
   /// "You are vegetarian", reads "you are vegetarian"; a name stays as it is.
   static String _inLine(String fact) =>
-      RegExp(r"^You(r|'|\s)").hasMatch(fact) ? 'y${fact.substring(1)}' : fact;
+      RegExp(r"^You(r|'|’|\s)").hasMatch(fact) ? 'y${fact.substring(1)}' : fact;
 
   static const String firstNoticedHint =
       'Kapy AI remembers things like this by itself. See them all, or turn '
-      'Memory off, in Settings › Kapy AI.';
+      'Memory off, in Settings\u00A0›\u00A0Kapy\u00A0AI.';
 
   /// "Remembered: Gunjan is my colleague", "Forgot: I live in Pune", or
   /// "Forgot 12 things"; once undone, "Not remembered" or "Still remembered".
