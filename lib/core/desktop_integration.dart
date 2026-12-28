@@ -36,8 +36,10 @@ class DesktopIntegration extends ChangeNotifier with WindowListener {
     required this.layoutPrefs,
     MenuBarPanelController? panel,
     Future<bool> Function(Uri link)? openLink,
+    bool startsOutOfSight = false,
   }) : panel = panel ?? MenuBarPanelController(),
-       _openLink = openLink ?? _launch {
+       _openLink = openLink ?? _launch,
+       _outOfSight = startsOutOfSight {
     _tray = AppTray(
       onOpen: () => unawaited(_summon()),
       onNewNote: () => unawaited(_summonForNewNote()),
@@ -101,9 +103,10 @@ class DesktopIntegration extends ChangeNotifier with WindowListener {
 
   /// Whether the person put the window out of sight since it was last on
   /// screen: minimised it, hid the app (⌘H), closed it to the tray or menu
-  /// bar, or put it away with the summon shortcut. A window only covered by
-  /// others is not out of sight, though macOS tells Flutter it is hidden.
-  bool _outOfSight = false;
+  /// bar, or put it away with the summon shortcut; or the app started there,
+  /// at login. A window only covered by others is not out of sight, though
+  /// macOS tells Flutter it is hidden.
+  bool _outOfSight;
 
   /// The macOS runner saying the person hid the app, the one way out of
   /// sight the window manager doesn't report.

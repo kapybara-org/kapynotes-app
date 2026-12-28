@@ -1,3 +1,4 @@
+import Cocoa
 import FlutterMacOS
 import Foundation
 import ServiceManagement
@@ -20,7 +21,25 @@ enum LoginItem {
     return channel
   }
 
+  /// Whether this launch was the system opening the app as a login item,
+  /// read from the launch's Apple event before anything replaces it.
+  static var launchedAtLogin = false
+
+  /// Called from `applicationWillFinishLaunching`, while the event that
+  /// launched the app is still the current one.
+  static func readLaunchEvent() {
+    guard let event = NSAppleEventManager.shared().currentAppleEvent else { return }
+    launchedAtLogin =
+      event.eventID == kAEOpenApplication
+      && event.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue
+        == keyAELaunchedAsLogInItem
+  }
+
   private static func handle(_ call: FlutterMethodCall, _ result: @escaping FlutterResult) {
+    if call.method == "launchedAtLogin" {
+      result(launchedAtLogin)
+      return
+    }
     guard #available(macOS 13.0, *) else {
       switch call.method {
       case "isSupported", "isEnabled":

@@ -3,6 +3,13 @@ import FlutterMacOS
 
 @main
 class AppDelegate: FlutterAppDelegate {
+  override func applicationWillFinishLaunching(_ notification: Notification) {
+    // While the event that launched the app is still the current one: a
+    // launch at login starts in the menu bar (LoginItem.launchedAtLogin).
+    LoginItem.readLaunchEvent()
+    super.applicationWillFinishLaunching(notification)
+  }
+
   override func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
     // Keep the lightweight app alive so its global shortcut can reopen the
     // window after the user clicks the red close button. Quit still exits.
