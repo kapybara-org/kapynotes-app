@@ -39,7 +39,7 @@ permissions:
   contents: read
 
 env:
-  RUN_ID: 'SET-ME'
+  RUN_ID: '52398593944'
   ARTIFACT: macos
   # yes for a release's notarized DMG; no for Desktop CI's macos-dmg-unsigned,
   # which opens without the quarantine mark and skips the control.
@@ -460,15 +460,16 @@ jobs:
               read x y w h <<<"$(echo "$ip" | tr -d ',')"
               echo "   clicking the icon at $((x + w / 2)),$((y + h / 2))"; /tmp/ax at $((x + w / 2)) $((y + h / 2)); sleep 3; shot "41-$tag-icon-clicked"
               o=$(ax find "Open Kapy Notes" | head -1); echo "   panel: $o"
-              if [[ "$o" == found* ]]; then ax click "Open Kapy Notes" >/dev/null; how="the panel's Open Kapy Notes"
+              if [[ "$o" == found* ]]; then read x y w h <<<"$(echo "$o" | sed -E 's/.* at ([0-9-]+),([0-9-]+) ([0-9]+)x([0-9]+).*/\1 \2 \3 \4/')"; /tmp/ax at $((x + w / 2)) $((y + h / 2)); how="a mouse click (CGEvent) on the panel's Open Kapy Notes at $((x + w / 2)),$((y + h / 2))"
               else
                 echo "   no panel; the icon's menu"; osa 'tell application "System Events" to tell process "Kapy Notes" to perform action "AXShowMenu" of menu bar item 1 of menu bar 2'; sleep 2; shot "41-$tag-icon-menu"
                 osa 'tell application "System Events" to tell process "Kapy Notes" to get name of every menu item of menu 1 of menu bar item 1 of menu bar 2' | cut -c1-200
                 osa 'tell application "System Events" to tell process "Kapy Notes" to click menu item "Open Kapy Notes" of menu 1 of menu bar item 1 of menu bar 2' >/dev/null; how="the menu's Open Kapy Notes"
               fi
               if winup 15; then r="window up"; else r="NO WINDOW"; ok=0; fi
-              sleep 2; away; shot "41-$tag-opened-from-icon"
-              echo "login ($tag): icon clicked, $how: $r" | tee -a "$GITHUB_STEP_SUMMARY"
+              sleep 2; fp=$(osa 'tell application "System Events" to get unix id of first process whose frontmost is true'); fa=$(frontapp)
+              typed "zqx"; sleep 2; tz=$(ax find "zqx" | head -1); away; shot "41-$tag-opened-from-icon"
+              echo "login ($tag): icon clicked, $how: $r | frontmost $fa (pid $fp; the app is $pid: $([ "$fp" = "$pid" ] && echo ACTIVE || echo 'NOT active')) | typed zqx: $([[ "$tz" == found* ]] && echo 'went into the app' || echo 'NOT in the app')" | tee -a "$GITHUB_STEP_SUMMARY"
             else
               echo "login ($tag): NO ICON to click ($ip); the Dock instead" | tee -a "$GITHUB_STEP_SUMMARY"; ok=0
               dockclick >/dev/null; winup 15 && echo "   Dock click: window up" || echo "   Dock click: NO WINDOW"; shot "41-$tag-dock-click"
@@ -576,6 +577,7 @@ jobs:
           sleep 5; front; skipwelcome; front
           se 'set position of window 1 to {0, 31}'; sleep 1; se 'set size of window 1 to {900, 600}'; sleep 2
           keys n "command down"; sleep 2; typed "Kept from 1.39.0"; sleep 4; bar 44-bar-1.39.0; shot 44-1.39.0-note
+          echo "-- the same Open Kapy Notes on 1.39.0, its window closed"; front; closewin; osa 'tell application "Finder" to activate' >/dev/null; sleep 2; iconopen 1.39.0
           quitapp
           m1=$(within 120 hdiutil attach -nobrowse "$dmg" | awk -F'\t' '/\/Volumes\//{print $NF}' | tail -1)
           rm -rf "$app"; ditto "$m1/Kapy Notes.app" "$app"; hdiutil detach "$m1" -quiet || true; xattr -cr "$app"
