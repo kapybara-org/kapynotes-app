@@ -11,6 +11,7 @@ import '../../sync/account.dart';
 import '../../sync/device_name.dart';
 import '../billing/pro_sheet.dart';
 import '../pro_crown.dart';
+import '../large_text.dart';
 import '../settings_rows.dart';
 
 /// The plan, and what of it is used: one row for the plan with the way to Pro,
@@ -184,7 +185,7 @@ class PlanGroup extends StatelessWidget {
                       ),
                       const SizedBox(width: 8),
                       Expanded(
-                        child: Text(
+                        child: WholeWordText(
                           benefit,
                           style: chromeStyle(
                             size: SettingsMetrics.subtitleSize + 1,
@@ -335,14 +336,16 @@ class _Usage extends StatelessWidget {
   Widget build(BuildContext context) => Row(
     mainAxisSize: MainAxisSize.min,
     children: [
-      Text(
-        label,
-        style: chromeStyle(
-          size: SettingsMetrics.titleSize,
-          line: SettingsMetrics.titleLine,
-          weight: AppWeight.regular,
-          color: context.palette.textSecondary,
-          tabular: true,
+      Flexible(
+        child: Text(
+          label,
+          style: chromeStyle(
+            size: SettingsMetrics.titleSize,
+            line: SettingsMetrics.titleLine,
+            weight: AppWeight.regular,
+            color: context.palette.textSecondary,
+            tabular: true,
+          ),
         ),
       ),
       const SizedBox(width: 7),

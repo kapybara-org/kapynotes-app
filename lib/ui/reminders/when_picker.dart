@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/haptics.dart';
 import '../../core/platform.dart';
 import '../../core/region_time.dart';
 import '../../core/theme.dart';
@@ -584,7 +585,10 @@ class _WhenPickerState extends State<WhenPicker> {
         child: InkWell(
           key: const ValueKey('when-remind'),
           borderRadius: BorderRadius.circular(AppRadii.control),
-          onTap: () => setState(() => _alert = !_alert),
+          onTap: () {
+            setState(() => _alert = !_alert);
+            Haptics.switched();
+          },
           child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: phone ? 44 : 32),
             child: Row(
@@ -921,7 +925,6 @@ class _WhenPickerState extends State<WhenPicker> {
                   month: DateTime(_day.year, _day.month),
                   today: _today,
                   filled: _day,
-                  counts: (_) => const {},
                   firstWeekday: firstWeekday(context),
                   sheet: true,
                   onPicked: _pickDay,

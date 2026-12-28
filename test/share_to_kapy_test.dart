@@ -875,6 +875,18 @@ void main() {
     expect(_waiting, isFalse);
   });
 
+  testWidgets('a share with nothing in it says it couldn’t be added, and '
+      'opens nothing (KAP-1049)', (tester) async {
+    notes.create(body: 'Groceries');
+    _share('a', const []);
+    await _pump(tester);
+    await _settle(tester);
+    expect(find.text('Couldn’t add what you shared'), findsOneWidget);
+    expect(ai.calls, isNot(contains('newChat')));
+    expect(_panel, findsNothing);
+    expect(_waiting, isFalse);
+  });
+
   testWidgets('a file too big for any plan is named', (tester) async {
     notes.create(body: 'Groceries');
     _share(

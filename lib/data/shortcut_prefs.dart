@@ -90,7 +90,8 @@ extension ShortcutActionCopy on ShortcutAction {
     ShortcutAction.focusFirstPane => 'Focus pane 1',
     ShortcutAction.focusSecondPane => 'Focus pane 2',
     ShortcutAction.focusThirdPane => 'Focus pane 3',
-    ShortcutAction.toggleSidebar => 'Toggle notes list',
+    ShortcutAction.toggleSidebar =>
+      AppPlatform.isDesktop ? 'Toggle list' : 'Toggle notes list',
     ShortcutAction.focusMode => 'Focus mode',
     ShortcutAction.toggleHiddenFolder => 'Show Hidden Notes',
     ShortcutAction.toggleResults => 'Toggle results',

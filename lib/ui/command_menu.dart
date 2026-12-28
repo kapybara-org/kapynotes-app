@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../calendar/calendar_model.dart';
+import '../core/haptics.dart';
 import '../core/phone_keyboard.dart';
 import '../core/platform.dart';
 import '../core/region_time.dart';
@@ -17,6 +18,7 @@ import '../data/notes_store.dart';
 import '../data/shortcut_prefs.dart';
 import '../data/tags.dart';
 import '../data/task_board.dart';
+import 'clear_of_window_buttons.dart';
 import 'compact_icon_button.dart';
 import 'editor/editor_context_menu.dart';
 import 'floating_glass.dart';
@@ -40,10 +42,12 @@ sealed class CommandChoice {
   const CommandChoice();
 }
 
-/// Open a note or a drawing where it lives.
+/// Open a note or a drawing where it lives, at [at] in its text where the
+/// words searched for are there.
 class OpenNoteChoice extends CommandChoice {
-  const OpenNoteChoice(this.note);
+  const OpenNoteChoice(this.note, {this.at});
   final Note note;
+  final int? at;
 }
 
 /// Show a folder in the tab in front.
@@ -265,7 +269,7 @@ Future<CommandChoice?> showCommandMenu(
     barrierColor: Colors.transparent,
     useSafeArea: false,
     routeSettings: const TypingPopupSettings(),
-    builder: build,
+    builder: (context) => ClearOfWindowButtons(child: build(context)),
   );
 }
 
@@ -602,22 +606,23 @@ class _CommandMenuState extends State<CommandMenu> {
 
   /// A note as a result. The note new tasks go into opens Tasks, which
   /// shows what it holds.
-  _Line _noteRow(Note note, {String? detail, bool asNote = true}) => _Line.row(
-    icon: !asNote
-        ? KapyIcons.tasksOutlined
-        : note.isHidden
-        ? KapyIcons.lockRounded
-        : note.isDrawing
-        ? KapyIcons.penRounded
-        : KapyIcons.noteOutlined,
-    title: note.name,
-    detail: detail,
-    trailing: _date(note),
-    noteId: note.id,
-    choice: asNote
-        ? OpenNoteChoice(note)
-        : const GoToChoice(LibrarySpace.tasks),
-  );
+  _Line _noteRow(Note note, {String? detail, int? at, bool asNote = true}) =>
+      _Line.row(
+        icon: !asNote
+            ? KapyIcons.tasksOutlined
+            : note.isHidden
+            ? KapyIcons.lockRounded
+            : note.isDrawing
+            ? KapyIcons.penRounded
+            : KapyIcons.noteOutlined,
+        title: note.name,
+        detail: detail,
+        trailing: _date(note),
+        noteId: note.id,
+        choice: asNote
+            ? OpenNoteChoice(note, at: at)
+            : const GoToChoice(LibrarySpace.tasks),
+      );
 
   _Line _taskRow(TaskItem task) => _Line.row(
     icon: KapyIcons.tasksOutlined,
@@ -1063,7 +1068,12 @@ class _CommandMenuState extends State<CommandMenu> {
       if (_shows(_Scope.notes) && written.isNotEmpty) ...[
         const _Line.heading('Notes'),
         for (final note in written.take(CommandMenu.perKind))
-          _noteRow(note, detail: note.matchSnippet(text), asNote: listed(note)),
+          _noteRow(
+            note,
+            detail: note.matchSnippet(text),
+            at: note.matchOffset(text),
+            asNote: listed(note),
+          ),
       ],
       if (all && tree != null && folders.isNotEmpty) ...[
         const _Line.heading('Notebooks'),
@@ -1337,62 +1347,69 @@ class _CommandMenuState extends State<CommandMenu> {
               bottom: bottom,
               child: Align(
                 alignment: Alignment.bottomCenter,
-                child: FloatingGlass(
-                  key: const ValueKey('command-menu'),
-                  role: GlassRole.read,
-                  look: GlassLook.of(context),
-                  radius: AppRadii.menu,
-                  child: Material(
-                    type: MaterialType.transparency,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        // The field first for a screen reader, though it is drawn
-                        // last, in the bar's place; then the scopes; then the
-                        // results, best first.
-                        if (picker == null)
-                          Semantics(
-                            sortKey: const OrdinalSortKey(1),
-                            child: Padding(
-                              padding: const EdgeInsets.only(top: 6),
-                              child: _scopePills(palette),
+                child: WindowButtonsCard(
+                  child: FloatingGlass(
+                    key: const ValueKey('command-menu'),
+                    role: GlassRole.read,
+                    look: GlassLook.of(context),
+                    radius: AppRadii.menu,
+                    child: Material(
+                      type: MaterialType.transparency,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          // The field first for a screen reader, though it is drawn
+                          // last, in the bar's place; then the scopes; then the
+                          // results, best first.
+                          if (picker == null)
+                            Semantics(
+                              sortKey: const OrdinalSortKey(1),
+                              child: Padding(
+                                padding: const EdgeInsets.only(top: 6),
+                                child: _scopePills(palette),
+                              ),
                             ),
-                          ),
-                        if (picker != null)
-                          _tagList(picker, palette)
-                        else
-                          Flexible(
-                            child: Semantics(
-                              sortKey: const OrdinalSortKey(2),
-                              child: SingleChildScrollView(
-                                controller: _scroll,
-                                reverse: true,
-                                padding: const EdgeInsets.fromLTRB(8, 2, 8, 2),
-                                child: Column(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    for (final index in _fromBelowOrder())
-                                      Semantics(
-                                        sortKey: OrdinalSortKey(
-                                          index.toDouble(),
+                          if (picker != null)
+                            _tagList(picker, palette)
+                          else
+                            Flexible(
+                              child: Semantics(
+                                sortKey: const OrdinalSortKey(2),
+                                child: SingleChildScrollView(
+                                  controller: _scroll,
+                                  reverse: true,
+                                  padding: const EdgeInsets.fromLTRB(
+                                    8,
+                                    2,
+                                    8,
+                                    2,
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      for (final index in _fromBelowOrder())
+                                        Semantics(
+                                          sortKey: OrdinalSortKey(
+                                            index.toDouble(),
+                                          ),
+                                          child: _line(index, terms, palette),
                                         ),
-                                        child: _line(index, terms, palette),
-                                      ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
+                          Semantics(
+                            sortKey: const OrdinalSortKey(0),
+                            child: _searchField(
+                              palette,
+                              height: from?.height ?? KapyPageBar.height,
+                            ),
                           ),
-                        Semantics(
-                          sortKey: const OrdinalSortKey(0),
-                          child: _searchField(
-                            palette,
-                            height: from?.height ?? KapyPageBar.height,
-                          ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -1675,6 +1692,7 @@ class _CommandMenuState extends State<CommandMenu> {
   /// closes, so a mistaken tap can be undone where it was made.
   void _tick(TaskItem item) {
     final done = !_done.contains(item.id);
+    done ? Haptics.ticked() : Haptics.unticked();
     setState(() => done ? _done.add(item.id) : _done.remove(item.id));
     unawaited(widget.onSetTaskDone!(item, done: done));
   }

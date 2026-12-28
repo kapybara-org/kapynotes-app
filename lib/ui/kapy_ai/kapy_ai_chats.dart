@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../ai/kapy_ai.dart';
+import '../../core/haptics.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../sync/device_name.dart';
@@ -227,9 +228,13 @@ class _KapyAiChatsState extends State<KapyAiChats> {
           onTap: () => _open(chat),
           onSecondaryTapUp: (details) =>
               unawaited(_showMenu(chat, details.globalPosition)),
+          enableFeedback: false,
           onLongPress: AppPlatform.hasPointer
               ? null
-              : () => setState(() => _active = chat.id),
+              : () {
+                  Haptics.held();
+                  setState(() => _active = chat.id);
+                },
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 32),
             child: Padding(

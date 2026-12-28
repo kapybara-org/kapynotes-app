@@ -154,17 +154,22 @@ void main() {
   });
 
   testWidgets(
-    'a pointer resting on it opens the week around the day, leftwards '
-    'so the row never moves, and it closes a moment after the pointer leaves',
+    'a pointer resting on it opens nothing and says what a click does; a '
+    'click opens the week around the day, leftwards so the row never moves',
     (tester) async {
       final opened = <bool>[];
       await pumpNavigator(tester, opened: opened);
       final rest = tester.getRect(find.byType(DayNavigator));
 
       final mouse = await hover(tester, date);
-      await tester.pump(const Duration(milliseconds: 60));
-      expect(open, findsNothing, reason: 'passing over it opens nothing');
-      await tester.pump(DayNavigator.openDelay);
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(open, findsNothing, reason: 'resting on it opens nothing');
+      expect(opened, isEmpty);
+      expect(find.text('Show the week'), findsOneWidget);
+
+      await mouse.down(tester.getCenter(date));
+      await mouse.up();
       await tester.pumpAndSettle();
       expect(opened, [true]);
       expect(open, findsOneWidget);
@@ -188,13 +193,20 @@ void main() {
       );
 
       await mouse.moveTo(Offset.zero);
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(open, findsOneWidget, reason: 'a slip off it keeps it open');
       await tester.pump(DayNavigator.closeDelay);
+      await tester.pumpAndSettle();
+      expect(open, findsOneWidget, reason: 'clicked open, it stays open');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(open, findsNothing);
       expect(opened, [true, false]);
+
+      await mouse.moveTo(tester.getCenter(date));
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(open, findsNothing, reason: 'resting on it again opens nothing');
     },
+    variant: TargetPlatformVariant.desktop(),
   );
 
   testWidgets('open, a day picks with its notes, and ‹ › step one day', (
@@ -566,6 +578,51 @@ void main() {
         find.bySemanticsLabel('Today, Thursday, 19 November, 4 notes'),
         findsOneWidget,
       );
+    });
+
+    testWidgets("today's date is in the calendar's orange circle, picked or "
+        "not, and the picked day keeps the grey tile (KAP-1049)", (
+      tester,
+    ) async {
+      await pumpRegular(tester, room: 491, pick: DateTime(2026, 11, 17));
+      final palette = tester.element(day(19)).palette;
+      final circle = find.descendant(
+        of: day(19),
+        matching: find.byKey(const ValueKey('day-strip-today')),
+      );
+      expect(circle, findsOneWidget);
+      final decoration =
+          tester.widget<DecoratedBox>(circle).decoration as BoxDecoration;
+      expect(decoration.color, palette.accentFill);
+      expect(decoration.shape, BoxShape.circle);
+      expect(tester.getSize(circle), const Size(26, 26));
+      expect(
+        tester
+            .widget<Text>(
+              find.descendant(of: day(19), matching: find.text('19')),
+            )
+            .style!
+            .color,
+        palette.onAccent,
+      );
+      for (final other in [17, 18]) {
+        expect(
+          find.descendant(
+            of: day(other),
+            matching: find.byKey(const ValueKey('day-strip-today')),
+          ),
+          findsNothing,
+        );
+      }
+      await pumpRegular(tester, room: 491);
+      expect(
+        find.descendant(
+          of: day(19),
+          matching: find.byKey(const ValueKey('day-strip-today')),
+        ),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('every target is at least 44 by 44, at any width and size of '

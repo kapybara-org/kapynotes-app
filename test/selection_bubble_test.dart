@@ -558,6 +558,39 @@ void main() {
       expect(_bubble, findsNothing);
     });
 
+    testWidgets('a selection made from the keyboard, Select All or Shift '
+        'and the arrows, brings no bubble; one the pointer makes does', (
+      tester,
+    ) async {
+      await tester.pumpWidget(_editor('Some words to format'));
+      await tester.pumpAndSettle();
+      final controller = _controller(tester);
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pumpAndSettle();
+      expect(controller.selection.isCollapsed, isFalse);
+      expect(_bubble, findsNothing, reason: 'Select All is for copying');
+
+      controller.selection = const TextSelection.collapsed(offset: 5);
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pumpAndSettle();
+      expect(controller.selection.isCollapsed, isFalse);
+      expect(_bubble, findsNothing);
+
+      await tester.tapAt(tester.getCenter(noteField));
+      await tester.pumpAndSettle();
+      await _select(tester, 'format');
+      expect(_bubble, findsOneWidget, reason: 'the pointer is back');
+    });
+
     testWidgets('sits under the selection, clear of the line written over '
         'it', (tester) async {
       const body = 'Title\nfirst line\nsecond line\nthe words to format\nnext';

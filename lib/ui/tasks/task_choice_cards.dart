@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/haptics.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../data/blob_store.dart';
@@ -260,7 +261,7 @@ const double _doNowBesideWidth = 420;
 
 /// "Which is more important?": your pick so far against the next task on the
 /// list, with "or" between them. ← or a click keeps the left, → or a click
-/// takes the right, and Stop choosing (↵ or esc) starts your pick so far.
+/// takes the right, and Stop choosing (↵) starts your pick so far.
 class TaskPairCard extends StatefulWidget {
   const TaskPairCard({
     super.key,
@@ -764,7 +765,10 @@ class _TaskCardMenuState extends State<TaskCardMenu> {
       onLongPressStart:
           onMenu == null || (AppPlatform.hasPointer && !widget.phone)
           ? null
-          : (details) => onMenu(details.globalPosition),
+          : (details) {
+              Haptics.held();
+              onMenu(details.globalPosition);
+            },
       child: child,
     );
     if (onMenu == null || widget.phone) return child;

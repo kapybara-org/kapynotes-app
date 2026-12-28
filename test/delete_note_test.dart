@@ -157,8 +157,9 @@ void main() {
     prefs = LayoutPrefs(store);
   });
 
-  testWidgets("a row's right-click menu ends with Delete note…, in the "
-      'warning colour, after Archive note', (tester) async {
+  testWidgets("a row's right-click menu ends with Delete note, in the "
+      'warning colour, after Archive note, with no ellipsis: on a computer '
+      'no question follows (KAP-1049)', (tester) async {
     await _pump(tester);
     final second = _note('Second');
 
@@ -167,7 +168,7 @@ void main() {
     final delete = _item('delete', second);
     final archive = _item('archive', second);
     expect(delete, findsOneWidget);
-    expect(_action(tester, delete).label, 'Delete note…');
+    expect(_action(tester, delete).label, 'Delete note');
     expect(_action(tester, delete).destructive, isTrue);
     // Only destruction takes the warning colour; archiving is its own
     // quiet action, in T1 with a T2 icon.
@@ -181,7 +182,7 @@ void main() {
     );
     final text = find.descendant(
       of: delete,
-      matching: find.text('Delete note…'),
+      matching: find.text('Delete note'),
     );
     expect(
       tester.renderObject<RenderParagraph>(text).didExceedMaxLines,
@@ -204,12 +205,30 @@ void main() {
 
     await _rightClick(tester, 'First');
 
-    expect(_action(tester, _item('delete', first)).label, 'Delete note…');
+    expect(_action(tester, _item('delete', first)).label, 'Delete note');
+  });
+
+  testWidgets('on a computer Delete note moves the note to Recently deleted '
+      'at once, with Undo, which puts it back (KAP-1049)', (tester) async {
+    await _pump(tester);
+    final second = _note('Second');
+
+    await _delete(tester, 'Second');
+
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(_row('Second'), findsNothing);
+    expect(notes.byId(second.id)!.isTrashed, isTrue);
+    expect(find.text('Moved to Recently deleted'), findsOneWidget);
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expect(notes.byId(second.id)!.isTrashed, isFalse);
+    expect(_row('Second'), findsOneWidget);
   });
 
   testWidgets('asks first about a note nobody named by its first words', (
     tester,
   ) async {
+    store.data['askBeforeDeleting.v1'] = true;
     await _pump(
       tester,
       bodies: ['First', '${Note.untitled}\nDentist on Friday'],
@@ -234,8 +253,9 @@ void main() {
     );
   });
 
-  testWidgets('asks first, and moves the note to Recently deleted once the '
-      'answer is yes', (tester) async {
+  testWidgets('turned on in Settings, it asks first, and moves the note to '
+      'Recently deleted once the answer is yes', (tester) async {
+    store.data['askBeforeDeleting.v1'] = true;
     await _pump(tester);
     final second = _note('Second');
 
@@ -280,6 +300,7 @@ void main() {
 
   testWidgets('Don’t ask again, ticked and answered yes, stops the question '
       'for single deletes', (tester) async {
+    store.data['askBeforeDeleting.v1'] = true;
     await _pump(tester);
     final second = _note('Second');
     final first = _note('First');
@@ -318,6 +339,7 @@ void main() {
   });
 
   testWidgets('Don’t ask again counts only with a yes', (tester) async {
+    store.data['askBeforeDeleting.v1'] = true;
     await _pump(tester);
     final second = _note('Second');
 
@@ -369,10 +391,9 @@ void main() {
     );
   });
 
-  testWidgets('deleting several archived notes asks with the count even '
-      'with the question turned off, and never offers to stop asking', (
-    tester,
-  ) async {
+  testWidgets('with the question off, several archived notes picked go at '
+      'once with Undo, and Delete all still asks, never offering to stop '
+      'asking (KAP-1049)', (tester) async {
     await _pump(tester);
     prefs.askBeforeDeleting = false;
     for (final note in [...notes.notes]) {
@@ -389,11 +410,9 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('picked-delete')));
     await tester.pumpAndSettle();
 
-    expect(find.text('Delete 2 notes?'), findsOneWidget);
-    expect(find.byKey(const ValueKey('delete-stop-asking')), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('confirm-delete')));
-    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
     expect(notes.archivedNotes.map((note) => note.title), ['Third']);
+    expect(find.text('Undo'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('archive-delete-all')));
     await tester.pumpAndSettle();
@@ -494,7 +513,7 @@ void main() {
     });
   }
 
-  testWidgets('the archive and Hidden Notes offer the same Delete note…, '
+  testWidgets('the archive and Hidden Notes offer the same Delete note, '
       'which moves the note to Recently deleted', (tester) async {
     await _pump(tester);
     final third = _note('Third');
@@ -504,7 +523,7 @@ void main() {
 
     await _rightClick(tester, 'Third');
     final delete = _item('delete', third);
-    expect(_action(tester, delete).label, 'Delete note…');
+    expect(_action(tester, delete).label, 'Delete note');
     // There the key deletes, so the item names it, after Restore.
     expect(_action(tester, delete).hint, '⌘⌫');
     expect(
@@ -522,10 +541,8 @@ void main() {
     await _show(tester, NotesShow.hidden);
 
     await _rightClick(tester, 'Second');
-    expect(_action(tester, _item('delete', second)).label, 'Delete note…');
+    expect(_action(tester, _item('delete', second)).label, 'Delete note');
     await tester.tap(_item('delete', second));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('confirm-delete')));
     await tester.pumpAndSettle();
     expect(find.text('Moved to Recently deleted'), findsOneWidget);
     expect(notes.byId(second.id)!.isTrashed, isTrue);

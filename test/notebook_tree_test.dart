@@ -67,7 +67,7 @@ void main() {
       'Move to…',
       'Pin',
       'Add notes…',
-      'Delete…',
+      'Delete',
     ]);
     expect(labels(inside: false), isNot(contains('New notebook inside')));
     final pinned = desktopNotebookActions(pinned: true, inside: true);

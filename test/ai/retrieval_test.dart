@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/ai/asked_span.dart';
 import 'package:kapy_notes/ai/retrieval.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 
@@ -118,54 +119,71 @@ void main() {
     expect(result.matching, 1);
   });
 
-  test(
-    'the chip note is read on its own, whatever the question says',
-    () async {
-      final store = await notesWith([
-        noteJson('lisbon', 'Lisbon'),
-        noteJson('archived', 'Lisbon archive', archived: true),
-        noteJson('chip', 'Groceries'),
-      ]);
-      for (final question in ['Lisbon', 'what do you think about these']) {
-        final result = retrieve(
-          store: store,
-          question: question,
-          budget: budget,
-          noteId: 'chip',
-        );
-        expect(result.notes.map((note) => note.id), ['chip'], reason: question);
-        expect(result.matching, 0, reason: 'nothing was searched');
-      }
-    },
-  );
-
-  test(
-    'never reads a deleted note, nor searches past a deleted chip',
-    () async {
-      final store = await notesWith([
-        noteJson('open', 'Lisbon'),
-        noteJson('deleted', 'Lisbon bin', trashed: true),
-        noteJson('both', 'Lisbon old', archived: true, trashed: true),
-      ]);
-      final search = retrieve(store: store, question: 'Lisbon', budget: budget);
-      expect(search.notes.map((note) => note.id), ['open']);
-      final chip = retrieve(
+  test('a question that points at the open note reads it alone, and one '
+      'that does not reads the notes that match', () async {
+    final store = await notesWith([
+      noteJson('lisbon', 'Lisbon'),
+      noteJson('archived', 'Lisbon archive', archived: true),
+      noteJson('open', 'Groceries'),
+    ]);
+    for (final question in [
+      'what do you think about these',
+      'summarise this',
+      'Sum it up',
+      'make it shorter',
+      'kya yeh theek hai?',
+      'इसका सार बताओ',
+    ]) {
+      final result = retrieve(
         store: store,
-        question: 'Lisbon',
+        question: question,
         budget: budget,
-        noteId: 'deleted',
+        onScreen: 'open',
       );
-      expect(chip.notes, isEmpty);
-    },
-  );
-
-  test('a hidden chip note is never read', () async {
-    final store = await notesWith([noteJson('chip', 'Lisbon', hidden: true)]);
-    final result = retrieve(
+      expect(result.notes.map((note) => note.id), ['open'], reason: question);
+      expect(result.about, 'open', reason: question);
+      expect(result.matching, 0, reason: 'nothing was searched');
+    }
+    final lisbon = retrieve(
       store: store,
       question: 'Lisbon',
       budget: budget,
-      noteId: 'chip',
+      onScreen: 'open',
+    );
+    expect(lisbon.notes.map((note) => note.id), ['lisbon', 'archived']);
+    expect(lisbon.about, isNull);
+  });
+
+  test('never reads a deleted note, nor anything for a question about a '
+      'deleted open note', () async {
+    final store = await notesWith([
+      noteJson('open', 'Lisbon'),
+      noteJson('deleted', 'Lisbon bin', trashed: true),
+      noteJson('both', 'Lisbon old', archived: true, trashed: true),
+    ]);
+    final search = retrieve(store: store, question: 'Lisbon', budget: budget);
+    expect(search.notes.map((note) => note.id), ['open']);
+    final gone = retrieve(
+      store: store,
+      question: 'summarise this',
+      budget: budget,
+      onScreen: 'deleted',
+      everything: true,
+    );
+    expect(gone.notes, isEmpty);
+  });
+
+  test('a hidden open note is never read, nor anything in its place', () async {
+    final store = await notesWith([
+      noteJson('open', 'Lisbon', hidden: true),
+      noteJson('other', 'Groceries'),
+    ]);
+    final result = retrieve(
+      store: store,
+      question: 'Summarise this note',
+      budget: budget,
+      onScreen: 'open',
+      everything: true,
     );
     expect(result.notes, isEmpty);
     expect(result.matching, 0);
@@ -350,8 +368,8 @@ void main() {
   group('notes picked with @', () {
     const small = RetrievalBudget(notes: 3, chars: 300, charsPerNote: 200);
 
-    test('read with This note first, in full when they fit, whatever the '
-        'question says', () async {
+    test('read with the open note first when the question points at it, in '
+        'full when they fit', () async {
       final store = await notesWith([
         noteJson('trip', 'Trip budget\nFlights 420'),
         noteJson('est', 'Estimates\nKitchen 1200'),
@@ -361,7 +379,7 @@ void main() {
         store: store,
         question: 'Compare these',
         budget: small,
-        noteId: 'trip',
+        onScreen: 'trip',
         mentioned: ['est', 'trip'],
       );
       expect(result.notes.map((note) => note.id), ['trip', 'est']);
@@ -458,8 +476,7 @@ void main() {
       }
     });
 
-    test('the note on screen is not read only for being on screen: its chip '
-        'was taken off to ask across all notes', () async {
+    test('the note on screen is not read only for being open', () async {
       final result = retrieve(
         store: await trip(),
         question: 'Is anything still missing?',
@@ -751,6 +768,584 @@ void main() {
       'Setup notes',
     ]) {
       expect(asksAboutLately(question), isFalse, reason: question);
+    }
+  });
+
+  group('the open note, with nothing tagged', () {
+    Future<NotesStore> library() => notesWith([
+      noteJson('grocery', 'Grocery list\nMilk\nEggs'),
+      noteJson('repairs', 'Home repairs\nGeyser leaks\nPlumber: Ramesh'),
+      noteJson('plan', 'Q3 plan\nHire two designers'),
+      noteJson('dentist', 'Dentist\nNext check-up on 8 Jan'),
+    ]);
+
+    test('is never sent for a question about another note', () async {
+      final result = retrieve(
+        store: await library(),
+        question: 'When is my next dentist appointment?',
+        budget: budget,
+        onScreen: 'grocery',
+        everything: true,
+      );
+      expect(result.notes.map((note) => note.id), ['dentist']);
+      expect(result.about, isNull);
+    });
+
+    test('is read alone when it holds every word of the question', () async {
+      final result = retrieve(
+        store: await library(),
+        question: 'Who is the plumber?',
+        budget: budget,
+        onScreen: 'repairs',
+        everything: true,
+      );
+      expect(result.notes.map((note) => note.id), ['repairs']);
+      expect(result.about, 'repairs');
+    });
+
+    test('a question that points at it and names another note reads both, '
+        'the open one first', () async {
+      final result = retrieve(
+        store: await library(),
+        question: 'Compare this with the Q3 plan',
+        budget: budget,
+        onScreen: 'repairs',
+        everything: true,
+      );
+      expect(result.notes.map((note) => note.id), ['repairs', 'plan']);
+      expect(result.about, 'repairs');
+    });
+
+    test('words that only say what to do reach no other note', () async {
+      final store = await notesWith([
+        noteJson('open', 'Retro\nOne owner per bug'),
+        noteJson('tasks', 'Tasks\nMake a list of tasks'),
+      ]);
+      for (final question in [
+        'make tasks from this',
+        'turn this into a checklist',
+        'translate this into Hindi',
+      ]) {
+        final result = retrieve(
+          store: store,
+          question: question,
+          budget: budget,
+          onScreen: 'open',
+          everything: true,
+        );
+        expect(result.notes.map((note) => note.id), ['open'], reason: question);
+      }
+    });
+  });
+
+  group('a change, with nothing tagged', () {
+    Future<NotesStore> library() => notesWith([
+      noteJson('grocery', 'Grocery list\nMilk\nEggs'),
+      noteJson('repairs', 'Home repairs\nGeyser leaks'),
+      noteJson('home', 'Home\nKeys under the mat'),
+      noteJson('ideas', 'Ideas\nA widget for tasks'),
+      noteJson(
+        'log1',
+        'Daily log\nRan 5 km',
+        updated: testNow.subtract(const Duration(days: 2)),
+      ),
+      noteJson('log2', 'Daily log\nRead a book'),
+    ]);
+
+    Retrieval change(NotesStore store, String question, {String? open}) =>
+        retrieve(
+          store: store,
+          question: question,
+          budget: budget,
+          onScreen: open,
+          change: true,
+          everything: true,
+        );
+
+    test('goes to the open note when the words name no other', () async {
+      final store = await library();
+      for (final question in [
+        'add oat milk',
+        'fix the spelling',
+        'turn this into a list',
+        'make it shorter',
+        "isme 'bread' jod do",
+        'add "home repairs" as a heading',
+      ]) {
+        final result = change(store, question, open: 'grocery');
+        expect(result.about, 'grocery', reason: question);
+        expect(result.notes.first.id, 'grocery', reason: question);
+      }
+    });
+
+    test(
+      'goes to the note the words name, without sending the open one',
+      () async {
+        final store = await library();
+        final result = change(
+          store,
+          "add 'call the electrician' to my home repairs note",
+          open: 'grocery',
+        );
+        expect(result.about, 'repairs');
+        expect(result.notes.map((note) => note.id), ['repairs']);
+      },
+    );
+
+    test(
+      'of two titles named, the longer one; of the same title, the latest',
+      () async {
+        final store = await library();
+        expect(
+          change(store, 'add a plumber to home repairs', open: 'grocery').about,
+          'repairs',
+        );
+        expect(
+          change(store, 'add a run to my daily log', open: 'grocery').about,
+          'log2',
+        );
+        expect(
+          namedNotes(
+            'add milk to the grocery list',
+            store.notes,
+          ).map((n) => n.id),
+          ['grocery'],
+        );
+      },
+    );
+
+    test(
+      '"this note" keeps it in the open note whatever else is named',
+      () async {
+        final store = await library();
+        final result = change(
+          store,
+          'add these ideas to this note',
+          open: 'grocery',
+        );
+        expect(result.about, 'grocery');
+      },
+    );
+
+    test('a change that points at the open note and names another goes to the '
+        'named one, reading the open one too', () async {
+      final store = await library();
+      final result = change(
+        store,
+        'add this to the ideas note',
+        open: 'grocery',
+      );
+      expect(result.about, 'ideas');
+      expect(result.notes.map((note) => note.id), ['ideas', 'grocery']);
+    });
+
+    test('with no note open, one named is changed, and with none named it is '
+        'about no note, so a new one is made', () async {
+      final store = await library();
+      expect(change(store, 'add bread to the grocery list').about, 'grocery');
+      expect(change(store, 'write a packing list').about, isNull);
+    });
+
+    test('a picked note is changed when it is the only pick', () async {
+      final store = await library();
+      final result = retrieve(
+        store: store,
+        question: 'add bread',
+        budget: budget,
+        onScreen: 'repairs',
+        change: true,
+        mentioned: ['grocery'],
+      );
+      expect(result.about, 'grocery');
+      expect(result.notes.map((note) => note.id), ['grocery']);
+    });
+
+    test('a hidden note is never the one changed', () async {
+      final store = await notesWith([
+        noteJson('open', 'Grocery list\nMilk'),
+        noteJson('secret', 'Secret plans\nLeave in March', hidden: true),
+      ]);
+      final result = change(store, 'add a line to secret plans', open: 'open');
+      expect(result.about, 'open');
+      expect(result.notes.map((note) => note.id), ['open']);
+    });
+  });
+
+  group('a question about a stretch of days', () {
+    // testNow is Tuesday 17 Nov 2026, 12:00.
+    DateTime ago(int days) => testNow.subtract(Duration(days: days));
+    AskedSpan? spanOf(String question) => askedSpan(question, testNow);
+
+    test('reads the notes of those days, by the day each is on and by when it '
+        'was written or changed', () async {
+      final store = await notesWith([
+        noteJson('mon', 'Daily log\nKicked off the move', updated: ago(1)),
+        noteJson('tue', 'Daily log\nDemo went well', updated: ago(0)),
+        noteJson('old', 'Daily log\nCoorg trip', updated: ago(30)),
+        noteJson('given', 'Offsite agenda\nNandi Hills', updated: ago(40)),
+        noteJson(
+          'secret',
+          'Diary\nLeave in March',
+          updated: ago(0),
+          hidden: true,
+        ),
+      ]);
+      final result = retrieve(
+        store: store,
+        question: 'What did I do this week?',
+        budget: budget,
+        span: spanOf('What did I do this week?'),
+        dayOf: (note) => note.id == 'given' ? ago(1) : note.updatedAt,
+        onScreen: 'old',
+        everything: true,
+      );
+      // The offsite agenda is on Monday's page though it was changed weeks
+      // ago, so a note of no note of its own says which day each is on.
+      expect(result.notes.map((note) => note.id), ['', 'given', 'mon', 'tue']);
+      expect(
+        result.notes.first.text,
+        contains('Mon 16 Nov 2026\n- “Offsite agenda”'),
+      );
+      expect(result.notes.first.listed, ['given', 'mon', 'tue']);
+      expect(result.matching, 3);
+      expect(result.byTitle, 0);
+      expect(result.span!.label, 'this week');
+      expect(result.about, isNull);
+    });
+
+    test('more notes than one answer reads go several to one, each with its '
+        'day and title, and every one is still read', () async {
+      final store = await notesWith([
+        for (var i = 0; i < 30; i++)
+          noteJson('n$i', 'Note $i\nLine $i', updated: ago(i % 15)),
+      ]);
+      final result = retrieve(
+        store: store,
+        question: 'What did I write this month?',
+        budget: budget,
+        span: spanOf('What did I write this month?'),
+      );
+      expect(result.notes.length, lessThanOrEqualTo(budget.notes));
+      final read = {
+        for (final note in result.notes)
+          for (final one in note.parts.isEmpty ? [note] : note.parts)
+            if (one.id.isNotEmpty) one.id,
+      };
+      expect(read, hasLength(30));
+      final together = result.notes.firstWhere((note) => note.parts.isNotEmpty);
+      expect(together.id, isEmpty);
+      expect(together.text, contains('“Note 0”, Tue 17 Nov 2026'));
+      expect(result.byTitle, 0);
+    });
+
+    test('more than fits: every note by day and title, the fullest whole, and '
+        'how many went by title alone', () async {
+      final store = await notesWith([
+        for (var i = 0; i < 40; i++)
+          noteJson(
+            'n$i',
+            'Note $i\n${'word ' * (i == 7 ? 3000 : 400)}',
+            updated: ago(i % 200),
+          ),
+      ]);
+      final result = retrieve(
+        store: store,
+        question: 'What did I do this year?',
+        budget: budget,
+        span: spanOf('What did I do this year?'),
+      );
+      final total = result.notes.fold<int>(0, (sum, n) => sum + n.text.length);
+      expect(total, lessThanOrEqualTo(budget.chars));
+      expect(result.notes.length, lessThanOrEqualTo(budget.notes));
+      final list = result.notes.firstWhere((note) => note.listed.isNotEmpty);
+      expect(list.listed, hasLength(40));
+      expect(list.text, contains('“Note 7” (read in full)'));
+      final read = {
+        for (final note in result.notes)
+          for (final one in note.parts.isEmpty ? [note] : note.parts)
+            if (one.id.isNotEmpty) one.id,
+      };
+      expect(read, contains('n7'), reason: 'the fullest goes whole');
+      expect(result.byTitle, 40 - read.length);
+      expect(result.byTitle, greaterThan(0));
+    });
+
+    test('a note hidden after it was read in with others takes them all out on '
+        'the way', () async {
+      final store = await notesWith([
+        for (var i = 0; i < 20; i++)
+          noteJson('n$i', 'Note $i\nLine', updated: ago(i % 5)),
+      ]);
+      final result = retrieve(
+        store: store,
+        question: 'this week?',
+        budget: const RetrievalBudget(
+          notes: 3,
+          chars: 48000,
+          charsPerNote: 12000,
+        ),
+        span: spanOf('this week?'),
+      );
+      final together = result.notes.firstWhere((note) => note.parts.isNotEmpty);
+      expect(readableNotes(store, result.notes), contains(together));
+      store.hide(together.parts.first.id);
+      expect(readableNotes(store, result.notes), isNot(contains(together)));
+    });
+
+    test('pointing at the open note reads it first, then the days', () async {
+      final store = await notesWith([
+        noteJson('open', 'Running plan\nTempo on Thursday', updated: ago(60)),
+        noteJson('mon', 'Daily log\nRan 10 km', updated: ago(1)),
+      ]);
+      final result = retrieve(
+        store: store,
+        question: 'did I follow this since Monday?',
+        budget: budget,
+        span: spanOf('did I follow this since Monday?'),
+        onScreen: 'open',
+      );
+      expect(result.notes.map((note) => note.id), ['open', '', 'mon']);
+      expect(
+        result.notes[1].text,
+        startsWith('This is the only note from since 16 Nov, made in it.'),
+      );
+      expect(result.about, 'open');
+    });
+
+    test(
+      'the words that name the days are not looked for in the notes',
+      () async {
+        final store = await notesWith([
+          noteJson('open', 'Car service\n10 Dec: brake pads', updated: ago(60)),
+          noteJson(
+            'day',
+            'Daily log\nDentist',
+            updated: DateTime(2026, 11, 3, 18),
+          ),
+        ]);
+        final result = retrieve(
+          store: store,
+          question: 'What did I do on 3 Nov?',
+          budget: budget,
+          span: spanOf('What did I do on 3 Nov?'),
+          onScreen: 'open',
+        );
+        expect(result.notes.map((note) => note.id), ['', 'day']);
+      },
+    );
+
+    test('a stretch read whole says these are all its notes, how many were '
+        'made in it, and how to answer what was written then; they go '
+        'strictly by day, a long one not set apart', () async {
+      final store = await notesWith([
+        for (var i = 0; i < 15; i++)
+          noteJson(
+            'log$i',
+            'Daily log\nDay $i, the usual walk',
+            updated: ago(14 - i),
+          ),
+        noteJson(
+          'long',
+          'Offsite agenda\n${'Roadmap and hackathon. ' * 200}',
+          updated: ago(10),
+        ),
+        {
+          ...noteJson('older', 'Hiring plan\nTwo designers', updated: ago(3)),
+          'createdAt': ago(90).millisecondsSinceEpoch,
+        },
+      ]);
+      final result = retrieve(
+        store: store,
+        question: 'What did I write this month?',
+        budget: const RetrievalBudget(
+          notes: 4,
+          chars: 48000,
+          charsPerNote: 12000,
+        ),
+        span: spanOf('What did I write this month?'),
+      );
+      final period = result.notes.first;
+      expect(period.id, isEmpty);
+      expect(
+        period.text,
+        startsWith(
+          'These are all 17 notes from this month: 16 made in it and 1 older '
+          'one changed or dated in it. Each is among the notes in full, in '
+          'the order of their days. Asked what the person wrote, did or what '
+          'happened then, start with the one-off events in the daily notes',
+        ),
+      );
+      final parts = [
+        for (final note in result.notes.skip(1))
+          for (final one in note.parts.isEmpty ? [note] : note.parts) one.id,
+      ];
+      expect(parts, hasLength(17));
+      expect(
+        parts.indexOf('long'),
+        allOf(
+          greaterThan(parts.indexOf('log3')),
+          lessThan(parts.indexOf('log5')),
+        ),
+        reason: 'by day, not set apart for being long',
+      );
+      expect(
+        result.notes.any((note) => note.parts.any((part) => part.id == 'long')),
+        isTrue,
+        reason: 'among the others of its days, not on its own for being long',
+      );
+      expect(result.byTitle, 0);
+    });
+
+    test('an open note of the stretch cut to its share means no claim that '
+        'all are in full', () async {
+      final store = await notesWith([
+        noteJson(
+          'open',
+          'Today\n${'Long day of notes. ' * 1000}',
+          updated: ago(0),
+        ),
+        noteJson('mon', 'Daily log\nRan 10 km', updated: ago(1)),
+      ]);
+      final result = retrieve(
+        store: store,
+        question: 'did I follow this since Monday?',
+        budget: const RetrievalBudget(
+          notes: 4,
+          chars: 48000,
+          charsPerNote: 12000,
+        ),
+        span: spanOf('did I follow this since Monday?'),
+        onScreen: 'open',
+      );
+      final open = result.notes.firstWhere((note) => note.id == 'open');
+      expect(open.text.length, lessThan(store.byId('open')!.body.length));
+      expect(
+        result.notes.map((note) => note.text).join(),
+        isNot(contains('in full')),
+      );
+    });
+
+    test(
+      'a stretch not read whole says nothing of being all its notes',
+      () async {
+        final store = await notesWith([
+          for (var i = 0; i < 14; i++)
+            noteJson('n$i', 'Note $i\n${'words ' * 1000}', updated: ago(i)),
+        ]);
+        final result = retrieve(
+          store: store,
+          question: 'What did I write this month?',
+          budget: const RetrievalBudget(
+            notes: 4,
+            chars: 20000,
+            charsPerNote: 12000,
+          ),
+          span: spanOf('What did I write this month?'),
+        );
+        expect(
+          result.notes.map((note) => note.text).join(),
+          isNot(contains('These are all')),
+        );
+      },
+    );
+  });
+
+  test('a change names another note only when it means that note, not when '
+      'a word of what it asks for is that note\'s title', () async {
+    final store = await notesWith([
+      noteJson('open', 'Goa trip\nflights\nhotel'),
+      noteJson('tasks', 'Tasks\nRenew passport'),
+      noteJson('shopping', 'Shopping list\nOat milk'),
+      noteJson('reminders', 'Reminders\nDentist'),
+      noteJson('links', 'Links\nexample.com'),
+    ]);
+    for (final question in [
+      'add a task to call Priya on Friday',
+      'add a shopping list for the trip',
+      'add a reminder to pay rent',
+      'put the links at the end',
+      'add my ideas about pricing',
+      'make a plan for the week',
+      'add the books Arjun suggested',
+      'write up the meeting notes',
+      'add work items for Monday',
+    ]) {
+      final result = retrieve(
+        store: store,
+        question: question,
+        budget: budget,
+        onScreen: 'open',
+        change: true,
+        everything: true,
+      );
+      expect(result.about, 'open', reason: question);
+    }
+    for (final (question, named) in [
+      ('add oat milk to the shopping list', 'shopping'),
+      ("add 'Renew licence' to my Tasks note", 'tasks'),
+      ('put this in Links', 'links'),
+      ('update the reminders list', 'reminders'),
+      ('shopping list mein eggs jod do', 'shopping'),
+    ]) {
+      final result = retrieve(
+        store: store,
+        question: question,
+        budget: budget,
+        onScreen: 'open',
+        change: true,
+        everything: true,
+      );
+      expect(result.about, named, reason: question);
+    }
+  });
+
+  test('"to" before a verb that is also a note\'s title names no note: '
+      'the change stays in the open note', () async {
+    final store = await notesWith([
+      noteJson('open', 'Goa trip\nflights\nhotel'),
+      noteJson('plan', 'Plan\nQ1'),
+      noteJson('books', 'Books\nDune'),
+      noteJson('work', 'Work\nDeck'),
+      noteJson('travel', 'Travel\nVisa'),
+      noteJson('call', 'Call\nArjun'),
+      noteJson('gym', 'Gym\nLeg day'),
+      noteJson('read', 'Read\nDune'),
+    ]);
+    for (final question in [
+      'add a task to plan the offsite',
+      'add a task to book the hotel',
+      'add a task to work on the deck',
+      'add a reminder to travel light',
+      'add a task to call Priya on Friday',
+      'add a note to go to the gym',
+      'add a step to read the contract',
+      'add buying milk on the way home',
+    ]) {
+      final result = retrieve(
+        store: store,
+        question: question,
+        budget: budget,
+        onScreen: 'open',
+        change: true,
+        everything: true,
+      );
+      expect(result.about, 'open', reason: question);
+    }
+    for (final (question, named) in [
+      ('add the offsite to Plan', 'plan'),
+      ('put Dune in Books, and tick it off', 'books'),
+      ('add leg day to my gym note', 'gym'),
+      ('add squats to the gym list', 'gym'),
+    ]) {
+      final result = retrieve(
+        store: store,
+        question: question,
+        budget: budget,
+        onScreen: 'open',
+        change: true,
+        everything: true,
+      );
+      expect(result.about, named, reason: question);
     }
   });
 }

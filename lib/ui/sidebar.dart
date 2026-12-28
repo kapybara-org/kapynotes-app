@@ -9,6 +9,7 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/haptics.dart';
 import '../core/platform.dart';
 import '../core/theme.dart';
 import '../core/toast.dart';
@@ -213,7 +214,7 @@ class Sidebar extends StatelessWidget {
     this.hiddenMode = false,
     this.trashMode = false,
     this.onDelete,
-    this.asksBeforeDeleting = true,
+    this.asksBeforeDeleting = _alwaysAsks,
     this.onDeleteAll,
     this.picks,
     this.onPicked,
@@ -252,6 +253,7 @@ class Sidebar extends StatelessWidget {
     this.when = NotesWhen.anyTime,
     this.onWhenChanged,
     this.folders,
+    this.fileTo,
     this.onAddNotes,
     this.timeline,
   });
@@ -370,9 +372,11 @@ class Sidebar extends StatelessWidget {
   /// the reader's notes.
   final ValueChanged<String>? onDelete;
 
-  /// Whether [onDelete] asks first, which its menu item says with an
-  /// ellipsis.
-  final bool asksBeforeDeleting;
+  /// Whether [onDelete] asks first for a note, which its menu item says
+  /// with an ellipsis.
+  final bool Function(Note note) asksBeforeDeleting;
+
+  static bool _alwaysAsks(Note note) => true;
 
   /// Empties the archive.
   final VoidCallback? onDeleteAll;
@@ -432,8 +436,7 @@ class Sidebar extends StatelessWidget {
   final DateTime Function() now;
 
   /// A phone's home: a large title over the list, the rest as rows that
-  /// swipe, and a pull down for Quick find. Only beside a [windowBar], which
-  /// is the phone's title.
+  /// swipe. Only beside a [windowBar], which is the phone's title.
   final bool phone;
 
   /// The tiles a phone's Folders puts over its tree: Drawings and Shared.
@@ -463,10 +466,11 @@ class Sidebar extends StatelessWidget {
   /// search well, or the title beside the rail, everywhere else.
   final Widget? waitingLine;
 
-  /// Whether a phone's list has its search well. A phone's Notes has none:
+  /// Whether a phone's list has its search well. A phone's pages have none:
   /// the ask bar over the tabs finds and asks (KAP-1000), and the filter row
-  /// opens from it. Beside the rail there is never one: the bar at the
-  /// page's foot finds and asks (KAP-1008).
+  /// opens from it; only the regular layout, which has no such bar, keeps
+  /// it. Beside the rail there is never one: the bar at the page's foot
+  /// finds and asks (KAP-1008).
   final bool searchField;
 
   /// Whether a phone's filter row is showing. The row is put away by default
@@ -542,8 +546,12 @@ class Sidebar extends StatelessWidget {
   /// notes it files.
   final SidebarFolders? folders;
 
-  /// Add notes on a phone's folder page, beside the search and on the page
-  /// while the folder is empty: the sheet of the notes in no folder.
+  /// Where a held row's Move to notebook… files the note while [folders] is
+  /// left out, as on a phone's lists, whose rows show no notebook.
+  final FolderStore? fileTo;
+
+  /// Add notes on a phone's folder page while the folder is empty: the
+  /// sheet of the notes in no folder.
   final VoidCallback? onAddNotes;
 
   @override
@@ -595,7 +603,13 @@ class Sidebar extends StatelessWidget {
                     SidebarQueryRow(query: query, onClear: onClearQuery!)
                   else
                     const SizedBox.shrink()
-                else if (!searchField)
+                else if (!searchField) ...[
+                  if (query.isNotEmpty && onClearQuery != null)
+                    SidebarQueryRow(
+                      query: query,
+                      onClear: onClearQuery!,
+                      phone: true,
+                    ),
                   if ([?waitingLine, if (!filtersOpen) ?filterChip]
                       case final under when under.isNotEmpty)
                     Padding(
@@ -604,10 +618,8 @@ class Sidebar extends StatelessWidget {
                         alignment: Alignment.centerLeft,
                         child: Wrap(spacing: 8, runSpacing: 8, children: under),
                       ),
-                    )
-                  else
-                    const SizedBox.shrink()
-                else
+                    ),
+                ] else
                   SidebarSearchField(
                     onSearch: onSearch,
                     query: query,
@@ -621,13 +633,6 @@ class Sidebar extends StatelessWidget {
                           key: const ValueKey('phone-filters'),
                           active: filtersActive,
                           onPressed: onFiltersToggled!,
-                        ),
-                      if (onAddNotes case final onAddNotes?)
-                        searchButton(
-                          const ValueKey('phone-add-notes'),
-                          'Add notes',
-                          KapyIcons.noteAddRounded,
-                          onAddNotes,
                         ),
                       if (folders?.newFolder case final newFolder?
                           when _foldersTab)
@@ -686,6 +691,9 @@ class Sidebar extends StatelessWidget {
                   _pickBar(context),
                 Expanded(
                   child: _BelowInvitations(
+                    // With no well over them, a phone's invitations start
+                    // where a notebook page's first card does.
+                    top: phone && !searchField ? 16 : 0,
                     invitations:
                         !_specialMode &&
                             sharing != null &&
@@ -723,7 +731,9 @@ class Sidebar extends StatelessWidget {
                       child: BackForwardSlide(
                         child: _foldersTab
                             ? _buildFolders(context)
-                            : notes.isEmpty
+                            // A notebook that holds only notebooks shows
+                            // their cards, and the one being named.
+                            : notes.isEmpty && notebookCards.isEmpty
                             ? _buildEmpty(context)
                             : _sweeps(switch (_timeline) {
                                 final timeline? => ListenableBuilder(
@@ -928,7 +938,7 @@ extension on Sidebar {
   String _deleteLabel(Note note) {
     if (_deletesNow(note)) return 'Delete now…';
     final label = _theirs(note) ? 'Remove note' : 'Delete note';
-    return asksBeforeDeleting ? '$label…' : label;
+    return asksBeforeDeleting(note) ? '$label…' : label;
   }
 
   /// Whether deleting [note] is for good: one of the reader's own, already
@@ -1006,9 +1016,10 @@ extension on Sidebar {
   /// What an action says it does, under the line that counts the picked
   /// notes. One that leaves some of them out says how many it acts on. One
   /// note deletes as a row does, asking only if the reader still wants to be
-  /// asked; more always ask.
+  /// asked; more always ask off a computer, and on one when any of them asks.
   String _pickedLabel(PickedAction action, List<Note> notes, int picked) {
     final some = notes.length < picked ? ' ${_count(notes.length)}' : '';
+    final severalAsk = !AppPlatform.isDesktop || notes.any(asksBeforeDeleting);
     return switch (action) {
       PickedAction.openTabs => 'Open in tabs',
       PickedAction.pin => 'Pin$some',
@@ -1023,7 +1034,7 @@ extension on Sidebar {
             ? _deleteLabel(notes.single)
             : notes.every(_theirs)
             ? 'Remove ${_count(notes.length)}…'
-            : 'Delete ${_count(notes.length)}…',
+            : 'Delete ${_count(notes.length)}${severalAsk ? '…' : ''}',
       PickedAction.deleteNow =>
         notes.length == 1
             ? _deleteLabel(notes.single)
@@ -1468,6 +1479,7 @@ extension on Sidebar {
     laterDay: clockOnly ? null : _laterDay(note),
     givenDay: clockOnly ? _givenDay(note) : null,
     folders: _files(note) && !note.isTrashed ? folders?.store : null,
+    fileTo: folders == null && _carries(note) ? fileTo : null,
     cover: covered && !phone ? _coverOf(note) : null,
     inside: inside,
     engine: engine,
@@ -2213,7 +2225,12 @@ extension on Sidebar {
                       ? 'years'
                       : _recapKey(period)}',
                 ),
-                label: week ? 'Earlier this week' : recapSectionLabel(period),
+                label: week
+                    ? 'Earlier this week'
+                    : recapSectionLabel(
+                        period,
+                        today: AppPlatform.isDesktop ? rail.today : null,
+                      ),
                 section: true,
                 trailing: week && weekFolds
                     ? null
@@ -2680,9 +2697,7 @@ extension on Sidebar {
   }
 
   /// [list] fading out at the foot of the list beside the rail.
-  Widget _fading(BuildContext context, Widget list) => FadingFoot(
-    child: phone ? _PullToFind(onPulled: onSearch, child: list) : list,
-  );
+  Widget _fading(BuildContext context, Widget list) => FadingFoot(child: list);
 }
 
 /// [child], a list, fading into the page's colour over its last 64 points,
@@ -3392,8 +3407,8 @@ class SidebarWindowBar extends StatelessWidget {
                           CompactIconButton(
                             key: const ValueKey('sidebar-hide'),
                             tooltip: hideShortcut == null
-                                ? 'Hide notes'
-                                : 'Hide notes  ${hideShortcut.keycapLabel}',
+                                ? hideListWords
+                                : '$hideListWords  ${hideShortcut.keycapLabel}',
                             extent: extent,
                             radius: AppRadii.control,
                             onPressed: onHide,
@@ -3983,10 +3998,17 @@ class _InvitationCard extends StatelessWidget {
 /// height, so a few invitations in a short window cannot push the list, and
 /// the footer under it, off the screen.
 class _BelowInvitations extends StatelessWidget {
-  const _BelowInvitations({required this.invitations, required this.child});
+  const _BelowInvitations({
+    required this.invitations,
+    required this.child,
+    this.top = 0,
+  });
 
   final Widget? invitations;
   final Widget child;
+
+  /// The room over [invitations].
+  final double top;
 
   @override
   Widget build(BuildContext context) {
@@ -3998,7 +4020,10 @@ class _BelowInvitations extends StatelessWidget {
           if (invitations != null)
             ConstrainedBox(
               constraints: BoxConstraints(maxHeight: constraints.maxHeight / 2),
-              child: SingleChildScrollView(child: invitations),
+              child: SingleChildScrollView(
+                padding: EdgeInsets.only(top: top),
+                child: invitations,
+              ),
             ),
           Expanded(key: const ValueKey('sidebar-note-list'), child: child),
         ],
@@ -4007,12 +4032,13 @@ class _BelowInvitations extends StatelessWidget {
   }
 }
 
-/// A phone's field at the top of its list. It opens Quick find, which does
-/// the searching; the list itself is never narrowed from here.
+/// The regular layout's field at the top of its list. It opens Quick find,
+/// which does the searching; the list itself is never narrowed from here.
 ///
 /// The one search a list keeps is the menu's way into Archive, which shows
-/// here as [query] with a ✕ that drops it. Beside the rail the bar at the
-/// page's foot finds instead, and [SidebarQueryRow] carries that query.
+/// here as [query] with a ✕ that drops it. On a phone and beside the rail
+/// the bar at the page's foot finds instead, and [SidebarQueryRow] carries
+/// that query.
 class SidebarSearchField extends StatelessWidget {
   const SidebarSearchField({
     super.key,
@@ -4144,22 +4170,83 @@ class SidebarSearchField extends StatelessWidget {
   }
 }
 
-/// The search the ⌘K menu carried into Archive, Hidden Notes or Recently
-/// deleted, under the list's title beside the rail: what the list is
-/// narrowed to, and Clear search, which drops it.
+/// The search the ⌘K menu, or a phone's ask bar, carried into Archive,
+/// Hidden Notes or Recently deleted, under the list's title beside the rail
+/// or on a [phone]: what the list is narrowed to, and Clear search, which
+/// drops it.
 class SidebarQueryRow extends StatelessWidget {
   const SidebarQueryRow({
     super.key,
     required this.query,
     required this.onClear,
+    this.phone = false,
   });
 
   final String query;
   final VoidCallback onClear;
 
+  /// On a phone's page, in line with its title and its filter chip, and
+  /// drawn as that chip is, as wide as its words: a full-width row would
+  /// read as a second search field over the ask bar (KAP-1046).
+  final bool phone;
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    if (phone) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: Container(
+            key: const ValueKey('sidebar-query'),
+            height: 32,
+            padding: const EdgeInsets.only(left: 12),
+            decoration: BoxDecoration(
+              color: palette.tonalBackground,
+              border: Border.all(color: palette.tonalKeyBackground),
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                KapyIcon(
+                  KapyIcons.searchRounded,
+                  size: 12,
+                  color: palette.tonalKeyText,
+                ),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Semantics(
+                    label: 'Search, $query',
+                    excludeSemantics: true,
+                    child: Text(
+                      query,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: uiStyle(
+                        AppTypeScale.small,
+                        16,
+                        FontWeight.w400,
+                        palette.tonalForeground,
+                      ),
+                    ),
+                  ),
+                ),
+                CompactIconButton(
+                  key: const ValueKey('sidebar-query-clear'),
+                  tooltip: 'Clear search',
+                  extent: 32,
+                  foregroundColor: palette.tonalKeyText,
+                  onPressed: onClear,
+                  icon: const KapyIcon(KapyIcons.closeRounded, size: 12),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 10, 8),
       child: Container(
@@ -4597,6 +4684,7 @@ class NoteRow extends StatefulWidget {
     this.engine,
     this.now = DateTime.now,
     this.folders,
+    this.fileTo,
     this.placeUnder,
     this.cover,
     this.inside,
@@ -4762,6 +4850,10 @@ class NoteRow extends StatefulWidget {
   /// Where Move to folder… files the note. Null leaves it out of the menu.
   final FolderStore? folders;
 
+  /// Where its menu's Move to notebook… files the note when the row shows
+  /// no notebook, so has no [folders].
+  final FolderStore? fileTo;
+
   /// The folder whose notes the row is listed under, so its place line
   /// names only the folders inside that one.
   final String? placeUnder;
@@ -4792,6 +4884,7 @@ class _NoteRowState extends State<NoteRow> {
   /// to see whether the finger moves: let go in place, the menu opens, as
   /// one opened under the finger would take it from the drag.
   void _held(BuildContext context, LongPressStartDetails details) {
+    Haptics.held();
     if (!widget.lifts) {
       unawaited(_showContextMenu(context, details.globalPosition));
       return;
@@ -4904,7 +4997,7 @@ class _NoteRowState extends State<NoteRow> {
     onOpenToSide: _canOpenToSide ? widget.onOpenToSide : null,
     onTogglePin: widget.onTogglePin,
     pinned: widget.pinned,
-    folders: widget.folders,
+    folders: widget.folders ?? widget.fileTo,
     onShare: widget.onShare,
     shared: widget.shared,
     onExport: widget.onExport,
@@ -6195,52 +6288,4 @@ class PhoneListTitle extends StatelessWidget {
       ],
     );
   }
-}
-
-/// Opens Quick find when the list is pulled down past its top, once per
-/// pull: iOS's bounce and Android's stretch alike.
-class _PullToFind extends StatefulWidget {
-  const _PullToFind({required this.onPulled, required this.child});
-
-  final VoidCallback onPulled;
-  final Widget child;
-
-  static const double distance = 72;
-
-  @override
-  State<_PullToFind> createState() => _PullToFindState();
-}
-
-class _PullToFindState extends State<_PullToFind> {
-  double _pull = 0;
-  bool _fired = false;
-
-  bool _onScroll(ScrollNotification notification) {
-    if (notification.depth != 0) return false;
-    switch (notification) {
-      case ScrollStartNotification():
-        _pull = 0;
-        _fired = false;
-      case OverscrollNotification(:final overscroll, dragDetails: _?)
-          when overscroll < 0:
-        _pull -= overscroll;
-      case ScrollUpdateNotification(:final metrics, dragDetails: _?):
-        if (metrics.pixels < metrics.minScrollExtent) {
-          _pull = metrics.minScrollExtent - metrics.pixels;
-        }
-      default:
-    }
-    if (!_fired && _pull >= _PullToFind.distance) {
-      _fired = true;
-      widget.onPulled();
-    }
-    return false;
-  }
-
-  @override
-  Widget build(BuildContext context) =>
-      NotificationListener<ScrollNotification>(
-        onNotification: _onScroll,
-        child: widget.child,
-      );
 }

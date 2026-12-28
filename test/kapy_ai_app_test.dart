@@ -2,6 +2,7 @@ import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hugeicons/hugeicons.dart';
+import 'package:kapy_notes/core/talk_in_build.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/kapy_memory.dart';
 import 'package:kapy_notes/ai/note_actions.dart' show kapyAiResearch;
@@ -36,6 +37,8 @@ import 'package:kapy_notes/ui/kapy_ai/kapy_ai_conversation.dart'
 import 'package:kapy_notes/sync/device_name.dart' show thisDeviceWord;
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_picker.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_panel.dart';
+import 'package:kapy_notes/ui/kapy_ai/kapy_ai_parts.dart'
+    show kapyAiHintBesideNote;
 import 'package:kapy_notes/ui/window_pane.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_settings.dart';
 import 'package:kapy_notes/ui/page_pane.dart';
@@ -356,25 +359,17 @@ void main() {
       await tester.pump(const Duration(seconds: 5));
     });
 
-    // KAP-902: an untitled note's chip said "This note · New Note" while its
-    // header, tab and the list named it by its first line of words.
-    testWidgets("This note's chip names an untitled note as its header "
-        'does', (tester) async {
+    // KAP-1050: nothing is tagged by itself. Kapy AI reads every note, the
+    // open one first when the question is about it.
+    testWidgets('opened from a note, no chip comes by itself and the box '
+        'says it can change this one', (tester) async {
       notes.create(body: 'New Note\n5 lakh rupees');
       await _pump(tester);
       await tester.tap(_button);
       await tester.pumpAndSettle();
-      expect(find.text('This note · 5 lakh rupees'), findsOneWidget);
-      expect(find.text('This note · New Note'), findsNothing);
-    });
-
-    testWidgets("an empty untitled note's chip says New Note, as its header "
-        'does', (tester) async {
-      notes.create(body: 'New Note');
-      await _pump(tester);
-      await tester.tap(_button);
-      await tester.pumpAndSettle();
-      expect(find.text('This note · New Note'), findsOneWidget);
+      expect(find.byKey(const ValueKey('kapy-ai-chip')), findsNothing);
+      expect(find.textContaining('This note'), findsNothing);
+      expect(find.text(kapyAiHintBesideNote), findsOneWidget);
     });
 
     testWidgets('the button opens and closes the panel beside the page, '
@@ -389,7 +384,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(_panel, findsOneWidget);
       expect(find.byKey(const ValueKey('kapy-ai-overlay')), findsNothing);
-      expect(find.text('This note · Trip budget'), findsOneWidget);
+      expect(find.byKey(const ValueKey('kapy-ai-chip')), findsNothing);
       expect(find.textContaining('opens and closes Kapy AI'), findsNothing);
       expect(
         tester
@@ -429,10 +424,11 @@ void main() {
       expect(_button, findsOneWidget);
       await tester.tap(_button);
       await tester.pumpAndSettle();
-      expect(find.text('This note · Trip budget'), findsOneWidget);
+      expect(_panel, findsOneWidget);
+      expect(find.byKey(const ValueKey('kapy-ai-chip')), findsNothing);
     });
 
-    group('"This note" follows the note on screen', () {
+    group('the note on screen goes with the question, untagged', () {
       final field = find.byKey(const ValueKey('kapy-ai-field'));
 
       Future<void> openNote(WidgetTester tester, String title) async {
@@ -440,8 +436,8 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      testWidgets('switching notes moves the chip, and the question reads '
-          'the note on screen', (tester) async {
+      testWidgets('switching notes moves it, and the question goes with the '
+          'note on screen', (tester) async {
         final todos = notes.create(body: 'Todos\nReach out to support');
         final requirements = notes.create(
           body: 'Requirements\n5 kW rooftop system',
@@ -450,21 +446,20 @@ void main() {
         await openNote(tester, 'Todos');
         await tester.tap(_button);
         await tester.pumpAndSettle();
-        expect(find.text('This note · Todos'), findsOneWidget);
+        expect(find.byKey(const ValueKey('kapy-ai-chip')), findsNothing);
 
         await openNote(tester, 'Requirements');
-        expect(find.text('This note · Requirements'), findsOneWidget);
-        expect(find.text('This note · Todos'), findsNothing);
+        expect(find.byKey(const ValueKey('kapy-ai-chip')), findsNothing);
 
         await tester.enterText(field, 'Is this set right?');
         await tester.pump();
         await tester.tap(find.byKey(const ValueKey('kapy-ai-send')));
         await tester.pumpAndSettle();
         expect(ai.calls.last, 'ask:Is this set right?:${requirements.id}');
+        expect(ai.askedMentions.last, isEmpty);
 
         ai.set(answering: false);
         await openNote(tester, 'Todos');
-        expect(find.text('This note · Todos'), findsOneWidget);
         await tester.enterText(field, 'What is open?');
         await tester.pump();
         await tester.tap(find.byKey(const ValueKey('kapy-ai-send')));
@@ -472,32 +467,8 @@ void main() {
         expect(ai.calls.last, 'ask:What is open?:${todos.id}');
       });
 
-      testWidgets('✕ asks across all notes until another note is opened', (
-        tester,
-      ) async {
-        notes
-          ..create(body: 'Todos')
-          ..create(body: 'Requirements');
-        await _pump(tester, sidebar: true);
-        await openNote(tester, 'Todos');
-        await tester.tap(_button);
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('kapy-ai-chip-remove')));
-        await tester.pumpAndSettle();
-        expect(find.byKey(const ValueKey('kapy-ai-chip')), findsNothing);
-
-        await tester.enterText(field, 'Anything due?');
-        await tester.pump();
-        await tester.tap(find.byKey(const ValueKey('kapy-ai-send')));
-        await tester.pumpAndSettle();
-        expect(ai.calls.last, 'ask:Anything due?:');
-
-        await openNote(tester, 'Requirements');
-        expect(find.text('This note · Requirements'), findsOneWidget);
-      });
-
-      testWidgets('an old chat opened beside a note carries that note’s '
-          'chip, even after ✕', (tester) async {
+      testWidgets('an old chat opened beside a note asks with that note on '
+          'screen', (tester) async {
         final at = DateTime(2026, 11, 19, 8);
         ai.chatList = [
           KapyChat(
@@ -521,16 +492,13 @@ void main() {
         await openNote(tester, 'Requirements');
         await tester.tap(_button);
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('kapy-ai-chip-remove')));
-        await tester.pumpAndSettle();
-        expect(find.byKey(const ValueKey('kapy-ai-chip')), findsNothing);
         await tester.tap(find.byKey(const ValueKey('kapy-ai-chats')));
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('kapy-ai-chat-old')));
         await tester.pumpAndSettle();
 
         expect(find.text('Which inverter?'), findsOneWidget);
-        expect(find.text('This note · Requirements'), findsOneWidget);
+        expect(find.byKey(const ValueKey('kapy-ai-chip')), findsNothing);
         await tester.enterText(field, 'And the cable?');
         await tester.pump();
         await tester.tap(find.byKey(const ValueKey('kapy-ai-send')));
@@ -1174,7 +1142,7 @@ void main() {
         await _chord(tester, LogicalKeyboardKey.keyJ, shift: true);
         expect(_panel, findsOneWidget);
         expect(ai.calls, ['newChat']);
-        expect(find.text('This note · Trip budget'), findsOneWidget);
+        expect(find.byKey(const ValueKey('kapy-ai-chip')), findsNothing);
         expect(
           FocusManager.instance.primaryFocus?.debugLabel,
           'kapy-ai-composer',
@@ -1498,7 +1466,7 @@ void main() {
       await tester.tap(_button);
       await tester.pumpAndSettle();
       expect(find.text('Read the note you asked about'), findsOneWidget);
-      expect(find.text('This note · Final Requirements'), findsOneWidget);
+      expect(find.byKey(const ValueKey('kapy-ai-chip')), findsNothing);
       final editor = find.byWidgetPredicate(
         (widget) =>
             widget is NoteField &&
@@ -1626,8 +1594,9 @@ void main() {
       expect(grabber, findsOneWidget);
       expect(find.text('Kapy AI'), findsOneWidget);
       expect(find.text('Close'), findsOneWidget);
-      expect(find.text('About Call with Arjun'), findsOneWidget);
-      expect(find.text('Ask, or ask for a change'), findsOneWidget);
+      // Nothing tags the note: no chip and no line saying it is about it.
+      expect(find.text('About Call with Arjun'), findsNothing);
+      expect(find.text(kapyAiHintBesideNote), findsOneWidget);
       for (final gone in [chip, picker, chats, newChat]) {
         expect(gone, findsNothing);
       }
@@ -1679,7 +1648,7 @@ void main() {
       for (final shown in [chats, newChat, picker]) {
         expect(shown, findsOneWidget);
       }
-      expect(find.text('This note · Call with Arjun'), findsOneWidget);
+      expect(find.byKey(const ValueKey('kapy-ai-chip')), findsNothing);
       expect(find.text('About Call with Arjun'), findsNothing);
       expect(find.text(question), findsOneWidget);
       expect(answerText, findsOneWidget);
@@ -1813,7 +1782,7 @@ void main() {
 
     void atRest(WidgetTester tester, double inset) {
       expect(sheetTop(tester), moreOrLessEquals(restTop(inset), epsilon: 1));
-      expect(find.text('About Call with Arjun'), findsOneWidget);
+      expect(grabber, findsOneWidget);
       expect(chats, findsNothing);
     }
 
@@ -2063,23 +2032,19 @@ void main() {
       expect(askRow, findsNothing);
     }
 
-    testWidgets('on a phone, Drawings\' field opens on the Drawings pill', (
-      tester,
-    ) async {
+    // A phone's Drawings finds through the ask bar's box; the regular
+    // layout's Drawings keeps its well.
+    testWidgets('on a touch screen\'s regular layout, Drawings\' field opens '
+        'on the Drawings pill', (tester) async {
       tripAndMap();
       await _pump(
         tester,
-        size: const Size(402, 874),
+        size: const Size(700, 1000),
         platform: TargetPlatform.iOS,
       );
-      final back = find.byKey(const ValueKey('note-back'));
-      if (back.evaluate().isNotEmpty) {
-        await tester.tap(back);
-        await tester.pumpAndSettle();
-      }
-      await tester.tap(find.byKey(const ValueKey('sidebar-menu')));
+      await tester.tap(find.byKey(const ValueKey('touch-rail-folders')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('sidebar-place-drawings')));
+      await tester.tap(find.byKey(const ValueKey('folders-drawings-tile')));
       await tester.pumpAndSettle();
       await searchFromField(tester);
       expect(
@@ -2100,7 +2065,7 @@ void main() {
       );
     });
 
-    testWidgets('⌘K offers to ask, and Tab asks with the note’s chip', (
+    testWidgets('⌘K offers to ask, and Tab asks with the note on screen', (
       tester,
     ) async {
       final id = await openMenuOverNote(tester);
@@ -2114,7 +2079,7 @@ void main() {
       expect(menu, findsNothing);
       expect(_panel, findsOneWidget);
       expect(ai.calls, ['newChat', 'ask:sintra:$id']);
-      expect(find.text('This note · Trip budget'), findsOneWidget);
+      expect(find.byKey(const ValueKey('kapy-ai-chip')), findsNothing);
     });
 
     testWidgets('Return on the Ask row asks the same way', (tester) async {
@@ -3281,6 +3246,17 @@ void main() {
       });
     }
 
+    testWidgets('a phone store build without talking has no Talk in the box, '
+        'even with the server letting the account talk', (tester) async {
+      talkInBuild = false;
+      addTearDown(() => talkInBuild = true);
+      ai.talkShows = true;
+      await pumpPhone(tester);
+      await tap(tester, bar);
+      expect(box, findsOneWidget);
+      expect(find.byKey(const ValueKey('kapy-talk')), findsNothing);
+    });
+
     for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
       testWidgets('on ${platform.name}, the bar, its box, the answer and its '
           'picker name no desktop keys or clicks (KAP-115)', (tester) async {
@@ -3457,6 +3433,27 @@ void main() {
       });
     }
 
+    testWidgets('words put away unsent are there when the box opens again, '
+        'until cleared (KAP-1049)', (tester) async {
+      await pumpPhone(tester);
+      String typed() => tester.widget<TextField>(field).controller!.text;
+
+      await tap(tester, bar);
+      await tester.enterText(field, 'What is due Fri');
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(box, findsNothing);
+      await tap(tester, bar);
+      expect(typed(), 'What is due Fri');
+
+      await tester.enterText(field, '');
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tap(tester, bar);
+      expect(typed(), isEmpty, reason: 'cleared');
+    });
+
     testWidgets('a note opened from the list does not open the box on Back', (
       tester,
     ) async {
@@ -3555,15 +3552,32 @@ void main() {
       expect(words(tester), 'Search or ask Kapy');
     });
 
-    testWidgets("Drawings' field still names what it searches", (tester) async {
-      Finder well(String words) => find.descendant(
-        of: find.byKey(const ValueKey('sidebar-search-field')),
-        matching: find.text(words),
-      );
+    testWidgets('Drawings has no search well: the box finds a drawing by its '
+        'name and opens it, and its View opens the filters', (tester) async {
+      final drawing = notes.create(drawing: true);
+      notes.updateDrawing(drawing.id, NoteDrawing.empty, title: 'Sintra map');
       await pumpPhone(tester, folders: FolderStore(store));
       await tap(tester, find.byKey(const ValueKey('sidebar-menu')));
       await tap(tester, find.byKey(const ValueKey('sidebar-place-drawings')));
-      expect(well('Search drawings'), findsOneWidget);
+      expect(find.byType(SidebarSearchField), findsNothing);
+      expect(bar, findsOneWidget);
+
+      await tap(tester, bar);
+      await tap(tester, find.byKey(const ValueKey('kapy-ask-view')));
+      expect(box, findsNothing);
+      expect(find.byKey(const ValueKey('phone-filter-row')), findsOneWidget);
+
+      await tap(tester, bar);
+      await tester.enterText(field, 'sintra');
+      await tester.pumpAndSettle();
+      final row = find.descendant(
+        of: box,
+        matching: find.byKey(const ValueKey('command-menu-row-Sintra map')),
+      );
+      expect(row, findsOneWidget);
+      await tap(tester, row);
+      expect(box, findsNothing);
+      expect(find.byKey(const ValueKey('note-back')), findsOneWidget);
     });
 
     testWidgets('a build without Kapy AI has a bar that only searches', (
@@ -3612,9 +3626,10 @@ void main() {
       expect(find.byKey(const ValueKey('page-kapy-ai')), findsNothing);
       await tap(tester, pill);
       expect(box, findsOneWidget);
-      expect(find.byKey(const ValueKey('kapy-ask-note')), findsOneWidget);
+      // No chip comes by itself; the box says what it can do beside a note.
+      expect(find.byKey(const ValueKey('kapy-ask-note')), findsNothing);
       expect(
-        find.descendant(of: box, matching: find.text('Ask about this note')),
+        find.descendant(of: box, matching: find.text(kapyAiHintBesideNote)),
         findsOneWidget,
       );
       ai.calls.clear();

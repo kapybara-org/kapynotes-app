@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/ai/kapy_ai.dart';
+import 'package:kapy_notes/ai/kapy_actions.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
@@ -15,6 +19,7 @@ import 'package:kapy_notes/data/tags.dart';
 import 'package:kapy_notes/data/task_library.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/ui/back_entry.dart';
+import 'package:kapy_notes/ui/command_menu.dart' show CommandMenu;
 import 'package:kapy_notes/ui/note_row_swipe.dart';
 import 'package:kapy_notes/ui/notes_list.dart' show NotesShow;
 import 'package:kapy_notes/ui/sidebar.dart' show NoteRow, archiveIcon;
@@ -22,9 +27,11 @@ import 'package:kapy_notes/ui/tasks/tasks_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app_test.dart' show MemoryStore;
+import 'fake_kapy_ai.dart';
 import 'kapy_icon_finder.dart';
 import 'test_fonts.dart';
 import 'support/ask_bar.dart';
+import 'support/haptics.dart';
 
 /// Wed 19 Nov 2025, 9:41.
 final _now = DateTime(2025, 11, 19, 9, 41);
@@ -120,6 +127,7 @@ void main() {
   Future<void> pump(
     WidgetTester tester, {
     Size size = const Size(390, 844),
+    KapyAi? kapyAi,
   }) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = size;
@@ -137,6 +145,7 @@ void main() {
         tags: TagStore(store, now: () => _now),
         folders: folders,
         tasks: tasks,
+        kapyAi: kapyAi,
       ),
     );
     await tester.runAsync(tasks.reconcileNow);
@@ -240,6 +249,49 @@ void main() {
       expect(find.byKey(const ValueKey('note-back')), findsNothing);
     });
 
+    testWidgets('a tap on another row only closes the open one, and the next '
+        'tap opens that note (KAP-1049)', (tester) async {
+      await pump(tester);
+      await _open(tester, 'Groceries');
+
+      await tester.tap(_row('Budget'));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(_row('Groceries')).dx, _rest);
+      expect(find.byKey(const ValueKey('note-back')), findsNothing);
+
+      await tester.tap(_row('Budget'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('note-back')), findsOneWidget);
+    });
+
+    testWidgets('a pull down at the top of the list opens nothing '
+        '(KAP-1049)', (tester) async {
+      await pump(tester);
+      await tester.timedDrag(
+        _row('Groceries'),
+        const Offset(0, 240),
+        const Duration(milliseconds: 600),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(CommandMenu), findsNothing);
+      expect(tester.testTextInput.isVisible, isFalse);
+      expect(find.byKey(const ValueKey('note-back')), findsNothing);
+    });
+
+    testWidgets("a row held offers Move to notebook…, as the note's own More "
+        'does (KAP-1049)', (tester) async {
+      final work = folders.create('Work')!;
+      await pump(tester);
+      await tester.longPress(_row('Groceries'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('pin-note-groceries')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('folder-note-groceries')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Work').last);
+      await tester.pumpAndSettle();
+      expect(folders.tree.folderOf('groceries'), work.id);
+    });
+
     testWidgets('closes when its list scrolls', (tester) async {
       await pump(tester);
       await _open(tester, 'Groceries');
@@ -273,9 +325,74 @@ void main() {
   });
 
   group('Delete', () {
-    testWidgets("asks first, as the row's menu does, and closes the row", (
+    testWidgets('goes to Recently deleted at once, with Undo, on a phone and '
+        'on a tablet, its notice clear of the bar and Ask Kapy (KAP-1049)', (
       tester,
     ) async {
+      final semantics = tester.ensureSemantics();
+      for (final size in const [Size(390, 844), Size(820, 1180)]) {
+        notes.restore('budget');
+        await pump(tester, size: size);
+        if (size.width < 600) {
+          await _open(tester, 'Budget');
+          await tester.tap(_button('delete', 'budget'));
+          await tester.pumpAndSettle();
+        } else {
+          // A tablet's rows keep their menu, which a screen reader offers.
+          await _act(tester, 'Budget', 'Delete note');
+        }
+        expect(find.text('Delete note?'), findsNothing, reason: '$size');
+        expect(_row('Budget'), findsNothing, reason: '$size');
+        expect(notes.byId('budget')!.isTrashed, isTrue, reason: '$size');
+        expect(find.text('Moved to Recently deleted'), findsOneWidget);
+
+        final card = tester.getRect(find.byKey(const ValueKey('toast-surface')));
+        final clear = find.byType(ToastClearance);
+        expect(clear, findsWidgets, reason: '$size');
+        // What it keeps above: the bar, Ask Kapy and the +. A tablet's list,
+        // which a pointer's toast keeps beside, a finger's spans.
+        for (final element in clear.evaluate()) {
+          if ((element.widget as ToastClearance).beside) continue;
+          final kept = tester.getRect(find.byWidget(element.widget));
+          expect(card.overlaps(kept), isFalse, reason: '$size: $kept');
+        }
+        expect(
+          tester.getSemantics(find.text('Moved to Recently deleted')),
+          isSemantics(isLiveRegion: true),
+          reason: '$size: VoiceOver and TalkBack say it as it comes',
+        );
+
+        await tester.tap(find.text('Undo'));
+        await tester.pumpAndSettle();
+        expect(notes.byId('budget')!.isTrashed, isFalse, reason: '$size');
+        expect(_row('Budget'), findsOneWidget, reason: '$size');
+      }
+      semantics.dispose();
+    });
+
+    testWidgets("Kapy AI's Delete still asks first, without offering to stop "
+        'asking (KAP-1049)', (tester) async {
+      final available = kapyAiAvailable;
+      kapyAiAvailable = true;
+      addTearDown(() => kapyAiAvailable = available);
+      final ai = FakeKapyAi(pro: true);
+      await pump(tester, kapyAi: ai);
+      unawaited(
+        ai.host!.take(
+          const KapyStep(KapyStepKind.deleteNote, 'Delete “Budget”', id: 'budget'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Delete note?'), findsOneWidget);
+      expect(find.text('Don’t ask again'), findsNothing);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(notes.byId('budget')!.isTrashed, isFalse);
+    });
+
+    testWidgets("asks first once Settings turns the question on, as the row's "
+        'menu does, and closes the row', (tester) async {
+      prefs.askBeforeDeleting = true;
       await pump(tester);
       await _open(tester, 'Budget');
       await tester.tap(_button('delete', 'budget'));
@@ -306,10 +423,8 @@ void main() {
       expect(notes.tombstones, isEmpty);
     });
 
-    testWidgets('goes straight through once the question is turned off', (
-      tester,
-    ) async {
-      prefs.askBeforeDeleting = false;
+    testWidgets('goes straight through by default, and is kept once the '
+        'notice is gone', (tester) async {
       await pump(tester);
       await _open(tester, 'Budget');
       await tester.tap(_button('delete', 'budget'));
@@ -324,7 +439,6 @@ void main() {
 
     testWidgets("its notice's Undo puts the note back where it was, filed "
         "and pinned as before, and Home's count with it", (tester) async {
-      prefs.askBeforeDeleting = false;
       final work = folders.create('Work')!;
       folders.file(['budget'], work.id);
       await pump(tester);
@@ -360,7 +474,6 @@ void main() {
         "tab beside it, and the notice's Undo brings both back", (
       tester,
     ) async {
-      prefs.askBeforeDeleting = false;
       await pump(tester);
       final before = _titles(tester);
       Finder tab(String id) => find.byKey(ValueKey('phone-tab-$id'));
@@ -504,28 +617,13 @@ void main() {
       expect(notes.byId('budget')!.isArchived, isTrue);
     });
 
-    testWidgets('has no tick on Android', (tester) async {
+    testWidgets('ticks once on Android too', (tester) async {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.android;
-      final ticks = <Object?>[];
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        SystemChannels.platform,
-        (call) async {
-          if (call.method == 'HapticFeedback.vibrate') {
-            ticks.add(call.arguments);
-          }
-          return null;
-        },
-      );
-      addTearDown(
-        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-          SystemChannels.platform,
-          null,
-        ),
-      );
+      final ticks = listenForHaptics(busy: false);
       await pump(tester);
       await _swipeAcross(tester, 'Budget');
       expect(notes.byId('budget')!.isArchived, isTrue);
-      expect(ticks, isEmpty);
+      expect(ticks, [Felt.light]);
     });
 
     testWidgets('a second drag while the row slides out still archives', (
@@ -644,7 +742,7 @@ void main() {
       await pump(tester);
       expect(
         _actions(tester, 'Budget').keys,
-        containsAll(['Pin note', 'Archive note', 'Delete note…']),
+        containsAll(['Pin note', 'Archive note', 'Delete note']),
       );
 
       await _act(tester, 'Budget', 'Pin note');
@@ -660,10 +758,8 @@ void main() {
       expect(notes.byId('offsite')!.updatedAt, edited);
       expect(_titles(tester), before);
 
-      await _act(tester, 'Standup notes', 'Delete note…');
-      expect(find.text('Delete note?'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('confirm-delete')));
-      await tester.pumpAndSettle();
+      await _act(tester, 'Standup notes', 'Delete note');
+      expect(find.text('Delete note?'), findsNothing);
       Toast.debugTimeUp();
       await tester.pumpAndSettle();
       expect(notes.byId('standup')!.isTrashed, isTrue);
@@ -682,13 +778,14 @@ void main() {
   });
 
   group('Back', () {
+    /// A folder's page one level in, from its pinned card on Notes, which
+    /// goes back (KAP-1046).
     Future<String> openFolder(WidgetTester tester) async {
       final work = folders.create('Work')!;
       folders.file(['offsite', 'budget'], work.id);
+      folders.setPinned(work.id, pinned: true);
       await pump(tester);
-      await tester.tap(find.byKey(const ValueKey('sidebar-menu')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(ValueKey('sidebar-notebook-${work.id}')));
+      await tester.tap(find.byKey(ValueKey('pinned-notebook-${work.id}')));
       await tester.pumpAndSettle();
       return 'phone-folder-${work.id}';
     }
@@ -906,7 +1003,16 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('sidebar-menu')));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(ValueKey('sidebar-notebook-${clients.id}')));
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(ValueKey('sidebar-notebook-${work.id}')),
+          matching: find.text('Work'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(ValueKey('phone-folder-${work.id}')), findsOneWidget);
+      await expectSwipes(tester, 'Team offsite', 'offsite');
+      await tester.tap(find.byKey(ValueKey('page-notebook-${clients.id}')));
       await tester.pumpAndSettle();
       expect(
         find.byKey(ValueKey('phone-folder-${clients.id}')),
@@ -914,7 +1020,7 @@ void main() {
       );
       await expectSwipes(tester, 'Budget', 'budget');
 
-      // Back goes up to the notebook it sits in.
+      // Back goes to the notebook it was opened from.
       await tester.tap(find.byKey(const ValueKey('page-back')));
       await tester.pumpAndSettle();
       expect(find.byKey(ValueKey('phone-folder-${work.id}')), findsOneWidget);

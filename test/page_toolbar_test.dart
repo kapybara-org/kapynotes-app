@@ -13,6 +13,7 @@ import 'package:kapy_notes/core/window_chrome.dart';
 import 'package:kapy_notes/ui/chrome_capsule.dart';
 import 'package:kapy_notes/ui/page_toolbar.dart';
 import 'package:kapy_notes/ui/unloaded_pictures_status.dart';
+import 'package:kapy_notes/ui/empty_state.dart' show showListWords;
 import 'package:material_ui/material_ui.dart';
 
 import 'kapy_icon_finder.dart';
@@ -121,8 +122,10 @@ void main() {
     expect(spot.center.dy, lessThan(button.center.dy));
   });
 
-  testWidgets("where even its last stage doesn't fit, what the row's right "
-      'end clips away takes no clicks', (tester) async {
+  testWidgets("on a tablet, where even its last stage doesn't fit, what the "
+      "row's right end clips away takes no clicks (on a computer the date "
+      'leads the row instead)', (tester) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
     var taps = 0;
     await tester.pumpWidget(
       harness(
@@ -315,7 +318,7 @@ void main() {
     expect(
       find.descendant(
         of: showList,
-        matching: find.byTooltip('Show notes  Cmd + \\'),
+        matching: find.byTooltip('$showListWords  Cmd + \\'),
       ),
       findsOneWidget,
     );

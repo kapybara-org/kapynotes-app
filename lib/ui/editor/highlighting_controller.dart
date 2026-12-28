@@ -571,7 +571,11 @@ class HighlightingController extends TextEditingController {
       base: base,
       scaler: scaler,
       titleEnd: _lineEndAt(source, 0),
-      titleSizeEnd: _titleSizeEnd(source.substring(0, _lineEndAt(source, 0))),
+      // A note that opens with a block drawn behind its text has no title:
+      // the block is set as it is anywhere else (KAP-1042).
+      titleSizeEnd: analysis.blocks.firstOrNull?.start == 0
+          ? 0
+          : _titleSizeEnd(source.substring(0, _lineEndAt(source, 0))),
       // Paper's sage on the page, a step lighter than the accent in the dark.
       linkColor: _palette.accentText,
       errorColor: colors.error,

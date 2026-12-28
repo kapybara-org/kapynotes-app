@@ -368,6 +368,39 @@ void main() {
       expect(saved.text, 'Plan\n[a]\n[b]\nFirst words\nSecond words\n');
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
+    testWidgets('a carried card is felt once at the hold, once at each new '
+        'line, and once landing; let go where it was, only the hold', (
+      tester,
+    ) async {
+      await tester.pumpWidget(harness(body, refs(), Saved()));
+      await tester.pump();
+
+      var gesture = await hold(tester, 'b');
+      expect(haptics, ['HapticFeedbackType.mediumImpact']);
+      final x = tester.getCenter(chip('b')).dx;
+      await gesture.moveBy(const Offset(0, -20));
+      await tester.pump();
+      await gesture.moveTo(Offset(x, lineTop(tester, 2) + 4));
+      await tester.pump();
+      expect(haptics, [
+        'HapticFeedbackType.mediumImpact',
+        'HapticFeedbackType.selectionClick',
+      ]);
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(haptics, [
+        'HapticFeedbackType.mediumImpact',
+        'HapticFeedbackType.selectionClick',
+        'HapticFeedbackType.lightImpact',
+      ]);
+
+      haptics.clear();
+      gesture = await hold(tester, 'a');
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(haptics, ['HapticFeedbackType.mediumImpact']);
+    });
+
     testWidgets('letting go where it was picked up shows its menu, where '
         'Remove still works', (tester) async {
       final saved = Saved();

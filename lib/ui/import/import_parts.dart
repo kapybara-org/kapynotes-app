@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/haptics.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../data/folders.dart';
@@ -11,8 +12,10 @@ import '../../import/import_model.dart';
 import '../../import/import_writer.dart';
 import '../../import/task_lists.dart' show importedTaskMinute;
 import '../../sync/device_name.dart' show thisDeviceWord, thisPhoneWord;
+import '../clear_of_window_buttons.dart';
 import '../reminders/reminder_time.dart' show minuteTime;
 import '../settings_rows.dart' show SettingsSwitch;
+import '../large_text.dart';
 import '../sharing_sheet.dart';
 import '../store_rating_scope.dart';
 
@@ -85,10 +88,12 @@ class ImportFrame extends StatelessWidget {
     final list = view.list;
     final width = list == null ? 560.0 : 720.0;
     const corners = BorderRadius.all(Radius.circular(AppRadii.surface));
-    final header = SizedBox(
+    // Larger text: the header grows to hold its title.
+    final grows = textEnlarged(context);
+    final header = AtLeastHeight(
       height: 42,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(22, 13, 16, 0),
+        padding: EdgeInsets.fromLTRB(22, 13, 16, grows ? 6 : 0),
         child: Row(
           children: [
             Expanded(
@@ -167,35 +172,37 @@ class ImportFrame extends StatelessWidget {
       surfaceTintColor: Colors.transparent,
       shadowColor: Colors.transparent,
       elevation: 0,
-      child: Container(
-        key: const ValueKey('import-dialog'),
-        width: math.min(width, media.width - 40),
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          color: palette.surfaceBackground,
-          borderRadius: corners,
-        ),
-        foregroundDecoration: BoxDecoration(
-          borderRadius: corners,
-          border: Border.all(
-            color: palette.brightness == Brightness.dark
-                ? const Color(0xFF1D1D1C)
-                : const Color(0xFFE3E3E2),
-            width: 3,
-            strokeAlign: BorderSide.strokeAlignOutside,
+      child: WindowButtonsCard(
+        child: Container(
+          key: const ValueKey('import-dialog'),
+          width: math.min(width, media.width - 40),
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: palette.surfaceBackground,
+            borderRadius: corners,
           ),
-        ),
-        child: DefaultTextHeightBehavior(
-          textHeightBehavior: const TextHeightBehavior(
-            leadingDistribution: TextLeadingDistribution.even,
+          foregroundDecoration: BoxDecoration(
+            borderRadius: corners,
+            border: Border.all(
+              color: palette.brightness == Brightness.dark
+                  ? const Color(0xFF1D1D1C)
+                  : const Color(0xFFE3E3E2),
+              width: 3,
+              strokeAlign: BorderSide.strokeAlignOutside,
+            ),
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              header,
-              Flexible(child: content),
-            ],
+          child: DefaultTextHeightBehavior(
+            textHeightBehavior: const TextHeightBehavior(
+              leadingDistribution: TextLeadingDistribution.even,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                header,
+                Flexible(child: content),
+              ],
+            ),
           ),
         ),
       ),
@@ -281,43 +288,77 @@ class ImportFrame extends StatelessWidget {
       leading = const SizedBox.shrink();
     }
     final app = view.app;
-    final nav = SizedBox(
-      height: 48,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: Row(
-          children: [
-            SizedBox(
-              width: 72,
-              child: Align(alignment: Alignment.centerLeft, child: leading),
+    final titleStyle = TextRole.title.style(palette, touch: true);
+    final grows = textEnlarged(context);
+    Widget title({required bool whole}) => Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        if (app != null) ...[
+          ImportAppMark(app: app, size: 20),
+          const SizedBox(width: 8),
+        ],
+        Flexible(
+          child: Semantics(
+            header: true,
+            child: Text(
+              view.title,
+              maxLines: whole ? null : 1,
+              overflow: whole ? null : TextOverflow.ellipsis,
+              textAlign: whole ? TextAlign.center : null,
+              style: titleStyle,
             ),
-            Expanded(
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  if (app != null) ...[
-                    ImportAppMark(app: app, size: 20),
-                    const SizedBox(width: 8),
-                  ],
-                  Flexible(
-                    child: Semantics(
-                      header: true,
-                      child: Text(
-                        view.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextRole.title.style(palette, touch: true),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 72),
-          ],
+          ),
         ),
+      ],
+    );
+    Widget bar({required bool whole}) => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 72,
+            child: Align(alignment: Alignment.centerLeft, child: leading),
+          ),
+          Expanded(child: title(whole: whole)),
+          const SizedBox(width: 72),
+        ],
       ),
     );
+    final Widget nav;
+    if (!grows) {
+      nav = SizedBox(height: 48, child: bar(whole: false));
+    } else {
+      // Larger text: the bar grows with its words, and once the way back
+      // or the title no longer fits beside the other, the title goes under
+      // it.
+      nav = LayoutBuilder(
+        builder: (context, constraints) {
+          final back = view.back != null;
+          final label = back ? 'Apps' : view.close ?? 'Cancel';
+          final leadingWidth = onClose == null && !back
+              ? 0.0
+              : textWidth(context, label, accent) + (back ? 22 : 0);
+          final room = constraints.maxWidth - 32 - 144 - (app == null ? 0 : 28);
+          if (leadingWidth <= 72 &&
+              textWidth(context, view.title, titleStyle, words: true) <= room) {
+            return ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: bar(whole: true),
+            );
+          }
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Align(alignment: Alignment.centerLeft, child: leading),
+                title(whole: true),
+              ],
+            ),
+          );
+        },
+      );
+    }
     return SharingSheetFrame(
       child: SizedBox(
         height: media.size.height * 0.92 - media.viewInsets.bottom,
@@ -967,7 +1008,10 @@ class ImportListChoice extends StatelessWidget {
             label: 'Bring finished tasks too',
             excludeSemantics: true,
             child: InkWell(
-              onTap: () => onFinished(!finished),
+              onTap: () {
+                onFinished(!finished);
+                Haptics.switched();
+              },
               borderRadius: BorderRadius.circular(AppRadii.control),
               child: Padding(
                 padding: phone

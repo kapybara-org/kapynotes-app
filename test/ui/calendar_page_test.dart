@@ -562,6 +562,55 @@ void main() {
       expect(await picksUp(AgendaTaskKind.tick), isFalse);
     }, variant: onMac);
 
+    testWidgets('what is carried is known from its pick-up until the pointer '
+        'lets go, even once the row it came from has gone, as To plan\'s '
+        'does when its list steps aside (KAP-1051)', (tester) async {
+      final task = boardAgenda().agenda.anytimeOn(calendarToday).first;
+      final seen = <CalendarDrag?>[];
+      void note() => seen.add(CalendarDraggable.carrying.value);
+      CalendarDraggable.carrying.addListener(note);
+      addTearDown(() => CalendarDraggable.carrying.removeListener(note));
+      final shown = ValueNotifier(true);
+      addTearDown(shown.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.dark(),
+          home: Material(
+            child: ValueListenableBuilder(
+              valueListenable: shown,
+              builder: (context, on, _) => Align(
+                alignment: Alignment.topLeft,
+                child: on
+                    ? CalendarDraggable(
+                        drag: TaskDrag(task),
+                        label: task.words,
+                        child: Text(task.words),
+                      )
+                    : const SizedBox.shrink(),
+              ),
+            ),
+          ),
+        ),
+      );
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.text(task.words)),
+      );
+      await gesture.moveBy(const Offset(40, 40));
+      await tester.pump();
+      await gesture.moveBy(const Offset(40, 40));
+      await tester.pump();
+      expect(CalendarDraggable.carrying.value, isA<TaskDrag>());
+      shown.value = false;
+      await tester.pump();
+      await gesture.moveBy(const Offset(40, 40));
+      await tester.pump();
+      expect(CalendarDraggable.carrying.value, isA<TaskDrag>());
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(CalendarDraggable.carrying.value, isNull);
+      expect(seen.length, 2);
+    }, variant: onMac);
+
     test('a refused write changes nothing and says so', () {
       final times = FakeCalendarTimes(keeps: false);
       final task = boardAgenda().agenda.anytimeOn(calendarToday).first;
@@ -942,6 +991,51 @@ void main() {
     await tester.pumpAndSettle();
     expect(memory.view, CalendarView.day);
     expect(memory.day, DateTime(2026, 12, 14));
+  }, variant: onMac);
+
+  testWidgets('one Esc takes a day opened from Month or Week back there, '
+      'and none after D (KAP-1049)', (tester) async {
+    final source = await boardSource(tester);
+    final (:memory, log: _, times: _) = await pumpCalendarPage(
+      tester,
+      source: source,
+      view: CalendarView.month,
+    );
+    await tester.tap(key('calendar-month-day-12-14'));
+    await tester.pumpAndSettle();
+    expect(memory.view, CalendarView.day);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(memory.view, CalendarView.month);
+    expect(memory.day, DateTime(2026, 12, 14), reason: 'on the day clicked');
+
+    memory.setView(CalendarView.week);
+    await tester.pumpAndSettle();
+    await tester.tap(key('calendar-week-day-14'));
+    await tester.pumpAndSettle();
+    expect(memory.view, CalendarView.day);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(memory.view, CalendarView.week);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyD);
+    await tester.pumpAndSettle();
+    expect(memory.view, CalendarView.day);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(memory.view, CalendarView.day, reason: 'D is no click on a day');
+
+    memory.setView(CalendarView.month);
+    memory.showDay(DateTime(2026, 12, 15), inDay: true);
+    await tester.pumpAndSettle();
+    expect(memory.view, CalendarView.day);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(
+      memory.view,
+      CalendarView.day,
+      reason: 'a meeting or a date opened from elsewhere came from no view',
+    );
   }, variant: onMac);
 
   group('the sidebar', () {

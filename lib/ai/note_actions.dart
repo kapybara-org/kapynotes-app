@@ -240,13 +240,132 @@ RegExp _words(List<String> words) => RegExp(
 /// is answered rather than made, though it holds a word that asks for a
 /// change: only a sentence that asks Kapy AI to do it makes one. "Can you" and
 /// "could you" ask it to, so they still do.
-bool asksForChange(String question) => question
-    .split(_sentenceEnd)
-    .any(
-      (sentence) =>
-          _changeWords.hasMatch(sentence) &&
-          (!_asks(sentence) || _endsAsking.hasMatch(sentence)),
-    );
+///
+/// A word that is also a thing, such as "number" or "tasks", asks for a
+/// change in a sentence that asks something only when it is used to ask:
+/// "number the lines?" does, "What's Dr. Rao's phone number?" and "Mera
+/// Aadhaar number kya hai?" don't.
+bool asksForChange(String question) =>
+    question.split(_sentenceEnd).any((sentence) {
+      final found = _changeWords.allMatches(sentence).toList();
+      if (found.isEmpty) return false;
+      if (_asks(sentence) && !_endsAsking.hasMatch(sentence)) return false;
+      bool thing(RegExpMatch match) =>
+          _alsoThings.contains(match[0]!.toLowerCase());
+      if (!found.every(thing) || !_questioning(sentence)) return true;
+      return found.any((match) => _usedToAsk(sentence, match));
+    });
+
+/// Change words that also name a thing: a phone number, the day's tasks, a
+/// file, a record.
+const _alsoThings = {
+  'number',
+  'task',
+  'tasks',
+  'to-do',
+  'todo',
+  'checklist',
+  'heading',
+  'headings',
+  'record',
+  'reminder',
+  'file',
+  'label',
+  'tag',
+  'set',
+  'copy',
+  'colour',
+  'color',
+  'band',
+  'chalu',
+  'save',
+  'open',
+  'switch',
+  'mark',
+  'share',
+  'start',
+  'cut',
+  'drop',
+  'draft',
+  'remember',
+  'रिमाइंडर',
+};
+
+/// Things that are never asked for by their name alone.
+const _onlyThings = {
+  'task',
+  'tasks',
+  'to-do',
+  'todo',
+  'checklist',
+  'heading',
+  'headings',
+  'reminder',
+  'band',
+  'chalu',
+  'रिमाइंडर',
+};
+
+/// Whether [sentence] is put as a question: it ends with a question mark or
+/// holds a Hindi or Hinglish question word.
+bool _questioning(String sentence) =>
+    sentence.trimRight().endsWith('?') || _hindiAsks.hasMatch(sentence);
+
+final _hindiAsks = _words([
+  'kya',
+  'kyaa',
+  'kab',
+  'kahan',
+  'kahaan',
+  'kaha',
+  'kaun',
+  'kaunsa',
+  'kaunsi',
+  'kaunse',
+  'kitna',
+  'kitne',
+  'kitni',
+  'kaise',
+  'kyun',
+  'kyon',
+  'kiska',
+  'kiski',
+  'kiske',
+  'क्या',
+  'कब',
+  'कहाँ',
+  'कहां',
+  'कौन',
+  'कौनसा',
+  'कितना',
+  'कितने',
+  'कितनी',
+  'कैसे',
+  'क्यों',
+  'किसका',
+  'किसकी',
+]);
+
+/// Whether [match], a word that is also a thing, is used to ask for
+/// something in [sentence]: it opens the sentence, follows "you", "to" or
+/// "please", or comes before what it acts on ("number the lines", "tag it",
+/// "number kar do").
+bool _usedToAsk(String sentence, RegExpMatch match) {
+  final word = match[0]!.toLowerCase();
+  if (_onlyThings.contains(word)) return false;
+  final before = sentence.substring(0, match.start).toLowerCase().trim();
+  final after = sentence.substring(match.end).toLowerCase().trim();
+  return _opensAsking.hasMatch(before) || _actsOn.hasMatch(after);
+}
+
+final _opensAsking = RegExp(
+  r"(^|\b(you|u|to|please|pls|plz|kindly|and|then|also|kapy|let's))$",
+);
+
+final _actsOn = RegExp(
+  r'^(the|this|these|that|those|it|them|my|all|each|every|everything|our|'
+  r'its|kar|karo|karna|kijiye|kariye)\b',
+);
 
 /// A sentence that ends the way a Hindi or Hinglish request does ("… yaad
 /// dila dena", "… kar do"), so it asks for something even when it opens
@@ -261,7 +380,12 @@ final _endsAsking = RegExp(
   unicode: true,
 );
 
-final _sentenceEnd = RegExp(r'(?<=[.!?\u0964])\s+|\n+');
+/// The end of a sentence, but not the stop after a title or an initial:
+/// "Dr. Rao", "A. R. Rahman".
+final _sentenceEnd = RegExp(
+  r'(?<=[.!?\u0964])(?<!\b(?:[Dd]r|[Mm]rs?|[Mm]s|[Ss]t|[Nn]o|[Vv]s|[Pp]rof|'
+  r'[Ss]r|[Jj]r|[Ss]mt|[Ss]hri|e\.g|i\.e|[A-Z])\.)\s+|\n+',
+);
 
 /// Whether [sentence] asks something of the person's notes or for advice,
 /// rather than asking Kapy AI to do something: it opens the way an English

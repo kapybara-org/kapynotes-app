@@ -207,12 +207,15 @@ void _desktop(String description, WidgetTesterCallback callback) => testWidgets(
 
 void main() {
   group('the card', () {
-    _desktop('shows about 100 ms after the pointer comes to rest on a row, '
-        'fading in within 120 ms', (tester) async {
+    _desktop('shows about 700 ms after the pointer comes to rest on a row, '
+        'not for a pointer passing on its way, fading in within 120 ms '
+        '(KAP-1049)', (tester) async {
       await _pump(tester);
       final mouse = await _mouse(tester);
       await mouse.moveTo(_spot(tester, 'b'));
-      await tester.pump(const Duration(milliseconds: 90));
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(_card, findsNothing, reason: 'a quarter second is passing');
+      await tester.pump(const Duration(milliseconds: 440));
       expect(_card, findsNothing);
       await tester.pump(const Duration(milliseconds: 15));
       expect(_card, findsOneWidget);
@@ -251,23 +254,21 @@ void main() {
       expect(_opacity(tester), 1);
     });
 
-    _desktop('within 300 ms of closing, the next row shows at once', (
-      tester,
-    ) async {
+    _desktop('within 300 ms of closing on a row, the next row shows at '
+        'once; once the pointer leaves the list, the next waits to rest '
+        'again (KAP-1049)', (tester) async {
       await _pump(tester);
       final mouse = await _mouse(tester);
       await _rest(tester, mouse, 'a');
-      await mouse.moveTo(const Offset(600, 300));
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(_card, findsNothing);
       await mouse.moveTo(_spot(tester, 'd'));
       await tester.pump();
       expect(_inCard('Standup'), findsOneWidget);
       expect(_opacity(tester), 1);
 
-      // Longer than that, it waits for the pointer to rest again.
       await mouse.moveTo(const Offset(600, 300));
-      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump();
+      expect(_card, findsNothing, reason: 'gone as the pointer leaves');
+      await tester.pump(const Duration(milliseconds: 100));
       await mouse.moveTo(_spot(tester, 'b'));
       await tester.pump();
       expect(_card, findsNothing);

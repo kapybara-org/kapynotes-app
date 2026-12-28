@@ -14,6 +14,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/escape_key.dart';
+import '../core/haptics.dart';
 import '../core/platform.dart';
 import '../core/theme.dart';
 import '../data/folders.dart';
@@ -844,6 +845,9 @@ class NotebookTreeState extends State<NotebookTree> {
               if (mounted && _carried != null) widget.onFold(unfold, true);
             });
     }
+    if (landing case final to? when !to.refused && !to.samePlace(_landing)) {
+      Haptics.movedOver();
+    }
     setState(() {
       _carriedAt = event.position;
       _landing = landing;
@@ -873,6 +877,7 @@ class NotebookTreeState extends State<NotebookTree> {
     scheduleMicrotask(() => _carryJustEnded = false);
     if (landing == null || landing.refused) return;
     final said = widget.onPlace(carried, landing.parentId, landing.index);
+    Haptics.dropped();
     if (landing.into case final into?) widget.onFold(into, true);
     if (said != null) {
       SemanticsService.sendAnnouncement(
@@ -916,7 +921,7 @@ class NotebookTreeState extends State<NotebookTree> {
             ? null
             : Timer(kLongPressTimeout, () {
                 if (!mounted || _press == null) return;
-                unawaited(HapticFeedback.mediumImpact());
+                Haptics.pickedUp();
                 setState(() => _held = true);
               });
       },
@@ -1837,6 +1842,14 @@ class _Landing {
   final Rect? line;
   final String? said;
   final bool refused;
+
+  /// Whether letting go here would put it where [other] would.
+  bool samePlace(_Landing? other) =>
+      other != null &&
+      other.refused == refused &&
+      other.into == into &&
+      other.parentId == parentId &&
+      other.index == index;
 }
 
 /// The 2 px line a carried notebook would land on, with a ring at its
@@ -1938,8 +1951,10 @@ class _NotebookPinTileState extends State<NotebookPinTile> {
               onTap: () => widget.onOpen(behind: clickOpensTabBehind()),
               onTertiaryTapUp: (_) => widget.onOpen(behind: true),
               // A finger's hold is its right click.
-              onLongPressStart: (details) =>
-                  widget.onMenu(context, details.globalPosition),
+              onLongPressStart: (details) {
+                Haptics.held();
+                widget.onMenu(context, details.globalPosition);
+              },
               child: Container(
                 key: ValueKey('notebook-pin-${folder.id}'),
                 constraints: BoxConstraints(

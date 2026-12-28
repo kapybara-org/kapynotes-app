@@ -1,5 +1,6 @@
 import '../data/note.dart';
 import '../data/notes_store.dart';
+import 'asked_span.dart';
 import 'note_meaning.dart';
 
 /// A note a question read, as it is sent.
@@ -9,12 +10,23 @@ class ReadNote {
     required this.title,
     required this.text,
     required this.edited,
+    this.parts = const [],
+    this.listed = const [],
   });
 
   final String id;
   final String title;
   final String text;
   final DateTime edited;
+
+  /// The person's notes this one holds in full, when several short notes
+  /// from the days a question asks about go together as one, since a
+  /// question reads at most [RetrievalBudget.notes].
+  final List<ReadNote> parts;
+
+  /// The notes this one names by their day and title only: the list of a
+  /// stretch of days' notes when they are more than one answer reads.
+  final List<String> listed;
 }
 
 /// What a question read, and how many notes it could have.
@@ -27,7 +39,22 @@ class Retrieval {
     this.lookedFor,
     this.recent = false,
     this.latestIds = const {},
+    this.about,
+    this.span,
+    this.byTitle = 0,
   });
+
+  /// The note the question is about, read first: the open note when the
+  /// question points at it ("this", "here", "summarise") or holds its words,
+  /// or the note a change goes to. Null when it is about none in particular.
+  final String? about;
+
+  /// The days the question asks about, whose notes it read.
+  final AskedSpan? span;
+
+  /// How many of [span]'s notes were more than one answer reads, so they
+  /// went by their day and title alone.
+  final int byTitle;
 
   /// Whether the question also read the person's recent notes, since it
   /// asked what they have been doing or its matches were weak or none: it
@@ -56,8 +83,8 @@ class Retrieval {
   final int leftOver;
 
   /// The notes with at least one of the question's words: "Read 3 of the 7
-  /// matching notes". None when nothing was searched, as for the "This note"
-  /// chip's note, read on its own.
+  /// matching notes". None when nothing was searched, as for a note asked
+  /// about on its own.
   final int matching;
 }
 
@@ -146,9 +173,20 @@ const int _maxTitleChars = 200;
 /// "what's my total?" reads the total the note shows. Worked out only for
 /// the notes that are read.
 ///
-/// [noteId] is the "This note" chip: the question is about that note, so it
-/// is read on its own whatever the question's words, and nothing is read
-/// when it is hidden or deleted.
+/// [onScreen] is the note open beside the question. Nothing is tagged for
+/// it: it is read first when the question points at it ([pointsAtOpenNote])
+/// or holds its words, and when [change] asks for a change that names no
+/// other note ([namedNotes]), which then goes to it. Otherwise it is one
+/// note among all, ahead of an equal match, and never read only for being
+/// open.
+///
+/// [span] is the days the question asks about ([askedSpan]): their notes
+/// are read, found by the day each sits on ([dayOf]) and by when it was
+/// written or changed, all of them when they fit and otherwise the fullest
+/// whole with a list of every one by day and title ([Retrieval.byTitle]).
+///
+/// [mentioned] are the notes the person picked with @, Add or a drag: they
+/// are read on their own, as they are what the question is about.
 ///
 /// With [scope], the question reads the period's material alone, ranked the
 /// same way against it, the recap first. A period is when, so the question's
@@ -160,45 +198,36 @@ const int _maxTitleChars = 200;
 /// reads the last week's notes first, and one whose words no note holds
 /// reads their latest notes rather than nothing, still saying what it
 /// looked for. Without it, as for the person's own coding apps, only the
-/// notes that match are read.
+/// notes that match are read. Without [withLatest], as for Kapy AI Cloud
+/// when it looks things up itself, the latest notes are left for it to ask
+/// for, and [Retrieval.recent] still says they would have gone.
 Retrieval retrieve({
   required NotesStore store,
   required String question,
   required RetrievalBudget budget,
-  String? noteId,
   String? onScreen,
+  bool change = false,
+  AskedSpan? span,
+  DateTime Function(Note note)? dayOf,
   List<String> mentioned = const [],
   RetrievalScope? scope,
   String Function(Note note)? mediaWords,
   Map<int, String> Function(Note note)? results,
   bool hidden = false,
   bool everything = false,
+  bool withLatest = true,
 }) {
   final lately = everything && asksAboutLately(question);
-  final terms = questionTerms(
-    lately ? question.replaceAll(_lately, ' ') : question,
-  );
+  final asked = span == null ? question : withoutDayWords(question);
+  final terms = questionTerms(lately ? asked.replaceAll(_lately, ' ') : asked);
   String extra(Note? note) =>
       note == null || mediaWords == null ? '' : '\n${mediaWords(note)}';
   if (scope != null) {
     return _withinScope(store, scope, terms, budget, extra);
   }
-  if (mentioned.isNotEmpty) {
-    return _picked(store, [?noteId, ...mentioned], budget, results);
-  }
-  if (noteId != null) {
-    final chip = _visible(store, noteId);
-    return Retrieval(
-      notes: chip == null ? const [] : _fit([_asRead(chip, results)], budget),
-      matching: 0,
-    );
-  }
-  final now = store.now();
-  final window = _editedWithin(question, now);
-  final meanings = [for (final term in terms) _Meaning(term)];
-  final scored = <({ReadNote note, int score})>[];
-  final sources = <ReadNote, Note>{};
-  var held = 0;
+  final open = onScreen == null
+      ? null
+      : _visible(store, onScreen, hidden: hidden);
   final notes = [
     for (final note in [
       ...store.notes,
@@ -207,6 +236,101 @@ Retrieval retrieve({
     ])
       if (!note.isHidden || hidden) note,
   ];
+  // Asked about the open note while it can't be read, it reads nothing
+  // rather than other notes in its place.
+  if (onScreen != null && open == null && pointsAtOpenNote(question)) {
+    return const Retrieval(notes: [], matching: 0);
+  }
+  final points =
+      open != null &&
+      (pointsAtOpenNote(question) ||
+          (span == null && _asksOfANote(question, terms)) ||
+          (terms.isNotEmpty &&
+              _score(
+                    open.title,
+                    open.searchText + extra(open),
+                    terms,
+                    meanings: [for (final term in terms) _Meaning(term)],
+                    id: open.id,
+                  ).covered ==
+                  terms.length));
+  final named = change ? namedNotes(question, notes) : const <Note>[];
+  final target = !change
+      ? null
+      : open != null && (_inThisNote.hasMatch(question) || named.isEmpty)
+      ? open
+      : named.length == 1
+      ? named.single
+      : open;
+  if (mentioned.isNotEmpty) {
+    // A change goes to the pick its words name, the open note when they say
+    // so, or the one note picked.
+    final picks = {...mentioned};
+    final about = !change
+        ? (points ? open.id : null)
+        : [
+                for (final note in named)
+                  if (picks.contains(note.id)) note.id,
+              ].singleOrNull ??
+              (open != null && _inThisNote.hasMatch(question)
+                  ? open.id
+                  : picks.length == 1
+                  ? picks.single
+                  : open?.id);
+    final picked = _picked(
+      store,
+      [
+        if (points || (about != null && about == open?.id)) ?open?.id,
+        ...mentioned,
+      ],
+      budget,
+      results,
+    );
+    final ids = {for (final note in picked.notes) note.id};
+    return Retrieval(
+      notes: picked.notes,
+      matching: 0,
+      partly: picked.partly,
+      leftOver: picked.leftOver,
+      about: ids.contains(about) ? about : null,
+    );
+  }
+  final focus = [?target, if (points && open != target) open];
+  if (span != null) {
+    return _inSpan(
+      notes,
+      span,
+      terms,
+      budget,
+      first: focus,
+      dayOf: dayOf ?? (note) => note.updatedAt,
+      results: results,
+      extra: extra,
+    );
+  }
+  if (focus.isNotEmpty) {
+    // What a change is to write, in quotes, is no name to look for.
+    final beyond = _beyond(
+      focus,
+      notes,
+      change ? questionTerms(asked.replaceAll(_quoted, ' ')) : terms,
+      extra,
+    );
+    final fitted = _fit([
+      for (final note in [...focus, ...beyond]) _asRead(note, results),
+    ], budget);
+    return Retrieval(
+      notes: fitted,
+      matching: 0,
+      about: fitted.isEmpty ? null : focus.first.id,
+    );
+  }
+  final now = store.now();
+  final window = _editedWithin(question, now);
+  final meanings = [for (final term in terms) _Meaning(term)];
+  final scored = <({ReadNote note, int score})>[];
+  final sources = <ReadNote, Note>{};
+  var held = 0;
   for (final note in notes) {
     var (:score, :covered) = _score(
       note.title,
@@ -223,7 +347,9 @@ Retrieval retrieve({
     if (score == 0) continue;
     if (covered > held) held = covered;
     if (now.difference(note.updatedAt) < _recently) score += 1;
-    if (note.id == onScreen) score += _onScreenHint;
+    if (note.id == open?.id) {
+      score += covered * 2 >= terms.length ? _openHolds : _onScreenHint;
+    }
     final read = _asRead(note);
     sources[read] = note;
     scored.add((note: read, score: score));
@@ -238,7 +364,7 @@ Retrieval retrieve({
       everything &&
       (matched.isEmpty || (window == null && held * 2 < terms.length));
   final recent = <ReadNote>[];
-  if (lately || weak) {
+  if ((lately || weak) && withLatest) {
     final ids = {for (final note in matched) note.id};
     final newest = [
       for (final note in notes)
@@ -259,24 +385,750 @@ Retrieval retrieve({
     }
   }
   final ranked = [...matched, ...recent];
-  final read = _fit(
+  final fitted = _fit(
     results == null
         ? ranked
         : ranked.map((read) => _asRead(sources[read]!, results)),
     budget,
   );
   final recentIds = {for (final note in recent) note.id};
+  final first = fitted.firstOrNull?.id;
   return Retrieval(
-    notes: read,
+    notes: fitted,
     matching: matched.length,
     lookedFor: matched.isEmpty ? terms : null,
     recent: lately || weak,
     latestIds: {
-      for (final note in read)
+      for (final note in fitted)
         if (recentIds.contains(note.id)) note.id,
     },
+    about:
+        scored.isNotEmpty &&
+            first == open?.id &&
+            scored.first.score >= _openHolds
+        ? first
+        : null,
   );
 }
+
+/// Whether [question] points at the note open beside it: "this", "here",
+/// "it", "this note", "isme", "यह", rather than at a week or a month ("this
+/// week", "is mahine").
+bool pointsAtOpenNote(String question) => _pointing.hasMatch(
+  question.toLowerCase().replaceAll(_thisTime, ' ').replaceAll(_isTime, ' '),
+);
+
+final RegExp _pointing = RegExp(
+  r"(?<![\p{L}\p{M}\p{N}])("
+  r"this|these|here|it|its|above|the note|current note|open note|"
+  r"isme|ismein|isse|isko|iska|iski|iske|yeh|ye|yahan|is (note|page|list|plan)|"
+  r"इसमें|इसमे|इसे|इसको|इसका|इसकी|इसके|यह|ये|यहाँ|यहां|इस (नोट|पेज|लिस्ट)"
+  r")(?![\p{L}\p{M}\p{N}])",
+  caseSensitive: false,
+  unicode: true,
+);
+
+/// "This" naming a time, not the note.
+final RegExp _thisTime = RegExp(
+  r"\bthis (week|weekend|month|year|morning|afternoon|evening|time|quarter|"
+  r"monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|\bis it\b(?= (today|tomorrow|time))",
+);
+
+/// Hindi's "is" naming a time.
+final RegExp _isTime = RegExp(
+  r"(?<![\p{L}\p{M}\p{N}])(is|iss|इस) (haft[ae]|mahine|mahina|saal|sal|week|month|year|हफ़्ते|हफ्ते|महीने|साल)",
+  unicode: true,
+);
+
+/// Phrases that put a change in the open note even when another note's
+/// title is in the question: "add these ideas to this note", "isme jod do".
+final RegExp _inThisNote = RegExp(
+  r"(?<![\p{L}\p{M}\p{N}])("
+  r"this note|this page|this list|here|in this|to this|into this|of this|"
+  r"isme|ismein|is note|इसमें|इसमे|इस नोट"
+  r")(?![\p{L}\p{M}\p{N}])",
+  caseSensitive: false,
+  unicode: true,
+);
+
+/// Whether [question] asks for something done to a note and names nothing
+/// else: "summarise", "translate to Hindi", "make tasks", "fix the
+/// spelling", so it is about the open one.
+bool _asksOfANote(String question, List<String> terms) =>
+    _noteVerbs.hasMatch(question) &&
+    terms.every((term) => _askWords.contains(term));
+
+final RegExp _noteVerbs = RegExp(
+  r"(?<![\p{L}\p{M}\p{N}])("
+  r"summari[sz]e|sum (it )?up|tl;?dr|translate|proofread|shorten|"
+  r"make (it )?(shorter|longer|clearer|simpler|formal|casual)|rewrite|"
+  r"reword|simplify|explain|fix (the )?(spelling|grammar|typos?)|"
+  r"clean (it )?up|format|turn .{0,20}into|make tasks|key points|"
+  r"action items|next steps|tasks"
+  r")(?![\p{L}\p{M}\p{N}])",
+  caseSensitive: false,
+  unicode: true,
+);
+
+/// Words that say what to do with a note rather than which one: dropped
+/// when looking past the open note for another.
+const Set<String> _askWords = {
+  'summarise',
+  'summarize',
+  'sum',
+  'tl;dr',
+  'tldr',
+  'translate',
+  'proofread',
+  'shorten',
+  'shorter',
+  'longer',
+  'clearer',
+  'simpler',
+  'formal',
+  'casual',
+  'make',
+  'rewrite',
+  'reword',
+  'simplify',
+  'explain',
+  'fix',
+  'spelling',
+  'grammar',
+  'typo',
+  'typos',
+  'clean',
+  'format',
+  'turn',
+  'into',
+  'list',
+  'checklist',
+  'table',
+  'bullets',
+  'bullet',
+  'points',
+  'key',
+  'tasks',
+  'task',
+  'action',
+  'items',
+  'next',
+  'steps',
+  'add',
+  'remove',
+  'delete',
+  'change',
+  'put',
+  'move',
+  'hindi',
+  'english',
+  'marathi',
+  'tamil',
+  'spanish',
+  'french',
+  'german',
+  'open',
+  'say',
+  'says',
+  'mean',
+  'means',
+  'mention',
+  'mentions',
+  'line',
+  'lines',
+  'words',
+  'word',
+  'paragraph',
+  'title',
+  'heading',
+  'top',
+  'bottom',
+  'end',
+  'start',
+  'realistic',
+  'good',
+  'right',
+  'correct',
+  'wrong',
+  'missing',
+  'better',
+  'jod',
+  'likh',
+  'bana',
+  'karo',
+  'kar',
+  'do',
+  'dena',
+  'hata',
+  'badal',
+  'plan',
+};
+
+/// The notes [question] names by their title, other than by @: "add milk to
+/// the grocery list" names "Grocery list". Words in quotes are what to
+/// write, never a name. A title counts only where the words point at it as
+/// a note: after "to", "in" or "into" ("add it to Tasks", "grocery list
+/// mein"), or as "the … note" or "my … list". "Add a task to call Priya"
+/// names no note called Tasks. Among notes of the same title the latest
+/// counts, and of two titles the longer one, so "home repairs" beats
+/// "Home"; none when two of the same length are named.
+List<Note> namedNotes(String question, List<Note> notes) {
+  final unquoted = question.replaceAll(_quoted, ' ');
+  final words = {for (final term in questionTerms(unquoted)) wordStem(term)};
+  if (words.isEmpty) return const [];
+  final said = _wordStems(unquoted);
+  final byTitle = <String, Note>{};
+  for (final note in notes) {
+    final title = [
+      for (final term in questionTerms(note.title))
+        if (term.length >= 3) wordStem(term),
+    ];
+    if (title.isEmpty || !title.every(words.contains)) continue;
+    if (!_pointsAtTitle(said, _wordStems(note.title))) continue;
+    final key = title.join(' ');
+    final kept = byTitle[key];
+    if (kept == null || note.updatedAt.isAfter(kept.updatedAt)) {
+      byTitle[key] = note;
+    }
+  }
+  if (byTitle.isEmpty) return const [];
+  final longest = byTitle.keys
+      .map((key) => key.split(' ').length)
+      .reduce((a, b) => a > b ? a : b);
+  return [
+    for (final MapEntry(:key, :value) in byTitle.entries)
+      if (key.split(' ').length == longest) value,
+  ];
+}
+
+final RegExp _quoted = RegExp(r"""'[^']*'|"[^"]*"|“[^”]*”|‘[^’]*’""");
+
+/// Every word of [text], lowercased and stemmed, in order, with
+/// [_clauseEnd] where a stop, comma or the like ends a clause.
+List<String> _wordStems(String text) => [
+  for (final match in _wordRun.allMatches(text.toLowerCase()))
+    match[1] != null ? _clauseEnd : wordStem(match[0]!),
+];
+
+final RegExp _wordRun = RegExp(
+  r'[\p{L}\p{M}\p{N}]+|([,.;:!?\u0964\n]+)',
+  unicode: true,
+);
+
+const _clauseEnd = '|';
+
+/// Whether [said] has [title] where it points at a note: after a word that
+/// puts something in it, as "the … note" or "my … list", or before "mein".
+///
+/// A bare "to Tasks" points only where the title ends the clause ("add it to
+/// Tasks", "put this in Links."), as "to plan the offsite" is a verb. "to
+/// the gym" after an earlier "to go" is where to go, not where to write.
+bool _pointsAtTitle(List<String> said, List<String> title) {
+  if (title.isEmpty || title.length > said.length) return false;
+  for (var at = 0; at + title.length <= said.length; at++) {
+    var same = true;
+    for (var i = 0; i < title.length && same; i++) {
+      same = said[at + i] == title[i];
+    }
+    if (!same) continue;
+    var before = at - 1;
+    final owned = before >= 0 && _owners.contains(said[before]);
+    if (owned) before--;
+    final after = at + title.length;
+    final next = after < said.length ? said[after] : null;
+    final ends = next == null || next == _clauseEnd || _andSo.contains(next);
+    final kind = next != null && _noteKinds.contains(next);
+    if (before >= 0 && _into.contains(said[before])) {
+      if (owned ? !_afterAVerb(said, before) : ends || kind) return true;
+    }
+    if (owned && kind) return true;
+    if (next != null && _inHindi.contains(next)) return true;
+  }
+  return false;
+}
+
+/// Whether a bare "to" and a word that is no note's owner come before
+/// [at] in its clause: "add a note to go to the gym".
+bool _afterAVerb(List<String> said, int at) {
+  for (var i = at - 1; i >= 0 && said[i] != _clauseEnd; i--) {
+    if (said[i] == 'to' && !_owners.contains(said[i + 1])) return true;
+  }
+  return false;
+}
+
+final Set<String> _andSo = {'and', 'too', 'also', 'please', 'pls'};
+
+const _owners = {'the', 'my', 'our'};
+final Set<String> _into = {
+  for (final word in ['to', 'in', 'into', 'onto', 'inside', 'under', 'on'])
+    wordStem(word),
+};
+final Set<String> _noteKinds = {
+  for (final word in ['note', 'notes', 'list', 'page', 'doc', 'file'])
+    wordStem(word),
+};
+final Set<String> _inHindi = {
+  for (final word in ['mein', 'me', 'mai', 'में', 'par', 'pe', 'पर'])
+    wordStem(word),
+};
+
+/// The notes past [focus] that [terms] reach: ones that hold, in the title
+/// or all together, the question's words [focus] does not, once the words
+/// that only say what to do are dropped. "Compare this with the Q3 plan"
+/// reads the Q3 plan too; "summarise this" nothing more.
+List<Note> _beyond(
+  List<Note> focus,
+  List<Note> notes,
+  List<String> terms,
+  String Function(Note? note) extra,
+) {
+  final left = [
+    for (final term in terms)
+      if (!_askWords.contains(term) &&
+          !focus.any(
+            (note) => _score(note.title, note.searchText, [term]).score > 0,
+          ))
+        term,
+  ];
+  if (left.isEmpty) return const [];
+  final ids = {for (final note in focus) note.id};
+  final scored = <({Note note, int score})>[];
+  for (final note in notes) {
+    if (ids.contains(note.id)) continue;
+    final (:score, :covered) = _score(
+      note.title,
+      note.searchText + extra(note),
+      left,
+      id: note.id,
+    );
+    final inTitle = score >= 3;
+    if (score == 0 ||
+        (!inTitle && (covered < left.length || left.length < 2))) {
+      continue;
+    }
+    scored.add((note: note, score: score));
+  }
+  scored.sort((a, b) {
+    final byScore = b.score.compareTo(a.score);
+    return byScore != 0
+        ? byScore
+        : b.note.updatedAt.compareTo(a.note.updatedAt);
+  });
+  return [for (final entry in scored.take(_beyondNotes)) entry.note];
+}
+
+/// The most notes read past the one a question is about.
+const int _beyondNotes = 6;
+
+/// A stretch of days' notes: [first], then every note that sits on one of
+/// [span]'s days or was written or changed in it, each whole and in the
+/// order of their days, and after them the notes outside it that hold the
+/// question's words in their title, so "what do I run on Thursdays?" still
+/// reads the running plan.
+///
+/// More notes than one answer reads go several to one, each with its day
+/// and title. When they are more than its words, every note is listed by
+/// day and title, and the fullest (those the question's words find first)
+/// go whole while they fit.
+Retrieval _inSpan(
+  List<Note> notes,
+  AskedSpan span,
+  List<String> terms,
+  RetrievalBudget budget, {
+  required List<Note> first,
+  required DateTime Function(Note note) dayOf,
+  required Map<int, String> Function(Note note)? results,
+  required String Function(Note? note) extra,
+}) {
+  final ids = {for (final note in first) note.id};
+  final days = <String, DateTime>{};
+  final inSpan = <Note>[];
+  for (final note in notes) {
+    final day = dayOf(note);
+    if (!span.holds(day) &&
+        !span.holds(note.createdAt) &&
+        !span.holds(note.updatedAt)) {
+      continue;
+    }
+    days[note.id] = span.holds(day)
+        ? day
+        : span.holds(note.updatedAt)
+        ? note.updatedAt
+        : note.createdAt;
+    if (!ids.contains(note.id)) inSpan.add(note);
+  }
+  final total =
+      inSpan.length + first.where((n) => days.containsKey(n.id)).length;
+  int byDay(Note a, Note b) {
+    final order = days[a.id]!.compareTo(days[b.id]!);
+    return order != 0 ? order : a.updatedAt.compareTo(b.updatedAt);
+  }
+
+  ReadNote whole(Note note) => _asRead(note, results);
+  final opening = _fit([for (final note in first) whole(note)], budget);
+  var room =
+      budget.chars -
+      opening.fold<int>(0, (sum, note) => sum + note.text.length);
+  var slots = budget.notes - opening.length;
+  final texts = {for (final note in inSpan) note.id: whole(note)};
+  int size(Note note) {
+    final length = texts[note.id]!.text.length;
+    return length < budget.charsPerNote ? length : budget.charsPerNote;
+  }
+
+  // What a note takes read with others: its words, its day and title.
+  int cost(Note note) => size(note) + _partHeading(note, days).length + 2;
+  final all = inSpan.fold(0, (sum, note) => sum + cost(note));
+  final out = <ReadNote>[...opening];
+  var byTitle = 0;
+  var chosen = inSpan;
+  if (inSpan.isNotEmpty && all > room) {
+    // Every note by its day and title, then the fullest whole.
+    final index = _spanIndex(span, [...inSpan]..sort(byDay), days, budget);
+    room -= index.text.replaceAll(_indexMark, _readInFull).length;
+    slots -= 1;
+    final scores = {
+      for (final note in inSpan)
+        note.id: _score(note.title, note.searchText + extra(note), terms).score,
+    };
+    final ranked = [...inSpan]
+      ..sort((a, b) {
+        final byScore = scores[b.id]!.compareTo(scores[a.id]!);
+        return byScore != 0 ? byScore : size(b).compareTo(size(a));
+      });
+    chosen = [];
+    var spent = 0;
+    for (final note in ranked) {
+      if (spent + cost(note) > room) continue;
+      spent += cost(note);
+      chosen.add(note);
+    }
+    byTitle = inSpan.length - chosen.length;
+    final read = {for (final note in chosen) note.id};
+    out.add(
+      ReadNote(
+        id: '',
+        title: index.title,
+        text: index.text.replaceAllMapped(
+          _indexMark,
+          (match) => read.contains(match[1]) ? _readInFull : '',
+        ),
+        edited: index.edited,
+        listed: index.listed,
+      ),
+    );
+  }
+  chosen = [...chosen]..sort(byDay);
+  List<ReadNote> together({int less = 0}) => _together(
+    chosen,
+    texts,
+    days,
+    span,
+    RetrievalBudget(
+      notes: slots - (less > 0 ? 1 : 0),
+      chars: room - less,
+      charsPerNote: budget.charsPerNote,
+    ),
+    size,
+  );
+  var read = together();
+  // Told that every note of the span is here whole, and how to answer what
+  // the person wrote or did then, the model has no reason to read the span
+  // again; and a note can be on a day other than the day it was last
+  // changed, which its own date would not tell.
+  if (byTitle == 0 && chosen.isNotEmpty) {
+    final made = [
+      ...inSpan,
+      ...first.where((note) => days.containsKey(note.id)),
+    ].where((note) => span.holds(note.createdAt)).length;
+    final complete = _spanDays(
+      span,
+      chosen,
+      days,
+      complete: (total: total, made: made),
+    );
+    final after = complete.text.length <= room ~/ 4
+        ? together(less: complete.text.length)
+        : const <ReadNote>[];
+    final byId = {for (final note in chosen) note.id: note};
+    final whole = {
+      for (final read in after)
+        if (read.parts.isEmpty && read.text == texts[read.id]?.text)
+          read.id
+        else if (read.parts.isNotEmpty &&
+            read.text ==
+                [
+                  for (final part in read.parts)
+                    '${_partHeading(byId[part.id]!, days)}\n${texts[part.id]!.text}',
+                ].join('\n\n'))
+          for (final part in read.parts) part.id,
+    };
+    final openingWhole = first
+        .where((note) => days.containsKey(note.id))
+        .every(
+          (note) => opening.any(
+            (given) =>
+                given.id == note.id &&
+                given.text == _asRead(note, results).text,
+          ),
+        );
+    if (openingWhole && chosen.every((note) => whole.contains(note.id))) {
+      out.add(complete);
+      read = after;
+    } else if (slots > chosen.length &&
+        chosen.any((note) => !_sameDay(days[note.id]!, note.updatedAt))) {
+      final onDays = _spanDays(span, chosen, days);
+      if (onDays.text.length <= room ~/ 4) {
+        out.add(onDays);
+        read = together(less: onDays.text.length);
+      }
+    }
+  }
+  out.addAll(read);
+  final spanIds = {
+    for (final note in out) note.id,
+    ...{
+      for (final note in out)
+        for (final part in note.parts) part.id,
+    },
+  };
+  final past = out.fold(0, (sum, note) => sum + note.text.length);
+  if (terms.isNotEmpty && out.length < budget.notes) {
+    final outside = [
+      for (final note in notes)
+        if (!spanIds.contains(note.id) &&
+            !days.containsKey(note.id) &&
+            _score(note.title, '', terms).score >= 3)
+          note,
+    ]..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    out.addAll(
+      _fit([
+        for (final note in outside.take(3)) whole(note),
+      ], budget.less(notes: out.length, chars: past)),
+    );
+  }
+  return Retrieval(
+    notes: out,
+    matching: total,
+    span: span,
+    byTitle: byTitle,
+    about: opening.isEmpty ? null : opening.first.id,
+  );
+}
+
+/// The notes of [span] that are all read, by the day each is on; with
+/// [complete], how many the span holds, [total] of them [made] in it, each
+/// in full, and how to answer what the person wrote or did then.
+ReadNote _spanDays(
+  AskedSpan span,
+  List<Note> notes,
+  Map<String, DateTime> days, {
+  ({int total, int made})? complete,
+}) {
+  String counted(int total, int made) {
+    final older = total - made;
+    final inIt = made == 0 ? null : '$made made in it';
+    final before = older == 0
+        ? null
+        : '$older older ${older == 1 ? 'one' : 'ones'} changed or dated in it';
+    return total == 1
+        ? 'This is the only note from ${span.label}, '
+              '${made == 1 ? 'made in it' : 'an older one changed or dated in it'}. '
+              'It is among the notes in full. '
+        : 'These are all $total notes from ${span.label}: '
+              '${[?inIt, ?before].join(' and ')}. '
+              'Each is among the notes in full, in the order of their days. ';
+  }
+
+  final lines = <String>[
+    if (complete case (:final total, :final made))
+      '${counted(total, made)}'
+          'Asked what the person wrote, did or what happened then, start with '
+          'the one-off events in the daily notes, each with its day: go '
+          'through every day in order, so no day\'s event is left out, even '
+          'a day with only a daily note. Then the other notes by subject; say '
+          'everyday repeats once, and never only list titles. Other questions '
+          'about this time are answered as usual. By the day each is on, '
+          'which can be other than the day it was last changed:'
+    else
+      'The notes from ${span.label}, by the day each is on, which can be '
+          'other than the day it was last changed:',
+  ];
+  String? day;
+  for (final note in notes) {
+    final on = _dayName(days[note.id]!);
+    lines.add('${on == day ? '' : '\n$on\n'}- “${_oneLine(note.title)}”');
+    day = on;
+  }
+  return ReadNote(
+    id: '',
+    title: 'Your notes from ${span.label}',
+    text: lines.join('\n'),
+    edited: span.to,
+    listed: [for (final note in notes) note.id],
+  );
+}
+
+bool _sameDay(DateTime a, DateTime b) =>
+    a.year == b.year && a.month == b.month && a.day == b.day;
+
+final RegExp _indexMark = RegExp('\u0000([^\u0000]*)\u0000');
+
+const String _readInFull = ' (read in full)';
+
+/// Every note of [span] by its day and title, each marked with its id for
+/// the caller to say which are read in full, up to a third of the words.
+ReadNote _spanIndex(
+  AskedSpan span,
+  List<Note> notes,
+  Map<String, DateTime> days,
+  RetrievalBudget budget,
+) {
+  final most = [
+    budget.charsPerNote,
+    budget.chars ~/ 3,
+  ].reduce((a, b) => a < b ? a : b);
+  final lines = <String>[
+    'Every note from ${span.label}, ${notes.length} in all, by the day each '
+        'is on. There are more than one answer reads, so only those marked '
+        '"read in full" are among the notes; the rest are here by title only.',
+  ];
+  var length = lines.first.length;
+  String? day;
+  final listed = <String>[];
+  for (final (i, note) in notes.indexed) {
+    final on = _dayName(days[note.id]!);
+    final line =
+        '${on == day ? '' : '\n$on\n'}- “${_oneLine(note.title)}”\u0000${note.id}\u0000';
+    if (length + line.length + 40 > most) {
+      lines.add('- and ${notes.length - i} more');
+      break;
+    }
+    day = on;
+    length += line.length + 1;
+    lines.add(line);
+    listed.add(note.id);
+  }
+  return ReadNote(
+    id: '',
+    title: 'Your notes from ${span.label}',
+    text: lines.join('\n'),
+    edited: span.to,
+    listed: listed,
+  );
+}
+
+/// [notes] in order, each on its own while [budget] has a note for each, and
+/// otherwise several to one strictly by day, each under its day and title,
+/// as read_notes gives them: a long note is set apart only when they can't
+/// all fit otherwise.
+List<ReadNote> _together(
+  List<Note> notes,
+  Map<String, ReadNote> texts,
+  Map<String, DateTime> days,
+  AskedSpan span,
+  RetrievalBudget budget,
+  int Function(Note note) size,
+) {
+  final slots = budget.notes;
+  if (notes.isEmpty || slots < 1) return const [];
+  if (notes.length <= slots) {
+    return _fit([for (final note in notes) texts[note.id]!], budget);
+  }
+  final longest = [...notes]..sort((a, b) => size(b).compareTo(size(a)));
+  for (var alone = 0; alone < slots; alone++) {
+    final own = {for (final note in longest.take(alone)) note.id};
+    final groups = <List<Note>>[];
+    var group = <Note>[];
+    var length = 0;
+    for (final note in notes) {
+      if (own.contains(note.id)) continue;
+      final more = _partHeading(note, days).length + size(note) + 2;
+      if (group.isNotEmpty && length + more > budget.charsPerNote) {
+        groups.add(group);
+        group = [];
+        length = 0;
+      }
+      group.add(note);
+      length += more;
+    }
+    if (group.isNotEmpty) groups.add(group);
+    if (own.length + groups.length > slots) continue;
+    var spent = 0;
+    final out = <ReadNote>[];
+    for (final note in notes) {
+      if (own.contains(note.id)) {
+        final read = texts[note.id]!;
+        out.add(
+          ReadNote(
+            id: read.id,
+            title: read.title,
+            text: _cut(read.text, size(note)),
+            edited: read.edited,
+          ),
+        );
+        spent += size(note);
+      } else if (groups.isNotEmpty && groups.first.first == note) {
+        final members = groups.removeAt(0);
+        final parts = [for (final part in members) texts[part.id]!];
+        final text = [
+          for (final part in members)
+            '${_partHeading(part, days)}\n${_cut(texts[part.id]!.text, size(part))}',
+        ].join('\n\n');
+        final room = budget.chars - spent;
+        if (room < _minimumUsefulChars) break;
+        final cut = _cut(
+          text,
+          [room, budget.charsPerNote].reduce((a, b) => a < b ? a : b),
+        );
+        spent += cut.length;
+        out.add(
+          ReadNote(
+            id: '',
+            title: '${members.length} notes from ${span.label}',
+            text: cut,
+            edited: members
+                .map((part) => part.updatedAt)
+                .reduce((a, b) => a.isAfter(b) ? a : b),
+            parts: parts,
+          ),
+        );
+      }
+    }
+    return out;
+  }
+  return const [];
+}
+
+String _partHeading(Note note, Map<String, DateTime> days) =>
+    '“${_oneLine(note.title)}”, ${_dayName(days[note.id]!)}';
+
+String _cut(String text, int most) =>
+    text.length <= most ? text : text.substring(0, most);
+
+String _oneLine(String text) {
+  final line = text.replaceAll(_whitespace, ' ').trim();
+  return line.length > 120 ? '${line.substring(0, 120)}…' : line;
+}
+
+const _weekdayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const _shortMonths = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+String _dayName(DateTime day) =>
+    '${_weekdayNames[day.weekday - 1]} ${day.day} ${_shortMonths[day.month - 1]} ${day.year}';
 
 /// The most recent notes a question adds to what matches it: enough for
 /// a week's days, and no more, since each one goes to the model.
@@ -311,9 +1163,13 @@ final RegExp _lately = RegExp(
 }
 
 /// The note on screen, when it matches, counts as much as a word in its
-/// title: a question asked beside a note is most likely about it. With its
-/// chip taken off, it is never read only for being on screen.
+/// title: a question asked beside a note is most likely about it. It is
+/// never read only for being on screen.
 const int _onScreenHint = 3;
+
+/// The note on screen holding at least half of the question's words goes
+/// first, whatever else matches: the question is about it.
+const int _openHolds = 1000;
 
 /// A note that matches and was edited this recently ranks above one as good
 /// that was not.
@@ -367,7 +1223,7 @@ Retrieval _withinScope(
   );
 }
 
-/// The notes picked for a question, the chip's first, each read in full
+/// The notes picked for a question, each read in full
 /// when they all fit and otherwise each given an even share of the room,
 /// the first part of a long one read. None is dropped without a word: past
 /// the most one answer reads, [Retrieval.leftOver] counts them.
@@ -463,6 +1319,8 @@ List<ReadNote> _fit(Iterable<ReadNote> ranked, RetrievalBudget budget) {
             : note.title,
         text: text,
         edited: note.edited,
+        parts: note.parts,
+        listed: note.listed,
       ),
     );
   }
@@ -474,13 +1332,21 @@ List<ReadNote> _fit(Iterable<ReadNote> ranked, RetrievalBudget budget) {
 ///
 /// Run on the way out, after everything else: a note hidden while the model
 /// was being chosen, or a path that forgot to filter, still never leaves.
+/// Several notes read as one, or listed by title, go only while every one
+/// of them still may.
 List<ReadNote> readableNotes(
   NotesStore store,
   List<ReadNote> notes, {
   bool hidden = false,
 }) => [
   for (final note in notes)
-    if (_visible(store, note.id, hidden: hidden) != null) note,
+    if (note.parts.isNotEmpty || note.listed.isNotEmpty
+        ? [
+            for (final part in note.parts) part.id,
+            ...note.listed,
+          ].every((id) => _visible(store, id, hidden: hidden) != null)
+        : _visible(store, note.id, hidden: hidden) != null)
+      note,
 ];
 
 Note? _visible(NotesStore store, String id, {bool hidden = false}) {

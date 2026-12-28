@@ -527,6 +527,36 @@ void main() {
     expect(opened, 2);
   });
 
+  test('the window coming forward after a close put it away to the tray is '
+      'coming back', () async {
+    await startWithoutTray();
+    prefs.keepRunningInBackground = true;
+    await settle();
+    var opened = 0;
+    integration.onOpenRequested = () => opened++;
+
+    integration.onWindowClose();
+    await settle();
+    expect(window.calls, contains('hide'));
+    integration.onWindowFocus();
+    expect(opened, 1);
+    integration.onWindowFocus();
+    expect(opened, 1, reason: 'a later plain focus is not');
+  });
+
+  test('summoning a minimised window is one coming back: the focus that '
+      'follows it reports nothing more', () async {
+    window.answers['isFocused'] = false;
+    var opened = 0;
+    integration.onOpenRequested = () => opened++;
+
+    integration.onWindowMinimize();
+    await integration.toggleWindow();
+    expect(opened, 1);
+    integration.onWindowFocus();
+    expect(opened, 1);
+  });
+
   test('on a Mac, the window coming forward after the person hid the app '
       'is coming back', () async {
     await integration.initialize(ShortcutPrefs(_MemoryStore())..load());
