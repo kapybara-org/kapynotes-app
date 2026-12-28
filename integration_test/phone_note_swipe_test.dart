@@ -171,10 +171,11 @@ void main() {
     Future<void> delete(Finder row, String id) async {
       await tester.drag(row, const Offset(-120, 0));
       await tester.pumpAndSettle();
+      // No question comes first, so pumpAndSettle would run the notice's
+      // time out on a device: pump on the real clock until it shows.
       await tester.tap(find.byKey(ValueKey('swipe-delete-$id')));
-      await tester.pumpAndSettle();
-      expect(find.text('Delete note?'), findsNothing);
       await pumpUntil(tester, () => shown(tester, deleted));
+      expect(find.text('Delete note?'), findsNothing);
       expect(row, findsNothing);
       expect(deleted, findsOneWidget);
     }
