@@ -58,8 +58,9 @@ class AnswerRequest {
   /// notes don't say.
   final List<String> leftOut;
 
-  /// The chat so far, oldest first: at most [maxHistory] messages, each cut
-  /// to [maxHistoryChars]. Enough for a follow-up to know what "it" is.
+  /// The chat so far, oldest first: at most [maxHistory] messages (see
+  /// [historyOf]), each cut to [maxHistoryChars]. Enough for a follow-up to
+  /// know what "it" is, and a long chat what it was about.
   final List<KapyMessage> history;
 
   /// So "this week" and "yesterday" mean something to a model that has no
@@ -97,8 +98,28 @@ class AnswerRequest {
   /// to keep.
   final bool rememberCheck;
 
-  static const int maxHistory = 8;
+  static const int maxHistory = 16;
+
+  /// This device's model has a context an eighth the size, and keeps to
+  /// the eight messages every model had before 1.41.0.
+  static const int maxDeviceHistory = 8;
   static const int maxHistoryChars = 4000;
+
+  /// The messages of [earlier], a chat's latest versions oldest first, that
+  /// go with a question: the last [most], and when there are more, the
+  /// chat's first question and answer in place of the oldest two, so a long
+  /// chat keeps what it was about.
+  static List<KapyMessage> historyOf(List<KapyMessage> earlier, int most) {
+    if (earlier.length <= most) return earlier;
+    final start =
+        earlier[0].role == KapyRole.user &&
+            earlier[1].role == KapyRole.assistant &&
+            most >= 4
+        ? earlier.sublist(0, 2)
+        : const <KapyMessage>[];
+    return [...start, ...earlier.sublist(earlier.length - most + start.length)];
+  }
+
   static const int maxQuestionChars = 2000;
 }
 

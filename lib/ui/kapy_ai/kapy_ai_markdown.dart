@@ -189,6 +189,11 @@ class _KapyAiMarkdownState extends State<KapyAiMarkdown> {
         padding: const EdgeInsets.symmetric(vertical: 4),
         child: Container(height: 1, color: palette.separator),
       ),
+      AnswerPage() ||
+      AnswerChart() ||
+      AnswerCalc() ||
+      AnswerDiagram() ||
+      AnswerPicture() => _column(answerBasicBlocks(block), body),
     };
   }
 

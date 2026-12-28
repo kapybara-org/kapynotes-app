@@ -13,6 +13,57 @@ void main() {
     edited: DateTime(2026, 11, 2),
   );
 
+  group('the chat that goes with a question', () {
+    List<KapyMessage> chat(int length) => [
+      for (var i = 0; i < length; i++)
+        KapyMessage(
+          id: '$i',
+          role: i.isEven ? KapyRole.user : KapyRole.assistant,
+          text: 'm$i',
+          at: DateTime(2026),
+        ),
+    ];
+    List<String> texts(List<KapyMessage> messages) => [
+      for (final message in messages) message.text,
+    ];
+
+    test('a chat that fits goes whole', () {
+      final short = chat(AnswerRequest.maxHistory);
+      expect(
+        AnswerRequest.historyOf(short, AnswerRequest.maxHistory),
+        same(short),
+      );
+      expect(AnswerRequest.historyOf(const [], 16), isEmpty);
+    });
+
+    test(
+      'a longer one keeps its first question and answer, then the latest',
+      () {
+        final kept = AnswerRequest.historyOf(
+          chat(40),
+          AnswerRequest.maxHistory,
+        );
+        expect(kept, hasLength(16));
+        expect(texts(kept), ['m0', 'm1', for (var i = 26; i < 40; i++) 'm$i']);
+      },
+    );
+
+    test("this device's model keeps to eight, with the chat's start", () {
+      expect(texts(AnswerRequest.historyOf(chat(9), 8)), [
+        'm0',
+        'm1',
+        for (var i = 3; i < 9; i++) 'm$i',
+      ]);
+    });
+
+    test('a chat that starts with an answer keeps only the latest', () {
+      final started = chat(21).sublist(1);
+      expect(texts(AnswerRequest.historyOf(started, 16)), [
+        for (var i = 5; i < 21; i++) 'm$i',
+      ]);
+    });
+  });
+
   test("the instructions say today's weekday with its date", () {
     expect(
       answerInstructions(DateTime(2026, 12, 24, 12, 19)),

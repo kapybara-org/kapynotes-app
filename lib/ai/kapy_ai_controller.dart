@@ -1815,8 +1815,11 @@ class KapyAiController extends KapyAi {
       images: media.images,
       leftOut: unread,
       history: [
-        for (final message in earlier.sublist(
-          max(0, earlier.length - AnswerRequest.maxHistory),
+        for (final message in AnswerRequest.historyOf(
+          earlier,
+          using.kind == KapyModelKind.device
+              ? AnswerRequest.maxDeviceHistory
+              : AnswerRequest.maxHistory,
         ))
           _clipped(message),
       ],

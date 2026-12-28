@@ -1959,6 +1959,12 @@ String kapySpokenAnswer(KapyMessage answer) {
           }
         case AnswerRule():
           break;
+        case AnswerPage() ||
+            AnswerChart() ||
+            AnswerCalc() ||
+            AnswerDiagram() ||
+            AnswerPicture():
+          say(answerBasicBlocks(block));
       }
     }
   }
