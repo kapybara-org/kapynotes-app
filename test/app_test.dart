@@ -21965,6 +21965,7 @@ void main() {
 
     final homeTitle = find.byKey(const ValueKey('home-title-notes'));
     late Folder work;
+    late Folder inner;
     late FolderStore notebooks;
 
     // Each level opened over its tab's own page, with what shows the level
@@ -21987,6 +21988,20 @@ void main() {
         await showInFilter(tester, NotesShow.archive);
         return (find.widgetWithText(NoteRow, 'Done with'), homeTitle);
       },
+      // A notebook opened in a notebook goes back to that notebook, through
+      // the trail, on the same level.
+      'a folder in a folder': (tester) async {
+        notebooks.setPinned(work.id, pinned: true);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(ValueKey('pinned-notebook-${work.id}')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(ValueKey('page-notebook-${inner.id}')));
+        await tester.pumpAndSettle();
+        return (
+          find.byKey(ValueKey('phone-folder-${inner.id}')),
+          find.byKey(ValueKey('phone-folder-${work.id}')),
+        );
+      },
     };
 
     // A row on each level, which an edge swipe starts over.
@@ -21994,6 +22009,7 @@ void main() {
       'Pinned': 'Lisbon trip',
       'a folder': 'Acme brief',
       'Archive': 'Done with',
+      'a folder in a folder': 'Deep plan',
     };
 
     Future<(Finder, Finder)> open(WidgetTester tester, String level) async {
@@ -22006,10 +22022,13 @@ void main() {
       final done = notes.create(body: 'Done with\nFiled');
       notes.archive(done.id);
       final brief = notes.create(body: 'Acme brief\nScope and dates');
+      final deep = notes.create(body: 'Deep plan\nInside');
       final folders = FolderStore(store);
       await folders.load();
       work = folders.create('Work')!;
+      inner = folders.create('Inner', parentId: work.id)!;
       folders.file([brief.id], work.id);
+      folders.file([deep.id], inner.id);
       notebooks = folders;
       await pumpApp(tester, size: const Size(393, 852), folders: folders);
       await showNotesList(tester);
@@ -22057,22 +22076,27 @@ void main() {
     });
 
     for (final level in levels.keys) {
-      testWidgets('on an iPhone, a part swipe from the left edge of $level '
-          'follows the finger, and let go early it stays', (tester) async {
-        final (shown, under) = await open(tester, level);
-        final left = tester.getTopLeft(shown).dx;
+      // A notebook in a notebook goes back through the trail, with no page
+      // under it to show while the finger moves; its edge swipe short of a
+      // quarter is the one below that stays.
+      if (level != 'a folder in a folder') {
+        testWidgets('on an iPhone, a part swipe from the left edge of $level '
+            'follows the finger, and let go early it stays', (tester) async {
+          final (shown, under) = await open(tester, level);
+          final left = tester.getTopLeft(shown).dx;
 
-        final gesture = await drag(tester, 100);
-        expect(under, findsOneWidget, reason: 'the page under it shows');
-        expect(tester.getTopLeft(shown).dx, greaterThan(left + 80));
-        expect(tester.getTopLeft(shown).dx, lessThan(left + 125));
+          final gesture = await drag(tester, 100);
+          expect(under, findsOneWidget, reason: 'the page under it shows');
+          expect(tester.getTopLeft(shown).dx, greaterThan(left + 80));
+          expect(tester.getTopLeft(shown).dx, lessThan(left + 125));
 
-        await gesture.up(timeStamp: const Duration(milliseconds: 1700));
-        await tester.pumpAndSettle();
-        expect(shown, findsOneWidget);
-        expect(under, findsNothing);
-        expect(tester.getTopLeft(shown).dx, left);
-      }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+          await gesture.up(timeStamp: const Duration(milliseconds: 1700));
+          await tester.pumpAndSettle();
+          expect(shown, findsOneWidget);
+          expect(under, findsNothing);
+          expect(tester.getTopLeft(shown).dx, left);
+        }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+      }
 
       testWidgets('on an iPhone, a whole swipe from the left edge takes '
           '$level back one level', (tester) async {
@@ -22083,6 +22107,28 @@ void main() {
         expect(shown, findsNothing);
         expect(under, findsOneWidget);
       }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+      // In from the very edge, where iOS's own back swipe starts, beside a
+      // row: quick, slow past the middle, and slow short of a quarter.
+      for (final (way, by, time, back) in const [
+        ('a quick swipe', 200.0, 300, true),
+        ('a slow swipe past the middle', 260.0, 2000, true),
+        ('a slow swipe short of a quarter', 80.0, 2000, false),
+      ]) {
+        testWidgets('on an iPhone, $way from the very left edge of $level '
+            '${back ? 'goes back one level' : 'stays'}', (tester) async {
+          final (shown, under) = await open(tester, level);
+          final row = find.widgetWithText(NoteRow, rows[level]!);
+          await tester.timedDragFrom(
+            Offset(2, tester.getCenter(row).dy),
+            Offset(by, 0),
+            Duration(milliseconds: time),
+          );
+          await tester.pumpAndSettle();
+          expect(shown, back ? findsNothing : findsOneWidget);
+          expect(under, back ? findsOneWidget : findsNothing);
+        }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+      }
 
       testWidgets('on Android, a swipe in from the left edge over a row of '
           '$level goes back one level', (tester) async {
