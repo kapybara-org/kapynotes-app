@@ -8,12 +8,15 @@ import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
+import 'package:kapy_notes/data/folders.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/rates.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
+import 'package:kapy_notes/data/task_library.dart';
+import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/ui/draw/drawing_canvas.dart';
 import 'package:kapy_notes/ui/editor/note_editor.dart';
 import 'package:kapy_notes/ui/day_strip.dart';
@@ -45,6 +48,8 @@ Future<void> _pump(
   Size size = _wide,
   bool listShown = true,
   bool increaseContrast = false,
+  bool tasks = false,
+  bool notebooks = false,
 }) async {
   AppPlatform.debugTargetPlatformOverride = platform;
   addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
@@ -60,11 +65,24 @@ Future<void> _pump(
   store.data[Onboarding.storeKey] = Onboarding.welcomeRevision;
   if (increaseContrast) store.data['increaseContrast.v1'] = true;
   final notes = NotesStore(store, now: () => DateTime(2026, 11, 26, 10));
+  TaskLibrary? library;
   await tester.runAsync(() async {
     await notes.load();
     notes.create(body: 'Groceries\nMilk');
     notes.create(body: 'Lisbon trip\n☐ Book flights');
+    if (!tasks) return;
+    notes.create(body: 'Kitchen\n☐ Call the installer\n☐ Pick the tiles');
+    library = TaskLibrary(
+      notes: notes,
+      store: store,
+      storage: MemoryDocStorage(),
+    );
+    await library!.load();
+    await library!.reconcileNow();
   });
+  final folders = notebooks ? FolderStore(store) : null;
+  folders?.create('Work');
+  folders?.create('Home');
   final prefs = LayoutPrefs(store)..load();
   if (prefs.sidebarVisible != listShown) prefs.toggleSidebar();
   await tester.pumpWidget(
@@ -74,6 +92,8 @@ Future<void> _pump(
       rates: RatesRepository(store),
       prefs: prefs,
       shortcuts: ShortcutPrefs(store)..load(),
+      tasks: library,
+      folders: folders,
     ),
   );
   await tester.pumpAndSettle();
@@ -688,6 +708,154 @@ void main() {
           .first,
     );
     expect(_runs(stops, (node) => categories.contains(node.rect.center)), 1);
+  });
+
+  for (final size in [_wide, const Size(400, 640)]) {
+    testWidgets('${size.width.toInt()} wide, in Tasks the list takes the keys '
+        'with no ring round it or over the open task, and Tab goes on with '
+        'its ring', (tester) async {
+      await _pump(tester, size: size, tasks: true);
+      await tester.tap(find.byKey(const ValueKey('rail-tasks')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Stop choosing'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Call the installer').last);
+      await tester.pumpAndSettle();
+      final list = FocusManager.instance.primaryFocus!;
+      expect(list.debugLabel, 'tasks-list');
+      expect(find.bySemanticsLabel(RegExp('Call the installer')), findsWidgets);
+
+      // The arrows choose the open task, ↵ changes its words in place and
+      // esc gives the keys back to the list, then closes the task.
+      for (final (key, holder) in [
+        (LogicalKeyboardKey.arrowDown, 'tasks-list'),
+        (LogicalKeyboardKey.enter, 'Task words'),
+        (LogicalKeyboardKey.escape, 'tasks-list'),
+        (LogicalKeyboardKey.arrowUp, 'tasks-list'),
+        (LogicalKeyboardKey.escape, 'tasks-list'),
+      ]) {
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+        expect(
+          FocusManager.instance.primaryFocus?.debugLabel,
+          holder,
+          reason: key.keyLabel,
+        );
+        expect(
+          _painted(tester),
+          isNull,
+          reason: 'a ring after ${key.keyLabel}',
+        );
+      }
+
+      // A click opens a task with no mark on its row; the arrows put one
+      // on the row they move to, while the list holds the keys.
+      Iterable<BoxDecoration> marks() => tester
+          .widgetList<DecoratedBox>(find.byType(DecoratedBox))
+          .map((box) => box.decoration)
+          .whereType<BoxDecoration>()
+          .where(
+            (decoration) =>
+                (decoration.border as Border?)?.top.color ==
+                tester.element(_ring).palette.focusRing,
+          );
+      await tester.tap(find.text('Pick the tiles').last);
+      await tester.pumpAndSettle();
+      expect(marks(), isEmpty, reason: 'a mark after a click');
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(marks(), hasLength(1), reason: 'no mark on the chosen row');
+      expect(_painted(tester), isNull);
+
+      await _press(tester);
+      expect(FocusManager.instance.primaryFocus, isNot(list));
+      final next = FocusManager.instance.primaryFocus!;
+      expect(_unseen(tester, next), isNull, reason: _name(next));
+      if (!_inField(next)) _expectRinged(tester, next);
+    });
+  }
+
+  testWidgets('the Notebooks tree takes Tab with no ring round it, its chosen '
+      'row marked instead, and a click on a row puts the mark away', (
+    tester,
+  ) async {
+    await _pump(tester, notebooks: true);
+    await tester.tap(find.byKey(const ValueKey('rail-notebooks')));
+    await tester.pumpAndSettle();
+    final tree = find.byKey(const ValueKey('notebooks-tree'));
+    Iterable<Border> marks() => tester
+        .widgetList<Container>(
+          find.descendant(of: tree, matching: find.byType(Container)),
+        )
+        .map((box) => box.decoration)
+        .whereType<BoxDecoration>()
+        .map((decoration) => decoration.border)
+        .whereType<Border>()
+        .where(
+          (border) =>
+              border.top.color == tester.element(tree).palette.focusRing,
+        );
+    for (
+      var i = 0;
+      i < 60 && FocusManager.instance.primaryFocus?.debugLabel != 'Notebooks';
+      i++
+    ) {
+      await _press(tester);
+    }
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'Notebooks');
+    expect(_painted(tester), isNull, reason: 'a ring round the tree');
+    expect(marks(), hasLength(1), reason: 'the chosen row is marked');
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(_painted(tester), isNull);
+    expect(marks(), hasLength(1));
+
+    await tester.tap(find.text('Work'));
+    await tester.pumpAndSettle();
+    expect(marks(), isEmpty);
+  });
+
+  testWidgets('a control something lies over has no ring, which would cross '
+      'it, and has it back once nothing does', (tester) async {
+    final covered = ValueNotifier(true);
+    addTearDown(covered.dispose);
+    await _bare(
+      tester,
+      Stack(
+        fit: StackFit.expand,
+        children: [
+          Positioned(
+            left: 100,
+            top: 100,
+            width: 200,
+            height: 48,
+            child: TextButton(onPressed: () {}, child: const Text('Under')),
+          ),
+          ValueListenableBuilder(
+            valueListenable: covered,
+            builder: (context, on, _) => on
+                ? const Positioned(
+                    left: 220,
+                    top: 60,
+                    width: 300,
+                    height: 300,
+                    child: ColoredBox(color: Color(0xFF202020)),
+                  )
+                : const SizedBox.shrink(),
+          ),
+        ],
+      ),
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    expect(_name(FocusManager.instance.primaryFocus!), 'Under');
+    expect(_painted(tester), isNull);
+
+    covered.value = false;
+    await tester.pump();
+    await tester.pump();
+    _expectRinged(tester, FocusManager.instance.primaryFocus!);
   });
 
   testWidgets('under Increase contrast the ring is wider, on buttons and cards '

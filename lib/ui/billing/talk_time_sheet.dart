@@ -404,12 +404,7 @@ class _TalkTimeSheetState extends State<TalkTimeSheet> {
           Text(
             'Drag, scroll, or use the arrow keys',
             textAlign: TextAlign.center,
-            style: chromeStyle(
-              size: 12,
-              line: 16,
-              weight: AppWeight.regular,
-              color: palette.textSecondary,
-            ),
+            style: TextRole.secondary.style(palette, touch: false),
           ),
       ],
       gapBelow: _phone ? 20 : 18,
@@ -427,12 +422,7 @@ class _TalkTimeSheetState extends State<TalkTimeSheet> {
           ? Text(
               'Opens checkout in your browser.',
               textAlign: TextAlign.center,
-              style: chromeStyle(
-                size: 12,
-                line: 16,
-                weight: AppWeight.regular,
-                color: palette.textSecondary,
-              ),
+              style: TextRole.secondary.style(palette, touch: false),
             )
           : null,
     );
@@ -469,12 +459,7 @@ class _TalkTimeSheetState extends State<TalkTimeSheet> {
                 child: Text(
                   '${talkTimeLength(added)} added',
                   key: const ValueKey('talk-added'),
-                  style: chromeStyle(
-                    size: _phone ? 17 : 15,
-                    line: _phone ? 22 : 20,
-                    weight: AppWeight.semibold,
-                    color: accent,
-                  ),
+                  style: TextRole.title.inColor(accent),
                 ),
               ),
             ],
@@ -583,11 +568,10 @@ class _TalkTimeSheetState extends State<TalkTimeSheet> {
       minimumSize: const Size(0, 32),
       padding: const EdgeInsets.symmetric(horizontal: 14),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-      textStyle: chromeStyle(
-        size: 13,
-        line: 18,
+      textStyle: TextRole.body.style(
+        palette,
         weight: AppWeight.medium,
-        color: palette.textPrimary,
+        touch: false,
       ),
     );
     final body = Column(
@@ -1039,12 +1023,7 @@ class _Header extends StatelessWidget {
                     header: true,
                     child: Text(
                       title,
-                      style: chromeStyle(
-                        size: 17,
-                        line: 22,
-                        weight: AppWeight.semibold,
-                        color: palette.textPrimary,
-                      ),
+                      style: TextRole.title.style(palette, touch: true),
                     ),
                   ),
                 if (subtitle != null) ...[

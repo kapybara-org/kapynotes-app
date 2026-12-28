@@ -95,6 +95,7 @@ import 'package:kapy_notes/core/window_chrome.dart';
 import 'package:kapy_notes/core/window_material.dart';
 import 'package:kapy_notes/ui/settings_dialog.dart';
 import 'package:kapy_notes/ui/tasks/task_choice_cards.dart' show taskText;
+import 'package:kapy_notes/ui/tasks/task_marks.dart' show TaskTick;
 import 'package:kapy_notes/ui/tasks/tasks_screen.dart';
 import 'package:kapy_notes/ui/tasks/tasks_sidebar.dart';
 import 'package:kapy_notes/ui/settings_rows.dart';
@@ -3525,6 +3526,134 @@ void main() {
     expect(notes.notes.single.body, 'Earlier thought\n\nMore');
   });
 
+  group("a computer's window", () {
+    // Yesterday's caret: coming back used to start an append session for
+    // it, which put a blank line under the note and the caret after it.
+    void yesterdaysNote() {
+      store.data['dailySeparators.v1'] = false;
+      store.data['notes.v1'] = [
+        {
+          'id': 'desktop-back',
+          'body': 'Earlier thought\nSecond line',
+          'createdAt': 1000,
+          'updatedAt': 2000,
+        },
+      ];
+      store.data['caret.v1'] = {
+        'desktop-back': [
+          5,
+          DateTime.now()
+              .subtract(const Duration(days: 1))
+              .millisecondsSinceEpoch,
+        ],
+      };
+    }
+
+    NoteField field(WidgetTester tester) => tester.widget<NoteField>(
+      find.descendant(of: find.byType(NoteEditor), matching: noteField),
+    );
+
+    Future<void> caretAtFive(WidgetTester tester) async {
+      field(tester).controller.selection = const TextSelection.collapsed(
+        offset: 5,
+      );
+      await tester.pump();
+    }
+
+    void lifecycle(WidgetTester tester, List<AppLifecycleState> states) {
+      for (final state in states) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+    }
+
+    testWidgets('that only gets the focus back from another app moves '
+        'nothing: no keyboard taken, no caret moved, nothing added', (
+      tester,
+    ) async {
+      yesterdaysNote();
+      final integration = DesktopIntegration(layoutPrefs: prefs);
+      await pumpApp(tester, desktopIntegration: integration);
+      await caretAtFive(tester);
+      final text = field(tester).controller.text;
+      field(tester).focusNode.unfocus();
+      await tester.pump();
+
+      lifecycle(tester, [
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]);
+      integration.onWindowFocus();
+      await tester.pumpAndSettle();
+
+      expect(field(tester).focusNode.hasFocus, isFalse);
+      expect(field(tester).controller.text, text);
+      expect(field(tester).controller.selection.baseOffset, 5);
+    });
+
+    testWidgets('that only gets the focus back leaves the keyboard with the '
+        'note that had it, its caret where it was', (tester) async {
+      yesterdaysNote();
+      await pumpApp(tester);
+      await caretAtFive(tester);
+      expect(field(tester).focusNode.hasFocus, isTrue);
+      final text = field(tester).controller.text;
+
+      lifecycle(tester, [
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]);
+      await tester.pumpAndSettle();
+
+      expect(field(tester).focusNode.hasFocus, isTrue);
+      expect(field(tester).controller.text, text);
+      expect(field(tester).controller.selection.baseOffset, 5);
+    });
+
+    testWidgets('coming back from minimised gives the note the keyboard when '
+        'nothing had it, with its caret where it was and nothing added', (
+      tester,
+    ) async {
+      yesterdaysNote();
+      final integration = DesktopIntegration(layoutPrefs: prefs);
+      await pumpApp(tester, desktopIntegration: integration);
+      await caretAtFive(tester);
+      final text = field(tester).controller.text;
+      field(tester).focusNode.unfocus();
+      await tester.pump();
+
+      integration.onWindowMinimize();
+      lifecycle(tester, [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]);
+      integration.onWindowFocus();
+      await tester.pumpAndSettle();
+
+      expect(field(tester).focusNode.hasFocus, isTrue);
+      expect(field(tester).controller.text, text);
+      expect(field(tester).controller.selection.baseOffset, 5);
+      expect(notes.notes.single.body, 'Earlier thought\nSecond line');
+    });
+
+    testWidgets('called up by the shortcut or the tray, the note that had '
+        'the keyboard keeps it where it was', (tester) async {
+      yesterdaysNote();
+      final integration = DesktopIntegration(layoutPrefs: prefs);
+      await pumpApp(tester, desktopIntegration: integration);
+      await caretAtFive(tester);
+      final text = field(tester).controller.text;
+
+      integration.onOpenRequested!();
+      await tester.pumpAndSettle();
+
+      expect(field(tester).focusNode.hasFocus, isTrue);
+      expect(field(tester).controller.text, text);
+      expect(field(tester).controller.selection.baseOffset, 5);
+    });
+  });
+
   testWidgets('a caret left on another day starts a new append session', (
     tester,
   ) async {
@@ -6475,14 +6604,22 @@ void main() {
         tester.binding.handleAppLifecycleStateChanged(
           AppLifecycleState.resumed,
         );
+        await tester.pump(HomePage.pressWithFocus);
         await tester.pumpAndSettle();
       }
 
-      Future<Note> pumpOnEighteenth(WidgetTester tester) async {
+      Future<Note> pumpOnEighteenth(
+        WidgetTester tester, {
+        DesktopIntegration? desktopIntegration,
+      }) async {
         clock = DateTime(2026, 11, 18, 22);
         notes = NotesStore(store, now: () => clock);
         final note = notes.create(body: 'Written on the 18th');
-        await pumpApp(tester, size: const Size(1400, 800));
+        await pumpApp(
+          tester,
+          size: const Size(1400, 800),
+          desktopIntegration: desktopIntegration,
+        );
         expect(openNoteBody(tester), 'Written on the 18th');
         return note;
       }
@@ -6535,6 +6672,100 @@ void main() {
         await away(tester, DateTime(2026, 11, 19, 8));
         expect(openNoteBody(tester), 'Chosen to open');
         expect(notes.byId(first.id), isNotNull);
+      });
+
+      testWidgets("on a computer, a plain switch back from another app after "
+          'midnight leaves the tabs, when the window was touched within the '
+          'hour', (tester) async {
+        await pumpOnEighteenth(tester);
+        clock = DateTime(2026, 11, 18, 23, 58);
+        await tester.sendKeyEvent(LogicalKeyboardKey.shiftLeft);
+        clock = DateTime(2026, 11, 19, 0, 2);
+        notes.create(body: 'Written on the 19th');
+        await away(tester, DateTime(2026, 11, 19, 0, 5));
+
+        expect(tabTitles(tester), ['Written on the 18th']);
+        expect(openNoteBody(tester), 'Written on the 18th');
+      });
+
+      testWidgets("on a computer, coming back from minimised on a later day "
+          "brings today's tabs, even within the hour", (tester) async {
+        final integration = DesktopIntegration(layoutPrefs: prefs);
+        await pumpOnEighteenth(tester, desktopIntegration: integration);
+        clock = DateTime(2026, 11, 18, 23, 58);
+        await tester.sendKeyEvent(LogicalKeyboardKey.shiftLeft);
+        clock = DateTime(2026, 11, 19, 0, 2);
+        notes.create(body: 'Written on the 19th');
+        integration.onWindowMinimize();
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        clock = DateTime(2026, 11, 19, 0, 5);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        integration.onWindowFocus();
+        await tester.pumpAndSettle();
+
+        expect(tabTitles(tester), ['Written on the 19th']);
+      });
+
+      testWidgets('on a computer, a window only covered by other windows '
+          '(which macOS reports as hidden) and shown again after midnight '
+          'leaves the tabs, when it was touched within the hour', (
+        tester,
+      ) async {
+        final integration = DesktopIntegration(layoutPrefs: prefs);
+        await pumpOnEighteenth(tester, desktopIntegration: integration);
+        clock = DateTime(2026, 11, 18, 23, 58);
+        await tester.sendKeyEvent(LogicalKeyboardKey.shiftLeft);
+        clock = DateTime(2026, 11, 19, 0, 2);
+        notes.create(body: 'Written on the 19th');
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        clock = DateTime(2026, 11, 19, 0, 5);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        integration.onWindowFocus();
+        await tester.pump(HomePage.pressWithFocus);
+        await tester.pumpAndSettle();
+
+        expect(tabTitles(tester), ['Written on the 18th']);
+        expect(openNoteBody(tester), 'Written on the 18th');
+      });
+
+      testWidgets('on a computer, a click that brings the window forward '
+          'after an hour lands on what was shown, and the tabs stay', (
+        tester,
+      ) async {
+        await pumpOnEighteenth(tester);
+        clock = DateTime(2026, 11, 19, 7);
+        notes.create(body: 'Written on the 19th');
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        clock = DateTime(2026, 11, 19, 8);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pump(const Duration(milliseconds: 30));
+        expect(tabTitles(tester), ['Written on the 18th']);
+        await tester.tapAt(tester.getCenter(find.byType(NoteEditor)));
+        await tester.pump(HomePage.pressWithFocus);
+        await tester.pumpAndSettle();
+
+        expect(tabTitles(tester), ['Written on the 18th']);
+        expect(openNoteBody(tester), 'Written on the 18th');
       });
 
       testWidgets('the same day, coming back changes nothing', (tester) async {
@@ -7963,8 +8194,8 @@ void main() {
       expect(dayPageNote('Standup notes'), findsOneWidget);
     });
 
-    testWidgets("a day's heading in the list picks that day, as the week's "
-        'own day does: its notes come up and the week moves to it (KAPY-153)', (
+    testWidgets("a day's date in the list is words: a click on it changes "
+        'neither the list, the tabs nor the day picked (KAP-1048)', (
       tester,
     ) async {
       final days = NoteDayStore(store);
@@ -7973,59 +8204,56 @@ void main() {
       Finder heading(int date) => dayDate(date);
       DateTime? picked() =>
           tester.widget<DayNavigator>(find.byType(DayNavigator)).picked;
+      ScrollPosition list() => tester
+          .state<ScrollableState>(
+            find
+                .ancestor(of: heading(17), matching: find.byType(Scrollable))
+                .first,
+          )
+          .position;
+      final semantics = tester.ensureSemantics();
       expect(
         tester.getSemantics(heading(17)),
         isSemantics(
-          isButton: true,
-          hasTapAction: true,
+          isHeader: true,
+          isButton: false,
+          hasTapAction: false,
           label: 'Tuesday, 17 November, 1 note',
+          hint: '',
         ),
       );
+      semantics.dispose();
 
-      // A later day's heading over the list picks it too.
+      Future<void> clickChangesNothing(Finder date) async {
+        final day = picked();
+        final tabs = tabTitles(tester);
+        final body = openNoteBody(tester);
+        final at = list().pixels;
+        await tester.tap(
+          find.descendant(of: date, matching: find.byType(Text)).first,
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pumpAndSettle();
+        expect(picked(), day);
+        expect(tabTitles(tester), tabs);
+        expect(openNoteBody(tester), body);
+        expect(list().pixels, at);
+      }
+
+      await clickChangesNothing(heading(17));
+      expect(outlined(tester), [19]);
+      await clickChangesNothing(heading(18));
+
+      // A later day's heading over the list, there while it is picked, is
+      // words too.
       days.setDay('October plan', DateTime(2026, 11, 21));
       await tester.pumpAndSettle();
       await pick(tester, 21);
       final later = find.byKey(const ValueKey('sidebar-group-picked-later'));
-      expect(tester.widget<NotesGroupHeading>(later).onTap, isNotNull);
-
-      await tap(tester, heading(17));
-      expect(picked(), DateTime(2026, 11, 17));
-      expect(tabTitles(tester), ['Pricing ideas']);
-      expect(openNoteBody(tester), 'Pricing ideas');
-      expect(lit(tester), ['Pricing ideas']);
-      expect(outlined(tester), [17]);
-
-      await tap(tester, heading(18));
-      expect(picked(), DateTime(2026, 11, 18));
-      expect(tabTitles(tester), ['Standup notes']);
-      expect(outlined(tester), [18]);
-
-      // The day shown, its tabs on screen, stays as it is.
-      await tap(tester, find.widgetWithText(NoteRow, 'Pricing ideas'));
-      expect(tabTitles(tester), ['Pricing ideas']);
-      await tap(tester, heading(17));
-      expect(tabTitles(tester), ['Pricing ideas']);
-
-      // Grouped by tag or A to Z, no heading is a day's.
-      for (final grouping in [NotesGrouping.byTag, NotesGrouping.aToZ]) {
-        prefs.notesGrouping = grouping;
-        await tester.pumpAndSettle();
-        expect(
-          find.byWidgetPredicate(
-            (widget) =>
-                widget is NotesGroupHeading &&
-                '${widget.key}'.contains('day-heading-'),
-          ),
-          findsNothing,
-        );
-        expect(
-          tester
-              .widgetList<PickDayHeading>(find.byType(PickDayHeading))
-              .where((heading) => heading.onTap != null),
-          isEmpty,
-        );
-      }
+      expect(later, findsOneWidget);
+      await clickChangesNothing(later);
+      await clickChangesNothing(heading(17));
+      expect(picked(), DateTime(2026, 11, 21));
     });
 
     testWidgets("a day picked brings its heading, whole, to the list's top, "
@@ -8072,16 +8300,231 @@ void main() {
       );
       expect(tester.getRect(heading).top, moreOrLessEquals(list().top + 4));
 
+      // At its top, the list rests where it starts.
+      await pick(tester, 19);
+      expect(position().pixels, 0);
+      expect(tester.getRect(heading).top, moreOrLessEquals(list().top + 4));
+
       // At the list's foot, the heading stays whole as far up as it goes.
       await pick(tester, 16);
       expect(position().pixels, position().maxScrollExtent);
       expect(tester.getRect(heading).top, greaterThanOrEqualTo(list().top));
       expect(tester.getRect(heading).bottom, lessThanOrEqualTo(list().bottom));
+    });
 
-      // At its top, the list rests where it starts.
-      await pick(tester, 19);
-      expect(position().pixels, 0);
-      expect(tester.getRect(heading).top, moreOrLessEquals(list().top + 4));
+    group("a day picked in the toolbar moves the list only while its date "
+        'and first note are not both in view (KAP-1048)', () {
+      void seed({List<int> dates = const [16, 17, 18, 19], int month = 11}) {
+        store.data['notes.v1'] = [
+          for (final date in dates)
+            for (var index = 0; index < 12; index++)
+              {
+                'id': 'd$month-$date-$index',
+                'body': 'Note $index of the $date',
+                'createdAt': DateTime(
+                  2026,
+                  month,
+                  date,
+                  5 + index ~/ 2,
+                  index % 2 * 30,
+                ).millisecondsSinceEpoch,
+                'updatedAt': DateTime(
+                  2026,
+                  month,
+                  date,
+                  5 + index ~/ 2,
+                  index % 2 * 30,
+                ).millisecondsSinceEpoch,
+              },
+        ];
+      }
+
+      Finder list() => find
+          .ancestor(
+            of: find.byType(NoteRow).first,
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      ScrollPosition position(WidgetTester tester) =>
+          tester.state<ScrollableState>(list()).position;
+      Rect shown(WidgetTester tester) => tester.getRect(list());
+      Finder date(int date) => find.byKey(
+        ValueKey('day-heading-2026-11-$date'),
+        skipOffstage: false,
+      );
+      Rect rectOf(Element element) {
+        final box = element.renderObject! as RenderBox;
+        return box.localToGlobal(Offset.zero) & box.size;
+      }
+
+      /// The rect of [day]'s first note: the highest of its rows.
+      Rect firstNote(WidgetTester tester, int day) {
+        final rows = [
+          for (final element
+              in find.byType(NoteRow, skipOffstage: false).evaluate())
+            if ((element.widget as NoteRow).note.id.startsWith('d11-$day-'))
+              rectOf(element),
+        ]..sort((a, b) => a.top.compareTo(b.top));
+        return rows.first;
+      }
+
+      /// Scrolls the list so [day]'s heading tops at [top] under the list's
+      /// own top.
+      Future<void> headingAt(WidgetTester tester, int day, double top) async {
+        final at = position(tester);
+        for (
+          var tries = 0;
+          tries < 40 && date(day).evaluate().isEmpty;
+          tries++
+        ) {
+          at.jumpTo((at.pixels + 300).clamp(0, at.maxScrollExtent));
+          await tester.pump();
+        }
+        final heading = tester.getRect(date(day)).top - shown(tester).top;
+        at.jumpTo(at.pixels + heading - top);
+        await tester.pumpAndSettle();
+      }
+
+      bool whole(WidgetTester tester, Rect rect) =>
+          rect.top >= shown(tester).top - 0.5 &&
+          rect.bottom <= shown(tester).bottom + 0.5;
+
+      Future<void> start(WidgetTester tester) async {
+        seed();
+        notes = NotesStore(store, now: () => DateTime(2026, 11, 19, 12));
+        await pumpApp(tester, size: const Size(1400, 600));
+      }
+
+      testWidgets('in view, the list stays still and the day is marked', (
+        tester,
+      ) async {
+        await start(tester);
+        await headingAt(tester, 18, 150);
+        expect(whole(tester, tester.getRect(date(18))), isTrue);
+        expect(whole(tester, firstNote(tester, 18)), isTrue);
+        final before = position(tester).pixels;
+
+        await pick(tester, 18);
+        expect(position(tester).pixels, before);
+        expect(picked(tester), 18);
+        expect(outlined(tester), [18]);
+      });
+
+      testWidgets('with its date in view but its first note cut at the foot, '
+          "the date goes to the list's top", (tester) async {
+        await start(tester);
+        await headingAt(tester, 17, 200);
+        final height = tester.getRect(date(17)).height;
+        await headingAt(tester, 17, shown(tester).height - height - 2);
+        expect(whole(tester, tester.getRect(date(17))), isTrue);
+        expect(whole(tester, firstNote(tester, 17)), isFalse);
+
+        await pick(tester, 17);
+        expect(
+          tester.getRect(date(17)).top,
+          moreOrLessEquals(shown(tester).top + 4),
+        );
+        expect(outlined(tester), [17]);
+      });
+
+      testWidgets("with its date half off the top, the date goes to the "
+          "list's top", (tester) async {
+        await start(tester);
+        final height = tester.getRect(date(18)).height;
+        await headingAt(tester, 18, -height / 2);
+        expect(whole(tester, firstNote(tester, 18)), isTrue);
+
+        await pick(tester, 18);
+        expect(
+          tester.getRect(date(18)).top,
+          moreOrLessEquals(shown(tester).top + 4),
+        );
+      });
+
+      testWidgets("out of view, the date goes to the list's top", (
+        tester,
+      ) async {
+        await start(tester);
+        expect(position(tester).pixels, 0);
+        expect(
+          date(17).evaluate().isEmpty ||
+              !whole(tester, tester.getRect(date(17))),
+          isTrue,
+        );
+
+        await pick(tester, 17);
+        expect(
+          tester.getRect(date(17)).top,
+          moreOrLessEquals(shown(tester).top + 4),
+        );
+      });
+
+      testWidgets(
+        "near the list's end, a day in view leaves the list where it is, "
+        'and one out of view goes as far up as the list allows',
+        (tester) async {
+          await start(tester);
+          await pick(tester, 16);
+          final end = position(tester).maxScrollExtent;
+          expect(position(tester).pixels, end);
+          expect(whole(tester, tester.getRect(date(16))), isTrue);
+
+          await pick(tester, 19);
+          expect(position(tester).pixels, 0);
+
+          position(tester).jumpTo(end - 100);
+          await tester.pumpAndSettle();
+          expect(whole(tester, tester.getRect(date(16))), isTrue);
+          expect(whole(tester, firstNote(tester, 16)), isTrue);
+          await pick(tester, 16);
+          expect(position(tester).pixels, end - 100);
+          expect(outlined(tester), [16]);
+        },
+      );
+
+      testWidgets('in a folded month, the list stays still and the folded '
+          "month marks the day", (tester) async {
+        // October's twenty days of notes fill the days the list keeps in
+        // view, so September folds.
+        seed();
+        final november = store.data['notes.v1']! as List;
+        seed(dates: [for (var date = 1; date <= 20; date++) date], month: 10);
+        final october = store.data['notes.v1']! as List;
+        seed(dates: [14], month: 9);
+        store.data['notes.v1'] = [
+          ...november,
+          ...october,
+          ...store.data['notes.v1']! as List,
+        ];
+        notes = NotesStore(store, now: () => DateTime(2026, 11, 19, 12));
+        await pumpApp(tester, size: const Size(1400, 600));
+        final september = find.byWidgetPredicate(
+          (widget) =>
+              widget is PeriodFoldRow &&
+              widget.period.first == DateTime(2026, 9),
+          skipOffstage: false,
+        );
+        final at = position(tester);
+        for (
+          var tries = 0;
+          tries < 40 && september.evaluate().isEmpty;
+          tries++
+        ) {
+          at.jumpTo((at.pixels + 300).clamp(0, at.maxScrollExtent));
+          await tester.pump();
+        }
+        await tester.pumpAndSettle();
+        expect(tester.widget<PeriodFoldRow>(september).open, isFalse);
+        final before = at.pixels;
+
+        await pickDay(tester, DateTime(2026, 9, 14));
+        expect(at.pixels, before);
+        expect(tester.widget<PeriodFoldRow>(september).open, isFalse);
+        expect(
+          tester.widget<PeriodFoldRow>(september).openDay,
+          DateTime(2026, 9, 14),
+        );
+      });
     });
 
     testWidgets("a note on the day's page opens with one click, alone", (
@@ -9796,6 +10239,21 @@ void main() {
     );
   });
 
+  testWidgets('in a window too short for it, Settings comes up over the '
+      "top of the page's New, so none of New shows above it", (tester) async {
+    await pumpApp(tester, size: const Size(1100, 700));
+    final dialog = find.byKey(const ValueKey('settings-dialog-content'));
+    final create = find.byKey(const ValueKey('page-new'));
+    expect(create, findsOneWidget);
+    await openSettings(tester);
+
+    expect(
+      tester.getRect(dialog).top,
+      lessThanOrEqualTo(tester.getRect(create).top),
+    );
+    expect(tester.getRect(dialog).height, 700 - 32);
+  });
+
   testWidgets('note actions fade in inside a sidebar that can hold them', (
     tester,
   ) async {
@@ -10979,6 +11437,7 @@ void main() {
       required double scale,
       Size size = const Size(1100, 760),
       DateTime? today,
+      List<String> errands = const [],
     }) async {
       final now = today ?? DateTime(2026, 12, 1, 12);
       notes = NotesStore(store, now: () => now);
@@ -10990,6 +11449,9 @@ void main() {
             'tickets\n☐ Pack the adapters\n☐ Print the boarding passes',
       );
       notes.create(body: 'Quote for the deck\n☐ Book the room');
+      if (errands.isNotEmpty) {
+        notes.create(body: 'Errands\n${errands.map((e) => '☐ $e').join('\n')}');
+      }
       final tasks = TaskLibrary(
         notes: notes,
         store: store,
@@ -11087,6 +11549,143 @@ void main() {
         if (platform == TargetPlatform.macOS) {
           expect(widestGone, lessThan(420));
         }
+      });
+    }
+
+    /// How large Tasks' name and its date stand in the toolbar's row.
+    (double?, double?) crumbSizes(WidgetTester tester) {
+      final crumb = find.byKey(const ValueKey('tasks-band-title'));
+      double? size(String text) {
+        final found = find.descendant(of: crumb, matching: find.text(text));
+        return found.evaluate().isEmpty
+            ? null
+            : tester.widget<Text>(found).style!.fontSize;
+      }
+
+      return (
+        size('Today'),
+        size(SidebarTimestamp.dayAndDate(DateTime(2026, 12, 1, 12))),
+      );
+    }
+
+    testWidgets("on a Mac at normal text size, Tasks' name and its date stand "
+        "at 17, the page name's size, as Calendar's title, with the count "
+        'and Choose again whole beside them', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      await pumpTasksChoosing(tester, scale: 1);
+      expect(crumbSizes(tester), (17.0, 17.0));
+      expect(countShown(tester), '0 of 6 done today');
+      final name = tester.widget<Text>(
+        find.descendant(
+          of: find.byKey(const ValueKey('tasks-band-title')),
+          matching: find.text('Today'),
+        ),
+      );
+      expect(name.style!.fontWeight, FontWeight.w600);
+    });
+
+    testWidgets("on a Mac at 1.5x text in a window 432 wide, Tasks' name "
+        "steps down to the bar's size rather than send the count away", (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      await pumpTasksChoosing(tester, scale: 1.5);
+      tester.view.physicalSize = const Size(432, 760);
+      await tester.pumpAndSettle();
+      expect(crumbSizes(tester).$1, 13);
+      expect(countShown(tester), isNot('gone'));
+    });
+
+    testWidgets("with ten tasks, Tasks' count keeps the room of its widest, "
+        '"10 of 10 done today", while it says "0 of 10"', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      await pumpTasksChoosing(
+        tester,
+        scale: 1,
+        errands: const [
+          'Buy stamps',
+          'Return the library books',
+          'Water the plants',
+          'Call the bank',
+        ],
+      );
+      expect(countShown(tester), '0 of 10 done today');
+      final text = tester.widget<Text>(find.byKey(count));
+      final painter = TextPainter(
+        text: TextSpan(
+          text: '10 of 10 done today',
+          style: DefaultTextStyle.of(
+            tester.element(find.byKey(count)),
+          ).style.merge(text.style),
+        ),
+        textDirection: TextDirection.ltr,
+        maxLines: 1,
+      )..layout();
+      addTearDown(painter.dispose);
+      expect(
+        tester.getSize(find.byKey(count)).width,
+        greaterThanOrEqualTo(painter.width - 0.5),
+      );
+    });
+
+    for (final scale in [1.0, 1.5]) {
+      testWidgets("on a Mac at ${scale}x text, Tasks' name steps down once "
+          'as the window is dragged narrower, on each side of the list folding '
+          'away, comes back at the same widths as it widens, and stays as it '
+          'is while a task is ticked', (tester) async {
+        AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+        addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+        await pumpTasksChoosing(tester, scale: scale);
+        final crumb = find.byKey(const ValueKey('tasks-band-title'));
+        // Each width's size, and where the name starts: past the list while
+        // it stands beside Today, at the window's buttons once it folds away.
+        final narrowing = <double, (double, double?)>{};
+        final widening = <double, (double, double?)>{};
+        for (var width = 1100.0; width >= 400; width -= 4) {
+          tester.view.physicalSize = Size(width, 760);
+          await tester.pumpAndSettle();
+          narrowing[width] = (
+            tester.getRect(crumb).left,
+            crumbSizes(tester).$1,
+          );
+        }
+        for (var width = 400.0; width <= 1100; width += 4) {
+          tester.view.physicalSize = Size(width, 760);
+          await tester.pumpAndSettle();
+          widening[width] = (tester.getRect(crumb).left, crumbSizes(tester).$1);
+        }
+        expect(widening, narrowing);
+        // The list beside Today puts the name past 300; folded away, the
+        // name starts at the window's buttons.
+        final sides = <bool, List<double?>>{};
+        for (final (left, size) in narrowing.values) {
+          (sides[left > 300] ??= []).add(size);
+        }
+        expect(sides.keys, {true, false});
+        for (final sizes in sides.values) {
+          final steps = [
+            for (var i = 1; i < sizes.length; i++)
+              if (sizes[i] != sizes[i - 1]) (sizes[i - 1], sizes[i]),
+          ];
+          expect(steps, anyOf(isEmpty, [(17.0, 13.0)]));
+        }
+        expect(narrowing[1100.0]!.$2, 17);
+        expect(narrowing[400.0]!.$2, 13);
+        final narrowestLarge = narrowing.entries
+            .where((e) => e.value.$2 == 17)
+            .map((e) => e.key)
+            .reduce((a, b) => a < b ? a : b);
+        tester.view.physicalSize = Size(narrowestLarge, 760);
+        await tester.pumpAndSettle();
+        final countBefore = tester.getRect(find.byKey(count));
+        await tester.tap(find.byType(TaskTick).first);
+        await tester.pumpAndSettle();
+        expect(crumbSizes(tester).$1, 17);
+        expect(tester.getRect(find.byKey(count)), countBefore);
+        expect(countShown(tester), startsWith('1 of 6'));
       });
     }
 

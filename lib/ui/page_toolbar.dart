@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart' show kMiddleMouseButton;
-import 'package:flutter/rendering.dart' show RenderPositionedBox;
+import 'package:flutter/rendering.dart'
+    show RenderPositionedBox, RenderProxyBox;
 import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:material_ui/material_ui.dart';
 
@@ -80,6 +81,13 @@ abstract interface class ToolbarCrumb {
   /// The least width of its shortest form, which it takes with less room
   /// than [leastWidth] gives, before the page's own actions say their least.
   double shortestWidth(BuildContext context);
+
+  /// The least width of its large form, at the page name's size, which it
+  /// takes only while the row's right end stands whole beside it, so it
+  /// steps down once as the row narrows, before anything else gives way.
+  /// None where it has one size, as Calendar's title, which takes its
+  /// longest form that fits instead.
+  double? largeWidth(BuildContext context);
 }
 
 /// The window's one toolbar row over the page (Liquid Glass, Final M1): the
@@ -220,7 +228,7 @@ class PageToolbar extends StatelessWidget {
   final List<Widget>? actions;
 
   /// The row: 14 above and below a 36 capsule.
-  static const double height = 64;
+  static const double height = WindowChrome.rowHeight;
 
   /// From the page's edges to the row's ends.
   static const double inset = 16;
@@ -268,14 +276,68 @@ class PageToolbar extends StatelessWidget {
   /// start stands over the list's pane, holding the way to the list and New
   /// (in the same place as with the list hidden), so the tabs start over
   /// the page they belong to, as a Mac's split toolbars do. Zero elsewhere.
-  static double _overList(BuildContext context, {required bool listVisible}) {
-    final start = PageStart.of(context);
+  /// With [settled], where it comes to rest while the list slides.
+  static double _overList(
+    BuildContext context, {
+    required bool listVisible,
+    bool settled = false,
+  }) {
+    final start = settled
+        ? PageStart.settledOf(context)
+        : PageStart.of(context);
     return WindowChrome.rowAcross && listVisible && start > 0
         ? math.max(
             start - lead,
             _left(context) + _listButtonsWidth(offersNew: true) + 8,
           )
         : 0;
+  }
+
+  /// Over the list's pane, the day after the way to the list and New: in
+  /// the first form that fits the pane's part of the row once the list has
+  /// settled, so it keeps its place and its form while the list slides, or
+  /// in its shortest where none does. On a computer the day always stands
+  /// at the row's start, and the tabs give way to it (Sanjay, 28 Dec).
+  static DayRest _dayOverList(
+    BuildContext context, {
+    required bool offersNew,
+  }) =>
+      _dayLeads(
+        context,
+        _overList(context, listVisible: true, settled: true) -
+            _left(context) -
+            _listButtonsWidth(offersNew: offersNew) -
+            8,
+      ) ??
+      DayRest.day;
+
+  /// Where the page's part of a row over the list's pane starts: the
+  /// page's start ([_overList]) as the list slides, but never short of the
+  /// day before it and the row's gap, as with the list hidden, so the tabs
+  /// stay where they were until the list reaches them, then go with it.
+  /// The day's width is [date]'s own where the row has it, or its widest.
+  /// Zero where the row doesn't stand over the list's pane.
+  static double _pagePartStart(
+    BuildContext context, {
+    required bool listVisible,
+    required bool dated,
+    required bool offersNew,
+    Widget? date,
+  }) {
+    final overList = _overList(context, listVisible: listVisible);
+    if (overList == 0 || !dated) return overList;
+    final rest = _dayOverList(context, offersNew: offersNew);
+    return math.max(
+      overList,
+      _left(context) +
+          _listButtonsWidth(offersNew: offersNew) +
+          8 +
+          (date is DayNavigator
+              ? date.shownWidth(context, rest)
+              : DayNavigator.restWidth(context, rest)) +
+          8 -
+          inset,
+    );
   }
 
   /// The row's icon buttons, Kapy AI's among them: 28 tall in a capsule.
@@ -317,7 +379,17 @@ class PageToolbar extends StatelessWidget {
       0.0,
       width -
           toolbar.lead -
-          _overList(context, listVisible: toolbar.listVisible),
+          _pagePartStart(
+            context,
+            listVisible: toolbar.listVisible,
+            dated: toolbar.dated,
+            offersNew: _offersNew(
+              context,
+              listVisible: toolbar.listVisible,
+              underList: toolbar.underList,
+              offersNew: toolbar.offersNew,
+            ),
+          ),
     ),
     toolbar: toolbar,
   );
@@ -546,6 +618,27 @@ class PageToolbar extends StatelessWidget {
     );
   }
 
+  /// The [tabs] of a row whose list is sliding shut, held where the page
+  /// still starts until the list's pane has gone past where they stand with
+  /// the list hidden, [from] the row's left: they go back with the list
+  /// rather than jump at once. Nothing once the list has settled.
+  static Widget _slidingShut(
+    BuildContext context, {
+    required bool tabs,
+    required double from,
+    required Widget child,
+  }) {
+    final start = PageStart.of(context);
+    final shift = tabs && WindowChrome.rowAcross && start > 0
+        ? math.max(0.0, math.max(0.0, start - lead) + inset - from)
+        : 0.0;
+    // Always the same widget, so the tabs keep their state as it changes.
+    return Padding(
+      padding: EdgeInsets.only(left: shift),
+      child: child,
+    );
+  }
+
   /// The calendar and More in their capsule: the least the right end keeps
   /// once the day has moved to the row's start.
   static double get _rightEndBare =>
@@ -603,18 +696,19 @@ class PageToolbar extends StatelessWidget {
     final overList = _overList(context, listVisible: listVisible);
     if (overList == 0) return _TabsBesideDay(child: _toolbar(context, create));
     final rowHeight = AppControlMetrics.scaleBar(context, height);
-    // The day fills the pane's part of the row after the way to the list
-    // and New, short of the note's edge, in the first form that fits there.
+    // The day stands after the way to the list and New, in the form the
+    // pane's part of the row gives it once the list has settled.
     final date = this.date;
     final dayOver = date == null
         ? null
-        : _dayLeads(
-            context,
-            overList -
-                _left(context) -
-                _listButtonsWidth(offersNew: create != null) -
-                8,
-          );
+        : _dayOverList(context, offersNew: create != null);
+    final pageStart = _pagePartStart(
+      context,
+      listVisible: listVisible,
+      dated: date != null,
+      offersNew: create != null,
+      date: date,
+    );
     // One row, whose empty stretches drag the window, over the list's pane
     // as well as the page; what grows open in it fades what it covers.
     // The way to the list, New and the day lie over the row across its
@@ -636,7 +730,7 @@ class PageToolbar extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         SizedBox(
-                          width: overList - _left(context),
+                          width: pageStart - _left(context),
                           height: rowHeight,
                         ),
                         Expanded(
@@ -740,6 +834,17 @@ class PageToolbar extends StatelessWidget {
         // the list, less the room the tabs keep at each stage, or with the
         // tabs and the way back to the list in a row of their own, all of
         // it.
+        // A pane open under the row's first line, over where the way to
+        // the list would lead the second, leaves them nowhere else: there
+        // they keep the first line with the calculator, the calendar and
+        // Kapy AI in More, rather than all of them in sight (KAP-1038).
+        final secondLineCovered =
+            ownRow &&
+            constraints.maxWidth -
+                    inset -
+                    _pastPane(context) -
+                    _listButtonsWidth(offersNew: true) <
+                SidePanelDock.coveredUnderRowOf(context);
         final listStays =
             !listVisible &&
             _listKeepsFirstLine(
@@ -755,9 +860,19 @@ class PageToolbar extends StatelessWidget {
                           _listButtonsWidth(offersNew: create != null) -
                           8 >=
                       _pathRightEndLeast(context, dated: date != null) +
-                          [calculations, assistant].nonNulls.length *
-                              (CapsuleButton.width + 2),
+                          (secondLineCovered
+                              ? 0
+                              : [calculations, assistant].nonNulls.length *
+                                    (CapsuleButton.width + 2)),
             );
+        if (ownRow) {
+          SidePanelDock.keepRowClear(
+            context,
+            below && !listVisible && !listStays && secondLineCovered
+                ? rowHeight + tabsRowHeight(context)
+                : 0,
+          );
+        }
         final trailingRoom = below
             ? math.max(
                 0.0,
@@ -914,6 +1029,13 @@ class PageToolbar extends StatelessWidget {
     final updates = this.updates;
     final folded = RowFold.of(context);
     final right = _right(context);
+    final whole = _RowWhole();
+    final crumbLarge = switch (crumb) {
+      final ToolbarCrumb measured when tabs == null => measured.largeWidth(
+        context,
+      ),
+      _ => null,
+    };
     return Padding(
       padding: EdgeInsets.only(
         // Past the list's pane, the row starts at the page's edge.
@@ -935,15 +1057,36 @@ class PageToolbar extends StatelessWidget {
             // A pointer on the left of a folded row unfolds it;
             // the day keeps it folded, to grow in its capsule.
             Expanded(
-              child: unfolds(
-                Align(
-                  alignment: Alignment.centerLeft,
-                  // The tabs fade their capsule alone.
-                  child: below
-                      ? const SizedBox.shrink()
-                      : tabs != null
-                      ? _BesideDay(child: tabs)
-                      : FadesUnder(child: crumb ?? _pathOf(pathWidth)),
+              child: _slidingShut(
+                context,
+                tabs: tabs != null && ownRow && !listVisible,
+                from:
+                    _left(context) +
+                    (!listVisible && (!below || listStays)
+                        ? _listButtonsWidth(offersNew: create != null) + 8
+                        : 0) +
+                    (date is DayNavigator && leads != null
+                        ? date.shownWidth(context, leads) + 8
+                        : 0),
+                child: unfolds(
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    // The tabs fade their capsule alone.
+                    child: below
+                        ? const SizedBox.shrink()
+                        : tabs != null
+                        ? _BesideDay(child: tabs)
+                        : FadesUnder(
+                            child: switch ((crumb, crumbLarge)) {
+                              (final crumb?, final large?) => _CrumbRoom(
+                                whole: whole,
+                                large: large,
+                                child: crumb,
+                              ),
+                              _ => crumb ?? _pathOf(pathWidth),
+                            },
+                          ),
+                  ),
                 ),
               ),
             ),
@@ -1002,16 +1145,19 @@ class PageToolbar extends StatelessWidget {
                     members.length,
                     actions?.length,
                   ),
-                  builder: (context, stage) => Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: _trailing(
-                      width,
-                      day: leads == null ? date : null,
-                      split: RowFold.split(context),
-                      folded: folded,
-                      stage: _TrailingStage.values[stage],
-                    ),
-                  ),
+                  builder: (context, stage) {
+                    whole.value = stage == _TrailingStage.whole.index;
+                    return Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: _trailing(
+                        width,
+                        day: leads == null ? date : null,
+                        split: RowFold.split(context),
+                        folded: folded,
+                        stage: _TrailingStage.values[stage],
+                      ),
+                    );
+                  },
                 ),
               ),
             ),
@@ -1955,10 +2101,84 @@ enum _TrailingStage {
   actionsLeast,
 }
 
+/// Whether the row's right end, laid out before the row's start, stands in
+/// its whole form.
+class _RowWhole {
+  bool value = true;
+}
+
+/// A [ToolbarCrumb]'s room: all the row leaves while its right end stands
+/// whole, and otherwise less than its large form takes, so it steps down
+/// once as the row narrows and stays down while the right end gives way.
+class _CrumbRoom extends SingleChildRenderObjectWidget {
+  const _CrumbRoom({
+    required this.whole,
+    required this.large,
+    required super.child,
+  });
+
+  final _RowWhole whole;
+  final double large;
+
+  @override
+  _RenderCrumbRoom createRenderObject(BuildContext context) =>
+      _RenderCrumbRoom(whole, large);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderCrumbRoom renderObject) {
+    renderObject
+      ..whole = whole
+      ..large = large;
+  }
+}
+
+class _RenderCrumbRoom extends RenderProxyBox {
+  _RenderCrumbRoom(this._whole, this._large);
+
+  _RowWhole _whole;
+  set whole(_RowWhole value) {
+    if (identical(value, _whole)) return;
+    _whole = value;
+    markNeedsLayout();
+  }
+
+  double _large;
+  set large(double value) {
+    if (value == _large) return;
+    _large = value;
+    markNeedsLayout();
+  }
+
+  BoxConstraints _room(BoxConstraints constraints) => _whole.value
+      ? constraints
+      : constraints.copyWith(
+          maxWidth: math.max(
+            constraints.minWidth,
+            math.min(constraints.maxWidth, _large - 1),
+          ),
+        );
+
+  @override
+  Size computeDryLayout(covariant BoxConstraints constraints) =>
+      child?.getDryLayout(_room(constraints)) ?? constraints.smallest;
+
+  @override
+  void performLayout() {
+    final child = this.child;
+    if (child == null) {
+      size = constraints.smallest;
+      return;
+    }
+    child.layout(_room(constraints), parentUsesSize: true);
+    size = constraints.constrain(child.size);
+  }
+}
+
 /// The page's day leading the row in [rest] form ([DayLeads]). Coming from
 /// the row's right end, where the actions' row builds as it is laid out,
 /// it holds its place empty for a frame while that lets the day go, so the
-/// two never hold it at once.
+/// two never hold it at once. From another leading place the row has just
+/// let go of, as the list opens or shuts, it takes the day at once.
 class _LeadingDay extends StatefulWidget {
   const _LeadingDay({required this.rest, required this.child});
 
@@ -1970,16 +2190,42 @@ class _LeadingDay extends StatefulWidget {
 }
 
 class _LeadingDayState extends State<_LeadingDay> {
+  /// Which leading place holds each day now.
+  static final _holders = <GlobalKey, _LeadingDayState>{};
+
   bool _waiting = false;
+
+  /// Whether the row has let this place go, this frame.
+  bool _away = false;
 
   /// The day's element as this last held it.
   BuildContext? _held;
 
   @override
+  void activate() {
+    super.activate();
+    _away = false;
+  }
+
+  @override
+  void deactivate() {
+    _away = true;
+    super.deactivate();
+  }
+
+  @override
+  void dispose() {
+    _holders.removeWhere((_, holder) => holder == this);
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final key = widget.child.key;
     final held = key is GlobalKey ? key.currentContext : null;
-    if (held != null && held != _held) {
+    final holder = key is GlobalKey ? _holders[key] : null;
+    final letGo = holder != null && holder != this && holder._away;
+    if (held != null && held != _held && !letGo) {
       if (!_waiting) {
         _waiting = true;
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1992,6 +2238,7 @@ class _LeadingDayState extends State<_LeadingDay> {
       );
     }
     if (key is GlobalKey) {
+      _holders[key] = this;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _held = key.currentContext;
       });

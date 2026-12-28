@@ -343,11 +343,9 @@ class _KapyTalkViewState extends State<KapyTalkView> {
                 key: const ValueKey('kapy-talk-title'),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: kapyText(
-                  15,
-                  20,
+                style: TextRole.title.inColor(
                   palette.textHeading,
-                  weight: FontWeight.w600,
+                  touch: false,
                 ),
               ),
             ),
@@ -369,7 +367,10 @@ class _KapyTalkViewState extends State<KapyTalkView> {
                     key: const ValueKey('kapy-talk-reads'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: kapyText(12, 16, palette.textTertiary),
+                    style: TextRole.meta.inColor(
+                      palette.textTertiary,
+                      touch: false,
+                    ),
                   ),
                 ),
               ],
@@ -437,11 +438,9 @@ class _KapyTalkViewState extends State<KapyTalkView> {
                     onPressed: () => _chooseSpeed(talk),
                     child: Text(
                       kapyTalkSpeedLabel(talk.speed),
-                      style: kapyText(
-                        15,
-                        20,
+                      style: TextRole.title.inColor(
                         palette.textPrimary,
-                        weight: FontWeight.w600,
+                        touch: false,
                       ),
                     ),
                   ),
@@ -482,10 +481,10 @@ class _Said extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
       child: Text(
         text,
-        style: kapyText(
-          15,
-          21,
+        style: TextRole.body.inColor(
           hearing ? palette.textSecondary : palette.textPrimary,
+          line: 21,
+          touch: true,
         ),
       ),
     );
@@ -569,12 +568,21 @@ class _KapyLine extends StatelessWidget {
         if (line.failed && text.isEmpty)
           Text(
             'Kapy couldn’t answer that. Say it again.',
-            style: kapyText(15, 22, palette.textTertiary),
+            style: TextRole.body.inColor(
+              palette.textTertiary,
+              line: 22,
+              touch: true,
+            ),
           )
         else
           Text(
             line.cut && answer == null ? trailedOff(text) : text,
-            style: kapyText(16, 24, palette.textPrimary),
+            style: TextRole.row.inColor(
+              palette.textPrimary,
+              weight: AppWeight.regular,
+              line: 24,
+              touch: true,
+            ),
           ),
         if (answer != null && answer.act != null) ...[
           const SizedBox(height: 10),
@@ -639,7 +647,7 @@ class _Where extends StatelessWidget {
         Text(
           words,
           key: const ValueKey('kapy-talk-where'),
-          style: kapyText(13, 18, palette.textSecondary),
+          style: TextRole.body.inColor(palette.textSecondary, touch: false),
         ),
       ],
     );
@@ -770,7 +778,15 @@ class _Problem extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 6),
-          Text(problem.line, style: kapyText(14, 20, palette.textSecondary)),
+          Text(
+            problem.line,
+            style: TextRole.row.inColor(
+              palette.textSecondary,
+              weight: AppWeight.regular,
+              line: 20,
+              touch: false,
+            ),
+          ),
         ],
       ),
     );
@@ -798,11 +814,9 @@ class _WayOn extends StatelessWidget {
             backgroundColor: palette.totalPillBackground,
             foregroundColor: palette.totalPillText,
             shape: const StadiumBorder(),
-            textStyle: kapyText(
-              15,
-              20,
+            textStyle: TextRole.title.inColor(
               palette.totalPillText,
-              weight: FontWeight.w600,
+              touch: false,
             ),
           ),
           child: Text(kapyTalkWayLabel(way)),
@@ -904,11 +918,10 @@ class _CallButton extends StatelessWidget {
               textScaler: MediaQuery.textScalerOf(
                 context,
               ).clamp(maxScaleFactor: 1.3),
-              style: kapyText(
-                12,
-                16,
+              style: TextRole.secondary.inColor(
                 palette.textSecondary,
-                weight: FontWeight.w500,
+                weight: AppWeight.medium,
+                touch: false,
               ),
             ),
           ],
@@ -1067,7 +1080,11 @@ class _TalkIntro extends StatelessWidget {
         Text(
           'Ask out loud and hear the answer. Talk it through, cut in any '
           'time, and ask Kapy to add tasks or change notes.',
-          style: kapyText(15, 22, palette.textSecondary),
+          style: TextRole.body.inColor(
+            palette.textSecondary,
+            line: 22,
+            touch: true,
+          ),
         ),
         for (final (icon, title, line) in points) ...[
           const SizedBox(height: 18),
@@ -1093,15 +1110,21 @@ class _TalkIntro extends StatelessWidget {
                   children: [
                     Text(
                       title,
-                      style: kapyText(
-                        15,
-                        20,
+                      style: TextRole.title.inColor(
                         palette.textPrimary,
-                        weight: FontWeight.w600,
+                        touch: false,
                       ),
                     ),
                     const SizedBox(height: 2),
-                    Text(line, style: kapyText(14, 20, palette.textSecondary)),
+                    Text(
+                      line,
+                      style: TextRole.row.inColor(
+                        palette.textSecondary,
+                        weight: AppWeight.regular,
+                        line: 20,
+                        touch: false,
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -1213,8 +1236,14 @@ class _SheetLine extends StatelessWidget {
   final String text;
 
   @override
-  Widget build(BuildContext context) =>
-      Text(text, style: kapyText(15, 22, context.palette.textSecondary));
+  Widget build(BuildContext context) => Text(
+    text,
+    style: TextRole.body.inColor(
+      context.palette.textSecondary,
+      line: 22,
+      touch: true,
+    ),
+  );
 }
 
 /// The sheet's one way on, filled, and Not now under it.
@@ -1274,7 +1303,10 @@ class _SheetButtons extends StatelessWidget {
             onPressed: () => Navigator.of(context).pop(false),
             style: TextButton.styleFrom(
               foregroundColor: palette.textPrimary,
-              textStyle: kapyText(15, 20, palette.textPrimary),
+              textStyle: TextRole.body.inColor(
+                palette.textPrimary,
+                touch: true,
+              ),
             ),
             child: const Text('Not now'),
           ),

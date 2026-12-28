@@ -63,12 +63,8 @@ class _VideoShrinkQuestion extends StatelessWidget {
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(AppRadii.control),
     );
-    TextStyle label(Color color) => chromeStyle(
-      size: 15,
-      line: 20,
-      weight: AppWeight.regular,
-      color: color,
-    );
+    TextStyle label(Color color) =>
+        TextRole.control.inColor(color, touch: true);
     return SingleChildScrollView(
       key: const ValueKey('video-shrink-question'),
       padding: const EdgeInsets.fromLTRB(20, 10, 20, 10),
@@ -76,16 +72,7 @@ class _VideoShrinkQuestion extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            title,
-            style: TextStyle(
-              fontSize: 17,
-              height: 22 / 17,
-              fontWeight: AppWeight.font(AppWeight.semibold),
-              fontVariations: AppWeight.wght(AppWeight.semibold),
-              color: palette.textPrimary,
-            ),
-          ),
+          Text(title, style: TextRole.title.style(palette, touch: true)),
           for (final job in jobs) ...[
             const SizedBox(height: 12),
             _VideoRow(job: job),
@@ -191,12 +178,10 @@ class _VideoRow extends StatelessWidget {
                   video.name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 15,
-                    height: 20 / 15,
-                    fontWeight: AppWeight.font(AppWeight.semibold),
-                    fontVariations: AppWeight.wght(AppWeight.semibold),
-                    color: palette.textPrimary,
+                  style: TextRole.row.style(
+                    palette,
+                    weight: AppWeight.semibold,
+                    touch: true,
                   ),
                 ),
                 const SizedBox(height: 2),

@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart' show RenderParagraph, RenderViewport;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/app.dart';
+import 'package:kapy_notes/core/mac_menu_bar.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart' show EditorMetrics;
 import 'package:kapy_notes/core/window_chrome.dart';
@@ -15,8 +16,11 @@ import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/rates.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
+import 'package:kapy_notes/data/task_library.dart';
+import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/ui/command_menu.dart';
 import 'package:kapy_notes/ui/editor/note_field.dart';
+import 'package:kapy_notes/ui/editor/note_find.dart' show NoteFindBar;
 import 'package:kapy_notes/ui/focus_mode.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ask_bar.dart';
 import 'package:kapy_notes/ui/page_toolbar.dart'
@@ -78,6 +82,7 @@ void main() {
     bool listShown = true,
     bool fresh = true,
     String body = 'Groceries\nMilk and bread',
+    TaskLibrary? tasks,
   }) async {
     AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
@@ -100,6 +105,7 @@ void main() {
         rates: RatesRepository(store),
         prefs: prefs,
         shortcuts: shortcuts,
+        tasks: tasks,
       ),
     );
     await tester.pumpAndSettle();
@@ -561,8 +567,7 @@ void main() {
     tester,
   ) async {
     await pump(tester);
-    final keys = shortcuts.bindingFor(ShortcutAction.focusMode)!;
-    final toast = find.text('${keys.keycapLabel} turns Focus mode off');
+    final toast = find.text('Focus mode is on. Esc turns it off');
 
     await press(tester, ShortcutAction.focusMode);
     expect(toast, findsOneWidget);
@@ -600,14 +605,13 @@ void main() {
     tester,
   ) async {
     await pump(tester);
-    final keys = shortcuts.bindingFor(ShortcutAction.focusMode)!;
     await press(tester, ShortcutAction.focusMode);
-    final toast = '${keys.keycapLabel} turns Focus mode off';
+    const toast = 'Focus mode is on. Esc turns it off';
     expect(linesOf(tester, toast), [toast]);
   }, variant: TargetPlatformVariant.desktop());
 
   testWidgets(
-    'with its keys cleared, the toast points at the left edge instead',
+    'with its keys cleared, the toast says the same, and Esc does turn it off',
     (tester) async {
       await pump(tester);
       shortcuts.clear(ShortcutAction.focusMode);
@@ -617,13 +621,16 @@ void main() {
       await tester.tap(find.text('Focus mode'));
       await tester.pumpAndSettle();
       expect(prefs.focusMode, isTrue);
-      const toast = 'Focus mode is on. Point at the left edge for your notes';
+      const toast = 'Focus mode is on. Esc turns it off';
       expect(find.text(toast), findsOneWidget);
       expect(
         linesOf(tester, toast).every((line) => line.contains(' ')),
         isTrue,
         reason: 'no word left alone on a line',
       );
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(prefs.focusMode, isFalse);
     },
     variant: TargetPlatformVariant.desktop(),
   );
@@ -761,11 +768,11 @@ void main() {
     "the Mac's View menu ticks it while it is on, and choosing it there "
     'turns it off',
     (tester) async {
-      final updates = <List<Object?>>[];
-      const channel = MethodChannel('kapynotes/view_menu');
+      final updates = <Map<Object?, Object?>>[];
+      const channel = MacMenuBar.channel;
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
         channel,
-        (call) async => updates.add(call.arguments as List),
+        (call) async => updates.add(call.arguments as Map),
       );
       addTearDown(
         () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -773,9 +780,10 @@ void main() {
           null,
         ),
       );
-      Map<Object?, Object?> item(String id) => updates.last
-          .cast<Map<Object?, Object?>>()
-          .firstWhere((entry) => entry['id'] == id);
+      Map<Object?, Object?> item(String id) => [
+        for (final group in updates.last['view']! as List)
+          ...(group as List).cast<Map<Object?, Object?>>(),
+      ].firstWhere((entry) => entry['id'] == id);
 
       await pump(tester);
       expect(item('focusMode')['checked'], isFalse);
@@ -1263,5 +1271,397 @@ void main() {
       expect(keys.logicalKey, LogicalKeyboardKey.keyS);
       expect(keys.shift, isTrue);
     });
+  });
+
+  group('Esc (KAP-1040)', () {
+    /// Presses Escape once, and says whether anything in the app took it.
+    Future<bool> escape(WidgetTester tester) async {
+      final took = await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      return took;
+    }
+
+    bool everythingBack(WidgetTester tester) =>
+        rail.evaluate().isNotEmpty && listOnScreen(tester) && rowShown(tester);
+
+    testWidgets(
+      'from the note it turns Focus mode off as its keys do: everything back, '
+      'the words where they were and the keyboard still in the note',
+      (tester) async {
+        await pump(tester);
+        final before = words(tester);
+        await press(tester, ShortcutAction.focusMode);
+        expect(prefs.focusMode, isTrue);
+
+        await escape(tester);
+        expect(prefs.focusMode, isFalse);
+        expect(everythingBack(tester), isTrue);
+        expect(bar, findsOneWidget);
+        expect(words(tester), before);
+        expect(noteHasKeyboard(), isTrue);
+        expect(prefs.sidebarVisible, isTrue);
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+
+    for (final (space, name) in [
+      (ShortcutAction.showTasks, 'Tasks'),
+      (ShortcutAction.showCalendar, 'Calendar'),
+      (ShortcutAction.showDrawings, 'Drawings'),
+    ]) {
+      testWidgets('from $name it turns Focus mode off too', (tester) async {
+        await pump(tester);
+        await press(tester, space);
+        await press(tester, ShortcutAction.focusMode);
+        expect(rail, findsNothing);
+
+        await escape(tester);
+        expect(prefs.focusMode, isFalse);
+        expect(rail, findsOneWidget);
+        expect(rowShown(tester), isTrue);
+      }, variant: TargetPlatformVariant.desktop());
+    }
+
+    testWidgets(
+      'in Tasks the pair is part of the page: with "Which is more important?" '
+      'showing, Esc closes Add a task, the next Esc ends Focus mode, and no '
+      'task changes',
+      (tester) async {
+        await notes.load();
+        final library = TaskLibrary(
+          notes: notes,
+          store: store,
+          storage: MemoryDocStorage(),
+        );
+        await library.load();
+        notes.create(body: 'Tasks\n☐ Call Arjun\n☐ Book the room');
+        await library.reconcileNow();
+        await pump(tester, tasks: library);
+        await press(tester, ShortcutAction.showTasks);
+        await press(tester, ShortcutAction.focusMode);
+
+        final question = find.text('Which is more important?');
+        final adding = find.text('Description');
+        final pair = find.byKey(const ValueKey('tasks-pair-left'));
+        expect(question, findsOneWidget);
+        expect(adding, findsOneWidget, reason: 'Add a task has the keys');
+        String tasksNow() => [
+          for (final entry in library.index.entries)
+            '${entry.anchor} ${entry.doNow.v} ${entry.doNow.at}',
+        ].join('\n');
+        final before = tasksNow();
+        expect(library.chosenOver, isNull);
+        expect(find.text('esc'), findsNothing, reason: 'no key names esc');
+
+        await escape(tester);
+        expect(adding, findsNothing);
+        expect(prefs.focusMode, isTrue);
+        expect(question, findsOneWidget);
+
+        await escape(tester);
+        expect(prefs.focusMode, isFalse);
+        expect(rail, findsOneWidget);
+        expect(question, findsOneWidget);
+        expect(pair, findsOneWidget);
+        expect(library.chosenOver, isNull);
+        expect(tasksNow(), before);
+        expect(library.index.entries.where((entry) => entry.doNow.v), isEmpty);
+
+        // With Focus mode off, the pair's esc is as in 1.38.0: it stops
+        // choosing.
+        expect(await escape(tester), isTrue);
+        expect(question, findsNothing);
+        expect(library.chosenOver, isNotNull);
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+
+    testWidgets(
+      'in Tasks, going through old tasks counts as open: Esc stops it, as in '
+      '1.38.0, its Stop keeps esc, and the next Esc ends Focus mode',
+      (tester) async {
+        await notes.load();
+        var ago = const Duration(days: 20);
+        final library = TaskLibrary(
+          notes: notes,
+          store: store,
+          storage: MemoryDocStorage(),
+          now: () => DateTime.now().subtract(ago),
+        );
+        await library.load();
+        notes.create(
+          body: 'Errands\n☐ Errand 1\n☐ Errand 2\n☐ Errand 3\n☐ Errand 4',
+        );
+        await library.reconcileNow();
+        ago = Duration.zero;
+        notes.create(body: 'Fresh\n☐ New today');
+        await library.reconcileNow();
+        await pump(tester, tasks: library);
+        await press(tester, ShortcutAction.showTasks);
+        await press(tester, ShortcutAction.focusMode);
+        await escape(tester);
+        expect(find.text('Description'), findsNothing);
+        expect(prefs.focusMode, isTrue);
+
+        await tester.tap(find.byKey(const ValueKey('tasks-old-offer')));
+        await tester.pumpAndSettle();
+        final review = find.byKey(const ValueKey('tasks-review'));
+        expect(review, findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('tasks-review-stop')),
+            matching: find.text('esc'),
+          ),
+          findsOneWidget,
+        );
+        String tasksNow() => [
+          for (final entry in library.index.entries)
+            '${entry.anchor} ${entry.doNow.v} ${entry.doNow.at}',
+        ].join('\n');
+        final before = tasksNow();
+        final bodies = [for (final note in notes.allNotes) note.body];
+
+        await escape(tester);
+        expect(review, findsNothing);
+        expect(prefs.focusMode, isTrue);
+        expect(prefs.oldTasksAsked, isNotNull);
+
+        await escape(tester);
+        expect(prefs.focusMode, isFalse);
+        expect(rail, findsOneWidget);
+        expect(tasksNow(), before);
+        expect([for (final note in notes.allNotes) note.body], bodies);
+        expect(library.chosenOver, isNull);
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+
+    testWidgets(
+      'with Focus mode off, Esc does and passes on what it did before: in '
+      'Calendar and Drawings it goes on to the system, so a Mac in full '
+      'screen leaves it',
+      (tester) async {
+        await pump(tester);
+        final mac = defaultTargetPlatform == TargetPlatform.macOS;
+        // What 1.38.0 answers, on each page: a note's field keeps Escape
+        // on Windows and Linux, and hands it to the system on a Mac.
+        for (final (space, kept) in [
+          (ShortcutAction.showNotes, !mac),
+          (ShortcutAction.showTasks, !mac),
+          (ShortcutAction.showCalendar, false),
+          (ShortcutAction.showDrawings, false),
+        ]) {
+          await press(tester, space);
+          expect(await escape(tester), kept, reason: '$space');
+          expect(prefs.focusMode, isFalse);
+          expect(rail, findsOneWidget);
+        }
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+
+    testWidgets(
+      'whatever is open closes first, one thing a press, and Focus mode stays '
+      'on until a press closes nothing',
+      (tester) async {
+        await pump(tester);
+        await press(tester, ShortcutAction.focusMode);
+        final mouse = await mouseAt(tester, const Offset(600, 400));
+
+        // The find bar.
+        await press(tester, ShortcutAction.findInNote);
+        expect(find.byType(NoteFindBar), findsOneWidget);
+        await escape(tester);
+        expect(find.byType(NoteFindBar), findsNothing);
+        expect(prefs.focusMode, isTrue);
+
+        // The find bar and the rail brought back at the edge: the find bar,
+        // which holds the keyboard, first.
+        await press(tester, ShortcutAction.findInNote);
+        await railBack(tester, mouse);
+        await escape(tester);
+        expect(find.byType(NoteFindBar), findsNothing);
+        expect(rail.hitTestable(), findsOneWidget);
+        await escape(tester);
+        expect(rail.hitTestable(), findsNothing);
+        expect(prefs.focusMode, isTrue);
+        expect(noteHasKeyboard(), isTrue);
+
+        // The row brought back at the top.
+        await mouse.moveTo(const Offset(600, 20));
+        await tester.pumpAndSettle();
+        expect(rowShown(tester), isTrue);
+        await escape(tester);
+        expect(rowShown(tester), isFalse);
+        expect(prefs.focusMode, isTrue);
+
+        // A menu over the window, More's.
+        await mouse.moveTo(const Offset(600, 20));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('page-more')));
+        await tester.pumpAndSettle();
+        expect(find.text('Focus mode'), findsOneWidget);
+        await escape(tester);
+        expect(find.text('Focus mode'), findsNothing);
+        expect(prefs.focusMode, isTrue);
+        await mouse.moveTo(const Offset(600, 400));
+        await tester.pump(EdgeReveal.leaveAfter);
+        await tester.pumpAndSettle();
+
+        // Quick find.
+        await press(tester, ShortcutAction.findNotes);
+        expect(find.byType(CommandMenu), findsOneWidget);
+        await escape(tester);
+        expect(find.byType(CommandMenu), findsNothing);
+        expect(prefs.focusMode, isTrue);
+
+        // The notes list opened over the note with its keys.
+        await press(tester, ShortcutAction.toggleSidebar);
+        expect(listOnScreen(tester), isTrue);
+        await escape(tester);
+        expect(listOnScreen(tester), isFalse);
+        expect(prefs.focusMode, isTrue);
+        expect(noteHasKeyboard(), isTrue);
+
+        // Now nothing is open.
+        await escape(tester);
+        expect(prefs.focusMode, isFalse);
+        expect(everythingBack(tester), isTrue);
+        expect(noteHasKeyboard(), isTrue);
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+
+    testWidgets(
+      'a held key closes one thing: its repeats are not more presses',
+      (tester) async {
+        await pump(tester);
+        await press(tester, ShortcutAction.focusMode);
+        await press(tester, ShortcutAction.findInNote);
+
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
+        await tester.pump();
+        for (var i = 0; i < 5; i++) {
+          await tester.sendKeyRepeatEvent(LogicalKeyboardKey.escape);
+          await tester.pump(const Duration(milliseconds: 30));
+        }
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.byType(NoteFindBar), findsNothing);
+        expect(prefs.focusMode, isTrue);
+
+        // Held with nothing open, it turns the mode off once, and its
+        // repeats don't take anything that comes back after.
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
+        await tester.pump();
+        expect(prefs.focusMode, isFalse);
+        await press(tester, ShortcutAction.focusMode);
+        for (var i = 0; i < 5; i++) {
+          await tester.sendKeyRepeatEvent(LogicalKeyboardKey.escape);
+          await tester.pump(const Duration(milliseconds: 30));
+        }
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(prefs.focusMode, isTrue);
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+
+    testWidgets(
+      'while an input method is putting a word together, Esc is its own',
+      (tester) async {
+        await pump(tester);
+        await press(tester, ShortcutAction.focusMode);
+        final field = tester.state<NoteFieldState>(
+          find.byType(NoteField).first,
+        );
+        final value = field.currentTextEditingValue;
+        final at = value.selection.baseOffset;
+        field.updateEditingValueWithDeltas([
+          TextEditingDeltaInsertion(
+            oldText: value.text,
+            textInserted: 'ka',
+            insertionOffset: at,
+            selection: TextSelection.collapsed(offset: at + 2),
+            composing: TextRange(start: at, end: at + 2),
+          ),
+        ]);
+        await tester.pump();
+        expect(field.currentTextEditingValue.composing.isCollapsed, isFalse);
+
+        await escape(tester);
+        expect(prefs.focusMode, isTrue);
+
+        final now = field.currentTextEditingValue;
+        field.updateEditingValueWithDeltas([
+          TextEditingDeltaNonTextUpdate(
+            oldText: now.text,
+            selection: now.selection,
+            composing: TextRange.empty,
+          ),
+        ]);
+        await tester.pump();
+        await escape(tester);
+        expect(prefs.focusMode, isFalse);
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+
+    testWidgets('Esc with Shift, Ctrl, Alt or Cmd held is not ours', (
+      tester,
+    ) async {
+      await pump(tester);
+      await press(tester, ShortcutAction.focusMode);
+      for (final modifier in [
+        LogicalKeyboardKey.shiftLeft,
+        LogicalKeyboardKey.controlLeft,
+        LogicalKeyboardKey.altLeft,
+        LogicalKeyboardKey.metaLeft,
+      ]) {
+        await tester.sendKeyDownEvent(modifier);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.sendKeyUpEvent(modifier);
+        await tester.pumpAndSettle();
+        expect(prefs.focusMode, isTrue, reason: '$modifier');
+      }
+    }, variant: TargetPlatformVariant.desktop());
+
+    testWidgets('a shortcut the person set to Esc wins', (tester) async {
+      await pump(tester);
+      shortcuts.update(
+        ShortcutAction.findNotes,
+        const ShortcutBinding(
+          logicalKey: LogicalKeyboardKey.escape,
+          physicalKey: PhysicalKeyboardKey.escape,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await press(tester, ShortcutAction.focusMode);
+
+      await escape(tester);
+      expect(find.byType(CommandMenu), findsOneWidget);
+      expect(prefs.focusMode, isTrue);
+    }, variant: TargetPlatformVariant.desktop());
+
+    testWidgets(
+      'a tooltip showing is no reason to press twice: one press turns it off',
+      (tester) async {
+        await pump(tester);
+        await press(tester, ShortcutAction.showTasks);
+        await press(tester, ShortcutAction.focusMode);
+        final tip = find.byType(Tooltip).hitTestable().first;
+        final message = tester.widget<Tooltip>(tip).message!;
+        final mouse = await mouseAt(tester, const Offset(600, 400));
+        await mouse.moveTo(tester.getCenter(tip));
+        await tester.pump(const Duration(seconds: 2));
+        await tester.pumpAndSettle();
+        expect(find.text(message), findsOneWidget);
+
+        await escape(tester);
+        expect(prefs.focusMode, isFalse);
+        expect(find.text(message), findsNothing);
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
   });
 }

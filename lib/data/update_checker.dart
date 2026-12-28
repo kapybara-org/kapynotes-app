@@ -77,6 +77,10 @@ class UpdateChecker extends ChangeNotifier {
   bool _checking = false;
   bool _disposed = false;
   bool _cacheLoaded = false;
+
+  /// Whether [_available] came from the manifest in this run rather than
+  /// from the cache, which an older build may have written.
+  bool _readFromManifest = false;
   Timer? _timer;
 
   bool _downloading = false;
@@ -151,6 +155,18 @@ class UpdateChecker extends ChangeNotifier {
   }
 
   bool get hasUpdate => available != null;
+
+  /// Whether [available] has no file this computer can install itself: an
+  /// AppImage whose release carries none for its processor. Download then
+  /// opens the release page, as it does for Linux's other packages. Only
+  /// asked on Linux, so a Mac that finds no update never wakes Sparkle.
+  bool get hasNoPackage {
+    final update = available;
+    if (!AppPlatform.isLinux || update == null) return false;
+    final installer = _updater;
+    return installer != null && !installer.hasPackageFor(update);
+  }
+
   bool get isChecking => _checking;
 
   /// Whether a release is downloading right now.
@@ -304,6 +320,7 @@ class UpdateChecker extends ChangeNotifier {
       _available = _isNewerThanInstalled(latest.version, latest.build, info)
           ? latest
           : null;
+      _readFromManifest = true;
       _lastChecked = DateTime.now();
       _store.put(_key, {
         'available': _available?.toJson(),
@@ -347,6 +364,10 @@ class UpdateChecker extends ChangeNotifier {
       unawaited(installer.cleanUp(keep: available));
     }
     if (!autoDownload) return;
+    // A release read just now that has nothing for this computer is opened
+    // from its page; one from the cache may predate the AppImages, and
+    // download() reads the manifest again for it.
+    if (hasNoPackage && _readFromManifest) return;
     final retry = _retryDownloadAfter;
     if (retry != null && DateTime.now().isBefore(retry)) return;
     // Started, not awaited: a check that finds a release is finished when it
@@ -375,12 +396,18 @@ class UpdateChecker extends ChangeNotifier {
       // does not have. Reading it again costs a few hundred bytes.
       final unpackaged = AppPlatform.isWindows
           ? update.windows == null
-          : AppPlatform.isLinux && update.appImages.isEmpty;
+          : AppPlatform.isLinux &&
+                update.appImages.isEmpty &&
+                !_readFromManifest;
       if (unpackaged) {
         await check();
         final fresh = available;
         if (_disposed || fresh == null) return false;
         update = fresh;
+      }
+      // Nothing to fetch: the row offers the release page instead.
+      if (AppPlatform.isLinux && !installer.hasPackageFor(update)) {
+        return false;
       }
       final result = await installer.download(
         update,

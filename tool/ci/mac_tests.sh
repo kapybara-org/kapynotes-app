@@ -50,9 +50,10 @@ mode=()
 status=0
 for test in "${tests[@]}"; do
   # window_buttons_test reads the window off the screen, the buttons macOS
-  # draws included (test_driver/integration_test.dart).
+  # draws included, and mac_menu_bar_test the screen with each of the app's
+  # menus open (test_driver/integration_test.dart).
   shots=()
-  if [[ $test == */window_buttons_test.dart ]]; then
+  if [[ $test == */window_buttons_test.dart || $test == */mac_menu_bar_test.dart ]]; then
     export KAPYNOTES_DEVICE_SHOTS=macos
     shots=(--dart-define=KAPYNOTES_DEVICE_SHOTS=macos)
   else

@@ -15,6 +15,7 @@ import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/rates.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/update_checker.dart';
+import 'package:kapy_notes/ui/editor/note_find.dart' show NoteFindBar;
 import 'package:kapy_notes/ui/editor/note_sliver.dart' show RenderNoteLine;
 import 'package:kapy_notes/ui/focus_mode.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ask_bar.dart' show KapyPageBar;
@@ -280,6 +281,30 @@ void main() {
     expect(tip, findsNothing);
     semantics.dispose();
   }, variant: TargetPlatformVariant.desktop());
+
+  testWidgets(
+    'what is open nearer the person takes Escape first: the find bar closes, '
+    'then the tip with the next press, and Focus mode stays off',
+    (tester) async {
+      await pump(tester);
+      await hideList(tester);
+      expect(tip, findsOneWidget);
+      await press(tester, ShortcutAction.findInNote);
+      expect(find.byType(NoteFindBar), findsOneWidget);
+      expect(tip, findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byType(NoteFindBar), findsNothing);
+      expect(tip, findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(tip, findsNothing);
+      expect(prefs.focusMode, isFalse);
+    },
+    variant: TargetPlatformVariant.desktop(),
+  );
 
   testWidgets('its own keys turn Focus mode on and put it away', (
     tester,

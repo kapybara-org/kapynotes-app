@@ -2887,7 +2887,10 @@ class _Collector {
         );
       }
       if (task == 'checked') {
-        final words = _ownWords(node);
+        final words = _ownWords(
+          node,
+          column: box.start.offset - _lineStartOf(box.start.offset),
+        );
         if (words != null) {
           _style(words.start, words.end, MarkdownStyle.doneTask);
         }
@@ -3087,8 +3090,11 @@ class _Collector {
   }
 
   /// A list item's own words: the text up to where a nested list or any
-  /// other block of its own begins.
-  TextRange? _ownWords(md.Element item) {
+  /// other block of its own begins. A line under it belongs to it only when
+  /// indented as far as [column], where its words begin: a plain line at
+  /// the margin right under it is a lazy continuation to CommonMark, but in
+  /// a note it is a line of its own, and a tick is not about it.
+  TextRange? _ownWords(md.Element item, {required int column}) {
     int? from;
     int? to;
     for (final child in item.children) {
@@ -3104,7 +3110,33 @@ class _Collector {
       break;
     }
     if (from == null || to == null) return null;
-    return _range(from, to);
+    var last = to;
+    for (
+      var end = source.indexOf('\n', from);
+      end >= 0 && end < last;
+      end = source.indexOf('\n', end + 1)
+    ) {
+      if (_indentAt(end + 1) < column) {
+        last = end;
+        break;
+      }
+    }
+    return _range(from, last);
+  }
+
+  int _lineStartOf(int offset) =>
+      offset <= 0 ? 0 : source.lastIndexOf('\n', offset - 1) + 1;
+
+  /// How far in the line starting at [start] its words begin: its spaces,
+  /// tabs and quote marks.
+  int _indentAt(int start) {
+    var at = start;
+    while (at < source.length) {
+      final char = source.codeUnitAt(at);
+      if (char != 0x20 && char != 0x09 && char != 0x3E) break;
+      at++;
+    }
+    return at - start;
   }
 
   static int _level(md.Element heading) =>

@@ -144,12 +144,11 @@ class _FolderTile extends StatelessWidget {
     );
     final countText = Text(
       '$count',
-      style: chromeStyle(
-        size: 13,
-        line: 16,
+      style: TextRole.meta.inColor(
+        palette.textQuiet,
         weight: 400,
-        color: palette.textQuiet,
-        tabular: true,
+        line: 16,
+        touch: true,
       ),
     );
     final nameText = Text(
@@ -167,11 +166,11 @@ class _FolderTile extends StatelessWidget {
       line,
       maxLines: large ? 3 : 1,
       overflow: TextOverflow.ellipsis,
-      style: chromeStyle(
-        size: 13,
-        line: 16,
+      style: TextRole.meta.inColor(
+        palette.textSecondary,
         weight: 400,
-        color: palette.textSecondary,
+        line: 16,
+        touch: true,
       ),
     );
     return Semantics(

@@ -147,7 +147,8 @@ extension _AboutSection on _SettingsDialogState {
   /// When the update actually happens, which is not the same everywhere:
   /// Sparkle installs a downloaded release whenever the app quits, the
   /// Windows installer and a new AppImage only when asked, a .deb with its
-  /// apt source by the system's updates, and Linux's other packages by hand.
+  /// apt source by the system's updates, and Linux's other packages by hand,
+  /// as is an AppImage release with nothing for this computer's processor.
   static String _updatesNote(UpdateChecker updates) {
     if (AppPlatform.isFlatpak) {
       return 'Flatpak keeps Kapy Notes up to date, through your software '
@@ -163,6 +164,10 @@ extension _AboutSection on _SettingsDialogState {
     if (AppPlatform.isLinux && !AppPlatform.hasAutoUpdate) {
       return 'Checks for updates daily. Download opens the new version in '
           'your browser, to install the same way as this one.';
+    }
+    if (updates.hasNoPackage) {
+      return "This AppImage can't update itself to the new version. "
+          'Download opens it in your browser, to use in place of this one.';
     }
     if (!updates.autoDownload) {
       return 'Checks for updates daily. Nothing downloads until you choose '
@@ -277,7 +282,8 @@ class _UpdateRow extends StatelessWidget {
       return;
     }
     if (updates.available case final available?) {
-      if (AppPlatform.isLinux && !AppPlatform.hasAutoUpdate) {
+      if (AppPlatform.isLinux &&
+          (!AppPlatform.hasAutoUpdate || updates.hasNoPackage)) {
         await _openLink(context, available.downloadPage);
         return;
       }
@@ -427,13 +433,7 @@ class _AboutTitle extends StatelessWidget {
             Text(
               line,
               textAlign: TextAlign.center,
-              style: chromeStyle(
-                size: 12,
-                line: 16,
-                weight: AppWeight.regular,
-                color: palette.textTertiary,
-                tabular: true,
-              ),
+              style: TextRole.meta.inColor(palette.textTertiary, touch: false),
             ),
           ],
         ],
@@ -906,12 +906,7 @@ class _StoreAboutPaneState extends State<_StoreAboutPane> {
                   ? 'Update on the App Store'
                   : 'Update on Google Play',
               textAlign: TextAlign.center,
-              style: chromeStyle(
-                size: 15,
-                line: 20,
-                weight: AppWeight.semibold,
-                color: palette.onAccent,
-              ),
+              style: TextRole.title.inColor(palette.onAccent, touch: false),
             ),
           ),
         );

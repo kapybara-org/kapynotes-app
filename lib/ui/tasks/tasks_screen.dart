@@ -23,6 +23,7 @@ import '../checklist_pie.dart';
 import '../context_menu.dart';
 import '../editor/editor_context_menu.dart';
 import '../editor/note_editor.dart' show NoteEditorState;
+import '../focus_ring.dart';
 import '../kapy_ai/kapy_ai_panel.dart' show KapyAiDock;
 import '../kapy_ai/kapy_ask_bar.dart' show KapyBarRoom;
 import '../sidebar.dart' show FadingFoot;
@@ -244,7 +245,11 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
 
   bool get _composing =>
       widget.addFocus.hasFocus || _descriptionFocus.hasFocus || _picking;
-  final _listFocus = FocusNode(debugLabel: 'tasks-list');
+  final _listFocus = NoRingFocusNode(debugLabel: 'tasks-list');
+
+  /// Whether the list holds the keys and a key brought them there, so the
+  /// open task's row shows that the arrows move from it.
+  bool _keysOnList = false;
   final _washKey = GlobalKey();
 
   /// The bar and the list, kept as they are while the note comes and goes
@@ -264,6 +269,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
     _descriptionFocus.addListener(_focusChanged);
     widget.controller.sheetRequest.addListener(_takeSheetRequest);
     FocusManager.instance.addListener(_typingChanged);
+    _listFocus.addListener(_listFocusChanged);
     _followFilter();
     // An ask made before this screen existed — a menu bar click while the app
     // was showing Notes — is waiting for its first listener.
@@ -416,6 +422,11 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
             focused.findAncestorWidgetOfExactType<EditableText>() != null);
   }
 
+  void _listFocusChanged() {
+    final keyed = _listFocus.hasFocus && FocusRing.byKey;
+    if (keyed != _keysOnList && mounted) setState(() => _keysOnList = keyed);
+  }
+
   void _typingChanged() {
     final typing = _typingNow();
     if (typing != _typing && mounted) setState(() => _typing = typing);
@@ -519,6 +530,14 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
     final pair = _pair;
     if (pair == null) return false;
     _tasks.takeNext(pair);
+    return true;
+  }
+
+  /// esc in Focus mode, where the pair is part of the page: stops going
+  /// through old tasks, which changes no task. False when that isn't showing.
+  bool stopReview() {
+    if (!_reviewing) return false;
+    _stopReview();
     return true;
   }
 
@@ -1013,6 +1032,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
     setState(() {
       _sheetId = item.id;
       _sheetIndex = _open(_tasks.read()).indexWhere((row) => row.id == item.id);
+      _keysOnList = FocusRing.byKey;
     });
     _listFocus.requestFocus();
   }
@@ -1102,6 +1122,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
       setState(() {
         _sheetIndex = next;
         _sheetId = open[next].id;
+        _keysOnList = true;
       });
       return KeyEventResult.handled;
     }
@@ -1187,6 +1208,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
       now: _tasks.now(),
       label: _rowLabelOf(board, item),
       wash: item.id == _washId,
+      chosen: _keysOnList && _listFocus.hasFocus && item.id == _sheetId,
       menu: menu,
       onTick: onTick,
       editing: item.id == _editingId,
@@ -1458,7 +1480,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
               padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
               child: Text(
                 'You can view this note, not change it.',
-                style: taskText(13, 18, ink.quiet),
+                style: TextRole.body.inColor(ink.quiet, touch: false),
               ),
             )
           else if (!phone)
@@ -1823,11 +1845,10 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
                     FontWeight.w600,
                     palette.textPrimary,
                   );
-                  final countStyle = uiStyle(
-                    13,
-                    16,
-                    FontWeight.w400,
+                  final countStyle = TextRole.body.inColor(
                     palette.textTertiary,
+                    line: 16,
+                    touch: false,
                   );
                   final countText = '${board.done.length} completed';
                   final title = Text('Done', style: titleStyle);
@@ -1855,7 +1876,10 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
               Text(
                 'Newest first, by the day each was finished. Unticking one '
                 'puts it back at the end of the list.',
-                style: uiStyle(13, 18, FontWeight.w400, palette.textSecondary),
+                style: TextRole.body.inColor(
+                  palette.textSecondary,
+                  touch: false,
+                ),
               ),
             ],
           ),
@@ -1877,18 +1901,20 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
                 Flexible(
                   child: Text(
                     SidebarTimestamp.doneDay(day, now: now),
-                    style: uiStyle(
-                      15,
-                      22,
-                      FontWeight.w600,
+                    style: TextRole.title.inColor(
                       palette.textSubheading,
+                      line: 22,
+                      touch: false,
                     ),
                   ),
                 ),
                 const SizedBox(width: 8),
                 Text(
                   '${items.length}',
-                  style: uiStyle(12, 16, FontWeight.w400, palette.textTertiary),
+                  style: TextRole.meta.inColor(
+                    palette.textTertiary,
+                    touch: false,
+                  ),
                 ),
               ],
             ),
@@ -1929,8 +1955,8 @@ class _Heading extends StatelessWidget {
         child: Text(
           text,
           style: phone
-              ? taskText(13, 18, ink.quiet)
-              : taskText(12, 16, ink.quiet),
+              ? TextRole.body.inColor(ink.quiet, touch: false)
+              : TextRole.secondary.inColor(ink.quiet, touch: false),
         ),
       ),
     );
@@ -1960,8 +1986,8 @@ class _UpNextHeading extends StatelessWidget {
   Widget build(BuildContext context) {
     final ink = TaskInk.of(context);
     final style = phone
-        ? taskText(13, 18, ink.quiet)
-        : taskText(12, 16, ink.quiet);
+        ? TextRole.body.inColor(ink.quiet, touch: false)
+        : TextRole.secondary.inColor(ink.quiet, touch: false);
     final heading = Semantics(
       header: true,
       child: Text('Up next', style: style),
@@ -1976,8 +2002,16 @@ class _UpNextHeading extends StatelessWidget {
         : '$old tasks are more than two\u00A0weeks\u00A0old';
     final action = old == 1 ? 'Look at it' : 'Go through them';
     final actionStyle = phone
-        ? taskText(13, 18, ink.secondary, 500)
-        : taskText(12, 16, ink.secondary, 500);
+        ? TextRole.body.inColor(
+            ink.secondary,
+            weight: AppWeight.medium,
+            touch: false,
+          )
+        : TextRole.secondary.inColor(
+            ink.secondary,
+            weight: AppWeight.medium,
+            touch: false,
+          );
     Widget button({bool flush = false}) => TaskButton(
       key: const ValueKey('tasks-old-offer'),
       semantics: '$action, $words',
@@ -2119,8 +2153,8 @@ class _MoreLineState extends State<_MoreLine> {
                 Text(
                   words,
                   style: phone
-                      ? taskText(15, 20, ink.secondary)
-                      : taskText(13, 18, ink.secondary),
+                      ? TextRole.body.inColor(ink.secondary, touch: true)
+                      : TextRole.body.inColor(ink.secondary, touch: false),
                 ),
               ],
             ),
@@ -2188,13 +2222,19 @@ class _NoTasks extends StatelessWidget {
           text,
           key: const ValueKey('tasks-empty'),
           style: phone
-              ? taskText(17, 22, ink.text, 600)
-              : taskText(15, 20, ink.text, 600),
+              ? TextRole.title.inColor(ink.text, touch: true)
+              : TextRole.title.inColor(ink.text, touch: false),
         ),
         if (blank)
-          Text('Tap + to add a task.', style: taskText(15, 20, ink.secondary))
+          Text(
+            'Tap + to add a task.',
+            style: TextRole.body.inColor(ink.secondary, touch: true),
+          )
         else if (detail case final detail?)
-          Text(detail, style: taskText(15, 20, ink.secondary)),
+          Text(
+            detail,
+            style: TextRole.body.inColor(ink.secondary, touch: true),
+          ),
       ],
     );
   }
@@ -2290,8 +2330,8 @@ class _LaterRow extends StatelessWidget {
               child: Text(
                 words,
                 style: phone
-                    ? taskText(15, 20, ink.secondary)
-                    : taskText(13, 18, ink.secondary),
+                    ? TextRole.body.inColor(ink.secondary, touch: true)
+                    : TextRole.body.inColor(ink.secondary, touch: false),
               ),
             ),
             if (day != null) ...[
@@ -2299,8 +2339,8 @@ class _LaterRow extends StatelessWidget {
               Text(
                 day,
                 style: phone
-                    ? taskText(13, 18, ink.quiet)
-                    : taskText(12, 16, ink.quiet),
+                    ? TextRole.body.inColor(ink.quiet, touch: false)
+                    : TextRole.secondary.inColor(ink.quiet, touch: false),
               ),
               const SizedBox(width: 16),
               KapyIcon(
@@ -2367,7 +2407,11 @@ class _FilterMenuRow extends StatelessWidget {
           ),
           Text(
             '${choice.count}',
-            style: metaStyle(15, 20, palette.textTertiary, tabular: true),
+            style: TextRole.body.inColor(
+              palette.textTertiary,
+              tabular: true,
+              touch: true,
+            ),
           ),
           SizedBox.square(
             dimension: 18,
@@ -2475,11 +2519,15 @@ class _Composer extends StatelessWidget {
     final ink = TaskInk.of(context);
     final focused = focus.hasFocus || descriptionFocus.hasFocus;
     final words = phone
-        ? taskText(17, 22, ink.text, 500)
-        : taskText(13, 18, ink.text);
+        ? TextRole.title.inColor(
+            ink.text,
+            weight: AppWeight.medium,
+            touch: true,
+          )
+        : TextRole.body.inColor(ink.text, touch: false);
     final quiet = phone
-        ? taskText(15, 20, ink.secondary)
-        : taskText(13, 18, ink.secondary);
+        ? TextRole.body.inColor(ink.secondary, touch: true)
+        : TextRole.body.inColor(ink.secondary, touch: false);
     final title = CallbackShortcuts(
       bindings: {const SingleActivator(LogicalKeyboardKey.escape): onLeave},
       child: TextField(
@@ -2657,7 +2705,10 @@ class _Composer extends StatelessWidget {
                           padding: const EdgeInsets.symmetric(horizontal: 2),
                           child: Text(
                             shortcut!,
-                            style: taskText(11, 14, ink.quiet),
+                            style: TextRole.label.inColor(
+                              ink.quiet,
+                              touch: false,
+                            ),
                           ),
                         ),
                       ),
@@ -2762,8 +2813,8 @@ class _WhenChip extends StatelessWidget {
                   Text(
                     label ?? 'When',
                     style: phone
-                        ? taskText(13, 18, ink2)
-                        : taskText(12, 16, ink2),
+                        ? TextRole.body.inColor(ink2, touch: false)
+                        : TextRole.secondary.inColor(ink2, touch: false),
                   ),
                 ],
               ),
@@ -2828,11 +2879,10 @@ class _AddButton extends StatelessWidget {
                     )
                   : Text(
                       '↵ Add',
-                      style: taskText(
-                        12,
-                        16,
+                      style: TextRole.secondary.inColor(
                         ready ? ink.secondary : ink.quiet,
-                        500,
+                        weight: AppWeight.medium,
+                        touch: false,
                       ),
                     ),
             ),
@@ -3033,8 +3083,11 @@ class _NotePickerState extends State<_NotePicker> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: widget.phone
-                            ? taskText(13, 18, ink.secondary)
-                            : taskText(12, 16, ink.secondary),
+                            ? TextRole.body.inColor(ink.secondary, touch: false)
+                            : TextRole.secondary.inColor(
+                                ink.secondary,
+                                touch: false,
+                              ),
                       ),
                     ),
                     if (widget.chevron) ...[
@@ -3102,6 +3155,7 @@ class _TaskRow extends StatefulWidget {
     required this.now,
     required this.label,
     required this.wash,
+    required this.chosen,
     required this.menu,
     required this.onTick,
     required this.editing,
@@ -3128,6 +3182,10 @@ class _TaskRow extends StatefulWidget {
 
   /// Picked, waiting in Up next.
   final bool picked;
+
+  /// The open task while the list holds the keys: the row the arrows move
+  /// from, edged in the focus colour as a ring would round a button.
+  final bool chosen;
   final DateTime now;
 
   /// The note's name; null for a task with no note.
@@ -3254,18 +3312,31 @@ class _TaskRowState extends State<_TaskRow> {
     final touch = !AppPlatform.hasPointer;
     final editing = widget.editing;
     final hovered = _hovered && !done && !editing;
-    final quiet = taskText(12, 16, ink.quiet);
+    final quiet = TextRole.secondary.inColor(ink.quiet, touch: false);
     final scaler = MediaQuery.textScalerOf(context);
     final time = done ? null : _listTime(item, widget.now);
     final words = editing
-        ? _field(taskText(14, 20, ink.text), quiet)
+        ? _field(
+            TextRole.row.inColor(
+              ink.text,
+              weight: AppWeight.regular,
+              line: 20,
+              touch: false,
+            ),
+            quiet,
+          )
         : Text(
             item.hasGroup
                 ? '${item.words}  ${item.groupDone} of ${item.groupTotal}'
                 : item.words,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: taskText(14, 20, done ? ink.quiet : ink.text),
+            style: TextRole.row.inColor(
+              done ? ink.quiet : ink.text,
+              weight: AppWeight.regular,
+              line: 20,
+              touch: false,
+            ),
           );
     // Its time, and how it repeats: after the words, or after the note
     // where the note goes under them.
@@ -3443,6 +3514,9 @@ class _TaskRowState extends State<_TaskRow> {
                     ? ink.rowHover
                     : null,
                 borderRadius: BorderRadius.circular(6),
+                border: widget.chosen
+                    ? Border.all(color: context.palette.focusRing, width: 2)
+                    : null,
               ),
               child: child,
             ),
@@ -3576,11 +3650,11 @@ class _DoneRow extends StatelessWidget {
                           item.words,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: uiStyle(
-                            16,
-                            28,
-                            FontWeight.w400,
+                          style: TextRole.row.inColor(
                             palette.textMuted,
+                            weight: AppWeight.regular,
+                            line: 28,
+                            touch: true,
                           ),
                         ),
                       ),
@@ -3621,7 +3695,7 @@ class _DoneRow extends StatelessWidget {
                 textAlign: TextAlign.right,
                 maxLines: 1,
                 softWrap: false,
-                style: uiStyle(12.5, 16, FontWeight.w400, palette.textTertiary),
+                style: TextRole.meta.inColor(palette.textTertiary),
               ),
             ),
           ],
@@ -3660,8 +3734,8 @@ class _PhoneTodayTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ink = TaskInk.of(context);
-    final titleStyle = taskText(17, 22, ink.secondary, 600);
-    final quiet = metaStyle(13, 15, ink.quiet);
+    final titleStyle = TextRole.title.inColor(ink.secondary, touch: true);
+    final quiet = TextRole.body.inColor(ink.quiet, line: 15, touch: false);
     final dayText = SidebarTimestamp.dayAndDate(now);
     final countText = '$done of $total done';
     final name = note ?? 'Today';
@@ -3792,7 +3866,7 @@ class _PhoneTaskRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ink = TaskInk.of(context);
-    final meta = taskText(13, 18, ink.quiet);
+    final meta = TextRole.body.inColor(ink.quiet, touch: false);
     final notFinished = item.entry.enteredAt != 0 && !done;
     final time = done ? null : _listTime(item, now);
     return Semantics(
@@ -3905,9 +3979,11 @@ class _PhoneTaskRow extends StatelessWidget {
 }
 
 /// The band over Today on a window: "Today" or the note's name, then the
-/// date, which stays whole while a note's name shortens, as far as "Today"
-/// is wide. With less room than that, the date gives way: "Today" says the
-/// day already (rc-log741 add.8).
+/// date, at the page name's size wherever both fit whole in the room the
+/// row's right end leaves, as Calendar's title. With less, both step down to
+/// the bar's size, and the date stays whole while a note's name shortens, as
+/// far as "Today" is wide. With less room than that, the date gives way:
+/// "Today" says the day already (rc-log741 add.8).
 class TasksTodayCrumb extends StatelessWidget implements ToolbarCrumb {
   const TasksTodayCrumb({
     super.key,
@@ -3925,29 +4001,53 @@ class TasksTodayCrumb extends StatelessWidget implements ToolbarCrumb {
 
   static const double _gap = 9;
 
-  /// "Today", or as much of a note's name as "Today" takes, then the date.
+  /// "Today", or as much of a note's name as "Today" takes, then the date,
+  /// at the bar's size.
   @override
   double leastWidth(BuildContext context) =>
       (_shortest(context) +
               _gap +
-              _width(context, SidebarTimestamp.dayAndDate(now)))
+              _width(context, SidebarTimestamp.dayAndDate(now), _date(false)))
           .ceilToDouble();
 
-  /// "Today", or as much of a note's name as "Today" takes.
+  /// "Today", or as much of a note's name as "Today" takes, at the bar's
+  /// size.
   @override
   double shortestWidth(BuildContext context) =>
       _shortest(context).ceilToDouble();
 
-  double _shortest(BuildContext context) =>
-      math.min(_width(context, title), _width(context, 'Today'));
+  double _shortest(BuildContext context) => math.min(
+    _width(context, title, _name(false)),
+    _width(context, 'Today', _name(false)),
+  );
 
-  double _width(BuildContext context, String text) {
+  /// The whole name and the date at the page name's size.
+  @override
+  double largeWidth(BuildContext context) =>
+      (_width(context, title, _name(true)) +
+              _gap +
+              _width(context, SidebarTimestamp.dayAndDate(now), _date(true)))
+          .ceilToDouble();
+
+  static TextStyle _name(bool large, [Color color = const Color(0xFF000000)]) =>
+      large
+      ? TextRole.headline.inColor(color, touch: false)
+      : TextRole.body.inColor(color, weight: AppWeight.semibold, touch: false);
+
+  static TextStyle _date(bool large, [Color color = const Color(0xFF000000)]) =>
+      large
+      ? TextRole.headline.inColor(
+          color,
+          weight: AppWeight.regular,
+          touch: false,
+        )
+      : TextRole.body.inColor(color, touch: false);
+
+  double _width(BuildContext context, String text, TextStyle style) {
     final painter = TextPainter(
       text: TextSpan(
         text: text,
-        style: DefaultTextStyle.of(
-          context,
-        ).style.merge(taskText(13, 18, const Color(0xFF000000))),
+        style: DefaultTextStyle.of(context).style.merge(style),
       ),
       textDirection: TextDirection.ltr,
       textScaler: MediaQuery.textScalerOf(context),
@@ -3962,15 +4062,16 @@ class TasksTodayCrumb extends StatelessWidget implements ToolbarCrumb {
   Widget build(BuildContext context) {
     final ink = TaskInk.of(context);
     final scope = ofNote ? TaskNoteScope.maybeOf(context) : null;
-    final name = Text(
-      title,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: taskText(13, 18, ink.text),
-    );
     return LayoutBuilder(
       builder: (context, box) {
-        final dated = box.maxWidth >= leastWidth(context);
+        final large = box.maxWidth >= largeWidth(context);
+        final dated = large || box.maxWidth >= leastWidth(context);
+        final name = Text(
+          title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: _name(large, ink.text),
+        );
         return Row(
           key: const ValueKey('tasks-band-title'),
           mainAxisSize: MainAxisSize.min,
@@ -4001,7 +4102,7 @@ class TasksTodayCrumb extends StatelessWidget implements ToolbarCrumb {
               Text(
                 SidebarTimestamp.dayAndDate(now),
                 maxLines: 1,
-                style: taskText(13, 18, ink.quiet),
+                style: _date(large, ink.quiet),
               ),
             ],
           ],
@@ -4043,6 +4144,14 @@ class TasksBandActions extends StatelessWidget {
       final room = ToolbarActionsRoom.of(context);
       final least = room == ActionsRoom.least;
       final iconOnly = least || room == ActionsRoom.shorter;
+      String said(int done) => switch (room) {
+        ActionsRoom.whole => '$done of $total done today',
+        ActionsRoom.short => '$done of $total done',
+        _ => '$done of $total',
+      };
+      final countStyle = TextRole.secondary
+          .inColor(ink.quiet, touch: false)
+          .copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
       return Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -4058,18 +4167,17 @@ class TasksBandActions extends StatelessWidget {
             ),
             const SizedBox(width: 6),
             ExcludeSemantics(
-              child: Text(
-                switch (room) {
-                  ActionsRoom.whole => '$done of $total done today',
-                  ActionsRoom.short => '$done of $total done',
-                  _ => '$done of $total',
-                },
-                key: const ValueKey('tasks-done-today'),
-                style: taskText(
-                  12,
-                  16,
-                  ink.quiet,
-                ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+              // As wide as its widest count, so ticking a task never moves
+              // what stands beside it or sets the page's name a size down.
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  minWidth: _countWidth(context, said(total), countStyle),
+                ),
+                child: Text(
+                  said(done),
+                  key: const ValueKey('tasks-done-today'),
+                  style: countStyle,
+                ),
               ),
             ),
           ],
@@ -4093,7 +4201,7 @@ class TasksBandActions extends StatelessWidget {
                     const SizedBox(width: 6),
                     Text(
                       'Choose again',
-                      style: taskText(13, 18, ink.secondary),
+                      style: TextRole.body.inColor(ink.secondary, touch: false),
                     ),
                   ],
                 ],
@@ -4105,6 +4213,21 @@ class TasksBandActions extends StatelessWidget {
       );
     },
   );
+}
+
+double _countWidth(BuildContext context, String text, TextStyle style) {
+  final painter = TextPainter(
+    text: TextSpan(
+      text: text,
+      style: DefaultTextStyle.of(context).style.merge(style),
+    ),
+    textDirection: TextDirection.ltr,
+    textScaler: MediaQuery.textScalerOf(context),
+    maxLines: 1,
+  )..layout();
+  final width = painter.width;
+  painter.dispose();
+  return width;
 }
 
 /// The least of the page the list keeps beside the note; narrower, the

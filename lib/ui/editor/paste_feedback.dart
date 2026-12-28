@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/escape_key.dart';
 import '../../core/theme.dart';
 import '../../data/note_attachment.dart';
 import '../../paste/markdown_text.dart' show cleanPastedText;
@@ -221,7 +222,9 @@ class _PasteChipState extends State<PasteChip> {
   }
 
   bool _handleKey(KeyEvent event) {
-    if (event is KeyDownEvent) widget.onDismissed();
+    if (event is! KeyDownEvent) return false;
+    if (event.logicalKey == LogicalKeyboardKey.escape) EscapeKey.taken(event);
+    widget.onDismissed();
     return false;
   }
 

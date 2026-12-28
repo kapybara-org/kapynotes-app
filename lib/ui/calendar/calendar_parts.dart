@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:hugeicons/hugeicons.dart';
@@ -810,12 +811,10 @@ class CalendarHeading extends StatelessWidget {
           if (count != null)
             Text(
               '$count',
-              style: chromeStyle(
-                size: phone ? 13 : 12,
+              style: TextRole.meta.inColor(
+                palette.textTertiary,
                 line: phone ? 17 : 16,
-                weight: AppWeight.regular,
-                color: palette.textTertiary,
-                tabular: true,
+                touch: phone,
               ),
             ),
         ],
@@ -846,4 +845,51 @@ class CalendarCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// How many times its default height a line of words [size] stands at the
+/// reader's text size: 1 at the default or smaller, 2 at twice the size. A
+/// box drawn for a line at the default grows by it, so its words stay whole.
+double calendarGrowth(BuildContext context, double size) =>
+    math.max(1, MediaQuery.textScalerOf(context).scale(size) / size);
+
+/// The reader's text size for words set side by side in columns [column]
+/// wide, such as a week's days, down to where the widest of [words], each
+/// in its style, still fits a column whole; never below the default.
+TextScaler calendarFitted(
+  BuildContext context,
+  double column,
+  Iterable<(String, TextStyle)> words,
+) {
+  var widest = 0.0;
+  for (final (text, style) in words) {
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+    )..layout();
+    widest = math.max(widest, painter.width);
+    painter.dispose();
+  }
+  final scaler = MediaQuery.textScalerOf(context);
+  if (widest == 0) return scaler;
+  return scaler.clamp(maxScaleFactor: math.max(1, column / widest));
+}
+
+/// Whether [text] in [style] fits [width] whole at the reader's text size.
+bool calendarFits(
+  BuildContext context,
+  String text,
+  TextStyle style,
+  double width,
+) {
+  final painter = TextPainter(
+    text: TextSpan(text: text, style: style),
+    textDirection: TextDirection.ltr,
+    textScaler: MediaQuery.textScalerOf(context),
+    maxLines: 1,
+  )..layout();
+  final fits = painter.width <= width;
+  painter.dispose();
+  return fits;
 }

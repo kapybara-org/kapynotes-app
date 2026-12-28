@@ -24,27 +24,14 @@ import 'tonal_button.dart';
 abstract final class NotebookPageLayout {
   static const double width = 680;
 
-  static TextStyle titleStyle(CalcPalette palette) => chromeStyle(
-    size: 28,
-    line: 36,
-    weight: AppWeight.semibold,
-    color: palette.textPrimary,
-  );
+  static TextStyle titleStyle(CalcPalette palette) =>
+      TextRole.pageTitle.style(palette);
 
-  static TextStyle metaStyle(CalcPalette palette) => chromeStyle(
-    size: 12,
-    line: 16,
-    weight: AppWeight.regular,
-    color: palette.textTertiary,
-    tabular: true,
-  );
+  static TextStyle metaStyle(CalcPalette palette) =>
+      TextRole.meta.style(palette);
 
-  static TextStyle headingStyle(CalcPalette palette) => chromeStyle(
-    size: 12,
-    line: 16,
-    weight: AppWeight.regular,
-    color: palette.textTertiary,
-  );
+  static TextStyle headingStyle(CalcPalette palette) =>
+      TextRole.meta.style(palette);
 
   /// Below this a page keeps the narrower margins of a touch screen, so the
   /// smallest window still has room for a title line.
@@ -525,11 +512,9 @@ class NotebookPage extends StatelessWidget {
                 Text(
                   'Drag notes onto ${folder.name} in the sidebar, or press + '
                   'to write one here.',
-                  style: chromeStyle(
-                    size: 13,
-                    line: 18,
-                    weight: AppWeight.regular,
-                    color: palette.textTertiary,
+                  style: TextRole.body.inColor(
+                    palette.textTertiary,
+                    touch: false,
                   ),
                 ),
               ],
@@ -793,11 +778,9 @@ class _CrumbState extends State<_Crumb> {
               widget.label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: chromeStyle(
-                size: 12,
-                line: 16,
-                weight: AppWeight.regular,
-                color: _hovering ? palette.textPrimary : palette.textSecondary,
+              style: TextRole.secondary.inColor(
+                _hovering ? palette.textPrimary : palette.textSecondary,
+                touch: false,
               ),
             ),
           ),

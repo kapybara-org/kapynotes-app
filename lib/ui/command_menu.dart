@@ -1469,12 +1469,7 @@ class _CommandMenuState extends State<CommandMenu> {
   Widget _phoneField(CalcPalette palette) {
     final picker = _picker;
     final android = AppPlatform.isAndroid;
-    final style = chromeStyle(
-      size: 15,
-      line: 20,
-      weight: AppWeight.regular,
-      color: palette.textPrimary,
-    );
+    final style = TextRole.body.inColor(palette.textPrimary, touch: true);
     void close() => unawaited(Navigator.of(context).maybePop());
     return Padding(
       padding: EdgeInsets.fromLTRB(android ? 4 : 20, 12, 20, 5),
@@ -1557,11 +1552,9 @@ class _CommandMenuState extends State<CommandMenu> {
               ),
               child: Text(
                 'Cancel',
-                style: chromeStyle(
-                  size: 15,
-                  line: 20,
-                  weight: AppWeight.regular,
-                  color: palette.textSecondary,
+                style: TextRole.body.inColor(
+                  palette.textSecondary,
+                  touch: true,
                 ),
               ),
             ),
@@ -1612,13 +1605,11 @@ class _CommandMenuState extends State<CommandMenu> {
                           heightFactor: 1,
                           child: Text(
                             scope.label,
-                            style: chromeStyle(
-                              size: 13,
-                              line: 18,
-                              weight: AppWeight.regular,
-                              color: scope == _scope
+                            style: TextRole.body.inColor(
+                              scope == _scope
                                   ? palette.textPrimary
                                   : palette.textSecondary,
+                              touch: false,
                             ),
                           ),
                         ),
@@ -1690,90 +1681,99 @@ class _CommandMenuState extends State<CommandMenu> {
 
   Widget _searchField(CalcPalette palette, {required double height}) {
     final picker = _picker;
-    final style = chromeStyle(
-      size: 16,
-      line: 20,
+    final style = TextRole.row.inColor(
+      palette.textPrimary,
       weight: AppWeight.regular,
-      color: palette.textPrimary,
+      line: 20,
+      touch: true,
     );
+    final wanted = picker != null
+        ? ''
+        : _scope == _Scope.drawings
+        ? 'Search drawings…'
+        : _asks
+        ? 'Search or ask Kapy…'
+        : 'Search…';
     return Container(
       height: height,
       padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Row(
-        spacing: 10,
-        children: [
-          KapyIcon(
-            KapyIcons.searchRounded,
-            size: 18,
-            color: palette.textSecondary,
-          ),
-          if (picker != null)
-            Container(
-              key: const ValueKey('command-menu-tagging'),
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                color: palette.separator,
-                borderRadius: BorderRadius.circular(AppRadii.control),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final (:placeholder, :hints) = _fieldEnd(
+            wanted,
+            style,
+            room: constraints.maxWidth - 18 - 10 - 10,
+          );
+          return Row(
+            spacing: 10,
+            children: [
+              KapyIcon(
+                KapyIcons.searchRounded,
+                size: 18,
+                color: palette.textSecondary,
               ),
-              child: Text(
-                'Tag note · ${widget.tagNote!.name}',
-                style: chromeStyle(
-                  size: 12,
-                  line: 16,
-                  weight: AppWeight.regular,
-                  color: palette.textPrimary,
+              if (picker != null)
+                Container(
+                  key: const ValueKey('command-menu-tagging'),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: palette.separator,
+                    borderRadius: BorderRadius.circular(AppRadii.control),
+                  ),
+                  child: Text(
+                    'Tag note · ${widget.tagNote!.name}',
+                    style: TextRole.secondary.inColor(
+                      palette.textPrimary,
+                      touch: false,
+                    ),
+                  ),
+                ),
+              Expanded(
+                child: Focus(
+                  onKeyEvent: _onKey,
+                  skipTraversal: true,
+                  canRequestFocus: false,
+                  child: TextField(
+                    key: const ValueKey('command-menu-field'),
+                    contextMenuBuilder: kapyTextFieldMenu,
+                    controller: picker?.query ?? _field,
+                    autofocus: true,
+                    inputFormatters: picker == null
+                        ? null
+                        : [LengthLimitingTextInputFormatter(tagNameMax)],
+                    onChanged: picker == null ? _search : (_) => picker.typed(),
+                    textInputAction: TextInputAction.go,
+                    style: style,
+                    cursorHeight: 20,
+                    decoration: AppPlatform.hasPointer
+                        ? InputDecoration.collapsed(
+                            hintText: placeholder,
+                            hintStyle: style.copyWith(
+                              color: palette.textTertiary,
+                            ),
+                          )
+                        : InputDecoration(
+                            border: InputBorder.none,
+                            hintText: placeholder,
+                            hintStyle: style.copyWith(
+                              color: palette.textTertiary,
+                            ),
+                            // A phone's target is the whole 44 pt row: the field
+                            // carries the room rather than a box around it.
+                            contentPadding: const EdgeInsets.symmetric(
+                              vertical: 12,
+                            ),
+                          ),
+                  ),
                 ),
               ),
-            ),
-          Expanded(
-            child: Focus(
-              onKeyEvent: _onKey,
-              skipTraversal: true,
-              canRequestFocus: false,
-              child: TextField(
-                key: const ValueKey('command-menu-field'),
-                contextMenuBuilder: kapyTextFieldMenu,
-                controller: picker?.query ?? _field,
-                autofocus: true,
-                inputFormatters: picker == null
-                    ? null
-                    : [LengthLimitingTextInputFormatter(tagNameMax)],
-                onChanged: picker == null ? _search : (_) => picker.typed(),
-                textInputAction: TextInputAction.go,
-                style: style,
-                cursorHeight: 20,
-                decoration: AppPlatform.hasPointer
-                    ? InputDecoration.collapsed(
-                        hintText: picker != null
-                            ? ''
-                            : _scope == _Scope.drawings
-                            ? 'Search drawings…'
-                            : _asks
-                            ? 'Search or ask Kapy…'
-                            : 'Search…',
-                        hintStyle: style.copyWith(color: palette.textTertiary),
-                      )
-                    : InputDecoration(
-                        border: InputBorder.none,
-                        hintText: picker != null
-                            ? ''
-                            : _scope == _Scope.drawings
-                            ? 'Search drawings…'
-                            : _asks
-                            ? 'Search or ask Kapy…'
-                            : 'Search…',
-                        hintStyle: style.copyWith(color: palette.textTertiary),
-                        // A phone's target is the whole 44 pt row: the field
-                        // carries the room rather than a box around it.
-                        contentPadding: const EdgeInsets.symmetric(
-                          vertical: 12,
-                        ),
-                      ),
-              ),
-            ),
-          ),
-          if (AppPlatform.hasPointer) _keys(palette),
-        ],
+              if (AppPlatform.hasPointer) _keys(palette, hints: hints),
+            ],
+          );
+        },
       ),
     );
   }
@@ -1790,12 +1790,7 @@ class _CommandMenuState extends State<CommandMenu> {
           heading,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: chromeStyle(
-            size: phone ? 13 : 12,
-            line: phone ? 18 : 16,
-            weight: AppWeight.regular,
-            color: palette.textTertiary,
-          ),
+          style: TextRole.meta.inColor(palette.textTertiary, touch: phone),
         ),
       );
     }
@@ -1908,18 +1903,20 @@ class _CommandMenuState extends State<CommandMenu> {
                                 OpenTaskChoice() when phone => terms,
                                 _ => const [],
                               },
-                              chromeStyle(
-                                size: phone ? 16 : 14,
-                                line: phone ? 22 : 18,
-                                weight: AppWeight.regular,
-                                color: line.muted || done
-                                    ? palette.textSecondary
-                                    : palette.textPrimary,
-                              ).copyWith(
-                                decoration: done
-                                    ? TextDecoration.lineThrough
-                                    : null,
-                              ),
+                              TextRole.row
+                                  .inColor(
+                                    line.muted || done
+                                        ? palette.textSecondary
+                                        : palette.textPrimary,
+                                    weight: AppWeight.regular,
+                                    line: phone ? 22 : 18,
+                                    touch: phone,
+                                  )
+                                  .copyWith(
+                                    decoration: done
+                                        ? TextDecoration.lineThrough
+                                        : null,
+                                  ),
                               palette,
                               weight: phone
                                   ? AppWeight.semibold
@@ -1940,11 +1937,9 @@ class _CommandMenuState extends State<CommandMenu> {
                               widget.taskLabel(task),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: chromeStyle(
-                                size: 13,
-                                line: 18,
-                                weight: AppWeight.regular,
-                                color: palette.textSecondary,
+                              style: TextRole.body.inColor(
+                                palette.textSecondary,
+                                touch: false,
                               ),
                             ),
                           ),
@@ -1984,12 +1979,10 @@ class _CommandMenuState extends State<CommandMenu> {
                     if (trailing != null)
                       Text(
                         trailing,
-                        style: chromeStyle(
-                          size: phone ? 13 : 12,
+                        style: TextRole.meta.inColor(
+                          palette.textTertiary,
                           line: 16,
-                          weight: AppWeight.regular,
-                          color: palette.textTertiary,
-                          tabular: true,
+                          touch: phone,
                         ),
                       ),
                   ],
@@ -2087,23 +2080,19 @@ class _CommandMenuState extends State<CommandMenu> {
                           label,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: chromeStyle(
-                            size: 14,
-                            line: 18,
+                          style: TextRole.row.inColor(
+                            palette.textPrimary,
                             weight: AppWeight.regular,
-                            color: palette.textPrimary,
+                            touch: false,
                           ),
                         ),
                       ),
                       if (count != null)
                         Text(
                           count,
-                          style: chromeStyle(
-                            size: 12,
-                            line: 16,
-                            weight: AppWeight.regular,
-                            color: palette.textTertiary,
-                            tabular: true,
+                          style: TextRole.meta.inColor(
+                            palette.textTertiary,
+                            touch: false,
                           ),
                         ),
                       SizedBox(
@@ -2132,11 +2121,9 @@ class _CommandMenuState extends State<CommandMenu> {
                     padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
                     child: Text(
                       'Shared note: your tags and their colours show only to you.',
-                      style: chromeStyle(
-                        size: 12,
-                        line: 16,
-                        weight: AppWeight.regular,
-                        color: palette.textTertiary,
+                      style: TextRole.meta.inColor(
+                        palette.textTertiary,
+                        touch: false,
                       ),
                     ),
                   ),
@@ -2168,11 +2155,9 @@ class _CommandMenuState extends State<CommandMenu> {
                     child: Text(
                       problem,
                       key: const ValueKey('tag-picker-problem'),
-                      style: chromeStyle(
-                        size: 12,
-                        line: 16,
-                        weight: AppWeight.regular,
-                        color: palette.dangerText,
+                      style: TextRole.secondary.inColor(
+                        palette.dangerText,
+                        touch: false,
                       ),
                     ),
                   ),
@@ -2184,40 +2169,79 @@ class _CommandMenuState extends State<CommandMenu> {
     );
   }
 
-  /// The keys, at the field's end: ↑↓ Move, ↵ Open (or what Return does
-  /// to the highlighted row), tab Ask Kapy while there is a question, esc.
-  Widget _keys(CalcPalette palette) {
+  /// The keys the field's end offers besides esc, while nothing is typed
+  /// and every row is one Return opens.
+  static const _hints = [('↑↓', 'Move'), ('↵', 'Open')];
+
+  static const _hintGap = 12.0;
+  static const _keyGap = 4.0;
+
+  TextStyle _hintStyle(CalcPalette palette) =>
+      TextRole.meta.inColor(palette.textTertiary, touch: false);
+
+  /// What the empty field says and whether the hints stand beside it, in
+  /// the [room] the row leaves the field and its end. Typing comes first:
+  /// the hints show only while nothing is typed and the whole placeholder
+  /// fits beside them, and a placeholder too long for the room even beside
+  /// esc alone gives way to the shortest, so none is ever cut.
+  ({String placeholder, bool hints}) _fieldEnd(
+    String wanted,
+    TextStyle style, {
+    required double room,
+  }) {
+    if (_picker != null) return (placeholder: wanted, hints: false);
+    final scaler = MediaQuery.textScalerOf(context);
+    final direction = Directionality.of(context);
+    double width(String text, TextStyle style) {
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: style),
+        textDirection: direction,
+        textScaler: scaler,
+        maxLines: 1,
+      )..layout();
+      final width = painter.width.ceilToDouble();
+      painter.dispose();
+      return width;
+    }
+
+    final keys = AppPlatform.hasPointer;
+    final esc = keys ? Keycap.widthOf(context, 'esc', plain: true) : 0.0;
+    var hints = 0.0;
+    if (keys) {
+      final meta = _hintStyle(context.palette);
+      for (final (key, label) in _hints) {
+        hints +=
+            _hintGap +
+            Keycap.widthOf(context, key, plain: true) +
+            _keyGap +
+            width(label, meta);
+      }
+    }
+    final need = width(wanted, style);
+    if (keys && _field.text.isEmpty && need <= room - esc - hints) {
+      return (placeholder: wanted, hints: true);
+    }
+    if (need <= room - esc) return (placeholder: wanted, hints: false);
+    return (placeholder: 'Search…', hints: false);
+  }
+
+  /// The keys at the field's end: the [hints] when they fit, then esc.
+  Widget _keys(CalcPalette palette, {required bool hints}) {
     Widget hint(String key, String label) => Row(
       mainAxisSize: MainAxisSize.min,
-      spacing: 4,
+      spacing: _keyGap,
       children: [
         Keycap(key, plain: true),
-        Text(
-          label,
-          style: chromeStyle(
-            size: 12,
-            line: 16,
-            weight: AppWeight.regular,
-            color: palette.textTertiary,
-          ),
-        ),
+        Text(label, style: _hintStyle(palette)),
       ],
     );
-    final picking = _picker != null;
     return Row(
       key: const ValueKey('command-menu-keys'),
       mainAxisSize: MainAxisSize.min,
-      spacing: 12,
+      spacing: _hintGap,
       children: [
-        if (!picking) ...[
-          hint('↑↓', 'Move'),
-          hint('↵', switch (_lines.elementAtOrNull(_highlight)?.choice) {
-            RevealSettingChoice() => 'Open in Settings',
-            FilterTagChoice() => 'Filter notes',
-            _ => 'Open',
-          }),
-          if (_asks && _asking) hint('tab', 'Ask Kapy'),
-        ],
+        if (hints)
+          for (final (key, label) in _hints) hint(key, label),
         const Keycap('esc', plain: true),
       ],
     );

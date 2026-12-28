@@ -205,12 +205,7 @@ class NoteMetaRow extends StatelessWidget {
   Widget _build(BuildContext context, SaveState? save) {
     final palette = context.palette;
     final mobile = AppPlatform.isMobile;
-    final quiet = chromeStyle(
-      size: mobile ? 13 : 12,
-      line: mobile ? 16 : 14,
-      weight: AppWeight.regular,
-      color: palette.textTertiary,
-    );
+    final quiet = TextRole.meta.style(palette, line: mobile ? 16 : 14);
     final strong = quiet.copyWith(
       fontWeight: AppWeight.font(AppWeight.regular),
       fontVariations: AppWeight.wght(AppWeight.regular),

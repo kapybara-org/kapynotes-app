@@ -1048,13 +1048,9 @@ class _CommandRow extends StatelessWidget {
                               command.label,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: chromeStyle(
-                                size: AppPlatform.hasPointer
-                                    ? 13.5
-                                    : AppTypeScale.body,
+                              style: TextRole.body.inColor(
+                                palette.textPrimary,
                                 line: 16,
-                                weight: AppWeight.regular,
-                                color: palette.textPrimary,
                               ),
                             ),
                           ),

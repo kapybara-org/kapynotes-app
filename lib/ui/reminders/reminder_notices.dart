@@ -68,7 +68,7 @@ class ReminderNotice extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     TextStyle words(Color color, double weight) =>
-        chromeStyle(size: 14, line: 20, weight: weight, color: color);
+        TextRole.body.inColor(color, weight: weight);
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
@@ -274,12 +274,11 @@ class ReminderMark extends StatelessWidget {
     final icon = off ? ReminderIcons.bellOff : ReminderIcons.bell;
     final words = Text(
       time,
-      style: chromeStyle(
-        size: phone ? 13 : 10.5,
+      style: TextRole.label.inColor(
+        ink,
         line: phone ? 16 : 12,
-        weight: AppWeight.regular,
-        color: ink,
         tabular: true,
+        touch: phone,
       ),
     );
     final Widget mark = phone

@@ -417,13 +417,11 @@ class _QuickOption extends StatelessWidget {
                         option.label,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: kapyText(
-                          13,
-                          18,
+                        style: TextRole.body.inColor(
                           enabled
                               ? palette.textSubheading
                               : palette.textTertiary,
-                          weight: FontWeight.w400,
+                          touch: false,
                         ),
                       ),
                     ),
@@ -613,7 +611,10 @@ class _KapyNotePickerState extends State<KapyNotePicker> {
                     child: Text(
                       searching ? 'No notes match' : 'No notes to add to yet',
                       key: const ValueKey('kapy-ai-note-picker-empty'),
-                      style: kapyText(13, 18, palette.textTertiary),
+                      style: TextRole.body.inColor(
+                        palette.textTertiary,
+                        touch: false,
+                      ),
                     ),
                   )
                 : ListView(
@@ -633,11 +634,10 @@ class _KapyNotePickerState extends State<KapyNotePicker> {
                               header: true,
                               child: Text(
                                 heading,
-                                style: kapyText(
-                                  12,
-                                  16,
+                                style: TextRole.meta.inColor(
                                   palette.textTertiary,
-                                  weight: FontWeight.w500,
+                                  weight: AppWeight.medium,
+                                  touch: false,
                                 ),
                               ),
                             ),
@@ -788,10 +788,10 @@ class _NoteRow extends StatelessWidget {
                     Text(
                       detail,
                       maxLines: 1,
-                      style: kapyText(
-                        touch ? 13 : 11.5,
-                        16,
+                      style: TextRole.meta.inColor(
                         palette.textTertiary,
+                        line: 16,
+                        touch: touch,
                       ),
                     ),
                   ],
