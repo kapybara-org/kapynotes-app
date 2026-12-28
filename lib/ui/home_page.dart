@@ -9502,20 +9502,20 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           if (widget.account != null)
             MacMenuItem(
               'share',
-              note?.isShared ?? false ? 'Manage Sharing' : 'Share Note',
+              note?.isShared ?? false ? 'Manage Sharing…' : 'Share Note…',
               onChoose: notesPage ? _shareSelected : null,
             ),
-          MacMenuItem(
-            'printNote',
-            'Print…',
-            keys: ShortcutAction.printNote,
-            onChoose: _printCommand,
-          ),
           MacMenuItem(
             'exportNote',
             'Export…',
             keys: ShortcutAction.exportNote,
             onChoose: _exportCommand,
+          ),
+          MacMenuItem(
+            'printNote',
+            'Print…',
+            keys: ShortcutAction.printNote,
+            onChoose: _printCommand,
           ),
         ],
       ],
@@ -9616,7 +9616,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             if (group.contains(action.value))
               MacMenuItem(
                 action.value,
-                macMenuTitle(action.label),
+                // The day's chooser asks before it moves the note, which
+                // a Mac's menus mark with an ellipsis.
+                [
+                  macMenuTitle(action.label),
+                  if (action.value == 'day') '…',
+                ].join(),
                 keys: switch (action.value) {
                   'archive' => ShortcutAction.deleteNote,
                   'delete' when action.hint != null =>
