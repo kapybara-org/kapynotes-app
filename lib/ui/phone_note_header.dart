@@ -98,8 +98,7 @@ class PhoneNoteHeader extends StatelessWidget {
   static const double tasksHeight = 44;
 
   /// "2 tasks on Fri 21" for a day still to come, whose waiting tasks it
-  /// counts, or "6 tasks today" for today and any day before it, which count
-  /// today's list.
+  /// counts, or "6 tasks today" for today, which counts today's list.
   static String tasksLine(int count, DateTime day, DateTime today) {
     final tasks = count == 1 ? '1 task' : '$count tasks';
     return day.isAfter(today)

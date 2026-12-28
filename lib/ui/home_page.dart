@@ -12406,19 +12406,19 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (id != null && mounted) _select(id, focusEditor: false);
   }
 
-  /// How many tasks the line under a phone note's week counts: today's list
-  /// for a note of today or before, whose tasks are on it, or the tasks
-  /// waiting for a later [day] in that day's notes.
+  /// How many tasks the line under a phone note's week counts: on today,
+  /// today's list as Tasks counts it; on a later [day], the tasks waiting for
+  /// it, by their own day or their note's. An earlier day has no line, since
+  /// its tasks are today's.
   int _phoneTasksOn(DateTime day, DateTime today) {
-    final open = _taskController?.read().open ?? const [];
-    final displayTime = widget.prefs.displayTime;
-    return open.where((item) {
-      final ownDay = _ownDayOf(item.note);
-      final waits = ownDay != null && ownDay.isAfter(today);
-      return day.isAfter(today)
-          ? waits && noteDay(item.note, displayTime, ownDay: ownDay) == day
-          : !waits;
-    }).length;
+    final tasks = _taskController;
+    if (tasks == null || day.isBefore(today)) return 0;
+    if (day == today) return _todayTasks(tasks).length;
+    return tasks
+        .read()
+        .open
+        .where((item) => taskDay(item, widget.days) == day)
+        .length;
   }
 
   /// The tasks sheet over a phone note (M15): Tasks' own list, with Do now

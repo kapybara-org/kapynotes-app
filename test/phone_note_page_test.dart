@@ -26,6 +26,7 @@ import 'package:kapy_notes/data/rates.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/tags.dart';
 import 'package:kapy_notes/data/task_library.dart';
+import 'package:kapy_notes/ui/tasks/tasks_controller.dart';
 import 'package:kapy_notes/data/writing_streak.dart';
 import 'package:kapy_notes/print/print_fonts.dart';
 import 'package:kapy_notes/sync/account.dart';
@@ -1590,14 +1591,44 @@ void main() {
       );
     });
 
-    testWidgets("on an earlier day's note it says today, as the list it "
-        'counts is today\'s', (tester) async {
+    testWidgets("is left out on an earlier day's note, where today would be "
+        'the wrong word (KAP-1049)', (tester) async {
       seed();
       await pump(tester);
       await open(tester, 18);
       expect(openNoteBody(tester), startsWith('Standup notes'));
+      expect(tasksLine, findsNothing);
+      expect(day(18), findsOneWidget);
+    });
+
+    testWidgets('counts as Tasks does: a task given a later day of its own '
+        'waits for that day (KAP-1049)', (tester) async {
+      seed();
+      final controller = TasksController(
+        notes: notes,
+        library: tasks,
+        canEdit: (_) => true,
+        now: () => _now,
+      );
+      addTearDown(controller.dispose);
+      await notes.load();
+      await tester.runAsync(controller.reconcileNow);
+      final milk = controller.read().open.singleWhere(
+        (item) => item.words == 'Buy milk',
+      );
+      controller.setDay(milk, DateTime(2025, 11, 21));
+
+      await pump(tester);
       expect(
-        find.descendant(of: tasksLine, matching: find.text('2 tasks today')),
+        find.descendant(of: tasksLine, matching: find.text('1 task today')),
+        findsOneWidget,
+      );
+      await open(tester, 21);
+      expect(
+        find.descendant(
+          of: tasksLine,
+          matching: find.text('3 tasks on Fri 21'),
+        ),
         findsOneWidget,
       );
     });
