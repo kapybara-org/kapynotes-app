@@ -87,22 +87,36 @@ class ChannelTalkAudio implements TalkAudio {
 
   /// Shown as an ongoing notification on Android (TalkService.kt) and a Live
   /// Activity on the iPhone (TalkActivity.swift). The Mac has no place for
-  /// it, so it ignores it.
+  /// it, so it ignores it. The system may refuse either, and the talk goes
+  /// on all the same: a refusal never reaches the talk.
   @override
   void showOutside(TalkOutside state, {required DateTime began}) {
     if (!_outside) return;
     unawaited(
-      _channel.invokeMethod<void>('showOutside', {
-        'state': state.name,
-        'began': began.millisecondsSinceEpoch,
-      }),
+      _outsideSaid(
+        _channel.invokeMethod<void>('showOutside', {
+          'state': state.name,
+          'began': began.millisecondsSinceEpoch,
+        }),
+      ),
     );
   }
 
   @override
   void hideOutside() {
     if (!_outside) return;
-    unawaited(_channel.invokeMethod<void>('hideOutside'));
+    unawaited(_outsideSaid(_channel.invokeMethod<void>('hideOutside')));
+  }
+
+  static Future<void> _outsideSaid(Future<void> asked) async {
+    try {
+      await asked;
+    } on PlatformException catch (error) {
+      debugPrint(
+        'KapyNotes: talk: the system refused the talk outside the '
+        'app (${error.code})',
+      );
+    }
   }
 
   @override
