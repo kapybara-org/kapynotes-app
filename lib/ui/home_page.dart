@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:clock/clock.dart';
 import 'package:file_selector/file_selector.dart' show XFile;
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:flutter/services.dart'
@@ -4921,62 +4922,66 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     required String body,
     required String action,
     bool canStopAsking = false,
+    ValueListenable<bool>? stillAsked,
   }) async {
     var stopAsking = false;
     final answer = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 380),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                body,
-                style: TextStyle(
-                  fontSize: AppTypeScale.control,
-                  color: context.palette.textPrimary,
-                  height: 1.4,
+      builder: (context) => _ClosesWhenMoot(
+        stillAsked: stillAsked,
+        child: AlertDialog(
+          title: Text(title),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 380),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  body,
+                  style: TextStyle(
+                    fontSize: AppTypeScale.control,
+                    color: context.palette.textPrimary,
+                    height: 1.4,
+                  ),
                 ),
-              ),
-              if (canStopAsking) ...[
-                const SizedBox(height: 10),
-                StatefulBuilder(
-                  builder: (context, setState) => CheckboxListTile(
-                    key: const ValueKey('delete-stop-asking'),
-                    value: stopAsking,
-                    onChanged: (value) =>
-                        setState(() => stopAsking = value ?? false),
-                    controlAffinity: ListTileControlAffinity.leading,
-                    contentPadding: EdgeInsets.zero,
-                    dense: true,
-                    title: Text(
-                      'Don’t ask again',
-                      style: TextStyle(
-                        fontSize: AppTypeScale.control,
-                        color: context.palette.textPrimary,
+                if (canStopAsking) ...[
+                  const SizedBox(height: 10),
+                  StatefulBuilder(
+                    builder: (context, setState) => CheckboxListTile(
+                      key: const ValueKey('delete-stop-asking'),
+                      value: stopAsking,
+                      onChanged: (value) =>
+                          setState(() => stopAsking = value ?? false),
+                      controlAffinity: ListTileControlAffinity.leading,
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      title: Text(
+                        'Don’t ask again',
+                        style: TextStyle(
+                          fontSize: AppTypeScale.control,
+                          color: context.palette.textPrimary,
+                        ),
                       ),
                     ),
                   ),
-                ),
+                ],
               ],
-            ],
+            ),
           ),
+          actions: [
+            QuietTextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              key: const ValueKey('confirm-delete'),
+              onPressed: () => Navigator.of(context).pop(true),
+              style: KapyTheme.destructiveButton(context),
+              child: Text(action),
+            ),
+          ],
         ),
-        actions: [
-          QuietTextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            key: const ValueKey('confirm-delete'),
-            onPressed: () => Navigator.of(context).pop(true),
-            style: KapyTheme.destructiveButton(context),
-            child: Text(action),
-          ),
-        ],
       ),
     );
     final confirmed = answer ?? false;
@@ -10070,16 +10075,36 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   /// Stop and Delete… asks first: a menu is chosen in passing more easily
-  /// than the control's own button is pressed.
+  /// than the control's own button is pressed. It asks about the recording
+  /// under way and deletes only that one: once it has ended the question
+  /// closes by itself, and one started since stays.
   Future<void> _stopAndDeleteFromMenuBar(MeetingControl control) async {
-    final sure = await _confirmDelete(
-      title: 'Stop and delete this recording?',
-      body:
-          'Recording stops, and what was recorded so far is deleted. No notes '
-          'are written from it, and your own notes stay.',
-      action: 'Stop and delete',
-    );
-    if (sure && mounted) await control.stopAndDelete();
+    final recorder = control.recorder;
+    DateTime? startedAt() => switch (recorder.value) {
+      InProgress(:final startedAt) => startedAt,
+      _ => null,
+    };
+    final asked = startedAt();
+    if (asked == null) return;
+    final stillAsked = ValueNotifier(true);
+    void check() => stillAsked.value = startedAt() == asked;
+    recorder.addListener(check);
+    try {
+      final sure = await _confirmDelete(
+        title: 'Stop and delete this recording?',
+        body:
+            'Recording stops, and what was recorded so far is deleted. No '
+            'notes are written from it, and your own notes stay.',
+        action: 'Stop and delete',
+        stillAsked: stillAsked,
+      );
+      if (sure && mounted && startedAt() == asked) {
+        await control.stopAndDelete();
+      }
+    } finally {
+      recorder.removeListener(check);
+      stillAsked.dispose();
+    }
   }
 
   /// Where a list the menu bar opens goes, as one from ⌘K does: across the
@@ -13860,3 +13885,41 @@ class _HomeKapyHost implements KapyHost {
 
 /// A note made to record into, and the tab in front it was made from.
 typedef _MadeToRecordInto = ({String noteId, String? tabId});
+
+/// A question that closes by itself, as Cancel does, once what it asks
+/// about is gone: [stillAsked] turned false. Without one it stays.
+class _ClosesWhenMoot extends StatefulWidget {
+  const _ClosesWhenMoot({required this.stillAsked, required this.child});
+
+  final ValueListenable<bool>? stillAsked;
+  final Widget child;
+
+  @override
+  State<_ClosesWhenMoot> createState() => _ClosesWhenMootState();
+}
+
+class _ClosesWhenMootState extends State<_ClosesWhenMoot> {
+  bool _closed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.stillAsked?.addListener(_check);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _check());
+  }
+
+  @override
+  void dispose() {
+    widget.stillAsked?.removeListener(_check);
+    super.dispose();
+  }
+
+  void _check() {
+    if (_closed || !mounted || (widget.stillAsked?.value ?? true)) return;
+    _closed = true;
+    Navigator.of(context).pop(false);
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
