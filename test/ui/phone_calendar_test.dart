@@ -233,11 +233,17 @@ void main() {
         }
         expect(tester.getSemantics(on).label, 'Next month, January 2027');
 
+        expect(find.text("Ana's birthday"), findsOneWidget);
         await tester.tap(on);
         await tester.pumpAndSettle();
         expect(title(tester), 'January 2027');
         expect(day(2027, 1, 31), findsOneWidget);
         expect(memory.day, DateTime(2026, 12, 10), reason: 'no day picked');
+        expect(
+          find.text("Ana's birthday"),
+          findsOneWidget,
+          reason: "the day's list keeps its meetings",
+        );
         expect(key('phone-calendar-month-grid'), findsOneWidget);
 
         await tester.tap(back);
