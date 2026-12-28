@@ -32,6 +32,7 @@ import 'package:kapy_notes/ui/billing/pro_sheet.dart';
 import 'package:kapy_notes/ui/editor/note_field.dart';
 import 'package:kapy_notes/ui/editor/results_gutter.dart' show ResultChip;
 import 'package:kapy_notes/ui/floating_glass.dart';
+import 'package:kapy_notes/ui/hidden_notes_gate.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_conversation.dart'
     show KapyAiEmpty, KapySuggestion;
 import 'package:kapy_notes/sync/device_name.dart' show thisDeviceWord;
@@ -40,6 +41,8 @@ import 'package:kapy_notes/ui/kapy_ai/kapy_ai_panel.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_parts.dart'
     show kapyAiHintBesideNote;
 import 'package:kapy_notes/ui/window_pane.dart';
+
+import 'app_test.dart' show pressShortcut;
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_settings.dart';
 import 'package:kapy_notes/ui/page_pane.dart';
 import 'package:kapy_notes/ui/split_view.dart' show PageStart;
@@ -87,6 +90,7 @@ Future<void> _pump(
   bool sidebar = false,
   FolderStore? folders,
   Account? account,
+  HiddenNotesGate? hiddenNotesGate,
 }) async {
   AppPlatform.debugTargetPlatformOverride = platform;
   addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
@@ -108,9 +112,28 @@ Future<void> _pump(
       kapyAi: ai,
       folders: folders,
       account: account,
+      hiddenNotesGate: hiddenNotesGate,
     ),
   );
   await tester.pumpAndSettle();
+}
+
+/// Hidden Notes that opens without asking.
+class _OpenGate implements HiddenNotesGate {
+  @override
+  Future<bool> ensureConfigured(BuildContext context) async => true;
+
+  @override
+  Future<bool> isConfigured() async => true;
+
+  @override
+  Future<bool> unlock(BuildContext context) async => true;
+
+  @override
+  Future<bool> usesPin() async => false;
+
+  @override
+  Future<bool> changePin(BuildContext context) async => false;
 }
 
 Finder get _button => find.byKey(const ValueKey('page-kapy-ai'));
@@ -1373,6 +1396,83 @@ void main() {
           of: row(gone),
           matching: find.text('Note not available'),
         ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a hidden note an answer links to opens only while Hidden '
+        'Notes is open', (tester) async {
+      final diary = notes.create(body: 'Diary\nThe private plan').id;
+      notes.hide(diary);
+      notes.hide(notes.create(body: 'Another secret').id);
+      notes.create(body: 'Groceries\nMilk');
+      await _pump(tester, hiddenNotesGate: _OpenGate());
+      final diaryOnPage = find.byWidgetPredicate(
+        (widget) =>
+            widget is NoteField &&
+            widget.controller.text.contains('The private plan'),
+      );
+
+      ai.host!.openNote(diary);
+      await tester.pumpAndSettle();
+      expect(diaryOnPage, findsNothing);
+
+      final hidden = shortcuts.bindingFor(ShortcutAction.toggleHiddenFolder)!;
+      await pressShortcut(tester, hidden);
+      expect(diaryOnPage, findsNothing);
+      ai.host!.openNote(diary);
+      await tester.pumpAndSettle();
+      expect(diaryOnPage, findsOneWidget);
+
+      await pressShortcut(tester, hidden);
+      ai.host!.openNote(diary);
+      await tester.pumpAndSettle();
+      expect(diaryOnPage, findsNothing);
+    });
+
+    testWidgets('an open chat follows Hidden Notes as it locks: a link to a '
+        "hidden note is the answer's own words, and opens nothing", (
+      tester,
+    ) async {
+      final diary = notes.create(body: 'Diary\nThe private plan').id;
+      notes.hide(diary);
+      notes.create(body: 'Groceries\nMilk');
+      ai.linkedNoteOf = (id) =>
+          id == diary && (ai.host?.hiddenOpen ?? false) ? 'Diary' : null;
+      final at = DateTime(2026, 11, 17, 16, 41);
+      ai.set(
+        current: KapyChat(
+          id: 'c',
+          title: 'Plans',
+          createdAt: at,
+          updatedAt: at,
+          model: KapyModel.cloud,
+          messages: [
+            KapyMessage(id: 'q', role: KapyRole.user, text: 'Plans?', at: at),
+            KapyMessage(
+              id: 'a',
+              role: KapyRole.assistant,
+              text: 'It is in [the notebook](kapy:note/$diary).',
+              at: at,
+              model: KapyModel.cloud,
+            ),
+          ],
+        ),
+      );
+      await _pump(tester, hiddenNotesGate: _OpenGate());
+      final hidden = shortcuts.bindingFor(ShortcutAction.toggleHiddenFolder)!;
+      await pressShortcut(tester, hidden);
+      await tester.tap(_button);
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('It is in Diary.', findRichText: true),
+        findsOneWidget,
+      );
+
+      await pressShortcut(tester, hidden);
+      expect(find.textContaining('Diary', findRichText: true), findsNothing);
+      expect(
+        find.textContaining('It is in the notebook.', findRichText: true),
         findsOneWidget,
       );
     });

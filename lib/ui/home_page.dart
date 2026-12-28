@@ -6074,10 +6074,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Opens a note an answer read where it lives, so its page is never empty:
   /// in Archive, Shared or Drawings when the list on screen doesn't hold it,
   /// as a task's note opens in Shared. The note already open beside the
-  /// panel takes the keyboard from it instead.
+  /// panel takes the keyboard from it instead. A hidden note opens only
+  /// while Hidden Notes is open, from its list, and never otherwise.
   void _openKapySource(String id) {
     final note = widget.notes.byId(id);
-    if (note == null || _kapyNoteOf(id) == null) return;
+    if (note == null || note.isTrashed) return;
+    if (note.isHidden) {
+      if (_hiddenMode) _openFromPage(id);
+      return;
+    }
+    if (_kapyNoteOf(id) == null) return;
     if (!_touchLayout && id == _selectedId && _shownNote(id) != null) {
       return _focusSelectedEditorHere();
     }

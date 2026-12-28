@@ -32,6 +32,12 @@ class FakeKapyAi extends KapyAi {
        _model = deviceState.model ?? KapyModel.cloud,
        _default = deviceState.model ?? KapyModel.cloud;
 
+  /// What [linkedNote] answers: no note at all unless a test says.
+  String? Function(String noteId)? linkedNoteOf;
+
+  @override
+  String? linkedNote(String noteId) => linkedNoteOf?.call(noteId);
+
   static const appleIntelligence = KapyModel(
     kind: KapyModelKind.device,
     id: 'apple',
