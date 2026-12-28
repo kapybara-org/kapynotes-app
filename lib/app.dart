@@ -1390,6 +1390,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
                   tasks: widget.tasks,
                   account: widget.account,
                   kapyAi: _kapyAi,
+                  integration: widget.desktopIntegration,
                   held: _launchedWriting,
                   child: HomePage(
                     notes: widget.notes,

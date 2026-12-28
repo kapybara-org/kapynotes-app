@@ -7,6 +7,7 @@ import 'package:http/testing.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/appearance.dart';
+import 'package:kapy_notes/core/desktop_integration.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
@@ -26,6 +27,7 @@ import 'package:kapy_notes/ui/onboarding/onboarding_art.dart';
 import 'package:kapy_notes/ui/onboarding/onboarding_flow.dart';
 import 'package:kapy_notes/ui/settings/settings_sections.dart';
 import 'package:kapy_notes/ui/settings_dialog.dart' show SettingsDialog;
+import 'package:kapy_notes/ui/settings_rows.dart' show SettingsSwitch;
 import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
@@ -52,6 +54,7 @@ Future<LayoutPrefs> _launch(
   bool reduceMotion = false,
   bool settle = true,
   UpdateChecker? updates,
+  DesktopIntegration? Function(LayoutPrefs prefs)? integration,
 }) async {
   if (platform != null) {
     AppPlatform.debugTargetPlatformOverride = platform;
@@ -91,6 +94,7 @@ Future<LayoutPrefs> _launch(
       account: made,
       kapyAi: kapyAi,
       updates: updates,
+      desktopIntegration: integration?.call(prefs),
     ),
   );
   if (settle) {
@@ -532,6 +536,55 @@ void main() {
             ),
             findsOneWidget,
           );
+        },
+      );
+    }
+
+    for (final (name, platform, supported) in [
+      ('on a computer that can open it at login', TargetPlatform.macOS, true),
+      ('on a computer that cannot', TargetPlatform.macOS, false),
+      ('on a phone', TargetPlatform.iOS, true),
+    ]) {
+      testWidgets(
+        '$name, All set ${platform == TargetPlatform.macOS && supported ? 'says it opens with the computer, its switch on' : 'says nothing of login'} (KAP-1049)',
+        (tester) async {
+          late final _LoginItemIntegration fake;
+          await _launch(
+            tester,
+            MemoryStore(),
+            platform: platform,
+            size: platform == TargetPlatform.macOS
+                ? const Size(1200, 800)
+                : const Size(393, 852),
+            integration: (prefs) =>
+                fake = _LoginItemIntegration(prefs, supported: supported),
+          );
+          await _tap(tester, _primary);
+          await _tap(tester, _primary);
+          await _tap(tester, find.byKey(const ValueKey('onboarding-not-now')));
+          await _notAskedEachDay(tester);
+          expect(find.text('You’re all set'), findsOneWidget);
+          final line = find.byKey(const ValueKey('onboarding-login-item'));
+          if (platform != TargetPlatform.macOS || !supported) {
+            expect(line, findsNothing);
+            expect(find.text(opensAtLoginWords), findsNothing);
+            return;
+          }
+          expect(find.text(opensAtLoginWords), findsOneWidget);
+          bool switchOn() => tester
+              .widget<SettingsSwitch>(
+                find.descendant(
+                  of: line,
+                  matching: find.byType(SettingsSwitch),
+                ),
+              )
+              .value;
+          expect(switchOn(), isTrue);
+          await _tap(tester, line);
+          expect(fake.enabled, isFalse);
+          expect(switchOn(), isFalse);
+          await _tap(tester, line);
+          expect(fake.enabled, isTrue);
         },
       );
     }
@@ -1611,4 +1664,26 @@ void main() {
 class _NoTerms implements PlanTermsApi {
   @override
   Future<PlanTermsAnswer> fetch() => Completer<PlanTermsAnswer>().future;
+}
+
+/// A login item that answers from memory, as the runner would.
+class _LoginItemIntegration extends DesktopIntegration {
+  _LoginItemIntegration(LayoutPrefs prefs, {required this.supported})
+    : super(layoutPrefs: prefs);
+
+  final bool supported;
+  bool enabled = true;
+
+  @override
+  bool get loginItemSupported => supported;
+
+  @override
+  bool get loginItemEnabled => enabled;
+
+  @override
+  Future<String?> setLoginItemEnabled(bool value) async {
+    enabled = value;
+    notifyListeners();
+    return null;
+  }
 }

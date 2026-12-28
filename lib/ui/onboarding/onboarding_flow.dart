@@ -9,6 +9,7 @@ import '../../billing/billing.dart';
 import '../../billing/entitlements.dart';
 import '../../billing/plan_terms.dart';
 import '../../billing/purchase_store.dart';
+import '../../core/desktop_integration.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../core/toast.dart';
@@ -42,6 +43,10 @@ import 'onboarding_art.dart';
 /// Signing in is a page of its own along the way, not a step.
 enum OnboardingStep { welcome, appearance, import, kapyAi, checkIn, pro, done }
 
+/// All set's line about the login item, beside its switch.
+const String opensAtLoginWords =
+    'Opens with your computer, so reminders come on time';
+
 /// Shows the first-run steps over the app: a window on a desktop, full-screen
 /// pages on a phone. Returns when they are done or skipped. With [replay],
 /// they are played again from Settings, every step there is.
@@ -51,6 +56,7 @@ Future<void> showOnboarding(
   required Future<bool> Function(BuildContext context) onImport,
   Account? account,
   KapyAi? kapyAi,
+  DesktopIntegration? integration,
   bool replay = false,
 }) => showGeneralDialog<void>(
   context: context,
@@ -63,6 +69,7 @@ Future<void> showOnboarding(
     prefs: prefs,
     account: account,
     kapyAi: kapyAi,
+    integration: integration,
     onImport: onImport,
     replay: replay,
     onFinish: () => Navigator.of(context).pop(),
@@ -91,6 +98,7 @@ class FirstRunSteps extends StatefulWidget {
     required this.child,
     this.account,
     this.kapyAi,
+    this.integration,
     this.held = false,
   });
 
@@ -104,6 +112,9 @@ class FirstRunSteps extends StatefulWidget {
   final TaskLibrary? tasks;
   final Account? account;
   final KapyAi? kapyAi;
+
+  /// Whether the computer opens Kapy Notes at login, which All set says.
+  final DesktopIntegration? integration;
   final Widget child;
 
   /// A launch that has the person writing already, with text typed before
@@ -128,6 +139,7 @@ class _FirstRunStepsState extends State<FirstRunSteps> {
         prefs: widget.prefs,
         account: widget.account,
         kapyAi: widget.kapyAi,
+        integration: widget.integration,
         onImport: (context) => showImportNotes(
           context,
           notes: widget.notes,
@@ -225,12 +237,17 @@ class OnboardingFlow extends StatefulWidget {
     required this.onFinish,
     this.account,
     this.kapyAi,
+    this.integration,
     this.replay = false,
   });
 
   final LayoutPrefs prefs;
   final Account? account;
   final KapyAi? kapyAi;
+
+  /// The login item All set shows with its switch, on a computer that can
+  /// open Kapy Notes at login.
+  final DesktopIntegration? integration;
   final Future<bool> Function(BuildContext context) onImport;
 
   /// The steps' own sign-in, for the Pro page an Import over them opens from
@@ -920,8 +937,61 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
         OnboardingStep.kapyAi => _kapyAiSwitch(context, phone: phone),
         OnboardingStep.checkIn => _checkInTime(context, phone: phone),
         OnboardingStep.pro => _plans(context, phone: phone),
+        OnboardingStep.done
+            when AppPlatform.isDesktop &&
+                (widget.integration?.loginItemSupported ?? false) =>
+          _opensAtLogin(context, widget.integration!),
         _ => null,
       };
+
+  // ------------------------------------------------------------------ done
+
+  /// One line that Kapy Notes opens with the computer, so reminders come,
+  /// with the switch that changes it beside it (KAP-1049).
+  Widget _opensAtLogin(BuildContext context, DesktopIntegration integration) {
+    final p = context.palette;
+    return ListenableBuilder(
+      listenable: integration,
+      builder: (context, _) {
+        final on = integration.loginItemEnabled;
+        return SizedBox(
+          width: 360,
+          child: Material(
+            color: p.cardBackground,
+            borderRadius: BorderRadius.circular(AppRadii.group),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              key: const ValueKey('onboarding-login-item'),
+              onTap: () => unawaited(integration.setLoginItemEnabled(!on)),
+              child: Semantics(
+                toggled: on,
+                label: opensAtLoginWords,
+                excludeSemantics: true,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          opensAtLoginWords,
+                          style: TextRole.row.inColor(p.textPrimary, line: 18),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      SettingsSwitch(value: on),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
 
   // ---------------------------------------------------------------- kapyAi
 

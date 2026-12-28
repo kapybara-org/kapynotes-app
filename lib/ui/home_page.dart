@@ -3554,6 +3554,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         prefs: widget.prefs,
         account: widget.account,
         kapyAi: _kapyAi,
+        integration: widget.desktopIntegration,
         replay: true,
         onImport: (context) => showImportNotes(
           context,
