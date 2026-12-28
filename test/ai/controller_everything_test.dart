@@ -153,9 +153,9 @@ void main() {
   Future<void> ask(
     KapyAiController ai,
     String question, {
-    String? noteId,
+    String? onScreen,
   }) async {
-    await ai.ask(question, noteId: noteId);
+    await ai.ask(question, onScreen: onScreen);
     if (ai.pending is KapyCloudConsent) await ai.proceed();
   }
 
@@ -184,19 +184,39 @@ void main() {
     });
 
     test('only what the question needs goes: none for a question about a '
-        'note’s words, and none with a note attached', () async {
+        'note’s words, none with a note picked, and none for one about the '
+        'open note', () async {
       final ai = await build();
       await ask(ai, 'What did I write about Kyoto?');
       expect(
         sentNotes('/ai/answer').map((note) => note['title']),
         isNot(contains('Your Kapy Notes')),
       );
-      await ask(ai, 'How many notes do I have?', noteId: 'kyoto');
+      await ai.ask(
+        'How many notes do I have?',
+        mentions: const [
+          KapyMention(kind: KapyMentionKind.note, id: 'kyoto', label: 'Kyoto'),
+        ],
+      );
       expect(
         sentNotes('/ai/answer').map((note) => note['title']),
         isNot(contains('Your Kapy Notes')),
       );
+      await ask(ai, 'How many tasks are in this note?', onScreen: 'kyoto');
+      expect(sentNotes('/ai/answer').map((note) => note['title']), [
+        'Kyoto in April',
+      ]);
       expect(host.calls, isEmpty);
+    });
+
+    test('with a note open, a question about all notes still gets what the '
+        'app knows of them', () async {
+      final ai = await build();
+      await ask(ai, 'How many notes do I have?', onScreen: 'kyoto');
+      expect(
+        sentNotes('/ai/answer').map((note) => note['title']),
+        contains('Your Kapy Notes'),
+      );
     });
 
     test('Hidden Notes are read only while open; locked, nothing says they '
@@ -451,12 +471,19 @@ void main() {
       expect(host.calls, ['take:deleteNote:pricing']);
     });
 
-    test('with a note attached, actions reach only that note', () async {
+    test('with a note picked, actions reach only that note', () async {
       act['actions'] = [
         {'do': 'pin_note', 'input': '{"note": "Pricing"}'},
       ];
       final ai = await build();
-      await ask(ai, 'Pin Pricing', noteId: 'kyoto');
+      await ai.ask(
+        'Pin Pricing',
+        onScreen: 'kyoto',
+        mentions: const [
+          KapyMention(kind: KapyMentionKind.note, id: 'kyoto', label: 'Kyoto'),
+        ],
+      );
+      if (ai.pending is KapyCloudConsent) await ai.proceed();
       expect(notes.pinnedNoteIds, isNot(contains('pricing')));
       expect(
         answerOf(ai).act!.refused.single,
@@ -488,5 +515,79 @@ void main() {
         );
       },
     );
+  });
+
+  group('a question about a stretch of days', () {
+    // testNow is Tuesday 17 Nov 2026, 12:00.
+    DateTime ago(int days) => testNow.subtract(Duration(days: days));
+
+    test('reads all of that time’s notes, listing each one it read, and the '
+        'open note only when the question is about it', () async {
+      store = MemoryStore();
+      notes = await notesWith([
+        noteJson('open', 'Recipe\nDal makhani', updated: ago(60)),
+        for (var i = 0; i < 20; i++)
+          noteJson('n$i', 'Daily log\nEvent $i', updated: ago(i)),
+        noteJson('old', 'Daily log\nLong ago', updated: ago(90)),
+        noteJson('diary', 'Secret diary\nDay 3', updated: ago(3), hidden: true),
+      ], store: store);
+      final ai = await build();
+      await ask(ai, 'What did I write this month?', onScreen: 'open');
+      final body = jsonEncode(sentNotes('/ai/answer'));
+      for (var i = 0; i < 17; i++) {
+        expect(body, contains('Event $i'), reason: 'day $i of November');
+      }
+      expect(body, isNot(contains('Event 17')), reason: 'October');
+      expect(body, isNot(contains('Dal makhani')));
+      expect(body, isNot(contains('Secret diary')));
+      expect(sentNotes('/ai/answer').length, lessThanOrEqualTo(12));
+      final answer = answerOf(ai);
+      expect(answer.read.map((ref) => ref.noteId).toSet(), {
+        for (var i = 0; i < 17; i++) 'n$i',
+      });
+      expect(answer.leftOut, isEmpty);
+    });
+
+    test('more than one answer reads: the answer says how many it read in '
+        'full, and the rest go by title', () async {
+      store = MemoryStore();
+      notes = await notesWith([
+        for (var i = 0; i < 60; i++)
+          noteJson('n$i', 'Note $i\n${'word ' * 300}', updated: ago(i * 5)),
+      ], store: store);
+      final ai = await build();
+      await ask(ai, 'What were the big things this year?');
+      final sent = sentNotes('/ai/answer');
+      expect(
+        sent.fold<int>(
+          0,
+          (sum, note) => sum + (note['text']! as String).length,
+        ),
+        lessThanOrEqualTo(48000),
+      );
+      expect(
+        sent.map((note) => note['title']),
+        contains('Your notes from this year'),
+      );
+      final answer = answerOf(ai);
+      final read = answer.read.length;
+      expect(read, lessThan(60));
+      expect(
+        answer.leftOut.first,
+        'There are 60 notes from this year, more '
+        'than Kapy AI reads at once. It read $read in full and the rest by '
+        'title.',
+      );
+      expect(body('/ai/answer')['leftOut'], contains(answer.leftOut.first));
+    });
+
+    test('Try again asks beside the same open note', () async {
+      final ai = await build();
+      await ask(ai, 'summarise this', onScreen: 'kyoto');
+      final first = sentNotes('/ai/answer').map((n) => n['title']).toList();
+      await ai.tryAgain();
+      expect(sentNotes('/ai/answer').map((n) => n['title']), first);
+      expect(first, ['Kyoto in April']);
+    });
   });
 }

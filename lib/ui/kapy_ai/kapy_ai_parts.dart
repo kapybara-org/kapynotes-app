@@ -322,3 +322,7 @@ class KapyAiIconButton extends StatelessWidget {
     );
   }
 }
+
+/// The box's hint beside an open note: a question reads every note, and a
+/// change goes to this one.
+const String kapyAiHintBesideNote = 'Ask about any note, or change this one';

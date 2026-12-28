@@ -1202,8 +1202,8 @@ abstract class KapyAi extends ChangeNotifier {
   void deleteChat(String id);
   Future<void> clearHistory();
 
-  /// Asks [question]. [noteId] is the "This note" chip's note, searched
-  /// first; null searches all notes. Hidden notes are never read.
+  /// Asks [question], from all the person's notes. Hidden notes are never
+  /// read.
   ///
   /// With [recording], the question is about that recording alone: it goes
   /// on the current chat when that chat is about the same recording, and
@@ -1215,18 +1215,18 @@ abstract class KapyAi extends ChangeNotifier {
   /// when [period] is null, and starts one that is otherwise. A chat about a
   /// period reads only what the period holds ([periods]).
   ///
-  /// [mentions] are what was picked for it with @ or Add: they are read
-  /// first, in full when they fit, beside [noteId]'s note.
+  /// [mentions] are what was picked for it with @, Add or a drag: they are
+  /// what it reads, in full when they fit.
   ///
-  /// [onScreen] is the note on screen, which a question with no chip most
-  /// likely means: a search ranks it high.
+  /// [onScreen] is the note open beside it, which nothing tags: it is read
+  /// first when the question points at it or holds its words, and a change
+  /// that names no other note goes to it ([retrieve]).
   ///
   /// [attached] are the files attached to it with [attachFiles] or
   /// [attachPicture], read before any note. With some, [question] may be
   /// empty.
   Future<void> ask(
     String question, {
-    String? noteId,
     String? onScreen,
     KapyRecordingRef? recording,
     RecapPeriod? period,

@@ -1143,7 +1143,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _kapySheet != null || !_kapyPanel.isOpen) return;
       if (_windowLayout != WindowLayout.phone) return;
-      _showKapySheet(ai, rest: _kapyPanel.noteId != null);
+      _showKapySheet(ai, rest: _kapyPanel.onScreen != null);
     });
   }
 
@@ -5797,7 +5797,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         : (title: note.name, archived: note.isArchived);
   }
 
-  /// The note on screen, which "This note" follows: none on the Tasks list,
+  /// The note on screen, which Kapy AI knows is open: none on the Tasks list,
   /// on Kapy AI's own tab, on a phone's list with no note open, or for a
   /// note Kapy AI may not read. A note open beside the Tasks list will
   /// count once that panel arrives.
@@ -5989,8 +5989,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     return true;
   }
 
-  /// Opens the panel, or the phone's sheet, from the note on screen so its
-  /// chip is attached. With [question] it first starts a new chat and asks
+  /// Opens the panel, or the phone's sheet, beside the note on screen, which
+  /// it knows is open. With [question] it first starts a new chat and asks
   /// it there, which is how ⌘K's Ask row and its Tab reach Kapy AI. On a
   /// phone, the note's own button ([fromNote]) has the sheet rest over the
   /// note; everything else opens it at full height. [typing] opens it with
@@ -6011,7 +6011,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final draft = question != null && ai.answering ? question : null;
     if (question != null && draft == null) {
       ai.newChat();
-      unawaited(ai.ask(question, noteId: noteId));
+      unawaited(ai.ask(question, onScreen: noteId));
     }
     if (_windowLayout != WindowLayout.phone) {
       if (!_kapyPanel.isOpen && _windowLayout != WindowLayout.regular) {
@@ -6045,12 +6045,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _liftKapySheet();
     _openKapyAi(aboutNote: false, typing: true);
     _uncoverShare();
-    // Opened on the note on screen with its chip already taken off, so the
-    // panel, following that note, doesn't put it back: what was shared is
-    // what the question is about.
+    // Opened on the note on screen set aside, so the panel, following that
+    // note, leaves it out: what was shared is what the question is about.
     _kapyPanel
       ..open(noteId: _kapyNoteOnScreen, draft: words)
-      ..detachNote();
+      ..setAside();
     await kapyAttachFiles(context, ai, _kapyPanel.attachments, files);
   }
 
@@ -6111,8 +6110,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     bool besideChats = false,
     VoidCallback? onExpand,
   }) {
-    // Built with the page, so "This note" is the note on screen whenever a
-    // tab, a day or a note opened from anywhere changes it.
+    // Built with the page, so it knows the note on screen whenever a tab, a
+    // day or a note opened from anywhere changes it.
     _kapyPanel.follow(_kapyNoteOnScreen, quietly: true);
     return _withKapyLinks(
       KapyAiPanel(
@@ -11164,12 +11163,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// A question from the bar: a new chat, its answer rising over the page
   /// in Kapy AI's sheet. Asked while another is being answered, it waits in
-  /// the sheet's field instead. About the note on screen, the sheet rests
-  /// over the note, as the note's own button had it.
+  /// the sheet's field instead. Asked beside a note, the sheet rests over
+  /// the note, as the note's own button had it. A suggestion about a note
+  /// ([KapyAskQuestion.pick]) reads that note, as one picked with @ does.
   void _askFromBar(KapyAskQuestion question) {
     final ai = _kapyAi;
     if (ai == null || !ai.enabled) return;
-    final noteId = question.period == null ? question.noteId : null;
+    final noteId = question.period == null ? question.onScreen : null;
+    final pick = question.period == null ? question.pick : null;
+    final picked = pick == null ? null : _kapyNoteOf(pick);
     if (ai.answering) {
       _kapyPanel.open(noteId: noteId, draft: question.text);
     } else {
@@ -11177,8 +11179,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       unawaited(
         ai.ask(
           question.text,
-          noteId: question.noteId,
+          onScreen: noteId,
           period: question.period,
+          mentions: [
+            if (picked != null)
+              KapyMention(
+                kind: KapyMentionKind.note,
+                id: pick!,
+                label: picked.title,
+              ),
+          ],
           attached: question.attached,
         ),
       );
