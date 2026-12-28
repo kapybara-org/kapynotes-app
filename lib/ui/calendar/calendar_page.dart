@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/gestures.dart' show GestureBinding;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -614,53 +616,100 @@ class CalendarPageBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final region = CalendarRegion.of(context);
-    return ListenableBuilder(
-      listenable: memory,
-      builder: (context, _) => CalendarNow(
-        now: now,
-        showsToday: (now) {
-          final (from, to) = calendarRange(memory.view, memory.day, region);
-          final today = dateOf(now);
-          return !today.isBefore(from) && today.isBefore(to);
-        },
-        builder: (context, now) {
-          final (from, to) = calendarRange(memory.view, memory.day, region);
-          return CalendarEvents(
-            source: source,
-            from: from,
-            to: to,
-            builder: (context, events) {
-              final view = _ViewArgs(
-                memory: memory,
-                source: source,
-                agenda: agenda,
-                times: times,
-                actions: actions,
-                now: now,
-                region: region,
-                events: events,
-                from: from,
-                to: to,
-              );
-              return switch (memory.view) {
-                CalendarView.day => _DayView(view),
-                CalendarView.week => _WithPane(
-                  view,
-                  labels: _labelsOf(context),
-                  child: _WeekView(view),
-                ),
-                CalendarView.month => _WithPane(
-                  view,
-                  labels: 0,
-                  child: _MonthView(view),
-                ),
-              };
-            },
-          );
-        },
+    return _OneColumn(
+      builder: (context, narrow) => ListenableBuilder(
+        listenable: memory,
+        builder: (context, _) => CalendarNow(
+          now: now,
+          showsToday: (now) {
+            final (from, to) = calendarRange(memory.view, memory.day, region);
+            final today = dateOf(now);
+            return !today.isBefore(from) && today.isBefore(to);
+          },
+          builder: (context, now) {
+            final (from, to) = calendarRange(memory.view, memory.day, region);
+            return CalendarEvents(
+              source: source,
+              from: from,
+              to: to,
+              builder: (context, events) {
+                final view = _ViewArgs(
+                  memory: memory,
+                  source: source,
+                  agenda: agenda,
+                  times: times,
+                  actions: actions,
+                  now: now,
+                  region: region,
+                  events: events,
+                  from: from,
+                  to: to,
+                  narrow: narrow,
+                );
+                return switch (memory.view) {
+                  CalendarView.day => _DayView(view),
+                  CalendarView.week => _WithPane(
+                    view,
+                    labels: _labelsOf(context),
+                    child: _WeekView(view),
+                  ),
+                  CalendarView.month => _WithPane(
+                    view,
+                    labels: 0,
+                    child: _MonthView(view),
+                  ),
+                };
+              },
+            );
+          },
+        ),
       ),
     );
   }
+}
+
+/// How wide each of Day's halves must be to keep a name of about twenty
+/// letters whole beside its circle, at the default text: its list's inset,
+/// a row's padding and circle, and the words' room, which grows with the
+/// reader's text.
+const double _halfChrome = 90;
+const double _halfWords = 160;
+
+/// How much wider than [calendarOneColumnBelow] the page must grow to go
+/// back to two columns, so a window dragged across the line settles on one
+/// side of it rather than flickering between them.
+const double _oneColumnBand = 20;
+
+/// Below this page width the Calendar is one column (KAP-1051): Day is its
+/// list, as a phone's is, rather than two halves too narrow for a name, and
+/// an open item's pane takes the page in every view, as Kapy AI's does
+/// in a narrow window. About 510 at the default text, so a 600
+/// window beside the rail keeps its two columns and a 500 one doesn't.
+double calendarOneColumnBelow(BuildContext context) =>
+    2 * (_halfChrome + _halfWords * calendarGrowth(context, 13)) + 9;
+
+/// Whether the page is one column, with [_oneColumnBand] of give on the way
+/// back to two.
+class _OneColumn extends StatefulWidget {
+  const _OneColumn({required this.builder});
+
+  final Widget Function(BuildContext context, bool narrow) builder;
+
+  @override
+  State<_OneColumn> createState() => _OneColumnState();
+}
+
+class _OneColumnState extends State<_OneColumn> {
+  bool _narrow = false;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final below = calendarOneColumnBelow(context);
+      _narrow = box.maxWidth < below + (_narrow ? _oneColumnBand : 0);
+      return widget.builder(context, _narrow);
+    },
+  );
 }
 
 class _ViewArgs {
@@ -675,6 +724,7 @@ class _ViewArgs {
     required this.events,
     required this.from,
     required this.to,
+    required this.narrow,
   });
 
   final CalendarMemory memory;
@@ -687,6 +737,9 @@ class _ViewArgs {
   final List<CalendarEvent> events;
   final DateTime from;
   final DateTime to;
+
+  /// Whether the page is one column: see [calendarOneColumnBelow].
+  final bool narrow;
 
   List<DateTime> get days => [
     for (var d = from; d.isBefore(to); d = DateTime(d.year, d.month, d.day + 1))
@@ -779,26 +832,17 @@ class _WithPane extends StatelessWidget {
   Widget build(BuildContext context) {
     final pick = args.memory.pagePick;
     if (pick == null) return child;
+    if (args.narrow) {
+      return _PageTaken(
+        args,
+        pick: pick,
+        day: args.memory.pickDay,
+        under: child,
+      );
+    }
     final palette = context.palette;
     final hairline = AppHairline.of(context);
-    final pane = SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(
-        20,
-        18,
-        20,
-        math.max(24, KapyBarRoom.of(context)),
-      ),
-      child: CalendarDetails(
-        pick: pick,
-        agenda: args.agenda,
-        events: args.events,
-        source: args.source,
-        actions: args.actions,
-        now: args.now,
-        back: args.backFor(pick, args.memory.pickDay),
-        onBack: () => args.memory.pickOnPage(null),
-      ),
-    );
+    final pane = _Pane(args, pick: pick, day: args.memory.pickDay);
     return LayoutBuilder(
       builder: (context, box) {
         Widget framed({required bool over, bool left = false, double? width}) {
@@ -849,6 +893,75 @@ class _WithPane extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+}
+
+/// The open item's pane: its Details, under the way back to [day] or to
+/// where the item is, which Esc takes too.
+class _Pane extends StatelessWidget {
+  const _Pane(this.args, {required this.pick, required this.day});
+
+  final _ViewArgs args;
+  final CalendarPick pick;
+  final DateTime day;
+
+  @override
+  Widget build(BuildContext context) => SingleChildScrollView(
+    padding: EdgeInsets.fromLTRB(
+      20,
+      18,
+      20,
+      math.max(24, KapyBarRoom.of(context)),
+    ),
+    child: CalendarDetails(
+      pick: pick,
+      agenda: args.agenda,
+      events: args.events,
+      source: args.source,
+      actions: args.actions,
+      now: args.now,
+      back: args.backFor(pick, day),
+      onBack: () => args.memory.pickOnPage(null),
+    ),
+  );
+}
+
+/// The open item's pane over the whole page, in a page of one column
+/// (KAP-1051), where beside the view or over part of it would leave the
+/// pane, or the view, too narrow to read. The view stays under it as it
+/// was, so the way back finds it where it was left.
+class _PageTaken extends StatelessWidget {
+  const _PageTaken(
+    this.args, {
+    required this.pick,
+    required this.day,
+    required this.under,
+  });
+
+  final _ViewArgs args;
+  final CalendarPick pick;
+  final DateTime day;
+  final Widget under;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Offstage(
+          child: ExcludeFocus(child: TickerMode(enabled: false, child: under)),
+        ),
+        KapyBarGround(
+          color: palette.sidebarBackground,
+          child: ColoredBox(
+            key: const ValueKey('calendar-pane'),
+            color: palette.sidebarBackground,
+            child: _Pane(args, pick: pick, day: day),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -1480,6 +1593,26 @@ class CalendarDraggable extends StatelessWidget {
   final String label;
   final Widget child;
 
+  /// What is being carried, from its pick-up until the pointer lets go, so
+  /// a sidebar lying over the page can step aside for the page's hours
+  /// under it, as To plan's in a narrow window does.
+  static final ValueListenable<CalendarDrag?> carrying = _carrying;
+  static final _carrying = ValueNotifier<CalendarDrag?>(null);
+
+  /// Notes [drag] as carried until the pointer that holds it lets go, which
+  /// still comes once the row it was picked up from has gone.
+  static void _carry(CalendarDrag drag) {
+    _carrying.value = drag;
+    final router = GestureBinding.instance.pointerRouter;
+    void letGo(PointerEvent event) {
+      if (event is! PointerUpEvent && event is! PointerCancelEvent) return;
+      router.removeGlobalRoute(letGo);
+      if (identical(_carrying.value, drag)) _carrying.value = null;
+    }
+
+    router.addGlobalRoute(letGo);
+  }
+
   @override
   Widget build(BuildContext context) {
     if (drag case TaskDrag(:final task) when task.kind != AgendaTaskKind.live) {
@@ -1491,6 +1624,7 @@ class CalendarDraggable extends StatelessWidget {
       child: Draggable<CalendarDrag>(
         data: drag,
         dragAnchorStrategy: pointerDragAnchorStrategy,
+        onDragStarted: () => _carry(drag),
         feedback: Material(
           color: Colors.transparent,
           child: Transform.translate(
@@ -1688,6 +1822,11 @@ class _DayView extends StatelessWidget {
     final palette = context.palette;
     final day = args.from;
     final pick = args.memory.pagePick;
+    if (args.narrow) {
+      final list = _DayColumnList(args: args, day: day);
+      if (pick == null) return list;
+      return _PageTaken(args, pick: pick, day: day, under: list);
+    }
     return LayoutBuilder(
       builder: (context, box) {
         final left = box.maxWidth * args.memory.divider;
@@ -1745,6 +1884,48 @@ class _DayView extends StatelessWidget {
       },
     );
   }
+}
+
+/// Day in a page of one column (KAP-1051): the day as one list, the
+/// phone's, with every hour in it, so a name has the page's width and wraps
+/// rather than being cut. What's dragged drops on any hour or on All day as
+/// on the grid, a click on an empty hour adds there, and a meeting, task or
+/// note with a time opens its pane over the page.
+class _DayColumnList extends StatelessWidget {
+  const _DayColumnList({required this.args, required this.day});
+
+  final _ViewArgs args;
+  final DateTime day;
+
+  @override
+  Widget build(BuildContext context) => CalendarDay(
+    key: ValueKey('calendar-day-list-${day.toIso8601String()}'),
+    day: day,
+    now: args.now,
+    events: args.eventsOn(day),
+    source: args.source,
+    agenda: args.agenda,
+    actions: args.actions,
+    intro: null,
+    style: CalendarDayStyle.page,
+    bottom: math.max(24, KapyBarRoom.of(context)),
+    onPick: (pick) {
+      if (pick != null) args.open(day, pick);
+    },
+    plan: CalendarDayPlan(
+      drop: (context, drag, minute) =>
+          switch ((drag, minute, args.actions.taskOnDay)) {
+            (TaskDrag(:final task), null, final onDay?) => onDay(
+              context,
+              task,
+              day,
+            ),
+            _ => args.drop(drag, day, minute: minute),
+          },
+      add: (context, minute, anchor) =>
+          args.actions.when(context, WhenForNew(day, minute), anchor: anchor),
+    ),
+  );
 }
 
 /// Day's divider: a hairline with a handle that drags, and that the arrow

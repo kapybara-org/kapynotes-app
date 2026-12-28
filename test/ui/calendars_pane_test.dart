@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/calendar/calendar_model.dart';
 import 'package:kapy_notes/calendar/calendar_oauth.dart';
@@ -60,8 +61,9 @@ Future<void> _open(
   ReminderScheduler? reminders,
   bool keepsRunning = true,
   LayoutPrefs? layoutPrefs,
+  Size size = const Size(1000, 1100),
 }) async {
-  tester.view.physicalSize = const Size(1000, 1100);
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final store = MemoryLocalStore();
@@ -199,6 +201,82 @@ void main() {
       expect(find.text('Remove'), findsNWidgets(2));
       expect(find.text(KeyringNotice.connect), findsNothing);
     }, variant: _on(TargetPlatform.macOS));
+  }
+
+  for (final scale in [1.0, 1.3, 2.0]) {
+    testWidgets(
+      'in a window 400 wide at ${scale}x words, every row fits: '
+      'the account buttons go under their words where they must',
+      (tester) async {
+        _follow();
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await connectAccounts(keychain, [
+          googleAccount(needsReconnecting: true),
+          outlookAccount,
+        ]);
+        final source = make(
+          withApple: AppPlatform.isMacOS,
+          providers: [
+            testProvider(CalendarKind.google),
+            testProvider(CalendarKind.outlook),
+          ],
+        );
+        await _open(tester, source, size: const Size(400, 900));
+        expect(tester.takeException(), isNull);
+        for (final key in [
+          'calendars-connect-google',
+          'calendars-connect-outlook',
+          'calendars-reconnect-${googleAccount().key}',
+          'calendars-remove-${outlookAccount.key}',
+        ]) {
+          final button = find.byKey(ValueKey(key));
+          await tester.ensureVisible(button);
+          await tester.pumpAndSettle();
+          final rect = tester.getRect(button);
+          expect(rect.right, lessThanOrEqualTo(400), reason: key);
+          expect(rect.left, greaterThanOrEqualTo(0), reason: key);
+        }
+        for (final words in [
+          'Google Calendar',
+          'sam@rivera.studio · Signed out',
+          'Add an account',
+        ]) {
+          final shown = find.descendant(
+            of: find.byType(SettingsGroup),
+            matching: find.text(words),
+          );
+          expect(
+            tester.renderObject<RenderParagraph>(shown.first).didExceedMaxLines,
+            isFalse,
+            reason: '$words is whole',
+          );
+        }
+        if (scale == 2.0) {
+          expect(
+            tester
+                .getTopLeft(
+                  find.byKey(
+                    ValueKey('calendars-reconnect-${googleAccount().key}'),
+                  ),
+                )
+                .dy,
+            greaterThan(
+              tester
+                  .getBottomLeft(find.text('sam@rivera.studio · Signed out'))
+                  .dy,
+            ),
+            reason: 'under the words',
+          );
+        }
+        expect(tester.takeException(), isNull);
+      },
+      variant: TargetPlatformVariant({
+        TargetPlatform.macOS,
+        TargetPlatform.windows,
+        TargetPlatform.linux,
+      }),
+    );
   }
 
   test('the region line names the device it is on', () {

@@ -370,6 +370,7 @@ class _CalendarsPaneState extends State<CalendarsPane> {
               SettingsRow(
                 key: const ValueKey('calendars-menu-bar'),
                 title: 'Upcoming meetings',
+                wide: true,
                 trailing: Builder(
                   builder: (button) => SettingsMenuButton(
                     key: const ValueKey('calendars-menu-bar-button'),
@@ -528,6 +529,7 @@ class _CalendarsPaneState extends State<CalendarsPane> {
       SettingsRow(
         key: const ValueKey('calendars-menu-bar-appears'),
         title: 'Appears',
+        wide: true,
         trailing: Builder(
           builder: (button) => SettingsMenuButton(
             key: const ValueKey('calendars-menu-bar-appears-button'),
@@ -757,18 +759,21 @@ class _CalendarsPaneState extends State<CalendarsPane> {
         _ => 'Finish connecting ${connecting.label} in your browser',
       },
       weight: AppWeight.regular,
+      buttons: true,
       trailing: connecting != null
           ? SettingsRowButton(
               key: const ValueKey('calendars-connect-cancel'),
               label: 'Cancel',
               onPressed: () => unawaited(source.cancelConnect()),
             )
-          : Row(mainAxisSize: MainAxisSize.min, spacing: 6, children: buttons),
+          : Wrap(spacing: 6, runSpacing: 6, children: buttons),
     );
   }
 }
 
-/// A row that leads a list of calendars: its name a little heavier.
+/// A row that leads a list of calendars: its name a little heavier. With
+/// [buttons], they go under the words where, beside them, the words would
+/// not fit whole, as in a narrow window or with large text.
 class _HeadRow extends StatelessWidget {
   const _HeadRow({
     super.key,
@@ -778,6 +783,7 @@ class _HeadRow extends StatelessWidget {
     this.onTap,
     this.toggled,
     this.weight = AppWeight.medium,
+    this.buttons = false,
   });
 
   final String title;
@@ -786,34 +792,46 @@ class _HeadRow extends StatelessWidget {
   final VoidCallback? onTap;
   final bool? toggled;
   final double weight;
+  final bool buttons;
 
   @override
   Widget build(BuildContext context) {
     final subtitle = this.subtitle;
+    final copy = SettingsRowCopy(
+      title: title,
+      subtitle: subtitle,
+      titleWeight: weight,
+      maxSubtitleLines: buttons ? null : 1,
+    );
     final row = Container(
       constraints: BoxConstraints(
         minHeight: subtitle == null
             ? SettingsMetrics.minRowHeight
             : SettingsMetrics.describedRowHeight,
       ),
+      alignment: buttons ? AlignmentDirectional.centerStart : null,
       padding: EdgeInsets.symmetric(
         horizontal: SettingsMetrics.inset,
-        vertical: subtitle == null ? 0 : 8,
+        vertical: subtitle != null
+            ? 8
+            : buttons
+            ? 6
+            : 0,
       ),
-      child: Row(
-        children: [
-          Expanded(
-            child: SettingsRowCopy(
-              title: title,
-              subtitle: subtitle,
-              titleWeight: weight,
-              maxSubtitleLines: 1,
+      child: buttons
+          ? OverflowBar(
+              spacing: SettingsMetrics.gap,
+              overflowSpacing: 8,
+              alignment: MainAxisAlignment.spaceBetween,
+              children: [copy, trailing],
+            )
+          : Row(
+              children: [
+                Expanded(child: copy),
+                SizedBox(width: SettingsMetrics.gap),
+                trailing,
+              ],
             ),
-          ),
-          SizedBox(width: SettingsMetrics.gap),
-          trailing,
-        ],
-      ),
     );
     final onTap = this.onTap;
     final toggled = this.toggled;
@@ -862,18 +880,18 @@ class _AccountRow extends StatelessWidget {
     return _HeadRow(
       title: account.kind.label,
       subtitle: subtitle.isEmpty ? null : subtitle,
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
+      buttons: true,
+      trailing: Wrap(
+        spacing: 6,
+        runSpacing: 6,
         children: [
-          if (problem == CalendarReadProblem.needsReconnecting) ...[
+          if (problem == CalendarReadProblem.needsReconnecting)
             SettingsRowButton(
               key: ValueKey('calendars-reconnect-${account.key}'),
               label: 'Reconnect',
               prominent: true,
               onPressed: onReconnect,
             ),
-            const SizedBox(width: 6),
-          ],
           SettingsRowButton(
             key: ValueKey('calendars-remove-${account.key}'),
             label: 'Remove',

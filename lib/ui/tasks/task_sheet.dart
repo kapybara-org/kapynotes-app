@@ -537,8 +537,6 @@ class _TaskEditorState extends State<TaskEditor> {
                         child: Text(
                           rule?.short ?? 'Never',
                           textAlign: TextAlign.right,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
                           style: _style(
                             AppTypeScale.body,
                             AppTypeScale.body + 5,
@@ -593,7 +591,8 @@ class _TaskEditorState extends State<TaskEditor> {
   }
 
   /// Note: its name opens it, and Move, before the ›, takes the task to
-  /// another.
+  /// another. The name stands beside them where it fits whole, and on a
+  /// line of its own under them where it doesn't (KAP-1051).
   Widget _note() {
     final palette = context.palette;
     final phone = widget.phone;
@@ -603,16 +602,43 @@ class _TaskEditorState extends State<TaskEditor> {
       AppTypeScale.body + 5,
       palette.textSecondary,
     );
+    final home = widget.tasks.read().isHome(widget.item);
+    final name = home ? 'No note' : widget.item.note.name;
+    final nameStyle = _style(
+      AppTypeScale.body,
+      AppTypeScale.body + 5,
+      home ? palette.textPrimary : palette.accentText,
+      FontWeight.w500,
+    );
+    final lead = phone ? 32.0 : 26.0;
+    final ends = [
+      if (onMove != null) ...[
+        SizedBox(width: phone ? 10 : 8),
+        Builder(
+          builder: (pill) => _Pill(
+            key: const ValueKey('task-move'),
+            label: 'Move',
+            phone: phone,
+            onPressed: () => onMove(pill),
+          ),
+        ),
+      ],
+      SizedBox(width: phone ? 6 : 4),
+      KapyIcon(
+        KapyIcons.chevronRightRounded,
+        size: phone ? 16 : 13,
+        color: palette.textTertiary,
+      ),
+    ];
     return Semantics(
       button: true,
-      label:
-          'Note, ${widget.tasks.read().isHome(widget.item) ? 'No note' : widget.item.note.name}',
+      label: 'Note, $name',
       hint: 'Opens the note',
       child: InkWell(
         key: const ValueKey('task-note-row'),
         onTap: widget.actions.onOpenNote,
         child: Container(
-          height: phone ? 52 : 40,
+          constraints: BoxConstraints(minHeight: phone ? 52 : 40),
           decoration: BoxDecoration(
             border: Border(
               bottom: BorderSide(
@@ -621,54 +647,71 @@ class _TaskEditorState extends State<TaskEditor> {
               ),
             ),
           ),
-          child: Row(
-            children: [
-              KapyIcon(
-                KapyIcons.noteOutlined,
-                size: phone ? 20 : 16,
-                color: palette.textSecondary,
-              ),
-              SizedBox(width: phone ? 12 : 10),
-              ExcludeSemantics(child: Text('Note', style: words)),
-              const SizedBox(width: 12),
-              Expanded(
-                child: ExcludeSemantics(
-                  child: Text(
-                    widget.tasks.read().isHome(widget.item)
-                        ? 'No note'
-                        : widget.item.note.name,
-                    textAlign: TextAlign.right,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: _style(
-                      AppTypeScale.body,
-                      AppTypeScale.body + 5,
-                      widget.tasks.read().isHome(widget.item)
-                          ? palette.textPrimary
-                          : palette.accentText,
-                      FontWeight.w500,
-                    ),
-                  ),
+          child: LayoutBuilder(
+            builder: (context, box) {
+              final scaler = MediaQuery.textScalerOf(context);
+              double width(String text, TextStyle style) {
+                final painter = TextPainter(
+                  text: TextSpan(text: text, style: style),
+                  textDirection: TextDirection.ltr,
+                  textScaler: scaler,
+                  maxLines: 1,
+                )..layout();
+                final width = painter.width;
+                painter.dispose();
+                return width.ceilToDouble();
+              }
+
+              final room =
+                  box.maxWidth -
+                  lead -
+                  width('Note', words) -
+                  12 -
+                  (onMove == null
+                      ? 0
+                      : (phone ? 10 : 8) +
+                            2 * (phone ? 12 : 9) +
+                            width('Move', _Pill.styleOf(palette))) -
+                  (phone ? 6 : 4) -
+                  (phone ? 16 : 13);
+              final beside = width(name, nameStyle) <= room;
+              final label = ExcludeSemantics(
+                child: Text(
+                  name,
+                  textAlign: beside ? TextAlign.right : TextAlign.left,
+                  style: nameStyle,
                 ),
-              ),
-              if (onMove != null) ...[
-                SizedBox(width: phone ? 10 : 8),
-                Builder(
-                  builder: (pill) => _Pill(
-                    key: const ValueKey('task-move'),
-                    label: 'Move',
-                    phone: phone,
-                    onPressed: () => onMove(pill),
+              );
+              final row = Row(
+                children: [
+                  KapyIcon(
+                    KapyIcons.noteOutlined,
+                    size: phone ? 20 : 16,
+                    color: palette.textSecondary,
                   ),
-                ),
-              ],
-              SizedBox(width: phone ? 6 : 4),
-              KapyIcon(
-                KapyIcons.chevronRightRounded,
-                size: phone ? 16 : 13,
-                color: palette.textTertiary,
-              ),
-            ],
+                  SizedBox(width: phone ? 12 : 10),
+                  ExcludeSemantics(child: Text('Note', style: words)),
+                  const SizedBox(width: 12),
+                  Expanded(child: beside ? label : const SizedBox.shrink()),
+                  ...ends,
+                ],
+              );
+              if (beside) return row;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ConstrainedBox(
+                    constraints: BoxConstraints(minHeight: phone ? 52 : 40),
+                    child: row,
+                  ),
+                  Padding(
+                    key: const ValueKey('task-note-name-under'),
+                    padding: EdgeInsets.only(left: lead, bottom: 10),
+                    child: label,
+                  ),
+                ],
+              );
+            },
           ),
         ),
       ),
@@ -1093,7 +1136,7 @@ class _Pill extends StatelessWidget {
             widthFactor: 1,
             heightFactor: 1,
             child: Container(
-              height: phone ? 36 : 26,
+              constraints: BoxConstraints(minHeight: phone ? 36 : 26),
               padding: EdgeInsets.symmetric(horizontal: phone ? 12 : 9),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(AppRadii.pill),
@@ -1113,15 +1156,7 @@ class _Pill extends StatelessWidget {
                     ),
                     SizedBox(width: phone ? 6 : 5),
                   ],
-                  Text(
-                    label,
-                    style: uiStyle(
-                      AppTypeScale.small,
-                      AppTypeScale.small + 4,
-                      FontWeight.w400,
-                      palette.textSecondary,
-                    ),
-                  ),
+                  Text(label, style: styleOf(palette)),
                 ],
               ),
             ),
@@ -1130,6 +1165,14 @@ class _Pill extends StatelessWidget {
       ),
     );
   }
+
+  /// Its words' style.
+  static TextStyle styleOf(CalcPalette palette) => uiStyle(
+    AppTypeScale.small,
+    AppTypeScale.small + 4,
+    FontWeight.w400,
+    palette.textSecondary,
+  );
 }
 
 /// A picture under a task, small, or a play mark when it is a video.

@@ -1,7 +1,11 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ui/calendar/calendar_memory.dart';
+import 'package:kapy_notes/ui/calendar/calendar_page.dart'
+    show CalendarPageBody;
+import 'package:kapy_notes/ui/calendar/calendar_when.dart' show WhenForNew;
 import 'package:kapy_notes/ui/chrome_capsule.dart' show RowEnd;
 import 'package:kapy_notes/ui/page_toolbar.dart' show PageToolbar;
 import 'package:material_ui/material_ui.dart';
@@ -10,7 +14,7 @@ import '../test_fonts.dart';
 import 'calendar_harness.dart';
 
 /// The Calendar in a narrow window, as the window lays it out with the list
-/// hidden (KAP-1036): every word whole, nothing run together.
+/// hidden (KAP-1036, KAP-1051): every word whole, nothing run together.
 void main() {
   setUpAll(loadTestFonts);
 
@@ -207,46 +211,185 @@ void main() {
     }, variant: onMac);
   });
 
-  group('Day\'s task rows', () {
-    testWidgets('lead with the task\'s name: Anytime goes, and an hour moves '
-        'under it', (tester) async {
-      await narrow(tester, 400);
-      final review = key('calendar-day-task-standup:Review KAP-598');
-      await tester.ensureVisible(review);
-      expect(
-        find.descendant(of: review, matching: find.text('Review KAP-598')),
-        findsOneWidget,
+  group('Day in a page of one column (KAP-1051)', () {
+    Finder list() =>
+        key('calendar-day-list-${calendarToday.toIso8601String()}');
+
+    /// Every name the day shows: its tasks, meetings and notes.
+    const names = [
+      'Review KAP-598',
+      'Move the notes into the release page',
+      'Send the deck',
+      'Standup',
+      'Pricing review with Arjun',
+      'Design review: Calendar',
+      'Hiring panel',
+      'Quote for the deck',
+    ];
+
+    for (final scale in [1.0, 1.3, 2.0]) {
+      testWidgets('at ${scale}x text, 400 and 500 wide are one list with '
+          'every name whole, wrapping where it must', (tester) async {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        for (final width in [400.0, 500.0]) {
+          await narrow(tester, width, height: 4000);
+          expect(key('calendar-day-divider'), findsNothing, reason: '$width');
+          expect(list(), findsOneWidget, reason: '$width');
+          for (final name in names) {
+            final shown = find.descendant(
+              of: list(),
+              matching: find.text(name),
+            );
+            expect(shown, findsWidgets, reason: '$name at $width');
+            for (final each in shown.evaluate()) {
+              final paragraph = tester.renderObject<RenderParagraph>(
+                find.descendant(
+                  of: find.byWidget(each.widget),
+                  matching: find.byType(RichText),
+                ),
+              );
+              expect(
+                paragraph.didExceedMaxLines,
+                isFalse,
+                reason: '$name at $width, ${scale}x',
+              );
+              expect(
+                paragraph.size.width,
+                lessThanOrEqualTo(tester.getSize(list()).width),
+              );
+            }
+          }
+          expect(tester.takeException(), isNull);
+        }
+      }, variant: onMac);
+    }
+
+    testWidgets('600 wide keeps its two columns at the default text', (
+      tester,
+    ) async {
+      await narrow(tester, 600);
+      expect(key('calendar-day-divider'), findsOneWidget);
+      expect(list(), findsNothing);
+    }, variant: onMac);
+
+    testWidgets('a window dragged across the line settles on one side of it, '
+        'two columns coming back only some way past where they went', (
+      tester,
+    ) async {
+      await narrow(tester, 600);
+      bool one() => list().evaluate().isNotEmpty;
+      Future<void> size(double width) async {
+        tester.view.physicalSize = Size(width, 760);
+        await tester.pumpAndSettle();
+      }
+
+      for (final (width, expected) in const [
+        (520.0, false),
+        (505.0, true),
+        (515.0, true),
+        (525.0, true),
+        (535.0, false),
+        (515.0, false),
+        (505.0, true),
+      ]) {
+        await size(width);
+        expect(one(), expected, reason: '$width');
+      }
+    }, variant: onMac);
+
+    testWidgets('every hour takes a drop, as on the grid: a task dropped on '
+        '15:00 goes there, and on All day loses its hour', (tester) async {
+      final (:memory, :log, :times) = await pumpCalendarPage(
+        tester,
+        view: CalendarView.day,
+        size: const Size(400, 2000),
+        sidebar: false,
       );
-      expect(
-        find.descendant(of: review, matching: find.text('Anytime')),
-        findsNothing,
+      final review = key('calendar-task-standup:Review KAP-598');
+      final hour = key('calendar-day-hour-15');
+      await tester.ensureVisible(hour);
+      await tester.pumpAndSettle();
+      await tester.timedDragFrom(
+        tester.getCenter(review),
+        tester.getCenter(hour) - tester.getCenter(review),
+        const Duration(milliseconds: 400),
       );
-      final deck = find.ancestor(
-        of: find.descendant(
-          of: find.byType(Scrollable).last,
-          matching: find.text('Send the deck'),
-        ),
-        matching: find.byWidgetPredicate(
-          (widget) =>
-              widget.key is ValueKey<String> &&
-              (widget.key! as ValueKey<String>).value.startsWith(
-                'calendar-day-task-',
-              ) &&
-              !(widget.key! as ValueKey<String>).value.contains('-when-'),
-        ),
+      await tester.pumpAndSettle();
+      expect(times.taskWrites.last.$1, 'Review KAP-598');
+      expect(times.taskWrites.last.$2?.minute, 900);
+      expect(times.taskWrites.last.$2?.day, calendarToday);
+
+      final deck = key('calendar-task-call:Send the deck');
+      final allDay = key(
+        'calendar-day-all-day-${calendarToday.toIso8601String()}',
       );
-      final name = find.descendant(
-        of: deck,
-        matching: find.text('Send the deck'),
+      await tester.timedDragFrom(
+        tester.getCenter(deck),
+        tester.getCenter(allDay) - tester.getCenter(deck),
+        const Duration(milliseconds: 400),
       );
-      final hour = find.descendant(of: deck, matching: find.text('12:00'));
-      expect(name, findsOneWidget);
-      expect(hour, findsOneWidget);
-      expect(
-        tester.getTopLeft(hour).dy,
-        greaterThanOrEqualTo(tester.getBottomLeft(name).dy),
+      await tester.pumpAndSettle();
+      expect(log.onDays, [('Send the deck', calendarToday)]);
+      expect(memory.pagePick, isNull, reason: 'a drop opens nothing');
+    }, variant: onMac);
+
+    testWidgets('a click on an empty hour adds there, and a right-click on a '
+        'task opens its menu', (tester) async {
+      final (memory: _, :log, times: _) = await pumpCalendarPage(
+        tester,
+        size: const Size(400, 2000),
+        sidebar: false,
       );
-      expect(whole(tester, name), isTrue);
+      await tester.tap(key('calendar-day-hour-17'));
+      await tester.pumpAndSettle();
+      final when = log.whens.single as WhenForNew;
+      expect((when.day, when.minute), (calendarToday, 17 * 60));
+      await rightClick(tester, key('calendar-task-call:Send the deck'));
+      expect(log.menus, ['Send the deck']);
+    }, variant: onMac);
+
+    for (final view in CalendarView.values) {
+      testWidgets('in ${view.name}, an open item takes the whole page, with '
+          'the way back and Esc returning to the view as it was', (
+        tester,
+      ) async {
+        final memory = await narrow(tester, 400, view: view, height: 1000);
+        memory.pickOnPage(const TaskPick('call:Send the deck'));
+        await tester.pumpAndSettle();
+        expect(
+          tester.getRect(key('calendar-pane')),
+          tester.getRect(find.byType(CalendarPageBody)),
+        );
+        expect(key('calendar-day-divider'), findsNothing);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(memory.pagePick, isNull);
+        expect(key('calendar-pane'), findsNothing);
+
+        memory.pickOnPage(const TaskPick('call:Send the deck'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('‹ Thu 10 Dec'));
+        await tester.pumpAndSettle();
+        expect(memory.pagePick, isNull);
+      }, variant: onMac);
+    }
+
+    testWidgets('a meeting and a note with a time open their panes over the '
+        'page from the list', (tester) async {
+      final memory = await narrow(tester, 400, height: 2000);
+      await tester.tap(
+        find.descendant(of: list(), matching: find.text('Standup')),
+      );
+      await tester.pumpAndSettle();
+      expect(memory.pagePick, isA<MeetingPick>());
+      expect(key('calendar-pane'), findsOneWidget);
+      memory.pickOnPage(null);
+      await tester.pumpAndSettle();
+      await tester.tap(key('calendar-note-quote'));
+      await tester.pumpAndSettle();
+      expect(memory.pagePick, const NotePick('quote'));
+      expect(key('calendar-pane'), findsOneWidget);
     }, variant: onMac);
   });
 
@@ -499,4 +642,32 @@ void main() {
     }
     expect(seen[600]!.$1, lessThan(4));
   }, variant: onMac);
+
+  for (final view in CalendarView.values) {
+    testWidgets('in ${view.name} at 400, Tab from the pane that takes the page '
+        'never reaches the view hidden under it', (tester) async {
+      final (:memory, log: _, times: _) = await pumpCalendarPage(
+        tester,
+        view: view,
+        size: const Size(400, 1000),
+        sidebar: false,
+      );
+      memory.pickOnPage(const TaskPick('call:Send the deck'));
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 40; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        final focused = FocusManager.instance.primaryFocus?.context;
+        if (focused == null) continue;
+        var hidden = false;
+        focused.visitAncestorElements((element) {
+          final widget = element.widget;
+          if (widget is Offstage && widget.offstage) hidden = true;
+          return !hidden;
+        });
+        expect(hidden, isFalse, reason: 'Tab ${i + 1}: $focused');
+      }
+      expect(memory.pagePick, isNotNull);
+    }, variant: onMac);
+  }
 }

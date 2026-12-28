@@ -844,6 +844,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _layoutWas = _windowLayout;
     FocusManager.instance.addListener(_syncStatusBar);
     NoteDraggable.carrying.addListener(_onCarrying);
+    CalendarDraggable.carrying.addListener(_onCalendarCarrying);
     if (_taskController != null) unawaited(_loadTaskFolds());
     _kapyAiWasOn = _kapyAiOn;
     _kapyAi?.addListener(_onKapyAi);
@@ -1004,6 +1005,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _placesWatch?.stop();
     widget.account?.billing?.removeListener(_onDeviceWaiting);
     NoteDraggable.carrying.removeListener(_onCarrying);
+    CalendarDraggable.carrying.removeListener(_onCalendarCarrying);
     widget.reminderTaps?.removeListener(_openReminderTap);
     _tasksScroll.dispose();
     _writingBack?.cancel();
@@ -7846,6 +7848,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (NoteDraggable.carrying.value != null || !_sprang) return;
     _sprang = false;
     if (mounted && _notebooksTree) widget.prefs.foldersShown = false;
+  }
+
+  /// A task picked up from To plan in the Calendar's list lying over the
+  /// page: the list steps aside, so it can be dropped on an hour or a day
+  /// of the page under it.
+  void _onCalendarCarrying() {
+    if (CalendarDraggable.carrying.value == null) return;
+    if (mounted && _calendarMode && _listOverlaid) _setListShown(false);
   }
 
   /// Opens [space] from the rail with nothing narrowed, the way the tabs it
