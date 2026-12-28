@@ -1148,11 +1148,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     writer
       ..placer = _placeMeeting
       ..onNews = _onMeetingNews;
-    widget.notes.sweepMeetings = (live) async => MeetingFolder.sweepUnowned(
-      await _meetingsFolder(),
-      owned: {...live, ...await writer.held()},
-      now: DateTime.now(),
-    );
+    widget.notes.sweepMeetings = writer.sweep;
     widget.desktopIntegration?.summonInstead = _openReadyMeeting;
     recorder.addListener(() => _onMeetingRecorder(recorder, writer));
     _localModels?.addListener(() => unawaited(writer.drain()));

@@ -263,6 +263,19 @@ class MeetingNotes extends ChangeNotifier {
     _save();
   }
 
+  /// Removes the recordings made here that neither a note in [live], by
+  /// folder, nor this writer holds: [MeetingFolder.sweepUnowned]. Answers
+  /// how many went.
+  Future<int> sweep(Set<String> live) async {
+    final folders = this.folders;
+    if (folders == null) return 0;
+    return MeetingFolder.sweepUnowned(
+      await folders(),
+      owned: {...live, ...await held()},
+      now: _now(),
+    );
+  }
+
   /// The recordings this writer still holds, by folder name: waiting for
   /// a note, or being written into one.
   Future<Set<String>> held() async {

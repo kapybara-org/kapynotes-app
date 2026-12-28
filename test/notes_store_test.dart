@@ -803,6 +803,23 @@ void main() {
     expect(asked.last, {kept});
   });
 
+  test(
+    'a meetings sweep that fails leaves the pictures\' sweep to run',
+    () async {
+      final dir = Directory.systemTemp.createTempSync('meetings-sweep-fails-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final blobs = BlobStore(directory: dir, sweepGrace: Duration.zero);
+      final notes = NotesStore(_MemoryStore(), blobs: blobs);
+      await notes.load();
+      notes.sweepMeetings = (_) async =>
+          throw const FileSystemException('cannot list', '/meetings');
+      final orphan = await blobs.put(Uint8List.fromList([1, 2, 3]));
+
+      expect(await notes.sweepBlobs(), greaterThan(0));
+      expect(await blobs.has(orphan), isFalse);
+    },
+  );
+
   // KAP-453: which recordings play their original after their noise was
   // removed is kept on this device only, and goes with the recording, in the
   // sweep that deletes its clean copy.

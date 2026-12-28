@@ -557,6 +557,41 @@ void main() {
     await next.placerReady();
     expect(await next.held(), isEmpty);
     expect(notes.notes, isEmpty);
+
+    final hanging = Completer<void>();
+    words.hold = hanging.future;
+    final writing = writer();
+    unawaited(
+      record(
+        writing,
+        folder: await _finishedFolder(root, name: '20270108T111500-b9ee088e'),
+      ),
+    );
+    await _until(() => writing.jobs.isNotEmpty);
+    writing.forgetEverything();
+    expect(writing.jobs, isEmpty);
+    expect(await writing.held(), isEmpty);
+    hanging.complete();
+  });
+
+  test('a sweep takes the recordings made here that neither a note nor the '
+      'writer holds', () async {
+    now = DateTime.now().add(const Duration(hours: 1));
+    final waiting = await _finishedFolder(root);
+    final noted = await _finishedFolder(root, name: '20270108T111500-b9ee088e');
+    final unheld = await _finishedFolder(
+      root,
+      name: '20270108T121500-c9ee088e',
+    );
+    final made = writer(withFolders: true)..placer = ((_, _, _) async => null);
+    await record(made, folder: waiting);
+    expect(made.waiting, hasLength(1));
+
+    expect(await made.sweep({'20270108T111500-b9ee088e'}), 1);
+    expect(waiting.existsSync(), isTrue, reason: 'waiting for its note');
+    expect(noted.existsSync(), isTrue, reason: 'its note holds it');
+    expect(unheld.existsSync(), isFalse);
+    expect(await writer().sweep(const {}), 0, reason: 'no folders: no sweep');
   });
 
   test('after a quit, the window being ready places what waited, now there '

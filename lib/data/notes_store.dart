@@ -663,7 +663,11 @@ class NotesStore extends ChangeNotifier {
   /// safe moments.
   Future<void> sweepMeetingFolders() async {
     if (!_loaded) return;
-    await sweepMeetings?.call(liveMeetingFolders);
+    try {
+      await sweepMeetings?.call(liveMeetingFolders);
+    } catch (error) {
+      debugPrint('KapyNotes: meetings not swept: $error');
+    }
   }
 
   /// Deletes attachment bytes no note refers to any more, and the cleaned
