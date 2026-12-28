@@ -28,6 +28,11 @@
 #              responding" dialog up until Wait is pressed, then passes 7
 #              seconds later
 #   anr-stuck  the same, but the app never comes back after Wait
+#   anr-again  connects, then has the same dialog up with no new ANR
+#              recorded, as Android shows an old one again, until a button on
+#              it is pressed, then passes
+# Each ANR the fake app has is recorded in the fake drop box, whose /data/anr
+# also holds a newer trace of another app's.
 # On the fake emulator, where flutter drive builds the app, each run first
 # prints a build and an install. The case checks the script's exit code, how
 # many runs it made, how long it took, what it said and what it wrote to the
@@ -112,10 +117,16 @@ case $mode in
     echo "flutter: 00:01 +0 -1: a test [E]"
     echo "adb: device offline"
     exit 1 ;;
+  anr-again)
+    connect
+    echo "  mCurrentFocus=Window{4a1f u0 Application Not Responding: com.kapybara.kapynotes}" > "$FAKE_DIR/dialog"
+    while [[ -f $FAKE_DIR/dialog ]]; do echo "flutter: 00:00 +0: a test"; sleep 1; done
+    echo "flutter: 00:02 +1: All tests passed!" ;;
   anr | anr-stuck)
     trap 'exit 0' TERM
     connect
     touch "$FAKE_DIR/hung"
+    echo 4242 >> "$FAKE_DIR/recorded"
     if [[ $mode == anr-stuck ]]; then touch "$FAKE_DIR/stuck"; fi
     echo "  mCurrentFocus=Window{4a1f u0 Application Not Responding: com.kapybara.kapynotes}" > "$FAKE_DIR/dialog"
     for (( waited = 0; waited < 60; waited++ )); do
@@ -183,7 +194,15 @@ case $* in
       '  AppSwitch: not pending' 'Input Dispatcher State at time of last ANR:' '  Connections:' \
       "    692: channelName='b1c05a com.kapybara.kapynotes/com.kapybara.kapynotes.MainActivity', status=NORMAL, monitor=false, responsive=false" ;;
   *cat\ /sdcard/anr-dialog.xml*)
+    echo '<node index="0" text="Close app" resource-id="android:id/aerr_close" class="android.widget.Button" package="android" bounds="[70,1170][1010,1296]" drawing-order="1" hint="" />'
     echo '<node index="1" text="Wait" resource-id="android:id/aerr_wait" class="android.widget.Button" package="android" bounds="[70,1296][1010,1422]" drawing-order="2" hint="" />' ;;
+  *dumpsys\ dropbox*)
+    echo 'Drop box contents: 1 entries'
+    while read -r pid; do
+      printf '%s\n' '========================================' '2026-12-26 08:26:23 data_app_anr (text, 2048 bytes)' \
+        'Process: com.kapybara.kapynotes' "PID: $pid" 'Subject: Input dispatching timed out'
+    done < <(cat "$FAKE_DIR/recorded" 2>/dev/null) ;;
+  *pidof*) echo 5151 ;;
   *input\ tap*)
     echo "fake adb: tap ${*: -2}"
     rm -f "$FAKE_DIR/dialog"
@@ -192,9 +211,14 @@ case $* in
     anr=$(mktemp -d)
     mkdir "$anr/anr"
     printf '%s\n' 'Subject: Input dispatching timed out (MainActivity is not responding. Waited 5001ms for MotionEvent)' '' \
-      '----- pid 4242 at 2026-12-26 08:26:20.123 -----' '"main" prio=5 tid=1 Blocked' \
+      '----- pid 4242 at 2026-12-26 08:26:20.123 -----' 'Cmd line: com.kapybara.kapynotes' '"main" prio=5 tid=1 Blocked' \
       '  at com.kapybara.kapynotes.Fake.hold(Fake.kt:1)' '  at com.kapybara.kapynotes.Fake.run(Fake.kt:2)' \
       '  at android.os.Looper.loop(Looper.java:338)' '' > "$anr/anr/anr_2026-12-26-08-26-20-123"
+    printf '%s\n' 'Subject: executing service com.google.android.gms/.geotimezone.GeoTimeZoneService, waited 20127ms' '' \
+      '----- pid 1830 at 2026-12-26 08:26:40.000 -----' 'Cmd line: com.google.android.gms' '"main" prio=5 tid=1 Blocked' \
+      '  at android.content.res.AssetManager.open(AssetManager.java:1)' '' > "$anr/anr/anr_2026-12-26-08-26-40-000"
+    touch -t 202612260826.20 "$anr/anr/anr_2026-12-26-08-26-20-123"
+    touch -t 202612260826.40 "$anr/anr/anr_2026-12-26-08-26-40-000"
     tar -cf - -C "$anr" anr
     rm -rf "$anr" ;;
   *emu\ kill*)
@@ -486,6 +510,16 @@ ios=FAKE-UDID
       '::error::FAIL phone_about_test.dart was stopped, so it never finished' '!came back' '!Running it again' \
       "summary:- Kapy Notes wasn't responding at phone_about_test.dart" 'noprogress:passed after' \
       'progress:done, exit 1' 'restarts:0' &
+    # Android showing the app's dialog again after Wait, with no new ANR
+    # recorded, isn't counted; once the process it was for has gone, Close app
+    # ends it.
+    TESTS='phone_home kapy_ai_sheet' check android-old-dialog-shown-again emulator-5554 'anr anr-again' 0 2 40 \
+      "::warning::Kapy Notes isn't responding at phone_home_test.dart, 08:26:20 UTC: Input dispatching timed out." \
+      "::warning::Android showed Kapy Notes' \"isn't responding\" dialog again at kapy_ai_sheet_test.dart for the ANR at 08:26:20" \
+      'fake adb: tap 540 1233' '!GeoTimeZoneService' "!Kapy Notes isn't responding at kapy_ai_sheet_test.dart" \
+      "!kapy_ai_sheet_test.dart passed, but" 'progress:its app gone, Close app pressed' \
+      "summary:- Android showed Kapy Notes' \"isn't responding\" dialog again for the ANR at 08:26:20" \
+      'progress:done, exit 0' 'restarts:0' &
     # The app's own dialog before a file is the app hanging, which its tests report.
     BEFORE='echo "  mCurrentFocus=Window{4a1f u0 Application Not Responding: com.kapybara.kapynotes}" > dialog' \
       check android-apps-own-dialog-is-left-to-its-tests emulator-5554 'pass' 0 1 20 '!Unhealthy emulator' 'restarts:0' &
