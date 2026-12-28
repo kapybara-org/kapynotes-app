@@ -475,7 +475,10 @@ void main() {
         );
         await pump(tester, block(model));
         expect(find.text('Set up'), findsOneWidget);
-        expect(find.text('The sound is kept until Sun 7 Feb'), findsOneWidget);
+        expect(
+          find.text('The sound is kept until Sun\u00A07\u00A0Feb'),
+          findsOneWidget,
+        );
 
         final language = _ref(
           stage: MeetingNoteStage.needsSpeech,
@@ -487,14 +490,17 @@ void main() {
         await tester.pump();
         expect(find.text('Change language'), findsOneWidget);
         expect(find.text('Write it down in English'), findsOneWidget);
-        expect(find.text('Sound kept until Sun 7 Feb'), findsOneWidget);
+        expect(
+          find.text('Sound kept until Sun\u00A07\u00A0Feb'),
+          findsOneWidget,
+        );
 
         await pump(tester, block(language), thisDevice: 'Sanjay’s iPhone');
         await tester.pump();
         expect(find.text('Change language'), findsNothing);
         expect(
           find.text(
-            'The sound is kept on Sanjay’s MacBook Air until Sun 7 Feb',
+            'The sound is kept on Sanjay’s MacBook Air until Sun\u00A07\u00A0Feb',
           ),
           findsOneWidget,
         );
@@ -668,7 +674,9 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(
-          find.text('The sound is kept on Studio iMac until Sun 7 Feb.'),
+          find.text(
+            'The sound is kept on Studio iMac until Sun\u00A07\u00A0Feb.',
+          ),
           findsOneWidget,
         );
       });

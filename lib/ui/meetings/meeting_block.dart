@@ -538,8 +538,9 @@ String? _soundDay(
   );
   final today = displayTime(clock.now().toUtc());
   final words =
-      '${_weekdays[day.weekday - 1]} ${day.day} ${_months[day.month - 1]}';
-  return day.year == today.year ? words : '$words ${day.year}';
+      '${_weekdays[day.weekday - 1]}\u00A0${day.day}\u00A0'
+      '${_months[day.month - 1]}';
+  return day.year == today.year ? words : '$words\u00A0${day.year}';
 }
 
 /// Where a meeting's note says its sound went before it could be written
