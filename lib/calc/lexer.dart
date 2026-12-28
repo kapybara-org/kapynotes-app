@@ -102,6 +102,19 @@ const Set<String> wordLikeCurrencyCodes = {
   'CUP',
 };
 
+/// The codes outside [isoCurrencyCodes] that nobody writes as a word, so they
+/// count in small letters too. The rate services name other coins and money
+/// after words, such as LINK, DOT and NEAR: a code outside the ISO list that
+/// is not here counts only in capitals.
+const Set<String> nonWordCurrencyCodes = {
+  // Coins.
+  'AAVE', 'AVAX', 'AXS', 'BCH', 'BTC', 'ETH', 'LTC', 'SNX', //
+  'USDC', 'USDT', 'XLM', 'XRP', 'XTZ', 'ZEC',
+  // Money and metals.
+  'CLF', 'CNH', 'FOK', 'GGP', 'HRK', 'JEP', 'SLL', 'TVD', //
+  'XAG', 'XAU', 'XDR', 'XPD', 'XPT', 'ZWL',
+};
+
 /// Multi-character operators, longest first so `<=` never lexes as `<`.
 const List<String> _multiCharOperators = [
   '**',

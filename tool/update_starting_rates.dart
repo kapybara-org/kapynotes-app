@@ -28,8 +28,7 @@ Future<void> main() async {
   var date = '';
   for (final row in jsonDecode(body) as List) {
     final {'base': base, 'quote': String code, 'rate': num rate} = row as Map;
-    // Money only: the service also lists coins such as LINK and DOT, which
-    // are words in a note and whose prices are soon far out.
+    // Money only: the service also lists coins, whose prices are soon far out.
     if (base != 'USD' || !isoCurrencyCodes.contains(code) || rate <= 0) {
       continue;
     }
