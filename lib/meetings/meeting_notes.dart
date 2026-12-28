@@ -792,8 +792,10 @@ class MeetingNotes extends ChangeNotifier {
     final MeetingTracks? tracks;
     final int? keptDays;
     try {
+      tracks = await folder.finish();
+      // Read after the tracks: a sweep between the two leaves a folder that
+      // says its sound went, never one that seems to have heard nothing.
       keptDays = await folder.soundKeptDays;
-      tracks = keptDays == null ? await folder.finish() : null;
     } on FileSystemException {
       return _retry(job);
     }

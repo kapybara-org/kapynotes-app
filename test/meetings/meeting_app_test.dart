@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -825,5 +826,82 @@ void main() {
       expect(meetingNotes(), hasLength(1));
       await quit(tester);
     });
+  });
+
+  // KAP-1009: the sound goes on its day, as Settings › Meetings says, even
+  // while the app stays open and even for a recording still waiting to be
+  // written down; its note then says so.
+  testWidgets('a shorter Keep the sound takes a waiting recording past its '
+      'new day at once, and its note says the sound was deleted', (
+    tester,
+  ) async {
+    final started = DateTime.now().subtract(const Duration(days: 10));
+    const name = '20270101T101500-a9ee088e';
+    final dir = Directory('${root.path}/meetings/$name')
+      ..createSync(recursive: true);
+    File('${dir.path}/meeting.json').writeAsStringSync(
+      jsonEncode({
+        'startedAt': started.toIso8601String(),
+        'pieces': {'1': 0},
+        'finished': true,
+        'tracks': ['call.m4a'],
+        'pieceList': {
+          'call': [
+            [0, 60000000],
+          ],
+          'room': [],
+        },
+      }),
+    );
+    final sound = File('${dir.path}/call.m4a')..writeAsBytesSync([0]);
+    await notes.load();
+    const title = 'Weekly sync';
+    final note = notes.create(
+      body: '$title\n${NoteAttachmentRef.placeholder}\n',
+      authored: false,
+    );
+    notes.updateDocument(note.id, note.body, const [], [
+      NoteMeetingRef(
+        offset: title.length + 1,
+        hash: '${NoteMeetingRef.hashPrefix}$name',
+        key: Uint8List(32),
+        startedAt: started.millisecondsSinceEpoch,
+        durationMs: 60000,
+        stage: MeetingNoteStage.needsSpeech,
+      ),
+    ]);
+    NoteMeetingRef ref() =>
+        notes.byId(note.id)!.attachments.whereType<NoteMeetingRef>().single;
+
+    // Asking the speech model whether it is ready reads the disk, which
+    // takes real time.
+    Future<void> slowly(bool Function() done) async {
+      final end = DateTime.now().add(const Duration(seconds: 30));
+      while (!done()) {
+        if (DateTime.now().isAfter(end)) fail('timed out');
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 100)),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+    }
+
+    await launch(tester);
+    await slowly(
+      () =>
+          ref().soundUntil ==
+          started.add(const Duration(days: 30)).millisecondsSinceEpoch,
+    );
+    expect(ref().stage, MeetingNoteStage.needsSpeech);
+    expect(sound.existsSync(), isTrue, reason: 'within the 30 days');
+
+    home(tester).meetingPrefs!.keepSound = const Duration(days: 7);
+    await slowly(() => ref().stage == MeetingNoteStage.soundGone);
+    expect(sound.existsSync(), isFalse);
+    expect(
+      ref().soundUntil,
+      started.add(const Duration(days: 7)).millisecondsSinceEpoch,
+    );
+    await quit(tester);
   });
 }

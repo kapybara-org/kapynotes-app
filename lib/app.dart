@@ -361,6 +361,9 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   /// The person's choices about meetings, and what the Mac says of calls:
   /// only on a Mac, the one computer that records meetings so far.
   MeetingPrefs? _meetingPrefs;
+
+  /// Lets the sound go on its day while the app stays open.
+  Timer? _soundSweep;
   MacMeetingAudio? _meetingAudio;
   StreamSubscription<CallChange>? _meetingCalls;
   CallSense? _meetingSense;
@@ -1179,19 +1182,19 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       unawaited(writer.drain());
       control.recheckLanguage();
     });
-    // A note waiting to be written down says until when its sound is kept.
+    // A note waiting to be written down says until when its sound is kept,
+    // and a shorter keep takes the sound it no longer keeps at once.
     var keep = prefs.keepSound;
     prefs.addListener(() {
       if (prefs.keepSound == keep) return;
       keep = prefs.keepSound;
-      unawaited(writer.drain());
+      unawaited(_sweepMeetingSound().then((_) => writer.drain()));
     });
     _followMeetingLimit();
     widget.account?.addListener(_followMeetingLimit);
     setState(() {});
     await recorder.init();
     if (!mounted) return;
-    final folder = await _meetingsFolder();
     for (final tracks in await recorder.recover()) {
       unawaited(
         writer.add(
@@ -1205,10 +1208,12 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     // What a note says is still being written is picked up once the notes
     // are read.
     unawaited(Future(() => _hydration).then((_) => writer.placerReady()));
-    await MeetingFolder.sweepSound(
-      folder,
-      prefs.keepSound,
-      now: DateTime.now(),
+    await _sweepMeetingSound();
+    // A computer left running for days still lets the sound go on its day.
+    _soundSweep?.cancel();
+    _soundSweep = Timer.periodic(
+      const Duration(hours: 1),
+      (_) => unawaited(_sweepMeetingSound()),
     );
     // The launch's sweep may have run before there was a writer to ask.
     final hydration = _hydration;
@@ -1411,6 +1416,23 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     return engine == null ? null : (engine: engine, model: model);
   }
 
+  /// Deletes the sound Settings › Meetings › Keep the sound no longer keeps,
+  /// and lets a note that waited for it say so.
+  Future<void> _sweepMeetingSound() async {
+    final prefs = _meetingPrefs;
+    if (prefs == null) return;
+    try {
+      final swept = await MeetingFolder.sweepSound(
+        await _meetingsFolder(),
+        prefs.keepSound,
+        now: DateTime.now(),
+      );
+      if (swept > 0 && mounted) unawaited(_meetingNotes?.drain());
+    } catch (error) {
+      debugPrint('KapyNotes: meeting sound not swept: ${error.runtimeType}');
+    }
+  }
+
   static Future<Directory> _meetingsFolder() async =>
       Directory('${(await getApplicationSupportDirectory()).path}/meetings');
 
@@ -1549,6 +1571,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
 
   @override
   void dispose() {
+    _soundSweep?.cancel();
     AppWeight.mode = ThemeMode.system;
     WidgetsBinding.instance.removeObserver(this);
     RegionTime.current.removeListener(_redrawTimes);
