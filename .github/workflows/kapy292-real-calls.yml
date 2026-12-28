@@ -46,6 +46,7 @@ jobs:
         run: bash tool/ci/real_calls/setup.sh
 
       - name: Calls
+        shell: bash
         env:
           OUT: ${{ github.workspace }}/out
         run: bash tool/ci/mac_tests.sh integration_test/zz_kapy292_zoom_test.dart 2>&1 | tee out/test.log

@@ -103,18 +103,37 @@ tell application "System Events"
 end tell'''
 
 
-def click(names):
-    """Clicks the first button with one of [names] in any of Zoom's windows."""
+PROMPTS = ("UserNotificationCenter", "CoreServicesUIAgent")
+
+
+def click(names, processes=PROMPTS + ("zoom.us",)):
+    """Clicks the first button with one of [names] in any window of
+    [processes]: macOS's own permission prompts first, then Zoom's."""
     quoted = ", ".join('"' + n + '"' for n in names)
-    return osa(f'''
+    for process in processes:
+        code, out = osa(f'''
 tell application "System Events"
-  if not (exists process "zoom.us") then return "no zoom.us"
-  tell process "zoom.us"
-    set frontmost to true
+  if not (exists process "{process}") then return "no {process}"
+  tell process "{process}"
     repeat with w in windows
-      repeat with b in (every button of w & every button of every group of w)
+      set found to {{}}
+      try
+        set found to found & (every button of w)
+      end try
+      try
+        repeat with g in (every group of w)
+          set found to found & (every button of g)
+        end repeat
+      end try
+      try
+        repeat with g in (every sheet of w)
+          set found to found & (every button of g)
+        end repeat
+      end try
+      repeat with b in found
         try
           if (name of b as text) is in {{{quoted}}} then
+            set frontmost to true
             click b
             return "clicked " & (name of b as text) & " in " & (name of w as text)
           end if
@@ -122,8 +141,11 @@ tell application "System Events"
       end repeat
     end repeat
   end tell
-  return "none of {quoted}"
+  return "none here"
 end tell''')
+        if "clicked" in out:
+            return code, f"{process}: {out}"
+    return code, "none of the buttons"
 
 
 def zoom_leave():
@@ -161,8 +183,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif parts[:2] == ["zoom", "join"]:
                 body = zoom_join()
             elif parts[:2] == ["zoom", "yes"]:
-                body = click(["Yes", "Join with Computer Audio", "Join Audio",
-                              "Join", "Got it", "OK"])[1]
+                body = click(["Allow", "Yes", "Join with Computer Audio",
+                              "Join Audio", "Join", "Got it", "OK", "Done"])[1]
             elif parts[:2] == ["zoom", "leave"]:
                 body = zoom_leave()
             elif parts[:2] == ["zoom", "quit"]:
@@ -171,7 +193,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 run(["pkill", "-x", "zoom.us"])
                 body = "quit"
             elif parts[:2] == ["zoom", "ui"]:
-                body = osa(BUTTONS)[1]
+                body = "\n".join(osa(BUTTONS.replace('"zoom.us"', f'"{p}"'))[1]
+                                  for p in PROMPTS + ("zoom.us",))
             elif parts[0] == "say":
                 subprocess.Popen(["say", "-a", "BlackHole 2ch", parts[1]])
                 log(f"says: {parts[1]}")
