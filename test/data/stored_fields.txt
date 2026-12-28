@@ -22,9 +22,9 @@ fields lib/ai/kapy_actions.dart: action add archived colour create_missing date 
 fields lib/ai/kapy_ai.dart: added beyond changed d done f hash id kind label lines newNoteId noteId noteIds p refused removed removesMost sources status steps task taskNoteId tasks title url v words
 fields lib/ai/kapy_attachment.dart: b d h k m n t w y
 fields lib/ai/kapy_chat_book.dart: at k known localDeleted meta parked sig skipped synced
-fields lib/ai/kapy_chat_records.dart: act at attached chatId createdAt credits edited end id kind label latest leftOut matching media mentions messageId model noteId part parts read readTo role text title web
+fields lib/ai/kapy_chat_records.dart: act at attached chatId createdAt credits edited end id kind label latest leftOut looked matching media mentions messageId model noteId part parts read readTo role text title web
 fields lib/ai/kapy_memory.dart: createdAt kind memories memoryId on text
-fields lib/ai/task_note.dart: body date dateDropped day details label minute nextYear reminds task text time timePassed title words
+fields lib/ai/task_note.dart: body date dateDropped day details label minute nextYear onDay reminds task text time timePassed title words
 fields lib/crdt/note_doc.dart: archived att clock created draw fmt hidden nodes offset pending regs trashed v
 fields lib/data/check_in_prefs.dart: minute offer on
 fields lib/data/folders.dart: colour createdAt deleted folder folders id kapy kind lilac look moss name navy noteId notes order parent pattern peach pinned rose sage sea slate stone wheat
@@ -53,6 +53,7 @@ keeps lib/billing/trial_notice.dart: when the trial notice was shown
 keeps lib/calendar/calendar_prefs.dart: calendar settings
 keeps lib/data/editor_workspace.dart: which notes are open in tabs
 keeps lib/data/focus_tip.dart: a hint shown once
+keeps lib/data/kapy_peek_day.dart: the day Kapy last peeked from the cursor
 keeps lib/data/layout_prefs.dart: settings, one value per key
 keeps lib/data/onboarding.dart: how far the introduction got
 keeps lib/data/rates.dart: exchange rates, fetched again
