@@ -4021,8 +4021,18 @@ total to usd''';
     await tester.pump();
     expect(copied, [result.copyText]);
     expect(copied.single, isNot(contains('\u00A0')));
-    expect(find.textContaining('Copied'), findsOneWidget);
-    expect(find.text('Copied ${result.copyText}'), findsOneWidget);
+    // On a computer the chip's own tick says it, and no toast repeats it.
+    expect(
+      find.descendant(
+        of: chip,
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is KapyIcon && widget.icon == KapyIcons.checkRounded,
+        ),
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Copied'), findsNothing);
     await tester.pumpAndSettle(const Duration(seconds: 2));
   });
 

@@ -3770,8 +3770,8 @@ void main() {
     expect(find.text('Unpin note'), findsOneWidget);
   });
 
-  testWidgets('typing says "Saving…", then "Saved", then nothing, on the '
-      'note\'s date line, in a narrow window and a wide one alike', (
+  testWidgets('on a computer typing says nothing of saving, on the note\'s '
+      'date line or in the bar, in a narrow window and a wide one alike', (
     tester,
   ) async {
     final inBar = find.byKey(const ValueKey('page-saved'));
@@ -3787,40 +3787,19 @@ void main() {
       sidebarVisible: false,
     );
     expect(tester.getSize(find.byType(PageToolbar)).width, lessThan(560));
-    expect(inBar, findsNothing);
-    expect(onDateLine, findsNothing);
 
-    await tester.enterNote('alpha beta', field);
-    await tester.pump();
-    expect(inBar, findsNothing);
-    expect(
-      find.descendant(of: onDateLine, matching: find.text('Saving…')),
-      findsOneWidget,
-    );
-    await tester.pump(const Duration(milliseconds: 1100));
-    expect(
-      find.descendant(of: onDateLine, matching: find.text('Saved')),
-      findsOneWidget,
-    );
-    await tester.pump(const Duration(milliseconds: 2400));
-    expect(onDateLine, findsNothing);
-
-    tester.view.physicalSize = const Size(1100, 760);
-    await tester.pumpAndSettle();
-    await tester.enterNote('alpha beta gamma', field);
-    await tester.pump();
-    expect(inBar, findsNothing);
-    expect(
-      find.descendant(of: onDateLine, matching: find.text('Saving…')),
-      findsOneWidget,
-    );
-    await tester.pump(const Duration(milliseconds: 1100));
-    expect(
-      find.descendant(of: onDateLine, matching: find.text('Saved')),
-      findsOneWidget,
-    );
-    await tester.pump(const Duration(milliseconds: 2400));
-    expect(onDateLine, findsNothing);
+    for (final words in ['alpha beta', 'alpha beta gamma']) {
+      await tester.enterNote(words, field);
+      await tester.pump();
+      expect(find.text('Saving…'), findsNothing);
+      await tester.pump(const Duration(milliseconds: 1100));
+      expect(find.text('Saved'), findsNothing);
+      expect(inBar, findsNothing);
+      expect(onDateLine, findsNothing);
+      await tester.pump(const Duration(milliseconds: 2400));
+      tester.view.physicalSize = const Size(1100, 760);
+      await tester.pumpAndSettle();
+    }
   });
 
   testWidgets('a first run opens on a page, with the notes list closed', (

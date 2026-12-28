@@ -201,7 +201,8 @@ class _ResultChipState extends State<ResultChip> {
       await Clipboard.setData(ClipboardData(text: value));
       if (!mounted) return;
       setState(() => _justCopied = true);
-      Toast.show(context, 'Copied $value');
+      // A computer's chip says it with its tick, where the pointer is.
+      if (!AppPlatform.isDesktop) Toast.show(context, 'Copied $value');
       Future.delayed(const Duration(milliseconds: 900), () {
         if (mounted) setState(() => _justCopied = false);
       });
