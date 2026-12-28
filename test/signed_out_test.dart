@@ -152,8 +152,8 @@ void main() {
       expect(find.text("You're not signed in"), findsWidgets);
       expect(
         find.text(
-          'Notes are only on this device. Sign in to keep them on every '
-          'device, encrypted.',
+          'Notes are only on this device. Sign in to keep them on your '
+          'other devices, encrypted.',
         ),
         findsOneWidget,
       );
@@ -261,7 +261,7 @@ void main() {
       expect(
         find.text(
           'New changes are only on this device. Sign in again to keep them '
-          'on every device.',
+          'on your other devices.',
         ),
         findsOneWidget,
       );
@@ -356,8 +356,8 @@ void main() {
         find.descendant(
           of: row,
           matching: find.text(
-            'Notes are only on this phone. Sign in to keep them on every '
-            'device, encrypted.',
+            'Notes are only on this phone. Sign in to keep them on your '
+            'other devices, encrypted.',
           ),
         ),
         findsOneWidget,

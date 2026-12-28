@@ -651,7 +651,6 @@ class _PhoneAccountCard extends StatelessWidget {
                       ? signedOutLine(
                           wasSignedIn:
                               wasSignedIn || account.signedOutReason != null,
-                          limited: account.planTerms?.devicePlaces != null,
                         )
                       : words)
                   .replaceFirst('this device', 'this $thisPhoneWord');
