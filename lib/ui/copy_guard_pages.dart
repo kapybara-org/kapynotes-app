@@ -26,8 +26,9 @@ class AlreadyOpenPage extends StatelessWidget {
     key: const ValueKey('already-open'),
     title: 'Kapy Notes is already open',
     body:
-        'Another copy of Kapy Notes has your notes open, so this one '
-        "doesn't open them too.",
+        'Another copy of Kapy Notes already has your notes open, so this one '
+        'won’t open them. Switch to that copy, or quit it and open Kapy Notes '
+        'again.',
     actions: [
       FilledButton(
         key: const ValueKey('already-open-quit'),
@@ -88,18 +89,18 @@ class _NewerDataPageState extends State<NewerDataPage> {
 
   String get _body {
     final newer = widget.newer.app;
-    final by = newer.isEmpty ? 'A newer Kapy Notes' : 'Kapy Notes $newer';
+    final by = newer.isEmpty ? 'a newer Kapy Notes' : 'Kapy Notes $newer';
     final mine = widget.current.isEmpty
-        ? ''
-        : ' (this one is ${widget.current})';
-    return '$by last opened your notes, and this copy$mine is too old to '
-        'open them without losing something. Update it to carry on. Your '
-        'notes are just as they were.';
+        ? 'This copy is too old'
+        : 'This copy is ${widget.current}, too old';
+    return 'Your notes were last opened in $by. $mine to open them without '
+        'losing anything. Update it to carry on. Your notes are just as they '
+        'were.';
   }
 
   Future<void> _update() async {
     if (await widget.openLink(CopyGuard.updateLink) || !mounted) return;
-    setState(() => _said = "Kapy Notes couldn't open the update page.");
+    setState(() => _said = 'Kapy Notes couldn’t open the update page.');
   }
 
   Future<void> _saveCopy() async {
@@ -135,13 +136,13 @@ class _NewerDataPageState extends State<NewerDataPage> {
           ),
           ExportStatus.cancelled => null,
           ExportStatus.failed =>
-            result.error ?? "Kapy Notes couldn't save a copy.",
+            result.error ?? 'Kapy Notes couldn’t save a copy.',
         },
       );
     } on Object catch (error) {
       debugPrint('KapyNotes: could not save a copy: ${error.runtimeType}');
       if (mounted) {
-        setState(() => _said = "Kapy Notes couldn't read your notes.");
+        setState(() => _said = 'Kapy Notes couldn’t read your notes.');
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -238,53 +239,55 @@ class _GuardPage extends StatelessWidget {
       backgroundColor: palette.surfaceBackground,
       body: SafeArea(
         child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
-            child: Padding(
-              padding: const EdgeInsets.all(32),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: TextStyle(
-                      fontSize: AppTypeScale.title,
-                      fontWeight: FontWeight.w600,
-                      color: palette.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    body,
-                    style: TextStyle(
-                      fontSize: AppTypeScale.body,
-                      height: 1.4,
-                      color: palette.textSecondary,
-                    ),
-                  ),
-                  if (said case final said?) ...[
-                    const SizedBox(height: 12),
+          child: SingleChildScrollView(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480),
+              child: Padding(
+                padding: const EdgeInsets.all(32),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                     Text(
-                      said,
-                      key: const ValueKey('guard-said'),
+                      title,
                       style: TextStyle(
-                        fontSize: AppTypeScale.body,
+                        fontSize: AppTypeScale.title,
+                        fontWeight: FontWeight.w600,
                         color: palette.textPrimary,
                       ),
                     ),
-                  ],
-                  const SizedBox(height: 24),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: Wrap(
-                      alignment: WrapAlignment.end,
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: actions,
+                    const SizedBox(height: 12),
+                    Text(
+                      body,
+                      style: TextStyle(
+                        fontSize: AppTypeScale.body,
+                        height: 1.4,
+                        color: palette.textSecondary,
+                      ),
                     ),
-                  ),
-                ],
+                    if (said case final said?) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        said,
+                        key: const ValueKey('guard-said'),
+                        style: TextStyle(
+                          fontSize: AppTypeScale.body,
+                          color: palette.textPrimary,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 24),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: Wrap(
+                        alignment: WrapAlignment.end,
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: actions,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

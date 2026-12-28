@@ -144,8 +144,9 @@ void main() {
     expect(find.text('Kapy Notes is already open'), findsOneWidget);
     expect(
       find.text(
-        "Another copy of Kapy Notes has your notes open, so this one doesn't "
-        'open them too.',
+        'Another copy of Kapy Notes already has your notes open, so this '
+        'one won’t open them. Switch to that copy, or quit it and open Kapy '
+        'Notes again.',
       ),
       findsOneWidget,
     );
@@ -164,16 +165,40 @@ void main() {
       findsOneWidget,
     );
     expect(
-      find.textContaining('Kapy Notes 1.44.0 last opened'),
+      find.text(
+        'Your notes were last opened in Kapy Notes 1.44.0. This copy is '
+        '1.40.0, too old to open them without losing anything. Update it to '
+        'carry on. Your notes are just as they were.',
+      ),
       findsOneWidget,
     );
-    expect(find.textContaining('(this one is 1.40.0)'), findsOneWidget);
-    expect(find.textContaining('just as they were'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('newer-data-update')));
     await tester.pumpAndSettle();
     expect(opened, [Uri.parse('https://kapynotes.com/')]);
   });
+
+  testWidgets(
+    'at double-size text in the smallest window, nothing is cut off',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(420, 360);
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final opened = <Uri>[];
+      await pump(tester, newer(opened: opened));
+
+      expect(tester.takeException(), isNull);
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('newer-data-update')),
+        100,
+      );
+      await tester.tap(find.byKey(const ValueKey('newer-data-update')));
+      await tester.pumpAndSettle();
+      expect(opened, [Uri.parse('https://kapynotes.com/')]);
+    },
+  );
 
   testWidgets('the Microsoft Store copy updates from the Store', (
     tester,
@@ -187,7 +212,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(opened, [Uri.parse('ms-windows-store://downloadsandupdates')]);
     expect(
-      find.text("Kapy Notes couldn't open the update page."),
+      find.text('Kapy Notes couldn’t open the update page.'),
       findsOneWidget,
     );
   });
