@@ -417,8 +417,15 @@ jobs:
           if let f = first, let l = last { say("FAIL the window was on screen from \(f) to \(l) ms") } else { say("the window never came on screen in \(Int(seconds)) s") }
           say("running: \(!(app?.isTerminated ?? true)) as pid \(app?.processIdentifier ?? 0)")
           say("new menu bar items: \(newItems.isEmpty ? "none" : newItems.map { "\($0.key) of \($0.value)" }.sorted().joined(separator: "; "))")
+          func describe(_ w: [String: Any]) -> String {
+            let b = w[kCGWindowBounds as String] as? [String: Any] ?? [:]
+            let size = "\((b["Width"] as? NSNumber)?.intValue ?? 0)x\((b["Height"] as? NSNumber)?.intValue ?? 0)"
+            let at = "\((b["X"] as? NSNumber)?.intValue ?? 0),\((b["Y"] as? NSNumber)?.intValue ?? 0)"
+            let on = (w[kCGWindowIsOnscreen as String] as? Bool) == true ? "on" : "off"
+            return "layer \(num(w, kCGWindowLayer) ?? -1) \(size) at \(at) \(on) screen"
+          }
           let mine = (CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] ?? []).filter { ($0[kCGWindowOwnerName as String] as? String) == appName }
-          say("the app's windows: " + mine.map { w in let b = w[kCGWindowBounds as String] as? [String: Any] ?? [:]; return "layer \(num(w, kCGWindowLayer) ?? -1) \(b["Width"] ?? 0)x\(b["Height"] ?? 0) at \(b["X"] ?? 0),\(b["Y"] ?? 0) \((w[kCGWindowIsOnscreen as String] as? Bool) == true ? "on" : "off") screen" }.joined(separator: "; "))
+          say("the app's windows: " + mine.map(describe).joined(separator: "; "))
           SWIFT
           within 180 xcrun swiftc -O -o /tmp/login /tmp/login.swift && echo "login launcher built" || echo "LOGIN LAUNCHER DID NOT BUILD"
           visible() { osa 'tell application "System Events" to get visible of process "Kapy Notes"'; }
