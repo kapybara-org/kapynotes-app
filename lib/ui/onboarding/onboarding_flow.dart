@@ -426,7 +426,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
   void _next() {
     final steps = _steps;
     final at = steps.indexOf(_step);
-    if (at + 1 >= steps.length) return widget.onFinish();
+    if (at + 1 >= steps.length) return _finish();
     _go(steps[at + 1], forward: true);
   }
 
@@ -449,7 +449,16 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
   bool get _hasBack => _way != null || _steps.indexOf(_step) > 0;
 
   /// Esc leaves the steps, except along Sign in, where it goes back.
-  void _escape() => _way != null ? _back() : widget.onFinish();
+  void _escape() => _way != null ? _back() : _finish();
+
+  /// Leaves the steps. On a computer, leaving before the day's question was
+  /// reached is a no to it too, so the notes list doesn't offer it later.
+  void _finish() {
+    if (AppPlatform.isDesktop && _steps.contains(OnboardingStep.checkIn)) {
+      widget.prefs.checkIn.markOffered();
+    }
+    widget.onFinish();
+  }
 
   void _haveAccount() => setState(() => _way = _Way.choice);
 
@@ -489,7 +498,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
-        _hasBack ? _back() : widget.onFinish();
+        _hasBack ? _back() : _finish();
       },
       child: CallbackShortcuts(
         bindings: {const SingleActivator(LogicalKeyboardKey.escape): _escape},
@@ -719,7 +728,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
                 alignment: Alignment.centerRight,
                 child: TextButton(
                   key: const ValueKey('onboarding-skip'),
-                  onPressed: widget.onFinish,
+                  onPressed: _finish,
                   style: TextButton.styleFrom(
                     foregroundColor: p.textSecondary,
                     textStyle: chromeStyle(
@@ -1464,7 +1473,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
           ],
         );
       case OnboardingStep.done:
-        return stack(primary('Start writing', widget.onFinish));
+        return stack(primary('Start writing', _finish));
     }
   }
 }

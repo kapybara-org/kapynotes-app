@@ -431,6 +431,29 @@ void main() {
       expect(store.data[Onboarding.setupKey], isTrue);
     });
 
+    for (final platform in [TargetPlatform.macOS, TargetPlatform.iOS]) {
+      final computer = platform == TargetPlatform.macOS;
+      testWidgets(
+        computer
+            ? 'on a computer, Skip before the day\'s question is a no to it, '
+                  'so the notes list never offers it'
+            : 'on a phone, Skip leaves the day\'s question for the list to '
+                  'offer later',
+        (tester) async {
+          final prefs = await _launch(
+            tester,
+            MemoryStore(),
+            platform: platform,
+            size: computer ? const Size(1200, 800) : const Size(393, 852),
+          );
+          expect(prefs.checkIn.offered, isFalse);
+          await _skip(tester);
+          expect(_flow, findsNothing);
+          expect(prefs.checkIn.offered, computer);
+        },
+      );
+    }
+
     testWidgets('Make it yours sets the look the whole app uses', (
       tester,
     ) async {
