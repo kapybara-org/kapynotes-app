@@ -533,6 +533,28 @@ void main() {
       expect(openNoteBody(tester), startsWith('Standup notes'));
     });
 
+    testWidgets('Go to a day marks the days with notes and counts them as '
+        'the week does (KAP-1049)', (tester) async {
+      final semantics = tester.ensureSemantics();
+      seed();
+      await pump(tester);
+      final weekSays = tester.getSemantics(day(17)).label;
+      await tester.tap(find.byKey(const ValueKey('page-day')));
+      await tester.pumpAndSettle();
+      final monday = find.byKey(const ValueKey('day-month-2025-11-17'));
+      final empty = find.byKey(const ValueKey('day-month-2025-11-27'));
+      expect(tester.getSemantics(monday).label, weekSays);
+      expect(weekSays, endsWith('notes'));
+      expect(
+        tester.getSemantics(empty).label,
+        'Thursday, 27 November, No notes',
+      );
+      Color? figure(Finder day) =>
+          tester.widget<TextButton>(day).style!.foregroundColor!.resolve({});
+      expect(figure(monday), isNot(figure(empty)));
+      semantics.dispose();
+    });
+
     testWidgets("More's Hide week puts the week and its tasks line away, "
         'remembered, and Show week brings them back (KAP-1049)', (
       tester,

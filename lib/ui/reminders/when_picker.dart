@@ -921,7 +921,6 @@ class _WhenPickerState extends State<WhenPicker> {
                   month: DateTime(_day.year, _day.month),
                   today: _today,
                   filled: _day,
-                  counts: (_) => const {},
                   firstWeekday: firstWeekday(context),
                   sheet: true,
                   onPicked: _pickDay,

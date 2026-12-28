@@ -12276,6 +12276,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       firstWeekday: firstWeekday(context),
       sheet: true,
       title: 'Go to a day',
+      counts: _noteCountsOn,
     );
     if (picked == null || !mounted) return;
     _pickPhoneDay(picked);
@@ -12361,6 +12362,18 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   ];
 
   /// The notes the list shows under [day], earliest started first.
+  /// How many notes the list shows under each of [days], as the week counts
+  /// them.
+  Map<DateTime, int> _noteCountsOn(Iterable<DateTime> days) {
+    final counts = {for (final day in days) day: 0};
+    for (final note in _filtered(widget.notes.search(''), anyTime: true)) {
+      final day = _dayOfNote(note);
+      if (!counts.containsKey(day) || _apart(note)) continue;
+      counts[day] = counts[day]! + 1;
+    }
+    return counts;
+  }
+
   List<Note> _listedOn(DateTime day) => [
     for (final note in _notesOn(day))
       if (!_apart(note)) note,
