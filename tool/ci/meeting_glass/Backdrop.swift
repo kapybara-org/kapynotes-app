@@ -53,4 +53,20 @@ window.contentView = Scene(frame: NSRect(origin: .zero, size: screen.frame.size)
 window.setFrame(screen.frame, display: true)
 window.orderFrontRegardless()
 print("backdrop \(dark ? "dark" : "light") on \(screen.frame)")
+
+// The same picture as the desktop's own, so the menu bar, which the window
+// stays under, shows it too.
+let scene = window.contentView!
+if let rep = scene.bitmapImageRepForCachingDisplay(in: scene.bounds) {
+  scene.cacheDisplay(in: scene.bounds, to: rep)
+  let file = URL(fileURLWithPath: NSTemporaryDirectory() + "kapy292-desktop-\(dark ? "dark" : "light").png")
+  do {
+    try rep.representation(using: .png, properties: [:])?.write(to: file)
+    try NSWorkspace.shared.setDesktopImageURL(file, for: screen, options: [:])
+    print("desktop picture set")
+  } catch {
+    print("desktop picture not set: \(error)")
+  }
+}
+fflush(stdout)
 app.run()

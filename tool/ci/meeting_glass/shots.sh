@@ -47,6 +47,9 @@ launchctl kickstart -k "gui/$(id -u)/com.apple.tccd" 2>/dev/null
 sudo killall tccd 2>/dev/null
 sleep 5
 
+# A crash is written down, not put on screen over the next pictures.
+defaults write com.apple.CrashReporter DialogType none
+
 mkdir -p "$build/state"
 echo light > "$build/state/desk"
 python3 "$here/host.py" "$out" "$build/state" "$build/pointer" > "$out/host.txt" 2>&1 &
@@ -76,7 +79,12 @@ for desk in light dark; do
   for _ in $(seq 60); do pgrep -qx screencapture || break; sleep 1; done
   pkill -f "$APP/Contents/MacOS/" 2>/dev/null
   pkill -f "$build/backdrop" 2>/dev/null
-  cat "$out/$desk.txt" "$out/$desk.err"
+  for report in "$HOME"/Library/Logs/DiagnosticReports/*Kapy* /Library/Logs/DiagnosticReports/*Kapy*; do
+    [ -f "$report" ] && cp "$report" "$out/crash-$desk-$(basename "$report")"
+  done
+  grep -v 'Resize timed out' "$out/$desk.txt"
+  echo "Resize timed out: $(grep -c 'Resize timed out' "$out/$desk.txt") times"
+  cat "$out/$desk.err"
   echo "== $desk: $run"
   [ "$run" = passed ] || result=failed
   sleep 2

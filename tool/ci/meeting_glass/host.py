@@ -11,6 +11,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 OUT, STATE, POINTER = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -48,7 +49,7 @@ class Host(BaseHTTPRequestHandler):
                 subprocess.run(["screencapture", "-x", os.path.join(OUT, name + ".png")], check=True, timeout=30)
                 with open(os.path.join(OUT, name + ".txt"), "w") as f:
                     f.write(frame + "\n")
-                print(f"shot {name} {frame}", flush=True)
+                print(f"{time.strftime('%H:%M:%S')} shot {name} {frame}", flush=True)
                 return self.answer(200, frame)
             if parts[0] == "window" and len(parts) == 2:
                 name = f"{desk()}-{parts[1]}"

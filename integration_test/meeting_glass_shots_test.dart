@@ -155,55 +155,43 @@ void main() {
       ),
     );
 
-    Future<void> mount(Widget? control) => tester.pumpWidget(
+    // One control for the whole run, as the app has: it hides and shows
+    // again for each look and place, and its view stays put.
+    var look = _Look.black;
+    final lookChanges = ValueNotifier(0);
+    final prefs = MeetingPrefs(_MemoryStore())..offerChatLine = true;
+    final recorder = MeetingRecorder(
+      audio: FakeMeetingAudio(),
+      folders: () => throw StateError('never records here'),
+    );
+    final control = MeetingControl(
+      recorder: recorder,
+      prefs: prefs,
+      copy: (_) async {},
+    );
+    final panel = MeetingControlPanel(
+      control: control,
+      prefs: prefs,
+      glassAllowed: () => look == _Look.glass,
+      glassChanges: lookChanges,
+    );
+
+    final started = DateTime.now();
+    String at() =>
+        '${(DateTime.now().difference(started).inMilliseconds / 1000).toStringAsFixed(1)} s';
+    final slow = <int>[];
+    binding.addTimingsCallback((timings) {
+      for (final timing in timings) {
+        final ms = timing.totalSpan.inMilliseconds;
+        if (ms > 34) slow.add(ms);
+      }
+    });
+
+    await tester.pumpWidget(
       wrapWithView: false,
       ViewCollection(
         views: [
           View(view: main, child: list),
-          ?control,
-        ],
-      ),
-    );
-
-    // The writing pie in the notes list, the window in front.
-    await mount(null);
-    await windowManager.setSize(const Size(380, 340));
-    await windowManager.center();
-    await windowManager.show();
-    await windowManager.focus();
-    await settle(2500);
-    await host('/window/list');
-    await windowManager.hide();
-    await settle();
-
-    var film = false;
-    for (final look in _Look.values) {
-      for (final place in [MeetingPlace.corner, MeetingPlace.topEdge]) {
-        final where = place == MeetingPlace.corner ? 'card' : 'pill';
-        final name = '$where-${look.name}';
-        if (look == _Look.glass && !film) {
-          film = true;
-          await host('/film/flow/45');
-        }
-        final store = _MemoryStore();
-        final prefs = MeetingPrefs(store)
-          ..place = place
-          ..offerChatLine = place == MeetingPlace.corner;
-        final recorder = MeetingRecorder(
-          audio: FakeMeetingAudio(),
-          folders: () => throw StateError('never records here'),
-        );
-        final control = MeetingControl(
-          recorder: recorder,
-          prefs: prefs,
-          copy: (_) async {},
-        );
-        final panel = MeetingControlPanel(
-          control: control,
-          prefs: prefs,
-          glassAllowed: () => look == _Look.glass,
-        );
-        await mount(
           MeetingControlView(
             panel: panel,
             control: control,
@@ -214,21 +202,49 @@ void main() {
             onOpenNote: (_) {},
             onMicrophoneSettings: () {},
             increaseContrast: () => look == _Look.contrast,
-            contrastChanges: const _NoChanges(),
+            contrastChanges: lookChanges,
           ),
-        );
+        ],
+      ),
+    );
+
+    // The writing pie in the notes list, the window in front.
+    await windowManager.setSize(const Size(380, 340));
+    await windowManager.center();
+    await windowManager.show();
+    await windowManager.focus();
+    await settle(2500);
+    await host('/window/list');
+    await windowManager.hide();
+    await settle();
+
+    var film = false;
+    for (final next in _Look.values) {
+      for (final place in [MeetingPlace.corner, MeetingPlace.topEdge]) {
+        look = next;
+        lookChanges.value++;
+        prefs.place = place;
+        final where = place == MeetingPlace.corner ? 'card' : 'pill';
+        final name = '$where-${look.name}';
+        debugPrint('${at()} $name');
+        if (look == _Look.glass && !film) {
+          film = true;
+          await host('/film/flow/50');
+        }
 
         Future<void> shoot(String face) async {
+          slow.clear();
           await settle();
           final frame = await host('/shot/$name-$face');
           debugPrint(
-            '$name-$face: ${control.face.runtimeType}, glass ${panel.glass}, '
-            'at $frame',
+            '${at()} $name-$face: ${control.face.runtimeType}, glass '
+            '${panel.glass}, at $frame; frames over 34 ms in the last '
+            '1.5 s: ${slow.length}${slow.isEmpty ? '' : ', longest ${slow.reduce((a, b) => a > b ? a : b)} ms'}',
           );
         }
 
         recorder.value = const Asked(_call);
-        for (var i = 0; i < 60 && !panel.isShown; i++) {
+        for (var i = 0; i < 100 && !panel.isShown; i++) {
           await settle(100);
         }
         expect(panel.isShown, isTrue, reason: '$name never showed');
@@ -274,25 +290,12 @@ void main() {
 
         control.hover(false);
         control.closeReady();
-        for (var i = 0; i < 40 && panel.isShown; i++) {
+        for (var i = 0; i < 60 && panel.isShown; i++) {
           await settle(100);
         }
-        await mount(null);
-        panel.dispose();
-        control.dispose();
-        recorder.dispose();
+        debugPrint('${at()} $name done, shown ${panel.isShown}');
         await settle(500);
       }
     }
   });
-}
-
-class _NoChanges implements Listenable {
-  const _NoChanges();
-
-  @override
-  void addListener(VoidCallback listener) {}
-
-  @override
-  void removeListener(VoidCallback listener) {}
 }
