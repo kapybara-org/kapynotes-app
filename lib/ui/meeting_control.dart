@@ -1131,13 +1131,40 @@ class _CrossFadeState extends State<_CrossFade>
     value: 1,
     animationBehavior: AnimationBehavior.preserve,
   )..addListener(_faded);
+  late CurvedAnimation _out;
+  late CurvedAnimation _in;
+  late Animation<double> _going;
   Widget? _gone;
   String? _goneKind;
+
+  /// Made once for each [_CrossFade.out] and [_CrossFade.inEnd], never on a
+  /// build: each one listens to [_fade] until it is disposed.
+  void _curves() {
+    _out = CurvedAnimation(parent: _fade, curve: Interval(0, widget.out));
+    _in = CurvedAnimation(
+      parent: _fade,
+      curve: widget.inEnd < 1
+          ? Interval(0, widget.inEnd, curve: Curves.easeIn)
+          : Curves.linear,
+    );
+    _going = ReverseAnimation(_out);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _curves();
+  }
 
   @override
   void didUpdateWidget(_CrossFade oldWidget) {
     super.didUpdateWidget(oldWidget);
     _fade.duration = widget.duration;
+    if (oldWidget.out != widget.out || oldWidget.inEnd != widget.inEnd) {
+      _out.dispose();
+      _in.dispose();
+      _curves();
+    }
     if (oldWidget.kind == widget.kind) return;
     _gone = oldWidget.child;
     _goneKind = oldWidget.kind;
@@ -1156,6 +1183,8 @@ class _CrossFadeState extends State<_CrossFade>
 
   @override
   void dispose() {
+    _out.dispose();
+    _in.dispose();
     _fade.dispose();
     super.dispose();
   }
@@ -1172,27 +1201,14 @@ class _CrossFadeState extends State<_CrossFade>
             top: 0,
             child: IgnorePointer(
               child: ExcludeSemantics(
-                child: FadeTransition(
-                  opacity: ReverseAnimation(
-                    CurvedAnimation(
-                      parent: _fade,
-                      curve: Interval(0, widget.out),
-                    ),
-                  ),
-                  child: gone,
-                ),
+                child: FadeTransition(opacity: _going, child: gone),
               ),
             ),
           ),
         KeyedSubtree(
           key: ValueKey(widget.kind),
           child: FadeTransition(
-            opacity: widget.inEnd < 1
-                ? CurvedAnimation(
-                    parent: _fade,
-                    curve: Interval(0, widget.inEnd, curve: Curves.easeIn),
-                  )
-                : _fade,
+            opacity: _in,
             alwaysIncludeSemantics: true,
             child: widget.child,
           ),

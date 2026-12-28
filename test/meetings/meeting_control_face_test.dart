@@ -2,6 +2,8 @@ import 'package:clock/clock.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/calendar/calendar_model.dart';
+import 'package:flutter/foundation.dart'
+    show FlutterMemoryAllocations, ObjectCreated, ObjectDisposed, ObjectEvent;
 import 'package:flutter/rendering.dart';
 import 'package:kapy_notes/core/meeting_control_panel.dart';
 import 'package:kapy_notes/core/platform.dart';
@@ -397,6 +399,30 @@ void main() {
     expect(strength('Stop'), 1);
     await flow(tester);
     expect(strength('Stop'), 1);
+    await end(tester);
+  });
+
+  testWidgets('an hour of recording leaves no animations piling up behind '
+      'the face', (tester) async {
+    var live = 0;
+    void count(ObjectEvent event) {
+      if (event.object is! CurvedAnimation) return;
+      if (event is ObjectCreated) live++;
+      if (event is ObjectDisposed) live--;
+    }
+
+    FlutterMemoryAllocations.instance.addListener(count);
+    addTearDown(() => FlutterMemoryAllocations.instance.removeListener(count));
+    recorder.value = _recording();
+    await pump(tester);
+    await tester.pump(MeetingControl.startedFor);
+    await flow(tester);
+    await tester.pump(const Duration(seconds: 5));
+    final settled = live;
+    for (var second = 0; second < 60; second++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(live, settled, reason: 'a minute of the time ticking');
     await end(tester);
   });
 
