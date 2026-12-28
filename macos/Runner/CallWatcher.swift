@@ -267,10 +267,15 @@ final class CallWatcher {
 /// front or behind in other languages.
 enum WebKitProcess {
   /// Of [names], the one [process] begins or ends with, the longest when
-  /// more do: "Safari Technology Preview" over "Safari".
+  /// more do: "Safari Technology Preview" over "Safari". Of two as long, the
+  /// one in front: Safari's "Safari Grafik und Medien" isn't an app called
+  /// Medien.
   static func hostName(_ process: String, among names: [String]) -> String? {
-    names.filter { name in
-      !name.isEmpty && name != process && (process.hasPrefix(name) || process.hasSuffix(name))
-    }.max { $0.count < $1.count }
+    names.compactMap { name -> (name: String, fit: Int)? in
+      guard !name.isEmpty, name != process else { return nil }
+      if process.hasPrefix(name) { return (name, name.count * 2 + 1) }
+      if process.hasSuffix(name) { return (name, name.count * 2) }
+      return nil
+    }.max { $0.fit < $1.fit }?.name
   }
 }

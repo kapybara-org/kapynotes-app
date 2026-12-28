@@ -26,7 +26,8 @@ class RunnerTests: XCTestCase {
   }
 
   /// A WebKit process is the app whose name it begins with: Safari's in
-  /// English and in German, the longest name when two fit.
+  /// English and in German, though German's ends with an app's name as long
+  /// as Safari's, and the longest name when two fit.
   func testWebKitProcessWithTheAppsNameInFront() {
     let running = ["Finder", "Graphics", "Medien", "Safari", "Safari Technology Preview"]
     XCTAssertEqual(WebKitProcess.hostName("Safari Graphics and Media", among: running), "Safari")
