@@ -74,9 +74,10 @@ void main() {
   }
 
   // The date leads the row after the way to the list and New (Sanjay, 27
-  // Dec): over the list's pane while it is open, never past the note's
-  // edge, so the tabs still start over the note; shorter as the list
-  // narrows, then at the row's right end.
+  // Dec): over the list's pane while it is open, short of the note's edge
+  // so the tabs still start over the note, and shorter as the list
+  // narrows. Where even its shortest form passes the note's edge, it still
+  // leads, and the tabs give way past it (KAP-1058).
   for (final scale in const [1.0, 1.5, 2.0]) {
     testWidgets('on a Mac the date over the list keeps 8 from the window '
         'buttons and short of the note, at every width of the list, at '
@@ -117,25 +118,29 @@ void main() {
               )
               .first,
         );
+        final back = find.byKey(const ValueKey('day-strip-back'));
+        expect(
+          rect.left,
+          greaterThan(
+            tester.getRect(find.byKey(const ValueKey('page-new'))).right,
+          ),
+          reason: 'the date leads with the list $width wide',
+        );
         expect(
           tab.left,
-          greaterThanOrEqualTo(noteEdge),
-          reason: 'the tabs start over the note with the list $width wide',
+          greaterThan(rect.right),
+          reason: 'the tabs start past the date with the list $width wide',
         );
-        final back = find.byKey(const ValueKey('day-strip-back'));
         if (rect.right <= noteEdge) {
           expect(
-            rect.left,
-            greaterThan(
-              tester.getRect(find.byKey(const ValueKey('page-new'))).right,
-            ),
+            tab.left,
+            greaterThanOrEqualTo(noteEdge),
+            reason: 'the tabs start over the note with the list $width wide',
           );
-          forms.add(back.evaluate().isEmpty ? 'day' : 'arrows');
         } else {
-          // Back at the right end, past the tabs.
-          expect(rect.left, greaterThan(tab.right));
-          forms.add('right');
+          forms.add('past the note');
         }
+        forms.add(back.evaluate().isEmpty ? 'day' : 'arrows');
         // The arrows never stand without the date between them.
         if (back.evaluate().isNotEmpty) {
           expect(tester.getRect(back).right, lessThanOrEqualTo(rect.left));
@@ -147,7 +152,7 @@ void main() {
           );
         }
       }
-      expect(forms, containsAll(['arrows', 'right']));
+      expect(forms, containsAll(['arrows', 'day', 'past the note']));
     });
   }
 }

@@ -2231,7 +2231,7 @@ class KapyTheme {
     chip: Color(0xFFF1F1F1),
     switchOff: Color(0xFFEDEDED),
     hover: Color(0xFFF2F2F2),
-    windowHover: Color(0xFFEFEFEF),
+    windowHover: Color(0xFFEDEDED),
     dayHover: Color(0xFFEDEDED),
     cardHover: Color(0xFFF5F5F5),
     track: Color(0xFFF1F1F1),

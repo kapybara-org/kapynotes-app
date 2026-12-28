@@ -1074,12 +1074,33 @@ class DayNavigator extends StatefulWidget {
 
   /// How wide it stands at rest in [rest] form at the start of the row, in
   /// its capsule, for the widest day and month at the reader's text size.
-  static double restWidth(BuildContext context, DayRest rest) {
+  static double restWidth(BuildContext context, DayRest rest) => _widthOf(
+    context,
+    rest,
+    rest.month
+        ? const ['Wed 30 Sep', 'Wed 30 May', 'Wed 30 Mar', 'Wed 30 Nov']
+        : const ['Wed 30'],
+  );
+
+  /// How wide it stands at rest in [rest] form at the start of the row for
+  /// the day it shows now, as it is drawn.
+  double shownWidth(BuildContext context, DayRest rest) {
+    final shown = picked ?? today;
+    return _widthOf(context, rest, [
+      rest.month
+          ? '${SidebarTimestamp.weekdayAndDay(shown)} '
+                '${SidebarTimestamp.shortMonth(shown)}'
+          : SidebarTimestamp.weekdayAndDay(shown),
+    ]);
+  }
+
+  static double _widthOf(
+    BuildContext context,
+    DayRest rest,
+    List<String> labels,
+  ) {
     var label = 0.0;
-    for (final text
-        in rest.month
-            ? const ['Wed 30 Sep', 'Wed 30 May', 'Wed 30 Mar', 'Wed 30 Nov']
-            : const ['Wed 30']) {
+    for (final text in labels) {
       final painter = TextPainter(
         text: TextSpan(
           text: text,
