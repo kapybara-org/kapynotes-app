@@ -456,109 +456,138 @@ class _SmallMonthState extends State<_SmallMonth> {
           ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: AppSpace.s4),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: AppSpace.s2,
-              children: [
-                Row(
-                  children: [
-                    for (final weekday in region.weekdays)
-                      Expanded(
-                        child: Center(
-                          child: Text(
-                            'MTWTFSS'[weekday - 1],
-                            style: chromeStyle(
-                              size: 11,
-                              line: 14,
-                              weight: AppWeight.regular,
-                              color: palette.textTertiary,
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
+            // At the largest text the days stay whole and apart: no larger
+            // than seven of the widest number fit side by side, 8 apart.
+            child: LayoutBuilder(
+              builder: (context, box) => MediaQuery(
+                data: MediaQuery.of(context).copyWith(
+                  textScaler: calendarFitted(context, box.maxWidth / 7 - 8, [
+                    ('00', small(const Color(0xFF000000))),
+                  ]),
                 ),
-                for (var week = 0; week < weeks; week++)
-                  Builder(
-                    builder: (context) {
-                      final start = DateTime(
-                        first.year,
-                        first.month,
-                        first.day + 7 * week,
-                      );
-                      return Container(
-                        decoration: BoxDecoration(
-                          color: lit != null && sameDay(lit, start)
-                              ? palette.desk.selected
-                              : null,
-                          borderRadius: BorderRadius.circular(AppRadii.control),
-                        ),
-                        child: Row(
+                child: Builder(
+                  builder: (context) {
+                    final cell = 24 * calendarGrowth(context, 12);
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: AppSpace.s2,
+                      children: [
+                        Row(
                           children: [
-                            for (var i = 0; i < 7; i++)
+                            for (final weekday in region.weekdays)
                               Expanded(
-                                child: Builder(
-                                  builder: (context) {
-                                    final date = DateTime(
-                                      start.year,
-                                      start.month,
-                                      start.day + i,
-                                    );
-                                    final isToday = sameDay(date, widget.today);
-                                    final inMonth = date.month == month.month;
-                                    return CalendarTap(
-                                      key: ValueKey(
-                                        'calendar-small-'
-                                        '${date.month}-${date.day}',
-                                      ),
-                                      onTap: () => widget.memory.showDay(date),
-                                      label: longDate(date),
-                                      radius: AppRadii.pill,
-                                      hoverColor: palette.desk.hover,
-                                      child: SizedBox(
-                                        height: 24,
-                                        child: Center(
-                                          child: isToday
-                                              ? Container(
-                                                  width: 24,
-                                                  height: 24,
-                                                  alignment: Alignment.center,
-                                                  decoration: BoxDecoration(
-                                                    color: palette.accentFill,
-                                                    shape: BoxShape.circle,
-                                                  ),
-                                                  child: Text(
-                                                    '${date.day}',
-                                                    style: small(
-                                                      palette.onAccent,
-                                                      weight: AppWeight.medium,
-                                                    ),
-                                                  ),
-                                                )
-                                              : Opacity(
-                                                  opacity: inMonth ? 1 : 0.6,
-                                                  child: Text(
-                                                    '${date.day}',
-                                                    style: small(
-                                                      inMonth
-                                                          ? palette.textPrimary
-                                                          : palette
-                                                                .textTertiary,
-                                                    ),
-                                                  ),
-                                                ),
-                                        ),
-                                      ),
-                                    );
-                                  },
+                                child: Center(
+                                  child: Text(
+                                    'MTWTFSS'[weekday - 1],
+                                    style: TextRole.label.inColor(
+                                      palette.textTertiary,
+                                      touch: false,
+                                    ),
+                                  ),
                                 ),
                               ),
                           ],
                         ),
-                      );
-                    },
-                  ),
-              ],
+                        for (var week = 0; week < weeks; week++)
+                          Builder(
+                            builder: (context) {
+                              final start = DateTime(
+                                first.year,
+                                first.month,
+                                first.day + 7 * week,
+                              );
+                              return Container(
+                                decoration: BoxDecoration(
+                                  color: lit != null && sameDay(lit, start)
+                                      ? palette.desk.selected
+                                      : null,
+                                  borderRadius: BorderRadius.circular(
+                                    AppRadii.control,
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    for (var i = 0; i < 7; i++)
+                                      Expanded(
+                                        child: Builder(
+                                          builder: (context) {
+                                            final date = DateTime(
+                                              start.year,
+                                              start.month,
+                                              start.day + i,
+                                            );
+                                            final isToday = sameDay(
+                                              date,
+                                              widget.today,
+                                            );
+                                            final inMonth =
+                                                date.month == month.month;
+                                            return CalendarTap(
+                                              key: ValueKey(
+                                                'calendar-small-'
+                                                '${date.month}-${date.day}',
+                                              ),
+                                              onTap: () =>
+                                                  widget.memory.showDay(date),
+                                              label: longDate(date),
+                                              radius: AppRadii.pill,
+                                              hoverColor: palette.desk.hover,
+                                              child: SizedBox(
+                                                height: cell,
+                                                child: Center(
+                                                  child: isToday
+                                                      ? Container(
+                                                          width: cell,
+                                                          height: cell,
+                                                          alignment:
+                                                              Alignment.center,
+                                                          decoration:
+                                                              BoxDecoration(
+                                                                color: palette
+                                                                    .accentFill,
+                                                                shape: BoxShape
+                                                                    .circle,
+                                                              ),
+                                                          child: Text(
+                                                            '${date.day}',
+                                                            style: small(
+                                                              palette.onAccent,
+                                                              weight: AppWeight
+                                                                  .medium,
+                                                            ),
+                                                          ),
+                                                        )
+                                                      : Opacity(
+                                                          opacity: inMonth
+                                                              ? 1
+                                                              : 0.6,
+                                                          child: Text(
+                                                            '${date.day}',
+                                                            style: small(
+                                                              inMonth
+                                                                  ? palette
+                                                                        .textPrimary
+                                                                  : palette
+                                                                        .textTertiary,
+                                                            ),
+                                                          ),
+                                                        ),
+                                                ),
+                                              ),
+                                            );
+                                          },
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                      ],
+                    );
+                  },
+                ),
+              ),
             ),
           ),
         ],

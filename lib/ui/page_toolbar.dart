@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart' show kMiddleMouseButton;
-import 'package:flutter/rendering.dart' show RenderPositionedBox;
+import 'package:flutter/rendering.dart'
+    show RenderPositionedBox, RenderProxyBox;
 import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:material_ui/material_ui.dart';
 
@@ -80,6 +81,13 @@ abstract interface class ToolbarCrumb {
   /// The least width of its shortest form, which it takes with less room
   /// than [leastWidth] gives, before the page's own actions say their least.
   double shortestWidth(BuildContext context);
+
+  /// The least width of its large form, at the page name's size, which it
+  /// takes only while the row's right end stands whole beside it, so it
+  /// steps down once as the row narrows, before anything else gives way.
+  /// None where it has one size, as Calendar's title, which takes its
+  /// longest form that fits instead.
+  double? largeWidth(BuildContext context);
 }
 
 /// The window's one toolbar row over the page (Liquid Glass, Final M1): the
@@ -220,7 +228,7 @@ class PageToolbar extends StatelessWidget {
   final List<Widget>? actions;
 
   /// The row: 14 above and below a 36 capsule.
-  static const double height = 64;
+  static const double height = WindowChrome.rowHeight;
 
   /// From the page's edges to the row's ends.
   static const double inset = 16;
@@ -740,6 +748,17 @@ class PageToolbar extends StatelessWidget {
         // the list, less the room the tabs keep at each stage, or with the
         // tabs and the way back to the list in a row of their own, all of
         // it.
+        // A pane open under the row's first line, over where the way to
+        // the list would lead the second, leaves them nowhere else: there
+        // they keep the first line with the calculator, the calendar and
+        // Kapy AI in More, rather than all of them in sight (KAP-1038).
+        final secondLineCovered =
+            ownRow &&
+            constraints.maxWidth -
+                    inset -
+                    _pastPane(context) -
+                    _listButtonsWidth(offersNew: true) <
+                SidePanelDock.coveredUnderRowOf(context);
         final listStays =
             !listVisible &&
             _listKeepsFirstLine(
@@ -755,9 +774,19 @@ class PageToolbar extends StatelessWidget {
                           _listButtonsWidth(offersNew: create != null) -
                           8 >=
                       _pathRightEndLeast(context, dated: date != null) +
-                          [calculations, assistant].nonNulls.length *
-                              (CapsuleButton.width + 2),
+                          (secondLineCovered
+                              ? 0
+                              : [calculations, assistant].nonNulls.length *
+                                    (CapsuleButton.width + 2)),
             );
+        if (ownRow) {
+          SidePanelDock.keepRowClear(
+            context,
+            below && !listVisible && !listStays && secondLineCovered
+                ? rowHeight + tabsRowHeight(context)
+                : 0,
+          );
+        }
         final trailingRoom = below
             ? math.max(
                 0.0,
@@ -914,6 +943,13 @@ class PageToolbar extends StatelessWidget {
     final updates = this.updates;
     final folded = RowFold.of(context);
     final right = _right(context);
+    final whole = _RowWhole();
+    final crumbLarge = switch (crumb) {
+      final ToolbarCrumb measured when tabs == null => measured.largeWidth(
+        context,
+      ),
+      _ => null,
+    };
     return Padding(
       padding: EdgeInsets.only(
         // Past the list's pane, the row starts at the page's edge.
@@ -943,7 +979,16 @@ class PageToolbar extends StatelessWidget {
                       ? const SizedBox.shrink()
                       : tabs != null
                       ? _BesideDay(child: tabs)
-                      : FadesUnder(child: crumb ?? _pathOf(pathWidth)),
+                      : FadesUnder(
+                          child: switch ((crumb, crumbLarge)) {
+                            (final crumb?, final large?) => _CrumbRoom(
+                              whole: whole,
+                              large: large,
+                              child: crumb,
+                            ),
+                            _ => crumb ?? _pathOf(pathWidth),
+                          },
+                        ),
                 ),
               ),
             ),
@@ -1002,16 +1047,19 @@ class PageToolbar extends StatelessWidget {
                     members.length,
                     actions?.length,
                   ),
-                  builder: (context, stage) => Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: _trailing(
-                      width,
-                      day: leads == null ? date : null,
-                      split: RowFold.split(context),
-                      folded: folded,
-                      stage: _TrailingStage.values[stage],
-                    ),
-                  ),
+                  builder: (context, stage) {
+                    whole.value = stage == _TrailingStage.whole.index;
+                    return Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: _trailing(
+                        width,
+                        day: leads == null ? date : null,
+                        split: RowFold.split(context),
+                        folded: folded,
+                        stage: _TrailingStage.values[stage],
+                      ),
+                    );
+                  },
                 ),
               ),
             ),
@@ -1953,6 +2001,79 @@ enum _TrailingStage {
   /// date, so its actions keep their count (rc-log741 add.8).
   crumbShort,
   actionsLeast,
+}
+
+/// Whether the row's right end, laid out before the row's start, stands in
+/// its whole form.
+class _RowWhole {
+  bool value = true;
+}
+
+/// A [ToolbarCrumb]'s room: all the row leaves while its right end stands
+/// whole, and otherwise less than its large form takes, so it steps down
+/// once as the row narrows and stays down while the right end gives way.
+class _CrumbRoom extends SingleChildRenderObjectWidget {
+  const _CrumbRoom({
+    required this.whole,
+    required this.large,
+    required super.child,
+  });
+
+  final _RowWhole whole;
+  final double large;
+
+  @override
+  _RenderCrumbRoom createRenderObject(BuildContext context) =>
+      _RenderCrumbRoom(whole, large);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderCrumbRoom renderObject) {
+    renderObject
+      ..whole = whole
+      ..large = large;
+  }
+}
+
+class _RenderCrumbRoom extends RenderProxyBox {
+  _RenderCrumbRoom(this._whole, this._large);
+
+  _RowWhole _whole;
+  set whole(_RowWhole value) {
+    if (identical(value, _whole)) return;
+    _whole = value;
+    markNeedsLayout();
+  }
+
+  double _large;
+  set large(double value) {
+    if (value == _large) return;
+    _large = value;
+    markNeedsLayout();
+  }
+
+  BoxConstraints _room(BoxConstraints constraints) => _whole.value
+      ? constraints
+      : constraints.copyWith(
+          maxWidth: math.max(
+            constraints.minWidth,
+            math.min(constraints.maxWidth, _large - 1),
+          ),
+        );
+
+  @override
+  Size computeDryLayout(covariant BoxConstraints constraints) =>
+      child?.getDryLayout(_room(constraints)) ?? constraints.smallest;
+
+  @override
+  void performLayout() {
+    final child = this.child;
+    if (child == null) {
+      size = constraints.smallest;
+      return;
+    }
+    child.layout(_room(constraints), parentUsesSize: true);
+    size = constraints.constrain(child.size);
+  }
 }
 
 /// The page's day leading the row in [rest] form ([DayLeads]). Coming from

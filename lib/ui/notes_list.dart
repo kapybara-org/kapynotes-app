@@ -31,7 +31,7 @@ import 'notes_grouping.dart';
 import 'sidebar.dart' show archiveIcon, hiddenIcon, trashIcon;
 import 'tag_colours.dart';
 import 'tag_ui.dart';
-import 'tasks/task_marks.dart' show metaStyle, uiStyle;
+import 'tasks/task_marks.dart' show uiStyle;
 
 /// What a note can hold besides words, in the order the media filter lists
 /// them.
@@ -378,19 +378,21 @@ class PhoneCardFace extends StatelessWidget {
             note.name,
             maxLines: titleLines(context),
             overflow: TextOverflow.ellipsis,
-            style: uiStyle(16, 20, FontWeight.w500, palette.textPrimary),
+            style: TextRole.row.inColor(
+              palette.textPrimary,
+              line: 20,
+              touch: true,
+            ),
           ),
           const SizedBox(height: 2),
           Text(
             glance.carded ?? '',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: uiStyle(
-              13,
-              18,
-              FontWeight.w400,
+            style: TextRole.body.inColor(
               palette.textSecondary,
               tabular: true,
+              touch: false,
             ),
           ),
           const SizedBox(height: 14),
@@ -463,7 +465,7 @@ class _MetaRow extends StatelessWidget {
     final ink = selected ? palette.textSecondary : palette.textTertiary;
     final style = DefaultTextStyle.of(
       context,
-    ).style.merge(uiStyle(12, 16, FontWeight.w400, ink, tabular: true));
+    ).style.merge(TextRole.secondary.inColor(ink, tabular: true, touch: false));
     final direction = Directionality.of(context);
     final scaler = MediaQuery.textScalerOf(context);
     final flags = [
@@ -659,20 +661,12 @@ class NoteListRowFace extends StatelessWidget {
 
   /// The name's and the time's type: 13/18 and 12/16 beside a pointer, and
   /// on a tablet 15/20 and 13/18.
-  static TextStyle nameStyle(Color color, {bool open = false}) => chromeStyle(
-    size: AppPlatform.hasPointer ? 13 : 15,
-    line: AppPlatform.hasPointer ? 18 : 20,
-    weight: open ? AppWeight.medium : AppWeight.regular,
-    color: color,
-  );
+  static TextStyle nameStyle(Color color, {bool open = false}) => TextRole.body
+      .inColor(color, weight: open ? AppWeight.medium : AppWeight.regular);
 
-  static TextStyle timeStyle(Color color, {bool medium = false}) => chromeStyle(
-    size: AppPlatform.hasPointer ? 12 : 13,
-    line: AppPlatform.hasPointer ? 16 : 18,
-    weight: medium ? AppWeight.medium : AppWeight.regular,
-    color: color,
-    tabular: true,
-  );
+  static TextStyle timeStyle(Color color, {bool medium = false}) => TextRole
+      .meta
+      .inColor(color, weight: medium ? AppWeight.medium : AppWeight.regular);
 
   /// What a note's mark says it is, at a desktop row's start: a drawing, a
   /// recording, or words.
@@ -949,12 +943,12 @@ class NoteListRowFace extends StatelessWidget {
       Text(
         date,
         maxLines: 1,
-        style: chromeStyle(
-          size: 13,
-          line: 16,
+        style: TextRole.meta.inColor(
+          palette.textTertiary,
           weight: AppWeight.axisOf(FontWeight.w400),
-          color: palette.textTertiary,
           tabular: true,
+          line: 16,
+          touch: true,
         ),
       ),
       size: 13,
@@ -1044,15 +1038,16 @@ class NoteListRowFace extends StatelessWidget {
                           ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: metaStyle(
-                            14,
-                            20,
+                          style: TextRole.row.inColor(
                             note.isEmpty
                                 ? palette.textTertiary
                                 : onPage && snippet == null && glance.figure
                                 ? palette.textPrimary
                                 : palette.textSecondary,
+                            weight: AppWeight.regular,
+                            line: 20,
                             tabular: true,
+                            touch: false,
                           ),
                         ),
                       ),
@@ -1547,14 +1542,23 @@ class PhoneDrawingRowFace extends StatelessWidget {
                   note.name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: uiStyle(17, 22, FontWeight.w400, palette.textPrimary),
+                  style: TextRole.title.inColor(
+                    palette.textPrimary,
+                    weight: AppWeight.regular,
+                    touch: true,
+                  ),
                 ),
                 const SizedBox(height: 2),
                 Text(
                   date,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: metaStyle(13, 16, palette.textTertiary, tabular: true),
+                  style: TextRole.body.inColor(
+                    palette.textTertiary,
+                    line: 16,
+                    tabular: true,
+                    touch: false,
+                  ),
                 ),
               ],
             ),
@@ -1623,7 +1627,7 @@ class _ViewAllLinkState extends State<ViewAllLink> {
               Text(
                 'View all',
                 style: phone
-                    ? uiStyle(13, 16, FontWeight.w400, ink)
+                    ? TextRole.body.inColor(ink, line: 16, touch: false)
                     : uiStyle(AppTypeScale.small, 16, FontWeight.w400, ink),
               ),
               SizedBox(width: phone ? 4 : 2),
@@ -1719,11 +1723,9 @@ class NotesGroupHeading extends StatefulWidget {
     CalcPalette palette, {
     bool strong = false,
     bool section = false,
-  }) => chromeStyle(
-    size: AppPlatform.hasPointer ? 12 : 13,
-    line: AppPlatform.hasPointer ? 16 : 18,
+  }) => TextRole.groupHeading.inColor(
+    strong ? palette.textSecondary : palette.textTertiary,
     weight: strong || section ? AppWeight.medium : AppWeight.regular,
-    color: strong ? palette.textSecondary : palette.textTertiary,
     tabular: true,
   );
 
@@ -2592,7 +2594,7 @@ class _NotesFilterState extends State<_NotesFilter> {
   Widget build(BuildContext context) {
     final palette = context.palette;
     if (widget.phone) {
-      final pill = uiStyle(15, 20, FontWeight.w400, palette.paperColor);
+      final pill = TextRole.body.inColor(palette.paperColor, touch: true);
       final (:text, :dot) = _label();
       return Semantics(
         button: true,
@@ -2816,11 +2818,9 @@ class _TagPill extends StatelessWidget {
                   TagDot(tagColourOf(tag.colour.v), size: 8),
                   Text(
                     tag.name.v,
-                    style: uiStyle(
-                      15,
-                      20,
-                      FontWeight.w400,
+                    style: TextRole.body.inColor(
                       on ? palette.tonalForeground : palette.textPrimary,
+                      touch: true,
                     ),
                   ),
                 ],
@@ -2964,13 +2964,7 @@ class _FilterMenu extends StatelessWidget {
                     ? null
                     : Text(
                         hiddenShortcut,
-                        style: TextStyle(
-                          fontFamily: AppFonts.ui,
-                          fontFamilyFallback: AppFonts.uiFallback,
-                          fontSize: 11,
-                          height: 14 / 11,
-                          color: palette.textTertiary,
-                        ),
+                        style: TextRole.label.style(palette, touch: false),
                       ),
               ),
             ],
@@ -3834,7 +3828,7 @@ class _FilterPopoverState extends State<_FilterPopover> {
     padding: const EdgeInsets.fromLTRB(12, 14, 12, 6),
     child: Text(
       text,
-      style: uiStyle(12, 16, FontWeight.w400, context.palette.textTertiary),
+      style: TextRole.meta.inColor(context.palette.textTertiary, touch: false),
     ),
   );
 

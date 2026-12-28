@@ -103,12 +103,7 @@ class RepeatPageHead extends StatelessWidget {
                       ),
                       Text(
                         back,
-                        style: chromeStyle(
-                          weight: AppWeight.regular,
-                          size: phone ? 15 : 13,
-                          line: phone ? 20 : 17,
-                          color: palette.accentText,
-                        ),
+                        style: TextRole.control.inColor(palette.accentText),
                       ),
                     ],
                   ),
@@ -118,15 +113,7 @@ class RepeatPageHead extends StatelessWidget {
           ),
           Semantics(
             header: true,
-            child: Text(
-              title,
-              style: chromeStyle(
-                size: phone ? 17 : 13,
-                line: phone ? 22 : 17,
-                weight: AppWeight.semibold,
-                color: palette.textPrimary,
-              ),
-            ),
+            child: Text(title, style: TextRole.heading.style(palette)),
           ),
         ],
       ),
@@ -175,12 +162,7 @@ class RepeatList extends StatelessWidget {
               Expanded(
                 child: Text(
                   label,
-                  style: chromeStyle(
-                    weight: AppWeight.regular,
-                    size: 15,
-                    line: 20,
-                    color: palette.textPrimary,
-                  ),
+                  style: TextRole.control.style(palette, touch: true),
                 ),
               ),
               if (chosen)

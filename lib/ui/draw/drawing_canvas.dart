@@ -966,13 +966,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
           if (edited != null && shapes > 0)
             Text(
               '$edited · $shapes ${shapes == 1 ? 'shape' : 'shapes'}',
-              style: chromeStyle(
-                size: 12,
-                line: 16,
-                weight: AppWeight.regular,
-                color: palette.textTertiary,
-                tabular: true,
-              ),
+              style: TextRole.meta.style(palette, touch: false),
             ),
         ],
       ),
@@ -1147,12 +1141,11 @@ class DrawingCanvasState extends State<DrawingCanvas> {
             minimumSize: Size(52, extent),
             padding: const EdgeInsets.symmetric(horizontal: 10),
             foregroundColor: palette.textPrimary,
-            textStyle: chromeStyle(
-              size: 12,
-              line: 16,
+            textStyle: TextRole.secondary.inColor(
+              palette.textPrimary,
               weight: AppWeight.semibold,
-              color: palette.textPrimary,
               tabular: true,
+              touch: false,
             ),
           ),
           child: Text('${(_zoom * 100).round()}%'),
@@ -1258,13 +1251,7 @@ class _StylePanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final label = TextStyle(
-      fontSize: 12,
-      height: 16 / 12,
-      fontWeight: AppWeight.font(AppWeight.regular),
-      fontVariations: AppWeight.wght(AppWeight.regular, size: 12),
-      color: palette.textTertiary,
-    );
+    final label = TextRole.meta.style(palette, touch: false);
     return _DockSurface(
       width: 262,
       child: Padding(
@@ -1372,17 +1359,11 @@ class _StylePanel extends StatelessWidget {
                                   name,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: AppWeight.font(
-                                      AppWeight.regular,
-                                    ),
-                                    fontVariations: AppWeight.wght(
-                                      AppWeight.regular,
-                                    ),
-                                    color: option == width
+                                  style: TextRole.control.inColor(
+                                    option == width
                                         ? palette.tonalForeground
                                         : palette.textPrimary,
+                                    touch: false,
                                   ),
                                 ),
                               ),
@@ -1406,7 +1387,11 @@ class _EmptyHint extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final style = TextStyle(color: context.palette.textTertiary, fontSize: 13);
+    final style = TextRole.body.style(
+      context.palette,
+      color: context.palette.textTertiary,
+      touch: false,
+    );
     final touch = !AppPlatform.hasPointer;
     final zoom = (AppPlatform.isMacOS || AppPlatform.isIOS) ? '⌘' : 'Ctrl';
     final phrases = touch

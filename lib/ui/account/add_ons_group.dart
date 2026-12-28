@@ -124,12 +124,7 @@ class _AddOnRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final touch = !AppPlatform.hasPointer;
-    final quiet = chromeStyle(
-      size: touch ? 14 : 12,
-      line: 16,
-      weight: AppWeight.regular,
-      color: palette.textTertiary,
-    );
+    final quiet = TextRole.secondary.inColor(palette.textTertiary);
     final bonus = plan.storageBytes - proStorageBytes;
     final credit = plan.speechCreditSeconds;
     final full = _storage && plan.isPro && !billing.canAddStorage;
@@ -280,12 +275,7 @@ class _TalkTimeRow extends StatelessWidget {
           const SizedBox(width: 6),
           Text(
             'With Pro',
-            style: chromeStyle(
-              size: touch ? 14 : 12,
-              line: 16,
-              weight: AppWeight.regular,
-              color: palette.textTertiary,
-            ),
+            style: TextRole.secondary.inColor(palette.textTertiary),
           ),
         ],
       );

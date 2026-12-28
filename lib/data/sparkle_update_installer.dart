@@ -34,6 +34,10 @@ class SparkleUpdateInstaller implements UpdateInstaller {
   @override
   bool get quitsTheApp => true;
 
+  /// Sparkle finds the release in its own appcast.
+  @override
+  bool hasPackageFor(AvailableUpdate update) => true;
+
   @override
   Future<StagedUpdate> download(
     AvailableUpdate update, {

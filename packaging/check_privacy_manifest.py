@@ -37,6 +37,7 @@ KEYS = {
     # Token read from asc's own privacy tests: the web catalog it names above
     # was unreachable the day this was added.
     "PURCHASE_HISTORY": "NSPrivacyCollectedDataTypePurchaseHistory",
+    "PRODUCT_INTERACTION": "NSPrivacyCollectedDataTypeProductInteraction",
 }
 
 

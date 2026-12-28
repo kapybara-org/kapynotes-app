@@ -1781,14 +1781,15 @@ class _SettingsDialogState extends State<SettingsDialog>
     final dark = palette.brightness == Brightness.dark;
     // A fixed size keeps the dialog from resizing under the pointer as
     // sections of different lengths are chosen; a small window takes all but
-    // a margin of itself.
+    // a margin of itself, less above and below, where the margin left the
+    // top of the page's filled New showing over the dialog.
     final width = math.min(_dialogWidth, media.width - 40);
-    final height = math.min(_dialogHeight, media.height - 40);
+    final height = math.min(_dialogHeight, media.height - 32);
     final paned = width >= _railBreakpoint;
     const corners = BorderRadius.all(Radius.circular(AppRadii.surface));
 
     return Dialog(
-      insetPadding: const EdgeInsets.all(20),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
       backgroundColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,
       shadowColor: Colors.transparent,

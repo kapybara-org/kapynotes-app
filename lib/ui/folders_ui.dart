@@ -59,12 +59,11 @@ TextStyle _phoneTitle(CalcPalette palette) =>
     _chrome(AppTypeScale.row, 22, FontWeight.w400, palette.textPrimary);
 
 /// A phone tree row's count or date: quiet, with figures of one width.
-TextStyle _phoneMeta(CalcPalette palette) => chromeStyle(
-  size: 13,
-  line: 16,
-  weight: AppWeight.regular,
-  color: palette.textQuiet,
+TextStyle _phoneMeta(CalcPalette palette) => TextRole.meta.inColor(
+  palette.textQuiet,
   tabular: true,
+  line: 16,
+  touch: true,
 );
 
 /// The first line of a phone tree row's words, as tall as the reader's text
@@ -2299,12 +2298,12 @@ class _AddNotesPanelState extends State<AddNotesPanel> {
                   Text(
                     date,
                     maxLines: 1,
-                    style: chromeStyle(
-                      size: 13,
-                      line: 16,
+                    style: TextRole.meta.inColor(
+                      palette.textTertiary,
                       weight: AppWeight.axisOf(FontWeight.w400),
-                      color: palette.textTertiary,
                       tabular: true,
+                      line: 16,
+                      touch: true,
                     ),
                   ),
                 ],

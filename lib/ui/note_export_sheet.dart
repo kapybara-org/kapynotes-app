@@ -86,13 +86,8 @@ Future<void> runNoteExport(
   }
 }
 
-TextStyle _titleStyle(CalcPalette palette) => TextStyle(
-  fontSize: 17,
-  height: 22 / 17,
-  fontWeight: AppWeight.font(AppWeight.semibold),
-  fontVariations: AppWeight.wght(AppWeight.semibold),
-  color: palette.textPrimary,
-);
+TextStyle _titleStyle(CalcPalette palette) =>
+    TextRole.title.style(palette, touch: true);
 
 class _DesktopChooser extends StatelessWidget {
   const _DesktopChooser();
@@ -139,12 +134,8 @@ class _PhoneChooserState extends State<_PhoneChooser> {
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(AppRadii.control),
     );
-    TextStyle label(Color color) => chromeStyle(
-      size: 15,
-      line: 20,
-      weight: AppWeight.regular,
-      color: color,
-    );
+    TextStyle label(Color color) =>
+        TextRole.control.inColor(color, touch: true);
     void pick({required bool share}) =>
         Navigator.of(context).pop(NoteExportChoice(_format, share: share));
     return SingleChildScrollView(
@@ -243,14 +234,7 @@ class _FormatRow extends StatelessWidget {
           child: Row(
             children: [
               Expanded(
-                child: Text(
-                  format.label,
-                  style: TextStyle(
-                    fontSize: phone ? 15 : 13,
-                    height: phone ? 20 / 15 : 18 / 13,
-                    color: palette.textPrimary,
-                  ),
-                ),
+                child: Text(format.label, style: TextRole.body.style(palette)),
               ),
               if (selected ?? false)
                 KapyIcon(

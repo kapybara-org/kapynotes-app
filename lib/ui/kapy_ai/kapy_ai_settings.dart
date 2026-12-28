@@ -156,11 +156,21 @@ class KapyDefaultModelButton extends StatelessWidget {
                 Expanded(
                   child: Text(
                     kapyDefaultModelLabel(model),
-                    style: kapyText(13, 16, palette.textPrimary),
+                    style: TextRole.body.inColor(
+                      palette.textPrimary,
+                      line: 16,
+                      touch: false,
+                    ),
                   ),
                 ),
                 if (_tag(model) case final tag?)
-                  Text(tag, style: kapyText(12, 16, palette.textTertiary)),
+                  Text(
+                    tag,
+                    style: TextRole.meta.inColor(
+                      palette.textTertiary,
+                      touch: false,
+                    ),
+                  ),
               ],
             ),
           ),
@@ -492,7 +502,10 @@ class _KapyAccountRowState extends State<KapyAccountRow> {
               Expanded(
                 child: Text(
                   'Kept only on this $thisDeviceWord, never synced',
-                  style: kapyText(12, 16, palette.textTertiary),
+                  style: TextRole.meta.inColor(
+                    palette.textTertiary,
+                    touch: false,
+                  ),
                 ),
               ),
               const SizedBox(width: 10),

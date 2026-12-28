@@ -1469,12 +1469,7 @@ class _CommandMenuState extends State<CommandMenu> {
   Widget _phoneField(CalcPalette palette) {
     final picker = _picker;
     final android = AppPlatform.isAndroid;
-    final style = chromeStyle(
-      size: 15,
-      line: 20,
-      weight: AppWeight.regular,
-      color: palette.textPrimary,
-    );
+    final style = TextRole.body.inColor(palette.textPrimary, touch: true);
     void close() => unawaited(Navigator.of(context).maybePop());
     return Padding(
       padding: EdgeInsets.fromLTRB(android ? 4 : 20, 12, 20, 5),
@@ -1557,11 +1552,9 @@ class _CommandMenuState extends State<CommandMenu> {
               ),
               child: Text(
                 'Cancel',
-                style: chromeStyle(
-                  size: 15,
-                  line: 20,
-                  weight: AppWeight.regular,
-                  color: palette.textSecondary,
+                style: TextRole.body.inColor(
+                  palette.textSecondary,
+                  touch: true,
                 ),
               ),
             ),
@@ -1612,13 +1605,11 @@ class _CommandMenuState extends State<CommandMenu> {
                           heightFactor: 1,
                           child: Text(
                             scope.label,
-                            style: chromeStyle(
-                              size: 13,
-                              line: 18,
-                              weight: AppWeight.regular,
-                              color: scope == _scope
+                            style: TextRole.body.inColor(
+                              scope == _scope
                                   ? palette.textPrimary
                                   : palette.textSecondary,
+                              touch: false,
                             ),
                           ),
                         ),
@@ -1690,11 +1681,11 @@ class _CommandMenuState extends State<CommandMenu> {
 
   Widget _searchField(CalcPalette palette, {required double height}) {
     final picker = _picker;
-    final style = chromeStyle(
-      size: 16,
-      line: 20,
+    final style = TextRole.row.inColor(
+      palette.textPrimary,
       weight: AppWeight.regular,
-      color: palette.textPrimary,
+      line: 20,
+      touch: true,
     );
     return Container(
       height: height,
@@ -1717,11 +1708,9 @@ class _CommandMenuState extends State<CommandMenu> {
               ),
               child: Text(
                 'Tag note · ${widget.tagNote!.name}',
-                style: chromeStyle(
-                  size: 12,
-                  line: 16,
-                  weight: AppWeight.regular,
-                  color: palette.textPrimary,
+                style: TextRole.secondary.inColor(
+                  palette.textPrimary,
+                  touch: false,
                 ),
               ),
             ),
@@ -1790,12 +1779,7 @@ class _CommandMenuState extends State<CommandMenu> {
           heading,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: chromeStyle(
-            size: phone ? 13 : 12,
-            line: phone ? 18 : 16,
-            weight: AppWeight.regular,
-            color: palette.textTertiary,
-          ),
+          style: TextRole.meta.inColor(palette.textTertiary, touch: phone),
         ),
       );
     }
@@ -1908,18 +1892,20 @@ class _CommandMenuState extends State<CommandMenu> {
                                 OpenTaskChoice() when phone => terms,
                                 _ => const [],
                               },
-                              chromeStyle(
-                                size: phone ? 16 : 14,
-                                line: phone ? 22 : 18,
-                                weight: AppWeight.regular,
-                                color: line.muted || done
-                                    ? palette.textSecondary
-                                    : palette.textPrimary,
-                              ).copyWith(
-                                decoration: done
-                                    ? TextDecoration.lineThrough
-                                    : null,
-                              ),
+                              TextRole.row
+                                  .inColor(
+                                    line.muted || done
+                                        ? palette.textSecondary
+                                        : palette.textPrimary,
+                                    weight: AppWeight.regular,
+                                    line: phone ? 22 : 18,
+                                    touch: phone,
+                                  )
+                                  .copyWith(
+                                    decoration: done
+                                        ? TextDecoration.lineThrough
+                                        : null,
+                                  ),
                               palette,
                               weight: phone
                                   ? AppWeight.semibold
@@ -1940,11 +1926,9 @@ class _CommandMenuState extends State<CommandMenu> {
                               widget.taskLabel(task),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: chromeStyle(
-                                size: 13,
-                                line: 18,
-                                weight: AppWeight.regular,
-                                color: palette.textSecondary,
+                              style: TextRole.body.inColor(
+                                palette.textSecondary,
+                                touch: false,
                               ),
                             ),
                           ),
@@ -1984,12 +1968,10 @@ class _CommandMenuState extends State<CommandMenu> {
                     if (trailing != null)
                       Text(
                         trailing,
-                        style: chromeStyle(
-                          size: phone ? 13 : 12,
+                        style: TextRole.meta.inColor(
+                          palette.textTertiary,
                           line: 16,
-                          weight: AppWeight.regular,
-                          color: palette.textTertiary,
-                          tabular: true,
+                          touch: phone,
                         ),
                       ),
                   ],
@@ -2087,23 +2069,19 @@ class _CommandMenuState extends State<CommandMenu> {
                           label,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: chromeStyle(
-                            size: 14,
-                            line: 18,
+                          style: TextRole.row.inColor(
+                            palette.textPrimary,
                             weight: AppWeight.regular,
-                            color: palette.textPrimary,
+                            touch: false,
                           ),
                         ),
                       ),
                       if (count != null)
                         Text(
                           count,
-                          style: chromeStyle(
-                            size: 12,
-                            line: 16,
-                            weight: AppWeight.regular,
-                            color: palette.textTertiary,
-                            tabular: true,
+                          style: TextRole.meta.inColor(
+                            palette.textTertiary,
+                            touch: false,
                           ),
                         ),
                       SizedBox(
@@ -2132,11 +2110,9 @@ class _CommandMenuState extends State<CommandMenu> {
                     padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
                     child: Text(
                       'Shared note: your tags and their colours show only to you.',
-                      style: chromeStyle(
-                        size: 12,
-                        line: 16,
-                        weight: AppWeight.regular,
-                        color: palette.textTertiary,
+                      style: TextRole.meta.inColor(
+                        palette.textTertiary,
+                        touch: false,
                       ),
                     ),
                   ),
@@ -2168,11 +2144,9 @@ class _CommandMenuState extends State<CommandMenu> {
                     child: Text(
                       problem,
                       key: const ValueKey('tag-picker-problem'),
-                      style: chromeStyle(
-                        size: 12,
-                        line: 16,
-                        weight: AppWeight.regular,
-                        color: palette.dangerText,
+                      style: TextRole.secondary.inColor(
+                        palette.dangerText,
+                        touch: false,
                       ),
                     ),
                   ),
@@ -2194,12 +2168,7 @@ class _CommandMenuState extends State<CommandMenu> {
         Keycap(key, plain: true),
         Text(
           label,
-          style: chromeStyle(
-            size: 12,
-            line: 16,
-            weight: AppWeight.regular,
-            color: palette.textTertiary,
-          ),
+          style: TextRole.meta.inColor(palette.textTertiary, touch: false),
         ),
       ],
     );

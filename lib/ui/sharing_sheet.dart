@@ -188,12 +188,7 @@ class _AskFirstState extends State<_AskFirst> {
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(AppRadii.control),
     );
-    final label = chromeStyle(
-      size: 15,
-      line: 20,
-      weight: AppWeight.regular,
-      color: palette.textPrimary,
-    );
+    final label = TextRole.control.style(palette, touch: true);
     return SingleChildScrollView(
       key: const ValueKey('sharing-ask'),
       padding: const EdgeInsets.fromLTRB(20, 10, 20, 10),
@@ -240,12 +235,7 @@ class _AskFirstState extends State<_AskFirst> {
                     minimumSize: const Size.fromHeight(44),
                     backgroundColor: quiet,
                     foregroundColor: palette.textPrimary,
-                    textStyle: chromeStyle(
-                      size: 15,
-                      line: 20,
-                      weight: AppWeight.regular,
-                      color: palette.textPrimary,
-                    ),
+                    textStyle: TextRole.control.style(palette, touch: true),
                     shape: shape,
                   ),
                   child: const Text('Cancel'),
@@ -260,11 +250,9 @@ class _AskFirstState extends State<_AskFirst> {
                     minimumSize: const Size.fromHeight(44),
                     backgroundColor: palette.tonalBackground,
                     foregroundColor: palette.tonalForeground,
-                    textStyle: chromeStyle(
-                      size: 15,
-                      line: 20,
-                      weight: AppWeight.semibold,
-                      color: palette.tonalForeground,
+                    textStyle: TextRole.title.inColor(
+                      palette.tonalForeground,
+                      touch: false,
                     ),
                     shape: shape,
                   ),

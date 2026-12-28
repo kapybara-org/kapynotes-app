@@ -21,7 +21,7 @@ class KapyMemoryLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final undo = onUndo;
-    final style = kapyText(11.5, 16, palette.textTertiary);
+    final style = TextRole.meta.inColor(palette.textTertiary);
     return Padding(
       padding: const EdgeInsets.only(left: 40),
       child: Row(
@@ -66,12 +66,7 @@ class KapyMemoryLine extends StatelessWidget {
               ),
               child: Text(
                 'Undo',
-                style: kapyText(
-                  11.5,
-                  16,
-                  palette.accentText,
-                  weight: FontWeight.w400,
-                ),
+                style: TextRole.label.inColor(palette.accentText, line: 16),
               ),
             ),
           ],
@@ -118,7 +113,7 @@ class _MemoryList extends StatelessWidget {
       return Text(
         'Nothing yet. Tell Kapy AI something to keep, like “Remember that '
         'Gunjan is my colleague”.',
-        style: kapyText(13, 18, palette.textSecondary),
+        style: TextRole.body.inColor(palette.textSecondary, touch: false),
       );
     }
     return ConstrainedBox(
@@ -138,7 +133,7 @@ class _MemoryList extends StatelessWidget {
                 Expanded(
                   child: Text(
                     memory.text.v,
-                    style: kapyText(13.5, 19, palette.textPrimary),
+                    style: TextRole.body.inColor(palette.textPrimary, line: 19),
                   ),
                 ),
                 const SizedBox(width: 8),

@@ -631,11 +631,11 @@ class _CoverSheet extends StatelessWidget {
         header: true,
         child: Text(
           label,
-          style: chromeStyle(
-            size: 13,
-            line: 16,
+          style: TextRole.meta.inColor(
+            palette.textQuiet,
             weight: AppWeight.medium,
-            color: palette.textQuiet,
+            line: 16,
+            touch: true,
           ),
         ),
       ),
@@ -852,15 +852,7 @@ class CoverPopover extends StatelessWidget {
     final ring = _ring(context);
     Widget label(String text) => Semantics(
       header: true,
-      child: Text(
-        text,
-        style: chromeStyle(
-          size: 12,
-          line: 16,
-          weight: AppWeight.regular,
-          color: palette.textTertiary,
-        ),
-      ),
+      child: Text(text, style: TextRole.meta.style(palette, touch: false)),
     );
     Widget swatch({
       required String key,
@@ -899,12 +891,7 @@ class CoverPopover extends StatelessWidget {
               children: [
                 Text(
                   'Cover',
-                  style: chromeStyle(
-                    size: 15,
-                    line: 20,
-                    weight: AppWeight.semibold,
-                    color: palette.textPrimary,
-                  ),
+                  style: TextRole.title.style(palette, touch: false),
                 ),
                 label('Colour'),
                 Wrap(
@@ -1257,11 +1244,10 @@ class _MoveSheetState extends State<_MoveSheet> {
             padding: const EdgeInsets.all(20),
             child: Text(
               'No notebook is called “${_find.text.trim()}”',
-              style: chromeStyle(
-                size: 15,
-                line: 20,
-                weight: AppWeight.regular,
+              style: TextRole.body.style(
+                palette,
                 color: palette.textQuiet,
+                touch: true,
               ),
             ),
           ),

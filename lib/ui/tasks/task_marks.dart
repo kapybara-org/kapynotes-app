@@ -274,7 +274,10 @@ class NoteMark extends StatelessWidget {
                     label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: metaStyle(12, 16, palette.textSecondary),
+                    style: TextRole.secondary.inColor(
+                      palette.textSecondary,
+                      touch: false,
+                    ),
                   ),
                 ),
               ],

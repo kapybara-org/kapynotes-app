@@ -48,6 +48,10 @@ abstract class UpdateInstaller {
   /// and a new AppImage, which only runs once, waits for the old to leave.
   bool get quitsTheApp;
 
+  /// Whether [update] carries a file this computer can install. An AppImage
+  /// release with none for its processor is installed by hand instead.
+  bool hasPackageFor(AvailableUpdate update);
+
   /// Fetches [update] and prepares it, completing once [install] can run.
   ///
   /// [onProgress] reports the fraction received, or null while that is not

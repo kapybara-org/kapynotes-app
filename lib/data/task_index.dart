@@ -226,6 +226,47 @@ class TaskEntry {
     extra: extra,
   );
 
+  /// This record given [time] and [repeat], stamped [at], as When saves
+  /// them; a null [time] takes it off the calendar, its day and repeat
+  /// too. The day and the rule are written only where they change, so a
+  /// task that never had one carries none.
+  TaskEntry timedAt(
+    TaskTime? time, {
+    required TaskRepeat? repeat,
+    required int at,
+  }) {
+    final rule = time == null ? null : repeat;
+    return copyWith(
+      time: Stamped(time, at),
+      day: day.v == null ? null : Stamped(null, at),
+      repeat: this.repeat.v == rule ? null : Stamped(rule, at),
+      touchedAt: at,
+    );
+  }
+
+  /// This record on [day] with no hour and [repeat], stamped [at].
+  TaskEntry onDayAt(
+    DateTime day, {
+    required TaskRepeat? repeat,
+    required int at,
+  }) => copyWith(
+    time: Stamped(null, at),
+    day: Stamped(dateOnlyOf(day), at),
+    repeat: this.repeat.v == repeat ? null : Stamped(repeat, at),
+    touchedAt: at,
+  );
+
+  /// This record with [place]'s time, day and repeat again, stamped [at],
+  /// as an Undo puts it back. A field it never had and that [place] doesn't
+  /// hold stays out of the payload, and the repeat is written only where it
+  /// differs.
+  TaskEntry placedBackAt(TaskPlace place, int at) => copyWith(
+    time: time.at == 0 && place.time == null ? null : Stamped(place.time, at),
+    day: day.at == 0 && place.day == null ? null : Stamped(place.day, at),
+    repeat: repeat.v == place.repeat ? null : Stamped(place.repeat, at),
+    touchedAt: at,
+  );
+
   /// The same task under another record: this one's state, [id], [anchor]
   /// and [words]. For a task whose anchor went and whose line was found again.
   TaskEntry movedTo({
@@ -984,4 +1025,34 @@ class TaskIndex extends ChangeNotifier {
     _scanned = false;
     _save();
   }
+}
+
+/// Where a task is on the calendar, for an Undo: its time, or the day it
+/// sits on with no hour, and how it repeats. See [TaskEntry.placedBackAt].
+@immutable
+class TaskPlace {
+  const TaskPlace({this.time, this.day, this.repeat});
+
+  /// [entry]'s place: its time, its day only while it has no hour
+  /// ([TaskEntry.onDay]), and its repeat.
+  TaskPlace.of(TaskEntry entry)
+    : time = entry.time.v,
+      day = entry.onDay,
+      repeat = entry.repeat.v;
+
+  final TaskTime? time;
+
+  /// The day it sat on with no hour; null when it had a time or no date.
+  final DateTime? day;
+  final TaskRepeat? repeat;
+
+  @override
+  bool operator ==(Object other) =>
+      other is TaskPlace &&
+      other.time == time &&
+      other.day == day &&
+      other.repeat == repeat;
+
+  @override
+  int get hashCode => Object.hash(time, day, repeat);
 }

@@ -53,6 +53,7 @@ import '../speech/transcriber.dart';
 import '../speech/transcription_queue.dart';
 import '../core/app_zoom.dart';
 import '../core/desktop_integration.dart';
+import '../core/escape_key.dart';
 import '../core/mobile_data.dart';
 import '../core/platform.dart';
 import '../core/quick_capture.dart';
@@ -108,7 +109,7 @@ import '../recaps/recap_period.dart';
 import '../recaps/recap_timeline.dart' show RecapFolds;
 import '../core/file_export.dart' show FileExportOutcome;
 import '../core/text_file_export.dart';
-import '../core/mac_file_menu.dart';
+import '../core/mac_menu_bar.dart';
 import '../core/window_chrome.dart';
 import 'recaps/recap_drawer.dart';
 import 'recaps/recap_rail.dart';
@@ -950,6 +951,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     widget.prefs.addListener(_focusModeChanged);
     if (AppPlatform.isDesktop) {
       _focusTip.countSession();
+      EscapeKey.takeLast(_escapeFocusMode);
       HardwareKeyboard.instance.addHandler(_watchWriting);
       Toast.up.addListener(_toastCame);
     }
@@ -1076,6 +1078,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     widget.notes.removeListener(_onNotesChanged);
     widget.prefs.removeListener(_onTopChanged);
     widget.prefs.removeListener(_focusModeChanged);
+    EscapeKey.releaseLast(_escapeFocusMode);
     HardwareKeyboard.instance.removeHandler(_watchWriting);
     Toast.up.removeListener(_toastCame);
     _focusTipWait?.cancel();
@@ -2656,14 +2659,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (!on) return Toast.withdraw(_endFocusMode);
     if (widget.prefs.focusModeHints >= 2 || !mounted) return;
     widget.prefs.countFocusModeHint();
-    final keys = widget.shortcuts
-        .hintFor(ShortcutAction.focusMode)
-        ?.keycapLabel;
     Toast.show(
       context,
-      keys == null
-          ? 'Focus mode is on. Point at the left edge for your notes'
-          : '$keys turns Focus mode off',
+      'Focus mode is on. Esc turns it off',
       icon: KapyIcons.fullScreenRounded,
       action: 'Undo',
       onAction: _endFocusMode,
@@ -2672,6 +2670,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   void _endFocusMode() {
     if (widget.prefs.focusMode) _toggleFocusMode();
+  }
+
+  /// Escape that nothing else used turns Focus mode off, as its keys do:
+  /// whatever is open, the notes list over the note included, closes first.
+  bool _escapeFocusMode() {
+    if (!mounted || !_focusMode || _somethingOver()) return false;
+    _toggleFocusMode();
+    return true;
   }
 
   /// Focus mode's one tip (KAP-1032): whether it is still due on this
@@ -5172,6 +5178,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
+  /// Inside the tags' shelf, for Tags… from the Mac's Note menu.
+  final _underTags = GlobalKey();
+
   Widget _withTags(Widget child) {
     final store = widget.tags;
     if (store == null) return child;
@@ -5188,7 +5197,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           marksOf: (noteId) => [
             for (final tag in store.tagsOf(noteId)) tagMarkOf(tag),
           ],
-          child: child!,
+          child: KeyedSubtree(key: _underTags, child: child!),
         ),
       ),
     );
@@ -5672,6 +5681,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   void _stopKeepingOnTop() => widget.prefs.alwaysOnTop = false;
+
+  /// Keep on top from a line that says what it does as it is chosen, More's
+  /// or the Mac's Window menu, so with no toast.
+  void _keepOnTopQuietly() {
+    _onTopQuiet = true;
+    _pinToggle?.call();
+    _onTopQuiet = false;
+  }
 
   /// Keep on top as More offers it on the note's page and a folder's.
   KapyMenuAction? get _onTopAction => _pinToggle == null
@@ -8670,7 +8687,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
         if (!AppPlatform.isDesktop) return content;
         return ListenableBuilder(
-          // The prefs too, for what the Mac's View menu ticks.
           listenable: _shortcutSources,
           builder: (context, _) => _DesktopShortcuts(
             focusNode: _desktopShortcutFocus,
@@ -8729,19 +8745,27 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             onRecordVoice: () => unawaited(_startVoiceRecording()),
             onToggleSidebar: _toggleList,
             onFocusMode: _touchLayout ? null : _toggleFocusMode,
-            listShown: _listShown,
-            focusMode: widget.prefs.focusMode,
             onToggleHiddenFolder: () => unawaited(_toggleHiddenFromShortcut()),
             onToggleResults: widget.prefs.toggleResults,
             onToggleAlwaysOnTop: AppPlatform.isDesktop
                 ? widget.prefs.toggleAlwaysOnTop
                 : null,
             onDeleteNote: _removeOpenNote,
-            onPrintNote: _tasksMode || _calendarMode ? null : _printOpenNote,
-            onExportNote: _tasksMode || _calendarMode ? null : _exportOpenNote,
+            onPrintNote: _printCommand,
+            onExportNote: _exportCommand,
             onToggleKapyAi: _kapyAi == null ? null : _kapyAiByKey,
             onNewKapyChat: _kapyAi == null ? null : _newKapyChat,
-            child: content,
+            child: AppPlatform.isMacOS
+                ? ListenableBuilder(
+                    listenable: _menuBarSources,
+                    builder: (context, child) => MacMenuBar(
+                      shortcuts: widget.shortcuts,
+                      menus: _macMenus(),
+                      child: child!,
+                    ),
+                    child: content,
+                  )
+                : content,
           ),
         );
       },
@@ -9756,6 +9780,231 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     ];
   }
 
+  /// Print… and Export… for the note in front, from their keys and the Mac's
+  /// File menu: none on Tasks or the calendar.
+  VoidCallback? get _printCommand =>
+      _tasksMode || _calendarMode ? null : _printOpenNote;
+  VoidCallback? get _exportCommand =>
+      _tasksMode || _calendarMode ? null : _exportOpenNote;
+
+  /// What the Mac's menu bar reads besides the page's own state: the open
+  /// note and its tags, and the calendar's and Kapy AI's panels.
+  late final Listenable _menuBarSources = Listenable.merge([
+    _toolbarSources,
+    widget.notes,
+    _calendarMemory,
+    _kapyPanel,
+  ]);
+
+  /// The Mac's menu bar (KAP-1035): every command the page's bar and its
+  /// More offer, in the menus a Mac person looks in, by the app's own names
+  /// and with the keys Settings gives them. What is switched off is left
+  /// out, and what can't be done now is greyed.
+  Map<MacMenuName, List<List<MacMenuItem>>> _macMenus() {
+    final notesPage = !_tasksMode && !_calendarMode;
+    final note = notesPage && _notebookInFront == null
+        ? _shownNote(_selectedId)
+        : null;
+    final calculations = note == null
+        ? null
+        : _calculationsAction(note, phone: false);
+    return {
+      MacMenuName.file: [
+        [
+          MacMenuItem(
+            'newNote',
+            'New Note',
+            keys: ShortcutAction.newNote,
+            onChoose: _createInSpace,
+          ),
+          MacMenuItem(
+            'newDrawing',
+            'New Drawing',
+            keys: ShortcutAction.newDrawing,
+            onChoose: () => _createNote(drawing: true),
+          ),
+        ],
+        [
+          MacMenuItem(
+            'closeTab',
+            'Close Tab',
+            keys: ShortcutAction.closeTab,
+            onChoose: _closeShortcutAction,
+          ),
+          MacMenuItem(
+            'reopenTab',
+            'Reopen Closed Tab',
+            keys: ShortcutAction.reopenTab,
+            onChoose: _ownPage ? null : _reopenTab,
+          ),
+        ],
+        [
+          MacMenuItem(
+            'importNotes',
+            'Import…',
+            keys: ShortcutAction.importNotes,
+            onChoose: _importNotes,
+          ),
+        ],
+        [
+          if (widget.account != null)
+            MacMenuItem(
+              'share',
+              note?.isShared ?? false ? 'Manage Sharing…' : 'Share Note…',
+              onChoose: notesPage ? _shareSelected : null,
+            ),
+          MacMenuItem(
+            'exportNote',
+            'Export…',
+            keys: ShortcutAction.exportNote,
+            onChoose: _exportCommand,
+          ),
+          MacMenuItem(
+            'printNote',
+            'Print…',
+            keys: ShortcutAction.printNote,
+            onChoose: _printCommand,
+          ),
+        ],
+      ],
+      MacMenuName.view: [
+        [
+          MacMenuItem(
+            'toggleSidebar',
+            _listShown ? 'Hide Notes List' : 'Show Notes List',
+            keys: ShortcutAction.toggleSidebar,
+            onChoose: _toggleList,
+          ),
+          if (_calendars != null)
+            MacMenuItem(
+              'calendarPanel',
+              _calendarMemory.panelOpen && notesPage
+                  ? 'Hide Calendar'
+                  : 'Show Calendar',
+              onChoose: notesPage ? _calendarMemory.togglePanel : null,
+            ),
+          if (_kapyAi != null)
+            MacMenuItem(
+              'toggleKapyAi',
+              _kapyPanel.isOpen ? 'Hide Kapy AI' : 'Show Kapy AI',
+              keys: ShortcutAction.toggleKapyAi,
+              onChoose: _toggleKapyAi,
+            ),
+        ],
+        [
+          MacMenuItem(
+            'splitEditor',
+            'Split View',
+            keys: ShortcutAction.splitEditor,
+            onChoose: _ownPage || !_workspace.canSplit ? null : _splitEditor,
+          ),
+          MacMenuItem(
+            'focusMode',
+            'Focus Mode',
+            keys: ShortcutAction.focusMode,
+            onChoose: _touchLayout ? null : _toggleFocusMode,
+            checked: widget.prefs.focusMode,
+          ),
+        ],
+        [
+          if (widget.prefs.resultsVisible)
+            MacMenuItem(
+              'calculations',
+              macMenuTitle(calculations?.label ?? 'Hide calculations'),
+              onChoose: calculations == null
+                  ? null
+                  : () => _toggleCalculations(note!.id),
+            ),
+        ],
+      ],
+      MacMenuName.note: _noteMenuBar(note),
+      MacMenuName.window: [
+        [
+          MacMenuItem(
+            'toggleAlwaysOnTop',
+            'Keep on Top',
+            keys: ShortcutAction.toggleAlwaysOnTop,
+            onChoose: _pinToggle == null ? null : _keepOnTopQuietly,
+            checked: widget.prefs.alwaysOnTop,
+          ),
+        ],
+      ],
+    };
+  }
+
+  /// The Mac's Note menu: what the open note's More offers it, and Tags…
+  /// as its row does, in the groups of a note's menu. With no note open,
+  /// the lines a note would have, greyed.
+  List<List<MacMenuItem>> _noteMenuBar(Note? note) {
+    const groups = [
+      {'pin', 'tags', 'folder'},
+      {'day', 'undate', 'when'},
+      {'hide', 'restore', 'unhide', 'put-back'},
+      {'archive', 'delete'},
+    ];
+    final tags =
+        widget.tags != null &&
+        !_specialMode &&
+        (note == null || _canEditNote(note));
+    final actions = note == null
+        ? [
+            const KapyMenuAction(value: 'pin', label: 'Pin note'),
+            if (widget.folders != null)
+              const KapyMenuAction(value: 'folder', label: 'Move to notebook…'),
+            if (widget.days != null)
+              const KapyMenuAction(value: 'day', label: 'Move to another day'),
+            const KapyMenuAction(value: 'hide', label: 'Move to Hidden Notes'),
+            const KapyMenuAction(value: 'archive', label: 'Archive note'),
+          ]
+        : _pageActions(note);
+    return [
+      for (final group in groups)
+        [
+          for (final action in actions) ...[
+            if (group.contains(action.value))
+              MacMenuItem(
+                action.value,
+                // The day's chooser asks before it moves the note, which
+                // a Mac's menus mark with an ellipsis.
+                [
+                  macMenuTitle(action.label),
+                  if (action.value == 'day') '…',
+                ].join(),
+                keys: switch (action.value) {
+                  'archive' => ShortcutAction.deleteNote,
+                  'delete' when action.hint != null =>
+                    ShortcutAction.deleteNote,
+                  _ => null,
+                },
+                onChoose: note == null
+                    ? null
+                    : () => _runPageAction(action.value, note, _menuBarSpot),
+              ),
+            if (action.value == 'pin' && tags && group.contains('tags'))
+              MacMenuItem(
+                'tags',
+                'Tags…',
+                onChoose: note == null
+                    ? null
+                    : () => _runPageAction('tags', note, _menuBarSpot),
+              ),
+          ],
+        ],
+    ];
+  }
+
+  /// Where a list the menu bar opens goes, as one from ⌘K does: across the
+  /// window's middle, under its top.
+  MenuSpot get _menuBarSpot {
+    final window = MediaQuery.sizeOf(context);
+    return spotAt(
+      Offset(
+        (window.width - TagPopover.defaultWidth) / 2,
+        commandMenuTop(window),
+      ),
+    );
+  }
+
   /// A phone note's More menu, in M09's groups: its day, then what files and
   /// shares it, then Hidden Notes, then the ways out of the list.
   KapyMenu _phoneMenu(Note note) {
@@ -9939,9 +10188,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       case 'split':
         _splitEditor();
       case 'on-top':
-        _onTopQuiet = true;
-        _pinToggle?.call();
-        _onTopQuiet = false;
+        _keepOnTopQuietly();
       case 'focus-mode':
         _toggleFocusMode();
       case 'show-calendar':
@@ -9976,7 +10223,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       case 'folder':
         unawaited(moveNotesToFolder(context, at, widget.folders!, [note.id]));
       case 'tags':
-        if (_phoneNavigator.currentContext case final page?) {
+        if (_phoneNavigator.currentContext ?? _underTags.currentContext
+            case final page?) {
           unawaited(showTagPickerAt(page, at, [note.id]));
         }
       case 'hide':
@@ -13107,8 +13355,6 @@ class _DesktopShortcuts extends StatelessWidget {
     required this.onRecordVoice,
     required this.onToggleSidebar,
     required this.onFocusMode,
-    this.listShown = false,
-    this.focusMode = false,
     required this.onToggleHiddenFolder,
     required this.onToggleResults,
     required this.onToggleAlwaysOnTop,
@@ -13209,11 +13455,6 @@ class _DesktopShortcuts extends StatelessWidget {
   /// Puts away everything but the note, or brings it back. Null where
   /// there is nothing to put away.
   final VoidCallback? onFocusMode;
-
-  /// Whether the notes list shows and whether only the note does, for the
-  /// Mac's View menu.
-  final bool listShown;
-  final bool focusMode;
   final VoidCallback onToggleHiddenFolder;
   final VoidCallback onToggleResults;
   final VoidCallback? onToggleAlwaysOnTop;
@@ -13321,8 +13562,9 @@ class _DesktopShortcuts extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // Each waits for keys typed before it to reach the field they were
-    // kept for, as ⌘N then a title then ⌘J: see [TypeAhead.inTurn].
-    return CallbackShortcuts(
+    // kept for, as ⌘N then a title then ⌘J: see [TypeAhead.inTurn]. Escape
+    // that nothing in the window used comes up to [EscapeLast].
+    final keys = CallbackShortcuts(
       bindings: {
         for (final MapEntry(key: activator, value: action) in _bindings.entries)
           activator: () => TypeAhead.inTurn(action),
@@ -13331,32 +13573,10 @@ class _DesktopShortcuts extends StatelessWidget {
         node: focusNode,
         autofocus: true,
         onKeyEvent: _pairKey,
-        child: AppPlatform.isMacOS
-            ? MacFileMenu(
-                shortcuts: shortcuts,
-                commands: {
-                  ShortcutAction.newNote: onNewNote,
-                  ShortcutAction.newDrawing: onNewDrawing,
-                  ShortcutAction.closeTab: onCloseTab,
-                  ShortcutAction.reopenTab: onReopenTab,
-                  ShortcutAction.importNotes: onImportNotes,
-                  ShortcutAction.printNote: onPrintNote,
-                  ShortcutAction.exportNote: onExportNote,
-                },
-                child: MacViewMenu(
-                  shortcuts: shortcuts,
-                  commands: {
-                    ShortcutAction.toggleSidebar: onToggleSidebar,
-                    ShortcutAction.focusMode: onFocusMode,
-                  },
-                  listShown: listShown,
-                  focusMode: focusMode,
-                  child: child,
-                ),
-              )
-            : child,
+        child: child,
       ),
     );
+    return EscapeLast(child: keys);
   }
 }
 
@@ -13408,6 +13628,13 @@ class _HomeKapyHost implements KapyHost {
     final tasks = _page._taskController;
     if (!_page.mounted || tasks == null) return false;
     return tasks.timeTaskIn(noteId, words, time);
+  }
+
+  @override
+  Future<bool> dayTask(String noteId, String words, DateTime day) async {
+    final tasks = _page._taskController;
+    if (!_page.mounted || tasks == null) return false;
+    return tasks.dayTaskIn(noteId, words, day);
   }
 
   HomePage get _widget => _page.widget;

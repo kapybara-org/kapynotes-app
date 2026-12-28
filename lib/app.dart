@@ -478,6 +478,8 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     canCreate: () => widget.account?.noteLimit?.canCreate ?? true,
     isLocked: (note) => widget.account?.noteLimit?.isLocked(note) ?? false,
     taskEntry: _taskEntryAt,
+    saveTaskEntry: widget.tasks == null ? null : _saveTaskEntry,
+    catchUpTasks: _catchUpTasks,
   );
 
   /// The settings Kapy AI and connected apps read and change.
@@ -520,10 +522,14 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     hiddenReady: () => _hiddenNotesGate.isConfigured(),
     displayTime: widget.prefs.displayTime,
     taskEntry: _taskEntryAt,
+    saveTaskEntry: widget.tasks == null ? null : _saveTaskEntry,
+    catchUpTasks: _catchUpTasks,
   );
 
   TaskEntry? _taskEntryAt(Note note, TaskLine line) =>
       widget.tasks?.entryAt(note, line);
+  void _saveTaskEntry(TaskEntry entry) => widget.tasks?.index.update(entry);
+  Future<void> _catchUpTasks() async => widget.tasks?.reconcileNow();
   Future<void>? _hydration;
   Timer? _rateRefreshTimer;
   Timer? _updateCheckTimer;

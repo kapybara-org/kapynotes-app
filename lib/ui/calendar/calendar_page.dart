@@ -224,9 +224,12 @@ double _widthOf(BuildContext context, String text, TextStyle style) {
 
 /// The page's title over its view, in the longest form that fits whole:
 /// "Thursday 10 December", "Thu 10 Dec", "Thu 10" or "10" for a day, and
-/// "December 2026", "Dec 2026" or "Dec" for a week or a month. Never cut
-/// short: with room for none, it shows none, and a screen reader still
-/// hears it whole.
+/// "December 2026", "Dec 2026" or "Dec" for a week or a month. It stands at
+/// the page name's size wherever that form fits whole at it, and a size down
+/// where only the smaller size keeps it, so it never gives up words to be
+/// larger, and the row's right end makes room for it as at the smaller
+/// size. Never cut short: with room for none, it shows none, and a screen
+/// reader still hears it whole.
 class CalendarPageTitle extends StatelessWidget implements ToolbarCrumb {
   const CalendarPageTitle({super.key, required this.memory});
 
@@ -234,8 +237,12 @@ class CalendarPageTitle extends StatelessWidget implements ToolbarCrumb {
 
   static const double _inset = 6;
 
-  static TextStyle _style(Color color) =>
-      chromeStyle(size: 15, line: 20, weight: AppWeight.semibold, color: color);
+  static TextStyle _style(
+    bool large, [
+    Color color = const Color(0xFF000000),
+  ]) => large
+      ? TextRole.headline.inColor(color, touch: false)
+      : TextRole.title.inColor(color, touch: false);
 
   /// The title's forms, longest first.
   static List<String> forms(CalendarView view, DateTime day) {
@@ -251,9 +258,8 @@ class CalendarPageTitle extends StatelessWidget implements ToolbarCrumb {
     return ['${monthName(day)} ${day.year}', '$month ${day.year}', month];
   }
 
-  double _width(BuildContext context, String form) =>
-      (_inset + _widthOf(context, form, _style(const Color(0xFF000000))))
-          .ceilToDouble();
+  double _width(BuildContext context, String form, {bool large = false}) =>
+      (_inset + _widthOf(context, form, _style(large))).ceilToDouble();
 
   @override
   double leastWidth(BuildContext context) =>
@@ -264,15 +270,21 @@ class CalendarPageTitle extends StatelessWidget implements ToolbarCrumb {
       _width(context, forms(memory.view, memory.day).last);
 
   @override
+  double? largeWidth(BuildContext context) => null;
+
+  @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: memory,
     builder: (context, _) => LayoutBuilder(
       builder: (context, box) {
         final all = forms(memory.view, memory.day);
-        final form = all.firstWhere(
-          (form) => _width(context, form) <= box.maxWidth,
-          orElse: () => '',
+        int fits({required bool large}) => all.indexWhere(
+          (form) => _width(context, form, large: large) <= box.maxWidth,
         );
+        final small = fits(large: false);
+        final larger = fits(large: true);
+        final large = larger >= 0 && larger == small;
+        final form = small < 0 ? '' : all[small];
         return Padding(
           padding: const EdgeInsets.only(left: _inset),
           child: Semantics(
@@ -285,7 +297,7 @@ class CalendarPageTitle extends StatelessWidget implements ToolbarCrumb {
               maxLines: 1,
               softWrap: false,
               overflow: TextOverflow.clip,
-              style: _style(context.palette.textPrimary),
+              style: _style(large, context.palette.textPrimary),
             ),
           ),
         );
@@ -356,26 +368,28 @@ class CalendarViewControls extends StatelessWidget {
                         radius: 6,
                         hover: view != memory.view,
                         child: Container(
-                          height: 24,
+                          constraints: const BoxConstraints(minHeight: 24),
                           padding: const EdgeInsets.symmetric(horizontal: 12),
-                          alignment: Alignment.center,
                           decoration: BoxDecoration(
                             color: view == memory.view
                                 ? palette.segmentSelected
                                 : null,
                             borderRadius: BorderRadius.circular(6),
                           ),
-                          child: Text(
-                            view.label,
-                            style: chromeStyle(
-                              size: 12,
-                              line: 16,
-                              weight: view == memory.view
-                                  ? AppWeight.medium
-                                  : AppWeight.regular,
-                              color: view == memory.view
-                                  ? palette.textPrimary
-                                  : palette.textSecondary,
+                          child: Center(
+                            widthFactor: 1,
+                            heightFactor: 1,
+                            child: Text(
+                              view.label,
+                              style: TextRole.secondary.inColor(
+                                view == memory.view
+                                    ? palette.textPrimary
+                                    : palette.textSecondary,
+                                weight: view == memory.view
+                                    ? AppWeight.medium
+                                    : AppWeight.regular,
+                                touch: false,
+                              ),
                             ),
                           ),
                         ),
@@ -405,11 +419,9 @@ class CalendarViewControls extends StatelessWidget {
                 ),
                 child: Text(
                   'Today',
-                  style: chromeStyle(
-                    size: 12,
-                    line: 16,
-                    weight: AppWeight.regular,
-                    color: palette.textPrimary,
+                  style: TextRole.secondary.inColor(
+                    palette.textPrimary,
+                    touch: false,
                   ),
                 ),
               ),
@@ -437,7 +449,7 @@ class _ViewMenuButton extends StatelessWidget {
   final bool travel;
 
   static TextStyle _style(Color color) =>
-      chromeStyle(size: 12, line: 16, weight: AppWeight.medium, color: color);
+      TextRole.secondary.inColor(color, weight: AppWeight.medium, touch: false);
 
   Future<void> _open(BuildContext context) async {
     final unit = memory.view.label.toLowerCase();
@@ -500,7 +512,15 @@ class _ViewMenuButton extends StatelessWidget {
         radius: AppRadii.group,
         hover: false,
         child: Container(
-          height: 28,
+          height: math.max(
+            28,
+            TextRole.secondary.lineOn(touch: false) *
+                    calendarGrowth(
+                      context,
+                      TextRole.secondary.sizeOn(touch: false),
+                    ) +
+                8,
+          ),
           padding: const EdgeInsets.only(left: 12, right: 9),
           decoration: BoxDecoration(
             color: palette.trackBackground,
@@ -591,7 +611,7 @@ class CalendarPageBody extends StatelessWidget {
                 CalendarView.day => _DayView(view),
                 CalendarView.week => _WithPane(
                   view,
-                  labels: _labels,
+                  labels: _labelsOf(context),
                   child: _WeekView(view),
                 ),
                 CalendarView.month => _WithPane(
@@ -798,8 +818,32 @@ class _WithPane extends StatelessWidget {
   }
 }
 
+/// An hour's height at the default text.
 const double _hour = 46;
-const double _labels = 70;
+
+/// How much the grid grows with the reader's text: by its blocks' words.
+double _gridGrowth(BuildContext context) =>
+    calendarGrowth(context, TextRole.label.size);
+
+/// An hour's height: 46 at the default text, and taller with larger text,
+/// so the shortest meeting still holds its title's line whole.
+double _hourOf(BuildContext context) => _hour * _gridGrowth(context);
+
+/// The hours' labels' column: 70 wide, or wider where the reader's text
+/// size makes an hour wider than its room.
+double _labelsOf(BuildContext context) {
+  final region = CalendarRegion.of(context);
+  final style = TextRole.label.inColor(
+    const Color(0xFF000000),
+    tabular: true,
+    touch: false,
+  );
+  var widest = 0.0;
+  for (var hour = 1; hour < 24; hour++) {
+    widest = math.max(widest, _widthOf(context, region.hour(hour), style));
+  }
+  return math.max(70, (widest + 8 + 4).ceilToDouble());
+}
 
 /// One thing placed on a column of hours.
 class _Placed {
@@ -855,13 +899,11 @@ class _Hours extends StatefulWidget {
 }
 
 class _HoursState extends State<_Hours> {
-  late final ScrollController _scroll = ScrollController(
-    initialScrollOffset: 8 * _hour - 10,
-  );
+  ScrollController? _scroll;
 
   @override
   void dispose() {
-    _scroll.dispose();
+    _scroll?.dispose();
     super.dispose();
   }
 
@@ -872,33 +914,35 @@ class _HoursState extends State<_Hours> {
     final region = args.region;
     final line = palette.pageBorder;
     final hairline = AppHairline.of(context);
+    final hour = _hourOf(context);
+    final grow = _gridGrowth(context);
     return SingleChildScrollView(
-      controller: _scroll,
+      controller: _scroll ??= ScrollController(
+        initialScrollOffset: 8 * hour - 10,
+      ),
       padding: EdgeInsets.only(bottom: KapyBarRoom.of(context)),
       child: SizedBox(
-        height: 24 * _hour + 20,
+        height: 24 * hour + 20,
         child: Padding(
           padding: const EdgeInsets.only(top: 10, bottom: 10),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               SizedBox(
-                width: _labels,
+                width: _labelsOf(context),
                 child: Stack(
                   clipBehavior: Clip.none,
                   children: [
-                    for (var hour = 1; hour < 24; hour++)
+                    for (var at = 1; at < 24; at++)
                       Positioned(
-                        top: hour * _hour - 7,
+                        top: at * hour - 7 * grow,
                         right: 8,
                         child: Text(
-                          region.hour(hour),
-                          style: chromeStyle(
-                            size: 11,
-                            line: 14,
-                            weight: AppWeight.regular,
-                            color: palette.textTertiary,
+                          region.hour(at),
+                          style: TextRole.label.inColor(
+                            palette.textTertiary,
                             tabular: true,
+                            touch: false,
                           ),
                         ),
                       ),
@@ -930,14 +974,16 @@ class _DayColumn extends StatelessWidget {
   final _ViewArgs args;
   final DateTime day;
 
-  int _minuteAt(double y) =>
-      ((y / _hour * 60) / 15).floor().clamp(0, 24 * 4 - 1) * 15;
+  int _minuteAt(double y, double hour) =>
+      ((y / hour * 60) / 15).floor().clamp(0, 24 * 4 - 1) * 15;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final region = args.region;
     final hairline = AppHairline.of(context);
+    final hour = _hourOf(context);
+    final grow = _gridGrowth(context);
     final placed = <_Placed>[];
     for (final event in args.eventsOn(day)) {
       if (event.allDay) continue;
@@ -1013,14 +1059,14 @@ class _DayColumn extends StatelessWidget {
         args.drop(
           details.data,
           day,
-          minute: _minuteAt(box.globalToLocal(details.offset).dy),
+          minute: _minuteAt(box.globalToLocal(details.offset).dy, hour),
         );
       },
       builder: (context, candidates, _) => LayoutBuilder(
         builder: (context, box) => GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTapUp: (details) {
-            final minute = _minuteAt(details.localPosition.dy) ~/ 60 * 60;
+            final minute = _minuteAt(details.localPosition.dy, hour) ~/ 60 * 60;
             final global = details.globalPosition;
             args.actions.when(
               context,
@@ -1031,9 +1077,9 @@ class _DayColumn extends StatelessWidget {
           child: Stack(
             clipBehavior: Clip.none,
             children: [
-              for (var hour = 0; hour <= 24; hour++)
+              for (var at = 0; at <= 24; at++)
                 Positioned(
-                  top: hour * _hour,
+                  top: at * hour,
                   left: 0,
                   right: 0,
                   child: Container(height: hairline, color: palette.pageBorder),
@@ -1044,8 +1090,11 @@ class _DayColumn extends StatelessWidget {
                 ),
               for (final p in placed)
                 Positioned(
-                  top: p.start / 60 * _hour + 1,
-                  height: math.max(20, (p.end - p.start) / 60 * _hour - 2),
+                  top: p.start / 60 * hour + 1,
+                  height: math.max(
+                    20 * grow,
+                    (p.end - p.start) / 60 * hour - 2,
+                  ),
                   left: 3 + (box.maxWidth - 6) / p.lanes * p.lane,
                   width: (box.maxWidth - 6) / p.lanes - (p.lanes > 1 ? 2 : 0),
                   child: p.child,
@@ -1053,7 +1102,7 @@ class _DayColumn extends StatelessWidget {
               if (today)
                 Positioned(
                   key: const ValueKey('calendar-page-now'),
-                  top: nowAt / 60 * _hour - 3.5,
+                  top: nowAt / 60 * hour - 3.5,
                   left: -3.5,
                   right: 0,
                   child: Row(
@@ -1110,79 +1159,87 @@ class _GridMeeting extends StatelessWidget {
       radius: 6,
       hover: false,
       child: LayoutBuilder(
-        builder: (context, box) => Container(
-          decoration: BoxDecoration(
-            color: eventFill(color, palette.brightness, past: past),
-            borderRadius: BorderRadius.circular(6),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Container(width: 3, color: past ? color.withAlpha(0x80) : color),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 2,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: box.maxHeight < 32
-                        ? MainAxisAlignment.center
-                        : MainAxisAlignment.start,
-                    children: [
-                      Row(
-                        spacing: 4,
-                        children: [
-                          Flexible(
-                            child: Text(
-                              event.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: chromeStyle(
-                                size: 11.5,
-                                line: 15,
-                                weight: AppWeight.medium,
-                                color: past
-                                    ? palette.textSecondary
-                                    : palette.textPrimary,
-                              ),
-                            ),
-                          ),
-                          if (notes.isNotEmpty)
-                            Tooltip(
-                              message: notes.join('\n'),
-                              child: KapyIcon(
-                                KapyIcons.noteOutlined,
-                                key: ValueKey(
-                                  'calendar-meeting-notes-${event.key}',
+        builder: (context, box) {
+          final grow = _gridGrowth(context);
+          final withTime =
+              box.maxHeight >= 34 &&
+              box.maxHeight >=
+                  4 + (15 + TextRole.label.lineOn(touch: false)) * grow &&
+              box.maxWidth >= _gridRoomy;
+          return Container(
+            decoration: BoxDecoration(
+              color: eventFill(color, palette.brightness, past: past),
+              borderRadius: BorderRadius.circular(6),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  width: 3,
+                  color: past ? color.withAlpha(0x80) : color,
+                ),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: box.maxHeight < 32 * grow
+                          ? MainAxisAlignment.center
+                          : MainAxisAlignment.start,
+                      children: [
+                        Row(
+                          spacing: 4,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                event.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextRole.label.inColor(
+                                  past
+                                      ? palette.textSecondary
+                                      : palette.textPrimary,
+                                  weight: AppWeight.medium,
+                                  line: 15,
                                 ),
-                                size: 11,
-                                color: palette.textSecondary,
                               ),
                             ),
-                        ],
-                      ),
-                      if (box.maxHeight >= 34 && box.maxWidth >= _gridRoomy)
-                        Text(
-                          region.time(eventStart(event)),
-                          maxLines: 1,
-                          style: chromeStyle(
-                            size: 11,
-                            line: 14,
-                            weight: AppWeight.regular,
-                            color: palette.textSecondary,
-                            tabular: true,
-                          ),
+                            if (notes.isNotEmpty)
+                              Tooltip(
+                                message: notes.join('\n'),
+                                child: KapyIcon(
+                                  KapyIcons.noteOutlined,
+                                  key: ValueKey(
+                                    'calendar-meeting-notes-${event.key}',
+                                  ),
+                                  size: 11,
+                                  color: palette.textSecondary,
+                                ),
+                              ),
+                          ],
                         ),
-                    ],
+                        if (withTime)
+                          Text(
+                            region.time(eventStart(event)),
+                            maxLines: 1,
+                            style: TextRole.label.inColor(
+                              palette.textSecondary,
+                              tabular: true,
+                              touch: false,
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-            ],
-          ),
-        ),
+              ],
+            ),
+          );
+        },
       ),
     );
   }
@@ -1242,7 +1299,7 @@ class _GridTask extends StatelessWidget {
           radius: 6,
           child: Container(
             key: selected ? const ValueKey('calendar-task-selected') : null,
-            height: 22,
+            height: 22 * calendarGrowth(context, size),
             padding: const EdgeInsets.only(left: 2, right: 6),
             decoration: BoxDecoration(
               color: selected
@@ -1335,7 +1392,7 @@ class _GridNote extends StatelessWidget {
             label: note.note.name,
             radius: 6,
             child: Container(
-              height: 20,
+              height: 20 * _gridGrowth(context),
               padding: const EdgeInsets.symmetric(horizontal: 6),
               decoration: BoxDecoration(
                 color: palette.trackBackground,
@@ -1354,11 +1411,10 @@ class _GridNote extends StatelessWidget {
                       note.note.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: chromeStyle(
-                        size: 11.5,
-                        line: 15,
+                      style: TextRole.label.inColor(
+                        palette.textPrimary,
                         weight: AppWeight.medium,
-                        color: palette.textPrimary,
+                        line: 15,
                       ),
                     ),
                   ),
@@ -1375,7 +1431,8 @@ class _GridNote extends StatelessWidget {
 }
 
 /// Picks up a task or a note for dropping on the page's hours. The pointer
-/// becomes a hand over it.
+/// becomes a hand over it. A repeating task's date ahead or tick isn't
+/// picked up, as no drop could move it: the task moves from its own row.
 class CalendarDraggable extends StatelessWidget {
   const CalendarDraggable({
     super.key,
@@ -1390,6 +1447,9 @@ class CalendarDraggable extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (drag case TaskDrag(:final task) when task.kind != AgendaTaskKind.live) {
+      return child;
+    }
     final palette = context.palette;
     return MouseRegion(
       cursor: SystemMouseCursors.grab,
@@ -1418,11 +1478,10 @@ class CalendarDraggable extends StatelessWidget {
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: chromeStyle(
-                  size: 12,
-                  line: 16,
+                style: TextRole.secondary.inColor(
+                  palette.textPrimary,
                   weight: AppWeight.medium,
-                  color: palette.textPrimary,
+                  touch: false,
                 ),
               ),
             ),
@@ -1459,18 +1518,16 @@ class _AllDay extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             SizedBox(
-              width: _labels,
+              width: _labelsOf(context),
               child: Padding(
                 padding: const EdgeInsets.only(right: 8),
                 child: Align(
                   alignment: Alignment.centerRight,
                   child: Text(
                     'All day',
-                    style: chromeStyle(
-                      size: 11,
-                      line: 14,
-                      weight: AppWeight.regular,
-                      color: palette.textTertiary,
+                    style: TextRole.label.inColor(
+                      palette.textTertiary,
+                      touch: false,
                     ),
                   ),
                 ),
@@ -1561,7 +1618,7 @@ class _AllDayBar extends StatelessWidget {
       radius: 5,
       hover: false,
       child: Container(
-        height: 20,
+        height: 20 * _gridGrowth(context),
         padding: const EdgeInsets.symmetric(horizontal: 6),
         alignment: Alignment.centerLeft,
         decoration: BoxDecoration(
@@ -1573,11 +1630,10 @@ class _AllDayBar extends StatelessWidget {
           event.title,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: chromeStyle(
-            size: 11,
-            line: 14,
+          style: TextRole.label.inColor(
+            palette.textPrimary,
             weight: AppWeight.medium,
-            color: palette.textPrimary,
+            touch: false,
           ),
         ),
       ),
@@ -1766,20 +1822,17 @@ class _DayLists extends StatelessWidget {
             children: [
               Text(
                 'Nothing on this day',
-                style: chromeStyle(
-                  size: 13,
+                style: TextRole.control.inColor(
+                  palette.textSecondary,
                   line: 17,
-                  weight: AppWeight.regular,
-                  color: palette.textSecondary,
+                  touch: false,
                 ),
               ),
               Text(
                 'Drag a task from To plan onto an hour.',
-                style: chromeStyle(
-                  size: 12,
-                  line: 16,
-                  weight: AppWeight.regular,
-                  color: palette.textTertiary,
+                style: TextRole.meta.inColor(
+                  palette.textTertiary,
+                  touch: false,
                 ),
               ),
             ],
@@ -1929,12 +1982,9 @@ class _DayTaskWords extends StatelessWidget {
     if (when == null) {
       return Align(alignment: Alignment.centerLeft, child: words);
     }
-    final whenStyle = chromeStyle(
-      size: 12,
-      line: 16,
-      weight: AppWeight.regular,
-      color: task.time == null ? palette.textTertiary : palette.textSecondary,
-      tabular: true,
+    final whenStyle = TextRole.meta.inColor(
+      task.time == null ? palette.textTertiary : palette.textSecondary,
+      touch: false,
     );
     final label = Text(
       when,
@@ -2031,13 +2081,27 @@ class _WeekView extends StatelessWidget {
           // column, every weekday stands over its number.
           child: LayoutBuilder(
             builder: (context, box) {
-              final column = (box.maxWidth - _labels) / days.length - 12;
+              final labels = _labelsOf(context);
+              final column = (box.maxWidth - labels) / days.length - 12;
               final stacked = days.any(
                 (day) => _DayName.inlineWidth(context, day, args.now) > column,
               );
-              return Row(
+              const ink = Color(0xFF000000);
+              // Where even a weekday alone is wider than its column, each
+              // goes by its first letter, as the small month's do.
+              final letters =
+                  stacked &&
+                  days.any(
+                    (day) => !calendarFits(
+                      context,
+                      shortWeekday(day),
+                      _DayName._weekday(ink),
+                      column,
+                    ),
+                  );
+              final row = Row(
                 children: [
-                  const SizedBox(width: _labels),
+                  SizedBox(width: labels),
                   for (final day in days)
                     Expanded(
                       child: Center(
@@ -2055,12 +2119,32 @@ class _WeekView extends StatelessWidget {
                               day: day,
                               now: args.now,
                               stacked: stacked,
+                              letter: letters,
                             ),
                           ),
                         ),
                       ),
                     ),
                 ],
+              );
+              if (!stacked) return row;
+              return MediaQuery(
+                data: MediaQuery.of(context).copyWith(
+                  textScaler: calendarFitted(context, column - 2, [
+                    for (final day in days)
+                      (
+                        _DayName.weekdayIn(day, letter: letters),
+                        _DayName._weekday(ink),
+                      ),
+                    (
+                      '00',
+                      _DayName._number(ink).copyWith(
+                        fontVariations: AppWeight.wght(AppWeight.semibold),
+                      ),
+                    ),
+                  ]),
+                ),
+                child: row,
               );
             },
           ),
@@ -2075,7 +2159,12 @@ class _WeekView extends StatelessWidget {
 }
 
 class _DayName extends StatelessWidget {
-  const _DayName({required this.day, required this.now, required this.stacked});
+  const _DayName({
+    required this.day,
+    required this.now,
+    required this.stacked,
+    this.letter = false,
+  });
 
   final DateTime day;
   final DateTime now;
@@ -2083,15 +2172,21 @@ class _DayName extends StatelessWidget {
   /// The weekday over the number, where they don't fit side by side.
   final bool stacked;
 
-  static TextStyle _weekday(Color color) =>
-      chromeStyle(size: 12, line: 16, weight: AppWeight.regular, color: color);
+  /// The weekday by its first letter, where its short name doesn't fit.
+  final bool letter;
 
-  static TextStyle _number(Color color) => chromeStyle(
-    size: 12,
-    line: 16,
+  /// [day]'s weekday as the header names it.
+  static String weekdayIn(DateTime day, {required bool letter}) =>
+      letter ? shortWeekday(day)[0] : shortWeekday(day);
+
+  static TextStyle _weekday(Color color) =>
+      TextRole.secondary.inColor(color, touch: false);
+
+  static TextStyle _number(Color color) => TextRole.secondary.inColor(
+    color,
     weight: AppWeight.medium,
-    color: color,
     tabular: true,
+    touch: false,
   );
 
   /// The width [day]'s name takes with its weekday beside its number.
@@ -2100,9 +2195,13 @@ class _DayName extends StatelessWidget {
     return _widthOf(context, shortWeekday(day), _weekday(ink)) +
         5 +
         (sameDay(day, now)
-            ? 22.0
+            ? _todaySize(context)
             : _widthOf(context, '${day.day}', _number(ink)));
   }
+
+  /// Today's circle: 22 at the default text, growing with its number.
+  static double _todaySize(BuildContext context) =>
+      22 * calendarGrowth(context, 12);
 
   @override
   Widget build(BuildContext context) {
@@ -2110,13 +2209,13 @@ class _DayName extends StatelessWidget {
     final today = sameDay(day, now);
     final children = [
       Text(
-        shortWeekday(day),
+        weekdayIn(day, letter: letter),
         style: _weekday(today ? palette.accentText : palette.textSecondary),
       ),
       if (today)
         Container(
-          width: 22,
-          height: 22,
+          width: _todaySize(context),
+          height: _todaySize(context),
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: palette.accentFill,
@@ -2233,33 +2332,57 @@ class _MonthView extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Container(
-          height: 32,
+          height:
+              32 *
+              calendarGrowth(context, TextRole.secondary.sizeOn(touch: false)),
           decoration: BoxDecoration(
             border: Border(
               bottom: BorderSide(color: palette.separator, width: hairline),
             ),
           ),
-          child: Row(
-            children: [
-              for (final day in days.take(7))
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.only(left: 10),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        shortWeekday(day),
-                        style: chromeStyle(
-                          size: 12,
-                          line: 16,
-                          weight: AppWeight.regular,
-                          color: palette.textSecondary,
+          child: LayoutBuilder(
+            builder: (context, box) {
+              final style = TextRole.secondary.inColor(
+                palette.textSecondary,
+                touch: false,
+              );
+              final column = box.maxWidth / 7 - 10 - 2;
+              // Where a weekday's short name is wider than its column, each
+              // goes by its first letter, at a size that fits it whole.
+              final letters = days
+                  .take(7)
+                  .any(
+                    (day) => !calendarFits(
+                      context,
+                      shortWeekday(day),
+                      style,
+                      column,
+                    ),
+                  );
+              String name(DateTime day) =>
+                  letters ? shortWeekday(day)[0] : shortWeekday(day);
+              return MediaQuery(
+                data: MediaQuery.of(context).copyWith(
+                  textScaler: calendarFitted(context, column, [
+                    for (final day in days.take(7)) (name(day), style),
+                  ]),
+                ),
+                child: Row(
+                  children: [
+                    for (final day in days.take(7))
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.only(left: 10),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(name(day), style: style),
+                          ),
                         ),
                       ),
-                    ),
-                  ),
+                  ],
                 ),
-            ],
+              );
+            },
           ),
         ),
         for (var week = 0; week < weeks; week++)
@@ -2333,10 +2456,120 @@ class _MonthDay extends StatelessWidget {
   final VoidCallback onTap;
   final _MonthTask Function(AgendaTask task) taskOf;
 
+  /// The day's number, 22 tall at the default text and growing with it.
+  static double _number(BuildContext context) =>
+      22 * calendarGrowth(context, TextRole.meta.size);
+
+  /// One of the day's lines, 19 tall at the default text and growing with
+  /// its words.
+  static double _line(BuildContext context) =>
+      19 * calendarGrowth(context, TextRole.label.size);
+
+  /// How many of the day's lines a cell [height] tall shows: up to
+  /// [_MonthView.shown], fewer where a short window or larger text leaves
+  /// less room, with "+n more" under them, [more] tall with its gap, for the
+  /// rest.
+  int _shownIn(BuildContext context, double height, {required double more}) {
+    final line = _line(context);
+    final room = height - 8 - 6 - _number(context) - 4;
+    final all = math.min(lines.length, _MonthView.shown);
+    if (lines.length <= _MonthView.shown && all * line <= room) return all;
+    return math.max(0, math.min(all, ((room - more) / line).floor()));
+  }
+
+  TextStyle _moreStyle(BuildContext context) =>
+      TextRole.label.inColor(context.palette.textTertiary, touch: false);
+
+  /// "+n more" for the [more] lines not shown, or "+n" in a cell [width]
+  /// wide too narrow for the words on one line.
+  String _moreLabel(BuildContext context, int more, double width) {
+    final whole = '+$more more';
+    final painter = TextPainter(
+      text: TextSpan(text: whole, style: _moreStyle(context)),
+      textScaler: MediaQuery.textScalerOf(context),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+    )..layout();
+    final fits = painter.width <= width - 10 - 8 - 2;
+    painter.dispose();
+    return fits ? whole : '+$more';
+  }
+
+  /// The reader's text size, down to where the day's number, today's
+  /// circle and one line under them fit the cell whole.
+  static TextScaler _fitted(BuildContext context, BoxConstraints box) {
+    final scaler = MediaQuery.textScalerOf(context);
+    var most = double.infinity;
+    if (box.hasBoundedHeight) {
+      most =
+          (box.maxHeight - 8 - 6 - 4 - 1) /
+          (22 + TextRole.label.lineOn(touch: false));
+    }
+    if (box.hasBoundedWidth) {
+      final painter = TextPainter(
+        text: TextSpan(
+          text: '00',
+          style: TextRole.meta.inColor(
+            const Color(0xFF000000),
+            weight: AppWeight.semibold,
+            touch: false,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+        maxLines: 1,
+      )..layout();
+      most = math.min(
+        most,
+        (box.maxWidth - 10 - 8 - 2) / math.max(painter.width, 22),
+      );
+      painter.dispose();
+    }
+    return scaler.clamp(maxScaleFactor: math.max(1, most));
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) => MediaQuery(
+      data: MediaQuery.of(context).copyWith(textScaler: _fitted(context, box)),
+      child: Builder(builder: (context) => _fill(context, box)),
+    ),
+  );
+
+  Widget _fill(BuildContext context, BoxConstraints box) {
+    final shown = box.hasBoundedHeight
+        ? _shownIn(
+            context,
+            box.maxHeight,
+            more:
+                1 +
+                TextRole.label.lineOn(touch: false) *
+                    calendarGrowth(
+                      context,
+                      TextRole.label.sizeOn(touch: false),
+                    ),
+          )
+        : _MonthView.shown;
+    final more = lines.length - shown;
+    return _cell(
+      context,
+      shown,
+      more: more > 0
+          ? (
+              text: _moreLabel(context, more, box.maxWidth),
+              spoken: '$more more',
+            )
+          : null,
+    );
+  }
+
+  /// [more] is the count as drawn, and as a screen reader says it, whole
+  /// even where the cell is too narrow for the words.
+  Widget _cell(
+    BuildContext context,
+    int shown, {
+    required ({String text, String spoken})? more,
+  }) {
     final palette = context.palette;
-    final more = lines.length - _MonthView.shown;
     return CalendarTap(
       key: ValueKey('calendar-month-day-${day.month}-${day.day}'),
       onTap: onTap,
@@ -2349,10 +2582,10 @@ class _MonthDay extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               SizedBox(
-                height: 22,
+                height: _number(context),
                 child: today
                     ? Container(
-                        width: 22,
+                        width: _number(context),
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
                           color: palette.accentFill,
@@ -2373,35 +2606,32 @@ class _MonthDay extends StatelessWidget {
                         alignment: Alignment.centerLeft,
                         child: Text(
                           '${day.day}',
-                          style: chromeStyle(
-                            size: 12,
-                            line: 16,
-                            weight: AppWeight.medium,
-                            color: inMonth
+                          style: TextRole.meta.inColor(
+                            inMonth
                                 ? palette.textPrimary
                                 : palette.textTertiary,
-                            tabular: true,
+                            weight: AppWeight.medium,
+                            touch: false,
                           ),
                         ),
                       ),
               ),
               const SizedBox(height: 4),
-              for (final line in lines.take(_MonthView.shown))
+              for (final line in lines.take(shown))
                 switch (line.task) {
                   final task? => _MonthItem(line: line, task: taskOf(task)),
                   null => _MonthItem(line: line),
                 },
-              if (more > 0)
+              if (more != null)
                 Padding(
                   padding: const EdgeInsets.only(left: 2, top: 1),
                   child: Text(
-                    '+$more more',
-                    style: chromeStyle(
-                      size: 11,
-                      line: 14,
-                      weight: AppWeight.regular,
-                      color: palette.textTertiary,
-                    ),
+                    more.text,
+                    semanticsLabel: more.spoken,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.clip,
+                    style: _moreStyle(context),
                   ),
                 ),
             ],
@@ -2461,7 +2691,7 @@ class _MonthItem extends StatelessWidget {
     final task = line.task;
     final time = line.time;
     return SizedBox(
-      height: 19,
+      height: _MonthDay._line(context),
       child: Row(
         spacing: 5,
         children: [
@@ -2498,11 +2728,9 @@ class _MonthItem extends StatelessWidget {
               time == null ? line.title : '$time ${line.title}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: chromeStyle(
-                size: 11.5,
+              style: TextRole.label.inColor(
+                palette.textPrimary,
                 line: 15,
-                weight: AppWeight.regular,
-                color: palette.textPrimary,
                 tabular: true,
               ),
             ),

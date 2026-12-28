@@ -17,6 +17,7 @@ import '../images/image_picker.dart';
 import '../video/video_ingest.dart';
 import '../video/video_picker.dart';
 import 'context_menu.dart';
+import 'focus_ring.dart';
 import 'tonal_button.dart';
 
 /// Photos and videos in one file dialog, for when the camera can't be used.
@@ -120,7 +121,7 @@ const _ticksPerCheck = 5;
 
 class _DesktopCameraWindowState extends State<DesktopCameraWindow>
     with WidgetsBindingObserver {
-  final _focus = FocusNode(debugLabel: 'Camera window');
+  final _focus = NoRingFocusNode(debugLabel: 'Camera window');
   List<DesktopCameraDevice> _cameras = const [];
   DesktopCameraDevice? _activeCamera;
   DesktopCameraSession? _session;

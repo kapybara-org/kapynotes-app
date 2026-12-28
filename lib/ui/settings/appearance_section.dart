@@ -205,11 +205,10 @@ extension _AppearanceSection on _SettingsDialogState {
                     padding: const EdgeInsets.symmetric(horizontal: 6),
                     child: Text(
                       'to',
-                      style: chromeStyle(
-                        size: 13,
+                      style: TextRole.meta.inColor(
+                        context.palette.textTertiary,
                         line: 16,
-                        weight: AppWeight.regular,
-                        color: context.palette.textTertiary,
+                        touch: true,
                       ),
                     ),
                   ),
@@ -457,12 +456,7 @@ class _TransparencySlider extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final end = chromeStyle(
-      size: 12,
-      line: 16,
-      weight: AppWeight.regular,
-      color: palette.textTertiary,
-    );
+    final end = TextRole.meta.style(palette, touch: false);
     final slider = SliderTheme(
       data: SliderThemeData(
         trackHeight: 4,

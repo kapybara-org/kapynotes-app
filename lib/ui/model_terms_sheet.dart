@@ -48,7 +48,7 @@ class _ModelTermsDialog extends StatelessWidget {
           children: [
             Text(
               terms.summary,
-              style: TextStyle(fontSize: 13, color: palette.textSecondary),
+              style: TextRole.body.style(palette, color: palette.textSecondary),
             ),
             const SizedBox(height: 14),
             for (final link in terms.links)
@@ -104,7 +104,10 @@ class _TermsLink extends StatelessWidget {
             const SizedBox(width: 6),
             Text(
               label,
-              style: TextStyle(fontSize: 12.5, color: palette.accentText),
+              style: TextRole.secondary.style(
+                palette,
+                color: palette.accentText,
+              ),
             ),
           ],
         ),

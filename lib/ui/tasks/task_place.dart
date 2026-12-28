@@ -27,9 +27,14 @@ class TaskUndo {
   static bool get pending => _last != null;
 
   /// Shows [message] with Undo, which runs [undo] once, as does ⌘Z while
-  /// the toast is there.
+  /// the toast is there. With no overlay to show it on, nothing is offered,
+  /// and the change before it can't be taken back past this one either.
   static void offer(OverlayState? overlay, String message, VoidCallback undo) {
     final generation = ++_generation;
+    if (overlay == null || !overlay.mounted) {
+      _last = null;
+      return;
+    }
     var used = false;
     void once() {
       if (used) return;
@@ -39,7 +44,6 @@ class TaskUndo {
     }
 
     _last = once;
-    if (overlay == null || !overlay.mounted) return;
     Toast.showOn(
       overlay,
       message,

@@ -451,15 +451,16 @@ class _CalendarsPaneState extends State<CalendarsPane> {
         if (prefs.meetingReminders)
           if (ReminderScope.maybeOf(context) case final reminders?
               when reminders.cantRemind)
-            Padding(
-              key: const ValueKey('calendars-meeting-start-cant-remind'),
-              padding: EdgeInsets.only(top: SettingsMetrics.headingGap),
-              child: reminders.notice(
-                leave: () {},
-                keepRunning: widget.keepRunning,
-                synced: false,
+            if (reminders.notice(
+                  leave: () {},
+                  keepRunning: widget.keepRunning,
+                  synced: false,
+                )
+                case final notice?)
+              SettingsNotice(
+                key: const ValueKey('calendars-meeting-start-cant-remind'),
+                notice,
               ),
-            ),
         const SettingsNote(
           'Kapy Notes only reads your calendars and never changes them.',
         ),
@@ -596,11 +597,9 @@ class _CalendarsPaneState extends State<CalendarsPane> {
                 const SizedBox(width: 8),
                 Text(
                   label(value),
-                  style: chromeStyle(
-                    size: 13,
-                    line: 16,
-                    weight: AppWeight.regular,
-                    color: palette.textPrimary,
+                  style: TextRole.control.inColor(
+                    palette.textPrimary,
+                    touch: false,
                   ),
                 ),
               ],
@@ -644,11 +643,9 @@ class _CalendarsPaneState extends State<CalendarsPane> {
                 const SizedBox(width: 8),
                 Text(
                   meetingLeadLabel(lead),
-                  style: chromeStyle(
-                    size: 13,
-                    line: 16,
-                    weight: AppWeight.regular,
-                    color: palette.textPrimary,
+                  style: TextRole.control.inColor(
+                    palette.textPrimary,
+                    touch: false,
                   ),
                 ),
               ],

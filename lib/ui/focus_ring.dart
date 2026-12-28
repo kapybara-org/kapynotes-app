@@ -14,6 +14,12 @@ import '../core/theme.dart';
 /// on-screen keyboard. A press anywhere puts it away until a key moves focus
 /// again, so a click never leaves one behind. A text field has none: its caret
 /// and its own neutral edge already say where typing goes.
+///
+/// Only a control is ringed, as Apple has it: a ring for fields and buttons,
+/// a highlight for lists. A list or a page that holds the keys for what is in
+/// it takes them with a [NoRingFocusNode] and has none: the row its arrow
+/// keys choose shows where they are. Nor is a control ringed while something
+/// lies over it, which the ring would cross.
 class FocusRing extends StatefulWidget {
   const FocusRing({super.key, required this.child});
 
@@ -21,6 +27,10 @@ class FocusRing extends StatefulWidget {
 
   /// How far the ring stands off the edge of what it marks.
   static const double gap = 2;
+
+  /// Whether a key, rather than a press, moved the keyboard last: for a list
+  /// that shows its chosen row only to somebody using the keys.
+  static bool get byKey => _FocusRingState._shown?._keyed ?? false;
 
   @override
   State<FocusRing> createState() => _FocusRingState();
@@ -43,20 +53,25 @@ class FocusRingTarget extends StatelessWidget {
 }
 
 /// A focus node the ring leaves alone: a surface for writing or drawing,
-/// where the caret or the pen shows focus and a ring would only frame the
-/// page. The note and its table cells use one, as do a drawing's canvas and
-/// the text being written on it.
+/// where the caret or the pen shows focus, or a list or page that takes the
+/// keys for what it holds, where the row they choose does, and a ring would
+/// only frame the page. The note and its table cells use one, as do a
+/// drawing's canvas and the text being written on it, Tasks' list and the
+/// Notebooks tree.
 class NoRingFocusNode extends FocusNode {
   NoRingFocusNode({super.debugLabel, super.onKeyEvent});
 }
 
 class _FocusRingState extends State<FocusRing> {
+  static _FocusRingState? _shown;
+
   final ValueNotifier<FocusNode?> _target = ValueNotifier(null);
   bool _keyed = false;
 
   @override
   void initState() {
     super.initState();
+    _shown = this;
     HardwareKeyboard.instance.addHandler(_onKey);
     GestureBinding.instance.pointerRouter.addGlobalRoute(_onPointer);
     FocusManager.instance.addListener(_onFocus);
@@ -67,6 +82,7 @@ class _FocusRingState extends State<FocusRing> {
     HardwareKeyboard.instance.removeHandler(_onKey);
     GestureBinding.instance.pointerRouter.removeGlobalRoute(_onPointer);
     FocusManager.instance.removeListener(_onFocus);
+    if (_shown == this) _shown = null;
     _target.dispose();
     super.dispose();
   }
@@ -181,8 +197,9 @@ class _RenderRing extends RenderBox {
   }
 
   /// The ring as last painted. A frame can move what it marks, a scroll or a
-  /// panel sliding, without repainting the ring, so each frame after one with
-  /// a ring checks whether it still fits and paints it again if not.
+  /// panel sliding, or take away what lay over it, without repainting the
+  /// ring, so each frame while something has the keyboard checks whether the
+  /// ring still fits and paints it again if not.
   (RRect, Rect)? _painted;
   bool _watching = false;
 
@@ -245,6 +262,7 @@ class _RenderRing extends RenderBox {
       child = parent;
     }
     if (!bounds.overlaps(shown)) return null;
+    if (_covered(box, bounds.intersect(shown))) return null;
     final rect = bounds
         .inflate(FocusRing.gap + _width / 2)
         .intersect((Offset.zero & size).deflate(_width / 2));
@@ -276,6 +294,43 @@ class _RenderRing extends RenderBox {
     return found;
   }
 
+  /// Whether something lies over part of [box] where it shows, at [seen] in
+  /// the ring's space: a pane or a sheet that has come over it. Where a press
+  /// would reach neither [box] nor anything inside it, but something around
+  /// it, that is only a gap in it.
+  bool _covered(RenderBox box, Rect seen) {
+    final view = _root(this);
+    if (view is! RenderView) return false;
+    final fromRing = getTransformTo(null);
+    for (final (x, y) in const [
+      (.5, .5),
+      (.2, .2),
+      (.8, .2),
+      (.2, .8),
+      (.8, .8),
+    ]) {
+      final at = MatrixUtils.transformPoint(
+        fromRing,
+        Offset(seen.left + seen.width * x, seen.top + seen.height * y),
+      );
+      final hit = HitTestResult();
+      view.hitTest(hit, position: at);
+      final top = hit.path.firstOrNull?.target;
+      if (top is! RenderObject) continue;
+      if (hit.path.any((entry) => entry.target == box)) continue;
+      if (!_holds(top, box)) return true;
+    }
+    return false;
+  }
+
+  /// Whether [outer] is [inner] or lies around it.
+  static bool _holds(RenderObject outer, RenderObject inner) {
+    for (RenderObject? up = inner; up != null; up = up.parent) {
+      if (up == outer) return true;
+    }
+    return false;
+  }
+
   static RenderObject _root(RenderObject node) {
     var root = node;
     for (var up = node.parent; up != null; up = up.parent) {
@@ -289,7 +344,7 @@ class _RenderRing extends RenderBox {
     _watching = true;
     SchedulerBinding.instance.addPostFrameCallback((_) {
       _watching = false;
-      if (!attached || _painted == null) return;
+      if (!attached || _target.value == null) return;
       if (_ring() != _painted) {
         markNeedsPaint();
       } else {
@@ -301,8 +356,8 @@ class _RenderRing extends RenderBox {
   @override
   void paint(PaintingContext context, Offset offset) {
     final ring = _painted = _ring();
+    if (_target.value != null) _watch();
     if (ring == null) return;
-    _watch();
     final (rrect, shown) = ring;
     context.canvas
       ..save()

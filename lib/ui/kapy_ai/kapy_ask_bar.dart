@@ -119,7 +119,12 @@ class KapyAskBar extends StatelessWidget {
 
   static const double height = 48;
 
-  static TextStyle wordsStyle(Color color) => kapyText(16, 20, color);
+  static TextStyle wordsStyle(Color color) => TextRole.row.inColor(
+    color,
+    weight: AppWeight.regular,
+    line: 20,
+    touch: true,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -239,7 +244,8 @@ class KapyPageBar extends StatelessWidget {
   /// The largest text the bar grows to.
   static const double maxTextScale = 1.3;
 
-  static TextStyle wordsStyle(Color color) => kapyText(14, 18, color);
+  static TextStyle wordsStyle(Color color) =>
+      TextRole.row.inColor(color, weight: AppWeight.regular, touch: false);
 
   /// How much of the page's foot the bar covers, with the gap above it that
   /// the last line keeps, at the reader's text size.
@@ -747,7 +753,10 @@ class KapyNotePill extends StatelessWidget {
                           Text(
                             'Ask about this note',
                             maxLines: 1,
-                            style: kapyText(15, 20, palette.textSecondary),
+                            style: TextRole.body.inColor(
+                              palette.textSecondary,
+                              touch: true,
+                            ),
                           ),
                         ],
                       ),
@@ -1443,7 +1452,12 @@ class _KapyAskBoxState extends State<KapyAskBox> {
                         : TextInputAction.send,
                     onSubmitted: (_) => _submit(),
                     cursorColor: palette.accent,
-                    style: kapyText(16, 22, palette.textPrimary),
+                    style: TextRole.row.inColor(
+                      palette.textPrimary,
+                      weight: AppWeight.regular,
+                      line: 22,
+                      touch: true,
+                    ),
                     decoration: InputDecoration.collapsed(
                       hintText: _note != null
                           ? 'Ask about this note'
@@ -1452,7 +1466,12 @@ class _KapyAskBoxState extends State<KapyAskBox> {
                           : ai != null && _attachments.files.isNotEmpty
                           ? kapyAttachedLine(_attachments)
                           : kapyAskWords(asks: ai != null, short: false),
-                      hintStyle: kapyText(16, 22, palette.textTertiary),
+                      hintStyle: TextRole.row.inColor(
+                        palette.textTertiary,
+                        weight: AppWeight.regular,
+                        line: 22,
+                        touch: true,
+                      ),
                     ),
                   ),
                 ),
@@ -1656,7 +1675,7 @@ class _NoteChip extends StatelessWidget {
                 title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: kapyText(13, 18, palette.textPrimary),
+                style: TextRole.body.inColor(palette.textPrimary, touch: false),
               ),
             ),
           ),
@@ -1734,7 +1753,14 @@ class _Chip extends StatelessWidget {
                     spacing: 6,
                     children: [
                       KapyIcon(icon, size: 16, color: palette.textSecondary),
-                      Text(label, style: kapyText(14, 18, palette.textPrimary)),
+                      Text(
+                        label,
+                        style: TextRole.row.inColor(
+                          palette.textPrimary,
+                          weight: AppWeight.regular,
+                          touch: false,
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -1872,7 +1898,12 @@ class _SuggestionRow extends StatelessWidget {
                   suggestion.text,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: kapyText(16, 22, palette.textPrimary),
+                  style: TextRole.row.inColor(
+                    palette.textPrimary,
+                    weight: AppWeight.regular,
+                    line: 22,
+                    touch: true,
+                  ),
                 ),
               ),
             ],
@@ -1915,7 +1946,12 @@ class _OfflineLine extends StatelessWidget {
                 Text(
                   'You’re offline. Kapy AI Cloud can answer when you’re '
                   'back.',
-                  style: kapyText(14, 20, palette.textSecondary),
+                  style: TextRole.row.inColor(
+                    palette.textSecondary,
+                    weight: AppWeight.regular,
+                    line: 20,
+                    touch: false,
+                  ),
                 ),
                 if (onUseDevice case final use?)
                   Semantics(
