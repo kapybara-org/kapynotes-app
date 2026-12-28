@@ -357,15 +357,19 @@ class _SidebarGroupLabel extends StatelessWidget {
   final String label;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
-    child: Text(
-      label,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: TextRole.meta.style(context.palette, touch: false),
-    ),
-  );
+  Widget build(BuildContext context) {
+    // Larger text: the name wraps whole rather than stopping at "…".
+    final whole = textEnlarged(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
+      child: Text(
+        label,
+        maxLines: whole ? null : 1,
+        overflow: whole ? null : TextOverflow.ellipsis,
+        style: TextRole.meta.style(context.palette, touch: false),
+      ),
+    );
+  }
 }
 
 /// One section in the sidebar: its icon, its name, and a count at the end.
@@ -391,6 +395,8 @@ class _SidebarRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    // Larger text: the row grows to hold its name, which wraps whole.
+    final whole = textEnlarged(context);
     return Semantics(
       button: true,
       selected: selected,
@@ -402,8 +408,12 @@ class _SidebarRow extends StatelessWidget {
           borderRadius: BorderRadius.circular(6),
           hoverColor: palette.hoverWash,
           child: Container(
-            height: 28,
-            padding: const EdgeInsets.symmetric(horizontal: 8),
+            height: whole ? null : 28,
+            constraints: whole ? const BoxConstraints(minHeight: 28) : null,
+            padding: EdgeInsets.symmetric(
+              horizontal: 8,
+              vertical: whole ? 3 : 0,
+            ),
             child: Row(
               children: [
                 SettingsIcon(section, selected: selected, dimmed: dimmed),
@@ -411,8 +421,8 @@ class _SidebarRow extends StatelessWidget {
                 Expanded(
                   child: Text(
                     section.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    maxLines: whole ? null : 1,
+                    overflow: whole ? null : TextOverflow.ellipsis,
                     style: TextRole.control.inColor(
                       dimmed ? palette.textTertiary : palette.textPrimary,
                       weight: selected ? AppWeight.medium : AppWeight.regular,

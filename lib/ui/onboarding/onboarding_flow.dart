@@ -645,18 +645,58 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
                             ),
                           ),
                         ),
-                      Expanded(
-                        child: Center(
+                      if (accessibilityTextSize(context))
+                        // The buttons scroll with the words at the
+                        // accessibility sizes, so nothing starts under
+                        // them; while the words are short, they still sit
+                        // at the foot.
+                        Expanded(
                           child: SingleChildScrollView(
-                            padding: const EdgeInsets.fromLTRB(24, 20, 24, 12),
-                            child: _words(context, phone: true),
+                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(
+                                minHeight: constraints.maxHeight - 12,
+                              ),
+                              child: Column(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  const SizedBox.shrink(),
+                                  Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      8,
+                                      20,
+                                      8,
+                                      12,
+                                    ),
+                                    child: _words(context, phone: true),
+                                  ),
+                                  _actions(context, phone: true),
+                                ],
+                              ),
+                            ),
+                          ),
+                        )
+                      else ...[
+                        Expanded(
+                          child: Center(
+                            child: SingleChildScrollView(
+                              padding: const EdgeInsets.fromLTRB(
+                                24,
+                                20,
+                                24,
+                                12,
+                              ),
+                              child: _words(context, phone: true),
+                            ),
                           ),
                         ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                        child: _actions(context, phone: true),
-                      ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                          child: _actions(context, phone: true),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -807,7 +847,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
 
   (String, String) get _copy => switch (_step) {
     OnboardingStep.welcome => (
-      'Welcome to Kapy Notes',
+      'Welcome to Kapy\u00A0Notes',
       'Write anything you like. Lines with numbers work themselves out as '
           'you type.',
     ),

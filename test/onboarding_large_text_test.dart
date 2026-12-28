@@ -62,7 +62,7 @@ void main() {
   }
 
   for (final (step, heading) in const [
-    ('Welcome', 'Welcome to Kapy Notes'),
+    ('Welcome', 'Welcome to Kapy\u00A0Notes'),
     ('Make it yours', 'Make it yours'),
     ('Bring your notes', 'Bring your notes'),
     ('Ask your notes', 'Ask your notes'),
@@ -93,17 +93,31 @@ void main() {
             // Only this step's own overflows count, not the ones before.
             overflows.found.clear();
             final quiet = find.byKey(const ValueKey('onboarding-not-now'));
-            await tester.tap(
-              quiet.evaluate().isEmpty
-                  ? find.byKey(const ValueKey('onboarding-primary'))
-                  : quiet,
-              warnIfMissed: false,
-            );
+            final button = quiet.evaluate().isEmpty
+                ? find.byKey(const ValueKey('onboarding-primary'))
+                : quiet;
+            await tester.ensureVisible(button);
+            await tester.pumpAndSettle();
+            await tester.tap(button, warnIfMissed: false);
             await tester.pumpAndSettle();
           }
           expect(find.text(heading), findsWidgets);
+          // At the accessibility sizes on a phone the buttons scroll with
+          // the words, so no choice starts under them.
+          final pinned = find.descendant(
+            of: find.byType(Scrollable),
+            matching: find.byKey(const ValueKey('onboarding-primary')),
+          );
+          final scrolls = screen.size.width < 880 && screen.scale > 1.35;
 
           await expectWhole(tester, overflows, find.byType(OnboardingFlow));
+          if (scrolls &&
+              find
+                  .byKey(const ValueKey('onboarding-primary'))
+                  .evaluate()
+                  .isNotEmpty) {
+            expect(pinned, findsOneWidget, reason: 'the buttons scroll');
+          }
         });
       }
     });
@@ -134,6 +148,37 @@ void main() {
           overflows,
           find.byKey(const ValueKey('transcribe-with')),
           scrolling: find.byType(SettingsDialog),
+        );
+      });
+    }
+  });
+
+  group('Settings’ sidebar', () {
+    for (final screen in screens.where((screen) => !screen.phone)) {
+      testWidgets('$screen', (tester) async {
+        useScreen(tester, screen);
+        final overflows = Overflows();
+        await pumpForGolden(
+          tester,
+          size: screen.size,
+          brightness: Brightness.light,
+          platform: screen.platform,
+        );
+        await tapSettings(tester);
+        await tester.pumpAndSettle();
+        overflows.found.clear();
+        await tester.pump();
+
+        final section = find.byKey(const ValueKey('settings-section-voice'));
+        await expectWhole(
+          tester,
+          overflows,
+          find
+              .ancestor(
+                of: section,
+                matching: find.byType(SingleChildScrollView),
+              )
+              .first,
         );
       });
     }
