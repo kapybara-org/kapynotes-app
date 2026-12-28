@@ -475,6 +475,43 @@ void main() {
       expect(source.prefs.panelIntroSeen, isTrue);
     }, variant: onIPhone);
 
+    testWidgets('its × puts the card away for good, the calendar coming '
+        'back without it (KAP-1049)', (tester) async {
+      final store = MemoryLocalStore();
+      source() => fakeSource(
+        keychain: MemorySecureStore(),
+        store: store,
+        device: FakeDeviceCalendar(),
+        providers: [testProvider(CalendarKind.google)],
+        now: () => calendarNow,
+      );
+      final first = source();
+      addTearDown(first.dispose);
+      await pumpPhoneCalendar(tester, source: first);
+      expect(find.text('See your meetings here'), findsOneWidget);
+      final close = find.byKey(const ValueKey('calendar-intro-close'));
+      expect(tester.getSize(close), const Size(44, 44));
+      expect(
+        tester.getRect(close).right,
+        lessThanOrEqualTo(
+          tester
+              .getRect(find.byKey(const ValueKey('calendar-panel-intro')))
+              .right,
+        ),
+      );
+      await tester.tap(close);
+      await tester.pumpAndSettle();
+      expect(find.text('See your meetings here'), findsNothing);
+      expect(first.prefs.panelIntroSeen, isTrue);
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(const SizedBox());
+      final again = source();
+      addTearDown(again.dispose);
+      await pumpPhoneCalendar(tester, source: again);
+      expect(find.text('See your meetings here'), findsNothing);
+    }, variant: onIPhone);
+
     testWidgets("on Android, Use this phone's calendars leads, then Outlook, "
         'and Google Calendar is not offered', (tester) async {
       final source = fakeSource(

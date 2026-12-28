@@ -11,6 +11,7 @@ import '../../core/permissions.dart';
 import '../../core/theme.dart';
 import '../../sync/device_name.dart' show thisPhoneWord;
 import '../calendars_pane.dart' show calendarConnectWords, googleBoxesHint;
+import '../compact_icon_button.dart';
 import '../notes_list.dart' show NoteGlance, listCardEdge;
 import 'calendar_memory.dart';
 import 'calendar_page.dart'
@@ -1222,7 +1223,8 @@ bool offersCalendarIntro(CalendarSource source) =>
 /// The first run (F13, V11, P05): one way to see meetings here, the
 /// device's own calendars where it has them and the first account elsewhere,
 /// with the others quiet. Where the system has said no, the one way is to
-/// Settings.
+/// Settings. Its × puts it away for good; Settings › Calendars keeps every
+/// way in.
 class CalendarIntro extends StatelessWidget {
   const CalendarIntro({
     super.key,
@@ -1299,6 +1301,25 @@ class CalendarIntro extends StatelessWidget {
         palette.textSecondary,
       ),
     );
+    final close = CompactIconButton(
+      key: const ValueKey('calendar-intro-close'),
+      tooltip: 'Close',
+      extent: style.forPhone ? 44 : 28,
+      foregroundColor: palette.textTertiary,
+      onPressed: () => source.prefs.panelIntroSeen = true,
+      icon: const KapyIcon(KapyIcons.closeRounded, size: 16),
+    );
+    final head = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(child: title),
+        SizedBox(
+          width: style.forPhone ? 24 : 20,
+          height: style.forPhone ? 24 : 18,
+          child: OverflowBox(maxWidth: 44, maxHeight: 44, child: close),
+        ),
+      ],
+    );
     final problem = source.connecting == null ? source.connectProblem : null;
     final only = Text(
       source.connecting == CalendarKind.google
@@ -1327,7 +1348,7 @@ class CalendarIntro extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            title,
+            head,
             const SizedBox(height: 6),
             line,
             const SizedBox(height: 14),
@@ -1354,7 +1375,7 @@ class CalendarIntro extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          title,
+          head,
           const SizedBox(height: 6),
           line,
           const SizedBox(height: 16),
