@@ -1349,6 +1349,7 @@ class _PanelHeader extends StatelessWidget {
                 )
               : null,
           title: title,
+          titleLines: 2,
           actions: [
             Builder(
               builder: (context) => CompactIconButton(
@@ -1685,7 +1686,7 @@ class _Scrubber extends StatelessWidget {
                 peaks: peaks,
                 progress: fraction,
                 played: palette.accent,
-                unplayed: palette.switchTrackOff,
+                unplayed: palette.quoteBar,
                 bars: (width / 4).floor().clamp(12, 100),
               ),
               foregroundPainter: fraction == null
@@ -2355,7 +2356,13 @@ class _SpeakerBar extends StatelessWidget {
               boxed: true,
               onPressed: onRename == null ? null : () => onRename!(speaker),
             ),
-          if (onRename != null) Text('Tap a name to change it.', style: quiet),
+          if (onRename != null)
+            Text(
+              AppPlatform.hasPointer
+                  ? 'Click a name to change it.'
+                  : 'Tap a name to change it.',
+              style: quiet,
+            ),
         ],
       ),
     );

@@ -1,9 +1,13 @@
+import 'dart:math' as math;
+
 import 'package:flutter/gestures.dart' show kMiddleMouseButton;
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
@@ -17,6 +21,7 @@ import 'package:kapy_notes/ui/editor/note_field.dart';
 import 'package:kapy_notes/ui/editor/voice_chip.dart';
 import 'package:kapy_notes/ui/meetings/meeting_transcript.dart';
 import 'package:kapy_notes/ui/note_tabs.dart';
+import 'package:kapy_notes/ui/side_panel.dart';
 import 'package:kapy_notes/ui/sidebar.dart' show NoteRow;
 import 'package:kapy_notes/ui/voice_note_dialog.dart';
 import 'package:material_ui/material_ui.dart';
@@ -75,6 +80,17 @@ NoteVoiceRef _recording(int offset, {bool words = true}) => NoteVoiceRef(
   durationMs: 60000,
   transcript: words ? _transcript() : null,
   summary: words ? _summary() : null,
+);
+
+/// Two people's words, whose names the person can change.
+VoiceTranscript _twoSpeaking() => VoiceTranscript(
+  lang: 'en',
+  engine: 'test',
+  at: 1,
+  segments: const [
+    TranscriptSegment(s: 0, e: 2000, t: 'We ship today.', speaker: 0),
+    TranscriptSegment(s: 3000, e: 5000, t: 'I will book it.', speaker: 1),
+  ],
 );
 
 /// A note named [title] with a recording on the line under its title.
@@ -567,6 +583,81 @@ void main() {
       expect(tester.getRect(_panel).width, closeTo(500 - 8, 0.5));
     }, variant: mac);
   });
+
+  testWidgets("a long name takes a second line, and the light panel's "
+      'waveform reads on its grey', (tester) async {
+    const name = 'Launch planning with Arjun and Priya for the store pictures';
+    final id = notes.create().id;
+    notes.updateDocument(id, 'Monday\n$_gap\nAfter', const [], [
+      _recording(7).copyWith(
+        summary: VoiceSummary(
+          engine: 'test',
+          at: 1,
+          title: name,
+          points: const ['Book the train.'],
+        ),
+      ),
+    ]);
+    await _pump(tester);
+    await tester.tap(find.byType(NoteVoiceChip));
+    await tester.pumpAndSettle();
+
+    final title = tester.renderObject<RenderParagraph>(
+      find.descendant(
+        of: find.byType(SidePanelHeader),
+        matching: find.text(name),
+      ),
+    );
+    expect(title.didExceedMaxLines, isFalse, reason: 'the whole name shows');
+    expect(title.size.height, greaterThan(30), reason: 'on two lines');
+
+    final palette = tester.element(_panel).palette;
+    final wave = tester
+        .widgetList<CustomPaint>(
+          find.descendant(of: _panel, matching: find.byType(CustomPaint)),
+        )
+        .map((paint) => paint.painter)
+        .whereType<VoiceWaveformPainter>()
+        .single;
+    double contrast(Color a, Color b) {
+      final (x, y) = (a.computeLuminance(), b.computeLuminance());
+      return (math.max(x, y) + 0.05) / (math.min(x, y) + 0.05);
+    }
+
+    expect(
+      contrast(wave.unplayed, palette.sidebarBackground),
+      greaterThanOrEqualTo(2),
+    );
+    expect(
+      contrast(wave.played, palette.sidebarBackground),
+      greaterThanOrEqualTo(2),
+    );
+  }, variant: mac);
+
+  for (final (platform, words) in [
+    (TargetPlatform.macOS, 'Click a name to change it.'),
+    (TargetPlatform.iOS, 'Tap a name to change it.'),
+  ]) {
+    testWidgets('speakers\' names change with a ${words.split(' ').first}', (
+      tester,
+    ) async {
+      final id = notes.create().id;
+      notes.updateDocument(id, 'Monday\n$_gap\nAfter', const [], [
+        _recording(7).copyWith(transcript: _twoSpeaking()),
+      ]);
+      await _pump(
+        tester,
+        platform: platform,
+        size: platform == TargetPlatform.iOS
+            ? const Size(390, 844)
+            : const Size(1440, 900),
+      );
+      await _openChip(tester);
+      await tester.tap(find.text('Transcript'));
+      await tester.pumpAndSettle();
+      expect(find.text(words), findsOneWidget);
+    }, variant: TargetPlatformVariant.only(platform));
+  }
 
   testWidgets('a phone keeps its sheet', (tester) async {
     _noteWithRecording('Monday');
