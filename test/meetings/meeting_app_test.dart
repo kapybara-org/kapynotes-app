@@ -2,7 +2,13 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart'
-    show AppLifecycleState, FocusManager, Scrollable, ScrollableState, SizedBox;
+    show
+        AppLifecycleState,
+        FocusManager,
+        Scrollable,
+        ScrollableState,
+        SizedBox,
+        ValueKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/billing/note_limit.dart';
@@ -15,6 +21,7 @@ import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/sync/key_store.dart';
 import 'package:kapy_notes/sync/sync_state.dart';
 import 'package:kapy_notes/core/desktop_integration.dart';
+import 'package:kapy_notes/core/mac_menu_bar.dart';
 import 'package:kapy_notes/core/meeting_control_panel.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
@@ -28,7 +35,8 @@ import 'package:kapy_notes/meetings/meeting_control.dart';
 import 'package:kapy_notes/meetings/meeting_notes.dart';
 import 'package:kapy_notes/meetings/meeting_outline.dart';
 import 'package:kapy_notes/meetings/meeting_prefs.dart';
-import 'package:kapy_notes/meetings/meeting_recorder.dart' show Asked;
+import 'package:kapy_notes/meetings/meeting_recorder.dart'
+    show Asked, InProgress, OffTheRecord;
 import 'package:kapy_notes/ui/editor/note_editor.dart';
 import 'package:kapy_notes/ui/home_page.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
@@ -201,6 +209,94 @@ void main() {
     await until(tester, () => audio.watching);
     expect(home(tester).meetingControl, isNotNull);
     expect(tester.state(find.byType(HomePage)), same(page));
+    await quit(tester);
+  });
+
+  testWidgets("the Mac's Note menu holds the recording's commands, greyed "
+      'until one is under way, and Stop and Delete… asks first', (
+    tester,
+  ) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    final updates = <Map<Object?, Object?>>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(MacMenuBar.channel, (call) async {
+      if (call.method == 'update') updates.add(call.arguments as Map);
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(MacMenuBar.channel, null),
+    );
+    Map<String, Map<Object?, Object?>> recording() => {
+      for (final item in (updates.last['note']! as List).last as List)
+        (item as Map)['id'] as String: item,
+    };
+    List<String> enabled() => [
+      for (final MapEntry(:key, :value) in recording().entries)
+        if (value['enabled'] == true) key,
+    ];
+    Future<void> choose(String id) async {
+      await messenger.handlePlatformMessage(
+        MacMenuBar.channel.name,
+        MacMenuBar.channel.codec.encodeMethodCall(MethodCall('choose', id)),
+        (_) {},
+      );
+      await tester.pump();
+    }
+
+    final audio = await launch(tester);
+    await until(tester, () => audio.watching);
+    final control = home(tester).meetingControl!;
+    expect(recording().keys, [
+      'recordMeeting',
+      'offTheRecord',
+      'stopRecording',
+      'splitRecording',
+      'copyChatLine',
+      'stopAndDeleteRecording',
+    ]);
+    expect(recording()['stopAndDeleteRecording']!['title'], 'Stop and Delete…');
+    expect(enabled(), ['recordMeeting']);
+    expect(recording().values.where((item) => item['keys'] != null), isEmpty);
+
+    await choose('recordMeeting');
+    await until(tester, () => control.recorder.value is InProgress);
+    await until(tester, () => !enabled().contains('recordMeeting'));
+    expect(enabled(), [
+      'offTheRecord',
+      'stopRecording',
+      'splitRecording',
+      'copyChatLine',
+      'stopAndDeleteRecording',
+    ]);
+    expect(recording()['offTheRecord']!['checked'], isFalse);
+
+    await choose('offTheRecord');
+    await until(tester, () => control.recorder.value is OffTheRecord);
+    await until(tester, () => recording()['offTheRecord']!['checked'] == true);
+    await choose('offTheRecord');
+    await until(tester, () => control.recorder.value is! OffTheRecord);
+
+    await choose('stopAndDeleteRecording');
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Stop and delete this recording?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(control.recorder.value, isA<InProgress>(), reason: 'kept');
+
+    await choose('stopAndDeleteRecording');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byKey(const ValueKey('confirm-delete')));
+    await until(tester, () => control.recorder.value is! InProgress);
+    await until(tester, () => enabled().length == 1);
+    expect(meetingNotes(), isEmpty);
+    expect(
+      Directory('${root.path}/meetings').existsSync()
+          ? Directory('${root.path}/meetings').listSync()
+          : const <FileSystemEntity>[],
+      isEmpty,
+      reason: 'nothing of it stays behind',
+    );
     await quit(tester);
   });
 

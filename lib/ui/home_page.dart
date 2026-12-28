@@ -39,7 +39,9 @@ import '../calc/engine.dart' show LineResult;
 import '../crdt/text_diff.dart';
 import '../data/voice_prefs.dart';
 import '../meetings/meeting_prefs.dart';
+import '../meetings/meeting_audio.dart' show MeetingAudioException;
 import '../meetings/meeting_control.dart';
+import '../meetings/meeting_recorder.dart' show InProgress, OffTheRecord;
 import '../meetings/meeting_notes.dart';
 import '../meetings/meeting_player.dart';
 import '../audio/linux_voice_player.dart';
@@ -8757,7 +8759,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             onNewKapyChat: _kapyAi == null ? null : _newKapyChat,
             child: AppPlatform.isMacOS
                 ? ListenableBuilder(
-                    listenable: _menuBarSources,
+                    listenable: _menuBarListenable,
                     builder: (context, child) => MacMenuBar(
                       shortcuts: widget.shortcuts,
                       menus: _macMenus(),
@@ -9796,6 +9798,20 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _kapyPanel,
   ]);
 
+  /// [_menuBarSources] and the meeting control, which the page is handed
+  /// once there is one: a recording changes the Note menu's last group.
+  Listenable get _menuBarListenable {
+    final control = widget.meetingControl;
+    if (_menuBarListening == null || _menuBarControl != control) {
+      _menuBarControl = control;
+      _menuBarListening = Listenable.merge([_menuBarSources, ?control]);
+    }
+    return _menuBarListening!;
+  }
+
+  Listenable? _menuBarListening;
+  MeetingControl? _menuBarControl;
+
   /// The Mac's menu bar (KAP-1035): every command the page's bar and its
   /// More offer, in the menus a Mac person looks in, by the app's own names
   /// and with the keys Settings gives them. What is switched off is left
@@ -9990,7 +10006,78 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               ),
           ],
         ],
+      if (widget.meetingControl case final control?) _recordingMenuBar(control),
     ];
+  }
+
+  /// The Note menu's recording group, while meeting notes are on: the
+  /// live control's commands, without keys. Record Meeting starts one now;
+  /// the rest act on the recording under way and are greyed without one.
+  List<MacMenuItem> _recordingMenuBar(MeetingControl control) {
+    final state = control.recorder.value;
+    final recording = state is InProgress;
+    return [
+      MacMenuItem(
+        'recordMeeting',
+        'Record Meeting',
+        onChoose: recording ? null : () => unawaited(control.record()),
+      ),
+      MacMenuItem(
+        'offTheRecord',
+        'Off the Record',
+        onChoose: !recording
+            ? null
+            : state is OffTheRecord
+            ? () => unawaited(control.resume())
+            : () => unawaited(control.offTheRecord()),
+        checked: state is OffTheRecord,
+      ),
+      MacMenuItem(
+        'stopRecording',
+        'Stop Recording',
+        onChoose: recording ? () => unawaited(control.stop()) : null,
+      ),
+      MacMenuItem(
+        'splitRecording',
+        'Split Here',
+        onChoose: recording
+            ? () => unawaited(_splitFromMenuBar(control))
+            : null,
+      ),
+      MacMenuItem(
+        'copyChatLine',
+        'Copy a Line for the Chat',
+        onChoose: recording ? () => unawaited(control.copyLine()) : null,
+      ),
+      MacMenuItem(
+        'stopAndDeleteRecording',
+        'Stop and Delete…',
+        onChoose: recording
+            ? () => unawaited(_stopAndDeleteFromMenuBar(control))
+            : null,
+      ),
+    ];
+  }
+
+  /// Split Here from the menu bar: a recording that can't go on says so on
+  /// the control, as it does from the control's own menu.
+  Future<void> _splitFromMenuBar(MeetingControl control) async {
+    try {
+      await control.split();
+    } on MeetingAudioException {
+      return;
+    }
+  }
+
+  /// Stop and Delete… asks first: a menu is chosen in passing more easily
+  /// than the control's own button is pressed.
+  Future<void> _stopAndDeleteFromMenuBar(MeetingControl control) async {
+    final sure = await _confirmDelete(
+      title: 'Stop and delete this recording?',
+      body: 'Recording stops, and what was recorded is deleted with its notes.',
+      action: 'Stop and delete',
+    );
+    if (sure && mounted) await control.stopAndDelete();
   }
 
   /// Where a list the menu bar opens goes, as one from ⌘K does: across the
