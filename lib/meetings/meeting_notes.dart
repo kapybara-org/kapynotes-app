@@ -253,6 +253,16 @@ class MeetingNotes extends ChangeNotifier {
 
   List<MeetingNoteJob> get jobs => List.unmodifiable(_jobs);
 
+  /// Lets go of every recording waiting for a note or being written up, for
+  /// the account's data was removed from this device and their folders with
+  /// it.
+  void forgetEverything() {
+    _jobs.clear();
+    _waiting.clear();
+    _told.clear();
+    _save();
+  }
+
   /// The recordings this writer still holds, by folder name: waiting for
   /// a note, or being written into one.
   Future<Set<String>> held() async {

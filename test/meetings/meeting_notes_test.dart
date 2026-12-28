@@ -541,6 +541,24 @@ void main() {
     expect(await made.held(), isNot(contains(nameOf(writing))));
   });
 
+  test('the account\'s data removed, a writer lets go of every recording, '
+      'and the next launch has none', () async {
+    final first = writer(disposedAfter: false)
+      ..placer = ((_, _, _) async => null);
+    await record(first);
+    expect(first.waiting, hasLength(1));
+
+    first.forgetEverything();
+    expect(first.waiting, isEmpty);
+    expect(first.jobs, isEmpty);
+    expect(await first.held(), isEmpty);
+    first.dispose();
+    final next = writer();
+    await next.placerReady();
+    expect(await next.held(), isEmpty);
+    expect(notes.notes, isEmpty);
+  });
+
   test('after a quit, the window being ready places what waited, now there '
       'is room', () async {
     var room = false;

@@ -770,6 +770,9 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   /// The account's data was removed from this device: what the app holds
   /// for it in memory goes as well.
   Future<void> _forgetRemovedAccount() async {
+    // The meetings folder is gone: a recording under way goes with it.
+    await _meetingRecorder?.stopAndDelete();
+    _meetingNotes?.forgetEverything();
     _kapyAi
       ?..newChat()
       ..forgetMediaWords();
