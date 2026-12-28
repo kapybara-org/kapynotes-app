@@ -61,10 +61,26 @@ func outermostApp(_ url: URL?) -> String {
   return "-"
 }
 
+/// The parent pid, and the pid the system holds responsible (a private
+/// call, here only to see whether the app could do without it).
+func family(_ pid: Int32) -> String {
+  var info = kinfo_proc()
+  var size = MemoryLayout<kinfo_proc>.size
+  var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
+  let parent = sysctl(&mib, 4, &info, &size, nil, 0) == 0 ? info.kp_eproc.e_ppid : -1
+  typealias Responsible = @convention(c) (pid_t) -> pid_t
+  var responsible: pid_t = -1
+  if let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "responsibility_get_pid_responsible_for_pid") {
+    responsible = unsafeBitCast(symbol, to: Responsible.self)(pid)
+  }
+  let owner = NSRunningApplication(processIdentifier: responsible)
+  return "parent \(parent), responsible \(responsible) (\(owner?.bundleIdentifier ?? "-"))"
+}
+
 func who(_ pid: Int32) -> String {
   let app = NSRunningApplication(processIdentifier: pid)
   let location = app?.bundleURL ?? app?.executableURL
-  return "running app \(app?.bundleIdentifier ?? "-") named \(app?.localizedName ?? "-") at \(location?.path ?? "-"), outermost app \(outermostApp(location))"
+  return "running app \(app?.bundleIdentifier ?? "-") named \(app?.localizedName ?? "-") at \(location?.path ?? "-"), outermost app \(outermostApp(location)); \(family(pid))"
 }
 
 func streams(_ device: AudioObjectID, _ scope: AudioObjectPropertyScope) -> Int {
