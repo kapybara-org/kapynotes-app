@@ -48,6 +48,15 @@ class _Timed implements AnswerEngine {
   }
 }
 
+/// What the test found, also kept in a file the job copies out: the
+/// model's native library takes the app's output over once it loads.
+final _found = File('${Directory.systemTemp.path}/kapy292-outline.txt');
+
+void _finding(String line) {
+  debugPrint('FINDING $line');
+  _found.writeAsStringSync('$line\n', mode: FileMode.append, flush: true);
+}
+
 void main() {
   offlineBinding();
 
@@ -63,15 +72,15 @@ void main() {
     final fetch = Stopwatch()..start();
     await models.download(gemma4E2bIt);
     final state = models.stateOf(gemma4E2bIt);
-    debugPrint(
-      'FINDING model ${state.status.name} in ${fetch.elapsed.inSeconds} s'
+    _finding(
+      'model ${state.status.name} in ${fetch.elapsed.inSeconds} s'
       '${state.error == null ? '' : ': ${state.error}'}',
     );
     expect(state.status, LocalModelStatus.ready);
 
     final gemma = GemmaSummarizer(models: models);
     addTearDown(gemma.unload);
-    debugPrint('FINDING readiness ${(await gemma.readiness()).name}');
+    _finding('readiness ${(await gemma.readiness()).name}');
     final engine = _Timed(gemma);
     final load = Stopwatch()..start();
     await engine.answer(
@@ -83,9 +92,7 @@ void main() {
         answerTokens: 4,
       ),
     );
-    debugPrint(
-      'FINDING first answer, the load included: ${load.elapsedMilliseconds} ms',
-    );
+    _finding('first answer, the load included: ${load.elapsedMilliseconds} ms');
 
     final meetings = (jsonDecode(kapy292Meetings) as Map).cast<String, Map>();
     for (final MapEntry(key: name, value: meeting) in meetings.entries) {
@@ -115,8 +122,8 @@ void main() {
         final checks = engine.calls.where((c) => c.check);
         final checkMs = checks.fold(0, (sum, c) => sum + c.ms);
         final writeMs = all - checkMs;
-        debugPrint(
-          'FINDING $name round $round '
+        _finding(
+          '$name round $round '
           '(${((meeting['durationMs'] as int) / 60000).toStringAsFixed(1)} min): '
           'outline $all ms; written in $writeMs ms; ${checks.length} checks '
           'took $checkMs ms (+${(checkMs * 100 / writeMs).toStringAsFixed(0)}%); '

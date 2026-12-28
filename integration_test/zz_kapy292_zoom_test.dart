@@ -123,9 +123,11 @@ void main() {
     final recording = await joinUntilRecording('call1');
     final zoomListens =
         firstHeard('listens zoom') ?? firstHeard('listens Zoom');
+    final recordingAt =
+        states.where((s) => s.$2 is Recording).firstOrNull?.$1 ?? recording;
     debugPrint(
       '${at()} FINDING recording started '
-      '${zoomListens == null ? '(Zoom never reported on the microphone)' : '${recording.difference(zoomListens).inMilliseconds} ms after Zoom took the microphone'}'
+      '${zoomListens == null ? '(Zoom never reported on the microphone)' : '${recordingAt.difference(zoomListens).inMilliseconds} ms after Zoom took the microphone'}'
       ', named ${(recorder.value as Recording).call?.name}',
     );
     await rig('/zoom/ui');

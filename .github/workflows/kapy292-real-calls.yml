@@ -52,6 +52,11 @@ jobs:
           OUT: ${{ github.workspace }}/out
         run: bash tool/ci/mac_tests.sh integration_test/zz_kapy292_zoom_test.dart integration_test/zz_kapy292_outline_time_test.dart 2>&1 | tee out/test.log
 
+      - name: The outline's times
+        if: always()
+        run: |
+          cp "$HOME"/Library/Containers/com.kapybara.kapynotes/Data/tmp/kapy292-outline.txt out/ 2>/dev/null && cat out/kapy292-outline.txt || echo 'no outline times'
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:

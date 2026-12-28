@@ -148,14 +148,67 @@ end tell''')
     return code, "none of the buttons"
 
 
-def zoom_leave():
+def zoom_return(times=1):
+    """Presses Return in Zoom: the default button of its own dialogs, such
+    as Done after the installer and Yes in the speaker test, which System
+    Events can't see as buttons."""
     osa('tell application "zoom.us" to activate')
-    time.sleep(1)
-    osa('tell application "System Events" to keystroke "w" using command down')
-    time.sleep(2)
-    code, out = click(["Leave Meeting", "Leave", "End Meeting for All"])
-    if "clicked" not in out:
+    time.sleep(0.5)
+    for _ in range(times):
         osa('tell application "System Events" to keystroke return')
+        time.sleep(1)
+    return "return x%d" % times
+
+
+MENU = '''
+tell application "System Events"
+  tell process "zoom.us"
+    set found to {}
+    repeat with m in (every menu bar item of menu bar 1)
+      try
+        set found to found & ((name of m as text) & ": " & ((name of every menu item of menu 1 of m) as text))
+      end try
+    end repeat
+    set AppleScript's text item delimiters to linefeed
+    return found as text
+  end tell
+end tell'''
+
+
+def menu_click(names):
+    """Clicks the first menu item named one of [names] in Zoom's menu bar."""
+    quoted = ", ".join('"' + n + '"' for n in names)
+    return osa(f'''
+tell application "System Events"
+  tell process "zoom.us"
+    set frontmost to true
+    repeat with m in (every menu bar item of menu bar 1)
+      try
+        repeat with i in (every menu item of menu 1 of m)
+          if (name of i as text) is in {{{quoted}}} then
+            click i
+            return "clicked menu " & (name of i as text)
+          end if
+        end repeat
+      end try
+    end repeat
+  end tell
+  return "no such menu item"
+end tell''')[1]
+
+
+def zoom_leave():
+    zoom_return(2)
+    run(["screencapture", "-x", os.path.join(OUT, "leave-before.png")])
+    out = menu_click(["Leave Meeting", "Leave meeting", "End Meeting", "End meeting"])
+    time.sleep(2)
+    if "clicked" not in out:
+        osa('tell application "System Events" to keystroke "w" using command down')
+        time.sleep(2)
+    # The confirmation's default button is Leave.
+    osa('tell application "System Events" to keystroke return')
+    time.sleep(2)
+    run(["screencapture", "-x", os.path.join(OUT, "leave-after.png")])
     return out
 
 
@@ -185,6 +238,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif parts[:2] == ["zoom", "yes"]:
                 body = click(["Allow", "Yes", "Join with Computer Audio",
                               "Join Audio", "Join", "Got it", "OK", "Done"])[1]
+                if "UserNotificationCenter" not in body:
+                    body += "; " + zoom_return()
             elif parts[:2] == ["zoom", "leave"]:
                 body = zoom_leave()
             elif parts[:2] == ["zoom", "quit"]:
@@ -194,7 +249,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 body = "quit"
             elif parts[:2] == ["zoom", "ui"]:
                 body = "\n".join(osa(BUTTONS.replace('"zoom.us"', f'"{p}"'))[1]
-                                  for p in PROMPTS + ("zoom.us",))
+                                  for p in PROMPTS + ("zoom.us",)) + "\n" + osa(MENU)[1]
             elif parts[0] == "say":
                 subprocess.Popen(["say", "-a", "BlackHole 2ch", parts[1]])
                 log(f"says: {parts[1]}")
