@@ -1,10 +1,12 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show TargetPlatform;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/billing/billing.dart';
 import 'package:kapy_notes/billing/entitlements.dart';
 import 'package:kapy_notes/billing/plan_terms.dart';
 import 'package:kapy_notes/billing/purchase_store.dart';
+import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/sync/sync_api.dart';
 import 'package:kapy_notes/ui/save_status.dart';
@@ -333,6 +335,31 @@ void main() {
       expect(outcome, isA<PurchaseCancelled>());
       expect(billing.deviceWaiting, isTrue);
       expect(billing.notice, isNull);
+    });
+
+    test("the Mac App Store's copy buys through the App Store, and never "
+        'opens the browser, even with no store to sell through', () async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      AppPlatform.debugIsMacAppStoreOverride = true;
+      addTearDown(() {
+        AppPlatform.debugTargetPlatformOverride = null;
+        AppPlatform.debugIsMacAppStoreOverride = null;
+      });
+      billing = make(storeSells: true);
+      await signIn(limited(waiting: true));
+      expect(billing.usesWebCheckout, isFalse);
+      expect(billing.canPurchase, isTrue);
+      final outcome = await billing.buy(Sku.device1);
+      expect(outcome, isNot(isA<PurchaseOpened>()));
+      expect(store.log.where((l) => l.startsWith('buy')), hasLength(1));
+      expect(api.checkoutSkus, isEmpty);
+      expect(opened, isEmpty);
+      billing.dispose();
+
+      billing = make(storeSells: false);
+      expect(billing.usesWebCheckout, isFalse);
+      expect(billing.canPurchase, isFalse);
+      expect(billing.webPrice, isNull);
     });
 
     test('a computer opens checkout for device_1 and waits for it', () async {

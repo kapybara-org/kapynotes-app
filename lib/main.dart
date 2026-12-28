@@ -203,14 +203,6 @@ Future<void> main([List<String> args = const []]) async {
     },
   );
   if (account != null) {
-    // Whichever store this build can take money through. The desktop builds
-    // ship outside any store and take none, but still get the server's answer
-    // about what the account has.
-    final storeKey = AppPlatform.isIOS
-        ? kRevenueCatAppleKey
-        : AppPlatform.isAndroid
-        ? kRevenueCatGoogleKey
-        : '';
     // On every platform, whatever it can sell: the limits are the server's,
     // and a build that cannot take money still has to keep to them.
     final terms = PlanTerms(
@@ -225,10 +217,11 @@ Future<void> main([List<String> args = const []]) async {
         baseUrl: Uri.parse(kApiBaseUrl),
         token: () async => token,
       ),
-      store: switch (storeKey) {
+      store: switch (storeKeyForThisBuild) {
         final key when key.isNotEmpty => RevenueCatStore(apiKey: key),
-        // The desktop builds ship outside any store, and a phone build with
-        // no key yet must not offer what it cannot sell.
+        // The desktop builds from our site sell in the browser, and a build
+        // with no key yet must not offer what it cannot sell, but both still
+        // get the server's answer about what the account has.
         _ => const UnsupportedPurchaseStore(),
       },
       cache: store,

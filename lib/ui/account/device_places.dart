@@ -86,7 +86,7 @@ class DevicePlaceWords {
       ? 'Add this $placeDeviceWord for $price'
       : 'Add this $placeDeviceWord · $price';
 
-  static String get paidOnce => AppPlatform.isDesktop
+  static String paidOnce(Billing billing) => billing.usesWebCheckout
       ? 'Paid once in your browser. It stays with your account.'
       : 'Paid once. It stays with your account.';
 
@@ -335,7 +335,7 @@ class _DeviceChoiceState extends State<DeviceChoice> {
         if (!device.current && device.hasPlace == true) device,
     ];
     final trial = words.trial;
-    final proPrice = desktop
+    final proPrice = _billing.usesWebCheckout
         ? _billing.webPrice?.label
         : _billing.offerFor(Sku.proLifetime)?.price;
     final String? main;
@@ -357,7 +357,7 @@ class _DeviceChoiceState extends State<DeviceChoice> {
     } else {
       main = words.addLabel;
       onMain = _billing.activity == BillingActivity.idle ? _add : null;
-      caption = main == null ? null : DevicePlaceWords.paidOnce;
+      caption = main == null ? null : DevicePlaceWords.paidOnce(_billing);
     }
     final accent = Theme.of(context).colorScheme.primary;
     final hero = Column(

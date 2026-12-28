@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart' show TargetPlatform;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/billing/purchase_store.dart';
 import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/sync/config.dart';
 
 void main() {
   tearDown(() {
@@ -31,6 +33,26 @@ void main() {
 
     expect(AppPlatform.isMacAppStore, isFalse);
     expect(AppPlatform.hasAutoUpdate, isTrue);
+  });
+
+  test('the Mac App Store sells through the App Store, like an iPhone', () {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+    AppPlatform.debugIsMacAppStoreOverride = true;
+    expect(storeKeyForThisBuild, kRevenueCatAppleKey);
+    expect(storeKeyForThisBuild, isNotEmpty);
+
+    AppPlatform.debugIsMacAppStoreOverride = false;
+    expect(storeKeyForThisBuild, isEmpty, reason: 'the copy from our site');
+
+    AppPlatform.debugIsMacAppStoreOverride = null;
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+    expect(storeKeyForThisBuild, kRevenueCatAppleKey);
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.android;
+    expect(storeKeyForThisBuild, kRevenueCatGoogleKey);
+    for (final computer in [TargetPlatform.windows, TargetPlatform.linux]) {
+      AppPlatform.debugTargetPlatformOverride = computer;
+      expect(storeKeyForThisBuild, isEmpty, reason: '$computer');
+    }
   });
 
   test('only macOS has a Mac App Store copy', () {

@@ -162,8 +162,13 @@ class Billing extends ChangeNotifier {
   /// Whether this build can buy through a native store or secure web checkout.
   bool get canPurchase => _store.isSupported || usesWebCheckout;
 
-  /// Desktop builds ship outside a store and hand Pro Lifetime to the browser.
-  bool get usesWebCheckout => !_store.isSupported && AppPlatform.isDesktop;
+  /// Desktop builds from our site ship outside a store and hand Pro Lifetime
+  /// to the browser. The Mac App Store's copy never does: Apple takes its
+  /// payments, and without its store it sells nothing.
+  bool get usesWebCheckout =>
+      !_store.isSupported &&
+      AppPlatform.isDesktop &&
+      !AppPlatform.isMacAppStore;
 
   /// What Pro Lifetime costs at the web checkout, as the server last said
   /// within [PlanTerms.priceKeptFor]. Null where the store sells it, and
@@ -329,12 +334,13 @@ class Billing extends ChangeNotifier {
   /// to whichever account it is; and until this device has heard that plans
   /// are enforced, because before then a new account has nothing to try.
   ///
-  /// Never on an iPhone or iPad: App Review asks for a free trial of
-  /// something sold once to be a free purchase of its own, named for its
-  /// length, and this one is the server's.
+  /// Never where the App Store sells Pro, on an iPhone, an iPad or the Mac
+  /// App Store's copy: App Review asks for a free trial of something sold
+  /// once to be a free purchase of its own, named for its length, and this
+  /// one is the server's.
   int? get newAccountTrialDays {
     final terms = _terms;
-    if (AppPlatform.isIOS) return null;
+    if (AppPlatform.isIOS || AppPlatform.isMacAppStore) return null;
     if (_userId != null || _proOnThisDevice) return null;
     if (terms == null || !terms.enforced) return null;
     return terms.trialDays;

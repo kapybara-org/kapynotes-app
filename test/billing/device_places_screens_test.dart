@@ -119,11 +119,17 @@ void main() {
     required TargetPlatform platform,
     List<SyncDevice>? devices,
     bool limited = true,
+    bool macAppStore = false,
   }) async {
     AppPlatform.debugTargetPlatformOverride = platform;
-    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    AppPlatform.debugIsMacAppStoreOverride = macAppStore;
+    addTearDown(() {
+      AppPlatform.debugTargetPlatformOverride = null;
+      AppPlatform.debugIsMacAppStoreOverride = null;
+    });
     final touch =
         platform == TargetPlatform.iOS || platform == TargetPlatform.android;
+    final sells = touch || macAppStore;
     server = FakeServer();
     final id = 'user-${serial++}';
     final store = _MemoryStore();
@@ -145,7 +151,7 @@ void main() {
       ),
     );
     api = FakeBillingApi()..answer = plan;
-    purchases = FakePurchaseStore(supported: touch)
+    purchases = FakePurchaseStore(supported: sells)
       ..offerList = const [
         StoreOffer(sku: Sku.proLifetime, price: r'$24.00'),
         StoreOffer(sku: Sku.device1, price: r'$10.00'),
@@ -178,7 +184,7 @@ void main() {
       await account.signIn(email: 'a@b.co', password: 'x');
       await account.createPassphrase('a good passphrase');
       await account.billing!.refresh();
-      if (touch) await account.billing!.loadOffers();
+      if (sells) await account.billing!.loadOffers();
       server.deviceLists[account.user!.id] =
           devices ?? [me(place: false), ...others()];
     });
@@ -245,6 +251,44 @@ void main() {
       expect(find.text('Add this iPhone · \$10.00'), findsOneWidget);
       expect(find.text('Paid once. It stays with your account.'), findsOne);
       expect(find.text('Not now'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets("the Mac App Store's copy adds it at the App Store's price, "
+        'with no browser', (tester) async {
+      await build(
+        tester,
+        () => _places(waiting: true),
+        platform: TargetPlatform.macOS,
+        macAppStore: true,
+        devices: [
+          SyncDevice(
+            id: 'k-me',
+            platform: 'macos',
+            lastSeenAt: now,
+            current: true,
+            hasPlace: false,
+          ),
+          ...others(),
+        ],
+      );
+      await pump(
+        tester,
+        DeviceChoice(
+          account: account,
+          billing: account.billing!,
+          dismissLabel: 'Not now',
+          onDismiss: () {},
+        ),
+      );
+
+      expect(
+        text(tester, 'device-choice-body'),
+        contains('or add it for \$10.00, once.'),
+      );
+      expect(find.text('Add this Mac for \$10.00'), findsOneWidget);
+      expect(find.text('Paid once. It stays with your account.'), findsOne);
+      expect(find.textContaining('browser'), findsNothing);
       expect(tester.takeException(), isNull);
     });
 

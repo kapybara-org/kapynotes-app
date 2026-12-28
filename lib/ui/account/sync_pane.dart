@@ -2271,7 +2271,7 @@ class DevicesGroup extends StatelessWidget {
       title: 'Add a device',
       subtitle: busy && touch
           ? 'Waiting…'
-          : AppPlatform.isDesktop
+          : billing.usesWebCheckout
           ? 'For a ${ordinal(places + 1)} device, paid once in your browser'
           : 'For a ${ordinal(places + 1)} device, paid once',
       trailing: Semantics(

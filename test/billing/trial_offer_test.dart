@@ -119,6 +119,18 @@ void main() {
       expect(billing.newAccountTrialDays, 14);
     });
 
+    test("nobody in the Mac App Store's copy, which Apple sells", () {
+      addTearDown(() {
+        AppPlatform.debugTargetPlatformOverride = null;
+        AppPlatform.debugIsMacAppStoreOverride = null;
+      });
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      AppPlatform.debugIsMacAppStoreOverride = true;
+      expect(billing.newAccountTrialDays, isNull);
+      AppPlatform.debugIsMacAppStoreOverride = false;
+      expect(billing.newAccountTrialDays, 14);
+    });
+
     test('nobody with Pro bought on this device', () {
       billing.dispose();
       billing = build(proBoughtHere: true);

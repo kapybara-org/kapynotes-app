@@ -26,7 +26,8 @@ const String kSiteBaseUrl = String.fromEnvironment(
   defaultValue: 'https://kapynotes.com/',
 );
 
-/// RevenueCat's public key for the App Store app.
+/// RevenueCat's public key for the App Store app, on an iPhone, an iPad and
+/// the Mac App Store's copy alike.
 ///
 /// Public by design — it can start a purchase, never grant or read one — so it
 /// sits in source beside the API's address rather than in a build secret that

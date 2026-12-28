@@ -339,6 +339,10 @@ void main() {
     void on(TargetPlatform platform) {
       AppPlatform.debugTargetPlatformOverride = platform;
       addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      // A computer's copy from our site has no store: it sells in the
+      // browser, at the price the plan terms carry.
+      purchases.supported =
+          platform == TargetPlatform.iOS || platform == TargetPlatform.android;
     }
 
     test('a computer asks, about once a day, for an account on Free', () async {
@@ -378,6 +382,21 @@ void main() {
         await account.billing!.refresh();
         await Future<void>.delayed(Duration.zero);
         expect(termsApi.calls, signedOutAsks, reason: 'it may own Pro');
+      },
+    );
+
+    test(
+      "the Mac App Store's copy signed in never asks: Apple prices it",
+      () async {
+        on(TargetPlatform.macOS);
+        AppPlatform.debugIsMacAppStoreOverride = true;
+        addTearDown(() => AppPlatform.debugIsMacAppStoreOverride = null);
+        await signInWith(afterTrial);
+        final signedOutAsks = termsApi.calls;
+        clock = clock.add(const Duration(days: 2));
+        await account.billing!.refresh();
+        await Future<void>.delayed(Duration.zero);
+        expect(termsApi.calls, signedOutAsks);
       },
     );
 

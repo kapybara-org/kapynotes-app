@@ -209,6 +209,35 @@ void main() {
     expect(find.byKey(const ValueKey('pro-pack-voice_1000')), findsNothing);
   });
 
+  testWidgets("the Mac App Store's copy sells through Apple, as an iPhone "
+      'does, in the desktop layout', (tester) async {
+    AppPlatform.debugIsMacAppStoreOverride = true;
+    addTearDown(() => AppPlatform.debugIsMacAppStoreOverride = null);
+    await pumpSheet(tester, platform: TargetPlatform.macOS);
+
+    expect(find.text('Get Pro Lifetime'), findsOneWidget);
+    expect(find.text(r'$24.00'), findsOneWidget);
+    expect(
+      find.textContaining('Unlimited notes unlock on this device'),
+      findsOneWidget,
+    );
+    expect(find.text('No subscription. Lifetime updates included.'), findsOne);
+    expect(find.textContaining('Paid once through your Apple ID.'), findsOne);
+    expect(find.byKey(const ValueKey('pro-restore')), findsOneWidget);
+    expect(find.byKey(const ValueKey('pro-sign-in')), findsOneWidget);
+    expect(find.byKey(const ValueKey('pro-trial-offer')), findsNothing);
+    expect(find.textContaining('browser'), findsNothing);
+    expect(find.textContaining('web'), findsNothing);
+    expect(find.textContaining('checkout'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('pro-buy')));
+    await tester.pump();
+    await tester.pump();
+    expect(store.log, contains('buy pro_lifetime as nobody'));
+    expect(openedCheckouts, isEmpty);
+    await tester.pump(const Duration(seconds: 3));
+  });
+
   testWidgets('desktop asks a signed-out person to sign in before checkout', (
     tester,
   ) async {

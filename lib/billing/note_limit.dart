@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
-import '../core/platform.dart';
 import '../data/note.dart';
 import '../data/notes_store.dart';
 import '../sync/account.dart';
@@ -100,10 +99,10 @@ class NoteLimit extends ChangeNotifier {
     _update();
   }
 
-  /// Signed out there is no account to ask instead. A computer asks signed
-  /// in too, for the web price the Pro page shows there, unless the account
-  /// already owns Pro: the account's answer carries no price, because the
-  /// stores own it everywhere else. The same request either way, with no
+  /// Signed out there is no account to ask instead. A build that sells in
+  /// the browser asks signed in too, for the web price the Pro page shows
+  /// there, unless the account already owns Pro: the account's answer
+  /// carries no price, because the stores own it everywhere else. The same request either way, with no
   /// token or device id, at most once a day ([PlanTerms.checkEvery]).
   void _askTerms() {
     final state = _account.state;
@@ -111,7 +110,7 @@ class NoteLimit extends ChangeNotifier {
       AccountState.signedOut => true,
       AccountState.restoring => false,
       _ =>
-        AppPlatform.isDesktop &&
+        _billing?.usesWebCheckout == true &&
             _billing?.isSignedIn == true &&
             _billing?.entitlements?.isPro == false,
     };

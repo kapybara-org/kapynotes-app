@@ -1,10 +1,23 @@
 import '../core/platform.dart';
+import '../sync/config.dart';
 import 'entitlements.dart';
+
+/// RevenueCat's key for the store this build takes money through: the App
+/// Store for an iPhone, an iPad and the Mac App Store's copy, which share
+/// one listing and its purchases, and Google Play for Android. Empty for
+/// the desktop builds from our site, which sell through the browser.
+String get storeKeyForThisBuild =>
+    AppPlatform.isIOS || AppPlatform.isMacAppStore
+    ? kRevenueCatAppleKey
+    : AppPlatform.isAndroid
+    ? kRevenueCatGoogleKey
+    : '';
 
 /// What to call the store in front of somebody, and the account it bills.
 ///
 /// Android buys through Play and everywhere else that can buy at all is
-/// Apple's; the desktop builds buy nowhere and never see either. Written to
+/// Apple's, the Mac App Store's copy too; the desktop builds from our site
+/// buy in the browser and never see either. Written to
 /// sit inside a sentence, never to start one.
 String get storeName => AppPlatform.isAndroid ? 'Google Play' : 'the App Store';
 String get storeAccountName =>
