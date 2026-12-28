@@ -314,6 +314,35 @@ void main() {
       isEmpty,
       reason: 'nothing of it stays behind',
     );
+
+    await choose('recordMeeting');
+    await until(tester, () => control.recorder.value is InProgress);
+    final first = (control.recorder.value as InProgress).startedAt;
+    await choose('stopAndDeleteRecording');
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Stop and delete this recording?'), findsOneWidget);
+    await choose('splitRecording');
+    await until(
+      tester,
+      () => switch (control.recorder.value) {
+        InProgress(:final startedAt) => startedAt != first,
+        _ => false,
+      },
+    );
+    final second = (control.recorder.value as InProgress).startedAt;
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(
+      find.text('Stop and delete this recording?'),
+      findsNothing,
+      reason: 'the recording it asked about has ended, so it closes',
+    );
+    expect(
+      (control.recorder.value as InProgress).startedAt,
+      second,
+      reason: 'the one started since stays',
+    );
+    await choose('stopRecording');
+    await until(tester, () => control.recorder.value is! InProgress);
     await quit(tester);
   });
 
