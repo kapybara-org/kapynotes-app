@@ -683,6 +683,7 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
                 SelectionContainer.disabled(
                   child: KapyMemoryLine(
                     line: memory.line,
+                    hint: memory.hint,
                     onUndo: memory.undone
                         ? null
                         : () => kapyAi.undoMemory(message.id),
@@ -756,7 +757,9 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
           ),
         ),
       if (waiting && searching.isEmpty)
-        SelectionContainer.disabled(child: _Thinking(kapyAi.working)),
+        SelectionContainer.disabled(
+          child: _Thinking(kapyAi.looking ?? kapyAi.working),
+        ),
     ];
     // Every word of the chat selects, and copies, as on a page: questions
     // and answers alike. What is not the chat's words (buttons, the sources
@@ -1534,7 +1537,9 @@ class _NotesReadState extends State<_NotesRead> {
     final from = period == null ? '' : ' from ${period.label}';
     final latest = message.latest;
     final found = read - latest;
-    final heading = latest > 0
+    final heading = message.looked
+        ? (read == 1 ? 'Read 1 note' : 'Read $read notes')
+        : latest > 0
         ? (found <= 0
               ? (read == 1
                     ? 'Read your latest note'
@@ -2059,9 +2064,10 @@ class KapyAiNotice extends StatelessWidget {
       onPressed: () => unawaited(ai.proceed()),
     );
     final memories = ai.memories;
-    final remembered =
-        memories != null && memories.on && memories.all.isNotEmpty
-        ? 'What you’ve asked Kapy AI to remember goes with it.'
+    final remembered = memories != null && memories.on
+        ? 'What Kapy AI remembers about you goes with your question. When '
+              'you tell it something lasting about yourself, it remembers '
+              'that and shows you, with Undo.'
         : null;
     final deviceName = device?.id == 'apple'
         ? 'Apple Intelligence'
@@ -2078,15 +2084,15 @@ class KapyAiNotice extends StatelessWidget {
                 ?remembered,
               ]
             : [
-                'Kapy AI sends your question and the notes that match it, '
-                    'with their pictures, videos and files, through Kapy '
-                    'cloud, where an AI service answers it. A question about '
-                    'a week or a month sends that time’s notes, and the '
-                    'titles of any that don’t fit. If no note matches well, '
-                    'or you ask what you’ve been up to, it also sends the '
-                    'words you typed in your latest notes and a short list '
-                    'of the past week’s note titles and open tasks. Kapy '
-                    'keeps nothing, and it is never used to train AI.',
+                'Kapy AI sends your question and the notes it needs, with '
+                    'their pictures, videos and files, through Kapy cloud, '
+                    'where an AI service answers it. To find them, it '
+                    'searches your notes, to-dos and earlier chats on this '
+                    'device and sends what fits, or, if nothing does, your '
+                    'latest notes and a short list of the past week’s note '
+                    'titles and open tasks, with the names of your notebooks '
+                    'and tags. Kapy keeps nothing, and it is never used to '
+                    'train AI.',
                 ?remembered,
                 'Questions with pictures or videos can take more than 1 '
                     'credit.',

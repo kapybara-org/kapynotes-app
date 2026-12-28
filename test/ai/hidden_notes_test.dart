@@ -51,7 +51,7 @@ void main() {
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
     store = MemoryStore()
       ..data['kapyAi.v1'] = {
-        'cloudLatestConsent': true,
+        'cloudLookupsConsent': true,
         'accountConsent': ['codex', 'claudeCode', 'openRouterMedia'],
       };
     web = [];

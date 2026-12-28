@@ -8,11 +8,19 @@ import 'kapy_ai_parts.dart';
 /// The quiet line under a message Kapy AI remembered something from, or
 /// forgot something for: "Remembered: Gunjan is my colleague", with Undo.
 /// It keeps under the question, inset like the question's chips, and wraps
-/// against its right edge.
+/// against its right edge. The first time Kapy AI kept something by itself,
+/// [hint] says where to see everything it remembers, on a line of its own so
+/// Undo stays with the fact.
 class KapyMemoryLine extends StatelessWidget {
-  const KapyMemoryLine({super.key, required this.line, required this.onUndo});
+  const KapyMemoryLine({
+    super.key,
+    required this.line,
+    required this.onUndo,
+    this.hint,
+  });
 
   final String line;
+  final String? hint;
 
   /// Null once undone: the line then says so, with nothing to press.
   final VoidCallback? onUndo;
@@ -22,56 +30,74 @@ class KapyMemoryLine extends StatelessWidget {
     final palette = context.palette;
     final undo = onUndo;
     final style = TextRole.meta.inColor(palette.textTertiary);
-    return Padding(
-      padding: const EdgeInsets.only(left: 40),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.end,
-        children: [
-          Flexible(
-            child: Text.rich(
-              TextSpan(
-                children: [
-                  if (undo != null) ...[
-                    WidgetSpan(
-                      alignment: PlaceholderAlignment.middle,
-                      child: KapyIcon(
-                        KapyIcons.checkRounded,
-                        size: 12,
-                        color: palette.textTertiary,
-                      ),
+    final hint = this.hint;
+    final fact = Row(
+      mainAxisAlignment: MainAxisAlignment.end,
+      children: [
+        Flexible(
+          child: Text.rich(
+            TextSpan(
+              children: [
+                if (undo != null) ...[
+                  WidgetSpan(
+                    alignment: PlaceholderAlignment.middle,
+                    child: KapyIcon(
+                      KapyIcons.checkRounded,
+                      size: 12,
+                      color: palette.textTertiary,
                     ),
-                    const TextSpan(text: '  '),
-                  ],
-                  TextSpan(text: line),
+                  ),
+                  const TextSpan(text: '  '),
                 ],
-              ),
-              key: const ValueKey('kapy-ai-memory-line'),
-              textAlign: TextAlign.end,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: style,
+                TextSpan(text: line),
+              ],
+            ),
+            key: const ValueKey('kapy-ai-memory-line'),
+            textAlign: TextAlign.end,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: style,
+          ),
+        ),
+        if (undo != null) ...[
+          const SizedBox(width: 2),
+          TextButton(
+            key: const ValueKey('kapy-ai-memory-undo'),
+            onPressed: onUndo,
+            style: TextButton.styleFrom(
+              foregroundColor: palette.accentText,
+              minimumSize: const Size(0, 28),
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              overlayColor: Colors.transparent,
+            ),
+            child: Text(
+              'Undo',
+              style: TextRole.label.inColor(palette.accentText, line: 16),
             ),
           ),
-          if (undo != null) ...[
-            const SizedBox(width: 2),
-            TextButton(
-              key: const ValueKey('kapy-ai-memory-undo'),
-              onPressed: onUndo,
-              style: TextButton.styleFrom(
-                foregroundColor: palette.accentText,
-                minimumSize: const Size(0, 28),
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                overlayColor: Colors.transparent,
-              ),
-              child: Text(
-                'Undo',
-                style: TextRole.label.inColor(palette.accentText, line: 16),
-              ),
-            ),
-          ],
         ],
-      ),
+      ],
+    );
+    return Padding(
+      padding: const EdgeInsets.only(left: 40),
+      child: hint == null
+          ? fact
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                fact,
+                Padding(
+                  padding: const EdgeInsets.only(right: 8, top: 2),
+                  child: Text(
+                    hint,
+                    key: const ValueKey('kapy-ai-memory-hint'),
+                    textAlign: TextAlign.end,
+                    style: style,
+                  ),
+                ),
+              ],
+            ),
     );
   }
 }

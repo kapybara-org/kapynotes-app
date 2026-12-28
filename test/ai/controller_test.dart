@@ -557,7 +557,7 @@ void main() {
       List<KapyMention> mentions, {
       String? onScreen = 'trip',
     }) async {
-      store.data['kapyAi.v1'] = {'cloudLatestConsent': true};
+      store.data['kapyAi.v1'] = {'cloudLookupsConsent': true};
       final ai = await build(
         billing: await billingOn(pro: true),
         notes: [
@@ -689,7 +689,7 @@ void main() {
       String? onScreen,
       bool justOne = false,
     }) async {
-      store.data['kapyAi.v1'] = {'cloudLatestConsent': true};
+      store.data['kapyAi.v1'] = {'cloudLookupsConsent': true};
       final ai = asked = await build(
         billing: await billingOn(pro: true),
         notes: [
@@ -788,7 +788,7 @@ void main() {
 
     Future<({KapyAiController ai, Map<String, Object?> body, _Media media})>
     ask(Object? credits) async {
-      store.data['kapyAi.v1'] = {'cloudLatestConsent': true};
+      store.data['kapyAi.v1'] = {'cloudLookupsConsent': true};
       server = (request) => request.url.path.endsWith('/ai/usage')
           ? http.Response(jsonEncode(_usage), 200)
           : http.Response(
@@ -866,7 +866,7 @@ void main() {
     tearDown(() => temp.delete(recursive: true));
 
     Future<KapyAiController> withFiles({bool pro = true}) async {
-      store.data['kapyAi.v1'] = {'cloudLatestConsent': true};
+      store.data['kapyAi.v1'] = {'cloudLookupsConsent': true};
       return build(
         billing: await billingOn(pro: pro),
         attachments: files,
@@ -912,7 +912,7 @@ void main() {
 
     test('the notes leave room for the files, so a request holds 12 notes '
         'at most', () async {
-      store.data['kapyAi.v1'] = {'cloudLatestConsent': true};
+      store.data['kapyAi.v1'] = {'cloudLookupsConsent': true};
       final ai = await build(
         billing: await billingOn(pro: true),
         attachments: files,
@@ -1036,7 +1036,7 @@ void main() {
     Future<({KapyAiController ai, Map<String, Object?> body})> ask({
       String? onScreen,
     }) async {
-      store.data['kapyAi.v1'] = {'cloudLatestConsent': true};
+      store.data['kapyAi.v1'] = {'cloudLookupsConsent': true};
       final ai = await build(billing: await billingOn(pro: true), notes: notes);
       await ai.ask('what do you think about these', onScreen: onScreen);
       final call = sent.lastWhere((r) => r.url.path.endsWith('/ai/answer'));
@@ -1974,7 +1974,7 @@ void main() {
 
     test('a Hidden note never reaches what a chat would send', () async {
       const secret = 'HIDDEN-SECRET-4410';
-      store.data['kapyAi.v1'] = {'cloudLatestConsent': true};
+      store.data['kapyAi.v1'] = {'cloudLookupsConsent': true};
       final book = KapyChatBook(store);
       final ai = await build(
         billing: await billingOn(pro: true),

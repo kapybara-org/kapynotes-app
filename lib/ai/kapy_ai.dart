@@ -197,11 +197,16 @@ class CloudUsage {
     required this.remaining,
     required this.limit,
     required this.resetsAt,
+    this.lookups = false,
   });
 
   final int remaining;
   final int limit;
   final DateTime resetsAt;
+
+  /// Whether Kapy AI Cloud looks things up on the device now. Until it says
+  /// so, the app sends the latest notes when nothing matches well.
+  final bool lookups;
 }
 
 /// What a question asked of Kapy AI Cloud may do about the web, from the
@@ -764,6 +769,7 @@ class KapyMessage {
     this.read = const [],
     this.matching = 0,
     this.latest = 0,
+    this.looked = false,
     this.model,
     this.readTo,
     this.leftOut = const [],
@@ -787,6 +793,10 @@ class KapyMessage {
   /// For an answer: how many of [read] are the person's recent notes rather
   /// than ones that match ("Read 2 matching notes and your 6 latest").
   final int latest;
+
+  /// For an answer: whether Kapy AI Cloud looked notes up itself, so [read]
+  /// holds notes it asked for, not only ones that match ("Read 6 notes").
+  final bool looked;
 
   /// For an answer: what wrote it, for its source line.
   final KapyModel? model;
@@ -842,6 +852,7 @@ class KapyMessage {
         read: read,
         matching: matching,
         latest: latest,
+        looked: looked,
         model: model,
         readTo: readTo,
         leftOut: leftOut,
@@ -1065,6 +1076,7 @@ class KapyMemoryNote {
     this.remembered = const [],
     this.forgot = const [],
     this.undone = false,
+    this.firstNoticed = false,
   });
 
   final List<String> remembered;
@@ -1074,15 +1086,34 @@ class KapyMemoryNote {
   /// answer above it still claims.
   final bool undone;
 
+  /// Whether this is the first time Kapy AI kept something on this device
+  /// without being told to remember it, so a second line says where to see
+  /// them all.
+  final bool firstNoticed;
+
   KapyMemoryNote get undo =>
       KapyMemoryNote(remembered: remembered, forgot: forgot, undone: true);
+
+  /// The second line under the first thing kept without "remember", until
+  /// Undo takes it back.
+  String? get hint => firstNoticed && !undone ? firstNoticedHint : null;
+
+  /// [fact] after "Remembered:": one Kapy AI Cloud wrote to the person,
+  /// "You are vegetarian", reads "you are vegetarian"; a name stays as it is.
+  static String _inLine(String fact) =>
+      RegExp(r"^You(r|'|’|\s)").hasMatch(fact) ? 'y${fact.substring(1)}' : fact;
+
+  static const String firstNoticedHint =
+      'Kapy AI remembers things like this by itself. See them all, or turn '
+      'Memory off, in Settings\u00A0›\u00A0Kapy\u00A0AI.';
 
   /// "Remembered: Gunjan is my colleague", "Forgot: I live in Pune", or
   /// "Forgot 12 things"; once undone, "Not remembered" or "Still remembered".
   String get line => undone
       ? (remembered.isNotEmpty ? 'Not remembered' : 'Still remembered')
       : [
-          if (remembered.isNotEmpty) 'Remembered: ${remembered.join('; ')}',
+          if (remembered.isNotEmpty)
+            'Remembered: ${[for (final fact in remembered) _inLine(fact)].join('; ')}',
           if (forgot.length == 1)
             'Forgot: ${forgot.single}'
           else if (forgot.isNotEmpty)
@@ -1331,6 +1362,10 @@ abstract class KapyAi extends ChangeNotifier {
   /// While an answer is on its way, each search Kapy AI Cloud runs for it,
   /// in order. Empty otherwise.
   List<KapySearchLine> get searching => const [];
+
+  /// What Kapy AI is looking up on this device for the answer under way,
+  /// such as "Looking for “lease”", until the answer starts.
+  String? get looking => null;
 
   /// Settings › Kapy AI › Search the web, on this device. On by default;
   /// Kapy AI Cloud still asks once before the first search.

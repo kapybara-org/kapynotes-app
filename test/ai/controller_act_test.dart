@@ -503,7 +503,7 @@ void main() {
         'without, '
         'leaving the setting as it is', () async {
       store.data['kapyAi.v1'] = {
-        'cloudLatestConsent': true,
+        'cloudLookupsConsent': true,
         'webSearchAgreed': true,
       };
       const flat = 'Rua dos Remédios 41 Lisbon tram';
@@ -546,7 +546,7 @@ void main() {
       'a first search on words from the notes is one card, and Search '
       'there agrees for the device and sends the words and the mark',
       () async {
-        store.data['kapyAi.v1'] = {'cloudLatestConsent': true};
+        store.data['kapyAi.v1'] = {'cloudLookupsConsent': true};
         const dinner = 'Bombay Canteen opening hours Friday';
         reply = (request) {
           final sent = jsonDecode(request.body) as Map<String, Object?>;
@@ -611,7 +611,7 @@ void main() {
 
     test('too few credits says so; unavailable says nothing', () async {
       store.data['kapyAi.v1'] = {
-        'cloudLatestConsent': true,
+        'cloudLookupsConsent': true,
         'webSearchAgreed': true,
       };
       var because = 'credits';
@@ -711,7 +711,7 @@ void main() {
       Future<(KapyAiController, StreamController<List<int>>)>
       streaming() async {
         store.data['kapyAi.v1'] = {
-          'cloudLatestConsent': true,
+          'cloudLookupsConsent': true,
           'webSearchAgreed': true,
         };
         final events = StreamController<List<int>>();
@@ -781,7 +781,7 @@ void main() {
 
       test('the notice ends the stream, and what came before it is no '
           'answer', () async {
-        store.data['kapyAi.v1'] = {'cloudLatestConsent': true};
+        store.data['kapyAi.v1'] = {'cloudLookupsConsent': true};
         final events = StreamController<List<int>>();
         final ai = await build(client: writing(events));
         final asking = ai.ask('Is Pena Palace open on Mondays?');
@@ -818,7 +818,7 @@ void main() {
       );
       store = MemoryStore();
       store.data['notes.v1'] = [noteJson('kyoto', _kyoto)];
-      store.data['kapyAi.v1'] = {'cloudLatestConsent': true};
+      store.data['kapyAi.v1'] = {'cloudLookupsConsent': true};
       notes = NotesStore(
         store,
         now: () => testNow,

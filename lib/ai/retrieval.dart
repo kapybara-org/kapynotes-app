@@ -198,7 +198,9 @@ const int _maxTitleChars = 200;
 /// reads the last week's notes first, and one whose words no note holds
 /// reads their latest notes rather than nothing, still saying what it
 /// looked for. Without it, as for the person's own coding apps, only the
-/// notes that match are read.
+/// notes that match are read. Without [withLatest], as for Kapy AI Cloud
+/// when it looks things up itself, the latest notes are left for it to ask
+/// for, and [Retrieval.recent] still says they would have gone.
 Retrieval retrieve({
   required NotesStore store,
   required String question,
@@ -213,6 +215,7 @@ Retrieval retrieve({
   Map<int, String> Function(Note note)? results,
   bool hidden = false,
   bool everything = false,
+  bool withLatest = true,
 }) {
   final lately = everything && asksAboutLately(question);
   final asked = span == null ? question : withoutDayWords(question);
@@ -361,7 +364,7 @@ Retrieval retrieve({
       everything &&
       (matched.isEmpty || (window == null && held * 2 < terms.length));
   final recent = <ReadNote>[];
-  if (lately || weak) {
+  if ((lately || weak) && withLatest) {
     final ids = {for (final note in matched) note.id};
     final newest = [
       for (final note in notes)
