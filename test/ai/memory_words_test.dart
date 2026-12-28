@@ -244,6 +244,18 @@ void main() {
         isEmpty,
       );
     });
+
+    test(
+      'noticing on the device keeps diet and allergies, no other health',
+      () {
+        expect(noticeMemories("I'm vegetarian"), ["I'm vegetarian"]);
+        expect(noticeMemories("I'm allergic to peanuts"), [
+          "I'm allergic to peanuts",
+        ]);
+        expect(noticeMemories("I'm colour blind"), isEmpty);
+        expect(noticeMemories("I'm colorblind"), isEmpty);
+      },
+    );
   });
 
   group('saysAboutThemself', () {

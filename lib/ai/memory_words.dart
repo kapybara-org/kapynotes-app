@@ -275,7 +275,7 @@ final _lasting = [
     unicode: true,
   ),
   RegExp(
-    r"^i(?:'m| am) (?:vegetarian|vegan|allergic to|left-handed|colou?r ?blind)\b",
+    r"^i(?:'m| am) (?:vegetarian|vegan|allergic to|left-handed)\b",
     caseSensitive: false,
   ),
   RegExp(
