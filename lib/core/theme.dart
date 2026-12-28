@@ -2212,7 +2212,6 @@ class KapyTheme {
       Color(0xFF9C77B4),
       Color(0xFFC46F84),
     ],
-    side: Color(0xFF131313),
     floating: Color(0xFF242424),
     rowHover: Color(0xFF202020),
     rowSelected: Color(0xFF2A2A2A),
@@ -2259,7 +2258,6 @@ class KapyTheme {
       Color(0xFF8A64A3),
       Color(0xFFB25C72),
     ],
-    side: Color(0xFFF7F7F7),
     floating: Color(0xFFFFFFFF),
     rowHover: Color(0xFFEFEFEF),
     rowSelected: Color(0xFFE8E8E8),
@@ -2955,7 +2953,6 @@ class _Tones {
     required this.accentFill,
     required this.accentText,
     required this.dots,
-    required this.side,
     required this.floating,
     required this.rowHover,
     required this.rowSelected,
@@ -3023,10 +3020,8 @@ class _Tones {
   final Color accentText;
   final List<Color> dots;
 
-  /// The desktop's surfaces and line, for [DeskRoles]: the list's one
-  /// surface, what floats over the window, a row under the pointer and the
-  /// open one, and the hairline.
-  final Color side;
+  /// The desktop's surfaces and line, for [DeskRoles]: what floats over the
+  /// window, a row under the pointer and the open one, and the hairline.
   final Color floating;
   final Color rowHover;
   final Color rowSelected;
@@ -3064,7 +3059,6 @@ class _Tones {
         accentFill: accentFill,
         accentText: accentText,
         dots: dots,
-        side: move(side),
         floating: move(floating),
         rowHover: move(rowHover),
         rowSelected: move(rowSelected),
@@ -3201,7 +3195,7 @@ CalcPalette _fromTones(_Tones t) {
     quoteBar: t.ring,
     tagDots: t.dots,
     desk: DeskRoles(
-      side: t.side,
+      side: t.window,
       raised: t.floating,
       hover: t.rowHover,
       selected: t.rowSelected,
