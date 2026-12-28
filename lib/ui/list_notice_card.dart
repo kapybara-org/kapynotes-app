@@ -60,23 +60,13 @@ class ListNoticeCard extends StatelessWidget {
                     children: [
                       Text(
                         title,
-                        style: chromeStyle(
-                          size: phone ? 15 : 13,
-                          line: phone ? 20 : 18,
+                        style: TextRole.body.style(
+                          palette,
                           weight: AppWeight.medium,
-                          color: palette.textPrimary,
                         ),
                       ),
                       const SizedBox(height: 2),
-                      Text(
-                        body,
-                        style: chromeStyle(
-                          size: phone ? 14 : 12,
-                          line: phone ? 19 : 16,
-                          weight: AppWeight.regular,
-                          color: palette.textSecondary,
-                        ),
-                      ),
+                      Text(body, style: TextRole.secondary.style(palette)),
                       SizedBox(height: phone ? 10 : 8),
                       _Action(
                         key: actionKey,
@@ -137,11 +127,10 @@ class _Action extends StatelessWidget {
             : MaterialTapTargetSize.shrinkWrap,
         backgroundColor: palette.tonalBackground,
         foregroundColor: palette.accentText,
-        textStyle: chromeStyle(
-          size: phone ? 14 : 12,
-          line: phone ? 18 : 16,
-          weight: AppWeight.medium,
+        textStyle: TextRole.secondary.style(
+          palette,
           color: palette.accentText,
+          weight: AppWeight.medium,
         ),
         shape: const StadiumBorder(),
       ),

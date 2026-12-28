@@ -209,11 +209,11 @@ class _OpenInCalendar extends StatelessWidget {
                 Expanded(
                   child: Text(
                     'Open in Calendar',
-                    style: chromeStyle(
-                      size: 13,
-                      line: 17,
+                    style: TextRole.control.inColor(
+                      palette.textPrimary,
                       weight: AppWeight.medium,
-                      color: palette.textPrimary,
+                      line: 17,
+                      touch: false,
                     ),
                   ),
                 ),

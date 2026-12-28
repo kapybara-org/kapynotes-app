@@ -4,7 +4,6 @@ import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../data/task_details.dart';
 import '../../data/task_lines.dart';
-import '../tasks/task_marks.dart';
 import 'markdown_editing.dart';
 import 'task_details_editing.dart';
 import 'note_field.dart';
@@ -139,7 +138,11 @@ class TaskDetailsChrome extends StatelessWidget {
                 alignment: Alignment.centerLeft,
                 child: Text(
                   'Shift+Enter adds details',
-                  style: uiStyle(13, 20, FontWeight.w400, palette.textTertiary),
+                  style: TextRole.body.inColor(
+                    palette.textTertiary,
+                    line: 20,
+                    touch: false,
+                  ),
                 ),
               ),
             ),
@@ -201,7 +204,11 @@ class _PreviewLine extends StatelessWidget {
             text,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: uiStyle(13, 20, FontWeight.w400, palette.textTertiary),
+            style: TextRole.body.inColor(
+              palette.textTertiary,
+              line: 20,
+              touch: false,
+            ),
           ),
         ),
         if (hasPicture || hasVideo) ...[

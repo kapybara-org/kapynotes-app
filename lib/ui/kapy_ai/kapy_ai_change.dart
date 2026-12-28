@@ -116,7 +116,7 @@ class _KapyAiChangeState extends State<KapyAiChange> {
     final kapyAi = widget.kapyAi;
     final message = widget.message;
     final act = message.act!;
-    final quiet = kapyText(12, 16, palette.textTertiary);
+    final quiet = TextRole.meta.inColor(palette.textTertiary, touch: false);
     final undoLabel =
         (act.noteId == null ? 0 : 1) +
                 (act.newNoteId == null ? 0 : 1) +
@@ -146,7 +146,10 @@ class _KapyAiChangeState extends State<KapyAiChange> {
                   Expanded(
                     child: Text(
                       text,
-                      style: kapyText(13, 18, palette.textPrimary),
+                      style: TextRole.body.inColor(
+                        palette.textPrimary,
+                        touch: false,
+                      ),
                     ),
                   ),
                   ?end,
@@ -351,7 +354,7 @@ class _KapyAiChangeState extends State<KapyAiChange> {
   Widget _madeNote(String id, {String undoLabel = 'Undo', VoidCallback? undo}) {
     final palette = context.palette;
     final title = widget.noteOf(id)?.title;
-    final style = kapyText(13, 18, palette.textPrimary);
+    final style = TextRole.body.inColor(palette.textPrimary, touch: false);
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 2, 4, 2),
       child: ConstrainedBox(
@@ -443,7 +446,10 @@ class _KapyAiChangeState extends State<KapyAiChange> {
                   ),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: kapyText(13, 18, palette.textPrimary),
+                  style: TextRole.body.inColor(
+                    palette.textPrimary,
+                    touch: false,
+                  ),
                 ),
               ),
             ),
@@ -472,12 +478,10 @@ class _KapyAiChangeState extends State<KapyAiChange> {
           child: Text(
             line.text,
             style: line.added
-                ? kapyText(12, 16, palette.textPrimary)
-                : kapyText(
-                    12,
-                    16,
-                    palette.textMuted,
-                  ).copyWith(decoration: TextDecoration.lineThrough),
+                ? TextRole.secondary.inColor(palette.textPrimary, touch: false)
+                : TextRole.secondary
+                      .inColor(palette.textMuted, touch: false)
+                      .copyWith(decoration: TextDecoration.lineThrough),
           ),
         ),
       ),

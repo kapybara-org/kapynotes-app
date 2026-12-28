@@ -188,11 +188,9 @@ class _Hero extends StatelessWidget {
               child: Text(
                 line,
                 textAlign: TextAlign.center,
-                style: chromeStyle(
-                  size: 13,
-                  line: 18,
-                  weight: AppWeight.regular,
-                  color: palette.textTertiary,
+                style: TextRole.body.inColor(
+                  palette.textTertiary,
+                  touch: false,
                 ),
               ),
             ),
@@ -2143,12 +2141,7 @@ class _RemoveNotesField extends StatelessWidget {
                   Expanded(
                     child: Text(
                       'Also remove my notes from it',
-                      style: chromeStyle(
-                        size: touch ? 15 : 13,
-                        line: touch ? 21 : 19,
-                        weight: AppWeight.regular,
-                        color: palette.textPrimary,
-                      ),
+                      style: TextRole.body.style(palette),
                     ),
                   ),
                 ],
@@ -2163,12 +2156,7 @@ class _RemoveNotesField extends StatelessWidget {
               'hasn’t synced yet is lost. If it has an older version of Kapy '
               'Notes, it’s only signed out and keeps its notes.',
               key: const ValueKey('device-remove-notes-note'),
-              style: chromeStyle(
-                size: touch ? 13 : 12,
-                line: touch ? 18 : 16,
-                weight: AppWeight.regular,
-                color: palette.textSecondary,
-              ),
+              style: TextRole.meta.inColor(palette.textSecondary),
             ),
           ],
         ],

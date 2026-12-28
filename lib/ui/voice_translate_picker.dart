@@ -5,7 +5,6 @@ import '../core/platform.dart';
 import '../core/theme.dart';
 import '../speech/languages.dart';
 import 'editor/editor_context_menu.dart';
-import 'kapy_ai/kapy_ai_parts.dart';
 import 'settings_rows.dart' show SettingsSegmented;
 import 'sharing_sheet.dart' show SharingSheetFrame;
 import 'touch_sheet.dart';
@@ -101,12 +100,7 @@ class _TranslatePickerState extends State<TranslatePicker> {
     final palette = context.palette;
     final searching = _query.text.trim().isNotEmpty;
     final found = searchLanguages(_query.text);
-    final label = kapyText(
-      12,
-      16,
-      palette.textTertiary,
-      weight: FontWeight.w400,
-    );
+    final label = TextRole.meta.inColor(palette.textTertiary, touch: false);
     final scopes = SettingsSegmented<TranslateScope>(
       options: TranslateScope.values,
       selected: _scope,
@@ -178,10 +172,13 @@ class _TranslatePickerState extends State<TranslatePicker> {
                     contextMenuBuilder: kapyTextFieldMenu,
                     controller: _query,
                     cursorColor: palette.accent,
-                    style: kapyText(13.5, 20, palette.textPrimary),
+                    style: TextRole.body.inColor(palette.textPrimary, line: 20),
                     decoration: InputDecoration.collapsed(
                       hintText: 'Search every language',
-                      hintStyle: kapyText(13.5, 20, palette.textTertiary),
+                      hintStyle: TextRole.body.inColor(
+                        palette.textTertiary,
+                        line: 20,
+                      ),
                     ),
                   ),
                 ),
@@ -212,7 +209,11 @@ class _TranslatePickerState extends State<TranslatePicker> {
                   padding: const EdgeInsets.all(16),
                   child: Text(
                     'No language by that name',
-                    style: kapyText(13, 19, palette.textTertiary),
+                    style: TextRole.body.inColor(
+                      palette.textTertiary,
+                      line: 19,
+                      touch: false,
+                    ),
                   ),
                 )
               : ListView.builder(
@@ -258,12 +259,21 @@ class _Row extends StatelessWidget {
         child: Text.rich(
           TextSpan(
             text: language.own,
-            style: kapyText(14, 20, palette.textPrimary),
+            style: TextRole.row.inColor(
+              palette.textPrimary,
+              weight: AppWeight.regular,
+              line: 20,
+              touch: false,
+            ),
             children: [
               if (language.own != language.english)
                 TextSpan(
                   text: ' · ${language.english}',
-                  style: kapyText(13, 20, palette.textTertiary),
+                  style: TextRole.body.inColor(
+                    palette.textTertiary,
+                    line: 20,
+                    touch: false,
+                  ),
                 ),
             ],
           ),

@@ -1083,11 +1083,10 @@ class NotebooksSidebarState extends State<NotebooksSidebar> {
     final label = Text(
       'Notebooks',
       key: const ValueKey('sidebar-notebooks-label'),
-      style: chromeStyle(
-        size: 13,
-        line: 16,
+      style: TextRole.control.inColor(
+        paper.quiet,
         weight: AppWeight.medium,
-        color: paper.quiet,
+        touch: false,
       ),
     );
     return Padding(
@@ -1147,22 +1146,12 @@ class NotebooksSidebarState extends State<NotebooksSidebar> {
       children: [
         Text(
           'No notebooks yet',
-          style: chromeStyle(
-            size: 15,
-            line: 20,
-            weight: AppWeight.semibold,
-            color: paper.ink,
-          ),
+          style: TextRole.title.inColor(paper.ink, touch: false),
         ),
         Text(
           'A notebook keeps notes together: one for work, a trip, or '
           'anything you like.',
-          style: chromeStyle(
-            size: 13,
-            line: 18,
-            weight: AppWeight.regular,
-            color: paper.quiet,
-          ),
+          style: TextRole.body.inColor(paper.quiet, touch: false),
         ),
       ],
     ),
@@ -1369,12 +1358,10 @@ class NotebooksSidebarState extends State<NotebooksSidebar> {
                   child: Text(
                     '$count',
                     key: ValueKey('sidebar-count-${folder.id}'),
-                    style: chromeStyle(
-                      size: 13,
-                      line: 16,
-                      weight: AppWeight.regular,
-                      color: paper.quiet,
+                    style: TextRole.control.inColor(
+                      paper.quiet,
                       tabular: true,
+                      touch: false,
                     ),
                   ),
                 ),

@@ -12550,9 +12550,12 @@ class _CodeBlockHeader extends StatelessWidget {
               style: TextStyle(
                 fontFamily: AppFonts.mono,
                 fontFamilyFallback: AppFonts.monoFallback,
-                fontSize: 11.5,
+                fontSize: TextRole.label.size,
                 fontWeight: AppWeight.font(AppWeight.regular),
-                fontVariations: AppWeight.wght(AppWeight.regular, size: 11.5),
+                fontVariations: AppWeight.wght(
+                  AppWeight.regular,
+                  size: TextRole.label.size,
+                ),
                 color: quiet,
               ),
             ),

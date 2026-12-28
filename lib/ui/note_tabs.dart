@@ -198,12 +198,12 @@ class NoteTabRow extends StatefulWidget {
   /// The keys that do what + does, as a keycap prints them.
   final String? newShortcut;
 
-  static TextStyle _labelStyle(Color color, {bool open = false}) => chromeStyle(
-    size: 12,
-    line: 16,
-    weight: open ? AppWeight.medium : AppWeight.regular,
-    color: color,
-  );
+  static TextStyle _labelStyle(Color color, {bool open = false}) =>
+      TextRole.secondary.inColor(
+        color,
+        weight: open ? AppWeight.medium : AppWeight.regular,
+        touch: false,
+      );
 
   /// The muted " · Fri 4" or " · Pinned" after the title of a tab whose
   /// note the list shows elsewhere than under the day.
@@ -212,12 +212,11 @@ class NoteTabRow extends StatefulWidget {
     null => null,
   };
 
-  static TextStyle _moreStyle(Color color) => chromeStyle(
-    size: 12,
-    line: 16,
+  static TextStyle _moreStyle(Color color) => TextRole.secondary.inColor(
+    color,
     weight: AppWeight.medium,
-    color: color,
     tabular: true,
+    touch: false,
   );
 
   @override
@@ -1714,11 +1713,10 @@ class _FoldedTabs extends StatelessWidget {
                           open.title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: chromeStyle(
-                            size: 13,
-                            line: 16,
+                          style: TextRole.control.style(
+                            palette,
                             weight: AppWeight.medium,
-                            color: palette.textPrimary,
+                            touch: false,
                           ),
                         ),
                       ),
@@ -1735,12 +1733,11 @@ class _FoldedTabs extends StatelessWidget {
                       ),
                       child: Text(
                         '$count',
-                        style: chromeStyle(
-                          size: 11,
-                          line: 14,
+                        style: TextRole.label.inColor(
+                          palette.textSecondary,
                           weight: AppWeight.medium,
-                          color: palette.textSecondary,
                           tabular: true,
+                          touch: false,
                         ),
                       ),
                     ),

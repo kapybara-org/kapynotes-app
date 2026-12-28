@@ -104,6 +104,49 @@ void main() {
     expect(key('calendar-day-empty'), findsNothing);
   }, variant: onMac);
 
+  testWidgets('at the default text, each view button is 24 tall', (
+    tester,
+  ) async {
+    final source = await boardSource(tester);
+    await pumpCalendarPage(tester, source: source);
+    for (final view in CalendarView.values) {
+      expect(
+        tester.getSize(key('calendar-view-${view.name}')).height,
+        24,
+        reason: view.label,
+      );
+    }
+  }, variant: onMac);
+
+  testWidgets('at the largest text, the view switcher and the meeting blocks '
+      'keep their words whole', (tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final source = await boardSource(tester);
+    await pumpCalendarPage(tester, source: source);
+    expect(tester.takeException(), isNull);
+    for (final view in CalendarView.values) {
+      final button = tester.getRect(key('calendar-view-${view.name}'));
+      final words = tester.getRect(
+        find.descendant(
+          of: key('calendar-view-${view.name}'),
+          matching: find.text(view.label),
+        ),
+      );
+      expect(button.top, lessThanOrEqualTo(words.top), reason: view.label);
+      expect(
+        button.bottom,
+        greaterThanOrEqualTo(words.bottom),
+        reason: view.label,
+      );
+    }
+    for (final view in ['week', 'month']) {
+      await tester.tap(key('calendar-view-$view'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull, reason: view);
+    }
+  }, variant: onMac);
+
   testWidgets('Day\'s pane starts at Tasks, or at Notes with only notes, when '
       'nothing is next, and still names the day for a screen reader', (
     tester,

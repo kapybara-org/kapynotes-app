@@ -7,7 +7,6 @@ import '../empty_state.dart';
 import '../phone_home_header.dart';
 import '../sidebar.dart';
 import '../sidebar_timestamp.dart';
-import '../tasks/task_marks.dart';
 import 'kapy_ai_parts.dart';
 
 /// Kapy AI's chats in the regular layout's list column, from the rail, with
@@ -153,7 +152,7 @@ class _KapyAiChatsColumnState extends State<KapyAiChatsColumn> {
       child: Text(
         'Ask about anything in your notes',
         textAlign: TextAlign.center,
-        style: kapyText(15, 20, palette.textSecondary),
+        style: TextRole.body.inColor(palette.textSecondary, touch: true),
       ),
     ),
   );
@@ -183,12 +182,7 @@ class _KapyAiChatsColumnState extends State<KapyAiChatsColumn> {
               header: true,
               child: Text(
                 label,
-                style: kapyText(
-                  17,
-                  22,
-                  palette.textHeading,
-                  weight: FontWeight.w600,
-                ),
+                style: TextRole.title.inColor(palette.textHeading, touch: true),
               ),
             ),
           ),
@@ -225,7 +219,7 @@ class _KapyAiChatsColumnState extends State<KapyAiChatsColumn> {
             padding: const EdgeInsets.only(top: 12),
             child: Text(
               'Chats sync across your devices',
-              style: kapyText(12, 16, palette.textTertiary),
+              style: TextRole.meta.inColor(palette.textTertiary, touch: false),
             ),
           ),
       ],
@@ -263,11 +257,10 @@ class _KapyAiChatsColumnState extends State<KapyAiChatsColumn> {
                         chat.title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: kapyText(
-                          16,
-                          22,
+                        style: TextRole.row.inColor(
                           palette.textPrimary,
-                          weight: FontWeight.w500,
+                          line: 22,
+                          touch: true,
                         ),
                       ),
                       if (match != null)
@@ -276,7 +269,10 @@ class _KapyAiChatsColumnState extends State<KapyAiChatsColumn> {
                           key: ValueKey('kapy-ai-page-chat-match-${chat.id}'),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: kapyText(13, 18, palette.textTertiary),
+                          style: TextRole.body.inColor(
+                            palette.textTertiary,
+                            touch: false,
+                          ),
                         ),
                     ],
                   ),
@@ -287,11 +283,11 @@ class _KapyAiChatsColumnState extends State<KapyAiChatsColumn> {
                       ? SidebarTimestamp.clock(at)
                       : SidebarTimestamp.briefDay(at, today: now),
                   maxLines: 1,
-                  style: metaStyle(
-                    13,
-                    16,
+                  style: TextRole.body.inColor(
                     open ? palette.textSecondary : palette.textTertiary,
+                    line: 16,
                     tabular: true,
+                    touch: false,
                   ),
                 ),
               ],

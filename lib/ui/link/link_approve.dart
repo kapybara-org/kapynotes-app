@@ -239,24 +239,21 @@ class _LinkPromptState extends State<_LinkPrompt> {
             says,
             key: const ValueKey('link-prompt-says'),
             textAlign: TextAlign.center,
-            style: chromeStyle(
-              size: phone ? 14 : 12,
-              line: phone ? 20 : 16,
-              weight: AppWeight.regular,
-              color: p.textTertiary,
-            ),
+            style: TextRole.secondary.inColor(p.textTertiary),
           ),
         SizedBox(height: phone ? 14 : 12),
         Text(
           'It will be able to read all your notes. Only link it if it’s with '
           'you right now',
           textAlign: TextAlign.center,
-          style: chromeStyle(
-            size: phone ? 16 : 13,
-            line: phone ? 22 : 19,
-            weight: AppWeight.regular,
-            color: p.textSecondary,
-          ),
+          style: phone
+              ? TextRole.row.inColor(
+                  p.textSecondary,
+                  weight: AppWeight.regular,
+                  line: 22,
+                  touch: true,
+                )
+              : TextRole.body.inColor(p.textSecondary),
         ),
         if (linkWaitsLine(widget.places) case final waits?) ...[
           SizedBox(height: phone ? 14 : 10),
@@ -274,12 +271,7 @@ class _LinkPromptState extends State<_LinkPrompt> {
             ),
             child: Text(
               waits,
-              style: chromeStyle(
-                size: phone ? 14 : 12,
-                line: phone ? 19 : 16,
-                weight: AppWeight.regular,
-                color: p.textPrimary,
-              ),
+              style: TextRole.secondary.inColor(p.textPrimary),
             ),
           ),
         ],
@@ -777,11 +769,9 @@ class _CodeCardState extends State<_CodeCard> with _Approving<_CodeCard> {
                 child: Text(
                   error ?? 'Checking the code',
                   key: const ValueKey('link-typed-error'),
-                  style: chromeStyle(
-                    size: 12,
-                    line: 16,
-                    weight: AppWeight.regular,
-                    color: error != null ? danger : p.textSecondary,
+                  style: TextRole.secondary.inColor(
+                    error != null ? danger : p.textSecondary,
+                    touch: false,
                   ),
                 ),
               ),
@@ -1023,12 +1013,7 @@ class _LinkScanPageState extends State<LinkScanPage>
                 builder: (context) => Text(
                   'Sent. Finish on ${linkPeerName(view.peer)}',
                   textAlign: TextAlign.center,
-                  style: chromeStyle(
-                    size: 17,
-                    line: 22,
-                    weight: AppWeight.semibold,
-                    color: context.palette.textPrimary,
-                  ),
+                  style: TextRole.title.style(context.palette, touch: true),
                 ),
               ),
               const SizedBox(height: 20),

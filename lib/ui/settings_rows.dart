@@ -52,6 +52,11 @@ class SettingsMetrics {
   /// Between a heading and its card, and a card and its footer.
   static const double headingGap = 7;
 
+  /// Above a notice box under a group, whether its card or its footer is
+  /// above it: more than [headingGap], so the box doesn't touch the footer,
+  /// and less than [groupGap], so it still reads as that group's.
+  static double get noticeGap => _touch ? 16 : 12;
+
   /// Between one group and the next.
   static double get groupGap => _touch ? 26 : 22;
 
@@ -296,6 +301,21 @@ class SettingsNote extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A notice box under a group: what this device can't do with the
+/// settings above it, and the link that fixes it. Every one in Settings sits
+/// [SettingsMetrics.noticeGap] below what is over it.
+class SettingsNotice extends StatelessWidget {
+  const SettingsNotice(this.child, {super.key});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.only(top: SettingsMetrics.noticeGap),
+    child: child,
+  );
 }
 
 /// A few words that open a page in the browser, grey at rest, with the arrow
@@ -568,13 +588,7 @@ class SettingsKeys extends StatelessWidget {
   Widget build(BuildContext context) => Text(
     keys,
     maxLines: 1,
-    style: chromeStyle(
-      size: 12,
-      line: 16,
-      weight: AppWeight.regular,
-      color: context.palette.textTertiary,
-      tabular: true,
-    ),
+    style: TextRole.meta.style(context.palette, touch: false),
   );
 }
 
@@ -1051,15 +1065,13 @@ class SettingsSegmented<T> extends StatelessWidget {
     Widget segment(T option) {
       final chosen = option == selected;
       final enabled = enabledFor?.call(option) ?? true;
-      final base = chromeStyle(
-        size: pointer ? 12.5 : 14,
-        line: pointer ? 16 : 20,
-        weight: chosen ? AppWeight.medium : AppWeight.regular,
-        color: chosen
+      final base = TextRole.secondary.inColor(
+        chosen
             ? palette.textPrimary
             : enabled
             ? palette.textSecondary
             : palette.textTertiary.withValues(alpha: 0.6),
+        weight: chosen ? AppWeight.medium : AppWeight.regular,
       );
       final style = switch (styleFor) {
         final styleFor? => base.merge(styleFor(option)),
@@ -1193,8 +1205,8 @@ class SettingsStepper extends StatelessWidget {
       textAlign: TextAlign.center,
       maxLines: 1,
       style: chromeStyle(
-        size: pointer ? 12.5 : SettingsMetrics.titleSize,
-        line: pointer ? 16 : SettingsMetrics.titleLine,
+        size: pointer ? TextRole.meta.size : SettingsMetrics.titleSize,
+        line: pointer ? TextRole.meta.line : SettingsMetrics.titleLine,
         weight: AppWeight.regular,
         color: pointer ? palette.textPrimary : palette.textTertiary,
         tabular: true,
@@ -1603,11 +1615,9 @@ class _SettingsConfirm extends StatelessWidget {
             child: Text(
               label,
               maxLines: 1,
-              style: chromeStyle(
-                size: touch ? 15 : 13,
-                line: touch ? 20 : 16,
+              style: TextRole.control.inColor(
+                foreground,
                 weight: main ? AppWeight.medium : AppWeight.regular,
-                color: foreground,
               ),
             ),
           );
@@ -1651,15 +1661,7 @@ class _SettingsConfirm extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                title,
-                style: chromeStyle(
-                  size: touch ? 17 : 15,
-                  line: touch ? 22 : 20,
-                  weight: AppWeight.semibold,
-                  color: palette.textPrimary,
-                ),
-              ),
+              Text(title, style: TextRole.title.style(palette)),
               const SizedBox(height: 12),
               ValueListenableBuilder<String>(
                 valueListenable:
@@ -1667,12 +1669,7 @@ class _SettingsConfirm extends StatelessWidget {
                 builder: (context, body, _) => Text(
                   body,
                   key: const ValueKey('settings-confirm-body'),
-                  style: chromeStyle(
-                    size: touch ? 15 : 13,
-                    line: touch ? 21 : 19,
-                    weight: AppWeight.regular,
-                    color: palette.textSecondary,
-                  ),
+                  style: TextRole.body.inColor(palette.textSecondary),
                 ),
               ),
               if (field != null) ...[const SizedBox(height: 12), field],

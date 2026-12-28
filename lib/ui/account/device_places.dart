@@ -446,12 +446,7 @@ class _DeviceChoiceState extends State<DeviceChoice> {
               caption,
               key: const ValueKey('device-choice-caption'),
               textAlign: TextAlign.center,
-              style: chromeStyle(
-                size: touch ? 13 : 12,
-                line: touch ? 18 : 16,
-                weight: AppWeight.regular,
-                color: palette.textTertiary,
-              ),
+              style: TextRole.meta.style(palette),
             ),
           ],
           const SizedBox(height: 6),

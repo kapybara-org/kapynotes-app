@@ -387,22 +387,16 @@ class _FocusTipState extends State<FocusTip>
       children: [
         Text(
           FocusTip.title,
-          style: chromeStyle(
-            size: 13,
-            line: 18,
+          style: TextRole.body.style(
+            palette,
             weight: AppWeight.medium,
-            color: palette.textPrimary,
+            touch: false,
           ),
         ),
         const SizedBox(height: 2),
         Text(
           FocusTip.message,
-          style: chromeStyle(
-            size: 12,
-            line: 16,
-            weight: AppWeight.regular,
-            color: palette.textSecondary,
-          ),
+          style: TextRole.secondary.style(palette, touch: false),
         ),
       ],
     );
@@ -415,11 +409,11 @@ class _FocusTipState extends State<FocusTip>
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         backgroundColor: palette.tonalBackground,
         foregroundColor: palette.accentText,
-        textStyle: chromeStyle(
-          size: 12,
-          line: 16,
-          weight: AppWeight.medium,
+        textStyle: TextRole.secondary.style(
+          palette,
           color: palette.accentText,
+          weight: AppWeight.medium,
+          touch: false,
         ),
         shape: const StadiumBorder(),
       ),

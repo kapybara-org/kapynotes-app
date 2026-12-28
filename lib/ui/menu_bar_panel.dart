@@ -474,7 +474,9 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
         await widget.recording?.finishRecordingAndFlush(discardSilent: true) ??
         false;
     if (id == null) return;
-    if (silent && widget.notes.byId(id)?.body == Note.blankBody) widget.notes.delete(id);
+    if (silent && widget.notes.byId(id)?.body == Note.blankBody) {
+      widget.notes.delete(id);
+    }
     if (mounted) _say(silent ? const _SilentMicrophone() : _Saved(id));
   }
 
@@ -589,16 +591,9 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
         child: Material(
           type: MaterialType.transparency,
           child: DefaultTextStyle(
-            style: TextStyle(
-              fontFamily: AppFonts.ui,
-              fontSize: 13.5,
-              height: 18 / 13.5,
-              fontWeight: AppWeight.font(AppWeight.regular),
-              fontVariations: AppWeight.wght(
-                AppWeight.regular,
-                ratio: View.of(context).devicePixelRatio,
-              ),
-              color: palette.textPrimary,
+            style: TextRole.body.style(
+              palette,
+              ratio: View.of(context).devicePixelRatio,
             ),
             child: Align(
               alignment: Alignment.topCenter,
@@ -753,22 +748,23 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
                       ? TextInputAction.newline
                       : TextInputAction.done,
                   cursorColor: sage,
-                  style: TextStyle(
-                    fontFamily: AppFonts.ui,
-                    fontSize: 14,
-                    height: 20 / 14,
-                    letterSpacing: AppTracking.of(14),
-                    color: palette.textPrimary,
-                  ),
+                  style: TextRole.body
+                      .style(
+                        palette,
+                        line: 20,
+                        ratio: View.of(context).devicePixelRatio,
+                      )
+                      .copyWith(letterSpacing: 0),
                   decoration: InputDecoration.collapsed(
                     hintText: notes ? 'Write a note…' : 'Add a task…',
-                    hintStyle: TextStyle(
-                      fontFamily: AppFonts.ui,
-                      fontSize: 14,
-                      height: 20 / 14,
-                      letterSpacing: AppTracking.of(14),
-                      color: palette.textTertiary,
-                    ),
+                    hintStyle: TextRole.body
+                        .style(
+                          palette,
+                          color: palette.textTertiary,
+                          line: 20,
+                          ratio: View.of(context).devicePixelRatio,
+                        )
+                        .copyWith(letterSpacing: 0),
                   ),
                 ),
               ),
@@ -806,10 +802,10 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
         const SizedBox(width: 10),
         Text(
           '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}',
-          style: TextStyle(
-            fontSize: 14,
-            fontFeatures: const [FontFeature.tabularFigures()],
-            color: palette.textPrimary,
+          style: TextRole.body.style(
+            palette,
+            tabular: true,
+            ratio: View.of(context).devicePixelRatio,
           ),
         ),
         if (session?.silent ?? false) ...[
@@ -819,7 +815,11 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
               'No sound coming in',
               key: const ValueKey('menu-bar-silent'),
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 13, color: palette.textSecondary),
+              style: TextRole.body.style(
+                palette,
+                color: palette.textSecondary,
+                ratio: View.of(context).devicePixelRatio,
+              ),
             ),
           ),
         ],
@@ -942,9 +942,10 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
                       label,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 13,
+                      style: TextRole.control.style(
+                        palette,
                         color: palette.textSecondary,
+                        ratio: View.of(context).devicePixelRatio,
                       ),
                     ),
                   ),
@@ -981,19 +982,12 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
 
   Widget _hintRow(BuildContext context) {
     final palette = context.palette;
-    final style = TextStyle(
-      fontSize: 11.5,
-      height: 14 / 11.5,
-      color: palette.textTertiary,
-    );
-    final link = style.copyWith(
+    final ratio = View.of(context).devicePixelRatio;
+    final style = TextRole.label.style(palette, ratio: ratio);
+    final link = TextRole.label.style(
+      palette,
       color: palette.textSecondary,
-      fontWeight: AppWeight.font(AppWeight.regular),
-      fontVariations: AppWeight.wght(
-        AppWeight.regular,
-        size: 11.5,
-        ratio: View.of(context).devicePixelRatio,
-      ),
+      ratio: ratio,
     );
     final notes = _tab == _Tab.notes;
     final Widget? line = switch (_notice) {
@@ -1086,11 +1080,8 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
     final done = board.doneSince(DateTime(now.year, now.month, now.day));
     final shownOpen = rows.where((item) => !item.line.done).length;
     final more = board.open.length - shownOpen;
-    final meta = TextStyle(
-      fontSize: 12,
-      height: 16 / 12,
-      color: palette.textTertiary,
-    );
+    final ratio = View.of(context).devicePixelRatio;
+    final meta = TextRole.meta.style(palette, ratio: ratio);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1100,17 +1091,7 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
             children: [
               Text(
                 'Today',
-                style: TextStyle(
-                  fontSize: 12,
-                  height: 16 / 12,
-                  fontWeight: AppWeight.font(AppWeight.regular),
-                  fontVariations: AppWeight.wght(
-                    AppWeight.regular,
-                    size: 12,
-                    ratio: View.of(context).devicePixelRatio,
-                  ),
-                  color: palette.textSecondary,
-                ),
+                style: TextRole.secondary.style(palette, ratio: ratio),
               ),
               const Spacer(),
               Text('$done of ${done + board.open.length} done', style: meta),
@@ -1176,16 +1157,9 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
     final rows = _noteRows();
     if (rows.isEmpty) return _empty(context);
     final pinned = widget.notes.pinnedNoteIds;
-    final head = TextStyle(
-      fontSize: 12,
-      height: 16 / 12,
-      fontWeight: AppWeight.font(AppWeight.regular),
-      fontVariations: AppWeight.wght(
-        AppWeight.regular,
-        size: 12,
-        ratio: View.of(context).devicePixelRatio,
-      ),
-      color: palette.textSecondary,
+    final head = TextRole.secondary.style(
+      palette,
+      ratio: View.of(context).devicePixelRatio,
     );
     final children = <Widget>[];
     String? section;
@@ -1235,11 +1209,9 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
               const SizedBox(width: 10),
               Text(
                 _ago(note.updatedAt),
-                style: TextStyle(
-                  fontSize: 12,
-                  height: 16 / 12,
-                  letterSpacing: AppTracking.of(12),
-                  color: palette.textTertiary,
+                style: TextRole.meta.style(
+                  palette,
+                  ratio: View.of(context).devicePixelRatio,
                 ),
               ),
             ],
@@ -1265,20 +1237,8 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
     final ratio = View.of(context).devicePixelRatio;
     final now = next.now;
     final today = DateTime(now.year, now.month, now.day);
-    final head = TextStyle(
-      fontSize: 12,
-      height: 16 / 12,
-      fontWeight: AppWeight.font(AppWeight.regular),
-      fontVariations: AppWeight.wght(AppWeight.regular, size: 12, ratio: ratio),
-      color: palette.textSecondary,
-    );
-    final quiet = TextStyle(
-      fontSize: 12,
-      height: 16 / 12,
-      letterSpacing: AppTracking.of(12),
-      fontFeatures: const [FontFeature.tabularFigures()],
-      color: palette.textTertiary,
-    );
+    final head = TextRole.secondary.style(palette, ratio: ratio);
+    final quiet = TextRole.meta.style(palette, ratio: ratio);
     final shown = meetings.take(MenuBarPanel.meetingRows).toList();
     final more = meetings.length - shown.length;
     final children = <Widget>[];
@@ -1452,14 +1412,9 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
         children: [
           Text(
             'No notes yet',
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: AppWeight.font(AppWeight.regular),
-              fontVariations: AppWeight.wght(
-                AppWeight.regular,
-                ratio: View.of(context).devicePixelRatio,
-              ),
-              color: palette.textPrimary,
+            style: TextRole.body.style(
+              palette,
+              ratio: View.of(context).devicePixelRatio,
             ),
           ),
           const SizedBox(height: 4),
@@ -1511,23 +1466,20 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
                   const SizedBox(width: 8),
                   Text(
                     'Open Kapy Notes',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      height: 16 / 12.5,
-                      letterSpacing: AppTracking.of(12.5),
+                    style: TextRole.control.style(
+                      palette,
                       color: palette.textSecondary,
+                      ratio: View.of(context).devicePixelRatio,
                     ),
                   ),
                   if (open != null) ...[
                     const SizedBox(width: 8),
                     Text(
                       open.keycapLabel,
-                      style: TextStyle(
-                        fontFamily: AppFonts.ui,
-                        fontFamilyFallback: AppFonts.uiFallback,
-                        fontSize: 11,
-                        height: 14 / 11,
+                      style: TextRole.label.style(
+                        palette,
                         color: palette.textSecondary,
+                        ratio: View.of(context).devicePixelRatio,
                       ),
                     ),
                   ],
@@ -1603,30 +1555,21 @@ class _TabsState extends State<_Tabs> {
                   children: [
                     Text(
                       label,
-                      style: TextStyle(
-                        fontSize: 13,
-                        height: 16 / 13,
-                        letterSpacing: AppTracking.of(13),
-                        fontWeight: AppWeight.font(AppWeight.regular),
-                        fontVariations: AppWeight.wght(
-                          AppWeight.regular,
-                          ratio: View.of(context).devicePixelRatio,
-                        ),
+                      style: TextRole.control.style(
+                        palette,
                         color: selected || value == _hovered
                             ? palette.textPrimary
                             : palette.textSecondary,
+                        ratio: View.of(context).devicePixelRatio,
                       ),
                     ),
                     const SizedBox(width: 7),
                     ExcludeSemantics(
                       child: Text(
                         meta ? '⌘$keys' : 'Ctrl+$keys',
-                        style: TextStyle(
-                          fontFamily: AppFonts.ui,
-                          fontFamilyFallback: AppFonts.uiFallback,
-                          fontSize: 11.5,
-                          height: 14 / 11.5,
-                          color: palette.textTertiary,
+                        style: TextRole.label.style(
+                          palette,
+                          ratio: View.of(context).devicePixelRatio,
                         ),
                       ),
                     ),
@@ -1774,11 +1717,10 @@ class _TaskRow extends StatelessWidget {
               noteLabel,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 12,
-                height: 16 / 12,
-                letterSpacing: AppTracking.of(12),
+              style: TextRole.secondary.style(
+                palette,
                 color: palette.textTertiary,
+                ratio: View.of(context).devicePixelRatio,
               ),
             ),
           ),
@@ -1797,16 +1739,10 @@ class _TaskRow extends StatelessWidget {
                 padding: const EdgeInsets.fromLTRB(8, 2, 8, 0),
                 child: Text(
                   'Do now',
-                  style: TextStyle(
-                    fontSize: 12,
-                    height: 15 / 12,
-                    fontWeight: AppWeight.font(AppWeight.regular),
-                    fontVariations: AppWeight.wght(
-                      AppWeight.regular,
-                      size: 12,
-                      ratio: View.of(context).devicePixelRatio,
-                    ),
-                    color: palette.textSecondary,
+                  style: TextRole.secondary.style(
+                    palette,
+                    line: 15,
+                    ratio: View.of(context).devicePixelRatio,
                   ),
                 ),
               ),
@@ -1906,17 +1842,16 @@ class _NotePickerState extends State<_NotePicker> {
               autofocus: true,
               onChanged: (_) => setState(() {}),
               onSubmitted: (_) => widget.onPick(matches.firstOrNull?.id),
-              style: TextStyle(
-                fontFamily: AppFonts.ui,
-                fontSize: 13,
-                color: palette.textPrimary,
+              style: TextRole.control.style(
+                palette,
+                ratio: View.of(context).devicePixelRatio,
               ),
               decoration: InputDecoration.collapsed(
                 hintText: 'Find a note',
-                hintStyle: TextStyle(
-                  fontFamily: AppFonts.ui,
-                  fontSize: 13,
+                hintStyle: TextRole.control.style(
+                  palette,
                   color: palette.textTertiary,
+                  ratio: View.of(context).devicePixelRatio,
                 ),
               ),
             ),
@@ -1989,16 +1924,11 @@ class _JoinButton extends StatelessWidget {
                   const SizedBox(width: 5),
                   Text(
                     'Join',
-                    style: TextStyle(
-                      fontSize: 12,
-                      height: 16 / 12,
-                      fontWeight: AppWeight.font(AppWeight.medium),
-                      fontVariations: AppWeight.wght(
-                        AppWeight.medium,
-                        size: 12,
-                        ratio: View.of(context).devicePixelRatio,
-                      ),
+                    style: TextRole.secondary.style(
+                      palette,
+                      weight: AppWeight.medium,
                       color: palette.textPrimary,
+                      ratio: View.of(context).devicePixelRatio,
                     ),
                   ),
                 ],

@@ -855,11 +855,11 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
           child: Text(
             body,
             textAlign: TextAlign.center,
-            style: chromeStyle(
-              size: phone ? 16 : 14,
+            style: TextRole.row.inColor(
+              p.textSecondary,
+              weight: AppWeight.regular,
               line: phone ? 23 : 21,
-              weight: 400,
-              color: p.textSecondary,
+              touch: phone,
             ),
           ),
         ),
@@ -937,21 +937,19 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
                       children: [
                         Text(
                           'Kapy AI',
-                          style: chromeStyle(
-                            size: phone ? 16 : 14,
+                          style: TextRole.row.inColor(
+                            p.textPrimary,
                             line: phone ? 20 : 18,
-                            weight: 500,
-                            color: p.textPrimary,
+                            touch: phone,
                           ),
                         ),
                         const SizedBox(height: 2),
                         Text(
                           line,
-                          style: chromeStyle(
-                            size: phone ? 14 : 12,
+                          style: TextRole.secondary.inColor(
+                            p.textSecondary,
                             line: phone ? 18 : 16,
-                            weight: 400,
-                            color: p.textSecondary,
+                            touch: phone,
                           ),
                         ),
                       ],
@@ -974,11 +972,10 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
   Widget _checkInTime(BuildContext context, {required bool phone}) {
     final p = context.palette;
     final checkIn = widget.prefs.checkIn;
-    final words = chromeStyle(
-      size: phone ? 16 : 14,
+    final words = TextRole.row.inColor(
+      p.textPrimary,
       line: phone ? 20 : 18,
-      weight: 500,
-      color: p.textPrimary,
+      touch: phone,
     );
     return SizedBox(
       width: phone ? double.infinity : 320,
@@ -1003,12 +1000,12 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
                   Expanded(child: Text('Ask at', style: words)),
                   Text(
                     checkInClock(checkIn.minute),
-                    style: chromeStyle(
-                      size: phone ? 16 : 14,
+                    style: TextRole.row.inColor(
+                      p.textSecondary,
+                      weight: AppWeight.regular,
                       line: phone ? 20 : 18,
-                      weight: 400,
-                      color: p.textSecondary,
                       tabular: true,
+                      touch: phone,
                     ),
                   ),
                   const SizedBox(width: 6),
@@ -1060,12 +1057,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
         : billing.offersFailed
         ? 'Price unavailable'
         : 'Checking the price…';
-    final small = chromeStyle(
-      size: phone ? 13 : 12,
-      line: phone ? 18 : 16,
-      weight: 400,
-      color: p.textTertiary,
-    );
+    final small = TextRole.meta.inColor(p.textTertiary, touch: phone);
     Widget link(String label, VoidCallback onPressed, {Key? key}) => TextButton(
       key: key,
       onPressed: onPressed,
@@ -1325,12 +1317,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(phone ? 14 : AppRadii.control),
     );
-    final label = chromeStyle(
-      size: phone ? 16 : 14,
-      line: 20,
-      weight: 500,
-      color: p.onAccent,
-    );
+    final label = TextRole.row.inColor(p.onAccent, line: 20, touch: phone);
     Widget primary(String text, VoidCallback? onPressed) => SizedBox(
       height: height,
       width: phone ? double.infinity : null,
@@ -1504,12 +1491,7 @@ class _PlanCard extends StatelessWidget {
       weight: 600,
       color: p.textPrimary,
     );
-    final detail = chromeStyle(
-      size: phone ? 14 : 12,
-      line: phone ? 19 : 16,
-      weight: 400,
-      color: p.textSecondary,
-    );
+    final detail = TextRole.secondary.inColor(p.textSecondary, touch: phone);
     return Container(
       padding: EdgeInsets.symmetric(horizontal: 16, vertical: phone ? 14 : 16),
       decoration: BoxDecoration(

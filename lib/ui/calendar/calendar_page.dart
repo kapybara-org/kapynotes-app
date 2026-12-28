@@ -235,7 +235,7 @@ class CalendarPageTitle extends StatelessWidget implements ToolbarCrumb {
   static const double _inset = 6;
 
   static TextStyle _style(Color color) =>
-      chromeStyle(size: 15, line: 20, weight: AppWeight.semibold, color: color);
+      TextRole.title.inColor(color, touch: false);
 
   /// The title's forms, longest first.
   static List<String> forms(CalendarView view, DateTime day) {
@@ -356,26 +356,28 @@ class CalendarViewControls extends StatelessWidget {
                         radius: 6,
                         hover: view != memory.view,
                         child: Container(
-                          height: 24,
+                          constraints: const BoxConstraints(minHeight: 24),
                           padding: const EdgeInsets.symmetric(horizontal: 12),
-                          alignment: Alignment.center,
                           decoration: BoxDecoration(
                             color: view == memory.view
                                 ? palette.segmentSelected
                                 : null,
                             borderRadius: BorderRadius.circular(6),
                           ),
-                          child: Text(
-                            view.label,
-                            style: chromeStyle(
-                              size: 12,
-                              line: 16,
-                              weight: view == memory.view
-                                  ? AppWeight.medium
-                                  : AppWeight.regular,
-                              color: view == memory.view
-                                  ? palette.textPrimary
-                                  : palette.textSecondary,
+                          child: Center(
+                            widthFactor: 1,
+                            heightFactor: 1,
+                            child: Text(
+                              view.label,
+                              style: TextRole.secondary.inColor(
+                                view == memory.view
+                                    ? palette.textPrimary
+                                    : palette.textSecondary,
+                                weight: view == memory.view
+                                    ? AppWeight.medium
+                                    : AppWeight.regular,
+                                touch: false,
+                              ),
                             ),
                           ),
                         ),
@@ -405,11 +407,9 @@ class CalendarViewControls extends StatelessWidget {
                 ),
                 child: Text(
                   'Today',
-                  style: chromeStyle(
-                    size: 12,
-                    line: 16,
-                    weight: AppWeight.regular,
-                    color: palette.textPrimary,
+                  style: TextRole.secondary.inColor(
+                    palette.textPrimary,
+                    touch: false,
                   ),
                 ),
               ),
@@ -437,7 +437,7 @@ class _ViewMenuButton extends StatelessWidget {
   final bool travel;
 
   static TextStyle _style(Color color) =>
-      chromeStyle(size: 12, line: 16, weight: AppWeight.medium, color: color);
+      TextRole.secondary.inColor(color, weight: AppWeight.medium, touch: false);
 
   Future<void> _open(BuildContext context) async {
     final unit = memory.view.label.toLowerCase();
@@ -893,12 +893,10 @@ class _HoursState extends State<_Hours> {
                         right: 8,
                         child: Text(
                           region.hour(hour),
-                          style: chromeStyle(
-                            size: 11,
-                            line: 14,
-                            weight: AppWeight.regular,
-                            color: palette.textTertiary,
+                          style: TextRole.label.inColor(
+                            palette.textTertiary,
                             tabular: true,
+                            touch: false,
                           ),
                         ),
                       ),
@@ -1110,79 +1108,91 @@ class _GridMeeting extends StatelessWidget {
       radius: 6,
       hover: false,
       child: LayoutBuilder(
-        builder: (context, box) => Container(
-          decoration: BoxDecoration(
-            color: eventFill(color, palette.brightness, past: past),
-            borderRadius: BorderRadius.circular(6),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Container(width: 3, color: past ? color.withAlpha(0x80) : color),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 2,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: box.maxHeight < 32
-                        ? MainAxisAlignment.center
-                        : MainAxisAlignment.start,
-                    children: [
-                      Row(
-                        spacing: 4,
+        builder: (context, box) {
+          final scaler = MediaQuery.textScalerOf(context);
+          final withTime =
+              box.maxHeight >= 34 &&
+              box.maxHeight >= 4 + scaler.scale(15) + scaler.scale(14) &&
+              box.maxWidth >= _gridRoomy;
+          return Container(
+            decoration: BoxDecoration(
+              color: eventFill(color, palette.brightness, past: past),
+              borderRadius: BorderRadius.circular(6),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  width: 3,
+                  color: past ? color.withAlpha(0x80) : color,
+                ),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    child: OverflowBox(
+                      alignment: box.maxHeight < 32
+                          ? AlignmentDirectional.centerStart
+                          : AlignmentDirectional.topStart,
+                      minHeight: 0,
+                      maxHeight: double.infinity,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Flexible(
-                            child: Text(
-                              event.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: chromeStyle(
-                                size: 11.5,
-                                line: 15,
-                                weight: AppWeight.medium,
-                                color: past
-                                    ? palette.textSecondary
-                                    : palette.textPrimary,
-                              ),
-                            ),
-                          ),
-                          if (notes.isNotEmpty)
-                            Tooltip(
-                              message: notes.join('\n'),
-                              child: KapyIcon(
-                                KapyIcons.noteOutlined,
-                                key: ValueKey(
-                                  'calendar-meeting-notes-${event.key}',
+                          Row(
+                            spacing: 4,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  event.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextRole.label.inColor(
+                                    past
+                                        ? palette.textSecondary
+                                        : palette.textPrimary,
+                                    weight: AppWeight.medium,
+                                    line: 15,
+                                  ),
                                 ),
-                                size: 11,
-                                color: palette.textSecondary,
+                              ),
+                              if (notes.isNotEmpty)
+                                Tooltip(
+                                  message: notes.join('\n'),
+                                  child: KapyIcon(
+                                    KapyIcons.noteOutlined,
+                                    key: ValueKey(
+                                      'calendar-meeting-notes-${event.key}',
+                                    ),
+                                    size: 11,
+                                    color: palette.textSecondary,
+                                  ),
+                                ),
+                            ],
+                          ),
+                          if (withTime)
+                            Text(
+                              region.time(eventStart(event)),
+                              maxLines: 1,
+                              style: TextRole.label.inColor(
+                                palette.textSecondary,
+                                tabular: true,
+                                touch: false,
                               ),
                             ),
                         ],
                       ),
-                      if (box.maxHeight >= 34 && box.maxWidth >= _gridRoomy)
-                        Text(
-                          region.time(eventStart(event)),
-                          maxLines: 1,
-                          style: chromeStyle(
-                            size: 11,
-                            line: 14,
-                            weight: AppWeight.regular,
-                            color: palette.textSecondary,
-                            tabular: true,
-                          ),
-                        ),
-                    ],
+                    ),
                   ),
                 ),
-              ),
-            ],
-          ),
-        ),
+              ],
+            ),
+          );
+        },
       ),
     );
   }
@@ -1354,11 +1364,10 @@ class _GridNote extends StatelessWidget {
                       note.note.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: chromeStyle(
-                        size: 11.5,
-                        line: 15,
+                      style: TextRole.label.inColor(
+                        palette.textPrimary,
                         weight: AppWeight.medium,
-                        color: palette.textPrimary,
+                        line: 15,
                       ),
                     ),
                   ),
@@ -1422,11 +1431,10 @@ class CalendarDraggable extends StatelessWidget {
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: chromeStyle(
-                  size: 12,
-                  line: 16,
+                style: TextRole.secondary.inColor(
+                  palette.textPrimary,
                   weight: AppWeight.medium,
-                  color: palette.textPrimary,
+                  touch: false,
                 ),
               ),
             ),
@@ -1470,11 +1478,9 @@ class _AllDay extends StatelessWidget {
                   alignment: Alignment.centerRight,
                   child: Text(
                     'All day',
-                    style: chromeStyle(
-                      size: 11,
-                      line: 14,
-                      weight: AppWeight.regular,
-                      color: palette.textTertiary,
+                    style: TextRole.label.inColor(
+                      palette.textTertiary,
+                      touch: false,
                     ),
                   ),
                 ),
@@ -1577,11 +1583,10 @@ class _AllDayBar extends StatelessWidget {
           event.title,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: chromeStyle(
-            size: 11,
-            line: 14,
+          style: TextRole.label.inColor(
+            palette.textPrimary,
             weight: AppWeight.medium,
-            color: palette.textPrimary,
+            touch: false,
           ),
         ),
       ),
@@ -1770,20 +1775,17 @@ class _DayLists extends StatelessWidget {
             children: [
               Text(
                 'Nothing on this day',
-                style: chromeStyle(
-                  size: 13,
+                style: TextRole.control.inColor(
+                  palette.textSecondary,
                   line: 17,
-                  weight: AppWeight.regular,
-                  color: palette.textSecondary,
+                  touch: false,
                 ),
               ),
               Text(
                 'Drag a task from To plan onto an hour.',
-                style: chromeStyle(
-                  size: 12,
-                  line: 16,
-                  weight: AppWeight.regular,
-                  color: palette.textTertiary,
+                style: TextRole.meta.inColor(
+                  palette.textTertiary,
+                  touch: false,
                 ),
               ),
             ],
@@ -1933,12 +1935,9 @@ class _DayTaskWords extends StatelessWidget {
     if (when == null) {
       return Align(alignment: Alignment.centerLeft, child: words);
     }
-    final whenStyle = chromeStyle(
-      size: 12,
-      line: 16,
-      weight: AppWeight.regular,
-      color: task.time == null ? palette.textTertiary : palette.textSecondary,
-      tabular: true,
+    final whenStyle = TextRole.meta.inColor(
+      task.time == null ? palette.textTertiary : palette.textSecondary,
+      touch: false,
     );
     final label = Text(
       when,
@@ -2088,14 +2087,13 @@ class _DayName extends StatelessWidget {
   final bool stacked;
 
   static TextStyle _weekday(Color color) =>
-      chromeStyle(size: 12, line: 16, weight: AppWeight.regular, color: color);
+      TextRole.secondary.inColor(color, touch: false);
 
-  static TextStyle _number(Color color) => chromeStyle(
-    size: 12,
-    line: 16,
+  static TextStyle _number(Color color) => TextRole.secondary.inColor(
+    color,
     weight: AppWeight.medium,
-    color: color,
     tabular: true,
+    touch: false,
   );
 
   /// The width [day]'s name takes with its weekday beside its number.
@@ -2253,11 +2251,9 @@ class _MonthView extends StatelessWidget {
                       alignment: Alignment.centerLeft,
                       child: Text(
                         shortWeekday(day),
-                        style: chromeStyle(
-                          size: 12,
-                          line: 16,
-                          weight: AppWeight.regular,
-                          color: palette.textSecondary,
+                        style: TextRole.secondary.inColor(
+                          palette.textSecondary,
+                          touch: false,
                         ),
                       ),
                     ),
@@ -2351,12 +2347,8 @@ class _MonthDay extends StatelessWidget {
     return math.max(0, math.min(all, ((room - more) / _line).floor()));
   }
 
-  TextStyle _moreStyle(BuildContext context) => chromeStyle(
-    size: 11,
-    line: 14,
-    weight: AppWeight.regular,
-    color: context.palette.textTertiary,
-  );
+  TextStyle _moreStyle(BuildContext context) =>
+      TextRole.label.inColor(context.palette.textTertiary, touch: false);
 
   /// "+n more" for the [more] lines not shown, or "+n" in a cell [width]
   /// wide too narrow for the words on one line.
@@ -2379,7 +2371,11 @@ class _MonthDay extends StatelessWidget {
       final shown = box.hasBoundedHeight
           ? _shownIn(
               box.maxHeight,
-              more: 1 + MediaQuery.textScalerOf(context).scale(14),
+              more:
+                  1 +
+                  MediaQuery.textScalerOf(
+                    context,
+                  ).scale(TextRole.label.lineOn(touch: false)),
             )
           : _MonthView.shown;
       final more = lines.length - shown;
@@ -2440,14 +2436,12 @@ class _MonthDay extends StatelessWidget {
                         alignment: Alignment.centerLeft,
                         child: Text(
                           '${day.day}',
-                          style: chromeStyle(
-                            size: 12,
-                            line: 16,
-                            weight: AppWeight.medium,
-                            color: inMonth
+                          style: TextRole.meta.inColor(
+                            inMonth
                                 ? palette.textPrimary
                                 : palette.textTertiary,
-                            tabular: true,
+                            weight: AppWeight.medium,
+                            touch: false,
                           ),
                         ),
                       ),
@@ -2564,11 +2558,9 @@ class _MonthItem extends StatelessWidget {
               time == null ? line.title : '$time ${line.title}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: chromeStyle(
-                size: 11.5,
+              style: TextRole.label.inColor(
+                palette.textPrimary,
                 line: 15,
-                weight: AppWeight.regular,
-                color: palette.textPrimary,
                 tabular: true,
               ),
             ),

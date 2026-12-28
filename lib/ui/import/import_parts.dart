@@ -94,15 +94,7 @@ class ImportFrame extends StatelessWidget {
             Expanded(
               child: Semantics(
                 header: true,
-                child: Text(
-                  view.title,
-                  style: chromeStyle(
-                    size: 14.5,
-                    line: 17,
-                    weight: AppWeight.semibold,
-                    color: palette.textPrimary,
-                  ),
-                ),
+                child: Text(view.title, style: TextRole.title.style(palette)),
               ),
             ),
             if (onClose case final close?)
@@ -226,17 +218,7 @@ class ImportFrame extends StatelessWidget {
         ? Align(alignment: Alignment.centerRight, child: buttons)
         : Row(
             children: [
-              Expanded(
-                child: Text(
-                  note,
-                  style: chromeStyle(
-                    size: 12.5,
-                    line: 16,
-                    weight: AppWeight.regular,
-                    color: palette.textTertiary,
-                  ),
-                ),
-              ),
+              Expanded(child: Text(note, style: TextRole.meta.style(palette))),
               const SizedBox(width: 12),
               buttons,
             ],
@@ -324,12 +306,7 @@ class ImportFrame extends StatelessWidget {
                         view.title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: chromeStyle(
-                          size: 17,
-                          line: 22,
-                          weight: AppWeight.semibold,
-                          color: palette.textPrimary,
-                        ),
+                        style: TextRole.title.style(palette, touch: true),
                       ),
                     ),
                   ),
@@ -563,11 +540,8 @@ class ImportAppList extends StatelessWidget {
                               weight: AppWeight.medium,
                               color: palette.textPrimary,
                             ),
-                            subtitleStyle: chromeStyle(
-                              size: 11.5,
-                              line: 14,
-                              weight: AppWeight.regular,
-                              color: palette.textSecondary,
+                            subtitleStyle: TextRole.label.inColor(
+                              palette.textSecondary,
                             ),
                           ),
                         ),
@@ -660,19 +634,11 @@ class _Titled extends StatelessWidget {
   );
 }
 
-TextStyle _body(BuildContext context, {Color? color}) => chromeStyle(
-  size: AppPlatform.hasPointer ? 13 : 15,
-  line: AppPlatform.hasPointer ? 19 : 21,
-  weight: AppWeight.regular,
-  color: color ?? context.palette.textPrimary,
-);
+TextStyle _body(BuildContext context, {Color? color}) =>
+    TextRole.body.inColor(color ?? context.palette.textPrimary);
 
-TextStyle _quiet(BuildContext context) => chromeStyle(
-  size: AppPlatform.hasPointer ? 12.5 : 14,
-  line: AppPlatform.hasPointer ? 18 : 20,
-  weight: AppWeight.regular,
-  color: context.palette.textSecondary,
-);
+TextStyle _quiet(BuildContext context) =>
+    TextRole.secondary.style(context.palette);
 
 TextStyle _heading(BuildContext context, {bool large = false}) => chromeStyle(
   size: large ? 17 : 15,
@@ -715,12 +681,7 @@ class ImportSteps extends StatelessWidget {
               Expanded(
                 child: Text(
                   app.label,
-                  style: chromeStyle(
-                    size: 17,
-                    line: 22,
-                    weight: AppWeight.semibold,
-                    color: palette.textPrimary,
-                  ),
+                  style: TextRole.title.style(palette, touch: true),
                 ),
               ),
             ],
@@ -913,13 +874,13 @@ class ImportListChoice extends StatelessWidget {
       weight: AppWeight.regular,
       color: palette.textPrimary,
     );
-    final quiet = chromeStyle(
-      size: phone ? 15 : 12.5,
-      line: phone ? 20 : 16,
-      weight: AppWeight.regular,
-      color: palette.textTertiary,
-      tabular: true,
-    );
+    final quiet = phone
+        ? TextRole.body.inColor(
+            palette.textTertiary,
+            tabular: true,
+            touch: true,
+          )
+        : TextRole.meta.inColor(palette.textTertiary, touch: false);
     final rowPadding = phone
         ? const EdgeInsets.fromLTRB(16, 12, 16, 12)
         : const EdgeInsets.fromLTRB(10, 7, 12, 7);

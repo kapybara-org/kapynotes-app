@@ -242,13 +242,12 @@ class NotebookCover extends StatelessWidget {
   }
 
   /// The words on a cover: dark on a light one, white on a dark one.
-  static TextStyle nameStyle(NotebookLook look) =>
-      chromeStyle(
-        size: 14,
-        line: 18,
-        weight: AppWeight.medium,
-        color: look.dark ? const Color(0xFFFFFFFF) : const Color(0xFF1C1A17),
-      ).copyWith(
+  static TextStyle nameStyle(NotebookLook look) => TextRole.row
+      .inColor(
+        look.dark ? const Color(0xFFFFFFFF) : const Color(0xFF1C1A17),
+        touch: false,
+      )
+      .copyWith(
         shadows: look.dark
             ? const [
                 Shadow(
@@ -535,12 +534,10 @@ class NotebookCard extends StatelessWidget {
                       words,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: chromeStyle(
-                        size: 13,
-                        line: 18,
-                        weight: AppWeight.regular,
-                        color: palette.textSecondary,
+                      style: TextRole.body.inColor(
+                        palette.textSecondary,
                         tabular: true,
+                        touch: false,
                       ),
                     ),
                   ],

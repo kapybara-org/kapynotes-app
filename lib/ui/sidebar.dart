@@ -2509,12 +2509,7 @@ extension on Sidebar {
               header: true,
               child: Text(
                 'Recent',
-                style: chromeStyle(
-                  size: 13,
-                  line: 18,
-                  weight: AppWeight.regular,
-                  color: palette.textQuiet,
-                ),
+                style: TextRole.body.inColor(palette.textQuiet, touch: false),
               ),
             ),
           );
@@ -3867,14 +3862,7 @@ class _InvitationCard extends StatelessWidget {
     final button = 36.0;
     // A button's text style replaces the theme's rather than adding to it,
     // so the face is named here.
-    final label = TextStyle(
-      fontFamily: AppFonts.ui,
-      fontFamilyFallback: AppFonts.uiFallback,
-      fontSize: 15,
-      height: 20 / 15,
-      fontWeight: AppWeight.font(AppWeight.regular),
-      fontVariations: AppWeight.wght(AppWeight.regular),
-    );
+    final label = TextRole.control.style(palette, touch: true);
     final buttonStyle = TextButton.styleFrom(
       minimumSize: Size(0, button),
       tapTargetSize: MaterialTapTargetSize.padded,
@@ -3935,11 +3923,7 @@ class _InvitationCard extends StatelessWidget {
                         detail,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13,
-                          height: 18 / 13,
-                          color: palette.textSecondary,
-                        ),
+                        style: TextRole.secondary.style(palette, touch: true),
                       ),
                     ],
                   ),
@@ -4077,7 +4061,7 @@ class SidebarSearchField extends StatelessWidget {
 
   /// The line the placeholder and field are set on.
   static TextStyle phoneLine(Color color) =>
-      uiStyle(15, 18, FontWeight.w400, color);
+      TextRole.body.inColor(color, line: 18, touch: true);
 
   /// How tall the well stands with the room round it at [scaler]: a 40 card
   /// at least, taller as its line grows with the text size, in a 44 target.
@@ -5792,12 +5776,11 @@ class _PhoneShareHeading extends StatelessWidget {
                         // others".
                         Text(
                           line,
-                          style: chromeStyle(
-                            size: 13,
-                            line: 16,
-                            weight: AppWeight.regular,
-                            color: palette.textTertiary,
+                          style: TextRole.meta.inColor(
+                            palette.textTertiary,
                             tabular: true,
+                            line: 16,
+                            touch: true,
                           ),
                         ),
                     ],
@@ -6034,13 +6017,8 @@ class PhonePinnedCards extends StatelessWidget {
 }
 
 /// A section heading on a phone's list: Pinned, Today, a day.
-TextStyle _phoneHeadingStyle(CalcPalette palette) => chromeStyle(
-  size: 17,
-  line: 22,
-  weight: AppWeight.semibold,
-  color: palette.textPrimary,
-  tabular: true,
-);
+TextStyle _phoneHeadingStyle(CalcPalette palette) =>
+    TextRole.heading.style(palette, tabular: true, touch: true);
 
 /// A phone list's title: the space's name large, its count small and quiet
 /// beside it (M02, M03), in Home's header frame ([PhoneTitleBar]) so a tab
@@ -6126,12 +6104,11 @@ class PhoneListTitle extends StatelessWidget {
             const SizedBox(width: 6),
             Text(
               '$count',
-              style: uiStyle(
-                13,
-                16,
-                FontWeight.w400,
+              style: TextRole.body.inColor(
                 palette.textQuiet,
+                line: 16,
                 tabular: true,
+                touch: false,
               ),
             ),
           ],

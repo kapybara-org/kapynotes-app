@@ -490,11 +490,9 @@ class _Chip extends StatelessWidget {
                   label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: kapyText(
-                    12,
-                    16,
+                  style: TextRole.secondary.inColor(
                     palette.textSubheading,
-                    weight: FontWeight.w400,
+                    touch: false,
                   ),
                 ),
               ),
@@ -557,11 +555,9 @@ class KapyAttachedChip extends StatelessWidget {
                     file.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: kapyText(
-                      12,
-                      16,
+                    style: TextRole.secondary.inColor(
                       palette.textSubheading,
-                      weight: FontWeight.w400,
+                      touch: false,
                     ),
                   ),
                 ),

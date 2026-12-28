@@ -90,7 +90,10 @@ class KapyAiPicker extends StatelessWidget {
         ? Padding(
             key: const ValueKey('kapy-ai-device-note'),
             padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
-            child: Text(note, style: kapyText(13, 18, palette.textSecondary)),
+            child: Text(
+              note,
+              style: TextRole.body.inColor(palette.textSecondary, touch: false),
+            ),
           )
         : switch (device.status) {
             _
@@ -205,7 +208,13 @@ class _Label extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.fromLTRB(8, 8, 8, 3),
-    child: Text(text, style: kapyText(12, 16, context.palette.textSecondary)),
+    child: Text(
+      text,
+      style: TextRole.secondary.inColor(
+        context.palette.textSecondary,
+        touch: false,
+      ),
+    ),
   );
 }
 
@@ -299,11 +308,10 @@ class _Row extends StatelessWidget {
                         title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: kapyText(
-                          13,
-                          16,
+                        style: TextRole.body.inColor(
                           enabled ? palette.textPrimary : palette.textTertiary,
-                          weight: FontWeight.w400,
+                          line: 16,
+                          touch: false,
                         ),
                       ),
                       if (subline != null) ...[
@@ -312,7 +320,7 @@ class _Row extends StatelessWidget {
                           subline,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: kapyText(11.5, 16, palette.textTertiary),
+                          style: TextRole.meta.inColor(palette.textTertiary),
                         ),
                       ],
                     ],
@@ -321,11 +329,9 @@ class _Row extends StatelessWidget {
                 if (trailing != null)
                   Text(
                     trailing,
-                    style: kapyText(
-                      12,
-                      16,
+                    style: TextRole.meta.inColor(
                       palette.textTertiary,
-                      weight: FontWeight.w400,
+                      touch: false,
                     ),
                   ),
                 if (selected)
@@ -363,7 +369,7 @@ class KapyAiModelButton extends StatelessWidget {
     required this.kapyAi,
     required this.open,
     required this.onPressed,
-    this.fontSize = 12.5,
+    this.fontSize,
     this.weight = FontWeight.w400,
     this.whole = false,
   });
@@ -372,8 +378,9 @@ class KapyAiModelButton extends StatelessWidget {
   final bool open;
   final VoidCallback onPressed;
 
-  /// The phone's page sets its label as meta, 13 px at 400.
-  final double fontSize;
+  /// The phone's page sets its label as meta, 13 px at 400; without it,
+  /// [TextRole.meta]'s size.
+  final double? fontSize;
   final FontWeight weight;
   final bool whole;
 
@@ -387,19 +394,23 @@ class KapyAiModelButton extends StatelessWidget {
     return spent ? '${model.plainLabel} · 0 left' : model.plainLabel;
   }
 
-  TextStyle _style(CalcPalette palette) =>
-      kapyText(fontSize, 16, palette.textSecondary, weight: weight);
+  TextStyle _style(CalcPalette palette) => kapyText(
+    fontSize ?? TextRole.meta.size,
+    16,
+    palette.textSecondary,
+    weight: weight,
+  );
 
   /// Whether the name alone, between the button's own padding, fits [room].
   static bool nameFits(
     BuildContext context,
     KapyAi kapyAi, {
     required double room,
-    double fontSize = 12.5,
+    double? fontSize,
     FontWeight weight = FontWeight.w400,
   }) {
     final style = kapyText(
-      fontSize,
+      fontSize ?? TextRole.meta.size,
       16,
       context.palette.textSecondary,
       weight: weight,
