@@ -379,6 +379,61 @@ void main() {
         }, variant: onMac);
       }
 
+      testWidgets('400 x 760: at 10:40, where now and the hour after show '
+          'from the top, today opens at its head with its own items; at '
+          '9 PM, at now', (t) async {
+        for (final (now, head) in [
+          (calendarNow, true),
+          (DateTime(2026, 12, 10, 21), false),
+        ]) {
+          await pumpCalendarPage(
+            t,
+            source: await boardSource(t),
+            size: const Size(400, 760),
+            sidebar: false,
+            now: () => now,
+          );
+          final position = t
+              .state<ScrollableState>(
+                find
+                    .descendant(
+                      of: dayList(calendarToday),
+                      matching: find.byType(Scrollable),
+                    )
+                    .first,
+              )
+              .position;
+          final view = t.getRect(dayList(calendarToday));
+          final at = now.hour;
+          if (head) {
+            expect(position.pixels, 0, reason: '$now');
+            for (final words in ['Today', 'All day', 'Anytime']) {
+              expect(
+                t
+                    .getRect(
+                      find
+                          .descendant(
+                            of: dayList(calendarToday),
+                            matching: find.text(words),
+                          )
+                          .first,
+                    )
+                    .top,
+                greaterThanOrEqualTo(view.top),
+                reason: '$words at $now',
+              );
+            }
+            expect(hour(t, at + 1).bottom, lessThanOrEqualTo(view.bottom));
+          } else {
+            expect(position.pixels, greaterThan(0), reason: '$now');
+            expect(hour(t, at).top, greaterThanOrEqualTo(view.top));
+            expect(hour(t, at).bottom, lessThan(view.bottom));
+            expect(hour(t, 0).bottom, lessThanOrEqualTo(view.top));
+          }
+          await t.pumpWidget(const SizedBox());
+        }
+      }, variant: onMac);
+
       testWidgets('a day too short to bring 3 PM up opens at its head, '
           'where 3 PM already shows', (t) async {
         await at3(t, 400);
