@@ -357,13 +357,14 @@ Future<void> main([List<String> args = const []]) async {
   // platform — some thirty milliseconds in a row, measured — and none of them
   // is anything the user can see at the moment the window appears. runApp
   // has already queued the frame by this line, so the replies land after it.
-  if (desktopIntegration != null) {
+  if (desktopIntegration case final integration?) {
     unawaited(
-      desktopIntegration
-          .initialize(shortcuts)
-          .whenComplete(() => StartupLog.mark('desktop-ready')),
+      integration.initialize(shortcuts).whenComplete(() {
+        StartupLog.mark('desktop-ready');
+        if (integration.showsTrayIcon) StartupLog.mark('tray-icon');
+      }),
     );
-    unawaited(desktopIntegration.meetings?.start());
+    unawaited(integration.meetings?.start());
   }
   unawaited(tags.load());
   unawaited(folders.load());

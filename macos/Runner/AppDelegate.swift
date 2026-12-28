@@ -5,13 +5,16 @@ import FlutterMacOS
 class AppDelegate: FlutterAppDelegate {
   /// Only now is the event that launched the app the current one, so the
   /// nib leaves the window off screen and it comes up here. A launch at login
-  /// leaves it there: the app starts in the menu bar, and lib/main.dart shows
-  /// the window when Keep running is off (KAP-1049). Shown from the nib, it
-  /// was on screen for a frame before this could put it away. FlutterAppDelegate
-  /// has no version of this to call.
+  /// leaves it there and starts the app without it: the app starts in the
+  /// menu bar, and lib/main.dart shows the window when Keep running is off
+  /// (KAP-1049). Shown from the nib, it was on screen for a frame before this
+  /// could put it away. FlutterAppDelegate has no version of this to call.
   override func applicationDidFinishLaunching(_ notification: Notification) {
-    if !LoginItem.readLaunchEvent() {
-      NSApp.windows.first { $0 is MainFlutterWindow }?.makeKeyAndOrderFront(nil)
+    let window = NSApp.windows.first(where: { $0 is MainFlutterWindow }) as? MainFlutterWindow
+    if LoginItem.readLaunchEvent() {
+      window?.runOffScreen()
+    } else {
+      window?.makeKeyAndOrderFront(nil)
     }
   }
 
