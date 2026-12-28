@@ -11,6 +11,7 @@ import 'package:flutter/services.dart'
         LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 
+import '../core/escape_key.dart';
 import '../core/theme.dart';
 import '../data/editor_workspace.dart';
 import '../data/folders.dart' show NotebookLook;
@@ -95,6 +96,7 @@ class NoteDraggable extends StatefulWidget {
         carrying.value == null) {
       return false;
     }
+    EscapeKey.taken(event);
     _calledOff = true;
     carrying.value = null;
     label.value = null;

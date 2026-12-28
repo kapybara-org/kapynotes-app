@@ -4,6 +4,7 @@ import 'package:flutter/semantics.dart' show SemanticsService;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/escape_key.dart';
 import '../core/theme.dart';
 import 'compact_icon_button.dart';
 import 'floating_glass.dart';
@@ -47,6 +48,7 @@ class EdgeReveal extends ChangeNotifier {
     if (_shown) return;
     _shown = true;
     HardwareKeyboard.instance.addHandler(_onKey);
+    EscapeKey.takeLast(_onEscape);
     notifyListeners();
   }
 
@@ -56,6 +58,7 @@ class EdgeReveal extends ChangeNotifier {
     if (!_shown) return;
     _shown = false;
     HardwareKeyboard.instance.removeHandler(_onKey);
+    EscapeKey.releaseLast(_onEscape);
     notifyListeners();
   }
 
@@ -76,11 +79,19 @@ class EdgeReveal extends ChangeNotifier {
     });
   }
 
+  /// Escape that nothing nearer the person used, such as the find bar or
+  /// a field inside it, sends it away, and goes no further.
+  bool _onEscape() {
+    if (holds()) return false;
+    hide();
+    return true;
+  }
+
   bool _onKey(KeyEvent event) {
-    if (event is! KeyDownEvent || holds()) return false;
-    if (event.logicalKey == LogicalKeyboardKey.escape) {
-      hide();
-      return true;
+    if (event is! KeyDownEvent ||
+        holds() ||
+        event.logicalKey == LogicalKeyboardKey.escape) {
+      return false;
     }
     final keyboard = HardwareKeyboard.instance;
     if (_modifiers.contains(event.logicalKey) ||
@@ -109,7 +120,10 @@ class EdgeReveal extends ChangeNotifier {
   @override
   void dispose() {
     stay();
-    if (_shown) HardwareKeyboard.instance.removeHandler(_onKey);
+    if (_shown) {
+      HardwareKeyboard.instance.removeHandler(_onKey);
+      EscapeKey.releaseLast(_onEscape);
+    }
     super.dispose();
   }
 }
@@ -332,7 +346,7 @@ class _FocusTipState extends State<FocusTip>
   @override
   void initState() {
     super.initState();
-    HardwareKeyboard.instance.addHandler(_onKey);
+    EscapeKey.takeLast(_onEscape);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final keys = widget.keys;
@@ -347,18 +361,16 @@ class _FocusTipState extends State<FocusTip>
 
   @override
   void dispose() {
-    HardwareKeyboard.instance.removeHandler(_onKey);
+    EscapeKey.releaseLast(_onEscape);
     _risen.dispose();
     _rise.dispose();
     super.dispose();
   }
 
-  bool _onKey(KeyEvent event) {
-    if (event is! KeyDownEvent ||
-        event.logicalKey != LogicalKeyboardKey.escape ||
-        !(ModalRoute.of(context)?.isCurrent ?? true)) {
-      return false;
-    }
+  /// Escape closes it once nothing nearer the person, such as the find bar
+  /// or a menu in the note, has used the press.
+  bool _onEscape() {
+    if (!(ModalRoute.of(context)?.isCurrent ?? true)) return false;
     widget.onClose();
     return true;
   }
