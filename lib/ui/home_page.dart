@@ -5441,13 +5441,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     widget.notes.updateDocument(id, body, formats, attachments, edit);
     _saveStatus.edited();
     _namer?.typed(id);
-    if (before != null) _followToToday(before);
+    if (before != null && !AppPlatform.isDesktop) _followToToday(before);
   }
 
-  /// The page follows a note on an earlier day's page that an edit has just
-  /// moved to today: today's tabs come on screen with its tab in front, and
-  /// the editor, the same one, keeps its caret and focus. The day left keeps
-  /// its other tabs, and a note that has a day of its own stays on it.
+  /// On a tablet, the page follows a note on an earlier day's page that an
+  /// edit has just moved to today: today's tabs come on screen with its tab
+  /// in front, and the editor, the same one, keeps its caret and focus. The
+  /// day left keeps its other tabs, and a note that has a day of its own
+  /// stays on it. A computer keeps the page as it is ([_holdingOpenNote]).
   void _followToToday(Note before) {
     final id = before.id;
     final after = widget.notes.byId(id);
@@ -5932,7 +5933,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
     final recaps = widget.recaps;
     return SidebarTimeline(
-      notes: widget.notes.notes,
+      notes: _holdingOpenNote(widget.notes.notes),
       tasks: _taskBoard,
       firstWeekday: firstWeekday(context),
       folds: _recapFolds,
@@ -8283,12 +8284,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       : TaskBoard.listsAsNote(widget.notes.notes);
 
   List<Note> get _visibleNotes {
-    final notes = _filtered(
-      _archiveMode
-          ? widget.notes.searchArchived(_archiveQuery)
-          : _specialMode
-          ? _collection
-          : widget.notes.search(''),
+    final notes = _holdingOpenNote(
+      _filtered(
+        _archiveMode
+            ? widget.notes.searchArchived(_archiveQuery)
+            : _specialMode
+            ? _collection
+            : widget.notes.search(''),
+      ),
+      pinnedFirst: !_archiveMode && !_specialMode,
     );
     if (!_showingPinnedOnly) return notes;
     final pinned = widget.notes.pinnedNoteIds;
@@ -8296,6 +8300,48 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       for (final note in notes)
         if (pinned.contains(note.id)) note,
     ];
+  }
+
+  /// On a computer, the note open and the last change it had when it was
+  /// opened.
+  String? _heldId;
+  DateTime? _heldAt;
+
+  /// On a computer, the open note keeps the place in [notes], newest first
+  /// and with the pinned ones first where [pinnedFirst], it had when it was
+  /// opened: an edit, here or from another device, moves it to the top of
+  /// Today, or of its day, only once another note is opened. The page's day
+  /// and tabs stay as they are, the note's tab with them.
+  List<Note> _holdingOpenNote(List<Note> notes, {bool pinnedFirst = false}) {
+    final id = _selectedId;
+    if (!AppPlatform.isDesktop || id == null) {
+      _heldId = null;
+      return notes;
+    }
+    if (_heldId != id) {
+      _heldId = id;
+      _heldAt = widget.notes.byId(id)?.updatedAt;
+    }
+    final at = _heldAt;
+    final index = notes.indexWhere((note) => note.id == id);
+    if (at == null || index < 0 || !notes[index].updatedAt.isAfter(at)) {
+      return notes;
+    }
+    final held = notes[index].copyWith(updatedAt: at);
+    final rest = [...notes]..removeAt(index);
+    bool pinned(Note note) => pinnedFirst && widget.notes.isPinned(note.id);
+    final heldPinned = pinned(held);
+    var place = rest.length;
+    for (var i = 0; i < rest.length; i++) {
+      final other = rest[i];
+      final otherPinned = pinned(other);
+      if ((heldPinned && !otherPinned) ||
+          (heldPinned == otherPinned && other.updatedAt.isBefore(at))) {
+        place = i;
+        break;
+      }
+    }
+    return [...rest.take(place), held, ...rest.skip(place)];
   }
 
   @override

@@ -7807,37 +7807,27 @@ void main() {
       expect(tabTitles(tester), ['Call with Arjun']);
     });
 
-    testWidgets("a picked day's note, once typed in, moves under Today and "
-        "takes the page with it: today's tabs, its own in front, still typing "
-        '(KAPY-220)', (tester) async {
+    testWidgets("a picked day's note, once typed in, keeps its place in the "
+        'list, and the page its day and tabs, still typing; another note '
+        'opened, it moves under Today (KAP-1049)', (tester) async {
       await library(tester);
       await pick(tester, 18);
-      expect(lit(tester), ['Standup notes']);
-      expect(outlined(tester), [18]);
       expect(tabTitles(tester), ['Standup notes']);
 
       await tap(tester, find.widgetWithText(NoteRow, 'Standup notes'));
+      final listed = headings(tester);
+      expect(listed, contains('Yesterday'));
+      final row = tester.getRect(find.widgetWithText(NoteRow, 'Standup notes'));
       await tester.enterNote('Standup notes\nShip it');
       await tester.pumpAndSettle();
-      expect(headings(tester), [
-        'Today',
-        'November 2026',
-        'Tue 17',
-        'October 2026',
-        'Tue 20',
-      ]);
-      expect(lit(tester), isEmpty);
-      expect(outlined(tester), [19], reason: 'the page shows today');
-      expect(picked(tester), 19);
+
+      expect(headings(tester), listed, reason: 'no row runs to Today');
       expect(
-        find.descendant(
-          of: find.byType(NoteTabRow),
-          matching: find.textContaining(' · '),
-        ),
-        findsNothing,
-        reason: 'on its own day, the tab names none',
+        tester.getRect(find.widgetWithText(NoteRow, 'Standup notes')),
+        row,
       );
-      expect(tabTitles(tester), ['Call with Arjun', 'Standup notes']);
+      expect(picked(tester), 18, reason: "the page keeps the 18th's date");
+      expect(tabTitles(tester), ['Standup notes']);
       expect(openNoteBody(tester), 'Standup notes\nShip it');
 
       // The same editor, still focused, with the caret where the typing left
@@ -7856,10 +7846,45 @@ void main() {
       await tester.pumpAndSettle();
       expect(notes.byId('Standup notes')!.body, 'Standup notes\nShip it today');
       expect(tester.state<NoteFieldState>(noteField), same(field));
+      expect(headings(tester), listed);
 
-      // The day left keeps no tab of the note; its page lists what is left.
-      await pick(tester, 18);
-      expect(find.byType(NoteTabRow), findsNothing);
+      // Another note opened, it takes its place under Today.
+      await tap(tester, find.widgetWithText(NoteRow, 'Pricing ideas'));
+      expect(headings(tester), isNot(contains('Yesterday')));
+      expect(
+        tester.getRect(find.widgetWithText(NoteRow, 'Standup notes')).top,
+        lessThan(
+          tester.getRect(find.widgetWithText(NoteRow, 'Pricing ideas')).top,
+        ),
+      );
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+    testWidgets('the open note keeps its place while another device changes '
+        'it, and takes its new one when another note opens (KAP-1049)', (
+      tester,
+    ) async {
+      await library(tester);
+      await tap(tester, find.widgetWithText(NoteRow, 'Pricing ideas'));
+      final listed = headings(tester);
+      final row = tester.getRect(find.widgetWithText(NoteRow, 'Pricing ideas'));
+
+      final note = notes.byId('Pricing ideas')!;
+      notes.updateDocument(
+        note.id,
+        'Pricing ideas\nFrom the phone',
+        note.formats,
+        note.attachments,
+        null,
+      );
+      await tester.pumpAndSettle();
+      expect(headings(tester), listed);
+      expect(
+        tester.getRect(find.widgetWithText(NoteRow, 'Pricing ideas')),
+        row,
+      );
+
+      await tap(tester, find.widgetWithText(NoteRow, 'Standup notes'));
+      expect(headings(tester), isNot(contains('Tue 17')));
     }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
     testWidgets("a note given a day of its own, once typed in on that day's "
@@ -9020,6 +9045,7 @@ void main() {
           'Call with Arjun\n☐ Send the deck\n☑ Book a room',
         );
         await tester.pumpAndSettle();
+        await tap(tester, find.widgetWithText(NoteRow, 'Standup notes'));
 
         Finder row(String title) => find.byWidgetPredicate(
           (widget) => widget is NoteListRowFace && widget.note.title == title,
@@ -12290,6 +12316,9 @@ void main() {
     await tester.enterNote('Older\nchanged details');
     await tester.pumpAndSettle();
 
+    expect(rowTitles(), ['Latest', 'Older'], reason: 'held while it is open');
+    await tester.tap(find.widgetWithText(NoteRow, 'Latest'));
+    await tester.pumpAndSettle();
     expect(rowTitles(), ['Older', 'Latest']);
     expect(notes.notes.map((note) => note.id), ['older', 'latest']);
     expect(
@@ -12435,7 +12464,11 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(rowTitles(tester), ['Oldest', 'Newest', 'Middle']);
+      expect(rowTitles(tester), [
+        'Newest',
+        'Middle',
+        'Oldest',
+      ], reason: 'held while it is open');
       expect(notes.dirtyNotes.map((note) => note.id), ['oldest']);
 
       await open(tester, 'Middle');
