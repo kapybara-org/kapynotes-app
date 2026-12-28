@@ -194,7 +194,6 @@ class Sidebar extends StatelessWidget {
     this.openDay,
     this.changedElsewhere,
     this.pickedLater,
-    this.onPickDay,
     this.revealId,
     this.onOpenInNewTab,
     this.onOpenSelectedInNewTab,
@@ -313,10 +312,6 @@ class Sidebar extends StatelessWidget {
   /// until their day: shown under that day's heading over the list while the
   /// day stays picked.
   final ({DateTime day, List<Note> notes})? pickedLater;
-
-  /// Picks a day from its heading in the list, with the notes under it, as
-  /// the page's week does. Null leaves the headings labels.
-  final void Function(DateTime day, List<Note> notes)? onPickDay;
 
   /// The note whose row scrolls into view as it comes to this, as a day
   /// picked in the week names the first of its notes.
@@ -2155,7 +2150,6 @@ extension on Sidebar {
                     if (day == openDay) 'selected day',
                     '${notes.length} ${notes.length == 1 ? 'note' : 'notes'}',
                   ].join(', '),
-                  onTap: _pickDayOf(day, notes),
                 ),
                 notes,
               ),
@@ -2339,10 +2333,7 @@ extension on Sidebar {
                     'recap-heading-day-${day.year}-${day.month}-${day.day}',
                   ),
                   axis: axis,
-                  title: PickDayHeading(
-                    onTap: _pickDayOf(day, notes),
-                    child: dayTitle(day),
-                  ),
+                  title: dayTitle(day),
                 ),
                 notes,
               ),
@@ -2570,7 +2561,6 @@ extension on Sidebar {
                 today: dayShown(now(), displayTime),
               ).$1,
               strong: day == openDay,
-              onTap: _pickDayOf(day, notes),
             ),
             notes,
           ),
@@ -2601,10 +2591,6 @@ extension on Sidebar {
               label: group.label,
               detail: group.detail,
               strong: group.day != null && group.day == openDay,
-              onTap: switch (group.day) {
-                final day? => _pickDayOf(day, group.notes),
-                null => null,
-              },
             ),
             group.notes,
           ),
@@ -2615,13 +2601,6 @@ extension on Sidebar {
 
     return _fading(context, _list(rows, revealAt: revealAt));
   }
-
-  /// What clicking [day]'s heading does: picks it, with [notes] under it.
-  VoidCallback? _pickDayOf(DateTime day, List<Note> notes) =>
-      switch (onPickDay) {
-        final pick? => () => pick(day, notes),
-        null => null,
-      };
 
   /// How far under the list's top its first heading sits: past the list's
   /// own room, and the room a first heading has over it.
@@ -4305,7 +4284,9 @@ enum NoteRowStyle { row, tile, drawingCard, phoneCard, touch, phoneFiled }
 /// sits [inset] under its top, as its first heading does, or as near as the
 /// list's ends allow. While the row is too far off to be built, the list
 /// moves near it a frame at a time, judged from the rows that are. Only a
-/// new [id] scrolls it again, never the row coming back into view.
+/// new [id] scrolls it again, never the row coming back into view, and not
+/// while the heading and the first note under it are both whole on screen
+/// already: then the list stays where it is.
 class _SeekRow extends StatefulWidget {
   const _SeekRow({
     required this.index,
@@ -4336,16 +4317,20 @@ class _SeekRowState extends State<_SeekRow> {
     if (widget.id != oldWidget.id) _seek();
   }
 
-  void _seek([int tries = 8]) {
+  void _seek([int tries = 8, bool fresh = true]) {
     if (widget.index == null || tries == 0) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final index = widget.index;
       if (!mounted || index == null) return;
       RenderSliverMultiBoxAdaptor? rows;
       ScrollPosition? position;
+      var covered = 0.0;
       void find(Element element) {
         if (element case StatefulElement(:final ScrollableState state)) {
           position ??= state.position;
+        }
+        if (element case StatefulElement(:final _HeldHeadersState state)) {
+          covered = state.covers;
         }
         if (element.renderObject case final RenderSliverMultiBoxAdaptor list
             when rows == null) {
@@ -4379,13 +4364,15 @@ class _SeekRowState extends State<_SeekRow> {
             ? null
             : RenderAbstractViewport.maybeOf(box);
         if (box == null || viewport == null) return;
-        final target = viewport.getOffsetToReveal(box, 0).offset - widget.inset;
+        final top = viewport.getOffsetToReveal(box, 0).offset;
+        if (fresh && _whole(viewport, at, top: top, covered: covered)) return;
+        final target = top - widget.inset;
         final clamped = target.clamp(at.minScrollExtent, at.maxScrollExtent);
         if ((at.pixels - clamped).abs() < 0.5) return;
         at.jumpTo(clamped);
         // A lazy list only guesses its length until its foot is laid out, so
         // one cut short at its end goes again once it knows.
-        if (clamped != target) _seek(tries - 1);
+        if (clamped != target) _seek(tries - 1, false);
         return;
       }
       final top = list.childScrollOffset(first)!;
@@ -4397,8 +4384,37 @@ class _SeekRowState extends State<_SeekRow> {
                 : bottom + (index - to - 1) * each)
             .clamp(at.minScrollExtent, at.maxScrollExtent),
       );
-      _seek(tries - 1);
+      _seek(tries - 1, false);
     });
+  }
+
+  /// Whether the heading at [top] and the first note's row under it are
+  /// both whole between the list's top, below the [covered] height a held
+  /// header takes, and its foot.
+  bool _whole(
+    RenderAbstractViewport viewport,
+    ScrollPosition at, {
+    required double top,
+    required double covered,
+  }) {
+    if (top < at.pixels + covered - 0.5) return false;
+    ({double start, double end})? first;
+    void find(Element element) {
+      if (element.widget case MetaData(metaData: NotePickTarget())) {
+        if (element.renderObject case final RenderBox row when row.hasSize) {
+          final start = viewport.getOffsetToReveal(row, 0).offset;
+          if (start >= top && (first == null || start < first!.start)) {
+            first = (start: start, end: start + row.size.height);
+          }
+        }
+        return;
+      }
+      element.visitChildren(find);
+    }
+
+    context.visitChildElements(find);
+    final end = first?.end;
+    return end != null && end <= at.pixels + at.viewportDimension + 0.5;
   }
 
   @override
@@ -4428,6 +4444,12 @@ class _HeldHeaders extends StatefulWidget {
 
 class _HeldHeadersState extends State<_HeldHeaders> {
   _Held? _shown;
+  final _header = GlobalKey();
+
+  /// How much of the list's top the held header covers: none while none is
+  /// held.
+  double get covers =>
+      _shown == null ? 0 : _header.currentContext?.size?.height ?? 0;
 
   @override
   void didUpdateWidget(_HeldHeaders oldWidget) {
@@ -4499,7 +4521,10 @@ class _HeldHeadersState extends State<_HeldHeaders> {
                 top: 0,
                 left: 0,
                 right: 0,
-                child: Builder(builder: shown.header),
+                child: KeyedSubtree(
+                  key: _header,
+                  child: Builder(builder: shown.header),
+                ),
               ),
           ],
         ),

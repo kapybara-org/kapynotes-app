@@ -12,7 +12,7 @@ import 'package:kapy_notes/recaps/recap_period.dart';
 import 'package:kapy_notes/recaps/recap_timeline.dart';
 import 'package:kapy_notes/ui/day_strip.dart';
 import 'package:kapy_notes/ui/notes_list.dart'
-    show NotePinTile, NotesGroupHeading, PickDayHeading;
+    show NotePinTile, NotesGroupHeading;
 import 'package:kapy_notes/ui/recaps/recap_rail.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
 import 'package:kapy_notes/ui/sidebar_days.dart';
@@ -432,56 +432,6 @@ void main() {
       expect(tester.widget<PeriodFoldRow>(september).open, isTrue);
       semantics.dispose();
     });
-
-    for (final scale in [1.0, 1.3]) {
-      testWidgets("on a desktop every day's heading takes the pointer down its "
-          'whole height, at ${(scale * 100).round()}% text', (tester) async {
-        tester.platformDispatcher.textScaleFactorTestValue = scale;
-        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-        final app = TimelineApp()..sample();
-        app.note('lunch', DateTime(2026, 11, 17, 13), 'Lunch with Meera');
-        await app.pump(tester, phone: false);
-        final dates = find.byWidgetPredicate(
-          (widget) => widget is NotesGroupHeading && widget.onTap != null,
-        );
-        final list = tester.getRect(
-          find
-              .ancestor(of: dates.first, matching: find.byType(Scrollable))
-              .first,
-        );
-        var checked = 0;
-        for (final element in dates.evaluate()) {
-          final box = element.renderObject! as RenderBox;
-          final rect = box.localToGlobal(Offset.zero) & box.size;
-          if (rect.top < list.top || rect.bottom > list.bottom - 40) continue;
-          checked++;
-          final day = (element.widget as NotesGroupHeading).label;
-          for (var y = rect.top + 0.5; y < rect.bottom; y++) {
-            final path = tester
-                .hitTestOnBinding(Offset(rect.center.dx, y))
-                .path;
-            expect(
-              path.any((entry) => identical(entry.target, box)) ||
-                  path.any((entry) {
-                    final target = entry.target;
-                    if (target is! RenderObject) return false;
-                    for (
-                      RenderObject? at = target;
-                      at != null;
-                      at = at.parent
-                    ) {
-                      if (identical(at, box)) return true;
-                    }
-                    return false;
-                  }),
-              isTrue,
-              reason: '$day, ${y - rect.top} down its ${rect.height}',
-            );
-          }
-        }
-        expect(checked, greaterThan(3));
-      });
-    }
 
     testWidgets('on a desktop a long day is built as it scrolls in, not all '
         'at once', (tester) async {
@@ -1101,10 +1051,8 @@ void main() {
       );
     });
 
-    testWidgets("a day's date picks that day on a desktop, and a month's icon "
-        'still opens its recap without picking a day (KAPY-153)', (
-      tester,
-    ) async {
+    testWidgets("a month's icon opens its recap on a desktop without picking "
+        "a day, and a day's date picks nothing (KAP-1048)", (tester) async {
       final app = TimelineApp()..sample();
       await app.pump(tester, phone: false);
       await _tall(tester, 6000);
@@ -1121,21 +1069,12 @@ void main() {
       await tester.tap(_key('recap-drawer-close'));
       await tester.pumpAndSettle();
 
-      await tester.tap(date('2026-11-18'));
-      await tester.pumpAndSettle();
-      expect(picked(), DateTime(2026, 11, 18));
-      expect(_key('recap-drawer'), findsNothing);
-    });
-
-    testWidgets("a day's words on a phone stay words", (tester) async {
-      final app = TimelineApp()..sample();
-      await app.pump(tester, phone: true);
-      expect(
-        tester
-            .widgetList<PickDayHeading>(find.byType(PickDayHeading))
-            .where((heading) => heading.onTap != null),
-        isEmpty,
+      await tester.tap(
+        find.descendant(of: date('2026-11-18'), matching: find.byType(Text)),
       );
+      await tester.pumpAndSettle();
+      expect(picked(), shown);
+      expect(_key('recap-drawer'), findsNothing);
     });
 
     testWidgets('opens as a popover beside the icon on a desktop', (

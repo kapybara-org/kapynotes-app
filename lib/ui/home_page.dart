@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:clock/clock.dart';
 import 'package:file_selector/file_selector.dart' show XFile;
+import 'package:flutter/gestures.dart' show GestureBinding;
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:flutter/services.dart'
@@ -425,6 +426,11 @@ class HomePage extends StatefulWidget {
   /// What the App Store or Google Play offers, for Settings › About &
   /// updates on a phone. Null on a computer, which has [updates].
   final StoreUpdates? storeUpdates;
+
+  /// How soon after a computer's window gets the focus back a key or pointer
+  /// press counts as having come with it, as the click that brought it
+  /// forward does.
+  static const pressWithFocus = Duration(milliseconds: 400);
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -894,6 +900,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _focusModeWas = widget.prefs.focusMode;
     widget.prefs.addListener(_focusModeChanged);
     if (AppPlatform.isDesktop) {
+      _lastTouch = widget.notes.now();
+      _watchingTouch = true;
+      HardwareKeyboard.instance.addHandler(_touchedByKey);
+      GestureBinding.instance.pointerRouter.addGlobalRoute(_touchedByPointer);
       _focusTip.countSession();
       EscapeKey.takeLast(_escapeFocusMode);
       HardwareKeyboard.instance.addHandler(_watchWriting);
@@ -944,7 +954,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     // The system-wide new-note shortcut has already raised the window by the
     // time this runs; the note itself is this page's to make.
     widget.desktopIntegration?.onNewNoteRequested = _createNote;
-    widget.desktopIntegration?.onOpenRequested = _beginOpenSession;
+    widget.desktopIntegration?.onOpenRequested = _returnToWindow;
     widget.desktopIntegration?.window = (
       openNote: _openTaskNote,
       openNewNote: _openNewNote,
@@ -1009,8 +1019,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     widget.prefs.removeListener(_focusModeChanged);
     EscapeKey.releaseLast(_escapeFocusMode);
     HardwareKeyboard.instance.removeHandler(_watchWriting);
+    if (_watchingTouch) {
+      HardwareKeyboard.instance.removeHandler(_touchedByKey);
+      GestureBinding.instance.pointerRouter.removeGlobalRoute(
+        _touchedByPointer,
+      );
+    }
     Toast.up.removeListener(_toastCame);
     _focusTipWait?.cancel();
+    _pressWithFocus?.cancel();
     _railReveal.dispose();
     _rowReveal.dispose();
     widget.folders?.removeListener(_onFoldersChanged);
@@ -1071,8 +1088,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
     if (state == AppLifecycleState.resumed) {
       _kapyAi?.checkTalk();
-      _beginOpenSession();
-      _startNewDay();
+      if (AppPlatform.isDesktop) {
+        _windowBack();
+      } else {
+        _beginOpenSession();
+        _startNewDay();
+      }
       _watchMidnight();
       // A widget tapped while the app was already running. The platform has
       // been holding that fact since the intent or the URL arrived, and gives
@@ -1259,7 +1280,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// moves while a recording runs, which holds the switch for the next time
   /// the app comes back, or on a page that shows no tabs; and nobody who
   /// stays in the app across midnight is moved, since only coming back
-  /// starts the day.
+  /// starts the day. On a computer, coming back is from out of sight, or to
+  /// a window nobody touched for an hour, never a plain switch from another
+  /// app ([_windowBack]).
   void _startNewDay() {
     final today = _todayShown;
     final day = WritingStreak.dayOf(today);
@@ -1295,6 +1318,72 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         _watchMidnight();
       },
     );
+  }
+
+  /// On a computer: the last key or pointer press in the window, on the
+  /// notes' clock, and how many there have been, while [_watchingTouch].
+  bool _watchingTouch = false;
+  DateTime _lastTouch = DateTime.fromMillisecondsSinceEpoch(0);
+  int _touches = 0;
+  Timer? _pressWithFocus;
+
+  /// How long a computer's window must go untouched before getting the
+  /// focus back counts as coming back to it, which may start a new day.
+  static const untouchedForNewDay = Duration(hours: 1);
+
+  bool _touchedByKey(KeyEvent event) {
+    if (event is KeyDownEvent) _touched();
+    return false;
+  }
+
+  void _touchedByPointer(PointerEvent event) {
+    if (event is PointerDownEvent) _touched();
+  }
+
+  void _touched() {
+    _lastTouch = widget.notes.now();
+    _touches++;
+  }
+
+  /// A computer's window became the one in front, from another app or from
+  /// behind other windows: nothing in it moves, unless it went untouched for
+  /// an hour, when a new day may start as it would on coming back. Coming
+  /// back from out of sight is [_returnToWindow]'s, which the window manager
+  /// reports. A press that comes with the focus, as a click into the window
+  /// does, lands on what the person saw, so the tabs stay as they are.
+  void _windowBack() {
+    final untouched = widget.notes.now().difference(_lastTouch);
+    if (untouched < untouchedForNewDay) return;
+    final touches = _touches;
+    _pressWithFocus?.cancel();
+    _pressWithFocus = Timer(HomePage.pressWithFocus, () {
+      if (mounted && _touches == touches) _startNewDay();
+    });
+  }
+
+  /// Coming back to a computer's window from out of sight: from minimised
+  /// or hidden, or called up by the shortcut or the tray. On a later day
+  /// today's tabs come up, as on a launch. Whatever had the keyboard keeps
+  /// it; the note in front takes it only when nothing had it, with its caret
+  /// where it was. Nothing is appended and nothing scrolls to the end: that
+  /// is a launch's, which still opens ready to type.
+  void _returnToWindow() {
+    _pressWithFocus?.cancel();
+    _startNewDay();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final focus = FocusManager.instance.primaryFocus;
+      if (focus != null && focus is! FocusScopeNode) return;
+      if (_selectedId != null && _selectedId == _untouchedWelcomeId) return;
+      if (!_readyToTypeOnOpen ||
+          _readingDay ||
+          _editorFocusSuppressed ||
+          ModalRoute.of(context)?.isCurrent == false) {
+        return;
+      }
+      _selectedEditor?.focusHere();
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   void _beginOpenSession() {
@@ -8483,6 +8572,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             onStartEarly: _tasksMode
                 ? () => _tasksPage.currentState?.startEarly() ?? false
                 : null,
+            onStopReview: _tasksMode
+                ? () => _tasksPage.currentState?.stopReview() ?? false
+                : null,
+            inFocusMode: _focusMode,
             onSearch: _openCommandMenu,
             onFindInNote: _tasksMode || _calendarMode
                 ? null
@@ -8762,7 +8855,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                           id != _selectedId &&
                           widget.notes.changedElsewhere(id),
                       pickedLater: _pickedLater,
-                      onPickDay: pageDate == null ? null : _pickDay,
                       revealId: _pickedDayReveal,
                       when: _when,
                       onWhenChanged: _setWhen,
@@ -13112,6 +13204,8 @@ class _DesktopShortcuts extends StatelessWidget {
     this.onKeepChoice,
     this.onTakeNext,
     this.onStartEarly,
+    this.onStopReview,
+    required this.inFocusMode,
     required this.onSearch,
     required this.onFindInNote,
     required this.onNewTask,
@@ -13167,6 +13261,7 @@ class _DesktopShortcuts extends StatelessWidget {
     final action = switch (event.logicalKey) {
       LogicalKeyboardKey.arrowLeft => onKeepChoice,
       LogicalKeyboardKey.arrowRight => onTakeNext,
+      LogicalKeyboardKey.escape when inFocusMode => onStopReview,
       LogicalKeyboardKey.escape ||
       LogicalKeyboardKey.enter ||
       LogicalKeyboardKey.numpadEnter => onStartEarly,
@@ -13196,6 +13291,15 @@ class _DesktopShortcuts extends StatelessWidget {
   final bool Function()? onKeepChoice;
   final bool Function()? onTakeNext;
   final bool Function()? onStartEarly;
+
+  /// esc on Tasks in Focus mode: stops going through old tasks, which the
+  /// person opened, and nothing else.
+  final bool Function()? onStopReview;
+
+  /// Whether the window is in Focus mode, where the pair is part of the page:
+  /// esc never stops choosing, and goes on to [EscapeLast] once nothing open
+  /// takes it.
+  final bool inFocusMode;
   final VoidCallback onSearch;
 
   /// Null where no note is in front of the reader, such as on Tasks.

@@ -155,22 +155,43 @@ void main() {
   });
 
   group('the desktop roles (KAP-1008)', () {
+    for (final (theme, side) in sides) {
+      for (final increase in [false, true]) {
+        test('${theme.label} ${side.name}'
+            '${increase ? ' with Increase contrast on' : ''}: a row under the '
+            'pointer and the open row lift off the panel', () {
+          final plain = KapyTheme.palette(theme, side);
+          final p = increase ? plain.withIncreasedContrast() : plain;
+          final d = p.desk;
+          int step(Color a, Color b) => [
+            ((a.r - b.r) * 255).round().abs(),
+            ((a.g - b.g) * 255).round().abs(),
+            ((a.b - b.b) * 255).round().abs(),
+          ].reduce((x, y) => x > y ? x : y);
+          expect(d.side, p.railBackground, reason: 'one colour with the rail');
+          // Six levels in one channel: the least a hover on these greys
+          // shows (support/hover.dart's apartFrom).
+          expect(step(d.hover, d.side), greaterThanOrEqualTo(6));
+          expect(step(d.selected, d.side), greaterThanOrEqualTo(6));
+        });
+      }
+    }
     test('Riverbank takes the boards\' surfaces and line', () {
       final light = KapyTheme.palette(AppTheme.riverbank, Brightness.light);
       final dark = KapyTheme.palette(AppTheme.riverbank, Brightness.dark);
       for (final (p, side, raised, hover, selected, control, line) in [
         (
           light.desk,
-          0xFFF7F7F7,
+          0xFFF4F4F4,
           0xFFFFFFFF,
-          0xFFEFEFEF,
+          0xFFEDEDED,
           0xFFE8E8E8,
           0xFFEDEDED,
           0xFFE5E5E5,
         ),
         (
           dark.desk,
-          0xFF131313,
+          0xFF0D0D0D,
           0xFF242424,
           0xFF202020,
           0xFF2A2A2A,
