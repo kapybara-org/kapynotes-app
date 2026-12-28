@@ -1404,11 +1404,12 @@ void main() {
         expect(tasksNow(), before);
         expect(library.index.entries.where((entry) => entry.doNow.v), isEmpty);
 
-        // With Focus mode off, the pair's esc is as in 1.38.0: it stops
-        // choosing.
-        expect(await escape(tester), isTrue);
-        expect(question, findsNothing);
-        expect(library.chosenOver, isNotNull);
+        // With Focus mode off, esc on the pair changes no task either
+        // (KAP-1049): only ↵ or Stop choosing stops choosing.
+        await escape(tester);
+        expect(question, findsOneWidget);
+        expect(library.chosenOver, isNull);
+        expect(tasksNow(), before);
       },
       variant: TargetPlatformVariant.desktop(),
     );

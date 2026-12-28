@@ -582,7 +582,7 @@ void main() {
       await settle(tester);
     });
 
-    testWidgets('the keys: ← keeps, → takes, esc starts with your choice', (
+    testWidgets('the keys: ← keeps, → takes, ↵ starts with your choice', (
       tester,
     ) async {
       await setUpTasks(tester, errands);
@@ -1429,7 +1429,7 @@ void main() {
       await pumpScreen(tester);
       await tester.tap(find.byKey(const ValueKey('tasks-old-offer')));
       await settle(tester);
-      expect(screen(tester).startEarly(), isTrue);
+      expect(screen(tester).stopReview(), isTrue);
       await settle(tester);
       expect(find.byKey(const ValueKey('tasks-review')), findsNothing);
       expect(

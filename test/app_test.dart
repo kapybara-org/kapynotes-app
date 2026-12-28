@@ -11428,6 +11428,34 @@ void main() {
       expect(find.byKey(const ValueKey('command-menu')), findsOneWidget);
     });
 
+    testWidgets("esc on Which is more important? changes no task; ↵ still "
+        'starts your pick so far', (tester) async {
+      await tester.runAsync(TaskFolds.open);
+      await pumpWithPair(tester);
+      await tester.tap(find.byKey(const ValueKey('rail-tasks')));
+      await tester.pumpAndSettle();
+      final gotIt = find.byKey(const ValueKey('tasks-got-it'));
+      if (gotIt.evaluate().isNotEmpty) {
+        await tester.tap(gotIt);
+        await tester.pumpAndSettle();
+      }
+      final pair = find.byKey(const ValueKey('tasks-pair'));
+      final doNow = find.byKey(const ValueKey('tasks-do-now'));
+      expect(pair, findsOneWidget);
+      final bodies = [for (final note in notes.allNotes) note.body];
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(pair, findsOneWidget);
+      expect(doNow, findsNothing);
+      expect([for (final note in notes.allNotes) note.body], bodies);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(doNow, findsOneWidget, reason: '↵ is Stop choosing\'s key');
+      await tester.pump(const Duration(seconds: 1));
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
     testWidgets('once How Tasks works is put away, the pair still says what '
         'picking does', (tester) async {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
