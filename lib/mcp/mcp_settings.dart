@@ -222,7 +222,7 @@ class McpSettings {
             : 'Put the cursor where you left off',
         'General',
         'ready-to-type-on-open-toggle',
-        () => prefs.readyToTypeOnOpenFor(phone: AppPlatform.isMobile),
+        () => prefs.readyToTypeOnOpenFor(touch: AppPlatform.isMobile),
         (on) => prefs.readyToTypeOnOpen = on,
       ),
       _toggle(

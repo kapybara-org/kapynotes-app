@@ -90,6 +90,46 @@ List<String> noticeMemories(String text) {
   return found;
 }
 
+/// Whether Kapy AI may keep [fact] by itself, without being told to
+/// remember it: nothing about health beyond diet and allergies, nor faith,
+/// politics or sex, nor a secret or a number that identifies. The same words
+/// as Kapy AI Cloud's own check (NEVER_KEPT in the kapynotes server's
+/// ai-lookups.ts), in English, Hindi and Hinglish.
+bool keptByItself(String fact) => !_neverKept.hasMatch(fact);
+
+final RegExp _neverKept = RegExp(
+  r'''(diabet|insulin|blood pressure|\bbp\b|thyroid|cancer|asthma|anxiety|depress|adhd|autis|bipolar|therap|medicat|medicine|tablet|pregnan|\bhiv\b|disorder|disease|illness|surgery|hindu|muslim|islam|christian|\bjain|sikh|buddhis|jewish|pooja|puja|namaz|\bpray|worship|\bgod\b|allah|bhagwan|ramadan|ramzan|roza|navratri|ekadashi|\bvrat|upvas|gurdwara|mandir|masjid|church|temple|mosque|religio|atheis|\bbjp\b|congress|\bvot(e|ing)\b|politic|liberal|conservative|\bgay\b|lesbian|bisexual|queer|transgender|sexual|password|\bpin\b|passport|aadhaar|\bpan card|\d{6,}|मधुमेह|डायबिटीज|बीपी|थायरॉइड|डिप्रेशन|दवा|पूजा|नमाज़|नमाज|मंदिर|मस्जिद|धर्म|हिंदू|मुस्लिम|जैन|सिख|ईसाई|भाजपा|कांग्रेस|वोट|पासवर्ड|आधार)''',
+  caseSensitive: false,
+);
+
+/// Whether [text], the person's own message, says something about them, so
+/// Kapy AI Cloud may check it for a lasting fact to keep: a sentence, or the
+/// clause before a question, that starts with "I", "my", "we", "call me",
+/// "always", "keep", "main", "mera", "मैं" and the like. Questions alone say
+/// nothing about them.
+bool saysAboutThemself(String text) {
+  for (final sentence in _sentences(text.replaceAll('।', '.'))) {
+    var plain = _plain(sentence);
+    if (plain.endsWith('?')) {
+      final comma = plain.indexOf(', ');
+      if (comma < 0) continue;
+      plain = plain.substring(0, comma);
+    }
+    if (_aboutMe.hasMatch(plain)) return true;
+  }
+  return false;
+}
+
+final RegExp _aboutMe = RegExp(
+  r"^(?:(?:also|and|so|ok|okay|btw|fyi|hey|hi|well|actually|by the way|"
+  r"please)[,!]?\s+)?"
+  r"(?:i|i'm|im|i've|i'd|i'll|my|we|we're|our|call me|always|never|keep|"
+  r"main|mai|mein|mera|meri|mere|mujhe|hum|hamara|hamari|humara|humari|"
+  r"hamesha)\b"
+  r"|^(?:मैं|मै|मेरा|मेरी|मेरे|मुझे|हम|हमारा|हमारी)(?:\s|$)",
+  caseSensitive: false,
+);
+
 /// What a memory is about when there can be only one of it, such as the
 /// person's name: a new one replaces the old.
 String? memorySlot(String text) {

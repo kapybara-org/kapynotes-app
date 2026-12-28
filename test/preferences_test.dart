@@ -52,13 +52,38 @@ void main() {
     expect(prefs.resultsVisible, isTrue);
     expect(prefs.hiddenFolderVisible, isTrue);
     expect(prefs.readyToTypeOnOpen, isTrue);
-    expect(prefs.dailySeparatorsEnabled, isTrue);
+    expect(prefs.dailySeparatorsEnabled, isFalse);
     expect(prefs.spellCheckEnabled, isTrue);
     expect(prefs.writingFont, WritingFont.clean);
     expect(prefs.editorTextScale, LayoutPrefs.defaultEditorTextScale);
     expect(prefs.appTextSize, AppTextSize.standard);
     expect(prefs.transparencyEnabled, isFalse);
     expect(prefs.timeZoneId, isNull);
+  });
+
+  test('a date line each day is off on a new install, and stays on where '
+      'the app was used before and never turned it off (KAP-1049)', () {
+    final fresh = _MemoryStore();
+    expect((LayoutPrefs(fresh)..load()).dailySeparatorsEnabled, isFalse);
+    // Kept, so the welcome note this install makes next changes nothing.
+    fresh.data['onboarding.v1'] = 1;
+    expect((LayoutPrefs(fresh)..load()).dailySeparatorsEnabled, isFalse);
+
+    for (final key in ['onboarding.v1', 'notes.v2', 'notes.v1']) {
+      final before = _MemoryStore()
+        ..data[key] = key == 'onboarding.v1' ? 1 : [];
+      expect(
+        (LayoutPrefs(before)..load()).dailySeparatorsEnabled,
+        isTrue,
+        reason: key,
+      );
+      expect(before.data['dailySeparators.v1'], isTrue);
+    }
+
+    final turnedOff = _MemoryStore()
+      ..data['notes.v2'] = []
+      ..data['dailySeparators.v1'] = false;
+    expect((LayoutPrefs(turnedOff)..load()).dailySeparatorsEnabled, isFalse);
   });
 
   test('window, divider, and daily-section preferences survive reload', () {
@@ -91,23 +116,26 @@ void main() {
     expect(restored.transparencyEnabled, isTrue);
   });
 
-  test('the cursor is put back on open by default except on a phone, and a '
-      'choice made either way holds on both (KAPY-192)', () {
-    final store = _MemoryStore();
-    final prefs = LayoutPrefs(store)..load();
-    expect(prefs.readyToTypeOnOpenFor(phone: false), isTrue);
-    expect(prefs.readyToTypeOnOpenFor(phone: true), isFalse);
+  test(
+    'the cursor is put back on open by default except on a touch screen, and '
+    'a choice made either way holds on both (KAPY-192, KAP-1049)',
+    () {
+      final store = _MemoryStore();
+      final prefs = LayoutPrefs(store)..load();
+      expect(prefs.readyToTypeOnOpenFor(touch: false), isTrue);
+      expect(prefs.readyToTypeOnOpenFor(touch: true), isFalse);
 
-    prefs.readyToTypeOnOpen = true;
-    final on = LayoutPrefs(store)..load();
-    expect(on.readyToTypeOnOpenFor(phone: true), isTrue);
-    expect(on.readyToTypeOnOpenFor(phone: false), isTrue);
+      prefs.readyToTypeOnOpen = true;
+      final on = LayoutPrefs(store)..load();
+      expect(on.readyToTypeOnOpenFor(touch: true), isTrue);
+      expect(on.readyToTypeOnOpenFor(touch: false), isTrue);
 
-    on.readyToTypeOnOpen = false;
-    final off = LayoutPrefs(store)..load();
-    expect(off.readyToTypeOnOpenFor(phone: true), isFalse);
-    expect(off.readyToTypeOnOpenFor(phone: false), isFalse);
-  });
+      on.readyToTypeOnOpen = false;
+      final off = LayoutPrefs(store)..load();
+      expect(off.readyToTypeOnOpenFor(touch: true), isFalse);
+      expect(off.readyToTypeOnOpenFor(touch: false), isFalse);
+    },
+  );
 
   test('the smallest window is 400 wide by 520, and a window saved smaller '
       'comes back to it', () {
@@ -225,22 +253,45 @@ void main() {
     expect((LayoutPrefs(store)..load()).hiddenFolderVisible, isFalse);
   });
 
-  test('deleting a note asks by default, and a no survives a launch', () {
+  test('deleting a note asks on no device by default, and a choice made '
+      'before, either way, survives a launch (KAP-1049)', () {
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    for (final platform in [
+      TargetPlatform.macOS,
+      TargetPlatform.iOS,
+      TargetPlatform.android,
+    ]) {
+      AppPlatform.debugTargetPlatformOverride = platform;
+      expect(
+        (LayoutPrefs(_MemoryStore())..load()).askBeforeDeleting,
+        isFalse,
+        reason: '$platform',
+      );
+      // Don't ask again, chosen on a phone before, stays a no; the question
+      // turned on stays on.
+      for (final chosen in [false, true]) {
+        final before = _MemoryStore()..data['askBeforeDeleting.v1'] = chosen;
+        expect(
+          (LayoutPrefs(before)..load()).askBeforeDeleting,
+          chosen,
+          reason: '$platform, chosen $chosen',
+        );
+      }
+    }
+
     final store = _MemoryStore();
     final prefs = LayoutPrefs(store)..load();
-    expect(prefs.askBeforeDeleting, isTrue);
-
     var notified = 0;
     prefs.addListener(() => notified++);
-    prefs.askBeforeDeleting = false;
-    prefs.askBeforeDeleting = false;
+    prefs.askBeforeDeleting = true;
+    prefs.askBeforeDeleting = true;
 
     expect(notified, 1);
-    expect(store.data['askBeforeDeleting.v1'], isFalse);
-    expect((LayoutPrefs(store)..load()).askBeforeDeleting, isFalse);
-
-    prefs.askBeforeDeleting = true;
+    expect(store.data['askBeforeDeleting.v1'], isTrue);
     expect((LayoutPrefs(store)..load()).askBeforeDeleting, isTrue);
+
+    prefs.askBeforeDeleting = false;
+    expect((LayoutPrefs(store)..load()).askBeforeDeleting, isFalse);
   });
 
   test('startup note follows the last opened note by default', () {
@@ -789,7 +840,8 @@ void main() {
       expect(prefs.caretIn('n2'), isNull);
     });
 
-    test('is not offered back on another day, and is thrown away', () {
+    test("is not offered back as today's on another day, but is kept as "
+        'where the note was last left (KAP-1049)', () {
       final yesterday = DateTime.now().subtract(const Duration(days: 1));
       final store = _MemoryStore()
         ..data['caret.v1'] = {
@@ -798,9 +850,33 @@ void main() {
       final prefs = LayoutPrefs(store)..load();
 
       expect(prefs.caretIn('n1'), isNull);
-      // And not merely refused: a position nothing will ever offer back is
-      // what would otherwise grow this map for the life of the install.
-      expect(store.data['caret.v1'], isEmpty);
+      expect(prefs.lastCaretIn('n1'), 42);
+      expect(prefs.lastCaretIn('n2'), isNull);
+
+      // Put back at the same place, it is today's again.
+      prefs.rememberCaret('n1', 42);
+      expect(prefs.caretIn('n1'), 42);
+    });
+
+    test('only the most recently left are kept', () {
+      final now = DateTime.now();
+      final store = _MemoryStore()
+        ..data['caret.v1'] = {
+          for (var i = 0; i < LayoutPrefs.keptCarets + 5; i++)
+            'n$i': [
+              i,
+              now.subtract(Duration(minutes: i)).millisecondsSinceEpoch,
+            ],
+        };
+      final prefs = LayoutPrefs(store)..load();
+
+      expect(prefs.lastCaretIn('n0'), 0);
+      expect(
+        prefs.lastCaretIn('n${LayoutPrefs.keptCarets - 1}'),
+        LayoutPrefs.keptCarets - 1,
+      );
+      expect(prefs.lastCaretIn('n${LayoutPrefs.keptCarets}'), isNull);
+      expect(store.data['caret.v1'], hasLength(LayoutPrefs.keptCarets));
     });
 
     test('a record this version cannot read is dropped, not thrown on', () {

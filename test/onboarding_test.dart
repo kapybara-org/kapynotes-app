@@ -431,6 +431,111 @@ void main() {
       expect(store.data[Onboarding.setupKey], isTrue);
     });
 
+    for (final platform in [TargetPlatform.macOS, TargetPlatform.iOS]) {
+      final computer = platform == TargetPlatform.macOS;
+      testWidgets(
+        computer
+            ? 'on a computer, Skip before the day\'s question is a no to it, '
+                  'so the notes list never offers it'
+            : 'on a phone, Skip leaves the day\'s question for the list to '
+                  'offer later',
+        (tester) async {
+          final prefs = await _launch(
+            tester,
+            MemoryStore(),
+            platform: platform,
+            size: computer ? const Size(1200, 800) : const Size(393, 852),
+          );
+          expect(prefs.checkIn.offered, isFalse);
+          await _skip(tester);
+          expect(_flow, findsNothing);
+          expect(prefs.checkIn.offered, computer);
+        },
+      );
+    }
+
+    for (final platform in [TargetPlatform.macOS, TargetPlatform.iOS]) {
+      final computer = platform == TargetPlatform.macOS;
+      testWidgets(
+        computer
+            ? 'on a computer, a first launch has no What\'s new for the '
+                  'version it installed, only for the next'
+            : 'on a phone, a first launch leaves What\'s new as it was',
+        (tester) async {
+          PackageInfo.setMockInitialValues(
+            appName: 'Kapy Notes',
+            packageName: 'com.kapybara.kapynotes',
+            version: '1.39.0',
+            buildNumber: '1',
+            buildSignature: '',
+          );
+          final prefs = await _launch(
+            tester,
+            MemoryStore(),
+            platform: platform,
+            size: computer ? const Size(1200, 800) : const Size(393, 852),
+          );
+          expect(_flow, findsOneWidget);
+          expect(prefs.showWhatsNew('1.39.0'), !computer);
+          expect(prefs.showWhatsNew('1.40.0'), isTrue);
+        },
+      );
+    }
+
+    testWidgets('a launch after the first leaves What\'s new alone', (
+      tester,
+    ) async {
+      PackageInfo.setMockInitialValues(
+        appName: 'Kapy Notes',
+        packageName: 'com.kapybara.kapynotes',
+        version: '1.39.0',
+        buildNumber: '1',
+        buildSignature: '',
+      );
+      final store = MemoryStore();
+      store.data[Onboarding.setupKey] = true;
+      final prefs = await _launch(
+        tester,
+        store,
+        platform: TargetPlatform.macOS,
+      );
+      expect(_flow, findsNothing);
+      expect(prefs.showWhatsNew('1.39.0'), isTrue);
+    });
+
+    for (final platform in [TargetPlatform.macOS, TargetPlatform.iOS]) {
+      final computer = platform == TargetPlatform.macOS;
+      testWidgets(
+        computer
+            ? 'on a computer, All set leaves the sums to Welcome and the note'
+            : 'on a phone, All set still says the total follows',
+        (tester) async {
+          await _launch(
+            tester,
+            MemoryStore(),
+            platform: platform,
+            size: computer ? const Size(1200, 800) : const Size(393, 852),
+          );
+          await _tap(tester, _primary);
+          await _tap(tester, _primary);
+          await _tap(tester, find.byKey(const ValueKey('onboarding-not-now')));
+          await _notAskedEachDay(tester);
+          expect(find.text('You’re all set'), findsOneWidget);
+          const sums = 'Change a number and the total follows.';
+          expect(
+            find.textContaining(sums),
+            computer ? findsNothing : findsOneWidget,
+          );
+          expect(
+            find.textContaining(
+              'Your first note shows what Kapy Notes can do.',
+            ),
+            findsOneWidget,
+          );
+        },
+      );
+    }
+
     testWidgets('Make it yours sets the look the whole app uses', (
       tester,
     ) async {
@@ -445,6 +550,64 @@ void main() {
         Brightness.light,
         reason: 'the steps show the pick at once',
       );
+    });
+
+    testWidgets("Make it yours shows the look on a phone's own screen on a "
+        "phone, and on a computer's window on a computer (KAP-1049)", (
+      tester,
+    ) async {
+      Finder inArt(String text) => find.descendant(
+        of: find.byType(OnboardingVisual),
+        matching: find.text(text),
+      );
+      for (final phone in [false, true]) {
+        await _launch(
+          tester,
+          MemoryStore(),
+          size: phone ? _iPhone : const Size(1200, 800),
+          platform: phone ? TargetPlatform.iOS : null,
+        );
+        await _tap(tester, _primary);
+        expect(find.text('Make it yours'), findsOneWidget);
+        expect(inArt('Welcome to Kapy Notes'), findsWidgets);
+        expect(
+          inArt('Trip budget'),
+          phone ? findsNothing : findsOneWidget,
+          reason: phone ? 'no notes list beside the note' : 'the list beside',
+        );
+        final lights = find.descendant(
+          of: find.byKey(const ValueKey('appearance-window-light')),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is DecoratedBox &&
+                widget.decoration is BoxDecoration &&
+                (widget.decoration as BoxDecoration).color ==
+                    const Color(0xFFFF5F57),
+          ),
+        );
+        expect(
+          lights,
+          phone ? findsNothing : findsOneWidget,
+          reason: 'a phone has no traffic lights',
+        );
+        if (phone) {
+          final art = find.byType(OnboardingVisual);
+          expect(
+            tester.getSize(art).width,
+            moreOrLessEquals(118 * 1.5),
+            reason: 'large enough to read',
+          );
+          final panel = find
+              .ancestor(of: art, matching: find.byType(Container))
+              .first;
+          expect(
+            tester.getRect(art).bottom,
+            greaterThan(tester.getRect(panel).bottom),
+            reason: "it runs off the panel's foot",
+          );
+        }
+        await tester.pumpWidget(const SizedBox());
+      }
     });
 
     testWidgets('Kapy AI can be turned off before it is ever seen', (
@@ -607,6 +770,48 @@ void main() {
         tester.getSize(find.byKey(const ValueKey('onboarding-not-now'))),
         tester.getSize(find.byKey(const ValueKey('onboarding-buy'))),
       );
+    });
+
+    testWidgets('a phone keeps the main button in one place on every step, '
+        'so a second tap there never lands on Not now (KAP-1049)', (
+      tester,
+    ) async {
+      for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
+        final store = MemoryStore();
+        await _launch(
+          tester,
+          store,
+          size: _iPhone,
+          platform: platform,
+          account: _signedOut(store, purchases: FakePurchaseStore()),
+        );
+        final where = tester.getRect(_primary);
+        final steps = <String>[];
+        Future<void> same(String step, Finder main) async {
+          steps.add(step);
+          expect(tester.getRect(main), where, reason: '$step, $platform');
+        }
+
+        await same('Welcome', _primary);
+        await _tap(tester, _primary);
+        await same('Make it yours', _primary);
+        await _tap(tester, _primary);
+        expect(find.text('Bring your notes'), findsOneWidget);
+        await same('Bring your notes', _primary);
+        final notNow = find.byKey(const ValueKey('onboarding-not-now'));
+        expect(tester.getRect(notNow).top, greaterThan(where.bottom));
+        await _tap(tester, notNow);
+        await same('the day’s question', _primary);
+        await _notAskedEachDay(tester);
+        expect(find.text('Write without limits'), findsOneWidget);
+        expect(
+          tester.getRect(find.byKey(const ValueKey('onboarding-buy'))).top,
+          where.top,
+          reason: 'Pro, $platform',
+        );
+        expect(steps, hasLength(4));
+        await tester.pumpWidget(const SizedBox());
+      }
     });
 
     testWidgets('a device already signed in gets the short version', (

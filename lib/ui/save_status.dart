@@ -197,11 +197,11 @@ SaveNotice? syncProblem(
 /// the cloud.
 typedef SaveState = ({SaveStatus status, SaveNotice? problem, bool onlyHere});
 
-/// "Saving…", "Saved" fading away, or what is wrong for as long as it is:
-/// in the bar with its icon, or with [icon] false as words alone on the
-/// note's date line. Says nothing at rest. In the bar "Saved" keeps the
-/// width of "Saving…", so the icon stays put, and "Couldn't save", the one
-/// state where the note is not safe, takes the danger colour.
+/// "Saving…", "Saved" fading away (not on a computer), or what is wrong for
+/// as long as it is: in the bar with its icon, or with [icon] false as words
+/// alone on the note's date line. Says nothing at rest. In the bar "Saved"
+/// keeps the width of "Saving…", so the icon stays put, and "Couldn't save",
+/// the one state where the note is not safe, takes the danger colour.
 class SaveStatusLabel extends StatelessWidget {
   const SaveStatusLabel(
     this.state, {
@@ -229,24 +229,21 @@ class SaveStatusLabel extends StatelessWidget {
   /// device it is on in the cloud's place, drawn by [deviceGlyph], and the
   /// words to say so.
   static const SaveNotice _savingHere = (
-    icon: KapyIcons.laptopOutlined,
+    icon: KapyIcons.smartPhoneOutlined,
     label: 'Saving…',
     tooltip: null,
   );
   static const SaveNotice _savedHere = (
-    icon: KapyIcons.laptopOutlined,
+    icon: KapyIcons.smartPhoneOutlined,
     label: 'Saved',
     tooltip: savedHere,
   );
   static const String savedHere = 'Saved on this device';
 
-  /// The kind of device this is, as [thisDeviceWord] names it: a phone, a
-  /// tablet or a computer.
-  static KapyIconData get deviceGlyph => !AppPlatform.isMobile
-      ? KapyIcons.laptopOutlined
-      : hasTabletScreen
-      ? KapyIcons.tabletOutlined
-      : KapyIcons.smartPhoneOutlined;
+  /// The kind of device this is, as [thisDeviceWord] names it: a phone or a
+  /// tablet. A computer says nothing of saving ([noticeOf]).
+  static KapyIconData get deviceGlyph =>
+      hasTabletScreen ? KapyIcons.tabletOutlined : KapyIcons.smartPhoneOutlined;
 
   static const SaveNotice _notSaved = (
     icon: KapyIcons.cloudOffRounded,
@@ -254,11 +251,13 @@ class SaveStatusLabel extends StatelessWidget {
     tooltip: "Couldn't save on this device. It tries again in a few seconds.",
   );
 
-  /// What [state] says now, or null at rest.
+  /// What [state] says now, or null at rest. A computer says only what is
+  /// wrong: saving is what it always does, so reporting each save is noise.
   static SaveNotice? noticeOf(SaveState state) => switch (state.status.phase) {
     SavePhase.failed => _notSaved,
     _ when state.problem != null => state.problem,
     SavePhase.rest => null,
+    _ when AppPlatform.isDesktop => null,
     SavePhase.saving => state.onlyHere ? _savingHere : _saving,
     SavePhase.saved || SavePhase.fading => state.onlyHere ? _savedHere : _saved,
   };

@@ -7,11 +7,14 @@ import '../calc/format.dart';
 import '../calc/region_currency.dart';
 import '../core/appearance.dart';
 import '../core/editor_font.dart';
+import '../core/haptics.dart';
 import '../core/platform.dart';
 import '../core/system_region.dart';
 import 'check_in_prefs.dart';
 import 'daily_separator.dart';
 import 'local_store.dart';
+import 'notes_store.dart';
+import 'onboarding.dart';
 import 'time_zones.dart';
 
 /// How the user wants grouped numbers written, including deferring to the
@@ -156,10 +159,12 @@ class LayoutPrefs extends ChangeNotifier {
   static const String _alwaysOnTopKey = 'alwaysOnTop.v1';
   static const String _loginItemDefaultKey = 'loginItemDefaulted.v1';
   static const String _menuBarTasksKey = 'menuBarOpensTasks.v1';
+  static const String _hapticsKey = 'haptics.v1';
   static const String _lastSlashCommandKey = 'lastSlashCommand.v1';
   static const String _cameraVideoKey = 'cameraVideo.v1';
   static const String _phoneNoteOpenKey = 'phoneNoteOpen.v1';
   static const String _phoneFoldersKey = 'phoneFoldersHeading.v1';
+  static const String _phoneWeekShownKey = 'phoneWeekShown.v1';
   static const String _notebooksGridKey = 'notebooksGrid.v1';
   static const String _cameraDeviceKey = 'cameraDevice.v1';
 
@@ -211,7 +216,7 @@ class LayoutPrefs extends ChangeNotifier {
   int _focusModeHints = 0;
   Set<String> _settingsSuggestionsDismissed = const {};
   bool _hiddenFolderVisible = true;
-  bool _askBeforeDeleting = true;
+  bool _askBeforeDeleting = false;
   bool _shareUsageCounts = true;
   NotesGrouping _notesGrouping = NotesGrouping.byDate;
   bool _foldersShown = false;
@@ -254,10 +259,12 @@ class LayoutPrefs extends ChangeNotifier {
   bool _keepRunningInBackground = false;
   bool _loginItemDefaultApplied = false;
   bool _menuBarOpensTasks = false;
+  bool _haptics = true;
   String? _lastSlashCommand;
   bool _cameraVideo = false;
   bool _phoneNoteOpen = true;
   bool _phoneFoldersHeading = false;
+  bool _phoneWeekShown = true;
   bool _notebooksGrid = false;
   String? _cameraDevice;
   String? _dismissedWhatsNewVersion;
@@ -312,10 +319,11 @@ class LayoutPrefs extends ChangeNotifier {
   int get focusModeHints => _focusModeHints;
   bool get hiddenFolderVisible => _hiddenFolderVisible;
 
-  /// Whether deleting one note asks first. Turned off by the question's own
-  /// "Don't ask again", and back on from Settings. Deleting several notes at
-  /// once asks whatever this says. Kept on this device, as every other
-  /// preference here is.
+  /// Whether deleting notes asks first, besides the questions that always
+  /// come: for good, a note shared with others, and Kapy AI's deletes. Off,
+  /// since Undo brings a deleted note back, until the person turns it on in
+  /// Settings; a choice made before, on or off, stays as it was made. Kept
+  /// on this device, as every other preference here is.
   bool get askBeforeDeleting => _askBeforeDeleting;
 
   /// Whether the app sends its anonymous daily usage count (UsageCounts).
@@ -369,11 +377,29 @@ class LayoutPrefs extends ChangeNotifier {
   /// on unless turned off.
   bool get readyToTypeOnOpen => _readyToTypeOnOpen ?? true;
 
-  /// [readyToTypeOnOpen] on a [phone] or not: a phone's note opens to be
-  /// read, with the keyboard down, unless turned on.
-  bool readyToTypeOnOpenFor({required bool phone}) =>
-      _readyToTypeOnOpen ?? !phone;
+  /// [readyToTypeOnOpen] on a [touch] screen or not: a phone's or tablet's
+  /// note opens to be read, with the keyboard down, unless turned on.
+  bool readyToTypeOnOpenFor({required bool touch}) =>
+      _readyToTypeOnOpen ?? !touch;
   bool get dailySeparatorsEnabled => _dailySeparatorsEnabled;
+
+  /// A date line each day: off on a new install, and on, as it always was,
+  /// on one that had the app before and never turned it off. Settled and kept
+  /// on the first launch that asks, before the welcome note makes a new
+  /// install look like an old one.
+  bool _readDailySeparators() {
+    if (_store.read<bool>(_dailySeparatorsKey) case final chosen?) {
+      return chosen;
+    }
+    final before = [
+      Onboarding.storeKey,
+      NotesStore.storeKey,
+      NotesStore.legacyStoreKey,
+    ].any((key) => _store.read<Object>(key) != null);
+    _store.putNow(_dailySeparatorsKey, before);
+    return before;
+  }
+
   bool get spellCheckEnabled => _spellCheckEnabled;
 
   /// Name new notes from what is in them, where a model on the device can.
@@ -504,6 +530,17 @@ class LayoutPrefs extends ChangeNotifier {
     _store.putNow(_menuBarTasksKey, value);
   }
 
+  /// Whether the phone plays its small taps (Settings › General), on until
+  /// turned off. [Haptics] follows it.
+  bool get haptics => _haptics;
+
+  set haptics(bool value) {
+    if (value == _haptics) return;
+    _haptics = Haptics.on = value;
+    _store.putNow(_hapticsKey, value);
+    notifyListeners();
+  }
+
   /// Whether this install has already introduced itself to the login items.
   ///
   /// "Open at login" is not a preference this class stores — it lives in the
@@ -611,7 +648,7 @@ class LayoutPrefs extends ChangeNotifier {
           const <String>[],
     );
     _hiddenFolderVisible = _store.read<bool>(_hiddenFolderVisibleKey) ?? true;
-    _askBeforeDeleting = _store.read<bool>(_askBeforeDeletingKey) ?? true;
+    _askBeforeDeleting = _store.read<bool>(_askBeforeDeletingKey) ?? false;
     _shareUsageCounts = _store.read<bool>(_shareUsageCountsKey) ?? true;
     final grouping = _store.read<String>(_notesGroupingKey);
     _notesGrouping = NotesGrouping.values.firstWhere(
@@ -639,7 +676,7 @@ class LayoutPrefs extends ChangeNotifier {
     );
     _windowPosition = _readWindowPosition();
     _readyToTypeOnOpen = _store.read<bool>(_readyToTypeOnOpenKey);
-    _dailySeparatorsEnabled = _store.read<bool>(_dailySeparatorsKey) ?? true;
+    _dailySeparatorsEnabled = _readDailySeparators();
     _spellCheckEnabled = _store.read<bool>(_spellCheckKey) ?? true;
     _autoTitlesEnabled =
         _store.read<bool>(_autoTitlesKey) ?? autoTitlesByDefault;
@@ -683,10 +720,12 @@ class LayoutPrefs extends ChangeNotifier {
         _store.read<bool>(_keepRunningKey) ?? AppPlatform.isDesktop;
     _loginItemDefaultApplied = _store.read<bool>(_loginItemDefaultKey) ?? false;
     _menuBarOpensTasks = _store.read<bool>(_menuBarTasksKey) ?? false;
+    _haptics = Haptics.on = _store.read<bool>(_hapticsKey) ?? true;
     _lastSlashCommand = _store.read<String>(_lastSlashCommandKey);
     _cameraVideo = _store.read<bool>(_cameraVideoKey) ?? false;
     _phoneNoteOpen = _store.read<bool>(_phoneNoteOpenKey) ?? true;
     _phoneFoldersHeading = _store.read<bool>(_phoneFoldersKey) ?? false;
+    _phoneWeekShown = _store.read<bool>(_phoneWeekShownKey) ?? true;
     _notebooksGrid = _store.read<bool>(_notebooksGridKey) ?? false;
     _cameraDevice = _store.read<String>(_cameraDeviceKey);
     final dismissed = _store.read<String>(_whatsNewDismissedKey)?.trim();
@@ -1008,6 +1047,9 @@ class LayoutPrefs extends ChangeNotifier {
         : null;
   }
 
+  /// Where the caret was last left in [noteId], whatever the day.
+  int? lastCaretIn(String noteId) => _carets[noteId]?.offset;
+
   /// Records where the caret is, to be offered back by [caretIn].
   ///
   /// Written through the coalescing [LocalStore.put] rather than [putNow]:
@@ -1015,8 +1057,13 @@ class LayoutPrefs extends ChangeNotifier {
   /// note body it belongs to, and the two should cost the same.
   void rememberCaret(String noteId, int offset) {
     final existing = _carets[noteId];
-    if (existing != null && existing.offset == offset) return;
-    _carets[noteId] = (offset: offset, at: DateTime.now());
+    final now = DateTime.now();
+    if (existing != null &&
+        existing.offset == offset &&
+        DailySeparator.isSameDay(existing.at, now, displayTime: displayTime)) {
+      return;
+    }
+    _carets[noteId] = (offset: offset, at: now);
     _store.put(_caretKey, _caretsToJson());
     // No notifyListeners: nothing on screen is drawn from this, and telling
     // the whole app the cursor moved would rebuild the sidebar on every key.
@@ -1040,19 +1087,23 @@ class LayoutPrefs extends ChangeNotifier {
     _store.put(_keyboardRoomKey, Map.of(_keyboardRooms));
   }
 
-  /// Drops yesterday's positions, which [caretIn] would refuse anyway.
+  /// How many notes keep where their caret was last left, the most recently
+  /// left: [lastCaretIn] offers it back on any day.
+  static const keptCarets = 200;
+
+  /// Drops all but the [keptCarets] most recent positions.
   ///
-  /// Called from [load], and that is enough to bound the map: what survives
-  /// is the notes touched today, and a note deleted since is one entry that
-  /// expires at midnight rather than something to go hunting for.
+  /// Called from [load], and that is enough to bound the map: a note deleted
+  /// since is one entry that falls off the end rather than something to go
+  /// hunting for.
   void _pruneCarets() {
-    final now = DateTime.now();
-    final before = _carets.length;
-    _carets.removeWhere(
-      (id, caret) =>
-          !DailySeparator.isSameDay(caret.at, now, displayTime: displayTime),
-    );
-    if (_carets.length != before) _store.put(_caretKey, _caretsToJson());
+    if (_carets.length <= keptCarets) return;
+    final newest = _carets.entries.toList()
+      ..sort((a, b) => b.value.at.compareTo(a.value.at));
+    _carets
+      ..clear()
+      ..addEntries(newest.take(keptCarets));
+    _store.put(_caretKey, _caretsToJson());
   }
 
   Map<String, Object?> _caretsToJson() => {
@@ -1189,6 +1240,16 @@ class LayoutPrefs extends ChangeNotifier {
     if (value == _phoneFoldersHeading) return;
     _phoneFoldersHeading = value;
     _store.put(_phoneFoldersKey, value);
+  }
+
+  /// Whether a phone note's week shows under its header: shown until More's
+  /// Hide week, and as it was last left after that.
+  bool get phoneWeekShown => _phoneWeekShown;
+
+  set phoneWeekShown(bool value) {
+    if (value == _phoneWeekShown) return;
+    _phoneWeekShown = value;
+    _store.put(_phoneWeekShownKey, value);
   }
 
   /// Whether a phone's sidebar shows the notebooks as a grid of covers

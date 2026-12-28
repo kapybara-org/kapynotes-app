@@ -28,6 +28,7 @@ import 'package:kapy_notes/ui/tasks/tasks_controller.dart';
 import 'package:kapy_notes/ui/tasks/tasks_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'support/haptics.dart';
 import 'test_fonts.dart';
 
 class _MemoryStore extends LocalStore {
@@ -61,6 +62,7 @@ void main() {
     ThemeData? theme,
     bool phone = false,
     ValueChanged<String>? onOpenNote,
+    ValueChanged<TaskItem>? onOpenTask,
     VoidCallback? onOpenDone,
     ValueChanged<TaskFilter>? onFilter,
     NoteDayStore? days,
@@ -81,6 +83,7 @@ void main() {
         addFocus: addFocus,
         labelOf: (note) => note.title,
         onOpenNote: onOpenNote ?? (_) {},
+        onOpenTask: onOpenTask,
         onOpenDone: onOpenDone ?? () {},
         onFilter: onFilter,
         newTaskShortcut: '⌘N',
@@ -580,7 +583,7 @@ void main() {
       await settle(tester);
     });
 
-    testWidgets('the keys: ← keeps, → takes, esc starts with your choice', (
+    testWidgets('the keys: ← keeps, → takes, ↵ starts with your choice', (
       tester,
     ) async {
       await setUpTasks(tester, errands);
@@ -1427,7 +1430,7 @@ void main() {
       await pumpScreen(tester);
       await tester.tap(find.byKey(const ValueKey('tasks-old-offer')));
       await settle(tester);
-      expect(screen(tester).startEarly(), isTrue);
+      expect(screen(tester).stopReview(), isTrue);
       await settle(tester);
       expect(find.byKey(const ValueKey('tasks-review')), findsNothing);
       expect(
@@ -1512,6 +1515,26 @@ void main() {
       await settle(tester);
       expect(item('Pay the rent').dotted, isTrue);
       await settle(tester);
+    });
+
+    testWidgets("a window's Open in Notes opens the note at the task, not as "
+        'a note opened from the list (KAP-1049)', (tester) async {
+      await setUpTasks(tester, errands);
+      final notes = <String>[];
+      final tasks = <String>[];
+      await pumpScreen(
+        tester,
+        onOpenNote: notes.add,
+        onOpenTask: (item) => tasks.add(item.words),
+      );
+      await hoverOn(tester, find.text('Pay the rent'));
+      await tester.tap(find.byTooltip('More'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('task-menu-Open in Notes')));
+      await settle(tester);
+
+      expect(tasks, ['Pay the rent']);
+      expect(notes, isEmpty);
     });
 
     testWidgets('an Up next row offers Clear pick, from a right-click', (
@@ -1889,6 +1912,34 @@ void main() {
       expect(tasks.read().open.last.words, 'Pay the rent');
       await settle(tester);
     });
+  });
+
+  testWidgets('on a phone a tick is felt as a light tap, an untick in Done '
+      'as a selection tick, and a hold that opens the menu once', (
+    tester,
+  ) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+    await setUpTasks(tester, errands);
+    await pumpScreen(tester, phone: true);
+    final felt = listenForHaptics();
+
+    await tester.tap(box('Pay the rent'));
+    await settle(tester);
+    expect(felt, [Felt.light]);
+
+    await tester.longPress(find.byKey(const ValueKey('tasks-pair-right')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('task-menu-Pick')), findsOne);
+    expect(felt, [Felt.light, Felt.medium]);
+    await tester.tapAt(const Offset(10, 10));
+    await settle(tester);
+
+    await pumpScreen(tester, phone: true, filter: const TaskFilter.done());
+    clock = clock.add(const Duration(minutes: 5));
+    await tester.tap(box('Pay the rent'));
+    await settle(tester);
+    expect(tasks.read().open.last.words, 'Pay the rent');
+    expect(felt, [Felt.light, Felt.medium, Felt.selection]);
   });
 
   testWidgets('the pair shows ← → and ↵ only while they choose: with the add '

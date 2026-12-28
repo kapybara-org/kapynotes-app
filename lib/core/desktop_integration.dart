@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' show Offset, Rect, Size;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:hotkey_manager/hotkey_manager.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:window_manager/window_manager.dart';
@@ -91,10 +92,22 @@ class DesktopIntegration extends ChangeNotifier with WindowListener {
   /// dropped rather than queued — there is no note list yet to add to.
   VoidCallback? onNewNoteRequested;
 
-  /// Called after an existing window is brought forward from the tray or a
-  /// system-wide shortcut. The notes UI uses this to restore its chosen
-  /// ready-to-type behavior after the native window owns focus again.
+  /// Called when the window comes back from out of sight: brought forward
+  /// from the tray or a system-wide shortcut, or focused again after it was
+  /// minimised or put away. The notes UI gives the keyboard back there. A
+  /// window that only gets the focus back from another app is not reported:
+  /// nothing in it should move for that.
   VoidCallback? onOpenRequested;
+
+  /// Whether the person put the window out of sight since it was last on
+  /// screen: minimised it, hid the app (⌘H), closed it to the tray or menu
+  /// bar, or put it away with the summon shortcut. A window only covered by
+  /// others is not out of sight, though macOS tells Flutter it is hidden.
+  bool _outOfSight = false;
+
+  /// The macOS runner saying the person hid the app, the one way out of
+  /// sight the window manager doesn't report.
+  static const MethodChannel appHidden = MethodChannel('kapynotes/app_hidden');
 
   /// Run before the process ends, so unsaved work reaches disk. Set by the
   /// app root, which owns the store.
@@ -237,6 +250,12 @@ class DesktopIntegration extends ChangeNotifier with WindowListener {
     // level, so it asks for the pin before it puts one up rather than let it
     // arrive underneath this one. See [releaseAlwaysOnTop].
     WindowPin.listen(releaseAlwaysOnTop);
+    if (AppPlatform.isMacOS) {
+      appHidden.setMethodCallHandler((call) async {
+        if (call.method == 'hidden') _outOfSight = true;
+        return null;
+      });
+    }
     if (AppPlatform.isLinux) await _initializeLinux();
     for (final action in _globalActions) {
       // Registered with the menu bar icon instead, in _applyBackgroundBehavior.
@@ -627,6 +646,7 @@ class DesktopIntegration extends ChangeNotifier with WindowListener {
   }
 
   Future<void> _summon({bool notifyOpen = true}) async {
+    _outOfSight = false;
     await windowManager.show();
     await windowManager.focus();
     if (notifyOpen) onOpenRequested?.call();
@@ -718,6 +738,7 @@ class DesktopIntegration extends ChangeNotifier with WindowListener {
   Future<void> _hideAfterClosing() async {
     await _rememberWindowBounds();
     await onBeforeClose?.call();
+    _outOfSight = true;
     await windowManager.hide();
   }
 
@@ -728,7 +749,12 @@ class DesktopIntegration extends ChangeNotifier with WindowListener {
   void onWindowLeaveFullScreen() => WindowChrome.fullScreen.value = false;
 
   @override
+  void onWindowMinimize() => _outOfSight = true;
+
+  @override
   void onWindowFocus() {
+    if (!_outOfSight) return;
+    _outOfSight = false;
     onOpenRequested?.call();
   }
 
@@ -741,6 +767,7 @@ class DesktopIntegration extends ChangeNotifier with WindowListener {
   /// have done.
   Future<void> toggleWindow() async {
     if (await windowManager.isVisible() && await windowManager.isFocused()) {
+      _outOfSight = true;
       await windowManager.hide();
       return;
     }
@@ -810,6 +837,7 @@ class DesktopIntegration extends ChangeNotifier with WindowListener {
     windowManager.removeListener(this);
     SystemShutdown.stopListening();
     WindowPin.stopListening();
+    appHidden.setMethodCallHandler(null);
     LinuxDesktop.stopListening();
     layoutPrefs.removeListener(_onPrefsChanged);
     layoutPrefs.zoomListenable.removeListener(_onZoomChanged);

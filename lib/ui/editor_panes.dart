@@ -1,17 +1,12 @@
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart'
-    show
-        HapticFeedback,
-        HardwareKeyboard,
-        KeyDownEvent,
-        KeyEvent,
-        LogicalKeyboardKey;
+    show HardwareKeyboard, KeyDownEvent, KeyEvent, LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/escape_key.dart';
+import '../core/haptics.dart';
 import '../core/theme.dart';
 import '../data/editor_workspace.dart';
 import '../data/folders.dart' show NotebookLook;
@@ -101,14 +96,21 @@ class NoteDraggable extends StatefulWidget {
     _calledOff = true;
     carrying.value = null;
     label.value = null;
+    label.removeListener(_said);
     HardwareKeyboard.instance.removeHandler(_onKey);
     return true;
+  }
+
+  /// A new place to land under the pointer, which [label] names.
+  static void _said() {
+    if (label.value != null) Haptics.movedOver();
   }
 
   static void _start(NoteDragData data) {
     _calledOff = false;
     carrying.value = data;
     label.value = null;
+    label.addListener(_said);
     HardwareKeyboard.instance.addHandler(_onKey);
   }
 
@@ -117,6 +119,7 @@ class NoteDraggable extends StatefulWidget {
     _still = false;
     carrying.value = null;
     label.value = null;
+    label.removeListener(_said);
     HardwareKeyboard.instance.removeHandler(_onKey);
   }
 
@@ -186,7 +189,7 @@ class _NoteDraggableState extends State<NoteDraggable> {
           dragAnchorStrategy: pointerDragAnchorStrategy,
           feedback: feedback,
           onDragStarted: () {
-            unawaited(HapticFeedback.mediumImpact());
+            Haptics.pickedUp();
             NoteDraggable._start(data);
             NoteDraggable._still = true;
           },
@@ -202,6 +205,7 @@ class _NoteDraggableState extends State<NoteDraggable> {
           onDragCompleted: () {
             NoteDraggable._end();
             _letGo();
+            Haptics.dropped();
           },
           onDraggableCanceled: (_, _) {
             NoteDraggable._end();
@@ -219,7 +223,10 @@ class _NoteDraggableState extends State<NoteDraggable> {
       feedback: feedback,
       onDragStarted: () => NoteDraggable._start(data),
       // Both of these come even once the list that started the drag is gone.
-      onDragCompleted: NoteDraggable._end,
+      onDragCompleted: () {
+        NoteDraggable._end();
+        Haptics.dropped();
+      },
       onDraggableCanceled: (_, _) => NoteDraggable._end(),
       child: faded,
     );
@@ -907,7 +914,7 @@ class _EmptyPaneState extends State<EmptyPane> {
             : EmptyAction(
                 key: const ValueKey('empty-pane-show-list'),
                 icon: KapyIcons.menuOpenRounded,
-                label: 'Show notes',
+                label: showListWords,
                 onPressed: onShowNotes,
               ),
       ),

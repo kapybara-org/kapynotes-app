@@ -205,13 +205,13 @@ void main() {
         expect(tester.testTextInput.hasAnyClients, isFalse);
       });
 
+      // A phone's pages find through the ask bar's box; the regular
+      // layout's search well still opens Quick find.
       testWidgets('in Quick find, a scope pill keeps the keyboard and a tap '
           'under the results puts it away', (tester) async {
         notes.create(body: 'Lisbon trip\nBook the Sintra train');
-        await _pump(tester, platform);
+        await _pump(tester, platform, size: const Size(700, 1000));
         await _home(tester);
-        await _tap(tester, find.byKey(const ValueKey('sidebar-menu')));
-        await _tap(tester, find.byKey(const ValueKey('sidebar-place-drawings')));
         await _tap(tester, find.byKey(const ValueKey('sidebar-search-box')));
         final field = find.byKey(const ValueKey('command-menu-field'));
         expect(_typing(tester, field), isTrue);
@@ -220,7 +220,11 @@ void main() {
         await _tap(tester, find.byKey(const ValueKey('command-scope-notes')));
         expect(_typing(tester, field), isTrue);
 
-        await _tapAt(tester, const Offset(201, 874 - 300 - 24));
+        final menu = tester.getRect(find.byKey(const ValueKey('command-menu')));
+        await _tapAt(
+          tester,
+          Offset(menu.center.dx, math.min(menu.bottom, 1000 - 300) - 24),
+        );
         expect(_typing(tester, field), isFalse);
         expect(find.byKey(const ValueKey('command-menu')), findsOneWidget);
       });

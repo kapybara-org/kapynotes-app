@@ -4,10 +4,9 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
-import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:material_ui/material_ui.dart';
 
-import '../core/platform.dart';
+import '../core/haptics.dart';
 import '../core/theme.dart';
 import '../data/note.dart';
 import 'compact_icon_button.dart';
@@ -21,11 +20,11 @@ import 'touch_sheet.dart';
 /// lists them all, and + at the end, which never scrolls away. The open tab
 /// is underlined and carries the × that closes it.
 ///
-/// A hold lifts a tab. Let go and it offers Pin tab, or Unpin tab on a
-/// pinned one, and Close tab; slide instead and the tab follows the finger
-/// while the others make room, and near either end the row glides on by
-/// itself. Pinned tabs come first, each with a small pin, and a drag keeps a
-/// tab among its kind.
+/// A hold lifts a tab. Let go and it offers Keep tab on every day, or Keep
+/// tab on this day only on a pinned one, and Close tab; slide instead and
+/// the tab follows the finger while the others make room, and near either
+/// end the row glides on by itself. Pinned tabs come first, each with a
+/// small pin, and a drag keeps a tab among its kind.
 class PhoneTabRow extends StatefulWidget {
   const PhoneTabRow({
     super.key,
@@ -66,7 +65,7 @@ class PhoneTabRow extends StatefulWidget {
   /// The count: every tab, in a list.
   final VoidCallback onList;
 
-  /// Pin tab, or with [pin] false Unpin tab.
+  /// Keep tab on every day, or with [pin] false Keep tab on this day only.
   final void Function(String noteId, {required bool pin}) onPin;
 
   /// A tab let go of [to] places from the front.
@@ -314,11 +313,7 @@ class _PhoneTabRowState extends State<PhoneTabRow>
       _area.currentContext?.findRenderObject() as RenderBox?;
 
   void _lift(Note note, LongPressStartDetails details) {
-    if (AppPlatform.isIOS) {
-      unawaited(HapticFeedback.lightImpact());
-    } else {
-      unawaited(Feedback.forLongPress(context));
-    }
+    Haptics.pickedUp();
     setState(() {
       _lifted = note.id;
       _holdAt = details.globalPosition;
@@ -381,6 +376,7 @@ class _PhoneTabRowState extends State<PhoneTabRow>
       if (index < widths.length) at += _slot(widths[index]);
       before++;
     }
+    if (place != drag.to) Haptics.movedOver();
     setState(
       () => _drag = (id: drag.id, finger: finger, grab: drag.grab, to: place),
     );
@@ -416,6 +412,7 @@ class _PhoneTabRowState extends State<PhoneTabRow>
         _holdAt = null;
       });
       widget.onMove(drag.id, drag.to);
+      Haptics.dropped();
       return;
     }
     final area = _areaBox;
@@ -436,7 +433,9 @@ class _PhoneTabRowState extends State<PhoneTabRow>
         [
           KapyMenuAction(
             value: 'tab-pin',
-            label: pinned ? 'Unpin tab' : 'Pin tab',
+            label: pinned
+                ? 'Keep tab on this day only'
+                : 'Keep tab on every day',
             icon: KapyIcons.pinOutlined,
           ),
           const KapyMenuAction(
@@ -576,7 +575,9 @@ class _PhoneTabRowState extends State<PhoneTabRow>
       ].join(', '),
       onTap: () => widget.onOpen(note.id),
       customSemanticsActions: {
-        CustomSemanticsAction(label: pinned ? 'Unpin tab' : 'Pin tab'): () =>
+        CustomSemanticsAction(
+          label: pinned ? 'Keep tab on this day only' : 'Keep tab on every day',
+        ): () =>
             widget.onPin(note.id, pin: !pinned),
         const CustomSemanticsAction(label: 'Close tab'): () =>
             widget.onClose(note.id),

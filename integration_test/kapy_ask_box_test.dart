@@ -134,7 +134,7 @@ void main() {
             await tester.tap(suggestion);
             await tester.pumpAndSettle();
             final asked = outcomes.single! as KapyAskQuestion;
-            expect(asked.noteId, 'n1');
+            expect(asked.pick, 'n1');
           }
           expect(tester.takeException(), isNull);
         });

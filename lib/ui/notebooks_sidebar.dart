@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../core/haptics.dart';
 import '../core/theme.dart';
 import '../core/toast.dart';
 import '../data/folders.dart';
@@ -1387,6 +1388,7 @@ class NotebooksSidebarState extends State<NotebooksSidebar> {
   /// moved, it follows the finger. The menu waits for the finger, as a
   /// menu opened under it would take the finger away from the drag.
   void _holdStart(Folder folder, LongPressStartDetails details) {
+    Haptics.held();
     setState(() => _held = (id: folder.id, at: details.globalPosition));
   }
 
@@ -1400,9 +1402,11 @@ class NotebooksSidebarState extends State<NotebooksSidebar> {
       if ((at - held.at).distance <= NotebooksSidebar.liftAfter) return;
       _dragging = held.id;
     }
+    final drop = _dropAt(at);
+    if (drop != null && drop != _drop) Haptics.movedOver();
     setState(() {
       _dragAt = at;
-      _drop = _dropAt(at);
+      _drop = drop;
     });
     _edgeScroll();
   }
@@ -1474,6 +1478,7 @@ class NotebooksSidebarState extends State<NotebooksSidebar> {
         onAction: () => store.place(id, parentId: from, index: fromIndex),
       );
     }
+    if (refusal == null) Haptics.dropped();
   }
 
   /// The notebook under [at], with its rect, its own and its notebooks
@@ -1553,7 +1558,9 @@ class NotebooksSidebarState extends State<NotebooksSidebar> {
     final over = at == null || widget.onFileNote == null
         ? null
         : _under(at)?.$1.id;
-    if (over != _noteOver) setState(() => _noteOver = over);
+    if (over == _noteOver) return;
+    if (over != null) Haptics.movedOver();
+    setState(() => _noteOver = over);
   }
 
   /// A note let go over a notebook goes in it.

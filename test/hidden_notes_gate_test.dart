@@ -11,6 +11,8 @@ import 'package:kapy_notes/ui/focus_ring.dart';
 import 'package:kapy_notes/ui/hidden_notes_gate.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'support/haptics.dart';
+
 class _DeviceAuthenticator implements DeviceAuthenticator {
   _DeviceAuthenticator(this.results);
 
@@ -233,6 +235,38 @@ void main() {
     await tester.tap(find.text('Unlock'));
     await tester.pumpAndSettle();
     expect(await unlocked, isTrue);
+  });
+
+  testWidgets('a PIN saved or right is felt as success, a wrong one or a '
+      'mismatch as an error, each once', (tester) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    final felt = listenForHaptics(busy: false);
+    final context = await _pumpContext(tester);
+    final gate = DefaultHiddenNotesGate(
+      store: InMemorySecureStore(),
+      deviceAuthenticator: _DeviceAuthenticator([
+        DeviceAuthenticationResult.unavailable,
+      ]),
+      useSystemAuthentication: true,
+      pinDeriver: _testPinDeriver,
+    );
+
+    final configured = gate.ensureConfigured(context);
+    await tester.pumpAndSettle();
+    await _enterNewPin(tester, '4826', '4827', 'Create PIN');
+    expect(felt, [Felt.error]);
+    await _enterNewPin(tester, '4826', '4826', 'Create PIN');
+    expect(await configured, isTrue);
+    expect(felt, [Felt.error, Felt.success]);
+
+    final unlocked = gate.unlock(context);
+    await tester.pumpAndSettle();
+    await _enterUnlockPin(tester, '0000');
+    expect(felt, [Felt.error, Felt.success, Felt.error]);
+    await _enterUnlockPin(tester, '4826');
+    expect(await unlocked, isTrue);
+    expect(felt, [Felt.error, Felt.success, Felt.error, Felt.success]);
   });
 
   testWidgets('desktop setup uses only the app PIN', (tester) async {

@@ -500,8 +500,81 @@ void main() {
     );
     expect(opened, 1);
 
+    // The focus that follows the summon is the same coming back, not another.
+    integration.onWindowFocus();
+    expect(opened, 1);
+  });
+
+  test('a window that only gets the focus back from another app reports '
+      'nothing; one coming back from minimised or put away does', () async {
+    var opened = 0;
+    integration.onOpenRequested = () => opened++;
+
+    integration.onWindowFocus();
+    expect(opened, 0);
+
+    integration.onWindowMinimize();
+    integration.onWindowFocus();
+    expect(opened, 1);
+    integration.onWindowFocus();
+    expect(opened, 1);
+
+    window.answers['isVisible'] = true;
+    window.answers['isFocused'] = true;
+    await integration.toggleWindow();
+    expect(window.calls, contains('hide'));
     integration.onWindowFocus();
     expect(opened, 2);
+  });
+
+  test('the window coming forward after a close put it away to the tray is '
+      'coming back', () async {
+    await startWithoutTray();
+    prefs.keepRunningInBackground = true;
+    await settle();
+    var opened = 0;
+    integration.onOpenRequested = () => opened++;
+
+    integration.onWindowClose();
+    await settle();
+    expect(window.calls, contains('hide'));
+    integration.onWindowFocus();
+    expect(opened, 1);
+    integration.onWindowFocus();
+    expect(opened, 1, reason: 'a later plain focus is not');
+  });
+
+  test('summoning a minimised window is one coming back: the focus that '
+      'follows it reports nothing more', () async {
+    window.answers['isFocused'] = false;
+    var opened = 0;
+    integration.onOpenRequested = () => opened++;
+
+    integration.onWindowMinimize();
+    await integration.toggleWindow();
+    expect(opened, 1);
+    integration.onWindowFocus();
+    expect(opened, 1);
+  });
+
+  test('on a Mac, the window coming forward after the person hid the app '
+      'is coming back', () async {
+    await integration.initialize(ShortcutPrefs(_MemoryStore())..load());
+    var opened = 0;
+    integration.onOpenRequested = () => opened++;
+
+    await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .handlePlatformMessage(
+          DesktopIntegration.appHidden.name,
+          const StandardMethodCodec().encodeMethodCall(
+            const MethodCall('hidden'),
+          ),
+          (_) {},
+        );
+    integration.onWindowFocus();
+    expect(opened, 1);
+    integration.onWindowFocus();
+    expect(opened, 1, reason: 'a later plain focus is not');
   });
 
   test('follows the window into full screen and out, for the bar that steps '

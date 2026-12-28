@@ -16,6 +16,7 @@ import '../sync/spaces.dart';
 import 'chrome_capsule.dart';
 import 'context_menu.dart';
 import 'day_strip.dart' show DayLeads, DayNavigator, DayRest;
+import 'empty_state.dart' show showListWords;
 import 'kapy_ai/kapy_ai_panel.dart' show KapyAiDock;
 import 'member_avatars.dart';
 import 'note_tabs.dart' show NoteTabRow, clickOpensTabBehind;
@@ -109,7 +110,7 @@ class PageToolbar extends StatelessWidget {
     required this.listVisible,
     required this.onShowList,
     this.showListShortcut,
-    this.showListLabel = 'Show notes',
+    this.showListLabel,
     this.listNoticeWaiting = false,
     this.create,
     this.underList = false,
@@ -126,6 +127,7 @@ class PageToolbar extends StatelessWidget {
     this.moreActions = const [],
     this.assistantInMore,
     this.calendarInMore,
+    this.actionsInMore,
     this.calculationsInMore = false,
     this.onMore,
     this.onSubmenu,
@@ -159,7 +161,7 @@ class PageToolbar extends StatelessWidget {
 
   /// What the way back to the list says it does: Show everything while only
   /// the note shows, where it brings back the rail and the row too.
-  final String showListLabel;
+  final String? showListLabel;
 
   /// Whether a notice waits at the top of the hidden list, such as the one
   /// before a Pro trial ends: the way back to the list wears a dot.
@@ -227,6 +229,12 @@ class PageToolbar extends StatelessWidget {
   /// A page that is not a note puts its own actions before the capsule.
   final List<Widget>? actions;
 
+  /// The page's own [actions] as lines of More, read as More opens, in
+  /// groups: a row with no room for them even at their least, beside the
+  /// page's name in its shortest form, moves them there, ahead of the rest.
+  /// Without it they stay.
+  final List<List<KapyMenuAction>> Function()? actionsInMore;
+
   /// The row: 14 above and below a 36 capsule.
   static const double height = WindowChrome.rowHeight;
 
@@ -276,14 +284,68 @@ class PageToolbar extends StatelessWidget {
   /// start stands over the list's pane, holding the way to the list and New
   /// (in the same place as with the list hidden), so the tabs start over
   /// the page they belong to, as a Mac's split toolbars do. Zero elsewhere.
-  static double _overList(BuildContext context, {required bool listVisible}) {
-    final start = PageStart.of(context);
+  /// With [settled], where it comes to rest while the list slides.
+  static double _overList(
+    BuildContext context, {
+    required bool listVisible,
+    bool settled = false,
+  }) {
+    final start = settled
+        ? PageStart.settledOf(context)
+        : PageStart.of(context);
     return WindowChrome.rowAcross && listVisible && start > 0
         ? math.max(
             start - lead,
             _left(context) + _listButtonsWidth(offersNew: true) + 8,
           )
         : 0;
+  }
+
+  /// Over the list's pane, the day after the way to the list and New: in
+  /// the first form that fits the pane's part of the row once the list has
+  /// settled, so it keeps its place and its form while the list slides, or
+  /// in its shortest where none does. On a computer the day always stands
+  /// at the row's start, and the tabs give way to it (Sanjay, 28 Dec).
+  static DayRest _dayOverList(
+    BuildContext context, {
+    required bool offersNew,
+  }) =>
+      _dayLeads(
+        context,
+        _overList(context, listVisible: true, settled: true) -
+            _left(context) -
+            _listButtonsWidth(offersNew: offersNew) -
+            8,
+      ) ??
+      DayRest.day;
+
+  /// Where the page's part of a row over the list's pane starts: the
+  /// page's start ([_overList]) as the list slides, but never short of the
+  /// day before it and the row's gap, as with the list hidden, so the tabs
+  /// stay where they were until the list reaches them, then go with it.
+  /// The day's width is [date]'s own where the row has it, or its widest.
+  /// Zero where the row doesn't stand over the list's pane.
+  static double _pagePartStart(
+    BuildContext context, {
+    required bool listVisible,
+    required bool dated,
+    required bool offersNew,
+    Widget? date,
+  }) {
+    final overList = _overList(context, listVisible: listVisible);
+    if (overList == 0 || !dated) return overList;
+    final rest = _dayOverList(context, offersNew: offersNew);
+    return math.max(
+      overList,
+      _left(context) +
+          _listButtonsWidth(offersNew: offersNew) +
+          8 +
+          (date is DayNavigator
+              ? date.shownWidth(context, rest)
+              : DayNavigator.restWidth(context, rest)) +
+          8 -
+          inset,
+    );
   }
 
   /// The row's icon buttons, Kapy AI's among them: 28 tall in a capsule.
@@ -325,7 +387,17 @@ class PageToolbar extends StatelessWidget {
       0.0,
       width -
           toolbar.lead -
-          _overList(context, listVisible: toolbar.listVisible),
+          _pagePartStart(
+            context,
+            listVisible: toolbar.listVisible,
+            dated: toolbar.dated,
+            offersNew: _offersNew(
+              context,
+              listVisible: toolbar.listVisible,
+              underList: toolbar.underList,
+              offersNew: toolbar.offersNew,
+            ),
+          ),
     ),
     toolbar: toolbar,
   );
@@ -554,6 +626,27 @@ class PageToolbar extends StatelessWidget {
     );
   }
 
+  /// The [tabs] of a row whose list is sliding shut, held where the page
+  /// still starts until the list's pane has gone past where they stand with
+  /// the list hidden, [from] the row's left: they go back with the list
+  /// rather than jump at once. Nothing once the list has settled.
+  static Widget _slidingShut(
+    BuildContext context, {
+    required bool tabs,
+    required double from,
+    required Widget child,
+  }) {
+    final start = PageStart.of(context);
+    final shift = tabs && WindowChrome.rowAcross && start > 0
+        ? math.max(0.0, math.max(0.0, start - lead) + inset - from)
+        : 0.0;
+    // Always the same widget, so the tabs keep their state as it changes.
+    return Padding(
+      padding: EdgeInsets.only(left: shift),
+      child: child,
+    );
+  }
+
   /// The calendar and More in their capsule: the least the right end keeps
   /// once the day has moved to the row's start.
   static double get _rightEndBare =>
@@ -611,18 +704,19 @@ class PageToolbar extends StatelessWidget {
     final overList = _overList(context, listVisible: listVisible);
     if (overList == 0) return _TabsBesideDay(child: _toolbar(context, create));
     final rowHeight = AppControlMetrics.scaleBar(context, height);
-    // The day fills the pane's part of the row after the way to the list
-    // and New, short of the note's edge, in the first form that fits there.
+    // The day stands after the way to the list and New, in the form the
+    // pane's part of the row gives it once the list has settled.
     final date = this.date;
     final dayOver = date == null
         ? null
-        : _dayLeads(
-            context,
-            overList -
-                _left(context) -
-                _listButtonsWidth(offersNew: create != null) -
-                8,
-          );
+        : _dayOverList(context, offersNew: create != null);
+    final pageStart = _pagePartStart(
+      context,
+      listVisible: listVisible,
+      dated: date != null,
+      offersNew: create != null,
+      date: date,
+    );
     // One row, whose empty stretches drag the window, over the list's pane
     // as well as the page; what grows open in it fades what it covers.
     // The way to the list, New and the day lie over the row across its
@@ -644,7 +738,7 @@ class PageToolbar extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         SizedBox(
-                          width: overList - _left(context),
+                          width: pageStart - _left(context),
                           height: rowHeight,
                         ),
                         Expanded(
@@ -971,24 +1065,36 @@ class PageToolbar extends StatelessWidget {
             // A pointer on the left of a folded row unfolds it;
             // the day keeps it folded, to grow in its capsule.
             Expanded(
-              child: unfolds(
-                Align(
-                  alignment: Alignment.centerLeft,
-                  // The tabs fade their capsule alone.
-                  child: below
-                      ? const SizedBox.shrink()
-                      : tabs != null
-                      ? _BesideDay(child: tabs)
-                      : FadesUnder(
-                          child: switch ((crumb, crumbLarge)) {
-                            (final crumb?, final large?) => _CrumbRoom(
-                              whole: whole,
-                              large: large,
-                              child: crumb,
-                            ),
-                            _ => crumb ?? _pathOf(pathWidth),
-                          },
-                        ),
+              child: _slidingShut(
+                context,
+                tabs: tabs != null && ownRow && !listVisible,
+                from:
+                    _left(context) +
+                    (!listVisible && (!below || listStays)
+                        ? _listButtonsWidth(offersNew: create != null) + 8
+                        : 0) +
+                    (date is DayNavigator && leads != null
+                        ? date.shownWidth(context, leads) + 8
+                        : 0),
+                child: unfolds(
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    // The tabs fade their capsule alone.
+                    child: below
+                        ? const SizedBox.shrink()
+                        : tabs != null
+                        ? _BesideDay(child: tabs)
+                        : FadesUnder(
+                            child: switch ((crumb, crumbLarge)) {
+                              (final crumb?, final large?) => _CrumbRoom(
+                                whole: whole,
+                                large: large,
+                                child: crumb,
+                              ),
+                              _ => crumb ?? _pathOf(pathWidth),
+                            },
+                          ),
+                  ),
                 ),
               ),
             ),
@@ -999,7 +1105,9 @@ class PageToolbar extends StatelessWidget {
                 listenable: Listenable.merge([?updates]),
                 builder: (context, _) => FirstFit(
                   maxWidth: trailingRoom,
-                  stages: _TrailingStage.values.length,
+                  stages: actionsInMore == null || onMore == null
+                      ? _TrailingStage.actionsInMore.index
+                      : _TrailingStage.values.length,
                   // The open day navigator hangs over the row
                   // rather than send buttons into More.
                   stagesWhileGrown: _TrailingStage.updateInMore.index + 1,
@@ -1095,7 +1203,10 @@ class PageToolbar extends StatelessWidget {
               context,
               CapsuleButton(
                 key: const ValueKey('page-show-list'),
-                tooltip: [showListLabel, ?showListShortcut].join('  '),
+                tooltip: [
+                  showListLabel ?? showListWords,
+                  ?showListShortcut,
+                ].join('  '),
                 icon: KapyIcons.menuOpenRounded,
                 onPressed: onShowList,
               ),
@@ -1188,6 +1299,9 @@ class PageToolbar extends StatelessWidget {
       if (assistantInMore == null) ?assistant,
     ];
     final tools = [?calendarInMore, ?assistantInMore];
+    final actionsInMore = stage == _TrailingStage.actionsInMore
+        ? this.actionsInMore
+        : null;
     return [
       if (unloadedPictures > 0)
         FadesUnder(
@@ -1216,12 +1330,13 @@ class PageToolbar extends StatelessWidget {
             ),
           ),
         ),
-      for (final action in actions ?? const <Widget>[]) ...[
-        FadesUnder(
-          child: ToolbarActionsRoom(room: room, child: action),
-        ),
-        const SizedBox(width: 8),
-      ],
+      if (actionsInMore == null)
+        for (final action in actions ?? const <Widget>[]) ...[
+          FadesUnder(
+            child: ToolbarActionsRoom(room: room, child: action),
+          ),
+          const SizedBox(width: 8),
+        ],
       if (!folded) ?date,
       if (buttons.isNotEmpty || onMore != null || (folded && date != null)) ...[
         if (date != null && !folded) const SizedBox(width: 8),
@@ -1257,9 +1372,10 @@ class PageToolbar extends StatelessWidget {
                                     ? updates
                                     : null,
                                 tools: tools,
+                                lines: actionsInMore,
                               ),
                             )
-                          : _more(onMore, tools: tools),
+                          : _more(onMore, tools: tools, lines: actionsInMore),
                     ),
                   ],
                 ],
@@ -1272,11 +1388,13 @@ class PageToolbar extends StatelessWidget {
   }
 
   /// More, with a dot while [update] waits at the top of its menu, and
-  /// the capsule's buttons moved into it as [tools], its next lines.
+  /// the capsule's buttons moved into it as [tools], its next lines, after
+  /// the page's own actions as [lines] where they moved there.
   Widget _more(
     void Function(String value, MenuSpot at) onMore, {
     UpdateChecker? update,
     List<KapyMenuAction Function()> tools = const [],
+    List<List<KapyMenuAction>> Function()? lines,
   }) => Builder(
     builder: (buttonContext) {
       final button = CapsuleButton(
@@ -1284,13 +1402,21 @@ class PageToolbar extends StatelessWidget {
         tooltip: 'More',
         semanticLabel: update == null ? null : 'More, update ready',
         icon: KapyIcons.moreVerticalRounded,
-        onPressed: moreActions.isEmpty && update == null && tools.isEmpty
+        onPressed:
+            moreActions.isEmpty &&
+                update == null &&
+                tools.isEmpty &&
+                lines == null
             ? null
             : () => _showMore(
                 buttonContext,
                 onMore,
                 update: update,
                 tools: [for (final tool in tools) tool()],
+                lines: [
+                  for (final group in lines?.call() ?? const [])
+                    if (group.isNotEmpty) group,
+                ],
               ),
       );
       return _dotted(
@@ -1334,17 +1460,28 @@ class PageToolbar extends StatelessWidget {
 
   /// Opens under More, its right edge on the button's. A choice that opens
   /// a list of its own opens it there too. With [update], "Update and
-  /// restart" leads it, then any of the capsule's buttons in [tools].
+  /// restart" leads it, then the page's own actions in their groups of
+  /// [lines], then any of the capsule's buttons in [tools].
   void _showMore(
     BuildContext context,
     void Function(String value, MenuSpot at) onMore, {
     UpdateChecker? update,
     List<KapyMenuAction> tools = const [],
+    List<List<KapyMenuAction>> lines = const [],
   }) {
     final box = context.findRenderObject() as RenderBox?;
     if (box == null) return;
     final at = box.localToGlobal(Offset(box.size.width, box.size.height + 8));
     var spot = spotAt(at);
+    PopupMenuItem<String> line(KapyMenuAction action) => PopupMenuItem(
+      key: ValueKey('page-more-${action.value}'),
+      value: action.value,
+      enabled: action.enabled,
+      // A touch screen gives each action a 44 pt target.
+      height: AppControlMetrics.menuRow(touch: 44),
+      child: KapyMenuActionRow(action, touch: false),
+    );
+    final rest = [...tools, ...moreActions];
     unawaited(
       showKapyContextMenu<String>(
         context: context,
@@ -1367,15 +1504,12 @@ class PageToolbar extends StatelessWidget {
                 touch: false,
               ),
             ),
-          for (final action in [...tools, ...moreActions])
-            PopupMenuItem(
-              key: ValueKey('page-more-${action.value}'),
-              value: action.value,
-              enabled: action.enabled,
-              // A touch screen gives each action a 44 pt target.
-              height: AppControlMetrics.menuRow(touch: 44),
-              child: KapyMenuActionRow(action, touch: false),
-            ),
+          for (final (index, group) in lines.indexed) ...[
+            for (final action in group) line(action),
+            if (index < lines.length - 1 || rest.isNotEmpty)
+              const PopupMenuDivider(height: 9),
+          ],
+          for (final action in rest) line(action),
         ],
       ).then((choice) {
         if (choice == null) return;
@@ -2001,6 +2135,10 @@ enum _TrailingStage {
   /// date, so its actions keep their count (rc-log741 add.8).
   crumbShort,
   actionsLeast,
+
+  /// The page's own actions as lines of More, where even their least
+  /// leaves the page's name no room.
+  actionsInMore,
 }
 
 /// Whether the row's right end, laid out before the row's start, stands in
@@ -2079,7 +2217,8 @@ class _RenderCrumbRoom extends RenderProxyBox {
 /// The page's day leading the row in [rest] form ([DayLeads]). Coming from
 /// the row's right end, where the actions' row builds as it is laid out,
 /// it holds its place empty for a frame while that lets the day go, so the
-/// two never hold it at once.
+/// two never hold it at once. From another leading place the row has just
+/// let go of, as the list opens or shuts, it takes the day at once.
 class _LeadingDay extends StatefulWidget {
   const _LeadingDay({required this.rest, required this.child});
 
@@ -2091,16 +2230,42 @@ class _LeadingDay extends StatefulWidget {
 }
 
 class _LeadingDayState extends State<_LeadingDay> {
+  /// Which leading place holds each day now.
+  static final _holders = <GlobalKey, _LeadingDayState>{};
+
   bool _waiting = false;
+
+  /// Whether the row has let this place go, this frame.
+  bool _away = false;
 
   /// The day's element as this last held it.
   BuildContext? _held;
 
   @override
+  void activate() {
+    super.activate();
+    _away = false;
+  }
+
+  @override
+  void deactivate() {
+    _away = true;
+    super.deactivate();
+  }
+
+  @override
+  void dispose() {
+    _holders.removeWhere((_, holder) => holder == this);
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final key = widget.child.key;
     final held = key is GlobalKey ? key.currentContext : null;
-    if (held != null && held != _held) {
+    final holder = key is GlobalKey ? _holders[key] : null;
+    final letGo = holder != null && holder != this && holder._away;
+    if (held != null && held != _held && !letGo) {
       if (!_waiting) {
         _waiting = true;
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -2113,6 +2278,7 @@ class _LeadingDayState extends State<_LeadingDay> {
       );
     }
     if (key is GlobalKey) {
+      _holders[key] = this;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _held = key.currentContext;
       });

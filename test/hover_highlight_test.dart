@@ -6,6 +6,7 @@ import 'package:kapy_notes/ui/editor/editor_context_menu.dart';
 import 'package:kapy_notes/ui/floating_surface.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_parts.dart';
 import 'package:kapy_notes/ui/notes_list.dart';
+import 'package:kapy_notes/ui/sidebar.dart' show NoteRow;
 import 'package:material_ui/material_ui.dart';
 
 import 'recaps/timeline_app_fixtures.dart';
@@ -242,6 +243,31 @@ void main() {
         await tester.pumpAndSettle();
         final (openRest, openHovered) = await hoverOver(tester, card);
         expect(openHovered, sameAs(openRest), reason: 'an open header is bare');
+      }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+      testWidgets('on a row of the notes list and on a rail tile, off the '
+          "panel's one colour", (tester) async {
+        final app = TimelineApp()..sample();
+        await app.pump(tester, phone: false, brightness: brightness);
+        final row = find.widgetWithText(NoteRow, 'Gym plan');
+        expect(
+          tester.widget<NoteRow>(row).selected,
+          isFalse,
+          reason: 'a row that is not the open one',
+        );
+        final palette = tester.element(row).palette;
+        final (rowRest, rowHovered) = await hoverOver(tester, row);
+        expect(rowRest, sameAs(palette.railBackground));
+        expect(rowHovered, apartFrom(rowRest));
+        final (tileRest, tileHovered) = await hoverOver(
+          tester,
+          find.descendant(
+            of: find.byKey(const ValueKey('rail-calendar')),
+            matching: find.byType(AnimatedContainer),
+          ),
+        );
+        expect(tileRest, sameAs(palette.railBackground));
+        expect(tileHovered, apartFrom(tileRest));
       }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
       testWidgets('on a Kapy AI button, by its fill alone', (tester) async {

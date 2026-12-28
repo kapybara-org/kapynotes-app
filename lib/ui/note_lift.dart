@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../core/haptics.dart';
 import 'editor_panes.dart' show NoteDragFeedback;
 
 /// A note a phone carries, held and then moved, towards ☰ and a notebook
@@ -62,7 +63,7 @@ abstract final class NoteLift {
     cancel();
     if (lift == null) return;
     for (final take in _drops.reversed.toList()) {
-      if (take(lift)) return;
+      if (take(lift)) return Haptics.dropped();
     }
   }
 

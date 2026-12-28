@@ -18,6 +18,7 @@ import '../core/appearance.dart';
 import '../core/desktop_integration.dart';
 import '../core/device_memory.dart';
 import '../core/editor_font.dart';
+import '../core/haptics.dart';
 import '../core/linux_desktop.dart';
 import '../core/permissions.dart';
 import '../core/platform.dart';
@@ -59,6 +60,7 @@ import 'account/sync_pane.dart';
 import 'app_logo.dart';
 import 'back_forward.dart';
 import 'billing/pro_sheet.dart';
+import 'clear_of_window_buttons.dart';
 import 'calendars_pane.dart';
 import 'check_in/check_in_time.dart';
 import 'control_surface.dart';
@@ -68,13 +70,13 @@ import 'hidden_notes_gate.dart';
 import 'kapy_ai/kapy_ai_memory.dart';
 import 'kapy_ai/kapy_ai_parts.dart';
 import 'kapy_ai/kapy_ai_settings.dart';
+import 'large_text.dart';
 import 'list_picker_dialog.dart';
 import 'mcp_pane.dart';
 import 'model_download.dart';
 import 'notebook_paper.dart';
 import 'pro_crown.dart';
 import 'profile_avatar.dart';
-import 'regular_width.dart';
 import 'reminders/reminder_scope.dart';
 import 'settings/settings_sections.dart';
 import 'settings/sharing_section.dart';
@@ -1736,7 +1738,7 @@ class _SettingsDialogState extends State<SettingsDialog>
         icon: SettingsSection.notes.icon,
         keywords: const ['answers', 'results column', 'show results', 'hide'],
         elsewhere: results.isEmpty
-            ? 'From the page’s More menu'
+            ? 'Choose keys for Toggle results in Shortcuts'
             : 'Press $results on the page',
       ),
       if (sections.contains(SettingsSection.voice))
@@ -1794,40 +1796,42 @@ class _SettingsDialogState extends State<SettingsDialog>
       surfaceTintColor: Colors.transparent,
       shadowColor: Colors.transparent,
       elevation: 0,
-      child: Container(
-        key: const ValueKey('settings-dialog-content'),
-        width: width,
-        height: height,
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          color: palette.sidebarBackground,
-          borderRadius: corners,
-          boxShadow: AppPlatform.hasPointer
-              ? palette.desk.floating
-              : [
-                  BoxShadow(
-                    color: dark
-                        ? const Color(0x1AFFFFFF)
-                        : const Color(0x24000000),
-                    spreadRadius: 0.5,
-                  ),
-                  BoxShadow(
-                    color: dark
-                        ? const Color(0xA6000000)
-                        : const Color(0x38000000),
-                    offset: const Offset(0, 30),
-                    blurRadius: 70,
-                  ),
-                ],
-        ),
-        // Line heights here are the design's, which centre a line's leading
-        // the way CSS does.
-        child: InkLayer(
-          child: DefaultTextHeightBehavior(
-            textHeightBehavior: const TextHeightBehavior(
-              leadingDistribution: TextLeadingDistribution.even,
+      child: WindowButtonsCard(
+        child: Container(
+          key: const ValueKey('settings-dialog-content'),
+          width: width,
+          height: height,
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: palette.sidebarBackground,
+            borderRadius: corners,
+            boxShadow: AppPlatform.hasPointer
+                ? palette.desk.floating
+                : [
+                    BoxShadow(
+                      color: dark
+                          ? const Color(0x1AFFFFFF)
+                          : const Color(0x24000000),
+                      spreadRadius: 0.5,
+                    ),
+                    BoxShadow(
+                      color: dark
+                          ? const Color(0xA6000000)
+                          : const Color(0x38000000),
+                      offset: const Offset(0, 30),
+                      blurRadius: 70,
+                    ),
+                  ],
+          ),
+          // Line heights here are the design's, which centre a line's leading
+          // the way CSS does.
+          child: InkLayer(
+            child: DefaultTextHeightBehavior(
+              textHeightBehavior: const TextHeightBehavior(
+                leadingDistribution: TextLeadingDistribution.even,
+              ),
+              child: paned ? _buildPaned(context) : _buildNarrow(context),
             ),
-            child: paned ? _buildPaned(context) : _buildNarrow(context),
           ),
         ),
       ),
@@ -2185,7 +2189,9 @@ class _SettingsDialogState extends State<SettingsDialog>
           ],
         ),
     ].where((group) => group.shown.isNotEmpty).toList();
-    final suggestions = _suggestionsGroup();
+    final suggestions = _suggestionsGroup(
+      besideAccount: widget.account != null,
+    );
     // The suggestions sit on this list itself rather than in General.
     final counts = {..._sectionCounts}..remove(SettingsSection.general);
     return [

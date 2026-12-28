@@ -4,12 +4,34 @@ import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/note_drawing.dart';
+import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/ui/empty_state.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'test_fonts.dart';
 
 void main() {
+  // KAP-1049: Hidden Notes is a place of its own, so a computer's list button
+  // names the list; phones and tablets keep their words.
+  for (final (platform, show, hide) in [
+    (TargetPlatform.macOS, 'Show list', 'Hide list'),
+    (TargetPlatform.windows, 'Show list', 'Hide list'),
+    (TargetPlatform.linux, 'Show list', 'Hide list'),
+    (TargetPlatform.iOS, 'Show notes', 'Hide notes'),
+    (TargetPlatform.android, 'Show notes', 'Hide notes'),
+  ]) {
+    test('the list button says $show and $hide on ${platform.name}', () {
+      AppPlatform.debugTargetPlatformOverride = platform;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      expect(showListWords, show);
+      expect(hideListWords, hide);
+      expect(
+        ShortcutAction.toggleSidebar.label,
+        show == 'Show list' ? 'Toggle list' : 'Toggle notes list',
+      );
+    });
+  }
+
   setUpAll(loadTestFonts);
 
   testWidgets('an empty page says what belongs there, and its button does '
@@ -153,7 +175,7 @@ void main() {
     expect(find.byKey(const ValueKey('empty-show-list')), findsNothing);
 
     await pump(onShowList: () => shown++);
-    await tester.tap(find.text('Show notes'));
+    await tester.tap(find.text(showListWords));
     expect(shown, 1);
   });
 

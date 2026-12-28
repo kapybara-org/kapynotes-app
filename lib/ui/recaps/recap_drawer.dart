@@ -10,8 +10,10 @@ import '../../recaps/recap_maker.dart';
 import '../../recaps/recap_period.dart';
 import '../../recaps/recap_story.dart';
 import '../billing/trial_offer.dart';
+import '../clear_of_window_buttons.dart';
 import '../context_menu.dart';
 import '../kapy_ai/kapy_ai_parts.dart';
+import '../large_text.dart';
 import '../sidebar_timestamp.dart';
 import '../store_rating_scope.dart';
 import '../touch_sheet.dart';
@@ -78,9 +80,11 @@ Future<void> showRecapDrawer(
     return showKapyPopover<void>(
       context: context,
       barrierLabel: 'Close recap',
-      pageBuilder: (_, _, _) => CustomSingleChildLayout(
-        delegate: _BesideAnchor(anchor),
-        child: drawer(true),
+      pageBuilder: (_, _, _) => ClearOfWindowButtons(
+        child: CustomSingleChildLayout(
+          delegate: _BesideAnchor(anchor),
+          child: WindowButtonsCard(child: drawer(true)),
+        ),
       ),
     );
   }
@@ -382,43 +386,73 @@ class _RecapDrawerState extends State<RecapDrawer> {
     RecapDrawerStep step,
   ) {
     final little = step == RecapDrawerStep.tooLittle;
+    final name = little ? period.label : '${period.label} recap';
+    final nameStyle = recapText(19, 24, 600, t.text, spacing: -0.2);
+    final span = recapSpan(period, today: widget.maker.today);
+    final spanStyle = TextRole.body.inColor(t.tertiary, line: 17, touch: false);
+    final mark = Container(
+      width: 40,
+      height: 40,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: little ? s.box : t.tint,
+        shape: BoxShape.circle,
+      ),
+      child: KapyIcon(
+        KapyIcons.recapOutlined,
+        size: 20,
+        color: little ? t.secondary : t.accentInk,
+      ),
+    );
+    final words = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(name, style: nameStyle),
+        const SizedBox(height: 2),
+        Text(span, style: spanStyle),
+      ],
+    );
+    if (!textEnlarged(context)) {
+      return _headerRow(t, s, [
+        mark,
+        const SizedBox(width: 12),
+        Expanded(child: words),
+      ]);
+    }
+    // Larger text: the name goes under the buttons once a word of it would
+    // not fit between them.
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final buttons = widget.popover ? 102.0 : 120.0;
+        final room = constraints.maxWidth - 52 - buttons;
+        final widest = [
+          textWidth(context, name, nameStyle, words: true),
+          textWidth(context, span, spanStyle, words: true),
+        ].reduce((a, b) => a > b ? a : b);
+        if (widest <= room) {
+          return _headerRow(t, s, [
+            mark,
+            const SizedBox(width: 12),
+            Expanded(child: words),
+          ]);
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _headerRow(t, s, [mark, const Spacer()]),
+            const SizedBox(height: 10),
+            words,
+          ],
+        );
+      },
+    );
+  }
+
+  /// [lead], then the drawer's ‹ › and Close.
+  Widget _headerRow(RecapTones t, _Shades s, List<Widget> lead) {
     return Row(
       children: [
-        Container(
-          width: 40,
-          height: 40,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: little ? s.box : t.tint,
-            shape: BoxShape.circle,
-          ),
-          child: KapyIcon(
-            KapyIcons.recapOutlined,
-            size: 20,
-            color: little ? t.secondary : t.accentInk,
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                little ? period.label : '${period.label} recap',
-                style: recapText(19, 24, 600, t.text, spacing: -0.2),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                recapSpan(period, today: widget.maker.today),
-                style: TextRole.body.inColor(
-                  t.tertiary,
-                  line: 17,
-                  touch: false,
-                ),
-              ),
-            ],
-          ),
-        ),
+        ...lead,
         if (widget.popover) const SizedBox(width: 8),
         _stepButton(t, s, back: true),
         if (widget.popover) const SizedBox(width: 6),
@@ -503,67 +537,118 @@ class _RecapDrawerState extends State<RecapDrawer> {
     );
   }
 
-  Widget _switch(RecapTones t, _Shades s) => Container(
-    padding: const EdgeInsets.all(3),
-    decoration: BoxDecoration(
-      color: s.box,
-      borderRadius: BorderRadius.circular(12),
-    ),
-    child: Row(
-      children: [
-        for (final period in _periods)
-          Expanded(
-            child: Semantics(
-              button: true,
-              selected: period == _period,
-              child: MouseRegion(
-                onEnter: (_) => setState(() => _hoveredPeriod = period),
-                onExit: (_) => setState(() => _hoveredPeriod = null),
-                child: GestureDetector(
-                  key: ValueKey('recap-period-${period.kind.name}'),
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => setState(() => _period = period),
-                  child: Container(
-                    height: 34,
-                    alignment: Alignment.center,
-                    decoration: period == _period
-                        ? BoxDecoration(
-                            color: s.chosen,
-                            borderRadius: BorderRadius.circular(9),
-                            boxShadow: [
-                              const BoxShadow(
-                                color: Color(0x1A000000),
-                                blurRadius: 2,
-                                offset: Offset(0, 1),
-                              ),
-                              BoxShadow(color: t.cardEdge, spreadRadius: 0.5),
-                            ],
-                          )
-                        : period == _hoveredPeriod
-                        ? BoxDecoration(
-                            color: _lift(t, s.box),
-                            borderRadius: BorderRadius.circular(9),
-                          )
-                        : null,
-                    child: Text(
-                      period.label,
-                      maxLines: 1,
-                      style: TextRole.body.inColor(
-                        period == _period ? t.text : t.tertiary,
-                        weight: period == _period
-                            ? AppWeight.medium
-                            : AppWeight.regular,
-                        tabular: true,
-                      ),
-                    ),
+  Widget _switch(RecapTones t, _Shades s) {
+    final grows = textEnlarged(context);
+    TextStyle label(RecapPeriod period) => TextRole.body.inColor(
+      period == _period ? t.text : t.tertiary,
+      weight: period == _period ? AppWeight.medium : AppWeight.regular,
+      tabular: true,
+    );
+    Widget box(Widget periods) => Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: s.box,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: periods,
+    );
+    if (!grows) {
+      return box(
+        Row(
+          children: [
+            for (final period in _periods)
+              Expanded(child: _periodChoice(t, s, period, label(period))),
+          ],
+        ),
+      );
+    }
+    // Larger text: each choice as tall as its words, and one above the
+    // other once a name would not fit its share of the row.
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final share = (constraints.maxWidth - 6) / _periods.length - 8;
+        final side = _periods.every(
+          (period) => textWidth(context, period.label, label(period)) <= share,
+        );
+        return box(
+          side
+              ? IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final period in _periods)
+                        Expanded(
+                          child: _periodChoice(t, s, period, label(period)),
+                        ),
+                    ],
                   ),
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final period in _periods)
+                      _periodChoice(t, s, period, label(period)),
+                  ],
                 ),
-              ),
+        );
+      },
+    );
+  }
+
+  Widget _periodChoice(
+    RecapTones t,
+    _Shades s,
+    RecapPeriod period,
+    TextStyle label,
+  ) {
+    final grows = textEnlarged(context);
+    return Semantics(
+      button: true,
+      selected: period == _period,
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _hoveredPeriod = period),
+        onExit: (_) => setState(() => _hoveredPeriod = null),
+        child: GestureDetector(
+          key: ValueKey('recap-period-${period.kind.name}'),
+          behavior: HitTestBehavior.opaque,
+          onTap: () => setState(() => _period = period),
+          child: Container(
+            height: grows ? null : 34,
+            constraints: grows ? const BoxConstraints(minHeight: 34) : null,
+            padding: grows
+                ? const EdgeInsets.symmetric(horizontal: 4, vertical: 6)
+                : null,
+            alignment: Alignment.center,
+            decoration: period == _period
+                ? BoxDecoration(
+                    color: s.chosen,
+                    borderRadius: BorderRadius.circular(9),
+                    boxShadow: [
+                      const BoxShadow(
+                        color: Color(0x1A000000),
+                        blurRadius: 2,
+                        offset: Offset(0, 1),
+                      ),
+                      BoxShadow(color: t.cardEdge, spreadRadius: 0.5),
+                    ],
+                  )
+                : period == _hoveredPeriod
+                ? BoxDecoration(
+                    color: _lift(t, s.box),
+                    borderRadius: BorderRadius.circular(9),
+                  )
+                : null,
+            child: Text(
+              period.label,
+              maxLines: grows ? null : 1,
+              textAlign: grows ? TextAlign.center : null,
+              style: label,
             ),
           ),
-      ],
-    ),
-  );
+        ),
+      ),
+    );
+  }
 
   List<Widget> _step(
     RecapTones t,
@@ -1077,19 +1162,21 @@ class _RecapDrawerState extends State<RecapDrawer> {
   }
 }
 
-/// What the header says under the title: "This month so far · 1 to 30
-/// November", "1 to 31 October" or "1 January to 31 December". A day and its
-/// month never break apart where a long span wraps.
+/// What the header says under the title: "This month so far · 1 to 28
+/// December", up to today while it lasts, "1 to 31 October" or "1 January to
+/// 31 December". A day and its month never break apart where a long span
+/// wraps, nor a month's whole span.
 String recapSpan(RecapPeriod period, {required DateTime today}) {
   final first = period.first;
-  final last = period.last;
+  final ongoing = period.isOngoing(today);
+  final last = ongoing
+      ? DateTime(today.year, today.month, today.day)
+      : period.last;
   String day(DateTime it) => '${it.day}\u00A0${SidebarTimestamp.monthName(it)}';
   final span = period.kind == RecapKind.month
-      ? '${first.day} to ${day(last)}'
+      ? '${first.day}\u00A0to\u00A0${day(last)}'
       : '${day(first)} to ${day(last)}';
-  final lead = period.isOngoing(today)
-      ? 'This ${period.kind.name} so far'
-      : null;
+  final lead = ongoing ? 'This ${period.kind.name} so far' : null;
   return lead == null ? span : '$lead · $span';
 }
 
@@ -1197,7 +1284,9 @@ class _Button extends StatelessWidget {
         : filled
         ? t.onStrongButton
         : t.text;
-    return SizedBox(
+    // Larger text: the button grows to hold its words.
+    final grows = textEnlarged(context);
+    return AtLeastHeight(
       height: height,
       child: TextButton(
         onPressed: onPressed,
@@ -1225,8 +1314,9 @@ class _Button extends StatelessWidget {
             Flexible(
               child: Text(
                 label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                maxLines: grows ? null : 1,
+                overflow: grows ? null : TextOverflow.ellipsis,
+                textAlign: grows ? TextAlign.center : null,
                 style: TextRole.title.inColor(ink, touch: false),
               ),
             ),

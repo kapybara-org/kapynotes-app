@@ -116,7 +116,10 @@ void main() {
     await open(tester, w.month);
 
     expect(text('November recap'), findsOneWidget);
-    expect(text('This month so far · 1 to 30\u00A0November'), findsOneWidget);
+    expect(
+      text('This month so far · 1\u00A0to\u00A017\u00A0November'),
+      findsOneWidget,
+    );
     for (final label in ['November', '2026']) {
       expect(text(label), findsOneWidget);
     }
@@ -177,7 +180,7 @@ void main() {
     expect(text('2026 recap'), findsOneWidget);
     expect(text('Uses 3 Kapy AI credits'), findsOneWidget);
     expect(
-      text('This year so far · 1\u00A0January to 31\u00A0December'),
+      text('This year so far · 1\u00A0January to 17\u00A0November'),
       findsOneWidget,
     );
     await tester.tap(text('November'));
@@ -232,23 +235,35 @@ void main() {
     expect(text('November recap'), findsOneWidget);
   });
 
-  testWidgets('a long span keeps each day with its month', (tester) async {
-    await start(tester);
-    expect(
-      recapSpan(
-        periodOf(DateTime(2026, 12, 2), RecapKind.year),
-        today: DateTime(2026, 12, 2),
-      ),
-      'This year so far · 1\u00A0January to 31\u00A0December',
-    );
-    expect(
-      recapSpan(
-        periodOf(DateTime(2026, 10, 2), RecapKind.month),
-        today: DateTime(2026, 12, 2),
-      ),
-      '1 to 31\u00A0October',
-    );
-  });
+  testWidgets(
+    'a long span keeps each day with its month, and a month its whole span',
+    (tester) async {
+      await start(tester);
+      expect(
+        recapSpan(
+          periodOf(DateTime(2026, 12, 2), RecapKind.year),
+          today: DateTime(2026, 12, 2),
+        ),
+        'This year so far · 1\u00A0January to 2\u00A0December',
+        reason: 'up to today while it lasts (KAP-1049)',
+      );
+      expect(
+        recapSpan(
+          periodOf(DateTime(2026, 10, 2), RecapKind.month),
+          today: DateTime(2026, 12, 2),
+        ),
+        '1\u00A0to\u00A031\u00A0October',
+        reason: "a month's span moves to the next line whole",
+      );
+      expect(
+        recapSpan(
+          periodOf(DateTime(2026, 12, 2), RecapKind.month),
+          today: DateTime(2026, 12, 28),
+        ),
+        'This month so far · 1\u00A0to\u00A028\u00A0December',
+      );
+    },
+  );
 
   testWidgets('making it shows its parts, keeps going closed, and stops', (
     tester,
@@ -558,7 +573,10 @@ void main() {
       tester.getTopLeft(text('Ask Kapy AI')).dy,
       closeTo(tester.getTopLeft(text('Create recap')).dy, 1),
     );
-    expect(text('This month so far · 1 to 30\u00A0November'), findsOneWidget);
+    expect(
+      text('This month so far · 1\u00A0to\u00A017\u00A0November'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('on a desktop its buttons lift by their fill alone', (

@@ -357,15 +357,20 @@ class _SidebarGroupLabel extends StatelessWidget {
   final String label;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
-    child: Text(
-      label,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: TextRole.meta.style(context.palette, touch: false),
-    ),
-  );
+  Widget build(BuildContext context) {
+    // Larger text: the name wraps whole rather than stopping at "…", and
+    // keeps "Kapy AI" together.
+    final whole = textEnlarged(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
+      child: Text(
+        whole ? label.replaceAll('Kapy AI', 'Kapy\u00A0AI') : label,
+        maxLines: whole ? null : 1,
+        overflow: whole ? null : TextOverflow.ellipsis,
+        style: TextRole.meta.style(context.palette, touch: false),
+      ),
+    );
+  }
 }
 
 /// One section in the sidebar: its icon, its name, and a count at the end.
@@ -391,6 +396,8 @@ class _SidebarRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    // Larger text: the row grows to hold its name, which wraps whole.
+    final whole = textEnlarged(context);
     return Semantics(
       button: true,
       selected: selected,
@@ -402,8 +409,12 @@ class _SidebarRow extends StatelessWidget {
           borderRadius: BorderRadius.circular(6),
           hoverColor: palette.hoverWash,
           child: Container(
-            height: 28,
-            padding: const EdgeInsets.symmetric(horizontal: 8),
+            height: whole ? null : 28,
+            constraints: whole ? const BoxConstraints(minHeight: 28) : null,
+            padding: EdgeInsets.symmetric(
+              horizontal: 8,
+              vertical: whole ? 3 : 0,
+            ),
             child: Row(
               children: [
                 SettingsIcon(section, selected: selected, dimmed: dimmed),
@@ -411,8 +422,8 @@ class _SidebarRow extends StatelessWidget {
                 Expanded(
                   child: Text(
                     section.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    maxLines: whole ? null : 1,
+                    overflow: whole ? null : TextOverflow.ellipsis,
                     style: TextRole.control.inColor(
                       dimmed ? palette.textTertiary : palette.textPrimary,
                       weight: selected ? AppWeight.medium : AppWeight.regular,
@@ -620,7 +631,9 @@ class _SettingsToolbar extends StatelessWidget {
 /// The account at the head of the phone's list: the face and name of whoever
 /// is signed in, with their plan and sync, or how far signing in has got.
 /// Signed out, it says the notes are only on this phone and offers Sign in,
-/// which drops under the words at large text.
+/// which drops under the words at large text. It is the list's one Sign in,
+/// so off an iPhone or iPad it also says what signing in keeps, as Account
+/// & sync does.
 class _PhoneAccountCard extends StatelessWidget {
   const _PhoneAccountCard({
     super.key,
@@ -645,7 +658,13 @@ class _PhoneAccountCard extends StatelessWidget {
         final signedOut = account.state == AccountState.signedOut;
         final line = signedIn && !AppPlatform.isAndroid
             ? '${SettingsSection.account.label} · $words'
-            : words.replaceFirst('this device', 'this $thisPhoneWord');
+            : (signedOut && !AppPlatform.isIOS
+                      ? signedOutLine(
+                          wasSignedIn:
+                              wasSignedIn || account.signedOutReason != null,
+                        )
+                      : words)
+                  .replaceFirst('this device', 'this $thisPhoneWord');
         final stacked = MediaQuery.textScalerOf(context).scale(10) > 15;
         final signIn = signedOut ? _SignInPill(onTap: onTap) : null;
         final text = Column(

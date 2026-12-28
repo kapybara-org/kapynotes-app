@@ -209,4 +209,85 @@ void main() {
     expect(memorySlot('I live in Dehradun'), 'home');
     expect(memorySlot('Keep answers short'), isNull);
   });
+
+  group('kept by itself', () {
+    test('diet and allergies, not other health, faith, politics, sex or '
+        'secrets', () {
+      for (final fact in [
+        'I am vegetarian',
+        'You are allergic to peanuts',
+        'Aap shakahari hain',
+        'My daughter Aanya turns 7 in March',
+        'I work as a product manager at Brightline',
+      ]) {
+        expect(keptByItself(fact), isTrue, reason: fact);
+      }
+      for (final fact in [
+        'I am diabetic',
+        'I have anxiety',
+        'You are Jain and avoid onion',
+        'You do pooja every morning',
+        'You fast every Ekadashi',
+        'I am a Congress supporter',
+        'I am gay',
+        'My HDFC PIN is 4471',
+        'मुझे डायबिटीज है',
+      ]) {
+        expect(keptByItself(fact), isFalse, reason: fact);
+      }
+    });
+
+    test('noticing on the device keeps nothing out of bounds', () {
+      expect(noticeMemories('I prefer praying before meetings.'), isNotEmpty);
+      expect(
+        noticeMemories('I prefer praying before meetings.').where(keptByItself),
+        isEmpty,
+      );
+    });
+  });
+
+  group('saysAboutThemself', () {
+    test('picks out every message that tells something lasting about the '
+        'person', () {
+      for (final message in [
+        "I'm vegetarian, so skip the chicken ones. Which recipes can I make "
+            'this week?',
+        'My daughter Aanya turns 7 in March, remind me what gift ideas I '
+            'noted.',
+        "I live in Pune now, not Bangalore. What's left on my moving "
+            'checklist?',
+        'Please always answer me in Hinglish.',
+        'I work as a product manager at Brightline. Summarise my notes from '
+            "today's meetings.",
+        "I'm allergic to peanuts, which of my recipes are safe?",
+        'Keep answers short, I read them on my phone.',
+        'My wife’s name is Ritu. What did I plan for our anniversary?',
+        'Main shakahari hoon, mere notes mein se dinner ideas batao.',
+        'मैं जयपुर में रहता हूँ। मेरे यात्रा नोट्स में क्या है?',
+        "I run every morning at 6, so don't schedule anything before 8.",
+        'Call me Sam, not Samuel.',
+        'Mera beta Kabir 10th mein hai, uske exam dates kab hain?',
+        "I don't drink coffee anymore, so leave cafés out of trip plans.",
+        'We use metric units at home, keep recipes in grams.',
+        "I'm lactose intolerant, swap the milk in my recipes.",
+        'Mujhe mungfali se allergy hai, kaunsi recipes safe hain?',
+      ]) {
+        expect(saysAboutThemself(message), isTrue, reason: message);
+      }
+    });
+
+    test('leaves out questions that say nothing about the person', () {
+      for (final message in [
+        "What's my dentist's number?",
+        'What did I decide about the lease?',
+        'Translate my Lisbon note into Hindi.',
+        'Summarise the note where I wrote that I\'m allergic to shellfish.',
+        'When does my lease end?',
+        'Arjun is vegetarian, which restaurants did I note for the team '
+            'dinner?',
+      ]) {
+        expect(saysAboutThemself(message), isFalse, reason: message);
+      }
+    });
+  });
 }

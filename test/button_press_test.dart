@@ -4,6 +4,8 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/data/layout_prefs.dart' show NotesGrouping;
+import 'package:kapy_notes/ui/empty_state.dart'
+    show hideListWords, showListWords;
 import 'package:material_ui/material_ui.dart';
 
 import 'golden_test.dart'
@@ -180,9 +182,9 @@ void main() {
   testPress('an icon button is pressed by its name', (tester) async {
     await pumpWindow(tester);
 
-    await press(tester, tipped('Hide notes'));
+    await press(tester, tipped(hideListWords));
     expect(goldenPrefs.sidebarVisible, isFalse);
-    await press(tester, tipped('Show notes'));
+    await press(tester, tipped(showListWords));
     expect(goldenPrefs.sidebarVisible, isTrue);
   });
 
