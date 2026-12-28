@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/haptics.dart';
@@ -90,7 +91,7 @@ void main() {
       },
     );
 
-    test('$name plays nothing on Windows, Linux or a Mac', () async {
+    test('$name plays no phone haptic on Windows, Linux or a Mac', () async {
       for (final platform in [
         TargetPlatform.windows,
         TargetPlatform.linux,
@@ -104,6 +105,49 @@ void main() {
       }
     });
   }
+
+  group("the Mac's trackpad", () {
+    List<String> listenOnMac() {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      final aligned = <String>[];
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      const channel = MethodChannel('kapynotes/haptics');
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        aligned.add(call.method);
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      return aligned;
+    }
+
+    test('aligns once each time a carried thing reaches a new place', () async {
+      final played = listenForHaptics();
+      final aligned = listenOnMac();
+      Haptics.movedOver();
+      await _settle();
+      expect(aligned, ['align']);
+      expect(played, isEmpty);
+    });
+
+    test('plays nothing else: no ticks, holds, drops or outcomes', () async {
+      final aligned = listenOnMac();
+      for (final MapEntry(key: name, value: (play, _, _)) in _feels.entries) {
+        if (name == 'movedOver') continue;
+        play();
+      }
+      await _settle();
+      expect(aligned, isEmpty);
+    });
+
+    test('plays nothing with the switch off', () async {
+      final aligned = listenOnMac();
+      Haptics.on = false;
+      Haptics.movedOver();
+      await _settle();
+      expect(aligned, isEmpty);
+    });
+  });
 
   test(
     'Android still plays where nothing says whether the audio is busy',

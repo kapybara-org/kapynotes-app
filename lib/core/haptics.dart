@@ -114,5 +114,16 @@ abstract final class Haptics {
     _Feel.error => HapticFeedback.errorNotification(),
   };
 
-  static Future<void> _align() async {}
+  /// Apple's alignment on the Mac's trackpad, which only a finger on it
+  /// feels (MainFlutterWindow.swift).
+  static Future<void> _align() async {
+    if (!on) return;
+    try {
+      await _channel.invokeMethod<void>('align');
+    } on MissingPluginException {
+      return;
+    } on PlatformException {
+      return;
+    }
+  }
 }

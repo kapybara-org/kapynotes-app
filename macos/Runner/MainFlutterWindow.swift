@@ -35,6 +35,7 @@ class MainFlutterWindow: NSWindow {
   /// the person put away should be treated as coming back.
   private var appHiddenChannel: FlutterMethodChannel?
   private var appHiddenObserver: NSObjectProtocol?
+  private var hapticsChannel: FlutterMethodChannel?
   #if DEBUG
     private var testClicksChannel: FlutterMethodChannel?
   #endif
@@ -176,6 +177,19 @@ class MainFlutterWindow: NSWindow {
     appHiddenObserver = NotificationCenter.default.addObserver(
       forName: NSApplication.didHideNotification, object: nil, queue: .main
     ) { _ in appHidden.invokeMethod("hidden", arguments: nil) }
+    // A carried thing reaching a new place, felt on the trackpad as Apple's
+    // own drags are (lib/core/haptics.dart).
+    let haptics = FlutterMethodChannel(
+      name: "kapynotes/haptics", binaryMessenger: flutterViewController.engine.binaryMessenger)
+    hapticsChannel = haptics
+    haptics.setMethodCallHandler { call, result in
+      guard call.method == "align" else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+      result(nil)
+    }
 
     for quitSignal in [SIGTERM, SIGINT] {
       signal(quitSignal, SIG_IGN)
