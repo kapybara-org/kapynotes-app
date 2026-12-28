@@ -55,6 +55,8 @@ import 'package:kapy_notes/core/system_region.dart';
 import 'package:kapy_notes/data/stamped.dart';
 import 'package:kapy_notes/data/time_zones.dart';
 import 'package:kapy_notes/data/writing_streak.dart';
+import 'package:kapy_notes/data/kapy_peek_day.dart';
+import 'package:kapy_notes/ui/kapy_cursor_peek.dart';
 import 'package:kapy_notes/images/camera_capture.dart';
 import 'package:kapy_notes/images/image_picker.dart';
 import 'package:image_picker_platform_interface/image_picker_platform_interface.dart'
@@ -13196,6 +13198,37 @@ void main() {
     expect(spaceTitle(tester), 'Hidden');
     expect(await commandH(), isFalse, reason: 'the menu gets ⌘H');
     expect(spaceTitle(tester), 'Hidden');
+  });
+
+  testWidgets("Kapy peeks from the caret once on the app's day, and not in "
+      'the next note opened that day', (tester) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    await notes.load();
+    notes.create(body: 'First note');
+    notes.create(body: 'Second note');
+    await pumpApp(tester);
+    final peek = find.byKey(KapyCursorPeek.overlayKey);
+    expect(openNoteField(tester).focusNode.hasFocus, isTrue);
+
+    await tester.pump(NoteEditor.kapyPeekIdleDelay);
+    await tester.pump();
+    expect(peek, findsOneWidget);
+    expect(store.data[KapyPeekDay.storeKey], WritingStreak.dayOf(notes.now()));
+    await tester.pump(KapyCursorPeek.defaultDuration);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.widgetWithText(NoteRow, 'First note'));
+    await tester.pumpAndSettle();
+    expect(openNoteBody(tester), 'First note');
+    await tester.tap(
+      find.descendant(of: find.byType(NoteEditor), matching: noteField),
+    );
+    await tester.pumpAndSettle();
+    expect(openNoteField(tester).focusNode.hasFocus, isTrue);
+    await tester.pump(NoteEditor.kapyPeekIdleDelay);
+    await tester.pump();
+    expect(peek, findsNothing);
   });
 
   testWidgets('Hidden shows no tabs, and leaving it brings the tabs back as '

@@ -81,6 +81,7 @@ import '../data/notes_store.dart';
 import '../data/shown_results.dart';
 import '../data/onboarding.dart';
 import '../data/focus_tip.dart';
+import '../data/kapy_peek_day.dart';
 import 'editor/voice_chip.dart';
 import 'editor/media_append.dart';
 import 'editor/voice_insertion.dart';
@@ -2732,6 +2733,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     used: () => widget.prefs.focusMode || widget.prefs.focusModeHints > 0,
   );
   bool _focusTipShown = false;
+
+  /// Kapy's one peek from the caret a day, shared by every tab and pane.
+  late final KapyPeekDay _kapyPeekDay = KapyPeekDay(
+    widget.store,
+    today: () => WritingStreak.dayOf(_todayShown),
+  );
 
   /// Waits for the moment to show the tip.
   Timer? _focusTipWait;
@@ -12853,6 +12860,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               AppPlatform.isMobile || AppPlatform.isFlutterTest,
           lastUpdatedAt: note.updatedAt,
           idlePeekHeld: () => _kapyAi?.answering ?? false,
+          cursorPeekDay: _kapyPeekDay,
           dailySeparatorsEnabled: widget.prefs.dailySeparatorsEnabled,
           paperStyle: widget.prefs.paperStyle,
           pageWidth: widget.prefs.pageWidth,
@@ -12973,6 +12981,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               (AppPlatform.isMobile || AppPlatform.isFlutterTest),
           lastUpdatedAt: note.updatedAt,
           idlePeekHeld: () => _kapyAi?.answering ?? false,
+          cursorPeekDay: _kapyPeekDay,
           dailySeparatorsEnabled: widget.prefs.dailySeparatorsEnabled,
           paperStyle: widget.prefs.paperStyle,
           pageWidth: widget.prefs.pageWidth,

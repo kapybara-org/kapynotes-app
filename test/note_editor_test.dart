@@ -14,6 +14,7 @@ import 'package:kapy_notes/core/editor_font.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/crdt/text_diff.dart';
+import 'package:kapy_notes/data/kapy_peek_day.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/note_format.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
@@ -94,6 +95,7 @@ Widget harness(
   Brightness brightness = Brightness.dark,
   bool calculationsHidden = false,
   ValueChanged<int>? onCaretChanged,
+  KapyPeekDay? cursorPeekDay,
 }) {
   final editor = NoteEditor(
     // Keyed by body so re-pumping with different text remounts the editor,
@@ -117,6 +119,7 @@ Widget harness(
     ensureKeyboardVisible: ensureKeyboardVisible,
     readOnly: readOnly,
     onCaretChanged: onCaretChanged,
+    cursorPeekDay: cursorPeekDay,
     onDocumentChanged: (body, formats, attachments, edit) {
       onBodyChanged?.call(body);
       onFormatsChanged?.call(formats);
@@ -414,7 +417,10 @@ void main() {
   testWidgets('Kapy peeks once after five seconds without typing', (
     tester,
   ) async {
-    await tester.pumpWidget(harness('A quiet note', autofocus: true));
+    final day = KapyPeekDay(_MemoryStore(), today: () => 1);
+    await tester.pumpWidget(
+      harness('A quiet note', autofocus: true, cursorPeekDay: day),
+    );
     await tester.pumpAndSettle();
 
     await tester.pump(const Duration(seconds: 4));
@@ -447,7 +453,11 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(
-      harness('first line\nsecond line', autofocus: true),
+      harness(
+        'first line\nsecond line',
+        autofocus: true,
+        cursorPeekDay: KapyPeekDay(_MemoryStore(), today: () => 1),
+      ),
     );
     await tester.pumpAndSettle();
     await tester.pump(const Duration(seconds: 4));
@@ -459,6 +469,75 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     await tester.pump();
     expect(find.byKey(KapyCursorPeek.overlayKey), findsOneWidget);
+  });
+
+  testWidgets('Kapy peeks from the caret once a day: the next pause that day '
+      'brings nothing, in this note or another, and the next day it peeks '
+      'again', (tester) async {
+    final store = _MemoryStore();
+    var today = 20000;
+    KapyPeekDay day() => KapyPeekDay(store, today: () => today);
+    final peek = find.byKey(KapyCursorPeek.overlayKey);
+    Future<void> pause() async {
+      await tester.pump(NoteEditor.kapyPeekIdleDelay);
+      await tester.pump();
+    }
+
+    await tester.pumpWidget(
+      harness('A quiet note', autofocus: true, cursorPeekDay: day()),
+    );
+    await tester.pumpAndSettle();
+    await pause();
+    expect(peek, findsOneWidget);
+    expect(store.data[KapyPeekDay.storeKey], today, reason: 'counted once on');
+    await tester.pump(KapyCursorPeek.defaultDuration);
+    await tester.pump();
+
+    await tester.enterNote('A quiet note, typed on');
+    await pause();
+    expect(peek, findsNothing, reason: 'once that day');
+
+    // Another note, as another tab, pane or launch opens one.
+    await tester.pumpWidget(
+      harness('Another note', autofocus: true, cursorPeekDay: day()),
+    );
+    await tester.pumpAndSettle();
+    await pause();
+    expect(peek, findsNothing, reason: 'once that day, in any note');
+
+    today++;
+    await tester.enterNote('Another note, the next day');
+    await pause();
+    expect(peek, findsOneWidget, reason: 'the next day');
+    await tester.pump(KapyCursorPeek.defaultDuration);
+    await tester.pump();
+  });
+
+  testWidgets('a pause with motion reduced shows no peek and leaves the day '
+      'its one', (tester) async {
+    final store = _MemoryStore();
+    final day = KapyPeekDay(store, today: () => 20000);
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await tester.pumpWidget(
+      harness('A quiet note', autofocus: true, cursorPeekDay: day),
+    );
+    await tester.pumpAndSettle();
+    await tester.pump(NoteEditor.kapyPeekIdleDelay);
+    await tester.pump();
+    expect(find.byKey(KapyCursorPeek.overlayKey), findsNothing);
+    expect(day.due, isTrue);
+  });
+
+  testWidgets('an editor given no day never peeks from the caret', (
+    tester,
+  ) async {
+    await tester.pumpWidget(harness('A quiet note', autofocus: true));
+    await tester.pumpAndSettle();
+    await tester.pump(NoteEditor.kapyPeekIdleDelay * 2);
+    await tester.pump();
+    expect(find.byKey(KapyCursorPeek.overlayKey), findsNothing);
   });
 
   // Double-clicking a blank line used to select its terminator, painting a
