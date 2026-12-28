@@ -674,9 +674,14 @@ void main() {
       'and Mute and End there work', () async {
     final it = talk();
     await it.start();
-    expect(audio.outside, isEmpty, reason: 'nothing before the talk is ready');
+    // From the moment the sound starts, as the call's own screen says it,
+    // with no time counted yet and nothing sent.
+    expect(audio.outside, [TalkOutside.starting]);
+    expect(it.phase, TalkPhase.opening);
+    expect(it.began, isNull);
+    expect(connection.sound, isEmpty);
     connection.say({'t': 'ready', 'usage': usage});
-    expect(audio.outside, [TalkOutside.listening]);
+    expect(audio.outside, [TalkOutside.starting, TalkOutside.listening]);
     expect(audio.shownSince, it.began);
     connection
       ..say({'t': 'final', 'turn': 1, 'text': 'What did I promise Arjun?'})
@@ -685,6 +690,7 @@ void main() {
       ..say({'t': 'state', 'state': 'speaking'})
       ..say({'t': 'state', 'state': 'listening'});
     expect(audio.outside, [
+      TalkOutside.starting,
       TalkOutside.listening,
       TalkOutside.thinking,
       TalkOutside.speaking,
@@ -712,6 +718,19 @@ void main() {
     await it.start();
     expect(it.stopped, TalkStop.microphoneDenied);
     expect(audio.outside, isEmpty);
+  });
+
+  test('the sound is shown outside the app before the socket opens, and '
+      'taken away when the talk is refused', () async {
+    final opening = Completer<TalkConnection>();
+    final it = talk(connect: () => opening.future);
+    final started = it.start();
+    await pumpEventQueue();
+    expect(audio.outside, [TalkOutside.starting]);
+    opening.completeError(const TalkOffline());
+    await started;
+    expect(it.stopped, TalkStop.offline);
+    expect(audio.outside, [TalkOutside.starting, null]);
   });
 
   test('cut in on once whole, the answer kept keeps only what was heard, and '

@@ -146,8 +146,11 @@ class TalkService : Service() {
         private fun notification(context: Context): Notification {
             ensureChannel(context)
             val muted = state == "muted"
+            // Before the server is ready there is no talk time to count yet.
+            val starting = state == "starting"
             val paused = state == "paused" || state == "callPaused"
             val words = when (state) {
+                "starting" -> R.string.talk_starting
                 "thinking" -> R.string.talk_thinking
                 "speaking" -> R.string.talk_speaking
                 "paused" -> R.string.talk_paused
@@ -163,8 +166,8 @@ class TalkService : Service() {
                 .setContentTitle(context.getString(R.string.talk_title))
                 .setContentText(context.getString(words))
                 .setContentIntent(openIntent(context))
-                .setShowWhen(true)
-                .setUsesChronometer(true)
+                .setShowWhen(!starting)
+                .setUsesChronometer(!starting)
                 .setWhen(began)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)

@@ -48,8 +48,11 @@ abstract class TalkAudio {
 }
 
 /// A talk's state as it is shown outside the app.
-/// [paused] after a quiet spell, [callPaused] for a phone call.
+/// [starting] from the moment Call starts the sound until the server is
+/// ready, as the call's own screen says it, [paused] after a quiet spell,
+/// [callPaused] for a phone call.
 enum TalkOutside {
+  starting,
   listening,
   thinking,
   speaking,

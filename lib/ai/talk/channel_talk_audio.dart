@@ -89,9 +89,16 @@ class ChannelTalkAudio implements TalkAudio {
   /// Activity on the iPhone (TalkActivity.swift). The Mac has no place for
   /// it, so it ignores it. The system may refuse either, and the talk goes
   /// on all the same: a refusal never reaches the talk.
+  ///
+  /// Android shows a talk from the moment its sound starts
+  /// ([TalkOutside.starting]), so its microphone service comes to the front
+  /// while the app is still in front. The iPhone keeps a locked talk going
+  /// by its sound alone, and its Live Activity starts once the server is
+  /// ready.
   @override
   void showOutside(TalkOutside state, {required DateTime began}) {
     if (!_outside) return;
+    if (state == TalkOutside.starting && !AppPlatform.isAndroid) return;
     unawaited(
       _outsideSaid(
         _channel.invokeMethod<void>('showOutside', {

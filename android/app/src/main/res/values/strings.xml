@@ -42,6 +42,7 @@
     <string name="talk_channel">Talking with Kapy</string>
     <string name="talk_channel_description">Shows your talk with Kapy while the screen is locked or another app is open.</string>
     <string name="talk_title">Talking with Kapy</string>
+    <string name="talk_starting">Starting</string>
     <string name="talk_listening">Listening</string>
     <string name="talk_thinking">Thinking</string>
     <string name="talk_speaking">Speaking</string>

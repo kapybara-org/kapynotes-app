@@ -210,6 +210,10 @@ class KapyTalk extends ChangeNotifier {
   DateTime? _began;
   DateTime? get began => _began;
 
+  /// When the talk's sound started: the talk is shown outside the app from
+  /// then, before the server is ready (see [_showOutside]).
+  DateTime? _soundStarted;
+
   /// The questions not yet answered, by turn.
   final Map<int, String> _questions = {};
 
@@ -227,6 +231,7 @@ class KapyTalk extends ChangeNotifier {
       return _finish(TalkStop.noMicrophone);
     }
     if (_stopped != null) return;
+    _soundStarted = _now();
     _subscriptions
       ..add(sound.listen(_onSound))
       ..add(
@@ -240,6 +245,11 @@ class KapyTalk extends ChangeNotifier {
           },
         ),
       );
+    // Shown outside the app from here, before the socket: Android keeps the
+    // microphone of an app out of sight only for a service that came to the
+    // front while the app was in front, so a phone locked before the server
+    // is ready still hears.
+    _showOutside();
     final TalkConnection connection;
     try {
       connection = await _connect();
@@ -661,11 +671,12 @@ class KapyTalk extends ChangeNotifier {
   TalkOutside? _shownOutside;
 
   void _showOutside() {
-    final began = _began;
+    final began = _began ?? _soundStarted;
     if (_stopped != null || began == null) return;
     final state = switch (_phase) {
       _ when _reconnecting => TalkOutside.reconnecting,
-      TalkPhase.opening || TalkPhase.ended => null,
+      TalkPhase.opening => TalkOutside.starting,
+      TalkPhase.ended => null,
       TalkPhase.listening when _muted => TalkOutside.muted,
       TalkPhase.listening => TalkOutside.listening,
       TalkPhase.thinking => TalkOutside.thinking,

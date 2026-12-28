@@ -458,12 +458,20 @@ drive() {
         break
       fi
     done
+    # phone_talk keeps the phone locked for over two minutes, and on a busy
+    # Mac the simulator's lock and unlock presses alone have taken 260 s and
+    # 113 s (Phones 52287909698), so it gets 15 minutes and its file 16.
+    local timeout=600 file_limit=$limit
+    if [[ $1 == phone_talk ]]; then
+      timeout=900
+      (( file_limit < 960 )) && file_limit=960
+    fi
     local args=(drive --no-pub -d "$device"
       --driver test_driver/integration_test.dart
       --target "$target" ${built[@]+"${built[@]}"}
       --dart-define=KAPYNOTES_SYNC=false
       --dart-define=KAPYNOTES_DEVICE_SHOTS="$device"
-      --timeout=600 --screenshot=build/screenshots)
+      --timeout="$timeout" --screenshot=build/screenshots)
     # A marker sent through the tee lands in $log after anything the last run
     # printed that the tee hasn't written yet, so once it's there, emptying
     # $log leaves none of the last run's lines to be read as this run's.
@@ -509,9 +517,9 @@ drive() {
         echo "$1_test.dart's app connected, then nothing new reached the log for $stall seconds, so it was stopped"
         hang=stall
         why=$(hang_said stall)
-      elif (( SECONDS - started >= limit )); then
-        echo "::error::$1_test.dart was still running after $(( limit / 60 )) minutes and was stopped"
-        why="still running after $(( limit / 60 )) minutes"
+      elif (( SECONDS - started >= file_limit )); then
+        echo "::error::$1_test.dart was still running after $(( file_limit / 60 )) minutes and was stopped"
+        why="still running after $(( file_limit / 60 )) minutes"
       elif $android && { grep -q 'Exception attempting to connect to the VM Service' "$log" ||
         (( $(grep -c 'unusually long time to connect' "$log") >= 30 )); }; then
         echo "::warning::$1_test.dart could not reach the app's VM Service and was stopped"
