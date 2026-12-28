@@ -34,6 +34,11 @@ abstract class TalkHost {
   Future<void> heardOnly(String answerId, String heard);
 }
 
+/// How a talk opens. [ask]: the person speaks first, about their notes.
+/// [day]: the call from the evening question, where Kapy asks how their
+/// day was and then mostly listens; it reads no notes and changes nothing.
+enum TalkOpening { ask, day }
+
 /// Where a talk is.
 enum TalkPhase { opening, listening, thinking, speaking, paused, ended }
 
@@ -99,6 +104,7 @@ class KapyTalk extends ChangeNotifier {
     double speed = 1,
     ValueChanged<double>? onSpeed,
     Stream<void>? networkChanges,
+    this.opening = TalkOpening.ask,
   }) : _connect = connect,
        _networkChanges = networkChanges,
        _audio = audio,
@@ -110,6 +116,9 @@ class KapyTalk extends ChangeNotifier {
 
   final TalkConnector _connect;
   final Stream<void>? _networkChanges;
+
+  /// How the talk opens, told to the server as it starts.
+  final TalkOpening opening;
   final TalkAudio _audio;
   final TalkVoice _voice;
   final TalkHost _host;
@@ -250,6 +259,7 @@ class KapyTalk extends ChangeNotifier {
       if (lang != null && lang.length >= 2 && lang.length <= talkLangMaxChars)
         'lang': lang,
       'context': context,
+      if (opening == TalkOpening.day) 'opening': 'day',
     });
     if (speed != 1) _send({'t': 'speed', 'speed': speed});
     if (_muted) _send({'t': 'mute', 'muted': true});

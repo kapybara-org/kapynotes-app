@@ -237,6 +237,8 @@ class KapyAiPanel extends StatefulWidget {
     this.dictation,
     this.onTalk,
     this.onTalkEnded,
+    this.onDayCall,
+    this.onDayWrite,
     this.addTalkTime,
     this.talkTimeChanges,
   });
@@ -250,6 +252,13 @@ class KapyAiPanel extends StatefulWidget {
   /// A talk was ended with End, [saved] when what was said is in Chats. A
   /// phone's sheet folds away here; beside a page the panel shows the chat.
   final void Function({required bool saved})? onTalkEnded;
+
+  /// A call from the day's question again, from its Try again or Call again.
+  final VoidCallback? onDayCall;
+
+  /// A call from the day's question put away for its entry, from its Write:
+  /// the entry opens with the cursor in it.
+  final VoidCallback? onDayWrite;
 
   /// The way to more talk time as things stand: opens the sheet that sells
   /// it, true once bought time arrived; null where talk time isn't sold to
@@ -833,17 +842,38 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
         onOpenNote: _openNote,
         onType: () {
           _ai.closeTalk();
-          _fieldFocus.requestFocus();
+          if (talk.opening == TalkOpening.day) {
+            widget.onTalkEnded?.call(saved: false);
+            widget.onDayWrite?.call();
+          } else {
+            _fieldFocus.requestFocus();
+          }
         },
         onEnd: () {
           final saved = talk.lines.any((line) => line.answerId != null);
           _ai.closeTalk();
           widget.onTalkEnded?.call(saved: saved);
         },
-        onWayOn: (way) => _talkWayOn(way, noteId),
+        onWayOn: (way) => talk.opening == TalkOpening.day
+            ? _dayCallWayOn(way)
+            : _talkWayOn(way, noteId),
         header: sheet,
         canAddTime: widget.addTalkTime?.call() != null,
       );
+
+  void _dayCallWayOn(KapyTalkWayOn way) {
+    switch (way) {
+      case KapyTalkWayOn.again || KapyTalkWayOn.newTalk:
+        widget.onDayCall?.call();
+      case KapyTalkWayOn.addTime:
+        unawaited(() async {
+          final added = await widget.addTalkTime?.call()?.call() ?? false;
+          if (added && mounted) widget.onDayCall?.call();
+        }());
+      case KapyTalkWayOn.settings || KapyTalkWayOn.pro || KapyTalkWayOn.signIn:
+        _talkWayOn(way, null);
+    }
+  }
 
   void _talkWayOn(KapyTalkWayOn way, String? noteId) {
     switch (way) {

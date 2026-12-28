@@ -2979,10 +2979,13 @@ class KapyAiController extends KapyAi {
     TalkAudio audio, {
     String? noteId,
     TalkConnector? connect,
+    TalkOpening opening = TalkOpening.ask,
   }) {
     unawaited(_talk?.end());
     _talk?.removeListener(_notify);
-    final host = _talkHost = _KapyTalkHost(this, noteId);
+    final day = opening == TalkOpening.day;
+    final notes = _talkHost = day ? null : _KapyTalkHost(this, noteId);
+    final TalkHost host = notes ?? _DayTalkHost(this);
     final talk = _talk = KapyTalk(
       connect:
           connect ??
@@ -3001,8 +3004,9 @@ class KapyAiController extends KapyAi {
       networkChanges: connect == null && AppPlatform.isMobile
           ? _networkChanges()
           : null,
+      opening: opening,
     )..addListener(_notify);
-    host.talk = talk;
+    notes?.talk = talk;
     unawaited(talk.start());
     _notify();
     return talk;
@@ -3077,8 +3081,6 @@ class KapyAiController extends KapyAi {
       for (final note in _notes.allNotes)
         if (note.isHidden) note.id,
     };
-    final today = _now();
-    String two(int value) => value.toString().padLeft(2, '0');
     return {
       'notes': [
         for (final note in notes)
@@ -3100,8 +3102,15 @@ class KapyAiController extends KapyAi {
         ))
           {'name': action.name, 'about': action.about},
       ],
-      'today': '${today.year}-${two(today.month)}-${two(today.day)}',
+      'today': _talkToday(),
     };
+  }
+
+  /// Today on this device, as a talk's context says it.
+  String _talkToday() {
+    final today = _now();
+    String two(int value) => value.toString().padLeft(2, '0');
+    return '${today.year}-${two(today.month)}-${two(today.day)}';
   }
 
   /// Makes what a talk's answer asks, as a typed answer's are made, and
@@ -3232,6 +3241,33 @@ class _Stopped implements Exception {
 /// The device's translator couldn't make a translation it said it could.
 class _DeviceDeclined implements Exception {
   const _DeviceDeclined();
+}
+
+/// The day's call's side of a talk: it reads no notes and makes nothing.
+/// What the person says stays on the talk, for the app to keep in their own
+/// words.
+class _DayTalkHost implements TalkHost {
+  _DayTalkHost(this._ai);
+
+  final KapyAiController _ai;
+
+  @override
+  String? get lang => _ai._talkLanguage();
+
+  @override
+  Map<String, Object?> context(String heard) => {
+    'notes': const <Object?>[],
+    'target': null,
+    'markdownNote': _ai._markdownNote(),
+    'actions': const <Object?>[],
+    'today': _ai._talkToday(),
+  };
+
+  @override
+  Future<String?> answered(String question, TalkDone done) async => null;
+
+  @override
+  Future<void> heardOnly(String answerId, String heard) async {}
 }
 
 /// Kapy AI's side of a talk: what it reads, and what its answers make.

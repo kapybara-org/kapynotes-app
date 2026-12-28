@@ -147,6 +147,7 @@ class _TalkingKapyAi extends FakeKapyAi {
     TalkAudio audio, {
     String? noteId,
     TalkConnector? connect,
+    TalkOpening opening = TalkOpening.ask,
   }) {
     final sound = this.audio = _MadeUpAudio(
       native && audio is ChannelTalkAudio ? audio : null,
@@ -155,6 +156,7 @@ class _TalkingKapyAi extends FakeKapyAi {
       connect: () async => connection,
       audio: sound,
       host: _Host(),
+      opening: opening,
     );
     talkAbout = noteId;
     unawaited(talk.start());

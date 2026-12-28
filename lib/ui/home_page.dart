@@ -66,7 +66,9 @@ import '../data/folders.dart';
 import '../data/note_days.dart';
 import '../notify/check_in_offer.dart';
 import '../notify/day_check_in.dart';
-import '../notify/reminder.dart' show ReminderKind, ReminderTaps;
+import '../notify/day_call.dart';
+import '../notify/reminder.dart'
+    show ReminderAction, ReminderKind, ReminderTaps;
 import '../data/layout_prefs.dart';
 import '../data/local_store.dart';
 import '../data/tags.dart';
@@ -96,6 +98,7 @@ import '../ai/kapy_actions.dart';
 import '../ai/kapy_ai.dart';
 import '../ai/kapy_attachment.dart' show kapyAttachmentMaxBytes;
 import '../ai/period_scope.dart';
+import '../ai/talk/kapy_talk.dart' show TalkOpening;
 import '../ai/talk/platform_talk_audio.dart';
 import '../ai/recording_translation.dart' show RecentLanguages;
 import '../recaps/recap_maker.dart';
@@ -155,7 +158,9 @@ import 'folders_ui.dart'
         showAddNotesSheet;
 import 'context_menu.dart';
 import 'note_menu.dart';
+import 'day_call_capsule.dart';
 import 'day_strip.dart';
+import 'editor/phone_format_bar.dart' show PhoneFormatBar;
 import 'phone_tab_row.dart';
 import 'hidden_notes_gate.dart';
 import 'kapy_ai/kapy_ai_mentions.dart' show KapyMentionPlace;
@@ -1066,6 +1071,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     HardwareKeyboard.instance.removeHandler(_noteKey);
     _trialNotice?.dispose();
     _checkInOffer?.dispose();
+    _dayCall?.dispose();
     widget.account?.removeListener(_offerRecoveryKey);
     widget.account?.removeListener(_rememberSignedIn);
     widget.account?.removeListener(_tellStorageFull);
@@ -4265,8 +4271,168 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       case ReminderKind.meeting:
         _openMeeting(tap.recordId);
       case ReminderKind.checkIn:
-        _openDayEntry(dayOfKey(tap.recordId));
+        if (tap.action == ReminderAction.call) {
+          unawaited(_startDayCall(dayOfKey(tap.recordId)));
+        } else {
+          _openDayEntry(dayOfKey(tap.recordId));
+          // A plain tap offers the call over the entry; Write doesn't.
+          if (tap.action == null) _dayCallOfferedOn = _selectedId;
+        }
     }
+  }
+
+  /// The day's entry a plain tap on the question opened, which offers Call
+  /// Kapy over it until a word is written in it: see [_offersDayCall].
+  String? _dayCallOfferedOn;
+
+  /// Whether [note] shows Call Kapy over it: the entry a plain tap on the
+  /// question opened, still without words, while a call is offered.
+  bool _offersDayCall(Note note) =>
+      _dayCallOfferedOn == note.id &&
+      !hasDayWords(note) &&
+      _kapyAiOn &&
+      widget.prefs.checkIn.callOffered;
+
+  /// [page] with Call Kapy over its foot while [_offersDayCall], [bottom]
+  /// above the page's foot; [page] alone otherwise.
+  Widget _withDayCall(Note note, Widget page, {required double bottom}) =>
+      Stack(
+        fit: StackFit.expand,
+        children: [
+          page,
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: bottom,
+            child: ListenableBuilder(
+              listenable: widget.notes,
+              builder: (context, _) {
+                final now = widget.notes.byId(note.id);
+                if (now == null || !_offersDayCall(now)) {
+                  return const SizedBox.shrink();
+                }
+                return Center(
+                  child: DayCallCapsule(
+                    onCall: () {
+                      _dayCallOfferedOn = null;
+                      unawaited(
+                        _startDayCall(widget.days?.shownDayOf(note.id)),
+                      );
+                    },
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      );
+
+  /// The latest call from the day's question. Each keeper lets go once its
+  /// call stops and what the person said is in the day's entry, also when a
+  /// new call takes its place.
+  DayCallKeeper? _dayCall;
+
+  /// The day the last call from the question asked about, for its Call
+  /// again and Write instead.
+  DateTime? _dayCallDay;
+
+  /// The day's question answered with Call Kapy: a call that opens with
+  /// Kapy asking how the day was, reads no notes and makes nothing, and
+  /// leaves the person's own words in the entry of the [day] it asked about.
+  /// Where this device can't talk with Kapy at all, the entry opens to
+  /// write instead; on Free, what Pro brings; the first time, what the call
+  /// does. Otherwise it ends in a call, or in the call's own sentence on
+  /// what's missing (talking switched off, no talk time, no connection, no
+  /// microphone) with Write instead beside it.
+  Future<void> _startDayCall([DateTime? day]) async {
+    if (!mounted) return;
+    final ai = _kapyAi;
+    if (ai == null || !ai.enabled || !platformTalks) {
+      return _openDayEntry(day);
+    }
+    // Pressed on the question with the app closed: who is signed in, and
+    // with it Pro and the note limit, is known only once the account has
+    // been read.
+    await _accountRead();
+    if (!mounted) return;
+    final checkIn = DayCheckIn(
+      prefs: widget.prefs.checkIn,
+      notes: widget.notes,
+      days: widget.days,
+    );
+    final asked = checkIn.askedDay(day);
+    if (checkIn.entryOf(asked) == null && !(_noteLimit?.canCreate ?? true)) {
+      unawaited(_explainNoteLimit(creating: true));
+      return;
+    }
+    if (!ai.isPro) {
+      final proSeconds =
+          widget.account?.billing?.entitlements?.talkTime?.proSeconds ?? 0;
+      if (await showKapyTalkPro(context, proSeconds: proSeconds) && mounted) {
+        await _kapyUpgrade?.call();
+      }
+      return;
+    }
+    final prefs = widget.prefs.checkIn;
+    if (!prefs.callIntroShown) {
+      if (!await showKapyTalkIntro(context, day: true) || !mounted) return;
+      prefs.markCallIntroShown();
+    }
+    final audio = platformTalkAudio();
+    if (audio == null) return;
+    _dayCallDay = asked;
+    final talk = ai.startTalk(audio, opening: TalkOpening.day);
+    if (talk == null) return;
+    _dayCall = DayCallKeeper(
+      talk: talk,
+      day: asked,
+      checkIn: checkIn,
+      notes: widget.notes,
+      onKept: _dayCallKept,
+    );
+    _kapyPanel.open();
+    if (_windowLayout == WindowLayout.phone && _kapySheet == null) {
+      FocusManager.instance.primaryFocus?.unfocus();
+      _showKapySheet(ai, rest: false);
+    }
+  }
+
+  /// Once the account the last run left behind has been read, at once when
+  /// it already has.
+  Future<void> _accountRead() async {
+    final account = widget.account;
+    if (account == null || account.state != AccountState.restoring) return;
+    final read = Completer<void>();
+    void changed() {
+      if (account.state != AccountState.restoring && !read.isCompleted) {
+        read.complete();
+      }
+    }
+
+    account.addListener(changed);
+    try {
+      await read.future;
+    } finally {
+      account.removeListener(changed);
+    }
+  }
+
+  /// A call's words went into the day's entry: a toast with Open, unless
+  /// the entry is already in front of the person.
+  void _dayCallKept(DayCallKept kept) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _selectedId == kept.noteId) return;
+      Toast.show(
+        context,
+        'Added to My day',
+        action: 'Open',
+        onAction: () {
+          if (!mounted || widget.notes.byId(kept.noteId) == null) return;
+          _openTaskNote(kept.noteId);
+          _focusSelectedEditorAtEnd();
+        },
+      );
+    });
   }
 
   /// The day's question, tapped or answered with Write: the entry of the
@@ -6405,6 +6571,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         onTalkEnded: inSheet || compact
             ? ({required saved}) => _talkEnded(ai, onClose, saved: saved)
             : null,
+        onDayCall: () => unawaited(_startDayCall(_dayCallDay)),
+        onDayWrite: () => _openDayEntry(_dayCallDay),
         addTalkTime: () => addTalkTimeFrom(context, widget.account?.billing),
         talkTimeChanges: widget.account?.billing,
       ),
@@ -10867,12 +11035,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
     final Widget body;
     if (note != null) {
-      body = _buildEditor(
+      body = _withDayCall(
         note,
-        key: _paneEditorKey(note.id),
-        active: active,
-        cramped: cramped,
-        onFocus: () => _activatePane(index),
+        _buildEditor(
+          note,
+          key: _paneEditorKey(note.id),
+          active: active,
+          cramped: cramped,
+          onFocus: () => _activatePane(index),
+        ),
+        bottom: MediaQuery.paddingOf(context).bottom + 20,
       );
     } else if (split) {
       body = EmptyPane(
@@ -12603,8 +12775,18 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// [page] with Ask about this note over its foot, while the keyboard is
   /// down, [outer] being where the page's keyboard is read.
   Widget _withNotePill(Note note, BuildContext outer, Widget page) {
-    if (!_asksAboutNote(note)) return page;
     final typing = MediaQuery.viewInsetsOf(outer).bottom > 0;
+    // Call Kapy, while offered, is the page's one action until the first
+    // words: over the keyboard's format bar while typing, else where the
+    // pill sits, which waits until it has gone.
+    page = _withDayCall(
+      note,
+      page,
+      bottom: typing
+          ? PhoneFormatBar.height + 12
+          : MediaQuery.paddingOf(outer).bottom + 12,
+    );
+    if (!_asksAboutNote(note)) return page;
     return NotificationListener<UserScrollNotification>(
       onNotification: (notification) {
         if (notification.metrics.axis == Axis.vertical) {
@@ -12623,7 +12805,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         fit: StackFit.expand,
         children: [
           page,
-          if (!typing)
+          if (!typing && !_offersDayCall(note))
             Positioned(
               left: 0,
               right: 0,

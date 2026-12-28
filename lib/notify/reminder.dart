@@ -35,9 +35,10 @@ const String hiddenReminderBody = 'From a hidden note';
 enum ReminderKind { note, task, meeting, checkIn }
 
 /// A button a notification offers beside its tap: the day's question
-/// offers Write.
+/// offers Write, and Call Kapy while a call is offered.
 enum ReminderAction {
-  write('Write');
+  write('Write'),
+  call('Call Kapy');
 
   const ReminderAction(this.label);
 

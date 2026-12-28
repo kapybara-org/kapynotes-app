@@ -7,6 +7,9 @@ import '../../ai/kapy_ai.dart';
 import '../../ai/talk/kapy_talk.dart';
 import '../../ai/talk/talk_protocol.dart';
 import '../../core/platform.dart';
+import '../../data/note.dart' show Note;
+import '../../notify/day_call.dart' show dayCallWords;
+import '../../notify/day_check_in.dart' show checkInTitle;
 import '../../core/theme.dart';
 import '../../sync/device_name.dart';
 import '../billing/talk_time_format.dart';
@@ -75,14 +78,16 @@ enum KapyTalkWayOn { again, newTalk, settings, pro, signIn, addTime }
 /// a line on what still works, and at most one way on. Null for a talk the
 /// person ended, or one another talk on this device took over. What Pro
 /// brings is [usage]'s, else [proSeconds], and goes unsaid while it is 0.
-/// Pro's used-up talk time offers more where [canAddTime].
+/// Pro's used-up talk time offers more where [canAddTime]. Without [typed],
+/// nothing says the person can still type to Kapy.
 ({String title, String line, KapyTalkWayOn? way})? kapyTalkProblem(
   TalkStop stop,
   TalkUsage? usage, {
   int proSeconds = 0,
   bool canAddTime = false,
+  bool typed = true,
 }) {
-  const typing = 'You can still type to Kapy.';
+  final typing = typed ? 'You can still type to Kapy.' : '';
   final pro = usage?.proSeconds ?? proSeconds;
   final proBrings = pro > 0
       ? 'Pro comes with ${talkTimeLength(Duration(seconds: pro))} of talk time.'
@@ -179,6 +184,81 @@ enum KapyTalkWayOn { again, newTalk, settings, pro, signIn, addTime }
       );
   }
 }
+
+/// What a call from the day's question that couldn't start or stopped
+/// early says: as [kapyTalkProblem], in the call's words. What the person
+/// [said] is already in their day's entry, and Write instead is always
+/// there.
+({String title, String line, KapyTalkWayOn? way})? dayCallProblem(
+  TalkStop stop,
+  TalkUsage? usage, {
+  bool canAddTime = false,
+  bool said = false,
+}) {
+  final kept = said ? 'What you said is in My day.' : '';
+  final pro = usage?.proSeconds ?? 0;
+  switch (stop) {
+    case TalkStop.ended || TalkStop.replaced:
+      return null;
+    case TalkStop.offline || TalkStop.notNow:
+      return (
+        title: 'Kapy can’t be reached right now',
+        line: '',
+        way: KapyTalkWayOn.again,
+      );
+    case TalkStop.lost:
+      return (
+        title: 'The call was cut off',
+        line: kept,
+        way: KapyTalkWayOn.again,
+      );
+    case TalkStop.usedUp when usage?.period == TalkPeriod.trial:
+      return (
+        title: 'Your trial’s talk time is used up',
+        line: pro > 0
+            ? 'Pro comes with ${talkTimeLength(Duration(seconds: pro))} of '
+                  'talk time.'
+            : '',
+        way: KapyTalkWayOn.pro,
+      );
+    case TalkStop.usedUp:
+      return (
+        title: 'Your talk time is used up',
+        line: canAddTime ? 'Add talk time to keep talking.' : '',
+        way: canAddTime ? KapyTalkWayOn.addTime : null,
+      );
+    case TalkStop.tooLong || TalkStop.quiet:
+      return (
+        title: stop == TalkStop.quiet
+            ? 'The call ended after a ten-minute pause'
+            : 'That call ran as long as a call can',
+        line: kept,
+        way: KapyTalkWayOn.newTalk,
+      );
+    case TalkStop.microphoneDenied ||
+        TalkStop.noMicrophone ||
+        TalkStop.signedOut ||
+        TalkStop.proNeeded ||
+        TalkStop.elsewhere ||
+        TalkStop.notOffered:
+      final said = kapyTalkProblem(
+        stop,
+        usage,
+        canAddTime: canAddTime,
+        typed: false,
+      );
+      if (said == null) return null;
+      return (title: said.title, line: said.line.trim(), way: said.way);
+  }
+}
+
+/// The words on a [KapyTalkWayOn]'s button in a call from the day's
+/// question.
+String dayCallWayLabel(KapyTalkWayOn way) => switch (way) {
+  KapyTalkWayOn.newTalk => 'Call again',
+  KapyTalkWayOn.pro => 'Get Pro',
+  _ => kapyTalkWayLabel(way),
+};
 
 /// The words on a [KapyTalkWayOn]'s button.
 String kapyTalkWayLabel(KapyTalkWayOn way) => switch (way) {
@@ -307,9 +387,23 @@ class _KapyTalkViewState extends State<KapyTalkView> {
       final talk = widget.talk;
       final lines = talk.lines;
       final stop = talk.stopped;
+      final day = talk.opening == TalkOpening.day;
       final problem = stop == null
           ? null
+          : day
+          ? dayCallProblem(
+              stop,
+              talk.usage,
+              canAddTime: widget.canAddTime,
+              said: dayCallWords(lines).isNotEmpty,
+            )
           : kapyTalkProblem(stop, talk.usage, canAddTime: widget.canAddTime);
+      // With no connection, writing still works and calling again mostly
+      // doesn't: Write instead is the main way on, Try again the quiet one.
+      final writeFirst =
+          day &&
+          problem?.way == KapyTalkWayOn.again &&
+          (stop == TalkStop.offline || stop == TalkStop.notNow);
       _follow(
         lines.fold<int>(0, (sum, line) => sum + line.text.length + 1) +
             talk.hearing.length,
@@ -345,7 +439,7 @@ class _KapyTalkViewState extends State<KapyTalkView> {
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 2),
               child: Text(
-                widget.about ?? first ?? 'Talk with Kapy',
+                day ? checkInTitle : widget.about ?? first ?? 'Talk with Kapy',
                 key: const ValueKey('kapy-talk-title'),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -367,7 +461,9 @@ class _KapyTalkViewState extends State<KapyTalkView> {
                 const SizedBox(width: 4),
                 Flexible(
                   child: Text(
-                    widget.about == null
+                    day
+                        ? 'Talking · ${Note.dayEntryTitle}'
+                        : widget.about == null
                         ? 'Talking · All notes'
                         : 'Talking · This note',
                     key: const ValueKey('kapy-talk-reads'),
@@ -401,7 +497,12 @@ class _KapyTalkViewState extends State<KapyTalkView> {
                   ),
           ),
           if (problem?.way case final way?)
-            _WayOn(way: way, onWayOn: widget.onWayOn)
+            _WayOn(
+              way: way,
+              onWayOn: widget.onWayOn,
+              day: day,
+              onWrite: writeFirst ? widget.onType : null,
+            )
           else if (problem == null)
             AnimatedOpacity(
               opacity: _choosingSpeed ? 0 : 1,
@@ -415,12 +516,30 @@ class _KapyTalkViewState extends State<KapyTalkView> {
               crossAxisAlignment: CrossAxisAlignment.start,
               spacing: 12,
               children: [
-                _CallButton(
-                  key: const ValueKey('kapy-talk-type'),
-                  caption: problem == null ? 'Type' : 'Type instead',
-                  onPressed: widget.onType,
-                  child: _mark(context, KapyIcons.keyboardOutlined),
-                ),
+                if (writeFirst)
+                  _CallButton(
+                    key: const ValueKey('kapy-talk-way-again'),
+                    caption: dayCallWayLabel(KapyTalkWayOn.again),
+                    onPressed: () => widget.onWayOn(KapyTalkWayOn.again),
+                    child: _mark(context, KapyIcons.refreshRounded),
+                  )
+                else
+                  _CallButton(
+                    key: const ValueKey('kapy-talk-type'),
+                    caption: switch ((day, problem == null)) {
+                      (true, true) => 'Write',
+                      (true, false) => 'Write instead',
+                      (false, true) => 'Type',
+                      (false, false) => 'Type instead',
+                    },
+                    onPressed: widget.onType,
+                    child: _mark(
+                      context,
+                      day
+                          ? KapyIcons.pencilEditRounded
+                          : KapyIcons.keyboardOutlined,
+                    ),
+                  ),
                 if (stop == null) ...[
                   _CallButton(
                     key: const ValueKey('kapy-talk-mute'),
@@ -642,7 +761,9 @@ class _Where extends StatelessWidget {
       ),
       TalkPhase.paused => (
         KapyIcon(KapyIcons.pauseRounded, size: 28, color: palette.textPrimary),
-        talk.pausedForCall ? 'Paused for your call' : 'Paused. Speak to carry on',
+        talk.pausedForCall
+            ? 'Paused for your call'
+            : 'Paused. Speak to carry on',
       ),
       TalkPhase.ended => (const SizedBox.shrink(), ''),
     };
@@ -784,16 +905,18 @@ class _Problem extends StatelessWidget {
               weight: FontWeight.w600,
             ),
           ),
-          const SizedBox(height: 6),
-          Text(
-            problem.line,
-            style: TextRole.row.inColor(
-              palette.textSecondary,
-              weight: AppWeight.regular,
-              line: 20,
-              touch: false,
+          if (problem.line.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              problem.line,
+              style: TextRole.row.inColor(
+                palette.textSecondary,
+                weight: AppWeight.regular,
+                line: 20,
+                touch: false,
+              ),
             ),
-          ),
+          ],
         ],
       ),
     );
@@ -802,10 +925,21 @@ class _Problem extends StatelessWidget {
 
 /// The one way on from what stopped the talk, always in view.
 class _WayOn extends StatelessWidget {
-  const _WayOn({required this.way, required this.onWayOn});
+  const _WayOn({
+    required this.way,
+    required this.onWayOn,
+    this.day = false,
+    this.onWrite,
+  });
 
   final KapyTalkWayOn way;
   final ValueChanged<KapyTalkWayOn> onWayOn;
+
+  /// Worded for a call from the day's question.
+  final bool day;
+
+  /// In its place, Write instead, for a call that couldn't reach Kapy.
+  final VoidCallback? onWrite;
 
   @override
   Widget build(BuildContext context) {
@@ -815,8 +949,12 @@ class _WayOn extends StatelessWidget {
       child: SizedBox(
         height: 24 + MediaQuery.textScalerOf(context).scale(20),
         child: TextButton(
-          key: ValueKey('kapy-talk-way-${way.name}'),
-          onPressed: () => onWayOn(way),
+          key: ValueKey(
+            onWrite == null
+                ? 'kapy-talk-way-${way.name}'
+                : 'kapy-talk-write-instead',
+          ),
+          onPressed: onWrite ?? () => onWayOn(way),
           style: TextButton.styleFrom(
             backgroundColor: palette.totalPillBackground,
             foregroundColor: palette.totalPillText,
@@ -826,7 +964,13 @@ class _WayOn extends StatelessWidget {
               touch: false,
             ),
           ),
-          child: Text(kapyTalkWayLabel(way)),
+          child: Text(
+            onWrite != null
+                ? 'Write instead'
+                : day
+                ? dayCallWayLabel(way)
+                : kapyTalkWayLabel(way),
+          ),
         ),
       ),
     );
@@ -1035,58 +1179,86 @@ class _SpeedChoice extends StatelessWidget {
 }
 
 /// What talking does, what leaves the device and what is kept, shown before
-/// the first talk (V1). True for Start talking.
-Future<bool> showKapyTalkIntro(BuildContext context) async {
+/// the first talk (V1). True for Start talking. With [day], before the
+/// first call from the day's question, in its terms: it reads no notes and
+/// keeps what was said in My day, not in Chats.
+Future<bool> showKapyTalkIntro(BuildContext context, {bool day = false}) async {
   final start = await showSheetOrDialog<bool>(
     context,
-    builder: (asSheet) => _TalkIntro(sheet: asSheet),
+    builder: (asSheet) => _TalkIntro(sheet: asSheet, day: day),
   );
   return start ?? false;
 }
 
 class _TalkIntro extends StatelessWidget {
-  const _TalkIntro({required this.sheet});
+  const _TalkIntro({required this.sheet, this.day = false});
 
   final bool sheet;
+  final bool day;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final device = AppPlatform.isMobile ? thisDeviceWord : 'computer';
-    final points = [
-      (
-        KapyIcons.micRounded,
-        'Listens only while this is open',
-        'The mic stays on from Start talking until you end, so you can cut '
-            'in. You can mute it any time.',
-      ),
-      (
-        KapyIcons.shieldOutlined,
-        'What leaves this $device',
-        'Your voice and the notes Kapy needs leave this $device so Kapy can '
-            'understand you and answer out loud. They’re sent only for that, '
-            'and Kapy doesn’t keep your voice. Hidden notes are used only '
-            'while Hidden Notes is open.',
-      ),
-      (
-        KapyIcons.chatOutlined,
-        'The words stay with you',
-        'Each talk is saved as words in Chats. The sound isn’t saved.',
-      ),
-    ];
+    final points = day
+        ? [
+            (
+              KapyIcons.micRounded,
+              'Listens only during the call',
+              'The mic stays on until you end the call. You can mute it any '
+                  'time.',
+            ),
+            (
+              KapyIcons.shieldOutlined,
+              'What leaves this $device',
+              'Your voice leaves this $device so Kapy can understand you and '
+                  'answer out loud. It’s sent only for that, and Kapy doesn’t '
+                  'keep it. Kapy reads none of your notes.',
+            ),
+            (
+              KapyIcons.noteOutlined,
+              'The words stay with you',
+              'What you say goes into My day, in your own words. The sound '
+                  'isn’t saved.',
+            ),
+          ]
+        : [
+            (
+              KapyIcons.micRounded,
+              'Listens only while this is open',
+              'The mic stays on from Start talking until you end, so you can cut '
+                  'in. You can mute it any time.',
+            ),
+            (
+              KapyIcons.shieldOutlined,
+              'What leaves this $device',
+              'Your voice and the notes Kapy needs leave this $device so Kapy can '
+                  'understand you and answer out loud. They’re sent only for that, '
+                  'and Kapy doesn’t keep your voice. Hidden notes are used only '
+                  'while Hidden Notes is open.',
+            ),
+            (
+              KapyIcons.chatOutlined,
+              'The words stay with you',
+              'Each talk is saved as words in Chats. The sound isn’t saved.',
+            ),
+          ];
     final body = Column(
       key: const ValueKey('kapy-talk-intro'),
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          'Talk with Kapy',
+          day ? 'Call Kapy' : 'Talk with Kapy',
           style: handTitle(size: 26, line: 32, color: palette.textPrimary),
         ),
         const SizedBox(height: 12),
         Text(
-          'Ask out loud and hear the answer. Talk it through, cut in any '
-          'time, and ask Kapy to add tasks or change notes.',
+          day
+              ? 'Tell Kapy about your day out loud. Kapy listens, and asks a '
+                    'question or two.'
+              : 'Ask out loud and hear the answer. Talk it through, cut in any '
+                    'time, and ask Kapy to add tasks or change notes.',
           style: TextRole.body.inColor(
             palette.textSecondary,
             line: 22,
@@ -1139,9 +1311,9 @@ class _TalkIntro extends StatelessWidget {
           ),
         ],
         const SizedBox(height: 28),
-        const _SheetButtons(
-          primary: 'Start talking',
-          primaryKey: ValueKey('kapy-talk-intro-start'),
+        _SheetButtons(
+          primary: day ? 'Call Kapy' : 'Start talking',
+          primaryKey: const ValueKey('kapy-talk-intro-start'),
           icon: KapyIcons.callOutlined,
         ),
       ],
