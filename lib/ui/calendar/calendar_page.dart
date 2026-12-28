@@ -915,7 +915,9 @@ class _PageTaken extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        Offstage(child: TickerMode(enabled: false, child: under)),
+        Offstage(
+          child: ExcludeFocus(child: TickerMode(enabled: false, child: under)),
+        ),
         KapyBarGround(
           color: palette.sidebarBackground,
           child: ColoredBox(

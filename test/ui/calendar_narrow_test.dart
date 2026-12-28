@@ -563,4 +563,32 @@ void main() {
     }
     expect(seen[600]!.$1, lessThan(4));
   }, variant: onMac);
+
+  for (final view in CalendarView.values) {
+    testWidgets('in ${view.name} at 400, Tab from the pane that takes the page '
+        'never reaches the view hidden under it', (tester) async {
+      final (:memory, log: _, times: _) = await pumpCalendarPage(
+        tester,
+        view: view,
+        size: const Size(400, 1000),
+        sidebar: false,
+      );
+      memory.pickOnPage(const TaskPick('call:Send the deck'));
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 40; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        final focused = FocusManager.instance.primaryFocus?.context;
+        if (focused == null) continue;
+        var hidden = false;
+        focused.visitAncestorElements((element) {
+          final widget = element.widget;
+          if (widget is Offstage && widget.offstage) hidden = true;
+          return !hidden;
+        });
+        expect(hidden, isFalse, reason: 'Tab ${i + 1}: $focused');
+      }
+      expect(memory.pagePick, isNotNull);
+    }, variant: onMac);
+  }
 }
