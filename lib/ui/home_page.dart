@@ -7775,7 +7775,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _pinnedOnly = false;
     _clearFilter();
     _picks.clear();
-    if (space == LibrarySpace.notes) _foldersHeading = false;
+    if (space == LibrarySpace.notes) {
+      _foldersHeading = false;
+      _forgetPhoneLevels();
+    }
     _openSpace(space);
   }
 
@@ -8018,7 +8021,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// notebook it sat in, or to Notes. What was inside it moves up with it.
   void _leaveDeleted(Folder folder) {
     if (_phoneFolder != folder.id) return;
-    if (_phoneOverPlace) return _leaveNotebooksLevel();
+    // The store has let it go by now, so the page it was opened from,
+    // rather than whether it still shows, says it was one level in.
+    if (_windowLayout == WindowLayout.phone && _phoneUnder != null) {
+      return _leaveNotebooksLevel();
+    }
     if (widget.folders!.tree.byId(folder.parentId ?? '') != null) {
       return setState(() => _phoneFolder = folder.parentId);
     }
@@ -8071,19 +8078,23 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void _openNotebookFromPage(String folderId) {
     if (_windowLayout != WindowLayout.phone) return _openNotebook(folderId);
     _closePhonePage();
+    final _PhonePlace under;
+    final List<String> trail;
     if (_phoneOverPlace) {
       final shown = _phoneFolder!;
       if (shown == folderId) return;
-      _phoneTrail = [..._phoneTrail, shown];
+      under = _phoneUnder!;
+      trail = [..._phoneTrail, shown];
     } else {
-      final here = _phonePlaceHere;
-      if (here.space == LibrarySpace.notes && here.folder == folderId) return;
-      _phoneUnder = here;
-      _phoneTrail = const [];
+      under = _phonePlaceHere;
+      if (under.space == LibrarySpace.notes && under.folder == folderId) return;
+      trail = const [];
     }
     if (_drawingsOnly || _sharedPage || _specialMode) {
       _showSpace(LibrarySpace.notes);
     }
+    _phoneUnder = under;
+    _phoneTrail = trail;
     setState(() {
       _phoneTab = PhoneTab.notes;
       _tasksMode = false;
@@ -11286,14 +11297,18 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// titles turn between; with [root] false, the level opened from it.
   Widget _phoneNotesTab({required bool root}) {
     // A phone's tab shows the place the sidebar picked: All notes, or
-    // Drawings, Shared or a notebook in its place (see [_asPhoneRoot]).
+    // Drawings, Shared or a notebook in its place (see [_asPhoneRoot]), with
+    // All notes kept built under it, so it comes back as it was left.
+    final regular = _windowLayout == WindowLayout.regular;
     final folders = _foldersHeading;
-    final notesPage = !folders
+    final notesPage = !folders || (root && !regular)
         ? _asHeading(
             folders: false,
-            () => KeyedSubtree(
-              key: const ValueKey('phone-notes-turn'),
-              child: _phoneNotes(root: root),
+            () => _asAllNotes(
+              () => KeyedSubtree(
+                key: const ValueKey('phone-notes-turn'),
+                child: _phoneNotes(root: root),
+              ),
             ),
           )
         : null;
@@ -11416,6 +11431,24 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       return build();
     } finally {
       _foldersHeadingShown = heading;
+    }
+  }
+
+  /// Draws [build] as a phone's All notes, whatever place the sidebar
+  /// picked: no Drawings, Shared or notebook.
+  T _asAllNotes<T>(T Function() build) {
+    final drawings = _drawingsOnly;
+    final tab = _sidebarTab;
+    final folder = _phoneFolder;
+    _drawingsOnly = false;
+    _sidebarTab = SidebarTab.mine;
+    _phoneFolder = null;
+    try {
+      return build();
+    } finally {
+      _drawingsOnly = drawings;
+      _sidebarTab = tab;
+      _phoneFolder = folder;
     }
   }
 

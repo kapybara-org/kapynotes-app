@@ -16097,9 +16097,10 @@ void main() {
         await tester.pumpAndSettle();
         expect(list().pixels, scrolled);
 
-        // Drawings, from the sidebar, is a page over Notes.
+        // Drawings, from the sidebar, takes Notes' place, and All notes
+        // comes back from it as it was left (KAP-1046).
         await openPhoneDrawings(tester);
-        await tester.tap(find.byKey(const ValueKey('page-back')));
+        await tester.tap(barNotes);
         await tester.pumpAndSettle();
         expect(list().pixels, scrolled);
       });
@@ -16139,7 +16140,7 @@ void main() {
 
         await openPhoneDrawings(tester);
         expect(highlighted(), PhoneTab.notes);
-        await tester.tap(find.byKey(const ValueKey('page-back')));
+        await tester.tap(barNotes);
         await tester.pumpAndSettle();
         await filterByTag(tester, tags);
 
@@ -16195,7 +16196,10 @@ void main() {
         expect(tasksPage, findsOneWidget);
       });
 
-      testWidgets('a swipe on Drawings stays on Drawings', (tester) async {
+      testWidgets("a swipe on Drawings turns the tab, as Drawings takes "
+          "Notes' place, and Notes comes back on Drawings (KAP-1046)", (
+        tester,
+      ) async {
         await pumpHome(tester);
         await openPhoneDrawings(tester);
 
@@ -16203,6 +16207,9 @@ void main() {
         await tester.drag(title, const Offset(-120, 0));
         await tester.pumpAndSettle();
         expect(sidebar, findsNothing);
+        expect(tasksPage, findsOneWidget);
+        await tester.tap(barNotes);
+        await tester.pumpAndSettle();
         expect(tasksPage, findsNothing);
         expect(tester.widget<Text>(title).data, 'Drawings');
       });
@@ -16619,10 +16626,11 @@ void main() {
         expect(groceries, findsOneWidget);
       });
 
-      testWidgets('on an iPhone, a swipe in from the left edge takes a '
-          'notebook, and Drawings, back to Notes, and on Notes opens the '
-          'sidebar', (tester) async {
+      testWidgets('on an iPhone, a swipe in from the left edge opens the '
+          'sidebar on a notebook from it, on Drawings and on Notes, as each '
+          "takes Notes' place (KAP-1046)", (tester) async {
         await pumpFolders(tester);
+        final sidebarRow = find.byKey(ValueKey('sidebar-notebook-${work.id}'));
         Future<void> swipe(Finder row) async {
           await tester.dragFrom(
             Offset(2, tester.getCenter(row).dy),
@@ -16633,18 +16641,21 @@ void main() {
 
         await openFolder(tester, work);
         await swipe(brief);
-        expect(page(work), findsNothing);
-        expect(home, findsOneWidget);
+        expect(sidebarRow.hitTestable(), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(page(work), findsOneWidget);
         expect(lit(tester), PhoneTab.notes);
 
         await openPhoneDrawings(tester);
         await swipe(find.text('Deck flow'));
-        expect(title, findsNothing);
-        expect(home, findsOneWidget);
+        expect(sidebarRow.hitTestable(), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(title, findsOneWidget);
         expect(lit(tester), PhoneTab.notes);
 
-        // Notes is the first tab, with no level to go back to, so a drag
-        // right from its edge pulls the sidebar out.
+        await tap(tester, barNotes);
         await swipe(groceries);
         expect(
           find.byKey(ValueKey('sidebar-notebook-${work.id}')).hitTestable(),
@@ -16664,9 +16675,9 @@ void main() {
         final palette = tester.element(title).palette;
 
         final heading = tester.widget<Text>(title).style!;
-        expect(heading.fontFamily, AppFonts.ui);
-        expect(heading.fontSize, 26);
-        expect(heading.height, 32 / 26);
+        expect(heading.fontFamily, AppFonts.hand);
+        expect(heading.fontSize, 30);
+        expect(heading.height, 36 / 30);
         expect(heading.color, palette.textHeading);
         final count = tester
             .widget<Text>(
@@ -17087,10 +17098,14 @@ void main() {
         );
       });
 
-      testWidgets('a nested notebook opens from the sidebar with its notes; '
-          'its arrow and Back go up a notebook at a time, then to Notes', (
+      testWidgets('a nested notebook opens from the sidebar with its notes, '
+          "in Notes' place; opened card by card instead, its arrow and Back "
+          'go back a notebook at a time, then to Notes (KAP-1046)', (
         tester,
       ) async {
+        final back = find.byKey(const ValueKey('page-back'));
+        Finder card(Folder folder) =>
+            find.byKey(ValueKey('page-notebook-${folder.id}'));
         await pumpFolders(tester);
         await openFolder(tester, acme);
         expect(page(acme), findsOneWidget);
@@ -17098,8 +17113,15 @@ void main() {
         expect(brief, findsOneWidget);
         expect(groceries, findsNothing);
         expect(lit(tester), PhoneTab.notes);
+        expect(back, findsNothing);
+        expect(menu, findsOneWidget);
 
-        await tap(tester, find.byKey(const ValueKey('page-back')));
+        await openFolder(tester, work);
+        await tap(tester, card(clients));
+        await tap(tester, card(acme));
+        expect(page(acme), findsOneWidget);
+        expect(menu, findsNothing);
+        await tap(tester, back);
         expect(page(acme), findsNothing);
         expect(page(clients), findsOneWidget);
         expect(titleOf(tester), 'Clients');
@@ -17107,6 +17129,7 @@ void main() {
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
         expect(page(work), findsOneWidget);
+        expect(back, findsNothing);
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
         expect(page(work), findsNothing);
@@ -17128,17 +17151,17 @@ void main() {
         expect(home, findsOneWidget);
       });
 
-      testWidgets('Drawings opens from the sidebar with Notes still lit; its '
-          "arrow, Back and the bar's Notes go to Notes", (tester) async {
+      testWidgets('Drawings opens from the sidebar in Notes\' place with Notes '
+          "still lit, ☰ and no arrow; Back and the bar's Notes go to Notes", (
+        tester,
+      ) async {
         await pumpFolders(tester);
         await openPhoneDrawings(tester);
         expect(titleOf(tester), 'Drawings');
         expect(find.byType(PhoneDrawingRowFace), findsOneWidget);
         expect(lit(tester), PhoneTab.notes);
-
-        await tap(tester, find.byKey(const ValueKey('page-back')));
-        expect(home, findsOneWidget);
-        expect(find.byType(PhoneDrawingRowFace), findsNothing);
+        expect(find.byKey(const ValueKey('page-back')), findsNothing);
+        expect(menu, findsOneWidget);
 
         await openPhoneDrawings(tester);
         expect(titleOf(tester), 'Drawings');
@@ -17174,7 +17197,7 @@ void main() {
             ),
             findsOneWidget,
           );
-          await tap(tester, find.byKey(const ValueKey('page-back')));
+          await tap(tester, barNotes);
         }
       });
 
@@ -17237,7 +17260,7 @@ void main() {
         expect(cards, findsNothing);
         expect(listedPinned('Pinned note'), 6);
 
-        await tap(tester, find.byKey(const ValueKey('page-back')));
+        await tap(tester, barNotes);
         await openPhoneDrawings(tester);
         expect(titleOf(tester), 'Drawings');
         expect(viewAll, findsNothing);
@@ -17582,7 +17605,7 @@ void main() {
     });
 
     testWidgets(
-      'Drawings from the sidebar reads "← Drawings" with its count and S, '
+      'Drawings from the sidebar reads "☰ Drawings" with its count and S, '
       'no underline, then Recent, with Pinned only once something is',
       (tester) async {
         final drawings = [
@@ -17606,9 +17629,10 @@ void main() {
 
         await openPhoneDrawings(tester);
         final header = find.byType(PhoneListTitle);
-        final back = find.byKey(const ValueKey('page-back'));
+        final menu = find.byKey(const ValueKey('sidebar-menu'));
         final account = find.byKey(const ValueKey('phone-account'));
-        expect(find.descendant(of: header, matching: back), findsOneWidget);
+        expect(find.descendant(of: header, matching: menu), findsOneWidget);
+        expect(find.byKey(const ValueKey('page-back')), findsNothing);
         expect(
           tester
               .widget<Text>(find.byKey(const ValueKey('phone-list-title')))
@@ -20889,6 +20913,7 @@ void main() {
 
     final homeTitle = find.byKey(const ValueKey('home-title-notes'));
     late Folder work;
+    late FolderStore notebooks;
 
     // Each level opened over its tab's own page, with what shows the level
     // and what shows the page under it.
@@ -20897,10 +20922,12 @@ void main() {
         await viewAllPinned(tester);
         return (find.byKey(const ValueKey('pinned-page')), homeTitle);
       },
+      // A notebook from its pinned card on Notes is one level in; one from
+      // the sidebar takes Notes' place instead (KAP-1046).
       'a folder': (tester) async {
-        await tester.tap(find.byKey(const ValueKey('sidebar-menu')));
+        notebooks.setPinned(work.id, pinned: true);
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(ValueKey('sidebar-notebook-${work.id}')));
+        await tester.tap(find.byKey(ValueKey('pinned-notebook-${work.id}')));
         await tester.pumpAndSettle();
         return (find.byKey(ValueKey('phone-folder-${work.id}')), homeTitle);
       },
@@ -20931,6 +20958,7 @@ void main() {
       await folders.load();
       work = folders.create('Work')!;
       folders.file([brief.id], work.id);
+      notebooks = folders;
       await pumpApp(tester, size: const Size(393, 852), folders: folders);
       await showNotesList(tester);
       final (shown, under) = await levels[level]!(tester);
@@ -21969,11 +21997,9 @@ void main() {
       await tester.tap(find.byKey(ValueKey('sidebar-notebook-${work.id}')));
       await tester.pumpAndSettle();
       expectWhole('a notebook');
-      await tester.pageBack();
-      await tester.pumpAndSettle();
       await openPhoneDrawings(tester);
       expectWhole('Drawings');
-      await tester.pageBack();
+      await tester.tap(find.byKey(const ValueKey('bar-notes')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('bar-tasks')));
       await tester.pumpAndSettle();

@@ -1464,6 +1464,54 @@ void main() {
       await _tap(tester, find.byKey(const ValueKey('notebook-delete-confirm')));
       expect(_page(work), findsOneWidget);
     });
+
+    testWidgets('deleting a notebook opened one level in from the page of '
+        "one the sidebar picked goes back to that page, with ☰ and no ← "
+        '(KAP-1046)', (tester) async {
+      final back = find.byKey(const ValueKey('page-back'));
+      await _pump(tester);
+      await _openPage(tester, work);
+      expect(_menu, findsOneWidget);
+      await _tap(tester, find.byKey(ValueKey('page-notebook-${clients.id}')));
+      expect(back, findsOneWidget);
+      await _tap(tester, _more);
+      await _tap(tester, _item('delete', clients));
+      await _tap(tester, find.byKey(const ValueKey('notebook-delete-confirm')));
+      expect(_page(work), findsOneWidget);
+      expect(back, findsNothing, reason: "Work took Notes' place");
+      expect(_menu, findsOneWidget);
+    });
+
+    testWidgets('deleting a notebook found from Drawings goes back to '
+        'Drawings, where it was opened from (KAP-1046)', (tester) async {
+      await _pump(tester);
+      await _open(tester);
+      await _tap(tester, find.byKey(const ValueKey('sidebar-place-drawings')));
+      await _tap(tester, find.byKey(const ValueKey('kapy-ask-bar')));
+      await tester.enterText(
+        find.byKey(const ValueKey('kapy-ask-field')),
+        'trips',
+      );
+      await tester.pumpAndSettle();
+      await _tap(
+        tester,
+        find.descendant(
+          of: find.byKey(const ValueKey('kapy-ask-box')),
+          matching: find.byKey(const ValueKey('command-menu-row-Trips')),
+        ),
+      );
+      expect(_page(trips), findsOneWidget);
+      await _tap(tester, _more);
+      await _tap(tester, _item('delete', trips));
+      await _tap(tester, find.byKey(const ValueKey('notebook-delete-confirm')));
+      expect(_page(trips), findsNothing);
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('phone-list-title')))
+            .data,
+        'Drawings',
+      );
+    });
   });
 
   group('dragging a notebook', () {
