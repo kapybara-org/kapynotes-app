@@ -26,9 +26,10 @@ import 'tasks/task_marks.dart' show metaStyle, uiStyle;
 /// opens.
 ///
 /// It waits for the pointer to come to rest on a row for [rest], so a sweep
-/// down the list shows nothing, and then appears beside the list's right
-/// edge, level with the row, over the page. While one shows, or for [warm]
-/// after it closes, the next row's shows at once. It is painted in the
+/// down the list or a pointer passing on its way to the page shows nothing,
+/// and then appears beside the list's right edge, level with the row, over
+/// the page. While one shows, or for [warm] after it closes, the next row's
+/// shows at once, until the pointer leaves the list. It is painted in the
 /// overlay and takes no pointer, focus or semantics, so nothing under it
 /// moves and every click, scroll and hover reaches what it covers. It goes
 /// at once when the pointer leaves the row and on any press, scroll, key,
@@ -60,7 +61,7 @@ class NotePreview extends StatefulWidget {
   final BlobStore? images;
 
   /// How long the pointer rests on a row before its card shows.
-  static const rest = Duration(milliseconds: 100);
+  static const rest = Duration(milliseconds: 700);
 
   /// How long after a card closes the next one still shows at once.
   static const warm = Duration(milliseconds: 300);
@@ -493,9 +494,16 @@ class _NotePreviewState extends State<NotePreview>
   @override
   Widget build(BuildContext context) => _NotePreviewScope(
     state: this,
-    child: NotificationListener<ScrollNotification>(
-      onNotification: _onScroll,
-      child: widget.child,
+    child: MouseRegion(
+      opaque: false,
+      onExit: (_) {
+        _hovered = null;
+        _hide(warm: false);
+      },
+      child: NotificationListener<ScrollNotification>(
+        onNotification: _onScroll,
+        child: widget.child,
+      ),
     ),
   );
 }

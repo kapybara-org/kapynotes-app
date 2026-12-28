@@ -1419,7 +1419,9 @@ void main() {
     final pointer = await tester.createGesture(kind: mouse);
     await pointer.addPointer(location: spot - const Offset(24, 0));
     await pointer.moveTo(spot);
-    await Future<void>.delayed(const Duration(milliseconds: 600));
+    await Future<void>.delayed(
+      NotePreview.rest + const Duration(milliseconds: 500),
+    );
     await tester.pumpAndSettle();
     expect(card, findsOneWidget);
     expect(
