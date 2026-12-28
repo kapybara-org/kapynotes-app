@@ -242,7 +242,7 @@ extension _NotesSection on _SettingsDialogState {
           'Adds a dated line when a new day begins',
           value: prefs.dailySeparatorsEnabled,
           onChanged: (value) => prefs.dailySeparatorsEnabled = value,
-          byDefault: true,
+          byDefault: false,
           keywords: [
             'daily separators',
             'date',

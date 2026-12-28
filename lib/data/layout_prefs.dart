@@ -12,6 +12,8 @@ import '../core/system_region.dart';
 import 'check_in_prefs.dart';
 import 'daily_separator.dart';
 import 'local_store.dart';
+import 'notes_store.dart';
+import 'onboarding.dart';
 import 'time_zones.dart';
 
 /// How the user wants grouped numbers written, including deferring to the
@@ -374,6 +376,24 @@ class LayoutPrefs extends ChangeNotifier {
   bool readyToTypeOnOpenFor({required bool phone}) =>
       _readyToTypeOnOpen ?? !phone;
   bool get dailySeparatorsEnabled => _dailySeparatorsEnabled;
+
+  /// A date line each day: off on a new install, and on, as it always was,
+  /// on one that had the app before and never turned it off. Settled and kept
+  /// on the first launch that asks, before the welcome note makes a new
+  /// install look like an old one.
+  bool _readDailySeparators() {
+    if (_store.read<bool>(_dailySeparatorsKey) case final chosen?) {
+      return chosen;
+    }
+    final before = [
+      Onboarding.storeKey,
+      NotesStore.storeKey,
+      NotesStore.legacyStoreKey,
+    ].any((key) => _store.read<Object>(key) != null);
+    _store.putNow(_dailySeparatorsKey, before);
+    return before;
+  }
+
   bool get spellCheckEnabled => _spellCheckEnabled;
 
   /// Name new notes from what is in them, where a model on the device can.
@@ -639,7 +659,7 @@ class LayoutPrefs extends ChangeNotifier {
     );
     _windowPosition = _readWindowPosition();
     _readyToTypeOnOpen = _store.read<bool>(_readyToTypeOnOpenKey);
-    _dailySeparatorsEnabled = _store.read<bool>(_dailySeparatorsKey) ?? true;
+    _dailySeparatorsEnabled = _readDailySeparators();
     _spellCheckEnabled = _store.read<bool>(_spellCheckKey) ?? true;
     _autoTitlesEnabled =
         _store.read<bool>(_autoTitlesKey) ?? autoTitlesByDefault;

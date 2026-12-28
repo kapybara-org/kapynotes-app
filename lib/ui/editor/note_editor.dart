@@ -12404,11 +12404,7 @@ class _DailySeparatorFormatter extends TextInputFormatter {
     }
 
     final separated = pendingSeparatorLine == null
-        ? DailySeparator.append(
-            value.text,
-            previousEdit,
-            displayTime: displayTime,
-          )
+        ? DailySeparator.append(value.text, editedAt, displayTime: displayTime)
         : DailySeparator.appendLine(value.text, pendingSeparatorLine);
     _pendingSeparatorLine = null;
     if (separated == value.text) return value;
@@ -12456,7 +12452,7 @@ class _DailySeparatorFormatter extends TextInputFormatter {
     final separated = pendingSeparatorLine == null
         ? DailySeparator.append(
             oldValue.text,
-            previousEdit,
+            editedAt,
             displayTime: displayTime,
           )
         : DailySeparator.appendLine(oldValue.text, pendingSeparatorLine);

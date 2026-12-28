@@ -52,13 +52,38 @@ void main() {
     expect(prefs.resultsVisible, isTrue);
     expect(prefs.hiddenFolderVisible, isTrue);
     expect(prefs.readyToTypeOnOpen, isTrue);
-    expect(prefs.dailySeparatorsEnabled, isTrue);
+    expect(prefs.dailySeparatorsEnabled, isFalse);
     expect(prefs.spellCheckEnabled, isTrue);
     expect(prefs.writingFont, WritingFont.clean);
     expect(prefs.editorTextScale, LayoutPrefs.defaultEditorTextScale);
     expect(prefs.appTextSize, AppTextSize.standard);
     expect(prefs.transparencyEnabled, isFalse);
     expect(prefs.timeZoneId, isNull);
+  });
+
+  test('a date line each day is off on a new install, and stays on where '
+      'the app was used before and never turned it off (KAP-1049)', () {
+    final fresh = _MemoryStore();
+    expect((LayoutPrefs(fresh)..load()).dailySeparatorsEnabled, isFalse);
+    // Kept, so the welcome note this install makes next changes nothing.
+    fresh.data['onboarding.v1'] = 1;
+    expect((LayoutPrefs(fresh)..load()).dailySeparatorsEnabled, isFalse);
+
+    for (final key in ['onboarding.v1', 'notes.v2', 'notes.v1']) {
+      final before = _MemoryStore()
+        ..data[key] = key == 'onboarding.v1' ? 1 : [];
+      expect(
+        (LayoutPrefs(before)..load()).dailySeparatorsEnabled,
+        isTrue,
+        reason: key,
+      );
+      expect(before.data['dailySeparators.v1'], isTrue);
+    }
+
+    final turnedOff = _MemoryStore()
+      ..data['notes.v2'] = []
+      ..data['dailySeparators.v1'] = false;
+    expect((LayoutPrefs(turnedOff)..load()).dailySeparatorsEnabled, isFalse);
   });
 
   test('window, divider, and daily-section preferences survive reload', () {

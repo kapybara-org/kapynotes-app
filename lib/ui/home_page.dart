@@ -2237,7 +2237,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
     return DailySeparator.append(
       note.body,
-      note.updatedAt,
+      now,
       displayTime: widget.prefs.displayTime,
     );
   }

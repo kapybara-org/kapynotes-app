@@ -70,13 +70,14 @@ class DailySeparator {
     return index == null ? null : lines[index].trim();
   }
 
-  /// Appends a marker and leaves the caret-ready trailing newline in place.
-  /// Reopening before anything is typed never stacks empty sections.
+  /// Appends a marker dated [begunAt], when the words under it were begun,
+  /// and leaves the caret-ready trailing newline in place. Reopening before
+  /// anything is typed never stacks empty sections.
   static String append(
     String body,
-    DateTime lastUpdatedAt, {
+    DateTime begunAt, {
     DateTime Function(DateTime)? displayTime,
-  }) => appendLine(body, line(lastUpdatedAt, displayTime: displayTime));
+  }) => appendLine(body, line(begunAt, displayTime: displayTime));
 
   static String appendLine(String body, String separatorLine) {
     if (body.trim().isEmpty) return body;
