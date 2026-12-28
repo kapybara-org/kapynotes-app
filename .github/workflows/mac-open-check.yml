@@ -32,7 +32,7 @@ name: Mac open check
 on:
   push:
     branches:
-      - kapy116/mac-check-1390
+      - kapy116/mac-check-1390b
 
 permissions:
   actions: read
@@ -296,23 +296,6 @@ jobs:
           sudo killall tccd 2>/dev/null || true
           sleep 2
 
-          step "1.38.1 first, as a person had it before the update"
-          within 300 curl -fsSL -o /tmp/k1381.dmg https://dl.kapynotes.com/downloads/KapyNotes-1.38.1.dmg && ls -l /tmp/k1381.dmg
-          m1=$(within 120 hdiutil attach -nobrowse /tmp/k1381.dmg | awk -F'\t' '/\/Volumes\//{print $NF}' | tail -1)
-          ditto "$m1/Kapy Notes.app" "/Applications/Kapy Notes.app"; hdiutil detach "$m1" -quiet || true
-          xattr -cr "/Applications/Kapy Notes.app"
-          echo "installed: $(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "/Applications/Kapy Notes.app/Contents/Info.plist") ($(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "/Applications/Kapy Notes.app/Contents/Info.plist"))"
-          open "/Applications/Kapy Notes.app" > "$O/open1381.txt" 2>&1 & opid=$!
-          p1=""; for i in $(seq 1 30); do p1=$(pgrep -x "Kapy Notes" | head -1); [ -n "$p1" ] && within 20 /tmp/wins | grep -qE "pid=$p1[[:space:]]+layer=0" && break; sleep 1; done
-          kill "$opid" 2>/dev/null; sleep 6; echo "1.38.1 running as pid '$p1'"
-          front; if ax exact Skip >/dev/null; then echo "welcome screen; pressing Skip"; ax press Skip >/dev/null; sleep 4; fi
-          se 'set position of window 1 to {0, 31}'; sleep 1; se 'set size of window 1 to {900, 600}'; sleep 2
-          keys n "command down"; sleep 2; typed "Kept over the update"; sleep 1; code 36; typed "written in 1.38.1"; sleep 4
-          echo "1.38.1 note: $(ax find 'Kept over the update' | head -1)"; shot 0a-1.38.1-note
-          keys q "command down"; for i in $(seq 1 15); do kill -0 "$p1" 2>/dev/null || break; sleep 1; done
-          kill -0 "$p1" 2>/dev/null && { echo "1.38.1 didn't quit with ⌘Q; TERM"; kill "$p1"; sleep 3; } || echo "1.38.1 quit with ⌘Q"
-          echo "its container: $(ls ~/Library/Containers/com.kapybara.kapynotes/Data/Library/Application\ Support 2>&1 | tr '\n' ' ')"
-          rm -rf "/Applications/Kapy Notes.app"
           step "Downloading as Safari would"
           dmg=$(ls dmg/*.dmg | head -1); ls -la dmg
           if [ "$SIGNED" = yes ]; then xattr -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;$(uuidgen)" "$dmg"; else echo "SIGNED=no: an unsigned CI build, opened without the quarantine mark"; fi
@@ -373,98 +356,39 @@ jobs:
           if within 20 /tmp/wins | grep -qE "pid=$pid[[:space:]]+layer=0"; then echo "its window is on screen"; else echo "NO WINDOW of pid $pid on screen"; ok=0; fi
           after=$(reports)
           if [ "$before" != "$after" ]; then echo "NEW CRASH REPORT:"; comm -13 <(echo "$before") <(echo "$after"); ok=0; else echo "no crash report"; fi
-          step "The update over 1.38.1: the note in place (1.39.0)"
+          step "About and Settings › General, again (1.39.0)"
           after_reports=$(reports)
           r_keycode_2=Tasks; r_keycode_1=Notes
           listshown() { osa 'tell application "System Events" to tell process "Kapy Notes" to get name of every menu item of menu "View" of menu bar 1' | grep -q "Hide Notes List"; }
           lst() { listshown && echo shown || echo hidden; }
-          frontapp() { osa 'tell application "System Events" to get name of first process whose frontmost is true'; }
-          keyfocus() { osa 'tell application "System Events" to tell process "Kapy Notes" to get {role, description} of (value of attribute "AXFocusedUIElement")' | cut -c1-100; }
-          listmenu() { osa 'tell application "System Events" to tell process "Kapy Notes" to click menu item 1 of menu "View" of menu bar 1' >/dev/null; }
-          ypos() { echo "$1" | sed -E 's/.* at ([0-9-]+),([0-9-]+) ([0-9]+)x([0-9]+).*/\2/'; }
           centre() { echo "$1" | sed -E 's/.* at ([0-9-]+),([0-9-]+) ([0-9]+)x([0-9]+).*/\1 \2 \3 \4/'; }
-          clickexact() { local l x y w h; l=$(ax exact "$1" ${2:-} | head -1); [[ "$l" == exact* ]] || { echo "not on screen: $1"; return 1; }; read x y w h <<<"$(centre "$l")"; /tmp/ax at $((x + w / 2)) $((y + h / 2)); echo "clicked $l"; }
-          qfhas() { local l; l=$(ax find "$1" | head -1); [[ "$l" == found* ]] && [ "$(ypos "$l")" -gt 400 ]; }
-          qfexact() { local l; l=$(ax exact "$1" | head -1); [[ "$l" == exact* ]] && [ "$(ypos "$l")" -gt 400 ]; }
-          front; sleep 2
-          if ax exact "Get started" >/dev/null || ax exact Skip >/dev/null; then echo "THE WELCOME SCREEN CAME BACK after the update"; welcome=back; ax press Skip >/dev/null; sleep 4; else echo "no welcome screen after the update"; welcome=none; fi
-          se 'set position of window 1 to {0, 31}'; sleep 1; se 'set size of window 1 to {900, 600}'; sleep 2
-          n1=$(ax find 'Kept over the update' | head -1)
-          [[ "$n1" == found* ]] || { listshown || { listmenu; sleep 3; }; n1=$(ax find 'Kept over the update' | head -1); }
-          echo "note from 1.38.1: $n1"; shot 0b-1.39.0-note-kept
-          [[ "$n1" == found* ]] && { ax click 'Kept over the update' >/dev/null; sleep 2; echo "its text: $(ax find 'written in 1.38.1' | head -1)"; shot 0c-1.39.0-note-opened; }
-          echo "update over 1.38.1: welcome $welcome, note $([[ "$n1" == found* ]] && echo kept || echo MISSING), text $(ax find 'written in 1.38.1' >/dev/null && echo kept || echo MISSING)" | tee -a "$GITHUB_STEP_SUMMARY"
-
-          step "About and Settings › General (1.39.0)"
-          front; code 53; sleep 1; keys "," "command down"; sleep 4; shot 31-settings
-          clickexact About; sleep 3; shot 32-about
-          echo "about: $(ax find '1.39.0' | head -1)"; echo "about: $(ax find '1.39.0' | head -1 | cut -c1-120)" >> "$GITHUB_STEP_SUMMARY"
-          clickexact General; sleep 3; shot 33-general
-          echo "-- General's rows about touch or the trackpad:"; ax dump | grep -iE "touch feedback|haptic|trackpad|vibration|feel" | head -10 || true
-          ax dump | grep -iE "show the notes list|keep window on top|ready to type" | head -6
-          tp=$(ax find "trackpad" | head -1); [[ "$tp" == found* ]] || tp=$(ax find "touch feedback" | head -1); [[ "$tp" == found* ]] || tp=$(ax find "haptics" | head -1)
-          if [[ "$tp" == found* ]]; then echo "the trackpad's setting: $tp"; ax click "$(echo "$tp" | sed -E "s/^found [A-Za-z]+ '([^'|]*).*/\1/")"; sleep 3; shot 34-trackpad-click; echo "general: clicked the trackpad's setting" >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "NO trackpad, haptics or touch feedback setting in General; clicking 'Show the notes list' instead"
-            b=$(lst); clickexact "Show the notes list"; sleep 3; a=$(lst); shot 34-general-click
-            echo "general: no trackpad setting; 'Show the notes list' clicked: list $b -> $a" | tee -a "$GITHUB_STEP_SUMMARY"
-            [ "$b" != "$a" ] && { clickexact "Show the notes list"; sleep 2; }
-          fi
+          clickat() { local x y w h; read x y w h <<<"$(centre "$1")"; /tmp/ax at $((x + w / 2)) $((y + h / 2)); echo "clicked $1"; }
+          front; code 53; sleep 1; if ax exact Skip >/dev/null; then ax press Skip >/dev/null; sleep 4; fi
+          se 'set position of window 1 to {0, 31}'; sleep 1; se 'set size of window 1 to {1024, 737}'; sleep 2; echo "window: $(frame)"
+          keys "," "command down"; sleep 4; shot 31-settings-general
+          ax dump > "$O/ax-general.txt"; echo "AX dump of Settings › General: $(wc -l < "$O/ax-general.txt") lines"
+          echo "-- rows that name touch, haptics or the trackpad:"; grep -iE "touch feedback|haptic|trackpad|vibration" "$O/ax-general.txt" || echo "   none"
+          echo "-- General's switches:"; grep -iE "open at login|keep running|put the cursor|show the notes list|keep window on top" "$O/ax-general.txt" | cut -c1-140
+          hits=$(ax exact "Show the notes list"); echo "$hits"
+          sw=$(echo "$hits" | grep -iE "AXCheckBox|AXSwitch|AXToggle|AXButton" | head -1); [ -n "$sw" ] || sw=$(echo "$hits" | grep '^exact' | head -1)
+          b=$(lst); clickat "$sw"; sleep 3; a=$(lst); shot 34-general-switch-clicked
+          echo "general: one click on 'Show the notes list': list $b -> $a" | tee -a "$GITHUB_STEP_SUMMARY"
           kill -0 "$pid" 2>/dev/null && echo "still running as pid $pid after the click" || { echo "NOT RUNNING after the click"; ok=0; }
+          [ "$b" != "$a" ] && { clickat "$sw"; sleep 2; echo "clicked back: list $(lst)"; }
+          ab=$(ax exact About | sort -t x -k2 | tail -1); echo "About in the sidebar: $ab"
+          h=$(echo "$ab" | sed -E 's/.*x([0-9]+)$/\1/')
+          if [[ "$ab" == exact* ]] && [ "${h:-0}" -ge 20 ]; then clickat "$ab"; else echo "About is clipped; scrolling the sidebar"; read x y w hh <<<"$(centre "$(ax exact Shortcuts | head -1)")"; /tmp/ax move $((x + w / 2)) $((y + hh / 2)); osa 'tell application "System Events" to scroll' >/dev/null 2>&1; for i in 1 2 3 4 5; do code 125 >/dev/null; done; ab=$(ax exact About | tail -1); echo "now: $ab"; clickat "$ab"; fi
+          sleep 3; shot 32-about
+          v=$(ax find "Version 1.39" | head -1); echo "about: $v"
+          [[ "$v" == found* ]] || { echo "-- not on About; the What's new card's link instead"; ax click "See the release notes"; sleep 3; shot 32b-about-from-card; v=$(ax find "Version 1.39" | head -1); echo "about: $v"; }
+          echo "about in Settings: $(echo "$v" | cut -c1-100)" | tee -a "$GITHUB_STEP_SUMMARY"
           code 53; sleep 2
-
-          step "Keys after Quick find (real presses, 1.39.0)"
-          setlist() { if [ "$1" = open ]; then listshown || { listmenu; sleep 3; }; else listshown && { listmenu; sleep 3; }; fi; }
-          tidy() { code 53; sleep 1; qfhas "$1" && { code 53; sleep 1; }; ax click "Kept over the update" >/dev/null; sleep 1; }
-          cycle() {
-            local wd=$1 want=$2 tag="$1-$2" k1 k2 s1 b a qf
-            echo "-- $wd wide, list $want: ⌘K, Esc, ⌘S, ⌘K"
-            front; se "set size of window 1 to {$wd, 600}"; sleep 3; setlist "$want"
-            echo "$tag start: frame $(frame) | list $(lst) | focused $(keyfocus)"; away; shot 22-$tag-0-start
-            keys k "command down"; sleep 3; typed "find $tag"; sleep 2; qfhas "find $tag" && k1=works || k1=DEAD
-            away; shot 22-$tag-1-cmd-k
-            code 53; sleep 2; qfhas "find $tag" && qf="STILL OPEN" || qf=closed; away; shot 22-$tag-2-esc
-            b=$(lst); keys s "command down"; sleep 3; a=$(lst); away; shot 22-$tag-3-cmd-s
-            s1=$([ "$b" != "$a" ] && echo works || echo DEAD)
-            keys k "command down"; sleep 3; typed "again $tag"; sleep 2; qfhas "again $tag" && k2=works || k2=DEAD
-            away; shot 22-$tag-4-cmd-k-again
-            echo "keys $tag: ⌘K $k1 | Esc: Quick find $qf | ⌘S $s1 (list $b -> $a) | ⌘K again $k2" | tee -a "$GITHUB_STEP_SUMMARY"
-            tidy "again $tag"
-          }
-          switchback() {
-            local wd=$1 tag="$1-switch" b a s1 s2 k2 qo qc
-            echo "-- $wd wide: ⌘K, Esc, Finder and back, ⌘S, ⌘K; then ⌘K, a letter, ⌘S with Quick find open, Esc, ⌘S"
-            front; se "set size of window 1 to {$wd, 600}"; sleep 3; setlist hidden
-            keys k "command down"; sleep 3; typed "out $tag"; sleep 2; echo "$tag ⌘K: $(qfhas "out $tag" && echo works || echo DEAD)"; code 53; sleep 2
-            osa 'tell application "Finder" to activate' >/dev/null; sleep 3; echo "$tag away: frontmost $(frontapp)"; shot 22-$tag-1-finder
-            front; sleep 2; echo "$tag back: frontmost $(frontapp) | focused $(keyfocus)"
-            b=$(lst); keys s "command down"; sleep 3; a=$(lst); away; shot 22-$tag-2-cmd-s
-            s1=$([ "$b" != "$a" ] && echo works || echo DEAD)
-            keys k "command down"; sleep 3; typed "back $tag"; sleep 2; qfhas "back $tag" && k2=works || k2=DEAD; away; shot 22-$tag-3-cmd-k
-            echo "keys $tag: after Finder and back, ⌘S $s1 (list $b -> $a) | ⌘K $k2" | tee -a "$GITHUB_STEP_SUMMARY"
-            tidy "back $tag"; setlist hidden
-            echo "-- $tag extra: Finder and back, ⌘K, a letter, ⌘S with Quick find open"
-            osa 'tell application "Finder" to activate' >/dev/null; sleep 3; front; sleep 2; echo "back: frontmost $(frontapp)"
-            keys k "command down"; sleep 3; typed "w"; sleep 2; qfexact w && qo="open with 'w'" || qo="NOT OPEN or no 'w'"; away; shot 22-$tag-4-letter
-            b=$(lst); keys s "command down"; sleep 3; a=$(lst); away; shot 22-$tag-5-cmd-s-while-open
-            s1=$([ "$b" != "$a" ] && echo "list answers ($b -> $a)" || echo "list doesn't answer ($b)")
-            echo "   Quick find after ⌘S: $(qfexact w && echo 'still open' || echo closed) | focused $(keyfocus)"
-            code 53; sleep 2; qfexact w && { qc="STILL OPEN after Esc"; code 53; sleep 2; } || qc=closed
-            b=$(lst); keys s "command down"; sleep 3; a=$(lst); away; shot 22-$tag-6-cmd-s-after-close
-            s2=$([ "$b" != "$a" ] && echo works || echo DEAD)
-            echo "keys $tag extra: ⌘K + letter: Quick find $qo | ⌘S while open: $s1 | Esc: $qc | ⌘S after closing: $s2 ($b -> $a)" | tee -a "$GITHUB_STEP_SUMMARY"
-            [ "$s2" = works ] && { keys s "command down"; sleep 2; }
-          }
-          front; code 53; sleep 1; ax click "Kept over the update" >/dev/null; sleep 1
-          cycle 1100 open
-          cycle 700 open
-          cycle 400 hidden
-          switchback 400
-          switchback 1100
-          cycle 700 hidden
-          se 'set size of window 1 to {900, 600}'; sleep 2
-          after=$(reports); [ "$after_reports" != "$after" ] && { echo "CRASH REPORT during the checks:"; comm -13 <(echo "$after_reports") <(echo "$after"); ok=0; }
-          kill -0 "$pid" 2>/dev/null && echo "the app is still running after the checks" || { echo "THE APP IS NOT RUNNING after the checks"; ok=0; }
+          echo "-- the app menu's About Kapy Notes"
+          osa 'tell application "System Events" to tell process "Kapy Notes" to click menu item 1 of menu 1 of menu bar item 2 of menu bar 1'; sleep 3; shot 35-app-menu-about
+          echo "app menu About: $(ax find 'Version' | head -1 | cut -c1-120) | windows: $(within 20 /tmp/wins | grep -c "pid=$pid")"
+          osa 'tell application "System Events" to get value of every static text of every window of process "Kapy Notes"' | cut -c1-300
+          code 53; sleep 1
+          after=$(reports); [ "$after_reports" != "$after" ] && { echo "CRASH REPORT:"; comm -13 <(echo "$after_reports") <(echo "$after"); ok=0; }
           pkill -x "$exe"; sleep 3; save_logs; logs_saved=0
 
           if [ "$SIGNED" = yes ]; then
