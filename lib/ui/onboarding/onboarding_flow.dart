@@ -603,7 +603,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
                             padding: const EdgeInsets.all(16),
                             child: FittedBox(
                               fit: BoxFit.scaleDown,
-                              child: OnboardingVisual(art: _art),
+                              child: OnboardingVisual(art: _art, phone: true),
                             ),
                           ),
                         ),

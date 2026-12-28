@@ -447,6 +447,33 @@ void main() {
       );
     });
 
+    testWidgets("Make it yours shows the look on a phone's own screen on a "
+        "phone, and on a computer's window on a computer (KAP-1049)", (
+      tester,
+    ) async {
+      Finder inArt(String text) => find.descendant(
+        of: find.byType(OnboardingVisual),
+        matching: find.text(text),
+      );
+      for (final phone in [false, true]) {
+        await _launch(
+          tester,
+          MemoryStore(),
+          size: phone ? _iPhone : const Size(1200, 800),
+          platform: phone ? TargetPlatform.iOS : null,
+        );
+        await _tap(tester, _primary);
+        expect(find.text('Make it yours'), findsOneWidget);
+        expect(inArt('Welcome to Kapy Notes'), findsWidgets);
+        expect(
+          inArt('Trip budget'),
+          phone ? findsNothing : findsOneWidget,
+          reason: phone ? 'no notes list beside the note' : 'the list beside',
+        );
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
     testWidgets('Kapy AI can be turned off before it is ever seen', (
       tester,
     ) async {

@@ -29,9 +29,13 @@ enum OnboardingArt {
 /// every move. Under Reduce Motion the clock is a 150 ms fade of the finished
 /// picture, with nothing sliding, scaling or counting.
 class OnboardingVisual extends StatefulWidget {
-  const OnboardingVisual({super.key, required this.art});
+  const OnboardingVisual({super.key, required this.art, this.phone = false});
 
   final OnboardingArt art;
+
+  /// Whether the steps are on a phone, where Make it yours shows the look
+  /// on a phone rather than on a computer's window.
+  final bool phone;
 
   /// How long each step's motion runs, in milliseconds.
   static double lengthOf(OnboardingArt art) => switch (art) {
@@ -89,7 +93,12 @@ class _OnboardingVisualState extends State<OnboardingVisual>
     return switch (widget.art) {
       OnboardingArt.welcome => _welcome(p, t),
       OnboardingArt.everywhere => _everywhere(p, t),
-      OnboardingArt.appearance => _rise(_at(t, 0, 300), _MiniWindow(p)),
+      OnboardingArt.appearance => _rise(
+        _at(t, 0, 300),
+        widget.phone
+            ? _PhoneFrame(p, child: _NoteCard(p, width: 236))
+            : _MiniWindow(p),
+      ),
       OnboardingArt.import => _import(p, t),
       OnboardingArt.kapyAi => _kapyAi(p, t),
       OnboardingArt.checkIn => _checkIn(p, t),
