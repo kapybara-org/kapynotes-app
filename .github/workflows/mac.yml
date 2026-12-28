@@ -1,66 +1,63 @@
-# The Mac's integration tests on GitHub's macOS runner, with the screenshots
-# they take for a reviewer to look at. Add the `mac` label to a pull request,
-# or run `gh workflow run mac.yml --ref <branch>`, adding
-# `-f tests='integration_test/a_test.dart integration_test/b_test.dart'` to
-# pick the files. Naming voice_recording_test.dart sets up a microphone for
-# it first: see tool/ci/mac_microphone.sh. Naming meeting_calls_test.dart
-# does too, and starts its stand-in apps: see tool/ci/meeting_calls/setup.sh.
-# A label run uses the pull request's merge commit and runs
-# the default files. A dispatch runs the branch's own copy, so a branch cut
-# before this file landed merges main first. GitHub starts no pull_request run
-# while a pull request has a merge conflict, so until it's resolved the label
-# does nothing.
-#
-# tool/ci/mac_tests.sh runs each file under flutter drive as a debug build,
-# signed ad-hoc because the runner has no account for the project's team. By
-# default that's every integration test the runner can run, and the script
-# lists the ones it leaves out and why. Every screenshot the tests take with
-# integration_test/screenshot.dart uploads as the mac-screenshots artifact.
-# The job fails when a test fails, and the screenshots up to that point still
-# upload. `-f film=<seconds>` also films the whole screen from each file's
-# start, as mac-film-<start ms>.mov beside the screenshots. It holds one of the five macOS jobs the organization can run at
-# once, so nothing here runs on a push.
+# One-off on release/kap973-mac-store-signed, never merged (KAP-973): the one
+# signed Mac App Store export, with nothing uploaded. Dispatched by hand; the
+# store-release environment (release/* only, with its approval) holds the
+# App Store Connect key. See tool/ci/mac_store_signed.sh.
 name: Mac
 
 on:
-  pull_request:
-    types: [labeled]
   workflow_dispatch:
-    inputs:
-      tests:
-        description: Test files to run, separated by spaces (empty runs the default files)
-        type: string
-        default: ''
-      profile:
-        description: Build in profile mode, for timings; a profile build takes no screenshots
-        type: boolean
-        default: false
-      film:
-        description: Seconds of the whole screen to film from each file's start, as mac-film-*.mov (empty films nothing)
-        type: string
-        default: ''
 
 permissions:
   contents: read
 
-# Adding any label starts this workflow, so the group names the label: a run
-# for another label, which skips its job, never cancels a mac run.
 concurrency:
-  group: mac-${{ github.ref }}-${{ github.event.label.name }}
-  cancel-in-progress: true
+  group: mac-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
   FLUTTER_VERSION: '3.50.4'
 
 jobs:
   integration:
-    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'mac'
+    environment: store-release
     runs-on: xcode-27
     timeout-minutes: 90
+    env:
+      KEY_DIR: /Users/runner/.appstoreconnect/private_keys
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+
+      - name: Select the newest Xcode
+        run: |
+          set -euo pipefail
+          xcode="$(find /Applications -maxdepth 1 -name 'Xcode_*.app' -type d | sort -V | tail -1)"
+          echo "DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
+          DEVELOPER_DIR="$xcode/Contents/Developer" xcodebuild -version
+
+      - name: Write the App Store Connect API key
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_APPSTORE_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_APPSTORE_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_APPSTORE_KEY_P8 }}
+        run: |
+          set -euo pipefail
+          if [ -z "${ASC_KEY_ID:-}" ] || [ -z "${ASC_ISSUER_ID:-}" ] || [ -z "${ASC_KEY_P8:-}" ]; then
+            echo "::error::ASC_APPSTORE_KEY_ID, ASC_APPSTORE_ISSUER_ID or ASC_APPSTORE_KEY_P8 is not set on the store-release environment"
+            exit 1
+          fi
+          umask 077
+          mkdir -p "$KEY_DIR"
+          key="$KEY_DIR/AuthKey_$ASC_KEY_ID.p8"
+          if [[ "$ASC_KEY_P8" == "-----BEGIN"* ]]; then
+            printf '%s\n' "$ASC_KEY_P8" > "$key"
+          else
+            printf '%s' "$ASC_KEY_P8" | base64 --decode > "$key"
+          fi
+          python3 -m venv "$RUNNER_TEMP/asc"
+          "$RUNNER_TEMP/asc/bin/pip" install --quiet --require-hashes --only-binary=:all: \
+            -r packaging/asc-requirements.txt
 
       - uses: ./.github/actions/flutter
         with:
@@ -68,49 +65,32 @@ jobs:
 
       - run: flutter pub get --enforce-lockfile
 
-      # flutter_gemma's build hook fetches its native libraries from GitHub
-      # once, with no retry; this fetches them first, with retries (KAP-320).
       - run: bash tool/ci/gemma_natives.sh
 
-      - name: Integration tests on the Mac
+      - name: The signed Mac App Store export, not uploaded
         env:
-          TESTS: ${{ inputs.tests }}
-          MAC_PROFILE: ${{ inputs.profile }}
-          KAPYNOTES_FILM: ${{ inputs.film }}
-          FLUTTER_XCODE_CODE_SIGN_IDENTITY: '-'
-          FLUTTER_XCODE_CODE_SIGN_STYLE: Manual
-          FLUTTER_XCODE_DEVELOPMENT_TEAM: ''
+          ASC_KEY_ID: ${{ secrets.ASC_APPSTORE_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_APPSTORE_ISSUER_ID }}
+          XCODE_AUTH_KEY_ID: ${{ secrets.ASC_APPSTORE_KEY_ID }}
+          XCODE_AUTH_ISSUER_ID: ${{ secrets.ASC_APPSTORE_ISSUER_ID }}
+          KAPYNOTES_GOOGLE_CLIENT_ID: ${{ secrets.KAPYNOTES_GOOGLE_CLIENT_ID }}
+          KAPYNOTES_GOOGLE_CLIENT_SECRET: ${{ secrets.KAPYNOTES_GOOGLE_CLIENT_SECRET }}
+          KAPYNOTES_MICROSOFT_CLIENT_ID: ${{ secrets.KAPYNOTES_MICROSOFT_CLIENT_ID }}
         run: |
-          read -ra tests <<< "$TESTS"
-          if [[ " $TESTS " == *voice_recording_test.dart* || " $TESTS " == *meeting_calls_test.dart* ]]; then
-            bash tool/ci/mac_microphone.sh
-          fi
-          if [[ " $TESTS " == *meeting_calls_test.dart* ]]; then
-            bash tool/ci/meeting_calls/setup.sh
-          fi
-          if [[ " $TESTS " == *apple_import_test.dart* ]]; then
-            bash tool/ci/mac_apple_import.sh
-            export APPLE_IMPORT_SEEDED=true
-          fi
-          bash tool/ci/mac_tests.sh "${tests[@]}"
+          for name in KAPYNOTES_GOOGLE_CLIENT_ID KAPYNOTES_GOOGLE_CLIENT_SECRET KAPYNOTES_MICROSOFT_CLIENT_ID; do
+            if [[ -n "${!name:-}" ]]; then
+              echo "::add-mask::$(printf '%s=%s' "$name" "${!name}" | base64 | tr -d '\n')"
+            fi
+          done
+          export ASC_KEY_PATH="$KEY_DIR/AuthKey_$ASC_KEY_ID.p8"
+          export XCODE_AUTH_KEY_PATH="$ASC_KEY_PATH"
+          export PATH="$RUNNER_TEMP/asc/bin:$PATH"
+          bash tool/ci/mac_store_signed.sh
 
-      # A film ends by itself, after the test that started it.
-      - name: Wait for the films
-        if: ${{ !cancelled() && inputs.film != '' }}
-        timeout-minutes: 10
-        run: while pgrep -qx screencapture; do sleep 2; done
+      - name: Remove the key
+        if: always()
+        run: rm -rf "$KEY_DIR"
 
-      - name: List the screenshots
-        if: ${{ !cancelled() }}
-        run: |
-          shopt -s nullglob
-          shots=(build/screenshots/*.png)
-          {
-            echo "### ${#shots[@]} Mac screenshots"
-            for shot in "${shots[@]}"; do echo "- $(basename "$shot" .png)"; done
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      # Some tests take no screenshots, so an empty folder only warns.
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
