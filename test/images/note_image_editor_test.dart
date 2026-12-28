@@ -2650,6 +2650,10 @@ void main() {
       await tester.tap(noteField);
       await tester.pump(kDoubleTapTimeout);
       await tester.pumpAndSettle();
+      // A tap only places the caret; a second on it offers Paste (KAP-1049).
+      await tester.tap(noteField);
+      await tester.pump(kDoubleTapTimeout);
+      await tester.pumpAndSettle();
       final editable = tester.state<NoteFieldState>(noteField);
       final beforePaste = editable.widget.controller.value;
       expect(beforePaste.selection.isCollapsed, isTrue);
