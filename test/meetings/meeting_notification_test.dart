@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:clock/clock.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/calendar/calendar_model.dart';
+import 'package:kapy_notes/core/region_time.dart';
 import 'package:kapy_notes/meetings/meeting_audio.dart';
 import 'package:kapy_notes/meetings/meeting_control.dart';
 import 'package:kapy_notes/meetings/meeting_prefs.dart';
@@ -247,6 +249,31 @@ void main() {
   });
 
   group('the question', () {
+    test('a meeting with people asks in one line, the longest the control '
+        'has: a notification wraps', () {
+      fakeAsync((time) {
+        make(time);
+        final meeting = CalendarEvent(
+          kind: CalendarKind.google,
+          accountId: 'a',
+          calendarId: 'c',
+          eventId: 'sync',
+          title: 'Design sync',
+          start: DateTime(2026, 12, 28, 10),
+          end: DateTime(2026, 12, 28, 10, 30),
+          attendees: const [
+            CalendarPerson(name: 'Sanjay Rao', self: true),
+            CalendarPerson(name: 'Arjun Mehta'),
+            CalendarPerson(name: 'Priya Shah'),
+          ],
+        );
+        final notice = notification.noticeFor(ControlAsking(_zoom, meeting))!;
+        expect(notice.title, 'Design sync');
+        expect(notice.body, 'Arjun and Priya · written down on this computer');
+        dispose(time);
+      });
+    });
+
     test('a call asks with Not now and Record, in the control’s words', () {
       fakeAsync((time) {
         make(time);
@@ -334,6 +361,11 @@ void main() {
         time.flushMicrotasks();
         final asked = notifications.current!;
         expect(asked.title, 'Still in the call?');
+        final stops = clockTime((control.face as ControlStillThere).stopsAt);
+        expect(
+          asked.body,
+          'Nobody has been heard for 10 minutes. Recording stops at $stops.',
+        );
         expect(asked.actions.map((a) => a.$2), ['Stop', 'Keep recording']);
         expect(asked.urgency, NoticeUrgency.critical);
         expect(asked.resident, isTrue);

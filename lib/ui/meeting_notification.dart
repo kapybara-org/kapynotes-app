@@ -396,7 +396,7 @@ class MeetingNotification {
     ControlHidden() => null,
     ControlAsking(:final call, :final meeting) => DesktopNotice(
       title: askingTitle(call.name, meeting),
-      body: askingLines(meeting).where((line) => line.isNotEmpty).join('\n'),
+      body: askingLines(meeting).first,
       actions: const [('not-now', 'Not now'), ('record', 'Record')],
       urgency: NoticeUrgency.critical,
     ),
@@ -425,7 +425,7 @@ class MeetingNotification {
     ),
     ControlStillThere(:final inCall, :final stopsAt) => DesktopNotice(
       title: stillThereTitle(inCall: inCall),
-      body: stillThereLines(clockTime(stopsAt)).join('\n'),
+      body: stillThereLines(clockTime(stopsAt)).first,
       actions: const [('stop', 'Stop'), ('keep-recording', 'Keep recording')],
       urgency: NoticeUrgency.critical,
       resident: true,
