@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ui/calendar/calendar_memory.dart';
+import 'package:kapy_notes/ui/chrome_capsule.dart' show RowEnd;
 import 'package:kapy_notes/ui/page_toolbar.dart' show PageToolbar;
 import 'package:material_ui/material_ui.dart';
 
@@ -336,6 +337,84 @@ void main() {
         await tester.tap(key('calendar-view-next'));
         await tester.pumpAndSettle();
         expect(memory.day, DateTime(2026, 12, 11));
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    );
+
+    testWidgets(
+      'beside Windows\' own buttons at 400, the title never lies over the '
+      'view\'s button at any text size: where even the button leaves the '
+      'title no room, Day, Week and Month and the ways through time move '
+      'into More',
+      (tester) async {
+        final source = await boardSource(tester);
+        final inMore = <String>{};
+        for (final scale in const [1.0, 1.15, 1.3, 1.5, 2.0, 2.25 * 1.2]) {
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+          for (final view in CalendarView.values) {
+            final (:memory, log: _, times: _) = await pumpCalendarPage(
+              tester,
+              source: source,
+              view: view,
+              size: const Size(400, 760),
+              sidebar: false,
+            );
+            final why = '${view.label} at ${scale}x';
+            rowWhole(tester, why);
+            expect(tester.takeException(), isNull, reason: why);
+            final button = key('calendar-view-menu');
+            if (button.evaluate().isNotEmpty) {
+              // Whole within the row's end, nothing of it clipped away.
+              final end = find.ancestor(
+                of: button,
+                matching: find.byType(RowEnd),
+              );
+              expect(
+                tester.getRect(button).left,
+                greaterThanOrEqualTo(tester.getRect(end).left),
+                reason: why,
+              );
+              expect(whole(tester, button), isTrue, reason: why);
+              continue;
+            }
+            inMore.add(why);
+            await tester.tap(key('page-more'));
+            await tester.pumpAndSettle();
+            for (final line in [
+              ...CalendarView.values.map((view) => view.name),
+              'previous',
+              'today',
+              'next',
+            ]) {
+              expect(
+                key('page-more-calendar-view-$line'),
+                findsOneWidget,
+                reason: why,
+              );
+            }
+            expect(
+              key('page-more-calendar-settings'),
+              findsOneWidget,
+              reason: why,
+            );
+            final other = CalendarView.values[(view.index + 1) % 3];
+            await tester.tap(key('page-more-calendar-view-${other.name}'));
+            await tester.pumpAndSettle();
+            expect(memory.view, other, reason: why);
+            final day = memory.day;
+            await tester.tap(key('page-more'));
+            await tester.pumpAndSettle();
+            await tester.tap(key('page-more-calendar-view-next'));
+            await tester.pumpAndSettle();
+            expect(memory.day, isNot(day), reason: why);
+            rowWhole(tester, '$why, after');
+          }
+        }
+        tester.platformDispatcher.clearTextScaleFactorTestValue();
+        // At the default text every view keeps its button, whole; the
+        // button leaves only where it can't fit.
+        expect(inMore.where((why) => why.endsWith(' 1.0x')), isEmpty);
+        expect(inMore, contains('Month at ${2.25 * 1.2}x'));
       },
       variant: TargetPlatformVariant.only(TargetPlatform.windows),
     );
