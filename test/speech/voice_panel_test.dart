@@ -349,6 +349,36 @@ void main() {
     expect(_panel, findsNothing, reason: 'Kapy AI took its place for good');
   }, variant: mac);
 
+  testWidgets('its edge drags it wider for a long transcript, and it opens '
+      'at that width next time, never leaving the page narrower than Kapy '
+      "AI's panel", (tester) async {
+    _noteWithRecording('Monday');
+    await _pump(tester);
+    await _openChip(tester);
+    expect(tester.getRect(_panel).width, closeTo(380 - 8, 0.5));
+
+    final edge = find.byKey(const ValueKey('side-panel-edge'));
+    await tester.drag(edge, const Offset(-120, 0));
+    await tester.pumpAndSettle();
+    expect(prefs.voicePanelWidth, 500);
+    expect(tester.getRect(_panel).width, closeTo(500 - 8, 0.5));
+
+    await _openChip(tester);
+    await _openChip(tester);
+    expect(tester.getRect(_panel).width, closeTo(500 - 8, 0.5));
+
+    tester.view.physicalSize = const Size(820, 900);
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Close'), findsOneWidget, reason: 'still beside');
+    final page = tester.getRect(_panel).left;
+    expect(tester.getRect(_panel).width, lessThan(500 - 8));
+    expect(
+      page,
+      greaterThanOrEqualTo(380),
+      reason: 'the page keeps at least the width of Kapy AI\'s panel',
+    );
+  }, variant: mac);
+
   testWidgets('in a narrow window it lies over the whole page, with Back to '
       'note as the way back', (tester) async {
     _noteWithRecording('Monday');

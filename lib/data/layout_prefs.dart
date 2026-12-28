@@ -114,12 +114,19 @@ class LayoutPrefs extends ChangeNotifier {
   static const double maxTaskNoteWidth = 560;
   static const double defaultTaskNoteWidth = 360;
 
+  /// A recording's panel beside its note on a computer: as wide as Kapy
+  /// AI's to begin with, and dragged wider for a long transcript.
+  static const double minVoicePanelWidth = 340;
+  static const double maxVoicePanelWidth = 640;
+  static const double defaultVoicePanelWidth = 380;
+
   /// v1 recorded the old results column folded away to make room. Results
   /// now take no width, so they start out shown again.
   static const String _resultsVisibleKey = 'resultsVisible.v2';
   static const String _sidebarKey = 'sidebar.v1';
   static const String _taskNoteShownKey = 'taskNoteShown.v1';
   static const String _taskNoteWidthKey = 'taskNoteWidth.v1';
+  static const String _voicePanelWidthKey = 'voicePanelWidth.v1';
   static const String _oldTasksAskedKey = 'oldTasksAsked.v1';
   static const String _hiddenFolderVisibleKey = 'hiddenFolderVisible.v1';
   static const String _sidebarVisibleKey = 'sidebarVisible.v2';
@@ -210,6 +217,7 @@ class LayoutPrefs extends ChangeNotifier {
   double _sidebarWidth = defaultSidebarWidth;
   bool _taskNoteShown = false;
   double _taskNoteWidth = defaultTaskNoteWidth;
+  double _voicePanelWidth = defaultVoicePanelWidth;
   int? _oldTasksAsked;
   bool _sidebarVisible = false;
   bool _focusMode = false;
@@ -299,6 +307,9 @@ class LayoutPrefs extends ChangeNotifier {
 
   /// How wide that note is, as last dragged.
   double get taskNoteWidth => _taskNoteWidth;
+
+  /// How wide a recording's panel is, as last dragged.
+  double get voicePanelWidth => _voicePanelWidth;
 
   /// When Tasks last went through old tasks on this device, stopped or
   /// finished, so it offers again only after a quiet spell. Never synced.
@@ -637,6 +648,9 @@ class LayoutPrefs extends ChangeNotifier {
     _taskNoteWidth = _clampTaskNote(
       _readDouble(_taskNoteWidthKey) ?? defaultTaskNoteWidth,
     );
+    _voicePanelWidth = _clampVoicePanel(
+      _readDouble(_voicePanelWidthKey) ?? defaultVoicePanelWidth,
+    );
     _oldTasksAsked = _store.read<int>(_oldTasksAskedKey);
     _sidebarVisible = _store.read<bool>(_sidebarVisibleKey) ?? false;
     _focusMode = _store.read<bool>(_focusModeKey) ?? false;
@@ -791,6 +805,14 @@ class LayoutPrefs extends ChangeNotifier {
     if (clamped == _taskNoteWidth) return;
     _taskNoteWidth = clamped;
     _store.putNow(_taskNoteWidthKey, clamped);
+    notifyListeners();
+  }
+
+  set voicePanelWidth(double value) {
+    final clamped = _clampVoicePanel(value);
+    if (clamped == _voicePanelWidth) return;
+    _voicePanelWidth = clamped;
+    _store.putNow(_voicePanelWidthKey, clamped);
     notifyListeners();
   }
 
@@ -1516,6 +1538,10 @@ class LayoutPrefs extends ChangeNotifier {
   static double _clampTaskNote(double value) => value.isFinite
       ? value.clamp(minTaskNoteWidth, maxTaskNoteWidth).toDouble()
       : defaultTaskNoteWidth;
+
+  static double _clampVoicePanel(double value) => value.isFinite
+      ? value.clamp(minVoicePanelWidth, maxVoicePanelWidth).toDouble()
+      : defaultVoicePanelWidth;
 
   static double _clampSidebar(double value) => value.isFinite
       ? value.clamp(minSidebarWidth, maxSidebarWidth)

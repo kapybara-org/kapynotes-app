@@ -2770,16 +2770,31 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   /// The page with the recording's panel beside it, as Kapy AI's is: beside
-  /// the page while it leaves the page as wide as itself, over the whole
-  /// page below that, with Back to note.
-  Widget _withVoicePanel(Widget page) => ValueListenableBuilder<_VoiceAt?>(
-    valueListenable: _voicePanel,
-    builder: (context, at, _) => LayoutBuilder(
+  /// the page while it leaves the page as wide as Kapy AI's panel, over the
+  /// whole page below that, with Back to note. Beside, its edge drags, and
+  /// it never takes the page below that width.
+  Widget _withVoicePanel(Widget page) => ListenableBuilder(
+    listenable: Listenable.merge([_voicePanel, widget.prefs]),
+    builder: (context, _) => LayoutBuilder(
       builder: (context, box) {
+        final at = _voicePanel.value;
         final beside = box.maxWidth >= kapyAiTakesPageBelow;
+        final most = math.max(
+          LayoutPrefs.minVoicePanelWidth,
+          math.min(
+            LayoutPrefs.maxVoicePanelWidth,
+            box.maxWidth - kapyAiPanelWidth,
+          ),
+        );
         return SidePanelDock(
           beside: beside,
-          width: beside ? kapyAiPanelWidth : double.infinity,
+          width: beside
+              ? math.min(widget.prefs.voicePanelWidth, most)
+              : double.infinity,
+          minWidth: LayoutPrefs.minVoicePanelWidth,
+          maxWidth: most,
+          onWidthChanged: (width) => widget.prefs.voicePanelWidth = width,
+          resizeLabel: 'Resize recording',
           overlayKey: const ValueKey('voice-panel-overlay'),
           panel: at == null ? null : _voicePanelOf(at),
           child: page,

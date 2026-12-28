@@ -814,6 +814,13 @@ class _VoiceNoteViewState extends State<VoiceNoteView> {
     final rename = widget.actions.onChanged == null
         ? null
         : (int speaker) => unawaited(_renameSpeaker(speaker));
+    // The times' column, which grows with the text in the panel so a time
+    // stays on one line.
+    final times = widget.asSheet
+        ? 46.0
+        : MediaQuery.textScalerOf(context).scale(AppTypeScale.caption) *
+              46 /
+              AppTypeScale.caption;
     return ListView.builder(
       controller: _transcriptScroll,
       padding: EdgeInsets.fromLTRB(_side - 8, 6, _side - 8, 20),
@@ -855,7 +862,7 @@ class _VoiceNoteViewState extends State<VoiceNoteView> {
             children: [
               if (row.startsTurn)
                 Padding(
-                  padding: const EdgeInsets.only(left: 46, bottom: 3),
+                  padding: EdgeInsets.only(left: times, bottom: 3),
                   child: _SpeakerLabel(
                     name: transcript.nameFor(row.speaker!),
                     color: speakerColor(palette, row.speaker!),
@@ -870,7 +877,7 @@ class _VoiceNoteViewState extends State<VoiceNoteView> {
                   SizedBox(
                     // A cited row gives ten of these to its green edge, so
                     // its words stay in line with the rest.
-                    width: cited ? 36 : 46,
+                    width: cited ? times - 10 : times,
                     child: Text(
                       formatVoiceDuration(start),
                       style: TextStyle(
@@ -1565,20 +1572,49 @@ class _VoiceNotePlayerRowState extends State<VoiceNotePlayerRow> {
                     ],
                   ),
                   const SizedBox(height: 6),
-                  SizedBox(
-                    // The ×'s 44 pt target while noise is being removed,
-                    // held all along so the sheet does not jump.
-                    height: noise == null || !touch ? null : 44,
-                    child: Row(
-                      children: [
-                        SizedBox(width: size + 12),
-                        time,
-                        const Spacer(),
-                        if (noise != null) ...[noise, const SizedBox(width: 8)],
-                        speed,
-                      ],
+                  if (!touch)
+                    // In the panel, larger text puts the pills under the
+                    // time rather than past the pane's edge.
+                    Container(
+                      width: double.infinity,
+                      padding: EdgeInsets.only(left: size + 12),
+                      child: Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        runSpacing: 6,
+                        children: [
+                          time,
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (noise != null) ...[
+                                noise,
+                                const SizedBox(width: 8),
+                              ],
+                              speed,
+                            ],
+                          ),
+                        ],
+                      ),
+                    )
+                  else
+                    SizedBox(
+                      // The ×'s 44 pt target while noise is being removed,
+                      // held all along so the sheet does not jump.
+                      height: noise == null ? null : 44,
+                      child: Row(
+                        children: [
+                          SizedBox(width: size + 12),
+                          time,
+                          const Spacer(),
+                          if (noise != null) ...[
+                            noise,
+                            const SizedBox(width: 8),
+                          ],
+                          speed,
+                        ],
+                      ),
                     ),
-                  ),
                 ],
               ),
             );
@@ -1687,6 +1723,12 @@ class _HeadPainter extends CustomPainter {
       old.fraction != fraction || old.color != color;
 }
 
+/// A pill's height: on a computer the least it is, so larger text grows it
+/// rather than being cut; on a touch screen what it is.
+BoxConstraints _pillHeight(double height) => AppPlatform.hasPointer
+    ? BoxConstraints(minHeight: height)
+    : BoxConstraints.tightFor(height: height);
+
 /// Remove noise: one toggle before the speed. Off plays the original; on,
 /// filled in sage, plays the clean copy. The first press fetches what it
 /// needs if this device has never removed noise, then makes the copy, with
@@ -1712,7 +1754,7 @@ class _NoisePill extends StatelessWidget {
       NoiseStage.off || NoiseStage.on => 'Remove noise',
     };
     final label = Container(
-      height: height,
+      constraints: _pillHeight(height),
       padding: const EdgeInsets.symmetric(horizontal: 8),
       alignment: Alignment.center,
       child: Row(
@@ -1915,7 +1957,7 @@ class _SpeedPill extends StatelessWidget {
             borderRadius: BorderRadius.circular(7),
           ),
           child: Container(
-            height: AppPlatform.hasPointer ? 24 : 30,
+            constraints: _pillHeight(AppPlatform.hasPointer ? 24 : 30),
             padding: const EdgeInsets.symmetric(horizontal: 8),
             alignment: Alignment.center,
             child: Text(
@@ -1969,95 +2011,91 @@ class _SwitchRow extends StatelessWidget {
     final extent = pointer ? 28.0 : 40.0;
     final colour = onInsert == null ? palette.textTertiary : palette.accentText;
     final side = _Side.of(context);
-    return Padding(
-      padding: EdgeInsets.fromLTRB(side, 6, side - 6, 2),
-      child: LayoutBuilder(
-        builder: (context, constraints) => Row(
-          children: [
-            // The switch takes the width its two words need, on a phone up
-            // to two thirds of the row, and past that, at a large text size,
-            // is drawn smaller rather than cut.
-            if (pointer)
-              segmented
-            else
-              ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: constraints.maxWidth * 2 / 3,
-                ),
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: segmented,
-                ),
-              ),
-            // What is left goes to search and Insert, which keep to the right
-            // and shrink rather than overflow on a narrow phone.
-            Expanded(
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (onSearch != null)
-                        IconButton(
-                          icon: const KapyIcon(
-                            KapyIcons.searchRounded,
-                            size: 18,
-                          ),
-                          tooltip: 'Search transcript',
-                          color: palette.textSecondary,
-                          padding: EdgeInsets.zero,
-                          constraints: BoxConstraints.tightFor(
-                            width: extent,
-                            height: extent,
-                          ),
-                          style: IconButton.styleFrom(
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                          ),
-                          onPressed: onSearch,
-                        ),
-                      const SizedBox(width: 4),
-                      Semantics(
-                        button: true,
-                        enabled: onInsert != null,
-                        child: InkWell(
-                          onTap: onInsert,
-                          borderRadius: BorderRadius.circular(7),
-                          child: Container(
-                            height: pointer ? 26 : 36,
-                            padding: const EdgeInsets.symmetric(horizontal: 6),
-                            alignment: Alignment.center,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                KapyIcon(
-                                  KapyIcons.noteAddRounded,
-                                  size: 16,
-                                  color: colour,
-                                ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  insertLabel,
-                                  style: TextRole.control.inColor(colour),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+    final trailing = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (onSearch != null)
+          IconButton(
+            icon: const KapyIcon(KapyIcons.searchRounded, size: 18),
+            tooltip: 'Search transcript',
+            color: palette.textSecondary,
+            padding: EdgeInsets.zero,
+            constraints: BoxConstraints.tightFor(width: extent, height: extent),
+            style: IconButton.styleFrom(
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
               ),
             ),
-          ],
+            onPressed: onSearch,
+          ),
+        const SizedBox(width: 4),
+        Semantics(
+          button: true,
+          enabled: onInsert != null,
+          child: InkWell(
+            onTap: onInsert,
+            borderRadius: BorderRadius.circular(7),
+            child: Container(
+              constraints: _pillHeight(pointer ? 26 : 36),
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              alignment: Alignment.center,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  KapyIcon(KapyIcons.noteAddRounded, size: 16, color: colour),
+                  const SizedBox(width: 6),
+                  Text(insertLabel, style: TextRole.control.inColor(colour)),
+                ],
+              ),
+            ),
+          ),
         ),
-      ),
+      ],
+    );
+    return Padding(
+      padding: EdgeInsets.fromLTRB(side, 6, side - 6, 2),
+      child: pointer
+          // In the panel beside the note, search and Insert go under the
+          // switch when larger text leaves no room beside it, rather than
+          // being drawn smaller.
+          ? Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              runSpacing: 4,
+              children: [
+                UnconstrainedBox(child: segmented),
+                trailing,
+              ],
+            )
+          : LayoutBuilder(
+              builder: (context, constraints) => Row(
+                children: [
+                  // The switch takes the width its two words need, up to
+                  // two thirds of the row, and past that, at a large text
+                  // size, is drawn smaller rather than cut.
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: constraints.maxWidth * 2 / 3,
+                    ),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: segmented,
+                    ),
+                  ),
+                  // What is left goes to search and Insert, which keep to
+                  // the right and shrink rather than overflow on a narrow
+                  // phone.
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: FittedBox(fit: BoxFit.scaleDown, child: trailing),
+                    ),
+                  ),
+                ],
+              ),
+            ),
     );
   }
 }
@@ -2370,7 +2408,7 @@ class _SpeakerLabel extends StatelessWidget {
       side: boxed ? BorderSide(color: palette.controlBorder) : BorderSide.none,
     );
     final padded = Container(
-      height: boxed ? 22 : null,
+      constraints: boxed ? _pillHeight(22) : null,
       padding: EdgeInsets.symmetric(horizontal: boxed ? 8 : 4, vertical: 2),
       decoration: ShapeDecoration(
         shape: shape,
