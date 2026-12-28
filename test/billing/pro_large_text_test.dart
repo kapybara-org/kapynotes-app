@@ -44,7 +44,7 @@ import '../recaps/recap_fixtures.dart';
 import '../recaps/recap_maker_fixtures.dart';
 import '../support/onboarding_account.dart';
 import '../support/sharing_devices.dart';
-import '../support/whole_words.dart';
+import '../support/large_text_screens.dart';
 import '../sync/fake_server.dart';
 import '../sync/settings_sections_test.dart' show pumpSettings;
 import '../test_fonts.dart';
