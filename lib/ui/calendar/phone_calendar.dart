@@ -811,6 +811,9 @@ class _MonthPagesState extends State<_MonthPages>
   );
   double _width = 1;
 
+  /// The room between a month and the one pulled in beside it.
+  static const double _gap = 24;
+
   @override
   void dispose() {
     _pull.dispose();
@@ -947,7 +950,9 @@ class _MonthPagesState extends State<_MonthPages>
                 onHorizontalDragEnd: _letGo,
                 child: LayoutBuilder(
                   builder: (context, box) {
-                    _width = math.max(box.maxWidth, 1);
+                    // A month's width and the gap that keeps the next
+                    // one apart from it as it comes in.
+                    _width = math.max(box.maxWidth, 1) + _MonthPagesState._gap;
                     return ClipRect(
                       child: AnimatedBuilder(
                         animation: _pull,
