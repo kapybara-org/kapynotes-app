@@ -1,6 +1,10 @@
 import Cocoa
 import FlutterMacOS
 
+#if DEBUG
+  import Carbon.HIToolbox
+#endif
+
 class MainFlutterWindow: NSWindow {
   /// Held for the window's lifetime: a channel whose only owner is a local
   /// stops answering as soon as `awakeFromNib` returns.
@@ -37,6 +41,7 @@ class MainFlutterWindow: NSWindow {
   private var appHiddenObserver: NSObjectProtocol?
   #if DEBUG
     private var testClicksChannel: FlutterMethodChannel?
+    private var testKeysChannel: FlutterMethodChannel?
   #endif
 
   /// `kill` and Ctrl+C in a terminal would end the process on the spot, with
@@ -60,6 +65,38 @@ class MainFlutterWindow: NSWindow {
       animate: animateFlag)
   }
 
+  private weak var flutterViewController: FlutterViewController?
+
+  override func sendEvent(_ event: NSEvent) {
+    if event.type == .keyDown || event.type == .keyUp || event.type == .flagsChanged {
+      keepKeysInFlutter()
+    }
+    super.sendEvent(event)
+  }
+
+  /// Gives the keyboard back to the Flutter view when nothing in this window
+  /// holds it. With accessibility on (VoiceOver, or any app that sets
+  /// AXEnhancedUserInterface), Flutter's text input sits inside a native
+  /// field that leaves the window as soon as its Flutter field leaves the
+  /// accessibility tree. When that comes before the input closes, as when
+  /// Quick find closes or the list opens over the page, the text input
+  /// leaves with it. Its own hand-back then has no window to ask, so the
+  /// window keeps the keyboard and every key stops there, before Flutter.
+  /// A field, or any other view in the window, that holds the keyboard
+  /// keeps it.
+  private func keepKeysInFlutter() {
+    #if DEBUG
+      guard TestKeys.keepsKeys else { return }
+    #endif
+    if let holder = firstResponder as? NSView, holder.window === self { return }
+    guard
+      let flutterView = flutterViewController?.view.subviews.first(where: {
+        $0.className == "FlutterView"
+      })
+    else { return }
+    makeFirstResponder(flutterView)
+  }
+
   override func awakeFromNib() {
     let flutterViewController = KapyFlutterViewController()
     flutterViewController.backgroundColor = NSColor.clear
@@ -76,6 +113,7 @@ class MainFlutterWindow: NSWindow {
     hostViewController.addChild(flutterViewController)
     flutterViewController.view.translatesAutoresizingMaskIntoConstraints = false
     visualEffectView.addSubview(flutterViewController.view)
+    self.flutterViewController = flutterViewController
     NSLayoutConstraint.activate([
       flutterViewController.view.leadingAnchor.constraint(equalTo: visualEffectView.leadingAnchor),
       flutterViewController.view.trailingAnchor.constraint(equalTo: visualEffectView.trailingAnchor),
@@ -163,6 +201,8 @@ class MainFlutterWindow: NSWindow {
       window: self, messenger: flutterViewController.engine.binaryMessenger)
     #if DEBUG
       testClicksChannel = TestClicks.register(
+        window: self, messenger: flutterViewController.engine.binaryMessenger)
+      testKeysChannel = TestKeys.register(
         window: self, messenger: flutterViewController.engine.binaryMessenger)
     #endif
     visualEffectView.onLayout = { [weak self] in self?.windowButtons?.place() }
@@ -680,6 +720,187 @@ final class ReminderClock {
         result(chain)
       }
       return channel
+    }
+  }
+
+  /// For integration_test/keys_after_find_test.dart, in debug builds only:
+  /// turns accessibility on as VoiceOver does, presses keys through AppKit
+  /// from NSApp down as the keyboard does, names what holds the window's
+  /// keyboard, switches the input source, puts up an AppKit alert, switches
+  /// to another app and back, and can turn
+  /// MainFlutterWindow.keepKeysInFlutter off to show what it is for.
+  enum TestKeys {
+    static var keepsKeys = true
+
+    static func register(window: NSWindow, messenger: FlutterBinaryMessenger)
+      -> FlutterMethodChannel
+    {
+      let channel = FlutterMethodChannel(
+        name: "kapynotes/test_keys", binaryMessenger: messenger)
+      channel.setMethodCallHandler { [weak window] call, result in
+        guard let window else {
+          result(FlutterMethodNotImplemented)
+          return
+        }
+        let args = call.arguments as? [String: Any] ?? [:]
+        let on = args["on"] as? Bool ?? true
+        switch call.method {
+        case "accessibility":
+          NotificationCenter.default.post(
+            name: NSNotification.Name(
+              "NSApplicationDidChangeAccessibilityEnhancedUserInterfaceNotification"),
+            object: NSApp, userInfo: ["AXEnhancedUserInterface": on])
+          result(nil)
+        case "keepsKeys":
+          TestKeys.keepsKeys = on
+          result(nil)
+        case "keyboardHolder":
+          result(window.firstResponder.map { String(describing: type(of: $0)) } ?? "nothing")
+        case "active":
+          result(
+            "active \(NSApp.isActive), key window \(NSApp.keyWindow.map { String(describing: type(of: $0)) } ?? "none")"
+          )
+        case "press":
+          guard let characters = args["characters"] as? String,
+            let keyCode = args["keyCode"] as? Int
+          else {
+            result(FlutterMethodNotImplemented)
+            return
+          }
+          let command = args["command"] as? Bool ?? false
+          DispatchQueue.main.async {
+            TestKeys.press(
+              characters, keyCode: UInt16(keyCode), command: command, in: window)
+            result(nil)
+          }
+        case "inputSource":
+          if let id = args["id"] as? String {
+            result(TestKeys.select(inputSource: id))
+          } else {
+            result(TestKeys.currentInputSource())
+          }
+        case "alert":
+          let alert = NSAlert()
+          alert.messageText = "Keys after find"
+          alert.addButton(withTitle: "OK")
+          alert.addButton(withTitle: "Cancel")
+          alert.beginSheetModal(for: window) { response in
+            switch response {
+            case .alertFirstButtonReturn: result("ok")
+            case .alertSecondButtonReturn: result("cancel")
+            default: result("other")
+            }
+          }
+        case "menu":
+          // Chooses a menu bar item by its title, as a click on it does.
+          guard let title = args["title"] as? String,
+            let found = TestKeys.menuItem(titled: title, in: NSApp.mainMenu)
+          else {
+            result(nil)
+            return
+          }
+          let (menu, index) = found
+          let item = menu.item(at: index)!
+          let enabled = (item.target as? NSMenuItemValidation)?.validateMenuItem(item) ?? true
+          if enabled { menu.performActionForItem(at: index) }
+          result(["enabled": enabled, "ticked": item.state == .on])
+        case "menuTick":
+          guard let title = args["title"] as? String,
+            let found = TestKeys.menuItem(titled: title, in: NSApp.mainMenu)
+          else {
+            result(nil)
+            return
+          }
+          result(found.0.item(at: found.1)!.state == .on)
+        case "activate":
+          if on {
+            NSApp.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
+          } else {
+            NSApp.deactivate()
+          }
+          result(nil)
+        default:
+          result(FlutterMethodNotImplemented)
+        }
+      }
+      return channel
+    }
+
+    /// Sends [characters] to the app as one press of the key, with Command
+    /// held round it when [command]: through NSApp.sendEvent, so menus, key
+    /// equivalents and the window's first responder each get their turn.
+    /// While the app isn't the active one, as a CI runner may keep it, NSApp
+    /// has no key window to send a key to, so this takes the same turns
+    /// itself: the window's key equivalents, the menus, then the window.
+    static func press(
+      _ characters: String, keyCode: UInt16, command: Bool, in window: NSWindow
+    ) {
+      func send(
+        _ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags, _ text: String, _ code: UInt16
+      ) {
+        let target = NSApp.keyWindow ?? window.attachedSheet ?? window
+        guard
+          let event = NSEvent.keyEvent(
+            with: type, location: .zero, modifierFlags: flags,
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: target.windowNumber, context: nil,
+            characters: text, charactersIgnoringModifiers: text, isARepeat: false,
+            keyCode: code)
+        else { return }
+        if NSApp.keyWindow != nil {
+          NSApp.sendEvent(event)
+          return
+        }
+        if type == .keyDown, flags.contains(.command),
+          target.performKeyEquivalent(with: event)
+            || NSApp.mainMenu?.performKeyEquivalent(with: event) == true
+        {
+          return
+        }
+        target.sendEvent(event)
+      }
+      // The left Command key, with the device bit a real one carries
+      // (NX_DEVICELCMDKEYMASK), by which Flutter tells which one it is.
+      let commandKey: UInt16 = 55
+      let leftCommand = NSEvent.ModifierFlags(
+        rawValue: NSEvent.ModifierFlags.command.rawValue | 0x8)
+      let flags: NSEvent.ModifierFlags = command ? leftCommand : []
+      if command { send(.flagsChanged, leftCommand, "", commandKey) }
+      send(.keyDown, flags, characters, keyCode)
+      send(.keyUp, flags, characters, keyCode)
+      if command { send(.flagsChanged, [], "", commandKey) }
+    }
+
+    static func menuItem(titled title: String, in menu: NSMenu?) -> (NSMenu, Int)? {
+      guard let menu else { return nil }
+      for (index, item) in menu.items.enumerated() {
+        if item.title == title { return (menu, index) }
+        if let found = menuItem(titled: title, in: item.submenu) { return found }
+      }
+      return nil
+    }
+
+    static func currentInputSource() -> String {
+      let source = TISCopyCurrentKeyboardInputSource().takeRetainedValue()
+      guard let id = TISGetInputSourceProperty(source, kTISPropertyInputSourceID) else {
+        return ""
+      }
+      return Unmanaged<CFString>.fromOpaque(id).takeUnretainedValue() as String
+    }
+
+    /// Selects the input source [id], enabling it first, and says whether it
+    /// is the one in use now: false where this Mac has no such source.
+    static func select(inputSource id: String) -> Bool {
+      let filter = [kTISPropertyInputSourceID as String: id] as CFDictionary
+      guard
+        let sources = TISCreateInputSourceList(filter, true)?.takeRetainedValue()
+          as? [TISInputSource],
+        let source = sources.first
+      else { return false }
+      TISEnableInputSource(source)
+      TISSelectInputSource(source)
+      return currentInputSource() == id
     }
   }
 #endif

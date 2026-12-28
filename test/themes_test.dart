@@ -173,6 +173,7 @@ void main() {
           // shows (support/hover.dart's apartFrom).
           expect(step(d.hover, d.side), greaterThanOrEqualTo(6));
           expect(step(d.selected, d.side), greaterThanOrEqualTo(6));
+          expect(step(p.windowHover, d.side), greaterThanOrEqualTo(6));
         });
       }
     }
