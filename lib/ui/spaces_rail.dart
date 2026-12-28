@@ -356,13 +356,7 @@ class SpacesRail extends StatelessWidget {
 /// The words on the rail: a space's name under its icon, and the streak's
 /// run of days under its flame. 11 on a Mac, a floor above that elsewhere.
 TextStyle _railLabel(Color color, {double weight = AppWeight.regular}) =>
-    chromeStyle(
-      size: 11.5,
-      line: 14,
-      weight: weight,
-      color: color,
-      tabular: true,
-    );
+    TextRole.label.inColor(color, weight: weight, tabular: true, touch: false);
 
 /// One space on the computer's rail (A · Quiet rail): an 18 icon on a 36
 /// square, the square in [DeskRoles.selected] while the list shows the space
@@ -695,13 +689,8 @@ class StreakMark extends StatelessWidget {
   /// The inline mark's flame, the room after it, and its words' style.
   static const double inlineIcon = 14;
   static const double inlineGap = 4;
-  static TextStyle inlineStyle(Color color) => chromeStyle(
-    size: 13,
-    line: 16,
-    weight: AppWeight.regular,
-    color: color,
-    tabular: true,
-  );
+  static TextStyle inlineStyle(Color color) =>
+      TextRole.control.inColor(color, tabular: true, touch: false);
 
   /// What the mark says after its flame.
   static String words(WritingStreak streak, {bool inline = false}) {
@@ -746,13 +735,7 @@ class StreakMark extends StatelessWidget {
             softWrap: false,
             style: inline
                 ? inlineStyle(ink)
-                : chromeStyle(
-                    size: 11,
-                    line: 14,
-                    weight: AppWeight.regular,
-                    color: ink,
-                    tabular: true,
-                  ),
+                : TextRole.label.inColor(ink, tabular: true, touch: false),
           );
           return inline
               ? Row(
@@ -915,21 +898,15 @@ class StreakCard extends StatelessWidget {
                   children: [
                     Text(
                       headline(streak),
-                      style: chromeStyle(
-                        size: 14,
-                        line: 18,
+                      style: TextRole.row.style(
+                        palette,
                         weight: AppWeight.semibold,
-                        color: palette.textPrimary,
+                        touch: false,
                       ),
                     ),
                     Text(
                       line(streak),
-                      style: chromeStyle(
-                        size: 12,
-                        line: 16,
-                        weight: AppWeight.regular,
-                        color: palette.textSecondary,
-                      ),
+                      style: TextRole.secondary.style(palette, touch: false),
                     ),
                   ],
                 ),
@@ -952,12 +929,7 @@ class StreakCard extends StatelessWidget {
                         children: [
                           Text(
                             _initials[day.weekday - 1],
-                            style: chromeStyle(
-                              size: 11,
-                              line: 14,
-                              weight: AppWeight.regular,
-                              color: palette.textTertiary,
-                            ),
+                            style: TextRole.label.style(palette, touch: false),
                           ),
                           const SizedBox(height: 4),
                           Container(
@@ -2745,10 +2717,9 @@ class _CreateMenuRoute extends PopupRoute<String> {
                                       Expanded(
                                         child: Text(
                                           action.label,
-                                          style: TextStyle(
-                                            fontSize: 15,
-                                            height: 20 / 15,
-                                            color: palette.textPrimary,
+                                          style: TextRole.control.style(
+                                            palette,
+                                            touch: true,
                                           ),
                                         ),
                                       ),

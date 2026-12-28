@@ -327,11 +327,10 @@ class _PhoneCalendarState extends State<PhoneCalendar> {
                                     task.note.name,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: chromeStyle(
-                                      size: 13,
+                                    style: TextRole.meta.inColor(
+                                      palette.textTertiary,
                                       line: 17,
-                                      weight: AppWeight.regular,
-                                      color: palette.textTertiary,
+                                      touch: true,
                                     ),
                                   ),
                                 ],
@@ -496,11 +495,11 @@ class _MonthButton extends StatelessWidget {
                 children: [
                   Text(
                     month,
-                    style: chromeStyle(
-                      size: 14,
-                      line: 18,
+                    style: TextRole.secondary.inColor(
+                      palette.textPrimary,
                       weight: AppWeight.medium,
-                      color: palette.textPrimary,
+                      line: 18,
+                      touch: true,
                     ),
                   ),
                   KapyIcon(
@@ -597,11 +596,9 @@ class _DayCell extends StatelessWidget {
               if (weekday != null) ...[
                 Text(
                   weekday,
-                  style: chromeStyle(
-                    size: 11,
-                    line: 14,
-                    weight: AppWeight.regular,
-                    color: palette.textTertiary,
+                  style: TextRole.label.inColor(
+                    palette.textTertiary,
+                    touch: false,
                   ),
                 ),
                 const SizedBox(height: 4),
@@ -728,11 +725,9 @@ class _Month extends StatelessWidget {
                   child: Center(
                     child: Text(
                       shortWeekday(DateTime(2024, 1, weekday))[0],
-                      style: chromeStyle(
-                        size: 11,
-                        line: 14,
-                        weight: AppWeight.regular,
-                        color: palette.textTertiary,
+                      style: TextRole.label.inColor(
+                        palette.textTertiary,
+                        touch: false,
                       ),
                     ),
                   ),
@@ -796,22 +791,18 @@ class _ToPlanRow extends StatelessWidget {
                   Expanded(
                     child: Text(
                       'To plan',
-                      style: chromeStyle(
-                        size: 15,
-                        line: 20,
-                        weight: AppWeight.regular,
-                        color: palette.textPrimary,
+                      style: TextRole.body.inColor(
+                        palette.textPrimary,
+                        touch: true,
                       ),
                     ),
                   ),
                   Text(
                     '$count',
-                    style: chromeStyle(
-                      size: 13,
+                    style: TextRole.meta.inColor(
+                      palette.textTertiary,
                       line: 17,
-                      weight: AppWeight.regular,
-                      color: palette.textTertiary,
-                      tabular: true,
+                      touch: true,
                     ),
                   ),
                   KapyIcon(

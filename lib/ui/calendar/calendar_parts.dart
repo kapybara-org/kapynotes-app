@@ -810,12 +810,10 @@ class CalendarHeading extends StatelessWidget {
           if (count != null)
             Text(
               '$count',
-              style: chromeStyle(
-                size: phone ? 13 : 12,
+              style: TextRole.meta.inColor(
+                palette.textTertiary,
                 line: phone ? 17 : 16,
-                weight: AppWeight.regular,
-                color: palette.textTertiary,
-                tabular: true,
+                touch: phone,
               ),
             ),
         ],

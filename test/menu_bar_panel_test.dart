@@ -1361,8 +1361,8 @@ void main() {
       });
     }
 
-    testWidgets('type follows the ladder: switch 13 at +0.1, keycaps 11.5, '
-        'times +0.15, the footer 12.5 / 16', (tester) async {
+    testWidgets('type follows the roles: switch 13 at +0.1, keycaps 11 / 14, '
+        'times 12 at +0.15, the footer 13 / 16', (tester) async {
       notes.create(body: 'Home budget');
       await pumpPanel(tester, brightness: Brightness.dark);
 
@@ -1371,14 +1371,14 @@ void main() {
       expect(label.fontSize, 13);
       expect(label.letterSpacing, 0.1);
       final keys = style(find.text('⌘1'));
-      expect(keys.fontSize, 11.5);
-      expect(keys.height, 14 / 11.5);
+      expect(keys.fontSize, 11);
+      expect(keys.height, 14 / 11);
       final time = style(find.text('1m'));
       expect(time.fontSize, 12);
       expect(time.letterSpacing, 0.15);
       final footer = style(find.text('Open Kapy Notes'));
-      expect(footer.fontSize, 12.5);
-      expect(footer.height, 16 / 12.5);
+      expect(footer.fontSize, 13);
+      expect(footer.height, 16 / 13);
     });
 
     testWidgets('what is typed and its placeholder take no tracking', (

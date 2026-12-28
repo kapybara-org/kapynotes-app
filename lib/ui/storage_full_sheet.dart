@@ -90,12 +90,8 @@ class _StorageFullSheet extends StatelessWidget {
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(AppRadii.control),
     );
-    TextStyle label(Color color) => chromeStyle(
-      size: 15,
-      line: 20,
-      weight: AppWeight.regular,
-      color: color,
-    );
+    TextStyle label(Color color) =>
+        TextRole.control.inColor(color, touch: true);
     return SingleChildScrollView(
       key: const ValueKey('storage-full'),
       padding: const EdgeInsets.fromLTRB(20, 10, 20, 10),

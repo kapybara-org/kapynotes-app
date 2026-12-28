@@ -624,11 +624,9 @@ class _AdvancedSheet extends StatelessWidget {
             children: [
               Text(
                 'Advanced',
-                style: chromeStyle(
-                  size: 15,
-                  line: 20,
-                  weight: AppWeight.semibold,
-                  color: palette.textPrimary,
+                style: TextRole.title.inColor(
+                  palette.textPrimary,
+                  touch: false,
                 ),
               ),
               const SizedBox(height: 18),

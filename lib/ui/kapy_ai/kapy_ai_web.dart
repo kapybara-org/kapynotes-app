@@ -47,12 +47,22 @@ class KapyWebSearchNotice extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final body = compact
-        ? kapyText(14, 21, palette.textSecondary)
-        : kapyText(13, 19, palette.textSecondary);
+        ? TextRole.row.inColor(
+            palette.textSecondary,
+            weight: AppWeight.regular,
+            line: 21,
+            touch: false,
+          )
+        : TextRole.body.inColor(palette.textSecondary, line: 19, touch: false);
     final words = compact
-        ? kapyText(14, 21, palette.textPrimary, weight: FontWeight.w500)
-        : kapyText(13, 19, palette.textPrimary, weight: FontWeight.w500);
-    final under = kapyText(12, 16, palette.textTertiary);
+        ? TextRole.row.inColor(palette.textPrimary, line: 21, touch: false)
+        : TextRole.body.inColor(
+            palette.textPrimary,
+            weight: AppWeight.medium,
+            line: 19,
+            touch: false,
+          );
+    final under = TextRole.meta.inColor(palette.textTertiary, touch: false);
     final fromNotes = ask.fromNotes;
     final noteWords = fromNotes.isNotEmpty;
     return DecoratedBox(
@@ -131,11 +141,9 @@ class KapyWebSearchNotice extends StatelessWidget {
                 ),
                 child: Text(
                   'Search',
-                  style: kapyText(
-                    15,
-                    20,
+                  style: TextRole.title.inColor(
                     palette.editorBackground,
-                    weight: FontWeight.w600,
+                    touch: false,
                   ),
                 ),
               ),
@@ -155,11 +163,10 @@ class KapyWebSearchNotice extends StatelessWidget {
                   ask.change
                       ? 'Change without searching'
                       : 'Answer without searching',
-                  style: kapyText(
-                    15,
-                    20,
+                  style: TextRole.body.inColor(
                     palette.textPrimary,
-                    weight: FontWeight.w500,
+                    weight: AppWeight.medium,
+                    touch: true,
                   ),
                 ),
               ),
@@ -198,8 +205,13 @@ class KapySearchingLines extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final style = compact
-        ? kapyText(14, 20, palette.textSecondary)
-        : kapyText(13, 19, palette.textSecondary);
+        ? TextRole.row.inColor(
+            palette.textSecondary,
+            weight: AppWeight.regular,
+            line: 20,
+            touch: false,
+          )
+        : TextRole.body.inColor(palette.textSecondary, line: 19, touch: false);
     return Semantics(
       liveRegion: true,
       child: Column(
@@ -370,7 +382,10 @@ class KapyWebFooter extends StatelessWidget {
         ?said,
         if (pages.isNotEmpty) ...[
           if (said != null) SizedBox(height: onCard ? 10 : 12),
-          Text('Sources', style: kapyText(12, 16, palette.textTertiary)),
+          Text(
+            'Sources',
+            style: TextRole.meta.inColor(palette.textTertiary, touch: false),
+          ),
           const SizedBox(height: 8),
           Wrap(
             spacing: 8,
@@ -418,11 +433,11 @@ class KapyWebFooter extends StatelessWidget {
                   kapySite(address),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: kapyText(
-                    13,
-                    16,
+                  style: TextRole.body.inColor(
                     palette.textPrimary,
-                    weight: FontWeight.w500,
+                    weight: AppWeight.medium,
+                    line: 16,
+                    touch: false,
                   ),
                 ),
               ),

@@ -467,11 +467,9 @@ class _SmallMonthState extends State<_SmallMonth> {
                         child: Center(
                           child: Text(
                             'MTWTFSS'[weekday - 1],
-                            style: chromeStyle(
-                              size: 11,
-                              line: 14,
-                              weight: AppWeight.regular,
-                              color: palette.textTertiary,
+                            style: TextRole.label.inColor(
+                              palette.textTertiary,
+                              touch: false,
                             ),
                           ),
                         ),

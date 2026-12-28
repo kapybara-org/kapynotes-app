@@ -966,11 +966,9 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                         widthFactor: 1,
                         child: Text(
                           'Close',
-                          style: kapyText(
-                            15,
-                            20,
+                          style: TextRole.body.inColor(
                             palette.textSecondary,
-                            weight: FontWeight.w400,
+                            touch: true,
                           ),
                         ),
                       ),
@@ -988,7 +986,11 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
             key: const ValueKey('kapy-ai-about'),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: kapyText(13, 16, palette.textTertiary),
+            style: TextRole.body.inColor(
+              palette.textTertiary,
+              line: 16,
+              touch: false,
+            ),
           ),
         ),
         Expanded(
@@ -1096,10 +1098,16 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                             maxLines: 4,
                             keyboardType: TextInputType.multiline,
                             cursorColor: palette.accent,
-                            style: kapyText(15, 20, palette.textPrimary),
+                            style: TextRole.body.inColor(
+                              palette.textPrimary,
+                              touch: true,
+                            ),
                             decoration: InputDecoration.collapsed(
                               hintText: 'Ask, or ask for a change',
-                              hintStyle: kapyText(15, 20, palette.textTertiary),
+                              hintStyle: TextRole.body.inColor(
+                                palette.textTertiary,
+                                touch: true,
+                              ),
                             ),
                           ),
                         ),
@@ -1228,12 +1236,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
     final palette = context.palette;
     if (widget.besideChats) {
       final chat = _ai.current;
-      final style = kapyText(
-        17,
-        22,
-        palette.textHeading,
-        weight: FontWeight.w600,
-      );
+      final style = TextRole.title.inColor(palette.textHeading, touch: true);
       return Container(
         key: const ValueKey('kapy-ai-chat-title'),
         height: 52,
@@ -1270,7 +1273,10 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                         'Delete this chat? This can’t be undone.',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: kapyText(15, 20, palette.textSubheading),
+                        style: TextRole.body.inColor(
+                          palette.textSubheading,
+                          touch: true,
+                        ),
                       ),
                     ),
                     KapyAiButton(
@@ -1747,17 +1753,17 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                                   maxLines: 6,
                                   keyboardType: TextInputType.multiline,
                                   cursorColor: palette.accent,
-                                  style: kapyText(
-                                    13.5,
-                                    20,
+                                  style: TextRole.body.inColor(
                                     palette.textPrimary,
+                                    line: 20,
+                                    touch: false,
                                   ),
                                   decoration: InputDecoration.collapsed(
                                     hintText: hint,
-                                    hintStyle: kapyText(
-                                      13.5,
-                                      20,
+                                    hintStyle: TextRole.body.inColor(
                                       palette.textTertiary,
+                                      line: 20,
+                                      touch: false,
                                     ),
                                   ),
                                 ),
@@ -1843,10 +1849,9 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                                                     'kapy-ai-credits',
                                                   ),
                                                   lead: 12,
-                                                  style: kapyText(
-                                                    11.5,
-                                                    16,
+                                                  style: TextRole.meta.inColor(
                                                     palette.textTertiary,
+                                                    touch: false,
                                                   ),
                                                 ),
                                               ),
@@ -1945,7 +1950,10 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
               child: Text(
                 line,
                 textAlign: TextAlign.center,
-                style: kapyText(11.5, 16, palette.textTertiary),
+                style: TextRole.meta.inColor(
+                  palette.textTertiary,
+                  touch: false,
+                ),
               ),
             ),
         ],
@@ -1999,11 +2007,9 @@ class _ScopeChip extends StatelessWidget {
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: kapyText(
-                  12,
-                  16,
+                style: TextRole.secondary.inColor(
                   palette.textSubheading,
-                  weight: FontWeight.w400,
+                  touch: false,
                 ),
               ),
             ),

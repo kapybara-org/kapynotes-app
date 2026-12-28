@@ -302,10 +302,9 @@ class _MethodLineState extends State<_MethodLine> {
                   Flexible(
                     child: Text(
                       'Based on FVP by Mark Forster',
-                      style: taskText(
-                        12,
-                        16,
+                      style: TextRole.meta.inColor(
                         open ? palette.textSecondary : palette.textTertiary,
+                        touch: false,
                       ),
                     ),
                   ),
@@ -373,7 +372,11 @@ class HowTasksWorksCard extends StatelessWidget {
                   header: true,
                   child: Text(
                     'How Tasks works',
-                    style: taskText(13, 18, ink.text, 500),
+                    style: TextRole.body.inColor(
+                      ink.text,
+                      weight: AppWeight.medium,
+                      touch: false,
+                    ),
                   ),
                 ),
               ),
@@ -392,7 +395,14 @@ class HowTasksWorksCard extends StatelessWidget {
                     ),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: Text(line, style: taskText(12, 18, ink.secondary)),
+                      child: Text(
+                        line,
+                        style: TextRole.secondary.inColor(
+                          ink.secondary,
+                          line: 18,
+                          touch: false,
+                        ),
+                      ),
                     ),
                   ],
                 ),
@@ -413,7 +423,11 @@ class HowTasksWorksCard extends StatelessWidget {
                           ),
                           child: Text(
                             'Read Mark Forster’s own steps',
-                            style: taskText(12, 16, ink.sage, 500),
+                            style: TextRole.secondary.inColor(
+                              ink.sage,
+                              weight: AppWeight.medium,
+                              touch: false,
+                            ),
                           ),
                         ),
                       ),
@@ -429,7 +443,11 @@ class HowTasksWorksCard extends StatelessWidget {
                         children: [
                           Text(
                             'Got it',
-                            style: taskText(12, 16, ink.text, 460),
+                            style: TextRole.secondary.inColor(
+                              ink.text,
+                              weight: 460,
+                              touch: false,
+                            ),
                           ),
                         ],
                       ),

@@ -593,9 +593,18 @@ class _DictationButtonState extends State<DictationButton>
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(card.text, style: kapyText(13, 18, palette.textPrimary)),
+            Text(
+              card.text,
+              style: TextRole.body.inColor(palette.textPrimary, touch: false),
+            ),
             if (card.detail case final detail?)
-              Text(detail, style: kapyText(11.5, 16, palette.textTertiary)),
+              Text(
+                detail,
+                style: TextRole.meta.inColor(
+                  palette.textTertiary,
+                  touch: false,
+                ),
+              ),
             if (card.actions.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 6),
@@ -612,12 +621,11 @@ class _DictationButtonState extends State<DictationButton>
                           padding: const EdgeInsets.symmetric(vertical: 2),
                           child: Text(
                             label,
-                            style: kapyText(
-                              12.5,
-                              16,
+                            style: TextRole.secondary.inColor(
                               index == 0
                                   ? palette.accentText
                                   : palette.textSecondary,
+                              touch: false,
                             ),
                           ),
                         ),

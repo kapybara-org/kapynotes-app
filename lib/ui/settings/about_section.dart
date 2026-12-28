@@ -427,13 +427,7 @@ class _AboutTitle extends StatelessWidget {
             Text(
               line,
               textAlign: TextAlign.center,
-              style: chromeStyle(
-                size: 12,
-                line: 16,
-                weight: AppWeight.regular,
-                color: palette.textTertiary,
-                tabular: true,
-              ),
+              style: TextRole.meta.inColor(palette.textTertiary, touch: false),
             ),
           ],
         ],
@@ -906,12 +900,7 @@ class _StoreAboutPaneState extends State<_StoreAboutPane> {
                   ? 'Update on the App Store'
                   : 'Update on Google Play',
               textAlign: TextAlign.center,
-              style: chromeStyle(
-                size: 15,
-                line: 20,
-                weight: AppWeight.semibold,
-                color: palette.onAccent,
-              ),
+              style: TextRole.title.inColor(palette.onAccent, touch: false),
             ),
           ),
         );

@@ -184,12 +184,18 @@ class _KapyAiCreditsState extends State<KapyAiCredits> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(_words, style: kapyText(13, 18, palette.textPrimary)),
+            Text(
+              _words,
+              style: TextRole.body.inColor(palette.textPrimary, touch: false),
+            ),
             if (resetsAt != null)
               Text(
                 'Renews ${resetsAt.day} '
                 '${kapyMonths[resetsAt.month - 1].substring(0, 3)}',
-                style: kapyText(11.5, 16, palette.textTertiary),
+                style: TextRole.meta.inColor(
+                  palette.textTertiary,
+                  touch: false,
+                ),
               ),
             if (onPlan != null)
               InkWell(
@@ -203,7 +209,10 @@ class _KapyAiCreditsState extends State<KapyAiCredits> {
                   padding: const EdgeInsets.only(top: 8, bottom: 2),
                   child: Text(
                     'See your plan',
-                    style: kapyText(12.5, 16, palette.accentText),
+                    style: TextRole.secondary.inColor(
+                      palette.accentText,
+                      touch: false,
+                    ),
                   ),
                 ),
               ),

@@ -457,12 +457,11 @@ class PageToolbar extends StatelessWidget {
       final painter = TextPainter(
         text: TextSpan(
           text: 'Wed 30',
-          style: chromeStyle(
-            size: 13,
-            line: 16,
+          style: TextRole.control.inColor(
+            const Color(0xFF000000),
             weight: AppWeight.medium,
-            color: const Color(0xFF000000),
             tabular: true,
+            touch: false,
           ),
         ),
         textScaler: MediaQuery.textScalerOf(context),

@@ -92,7 +92,7 @@ extension _NotesSection on _SettingsDialogState {
             ),
         ],
         note: 'It stays quiet on days you’ve already written.',
-        after: [?askNotice],
+        after: [if (askNotice != null) SettingsNotice(askNotice)],
       ),
       _Group(
         null,
@@ -401,11 +401,9 @@ class _NotesPreview extends StatelessWidget {
                   const SizedBox(width: 12),
                   Text(
                     'Preview',
-                    style: chromeStyle(
-                      size: 12,
-                      line: 16,
-                      weight: AppWeight.regular,
-                      color: palette.textTertiary,
+                    style: TextRole.meta.inColor(
+                      palette.textTertiary,
+                      touch: false,
                     ),
                   ),
                 ],
@@ -442,12 +440,11 @@ class _NotesPreview extends StatelessWidget {
                         maxLines: 1,
                         softWrap: false,
                         overflow: TextOverflow.ellipsis,
-                        style: chromeStyle(
-                          size: 12,
+                        style: TextRole.secondary.inColor(
+                          palette.resultPillText,
                           line: 18,
-                          weight: AppWeight.regular,
-                          color: palette.resultPillText,
                           tabular: true,
+                          touch: false,
                         ),
                       ),
                     ),

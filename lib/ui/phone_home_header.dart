@@ -235,13 +235,8 @@ class _Title extends StatelessWidget {
   static TextStyle labelStyle(Color color) =>
       handTitle(size: 30, line: 36, color: color);
 
-  static TextStyle countStyle(Color color) => chromeStyle(
-    size: 13,
-    line: 16,
-    weight: AppWeight.regular,
-    color: color,
-    tabular: true,
-  );
+  static TextStyle countStyle(Color color) =>
+      TextRole.meta.inColor(color, line: 16, touch: true);
 
   @override
   Widget build(BuildContext context) {

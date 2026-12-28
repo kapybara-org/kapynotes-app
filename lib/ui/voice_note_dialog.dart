@@ -614,17 +614,14 @@ class _VoiceNoteViewState extends State<VoiceNoteView> {
               children: [
                 SizedBox(
                   width: 8,
-                  child: Text(
-                    '•',
-                    style: _reading.copyWith(color: palette.textTertiary),
-                  ),
+                  child: Text('•', style: _reading(palette.textTertiary)),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: SelectableText(
                     contextMenuBuilder: kapyTextFieldMenu,
                     point,
-                    style: _reading.copyWith(color: palette.textPrimary),
+                    style: _reading(palette.textPrimary),
                   ),
                 ),
                 if (moments[index] case final at?) ...[
@@ -843,7 +840,7 @@ class _VoiceNoteViewState extends State<VoiceNoteView> {
                       child: SelectableText.rich(
                         _marked(row.text, index, palette),
                         onTap: () => unawaited(_seekTo(start)),
-                        style: _reading.copyWith(color: palette.textPrimary),
+                        style: _reading(palette.textPrimary),
                       ),
                     ),
                   ),
@@ -1152,7 +1149,8 @@ class _VoiceNoteViewState extends State<VoiceNoteView> {
   }
 }
 
-const TextStyle _reading = TextStyle(fontSize: 13.5, height: 20 / 13.5);
+/// A transcript's words: [TextRole.body].
+TextStyle _reading(Color color) => TextRole.body.inColor(color);
 
 /// "English" for "en": a transcript's language by name where the app has
 /// one, its code otherwise.
@@ -1873,16 +1871,9 @@ class _SwitchRow extends StatelessWidget {
                                 const SizedBox(width: 6),
                                 Text(
                                   insertLabel,
-                                  style: TextStyle(
-                                    fontSize: 12.5,
-                                    fontWeight: AppWeight.font(
-                                      AppWeight.regular,
-                                    ),
-                                    fontVariations: AppWeight.wght(
-                                      AppWeight.regular,
-                                      size: 12.5,
-                                    ),
-                                    color: colour,
+                                  style: TextRole.control.inColor(
+                                    colour,
+                                    touch: false,
                                   ),
                                 ),
                               ],
@@ -2058,10 +2049,7 @@ class _Empty extends StatelessWidget {
               children: [
                 if (busy) ...[const BusyPie(), const SizedBox(width: 8)],
                 Flexible(
-                  child: Text(
-                    message,
-                    style: _reading.copyWith(color: palette.textSecondary),
-                  ),
+                  child: Text(message, style: _reading(palette.textSecondary)),
                 ),
               ],
             ),

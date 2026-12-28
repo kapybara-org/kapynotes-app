@@ -293,12 +293,7 @@ class OrDivider extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 10),
             child: Text(
               'or',
-              style: chromeStyle(
-                size: phone ? 14 : 12,
-                line: 16,
-                weight: AppWeight.regular,
-                color: p.textTertiary,
-              ),
+              style: TextRole.secondary.inColor(p.textTertiary),
             ),
           ),
           line,

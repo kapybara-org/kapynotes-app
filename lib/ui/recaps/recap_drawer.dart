@@ -410,7 +410,11 @@ class _RecapDrawerState extends State<RecapDrawer> {
               const SizedBox(height: 2),
               Text(
                 recapSpan(period, today: widget.maker.today),
-                style: recapText(13, 17, 400, t.tertiary),
+                style: TextRole.body.inColor(
+                  t.tertiary,
+                  line: 17,
+                  touch: false,
+                ),
               ),
             ],
           ),
@@ -544,12 +548,13 @@ class _RecapDrawerState extends State<RecapDrawer> {
                     child: Text(
                       period.label,
                       maxLines: 1,
-                      style: recapText(
-                        13.5,
-                        18,
-                        period == _period ? 500 : 400,
+                      style: TextRole.body.inColor(
                         period == _period ? t.text : t.tertiary,
+                        weight: period == _period
+                            ? AppWeight.medium
+                            : AppWeight.regular,
                         tabular: true,
+                        touch: false,
                       ),
                     ),
                   ),
@@ -615,7 +620,15 @@ class _RecapDrawerState extends State<RecapDrawer> {
         final counts = quote.digest.counts;
         final open = quote.digest.tasksOpen;
         return [
-          Text('What goes in', style: recapText(13, 16, 500, t.tertiary)),
+          Text(
+            'What goes in',
+            style: TextRole.body.inColor(
+              t.tertiary,
+              weight: AppWeight.medium,
+              line: 16,
+              touch: false,
+            ),
+          ),
           const SizedBox(height: 8),
           _Box(
             t: t,
@@ -656,13 +669,21 @@ class _RecapDrawerState extends State<RecapDrawer> {
                             '${quote.credits == 1 ? 'credit' : 'credits'}'
                       : 'Uses your own account',
                   key: const ValueKey('recap-cost'),
-                  style: recapText(15, 20, 500, t.text),
+                  style: TextRole.body.inColor(
+                    t.text,
+                    weight: AppWeight.medium,
+                    touch: true,
+                  ),
                 ),
               ),
               if (cloud && left != null)
                 Text(
                   left,
-                  style: recapText(13, 18, 400, t.tertiary, tabular: true),
+                  style: TextRole.body.inColor(
+                    t.tertiary,
+                    tabular: true,
+                    touch: false,
+                  ),
                 ),
             ],
           ),
@@ -716,7 +737,7 @@ class _RecapDrawerState extends State<RecapDrawer> {
                     Text(
                       'Reading '
                       '${_reading(counts.notes, counts.tasksDone + quote.digest.tasksOpen, counts.voiceNotes)}',
-                      style: recapText(13.5, 18, 400, t.secondary),
+                      style: TextRole.body.inColor(t.secondary, touch: false),
                     ),
                   ],
                 ),
@@ -750,12 +771,12 @@ class _RecapDrawerState extends State<RecapDrawer> {
               Expanded(
                 child: Text(
                   'Part $part of ${run.parts}',
-                  style: recapText(12.5, 16, 400, t.tertiary, tabular: true),
+                  style: TextRole.meta.inColor(t.tertiary, touch: false),
                 ),
               ),
               Text(
                 _timeLeft(maker.timeLeft(run)),
-                style: recapText(12.5, 16, 400, t.tertiary),
+                style: TextRole.meta.inColor(t.tertiary, touch: false),
               ),
             ],
           ),
@@ -798,7 +819,11 @@ class _RecapDrawerState extends State<RecapDrawer> {
                     Text(
                       'Made ${_madeOn(made, maker.today)}. It opens free, as '
                       'often as you like.',
-                      style: recapText(13.5, 19, 400, t.secondary),
+                      style: TextRole.body.inColor(
+                        t.secondary,
+                        line: 19,
+                        touch: false,
+                      ),
                     ),
                   ],
                 ),
@@ -827,7 +852,7 @@ class _RecapDrawerState extends State<RecapDrawer> {
                         '${_count(changed, 'note', 'notes')} changed since '
                         'then',
                         key: const ValueKey('recap-changed'),
-                        style: recapText(12.5, 16, 400, t.tertiary),
+                        style: TextRole.meta.inColor(t.tertiary, touch: false),
                       ),
               ),
               TextButton(
@@ -852,11 +877,11 @@ class _RecapDrawerState extends State<RecapDrawer> {
                   cloud
                       ? 'Make it again · ${credits(quote.credits)}'
                       : 'Make it again',
-                  style: recapText(
-                    13,
-                    16,
-                    500,
+                  style: TextRole.body.inColor(
                     busy == null ? t.text : t.tertiary,
+                    weight: AppWeight.medium,
+                    line: 16,
+                    touch: false,
                   ),
                 ),
               ),
@@ -1207,7 +1232,7 @@ class _Button extends StatelessWidget {
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: recapText(15, 20, 600, ink),
+                style: TextRole.title.inColor(ink, touch: false),
               ),
             ),
           ],
@@ -1225,8 +1250,10 @@ class _Line extends StatelessWidget {
   final RecapTones t;
 
   @override
-  Widget build(BuildContext context) =>
-      Text(text, style: recapText(12.5, 18, 400, t.tertiary));
+  Widget build(BuildContext context) => Text(
+    text,
+    style: TextRole.meta.inColor(t.tertiary, line: 18, touch: false),
+  );
 }
 
 /// What goes in: a row each for notes, tasks and voice notes.
@@ -1259,11 +1286,19 @@ class _Box extends StatelessWidget {
                 KapyIcon(icon, size: 18, color: t.secondary),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: Text(name, style: recapText(15, 20, 400, t.text)),
+                  child: Text(
+                    name,
+                    style: TextRole.body.inColor(t.text, touch: true),
+                  ),
                 ),
                 Text(
                   value,
-                  style: recapText(14, 18, 400, t.secondary, tabular: true),
+                  style: TextRole.row.inColor(
+                    t.secondary,
+                    weight: AppWeight.regular,
+                    tabular: true,
+                    touch: false,
+                  ),
                 ),
               ],
             ),
@@ -1313,7 +1348,10 @@ class _Notice extends StatelessWidget {
       const SizedBox(height: 12),
       Text(title, style: recapText(16, 21, 600, t.text)),
       const SizedBox(height: 6),
-      Text(line, style: recapText(13.5, 19, 400, t.secondary)),
+      Text(
+        line,
+        style: TextRole.body.inColor(t.secondary, line: 19, touch: false),
+      ),
     ],
   );
 }

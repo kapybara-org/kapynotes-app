@@ -635,7 +635,11 @@ class _VoiceAskState extends State<VoiceAsk> {
                   LengthLimitingTextInputFormatter(instructionMaxChars),
                 ],
                 cursorColor: palette.accent,
-                style: kapyText(13.5, 20, palette.textPrimary),
+                style: TextRole.body.inColor(
+                  palette.textPrimary,
+                  line: 20,
+                  touch: false,
+                ),
                 decoration: InputDecoration.collapsed(
                   hintText: custom
                       ? 'What should it create?'
@@ -644,7 +648,11 @@ class _VoiceAskState extends State<VoiceAsk> {
                       : following
                       ? 'Ask a follow-up…'
                       : 'Ask about this recording',
-                  hintStyle: kapyText(13.5, 20, palette.textTertiary),
+                  hintStyle: TextRole.body.inColor(
+                    palette.textTertiary,
+                    line: 20,
+                    touch: false,
+                  ),
                 ),
               ),
             ),
@@ -785,7 +793,11 @@ class _VoiceAskState extends State<VoiceAsk> {
           : Text(
               'Reading the transcript…',
               key: const ValueKey('voice-ask-thinking'),
-              style: kapyText(13, 19, palette.textTertiary),
+              style: TextRole.body.inColor(
+                palette.textTertiary,
+                line: 19,
+                touch: false,
+              ),
             );
     } else {
       body = _answer(palette, chat, answer, translation);
@@ -801,11 +813,11 @@ class _VoiceAskState extends State<VoiceAsk> {
                   question.text,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: kapyText(
-                    13.5,
-                    19,
+                  style: TextRole.body.inColor(
                     palette.textSecondary,
-                    weight: FontWeight.w500,
+                    weight: AppWeight.medium,
+                    line: 19,
+                    touch: false,
                   ),
                 )
               : Row(
@@ -824,11 +836,11 @@ class _VoiceAskState extends State<VoiceAsk> {
                         ),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: kapyText(
-                          13.5,
-                          19,
+                        style: TextRole.body.inColor(
                           palette.textSecondary,
-                          weight: FontWeight.w500,
+                          weight: AppWeight.medium,
+                          line: 19,
+                          touch: false,
                         ),
                       ),
                     ),
@@ -872,7 +884,7 @@ class _VoiceAskState extends State<VoiceAsk> {
         : null;
     final insert = widget.onInsert;
     final copy = widget.onCopy;
-    final meta = kapyText(11.5, 16, palette.textTertiary);
+    final meta = TextRole.meta.inColor(palette.textTertiary, touch: false);
     final heard = languageNamed(widget.ref.transcript?.lang ?? '');
     final source = Row(
       mainAxisSize: MainAxisSize.min,
@@ -974,7 +986,12 @@ class _VoiceAskState extends State<VoiceAsk> {
           KapyAiMarkdown(
             answer.shown,
             sources: _ai!.linkSources(chat, answer),
-            style: kapyText(14, 21, palette.textPrimary),
+            style: TextRole.row.inColor(
+              palette.textPrimary,
+              weight: AppWeight.regular,
+              line: 21,
+              touch: false,
+            ),
           )
         else
           _translated(palette, translation.scope, text),
@@ -1008,7 +1025,12 @@ class _VoiceAskState extends State<VoiceAsk> {
         TranslateScope.summary => KapyAiMarkdown(
           text,
           sources: '',
-          style: kapyText(14, 21, palette.textPrimary),
+          style: TextRole.row.inColor(
+            palette.textPrimary,
+            weight: AppWeight.regular,
+            line: 21,
+            touch: false,
+          ),
         ),
       };
 
@@ -1024,7 +1046,11 @@ class _VoiceAskState extends State<VoiceAsk> {
           ? 'Translating…'
           : 'Translating part ${draft.done + 1} of ${draft.parts}…',
       key: const ValueKey('voice-ask-translating'),
-      style: kapyText(13, 19, palette.textTertiary),
+      style: TextRole.body.inColor(
+        palette.textTertiary,
+        line: 19,
+        touch: false,
+      ),
     );
     final text = draft?.text ?? '';
     if (text.isEmpty) return status;
@@ -1104,7 +1130,12 @@ class _VoiceAskState extends State<VoiceAsk> {
           SelectableText(
             contextMenuBuilder: kapyTextFieldMenu,
             take.text,
-            style: kapyText(14, 21, palette.textPrimary),
+            style: TextRole.row.inColor(
+              palette.textPrimary,
+              weight: AppWeight.regular,
+              line: 21,
+              touch: false,
+            ),
           ),
           const SizedBox(height: 10),
           Row(
@@ -1154,7 +1185,11 @@ class _VoiceAskState extends State<VoiceAsk> {
       body = Text(
         'Writing…',
         key: const ValueKey('voice-ask-writing'),
-        style: kapyText(13, 19, palette.textTertiary),
+        style: TextRole.body.inColor(
+          palette.textTertiary,
+          line: 19,
+          touch: false,
+        ),
       );
     } else {
       body = Column(
@@ -1162,7 +1197,11 @@ class _VoiceAskState extends State<VoiceAsk> {
         children: [
           Text(
             _writeError ?? '',
-            style: kapyText(13, 19, palette.textSecondary),
+            style: TextRole.body.inColor(
+              palette.textSecondary,
+              line: 19,
+              touch: false,
+            ),
           ),
           const SizedBox(height: 10),
           KapyAiButton(
@@ -1193,11 +1232,11 @@ class _VoiceAskState extends State<VoiceAsk> {
                   _postTitle(asked.kind, asked.instruction),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: kapyText(
-                    13.5,
-                    19,
+                  style: TextRole.body.inColor(
                     palette.textSecondary,
-                    weight: FontWeight.w500,
+                    weight: AppWeight.medium,
+                    line: 19,
+                    touch: false,
                   ),
                 ),
               ),
@@ -1224,7 +1263,7 @@ class _VoiceAskState extends State<VoiceAsk> {
     ),
     label: Text(
       'Insert into note',
-      style: kapyText(13, 16, palette.accentText, weight: FontWeight.w400),
+      style: TextRole.body.inColor(palette.accentText, line: 16, touch: false),
     ),
     style: TextButton.styleFrom(
       minimumSize: const Size(0, 28),
@@ -1372,7 +1411,10 @@ class _EarlierButton extends StatelessWidget {
                   const SizedBox(width: 6),
                   Text(
                     'Earlier',
-                    style: kapyText(13, 18, palette.textSecondary),
+                    style: TextRole.body.inColor(
+                      palette.textSecondary,
+                      touch: false,
+                    ),
                   ),
                 ],
               ),
@@ -1423,7 +1465,10 @@ class _Starter extends StatelessWidget {
               KapyIcon(icon, size: 14, color: palette.textSecondary),
               const SizedBox(width: 6),
             ],
-            Text(label, style: kapyText(13, 18, palette.textSecondary)),
+            Text(
+              label,
+              style: TextRole.body.inColor(palette.textSecondary, touch: false),
+            ),
           ],
         ),
       ),
@@ -1458,7 +1503,10 @@ class _OwnWords extends StatelessWidget {
             color: palette.accentText,
           ),
           const SizedBox(width: 6),
-          Text('Your own words', style: kapyText(13, 18, palette.accentText)),
+          Text(
+            'Your own words',
+            style: TextRole.body.inColor(palette.accentText, touch: false),
+          ),
           KeepsKeyboard(
             child: KapyAiIconButton(
               icon: KapyIcons.closeRounded,
@@ -1509,13 +1557,13 @@ class _Moment extends StatelessWidget {
                 const SizedBox(width: 6),
                 Text(
                   time,
-                  style:
-                      kapyText(
-                        13,
-                        18,
+                  style: TextRole.body
+                      .inColor(
                         palette.accentText,
-                        weight: FontWeight.w500,
-                      ).copyWith(
+                        weight: AppWeight.medium,
+                        touch: false,
+                      )
+                      .copyWith(
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                 ),
@@ -1570,14 +1618,23 @@ class _EarlierRow extends StatelessWidget {
                     title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: kapyText(14, 20, palette.textPrimary),
+                    style: TextRole.row.inColor(
+                      palette.textPrimary,
+                      weight: AppWeight.regular,
+                      line: 20,
+                      touch: false,
+                    ),
                   ),
                   if (line.isNotEmpty)
                     Text(
                       line,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: kapyText(12.5, 18, palette.textTertiary),
+                      style: TextRole.meta.inColor(
+                        palette.textTertiary,
+                        line: 18,
+                        touch: false,
+                      ),
                     ),
                 ],
               ),
@@ -1585,7 +1642,11 @@ class _EarlierRow extends StatelessWidget {
             const SizedBox(width: 12),
             Text(
               _when(at, DateTime.now()),
-              style: kapyText(12.5, 20, palette.textTertiary),
+              style: TextRole.meta.inColor(
+                palette.textTertiary,
+                line: 20,
+                touch: false,
+              ),
             ),
           ],
         ),
@@ -1669,7 +1730,13 @@ class _TranslateChip extends StatelessWidget {
                       color: palette.textSecondary,
                     ),
                     const SizedBox(width: 6),
-                    Text(label, style: kapyText(13, 18, palette.textSecondary)),
+                    Text(
+                      label,
+                      style: TextRole.body.inColor(
+                        palette.textSecondary,
+                        touch: false,
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -1712,7 +1779,12 @@ class _TranslatedTranscript extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final style = kapyText(14, 21, context.palette.textPrimary);
+    final style = TextRole.row.inColor(
+      context.palette.textPrimary,
+      weight: AppWeight.regular,
+      line: 21,
+      touch: false,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

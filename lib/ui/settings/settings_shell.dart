@@ -151,12 +151,10 @@ class _WhatsNewCard extends StatelessWidget {
                     children: [
                       Text(
                         "What's new in $version",
-                        style: chromeStyle(
-                          size: 13,
-                          line: 16,
-                          weight: AppWeight.regular,
-                          color: palette.textPrimary,
+                        style: TextRole.control.style(
+                          palette,
                           tabular: true,
+                          touch: false,
                         ),
                       ),
                       const SizedBox(height: 2),
@@ -261,11 +259,10 @@ class _SidebarAccountHead extends StatelessWidget {
                               title,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: chromeStyle(
-                                size: 13,
-                                line: 16,
+                              style: TextRole.control.style(
+                                palette,
                                 weight: AppWeight.medium,
-                                color: palette.textPrimary,
+                                touch: false,
                               ),
                             ),
                             const SizedBox(height: 1),
@@ -366,12 +363,7 @@ class _SidebarGroupLabel extends StatelessWidget {
       label,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: chromeStyle(
-        size: 12,
-        line: 16,
-        weight: AppWeight.regular,
-        color: context.palette.textTertiary,
-      ),
+      style: TextRole.meta.style(context.palette, touch: false),
     ),
   );
 }
@@ -421,13 +413,10 @@ class _SidebarRow extends StatelessWidget {
                     section.label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: chromeStyle(
-                      size: 13,
-                      line: 16,
+                    style: TextRole.control.inColor(
+                      dimmed ? palette.textTertiary : palette.textPrimary,
                       weight: selected ? AppWeight.medium : AppWeight.regular,
-                      color: dimmed
-                          ? palette.textTertiary
-                          : palette.textPrimary,
+                      touch: false,
                     ),
                   ),
                 ),
@@ -663,15 +652,7 @@ class _PhoneAccountCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              title,
-              style: chromeStyle(
-                size: 17,
-                line: 22,
-                weight: AppWeight.semibold,
-                color: palette.textPrimary,
-              ),
-            ),
+            Text(title, style: TextRole.title.style(palette, touch: true)),
             const SizedBox(height: 1),
             Text.rich(
               _planWords(
@@ -880,12 +861,7 @@ class _SheetPage extends StatelessWidget {
         spreadRadius: 0.5,
       ),
     ];
-    final barText = chromeStyle(
-      size: 17,
-      line: 22,
-      weight: AppWeight.semibold,
-      color: palette.textPrimary,
-    );
+    final barText = TextRole.title.style(palette, touch: true);
     Widget pill({
       required Widget child,
       required VoidCallback onTap,
@@ -1118,12 +1094,7 @@ class _SearchHints extends StatelessWidget {
         Text(
           what,
           maxLines: 1,
-          style: chromeStyle(
-            size: 12,
-            line: 16,
-            weight: AppWeight.regular,
-            color: palette.textTertiary,
-          ),
+          style: TextRole.meta.style(palette, touch: false),
         ),
       ],
     );
@@ -1136,12 +1107,7 @@ class _SearchHints extends StatelessWidget {
           Text(
             'Search knows other words for things: dark mode, font, startup, '
             'language, shortcut, backup.',
-            style: chromeStyle(
-              size: 12,
-              line: 16,
-              weight: AppWeight.regular,
-              color: palette.textTertiary,
-            ),
+            style: TextRole.meta.style(palette, touch: false),
           ),
           const SizedBox(height: 10),
           Wrap(

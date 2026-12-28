@@ -66,15 +66,8 @@ class TaskTimeRow extends StatelessWidget {
     final phone = this.phone ?? !AppPlatform.hasPointer;
     final time = this.time;
     final day = time == null ? this.day : null;
-    final size = AppTypeScale.body;
     TextStyle words(Color color, {bool tabular = false, double? weight}) =>
-        chromeStyle(
-          size: size,
-          line: size + (phone ? 5 : 5),
-          weight: weight ?? AppWeight.regular,
-          color: color,
-          tabular: tabular,
-        );
+        TextRole.body.inColor(color, tabular: tabular, weight: weight);
     final circle = phone ? 28.0 : 20.0;
     final clearLabel = time != null ? 'Remove time' : 'Remove from calendar';
     final clear = Tooltip(
@@ -145,11 +138,9 @@ class TaskTimeRow extends StatelessWidget {
                     ),
                   Text(
                     label,
-                    style: chromeStyle(
-                      size: AppTypeScale.caption,
-                      line: AppTypeScale.caption + 4,
+                    style: TextRole.secondary.inColor(
+                      palette.textPrimary,
                       weight: AppWeight.medium,
-                      color: palette.textPrimary,
                     ),
                   ),
                 ],
@@ -293,12 +284,7 @@ class TaskTimeRow extends StatelessWidget {
     );
     final show = onShowInCalendar;
     if (time == null || show == null) return bar(null);
-    final linkStyle = chromeStyle(
-      size: AppTypeScale.caption,
-      line: AppTypeScale.caption + 4,
-      weight: AppWeight.regular,
-      color: palette.textSecondary,
-    );
+    final linkStyle = TextRole.secondary.inColor(palette.textSecondary);
     final link = TextButton(
       key: const ValueKey('task-show-in-calendar'),
       onPressed: show,

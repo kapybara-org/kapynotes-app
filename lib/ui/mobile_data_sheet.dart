@@ -25,7 +25,10 @@ Future<MobileDataChoice?> showMobileDataSheet(
         child: Text(
           "It's ${fileSize(bytes)}. Waiting for Wi-Fi keeps it off your data "
           'plan; it starts when you join one while Kapy Notes is open.',
-          style: TextStyle(fontSize: 13, color: context.palette.textSecondary),
+          style: TextRole.body.style(
+            context.palette,
+            color: context.palette.textSecondary,
+          ),
         ),
       ),
       actions: [

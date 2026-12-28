@@ -130,7 +130,10 @@ class _KapyAiChatsState extends State<KapyAiChats> {
                               padding: const EdgeInsets.fromLTRB(10, 6, 10, 4),
                               child: Text(
                                 label,
-                                style: kapyText(12, 16, palette.textSecondary),
+                                style: TextRole.secondary.inColor(
+                                  palette.textSecondary,
+                                  touch: false,
+                                ),
                               ),
                             ),
                             for (final chat in rows)
@@ -153,7 +156,7 @@ class _KapyAiChatsState extends State<KapyAiChats> {
                 ? 'Kept on this $thisDeviceWord. Sign in to sync them'
                 : 'Kept on this $thisDeviceWord. Pro syncs them',
             textAlign: TextAlign.center,
-            style: kapyText(11.5, 16, palette.textTertiary),
+            style: TextRole.meta.inColor(palette.textTertiary, touch: false),
           ),
         ),
       ],
@@ -247,11 +250,11 @@ class _KapyAiChatsState extends State<KapyAiChats> {
                           chat.title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: kapyText(
-                            13,
-                            16,
+                          style: TextRole.body.inColor(
                             open ? palette.textPrimary : palette.textSubheading,
-                            weight: FontWeight.w500,
+                            weight: AppWeight.medium,
+                            line: 16,
+                            touch: false,
                           ),
                         ),
                         if (match != null)
@@ -260,7 +263,10 @@ class _KapyAiChatsState extends State<KapyAiChats> {
                             key: ValueKey('kapy-ai-chat-match-${chat.id}'),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: kapyText(12, 16, palette.textTertiary),
+                            style: TextRole.meta.inColor(
+                              palette.textTertiary,
+                              touch: false,
+                            ),
                           )
                         else if (chat.talked case final talked?)
                           Row(
@@ -277,7 +283,10 @@ class _KapyAiChatsState extends State<KapyAiChats> {
                                   'Talk · ${talkTimeLength(talked)}',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: kapyText(12, 16, palette.textTertiary),
+                                  style: TextRole.meta.inColor(
+                                    palette.textTertiary,
+                                    touch: false,
+                                  ),
                                 ),
                               ),
                             ],
@@ -363,11 +372,10 @@ class _KapyAiChatsState extends State<KapyAiChats> {
                 autofocus: true,
                 maxLines: 1,
                 cursorColor: palette.accent,
-                style: kapyText(
-                  13,
-                  16,
+                style: TextRole.body.inColor(
                   palette.textPrimary,
-                  weight: FontWeight.w400,
+                  line: 16,
+                  touch: false,
                 ),
                 decoration: const InputDecoration.collapsed(hintText: null),
                 onSubmitted: (_) => _saveRename(chat),
@@ -403,7 +411,11 @@ class _KapyAiChatsState extends State<KapyAiChats> {
         children: [
           Text(
             'Delete “${chat.title}”? This can’t be undone.',
-            style: kapyText(12.5, 18, palette.textSubheading),
+            style: TextRole.secondary.inColor(
+              palette.textSubheading,
+              line: 18,
+              touch: false,
+            ),
           ),
           const SizedBox(height: 8),
           Row(
@@ -473,10 +485,18 @@ class KapyAiSearchField extends StatelessWidget {
               onChanged: onChanged,
               autofocus: autofocus,
               maxLines: 1,
-              style: kapyText(13, 16, palette.textPrimary),
+              style: TextRole.body.inColor(
+                palette.textPrimary,
+                line: 16,
+                touch: false,
+              ),
               decoration: InputDecoration.collapsed(
                 hintText: hint,
-                hintStyle: kapyText(13, 16, palette.textTertiary),
+                hintStyle: TextRole.body.inColor(
+                  palette.textTertiary,
+                  line: 16,
+                  touch: false,
+                ),
               ),
             ),
           ),

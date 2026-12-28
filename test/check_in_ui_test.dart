@@ -20,10 +20,13 @@ import 'package:kapy_notes/notify/reminder_scheduler.dart';
 import 'package:kapy_notes/ui/editor/note_editor.dart';
 import 'package:kapy_notes/ui/focus_mode.dart';
 import 'package:kapy_notes/ui/home_page.dart';
+import 'package:kapy_notes/ui/reminders/reminder_notices.dart'
+    show ReminderNotice;
 import 'package:kapy_notes/ui/check_in/check_in_offer_row.dart';
 import 'package:kapy_notes/ui/check_in/check_in_time.dart';
 import 'package:kapy_notes/ui/sidebar.dart' show NoteRow;
 import 'package:kapy_notes/ui/settings/settings_sections.dart';
+import 'package:kapy_notes/ui/settings_rows.dart' show SettingsMetrics;
 import 'package:material_ui/material_ui.dart';
 
 import 'app_test.dart' show MemoryStore, openSettings, pressShortcut;
@@ -347,6 +350,30 @@ void main() {
         find.text('Kapy Notes needs to be running on this computer to ask.'),
         findsNothing,
       );
+    });
+
+    testWidgets('its notice box sits the notice gap under the footer, on a '
+        'phone and beside a pointer', (tester) async {
+      Future<void> check(TargetPlatform platform, double gap) async {
+        AppPlatform.debugTargetPlatformOverride = platform;
+        final app = await _launch(tester, size: const Size(1200, 800));
+        app.host.onTime = false;
+        app.prefs.keepRunningInBackground = false;
+        app.prefs.checkIn.isOn = true;
+        await app.reminders.refresh();
+        await openSettings(tester, section: SettingsSection.notes);
+        final footer = tester.getRect(
+          find.text('It stays quiet on days you’ve already written.'),
+        );
+        final box = tester.getRect(find.byType(ReminderNotice));
+        expect(SettingsMetrics.noticeGap, gap);
+        expect(box.top - footer.bottom, gap, reason: '$platform');
+        await tester.pumpWidget(const SizedBox());
+      }
+
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      await check(TargetPlatform.android, 16);
+      await check(TargetPlatform.linux, 12);
     });
 
     testWidgets('on a Mac, it asks for the OK first, and after a no says how '

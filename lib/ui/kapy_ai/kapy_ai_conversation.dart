@@ -156,7 +156,10 @@ class KapyAiEmpty extends StatelessWidget {
                   Flexible(
                     child: Text(
                       'Hidden notes are used only while unlocked',
-                      style: kapyText(12, 16, palette.textTertiary),
+                      style: TextRole.meta.inColor(
+                        palette.textTertiary,
+                        touch: false,
+                      ),
                     ),
                   ),
                 ],
@@ -325,18 +328,25 @@ class KapyAiPeriodEmpty extends StatelessWidget {
         children: [
           Text(
             'Ask about ${kapyPeriodName(period, today)}',
-            style: kapyText(17, 22, palette.textPrimary),
+            style: TextRole.title.inColor(
+              palette.textPrimary,
+              weight: AppWeight.regular,
+              touch: true,
+            ),
           ),
           const SizedBox(height: 6),
           Text(
             read?.reads ??
                 'Answers come only from ${period.label}. Hidden notes are '
                     'never used.',
-            style: kapyText(13, 18, palette.textSecondary),
+            style: TextRole.body.inColor(palette.textSecondary, touch: false),
           ),
           if (read?.narrower case final line?) ...[
             const SizedBox(height: 6),
-            Text(line, style: kapyText(12, 16, palette.textTertiary)),
+            Text(
+              line,
+              style: TextRole.meta.inColor(palette.textTertiary, touch: false),
+            ),
           ],
           const SizedBox(height: 16),
           for (final suggestion in suggestions) ...[
@@ -442,11 +452,10 @@ class KapySuggestion extends StatelessWidget {
                         text,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: kapyText(
-                          13,
-                          16,
+                        style: TextRole.body.inColor(
                           palette.textSubheading,
-                          weight: FontWeight.w400,
+                          line: 16,
+                          touch: false,
                         ),
                       ),
                     ),
@@ -714,7 +723,13 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
       if (written != null && written.isNotEmpty && pending == null)
         _Writing(
           written,
-          style: compact ? kapyText(15, 22, context.palette.textPrimary) : null,
+          style: compact
+              ? TextRole.body.inColor(
+                  context.palette.textPrimary,
+                  line: 22,
+                  touch: true,
+                )
+              : null,
         ),
       if (pending != null)
         SelectionContainer.disabled(
@@ -841,7 +856,7 @@ class _NoAnswerLine extends StatelessWidget {
     child: Text(
       'No answer',
       key: const ValueKey('kapy-ai-no-answer'),
-      style: kapyText(11.5, 16, context.palette.textTertiary),
+      style: TextRole.meta.inColor(context.palette.textTertiary, touch: false),
     ),
   );
 }
@@ -942,7 +957,10 @@ class _QuestionState extends State<_Question> {
             ),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              child: Text(text, style: kapyText(15, 20, palette.textPrimary)),
+              child: Text(
+                text,
+                style: TextRole.body.inColor(palette.textPrimary, touch: true),
+              ),
             ),
           ),
         ),
@@ -1024,11 +1042,10 @@ class _QuestionState extends State<_Question> {
                 ),
                 child: Text(
                   text,
-                  style: kapyText(
-                    13.5,
-                    20,
+                  style: TextRole.body.inColor(
                     palette.textPrimary,
-                    weight: FontWeight.w400,
+                    line: 20,
+                    touch: false,
                   ),
                 ),
               ),
@@ -1233,7 +1250,13 @@ class _Answer extends StatelessWidget {
           KapyAiMarkdown(
             message.shown,
             sources: sources,
-            style: compact ? kapyText(15, 22, palette.textPrimary) : null,
+            style: compact
+                ? TextRole.body.inColor(
+                    palette.textPrimary,
+                    line: 22,
+                    touch: true,
+                  )
+                : null,
             links: links ?? const [],
             onLink: KapyLinkScope.maybeOf(context)?.open,
           ),
@@ -1280,12 +1303,7 @@ class _Answer extends StatelessWidget {
             child: Text(
               message.leftOut.take(chatLeftOutMax).join(' '),
               key: const ValueKey('kapy-ai-left-out'),
-              style: kapyText(
-                12,
-                16,
-                palette.textTertiary,
-                weight: FontWeight.w400,
-              ),
+              style: TextRole.meta.inColor(palette.textTertiary, touch: false),
             ),
           ),
         ],
@@ -1324,7 +1342,10 @@ class _Answer extends StatelessWidget {
                       key: const ValueKey('kapy-ai-source'),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: kapyText(11.5, 16, palette.textTertiary),
+                      style: TextRole.meta.inColor(
+                        palette.textTertiary,
+                        touch: false,
+                      ),
                     ),
                   ),
                 ] else if (period != null)
@@ -1351,7 +1372,13 @@ class _Answer extends StatelessWidget {
                   color: palette.textTertiary,
                 ),
                 const SizedBox(width: 4),
-                Text(talked, style: kapyText(11.5, 16, palette.textTertiary)),
+                Text(
+                  talked,
+                  style: TextRole.meta.inColor(
+                    palette.textTertiary,
+                    touch: false,
+                  ),
+                ),
               ],
             ),
           ),
@@ -1439,7 +1466,10 @@ class _VersionsState extends State<_Versions> {
                 ),
                 Text(
                   '${at + 1}/${versions.length}',
-                  style: kapyText(11.5, 16, palette.textTertiary),
+                  style: TextRole.meta.inColor(
+                    palette.textTertiary,
+                    touch: false,
+                  ),
                 ),
                 button(
                   'version-next',
@@ -1520,11 +1550,9 @@ class _NotesRead extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(8, 2, 8, 4),
               child: Text(
                 heading,
-                style: kapyText(
-                  12,
-                  16,
+                style: TextRole.meta.inColor(
                   palette.textTertiary,
-                  weight: FontWeight.w400,
+                  touch: false,
                 ),
               ),
             ),
@@ -1548,11 +1576,9 @@ class _NotesRead extends StatelessWidget {
                     key: ValueKey('kapy-ai-media-${note.noteId}'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: kapyText(
-                      12,
-                      16,
+                    style: TextRole.meta.inColor(
                       palette.textTertiary,
-                      weight: FontWeight.w400,
+                      touch: false,
                     ),
                   ),
                 ),
@@ -1563,11 +1589,9 @@ class _NotesRead extends StatelessWidget {
                 child: Text(
                   message.leftOut.take(chatLeftOutMax).join(' '),
                   key: const ValueKey('kapy-ai-left-out'),
-                  style: kapyText(
-                    12,
-                    16,
+                  style: TextRole.meta.inColor(
                     palette.textTertiary,
-                    weight: FontWeight.w400,
+                    touch: false,
                   ),
                 ),
               ),
@@ -1620,13 +1644,11 @@ class _MentionChip extends StatelessWidget {
                   title ?? 'Note not available',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: kapyText(
-                    12,
-                    16,
+                  style: TextRole.meta.inColor(
                     title == null
                         ? palette.textTertiary
                         : palette.textSubheading,
-                    weight: FontWeight.w400,
+                    touch: false,
                   ),
                 ),
               ),
@@ -1683,12 +1705,12 @@ class _NoteRow extends StatelessWidget {
                           title ?? 'Note not available',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: kapyText(
-                            13,
-                            16,
+                          style: TextRole.body.inColor(
                             title == null
                                 ? palette.textTertiary
                                 : palette.textSubheading,
+                            line: 16,
+                            touch: false,
                           ),
                         ),
                       ),
@@ -1698,11 +1720,10 @@ class _NoteRow extends StatelessWidget {
                         const SizedBox(width: 8),
                         Text(
                           'Archived',
-                          style: kapyText(
-                            13,
-                            16,
+                          style: TextRole.body.inColor(
                             palette.textTertiary,
-                            weight: FontWeight.w400,
+                            line: 16,
+                            touch: false,
                           ),
                         ),
                       ],
@@ -1712,11 +1733,9 @@ class _NoteRow extends StatelessWidget {
                 const SizedBox(width: 8),
                 Text(
                   day,
-                  style: kapyText(
-                    13,
-                    16,
+                  style: TextRole.heading.inColor(
                     palette.textTertiary,
-                    weight: FontWeight.w600,
+                    touch: false,
                   ),
                 ),
               ],
@@ -1860,7 +1879,11 @@ class _Thinking extends StatelessWidget {
     child: Text(
       working ?? 'Reading your notes…',
       key: const ValueKey('kapy-ai-thinking'),
-      style: kapyText(12.5, 18, context.palette.textTertiary),
+      style: TextRole.meta.inColor(
+        context.palette.textTertiary,
+        line: 18,
+        touch: false,
+      ),
     ),
   );
 }
@@ -2208,11 +2231,10 @@ class KapyAiNotice extends StatelessWidget {
                 Expanded(
                   child: Text(
                     title,
-                    style: kapyText(
-                      13.5,
-                      16,
+                    style: TextRole.body.inColor(
                       palette.textPrimary,
-                      weight: FontWeight.w400,
+                      line: 16,
+                      touch: false,
                     ),
                   ),
                 ),
@@ -2227,7 +2249,11 @@ class KapyAiNotice extends StatelessWidget {
                     const SizedBox(width: 6),
                     Text(
                       '${kapyGigabytes(received)} of ${kapyGigabytes(total)} GB',
-                      style: kapyText(12.5, 18, palette.textSecondary),
+                      style: TextRole.secondary.inColor(
+                        palette.textSecondary,
+                        line: 18,
+                        touch: false,
+                      ),
                     ),
                   ],
                 ),
@@ -2237,7 +2263,11 @@ class KapyAiNotice extends StatelessWidget {
                 padding: const EdgeInsets.only(top: 8),
                 child: Text(
                   line,
-                  style: kapyText(12.5, 18, palette.textSecondary),
+                  style: TextRole.secondary.inColor(
+                    palette.textSecondary,
+                    line: 18,
+                    touch: false,
+                  ),
                 ),
               ),
             if (actions.isNotEmpty)
@@ -2264,7 +2294,11 @@ class KapyAiNotice extends StatelessWidget {
         Text(
           line,
           key: const ValueKey('kapy-ai-signed-out-line'),
-          style: kapyText(13.5, 21, palette.textPrimary),
+          style: TextRole.body.inColor(
+            palette.textPrimary,
+            line: 21,
+            touch: false,
+          ),
         ),
         if (connect)
           Padding(
