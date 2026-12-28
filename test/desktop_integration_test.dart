@@ -469,6 +469,30 @@ void main() {
     expect(window.calls, contains('hide'));
   });
 
+  test('the first close to the tray on a first-run device sends one note, '
+      'never again; a device from before it sends none (KAP-1049)', () async {
+    await startWithoutTray();
+    var notes = 0;
+    integration.onFirstClosedToTray = () async => notes++;
+    prefs.keepRunningInBackground = true;
+    await settle();
+
+    integration.onWindowClose();
+    await settle();
+    await settle();
+    expect(window.calls, contains('hide'));
+    expect(notes, 0, reason: 'this device used the app before the note');
+
+    prefs.expectClosedToTray();
+    for (var i = 0; i < 2; i++) {
+      integration.onWindowClose();
+      await settle();
+      await settle();
+    }
+    expect(notes, 1);
+    expect(prefs.closedToTray, isTrue);
+  });
+
   test(
     'turning it off with the window hidden brings the window back',
     () async {

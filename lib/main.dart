@@ -22,11 +22,13 @@ import 'calendar/calendar_source.dart';
 import 'calendar/next_meetings.dart';
 import 'calendar/upcoming_meetings.dart';
 import 'core/app_zoom.dart';
+import 'core/copy_guard.dart';
 import 'core/deep_links.dart';
 import 'core/desktop_integration.dart';
 import 'core/escape_key.dart';
 import 'core/focus_hold.dart';
 import 'core/font_licenses.dart';
+import 'core/login_item.dart';
 import 'core/platform.dart';
 import 'core/quick_capture.dart';
 import 'core/region_time.dart';
@@ -81,6 +83,10 @@ Future<void> main([List<String> args = const []]) async {
     holdFocusWhileInactive(WidgetsBinding.instance.platformDispatcher);
   }
   EscapeKey.install();
+
+  // Before anything reads or writes the notes: one copy at a time, and none
+  // that would lose something a newer copy wrote.
+  if (AppPlatform.isDesktop && !await CopyGuard.letsThisCopyOpen()) return;
 
   // Flutter otherwise retains up to 100 MB of decoded images globally. Note
   // previews are durable on disk and cheap to decode again, so a smaller
@@ -261,8 +267,15 @@ Future<void> main([List<String> args = const []]) async {
     if (WidgetsBinding.instance case final AppZoomBinding binding) {
       binding.follow(prefs.zoomListenable);
     }
+    // The computer opening the app as it logs in keeps it in the tray or the
+    // menu bar, wherever the icon is there to bring it back (KAP-1049).
+    final hidden = await LoginItem.startsInTray(
+      args,
+      keepRunning: prefs.keepRunningInBackground,
+    );
     await _configureWindow(
       prefs,
+      hidden: hidden,
       titleBar: titleBarBrightness(
         KapyTheme.window(
           mode: prefs.appearance,
@@ -276,6 +289,7 @@ Future<void> main([List<String> args = const []]) async {
     StartupLog.mark('show-requested');
     final integration = desktopIntegration = DesktopIntegration(
       layoutPrefs: prefs,
+      startsOutOfSight: hidden,
     );
     // The meetings on now and in the next 24 hours, beside the icon, in its
     // panel and in its menu: read only while the icon is up and Settings ›
@@ -343,13 +357,14 @@ Future<void> main([List<String> args = const []]) async {
   // platform — some thirty milliseconds in a row, measured — and none of them
   // is anything the user can see at the moment the window appears. runApp
   // has already queued the frame by this line, so the replies land after it.
-  if (desktopIntegration != null) {
+  if (desktopIntegration case final integration?) {
     unawaited(
-      desktopIntegration
-          .initialize(shortcuts)
-          .whenComplete(() => StartupLog.mark('desktop-ready')),
+      integration.initialize(shortcuts).whenComplete(() {
+        StartupLog.mark('desktop-ready');
+        if (integration.showsTrayIcon) StartupLog.mark('tray-icon');
+      }),
     );
-    unawaited(desktopIntegration.meetings?.start());
+    unawaited(integration.meetings?.start());
   }
   unawaited(tags.load());
   unawaited(folders.load());
@@ -368,6 +383,7 @@ Future<void> rescheduleReminders() async {
 Future<void> _configureWindow(
   LayoutPrefs prefs, {
   required Brightness titleBar,
+  bool hidden = false,
 }) async {
   final options = WindowOptions(
     size: prefs.windowSize,
@@ -393,6 +409,9 @@ Future<void> _configureWindow(
   // dark, and the first frame should already wear the app's.
   await WindowMaterial.setTitleBar(titleBar);
   await placeInitialDesktopWindow(prefs);
+  // Linux and Windows never showed it, and a Mac shows it only for a launch
+  // that isn't at login (AppDelegate.applicationDidFinishLaunching).
+  if (hidden) return;
   await windowManager.show();
   await windowManager.focus();
 }

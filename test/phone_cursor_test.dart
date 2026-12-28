@@ -250,11 +250,19 @@ void main() {
     tester,
   ) async {
     final body = noteLines(6);
-    final driver = await openOnPhone(tester, body, body.indexOf('Line 2'));
+    var today = 20000;
+    final driver = await openOnPhone(
+      tester,
+      body,
+      body.indexOf('Line 2'),
+      kapyPeekToday: () => today,
+    );
     final peek = find.byKey(KapyCursorPeek.overlayKey);
     await tester.pump(NoteEditor.kapyPeekIdleDelay);
     await tester.pump();
     expect(peek, findsOneWidget);
+    // A new day, so Kapy may peek once more.
+    today++;
 
     await _float(tester, FloatingCursorDragState.Start);
     await tester.pump();

@@ -110,7 +110,8 @@ class PageTurn extends StatefulWidget {
   static const Duration fade = Duration(milliseconds: 150);
 
   /// How far in from the left iOS's own back swipe starts, which a turn
-  /// leaves to it on a page that can go back, and how far in a drag on
+  /// leaves to it on a page it can take back, and takes itself where it
+  /// can't, as over a notebook opened in a notebook; and how far in a drag on
   /// Android goes back ahead of a row's own swipe, from the phone's own
   /// touch slop across, at most [slop], as soon as the row's would take it.
   static const double backEdge = 20;
@@ -204,7 +205,7 @@ class _PageTurnState extends State<PageTurn> with TickerProviderStateMixin {
         return false;
       case TargetPlatform.iOS
           when x < PageTurn.backEdge &&
-              (ModalRoute.of(context)?.isFirst == false):
+              (ModalRoute.of(context)?.popGestureEnabled ?? false):
         return false;
       case _:
     }

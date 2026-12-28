@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'linux_desktop.dart';
+import 'login_item.dart' show LoginItem;
 
 /// "Open at login" on Linux: an XDG autostart entry, which every desktop that
 /// follows the freedesktop.org specification reads at login.
@@ -71,7 +72,7 @@ class LinuxAutostart {
       'Type=Application\n'
       'Name=Kapy Notes\n'
       'Comment=Notes where every line is a live calculator\n'
-      'Exec=${execArgument(command)}\n'
+      'Exec=${execArgument(command)} ${LoginItem.backgroundFlag}\n'
       'Icon=com.kapybara.kapynotes\n'
       'Terminal=false\n'
       'X-GNOME-Autostart-enabled=true\n';
