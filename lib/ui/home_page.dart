@@ -1646,6 +1646,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   Future<void> _receiveShared(SharedItems items) async {
     final ai = _kapyAi;
     if (ai == null) return;
+    if (items.isEmpty) {
+      _uncoverShare();
+      Toast.show(context, 'Couldn’t add what you shared', isError: true);
+      return;
+    }
     final words = items.words;
     final toNote = !ai.enabled || items.toNote;
     if (toNote || (items.files.isEmpty && words == null)) {
