@@ -371,7 +371,9 @@ class SettingsRowCopy extends StatelessWidget {
 
   final String title;
   final String? subtitle;
-  final int maxSubtitleLines;
+
+  /// Null gives the line saying more as many lines as it takes.
+  final int? maxSubtitleLines;
   final Color? titleColor;
   final Color? subtitleColor;
 
@@ -416,7 +418,7 @@ class SettingsRowCopy extends StatelessWidget {
           Text(
             subtitle,
             maxLines: maxSubtitleLines,
-            overflow: TextOverflow.ellipsis,
+            overflow: maxSubtitleLines == null ? null : TextOverflow.ellipsis,
             style: chromeStyle(
               size: SettingsMetrics.subtitleSize,
               line: SettingsMetrics.subtitleLine,

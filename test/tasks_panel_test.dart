@@ -17,7 +17,8 @@ import 'package:kapy_notes/data/task_repeat.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/ui/editor/image_insertion.dart';
 import 'package:kapy_notes/ui/editor/task_details_editing.dart';
-import 'package:kapy_notes/ui/calendar/add_to_calendar.dart' show copyToCalendarLabel;
+import 'package:kapy_notes/ui/calendar/add_to_calendar.dart'
+    show copyToCalendarLabel;
 import 'package:kapy_notes/ui/page_toolbar.dart';
 import 'package:kapy_notes/ui/window_drag_area.dart';
 import 'package:kapy_notes/ui/tasks/task_sheet.dart';
@@ -191,6 +192,52 @@ void main() {
       findsNothing,
     );
     expect(find.bySemanticsLabel('Note, Errands'), findsOneWidget);
+    await settle(tester);
+  });
+
+  testWidgets('the Note row keeps a short name beside Move', (tester) async {
+    await setUpTasks(tester, 'Errands\n☐ Hide the menu');
+    await pumpScreen(tester, size: const Size(1400, 1000));
+    await tester.tap(nameIn(tasks.read().open.first.id, 'Hide the menu'));
+    await tester.pumpAndSettle();
+    final row = find.byKey(const ValueKey('task-note-row'));
+    final under = find.byKey(const ValueKey('task-note-name-under'));
+    expect(under, findsNothing);
+    final move = tester.getRect(find.byKey(const ValueKey('task-move')));
+    final name = tester.getRect(
+      find.descendant(of: row, matching: find.text('Errands')),
+    );
+    expect(name.center.dy, moreOrLessEquals(move.center.dy, epsilon: 1));
+    await settle(tester);
+  });
+
+  testWidgets('the Note row puts a name too long for its room whole on a '
+      'line of its own under Move', (tester) async {
+    final row = find.byKey(const ValueKey('task-note-row'));
+    final under = find.byKey(const ValueKey('task-note-name-under'));
+    const long = 'Everything to sort out before the trip to Lisbon in March';
+    await setUpTasks(tester, '$long\n☐ Hide the menu');
+    await pumpScreen(tester, size: const Size(1400, 1000));
+    await tester.tap(nameIn(tasks.read().open.first.id, 'Hide the menu'));
+    await tester.pumpAndSettle();
+    expect(under, findsOneWidget);
+    final words = find.descendant(of: under, matching: find.text(long));
+    expect(words, findsOneWidget);
+    final paragraph = tester.renderObject<RenderParagraph>(
+      find.descendant(of: words, matching: find.byType(RichText)),
+    );
+    expect(paragraph.didExceedMaxLines, isFalse);
+    expect(
+      tester.getRect(words).top,
+      greaterThan(
+        tester.getRect(find.byKey(const ValueKey('task-move'))).bottom,
+      ),
+    );
+    expect(
+      tester.getRect(words).right,
+      lessThanOrEqualTo(tester.getRect(row).right),
+    );
+    expect(find.bySemanticsLabel('Note, $long'), findsOneWidget);
     await settle(tester);
   });
 
@@ -1125,9 +1172,7 @@ void main() {
     }
 
     testWidgets('the panel shows Repeat under When, with Last done and Skip '
-        'for a task that repeats, and the row its mark', (
-      tester,
-    ) async {
+        'for a task that repeats, and the row its mark', (tester) async {
       await setUpTasks(tester, 'Errands\n☐ Send the report\n☐ Book flights');
       final item = repeatFirst(
         ticks: {
