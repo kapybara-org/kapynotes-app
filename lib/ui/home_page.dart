@@ -8711,8 +8711,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _placeWindowButtons();
     });
+    // The calculations switch and Kapy AI beside the calendar and More.
+    final rowTools = [
+      _folderInFront == null &&
+          selected != null &&
+          _calculationsAction(selected, phone: false) != null,
+      _kapyAi != null,
+    ].where((shown) => shown).length;
     final ToolbarLayout hiddenRow = (
       tabs: !_ownPage && _workspace.tabs.isNotEmpty,
+      otherTabs: _workspace.tabs.length > 1,
+      tools: rowTools,
       listVisible: false,
       underList: false,
       offersNew: true,
@@ -8793,6 +8802,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     );
                     final ToolbarLayout toolbarLayout = (
                       tabs: !_ownPage && _workspace.tabs.isNotEmpty,
+                      otherTabs: _workspace.tabs.length > 1,
+                      tools: rowTools,
                       listVisible: listFits && listShown,
                       underList: !listFits && listShown,
                       offersNew: true,
