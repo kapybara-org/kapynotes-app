@@ -1,0 +1,67 @@
+# One-off (KAPY-292, KAP-1009): the live meeting control on GitHub's
+# xcode-27 runner (macOS 26 or later), black as it was and on the system's
+# glass, side by side, over a light and a dark desktop; with Increase
+# Contrast's outline; and the writing pie in the notes list. Pictures only,
+# for people to look at: see integration_test/meeting_glass_shots_test.dart
+# and tool/ci/meeting_glass/shots.sh.
+# Started only by a push to its own branch; ships nothing and uses no
+# secrets. Deleted with the branch.
+name: KAPY-292 meeting glass shots
+
+on:
+  push:
+    branches:
+      - kapy292/glass-shots
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: '3.50.4'
+
+jobs:
+  shots:
+    runs-on: xcode-27
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Select the newest Xcode
+        run: |
+          set -euo pipefail
+          xcode="$(find /Applications -maxdepth 1 -name 'Xcode_*.app' -type d | sort -V | tail -1)"
+          echo "DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
+          DEVELOPER_DIR="$xcode/Contents/Developer" xcodebuild -version
+
+      - uses: ./.github/actions/flutter
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+
+      - run: flutter pub get --enforce-lockfile
+
+      - run: bash tool/ci/gemma_natives.sh
+
+      # Its own bundle id, so nothing of the real app's is touched, and no
+      # helper to sign.
+      - name: Build the shots
+        env:
+          FLUTTER_XCODE_CODE_SIGN_IDENTITY: '-'
+          FLUTTER_XCODE_CODE_SIGN_STYLE: Manual
+          FLUTTER_XCODE_DEVELOPMENT_TEAM: ''
+        run: |
+          set -euo pipefail
+          sed -i '' 's/^PRODUCT_BUNDLE_IDENTIFIER = .*/PRODUCT_BUNDLE_IDENTIFIER = com.kapybara.kapynotes.kapy292glass/; s/^KAPY_TOOL_RUNNER = .*/KAPY_TOOL_RUNNER = NO/' macos/Runner/Configs/AppInfo.xcconfig
+          flutter build macos --profile -t integration_test/meeting_glass_shots_test.dart --dart-define=KAPYNOTES_SYNC=false
+
+      - name: Shots
+        run: |
+          APP="$GITHUB_WORKSPACE/build/macos/Build/Products/Profile/Kapy Notes.app" OUT="$GITHUB_WORKSPACE/out" bash tool/ci/meeting_glass/shots.sh
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: meeting-glass-shots
+          path: out
+          retention-days: 3
