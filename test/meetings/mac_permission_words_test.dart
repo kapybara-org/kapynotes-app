@@ -17,7 +17,7 @@ void main() {
     final plist = File('macos/Runner/Info.plist').readAsStringSync();
     expect(
       _purpose(plist, 'NSMicrophoneUsageDescription'),
-      allOf(contains('meetings you choose to record'), contains('voice notes')),
+      allOf(contains('the meetings you choose'), contains('voice notes')),
     );
     expect(
       _purpose(plist, 'NSAudioCaptureUsageDescription'),
