@@ -839,9 +839,13 @@ final class ReminderClock {
         }
         target.sendEvent(event)
       }
+      // The left Command key, with the device bit a real one carries
+      // (NX_DEVICELCMDKEYMASK), by which Flutter tells which one it is.
       let commandKey: UInt16 = 55
-      let flags: NSEvent.ModifierFlags = command ? [.command] : []
-      if command { send(.flagsChanged, [.command], "", commandKey) }
+      let leftCommand = NSEvent.ModifierFlags(
+        rawValue: NSEvent.ModifierFlags.command.rawValue | 0x8)
+      let flags: NSEvent.ModifierFlags = command ? leftCommand : []
+      if command { send(.flagsChanged, leftCommand, "", commandKey) }
       send(.keyDown, flags, characters, keyCode)
       send(.keyUp, flags, characters, keyCode)
       if command { send(.flagsChanged, [], "", commandKey) }

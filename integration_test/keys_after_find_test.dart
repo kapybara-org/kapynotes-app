@@ -104,6 +104,10 @@ void main() {
     bool count(KeyEvent event) {
       if (event is! KeyDownEvent) return false;
       final command = HardwareKeyboard.instance.isMetaPressed;
+      // ignore: avoid_print
+      print(
+        'KEYS down ${event.logicalKey.debugName}${command ? ' with ⌘' : ''}',
+      );
       if (command && event.logicalKey == LogicalKeyboardKey.keyS) commandS++;
       if (command && event.logicalKey == LogicalKeyboardKey.keyK) commandK++;
       if (event.logicalKey == LogicalKeyboardKey.escape) escape++;
@@ -173,6 +177,8 @@ void main() {
     await _keys.invokeMethod<void>('activate', {'on': true});
     await settle();
     await inFront();
+    // ignore: avoid_print
+    print('KEYS at launch the keyboard is with ${await holder()}');
 
     // Accessibility on, as VoiceOver turns it on.
     await _keys.invokeMethod<void>('accessibility', {'on': true});
