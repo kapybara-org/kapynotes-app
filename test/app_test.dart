@@ -8070,16 +8070,231 @@ void main() {
       );
       expect(tester.getRect(heading).top, moreOrLessEquals(list().top + 4));
 
+      // At its top, the list rests where it starts.
+      await pick(tester, 19);
+      expect(position().pixels, 0);
+      expect(tester.getRect(heading).top, moreOrLessEquals(list().top + 4));
+
       // At the list's foot, the heading stays whole as far up as it goes.
       await pick(tester, 16);
       expect(position().pixels, position().maxScrollExtent);
       expect(tester.getRect(heading).top, greaterThanOrEqualTo(list().top));
       expect(tester.getRect(heading).bottom, lessThanOrEqualTo(list().bottom));
+    });
 
-      // At its top, the list rests where it starts.
-      await pick(tester, 19);
-      expect(position().pixels, 0);
-      expect(tester.getRect(heading).top, moreOrLessEquals(list().top + 4));
+    group("a day picked in the toolbar moves the list only while its date "
+        'and first note are not both in view (KAP-1048)', () {
+      void seed({List<int> dates = const [16, 17, 18, 19], int month = 11}) {
+        store.data['notes.v1'] = [
+          for (final date in dates)
+            for (var index = 0; index < 12; index++)
+              {
+                'id': 'd$month-$date-$index',
+                'body': 'Note $index of the $date',
+                'createdAt': DateTime(
+                  2026,
+                  month,
+                  date,
+                  5 + index ~/ 2,
+                  index % 2 * 30,
+                ).millisecondsSinceEpoch,
+                'updatedAt': DateTime(
+                  2026,
+                  month,
+                  date,
+                  5 + index ~/ 2,
+                  index % 2 * 30,
+                ).millisecondsSinceEpoch,
+              },
+        ];
+      }
+
+      Finder list() => find
+          .ancestor(
+            of: find.byType(NoteRow).first,
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      ScrollPosition position(WidgetTester tester) =>
+          tester.state<ScrollableState>(list()).position;
+      Rect shown(WidgetTester tester) => tester.getRect(list());
+      Finder date(int date) => find.byKey(
+        ValueKey('day-heading-2026-11-$date'),
+        skipOffstage: false,
+      );
+      Rect rectOf(Element element) {
+        final box = element.renderObject! as RenderBox;
+        return box.localToGlobal(Offset.zero) & box.size;
+      }
+
+      /// The rect of [day]'s first note: the highest of its rows.
+      Rect firstNote(WidgetTester tester, int day) {
+        final rows = [
+          for (final element
+              in find.byType(NoteRow, skipOffstage: false).evaluate())
+            if ((element.widget as NoteRow).note.id.startsWith('d11-$day-'))
+              rectOf(element),
+        ]..sort((a, b) => a.top.compareTo(b.top));
+        return rows.first;
+      }
+
+      /// Scrolls the list so [day]'s heading tops at [top] under the list's
+      /// own top.
+      Future<void> headingAt(WidgetTester tester, int day, double top) async {
+        final at = position(tester);
+        for (
+          var tries = 0;
+          tries < 40 && date(day).evaluate().isEmpty;
+          tries++
+        ) {
+          at.jumpTo((at.pixels + 300).clamp(0, at.maxScrollExtent));
+          await tester.pump();
+        }
+        final heading = tester.getRect(date(day)).top - shown(tester).top;
+        at.jumpTo(at.pixels + heading - top);
+        await tester.pumpAndSettle();
+      }
+
+      bool whole(WidgetTester tester, Rect rect) =>
+          rect.top >= shown(tester).top - 0.5 &&
+          rect.bottom <= shown(tester).bottom + 0.5;
+
+      Future<void> start(WidgetTester tester) async {
+        seed();
+        notes = NotesStore(store, now: () => DateTime(2026, 11, 19, 12));
+        await pumpApp(tester, size: const Size(1400, 600));
+      }
+
+      testWidgets('in view, the list stays still and the day is marked', (
+        tester,
+      ) async {
+        await start(tester);
+        await headingAt(tester, 18, 150);
+        expect(whole(tester, tester.getRect(date(18))), isTrue);
+        expect(whole(tester, firstNote(tester, 18)), isTrue);
+        final before = position(tester).pixels;
+
+        await pick(tester, 18);
+        expect(position(tester).pixels, before);
+        expect(picked(tester), 18);
+        expect(outlined(tester), [18]);
+      });
+
+      testWidgets('with its date in view but its first note cut at the foot, '
+          "the date goes to the list's top", (tester) async {
+        await start(tester);
+        await headingAt(tester, 17, 200);
+        final height = tester.getRect(date(17)).height;
+        await headingAt(tester, 17, shown(tester).height - height - 2);
+        expect(whole(tester, tester.getRect(date(17))), isTrue);
+        expect(whole(tester, firstNote(tester, 17)), isFalse);
+
+        await pick(tester, 17);
+        expect(
+          tester.getRect(date(17)).top,
+          moreOrLessEquals(shown(tester).top + 4),
+        );
+        expect(outlined(tester), [17]);
+      });
+
+      testWidgets("with its date half off the top, the date goes to the "
+          "list's top", (tester) async {
+        await start(tester);
+        final height = tester.getRect(date(18)).height;
+        await headingAt(tester, 18, -height / 2);
+        expect(whole(tester, firstNote(tester, 18)), isTrue);
+
+        await pick(tester, 18);
+        expect(
+          tester.getRect(date(18)).top,
+          moreOrLessEquals(shown(tester).top + 4),
+        );
+      });
+
+      testWidgets("out of view, the date goes to the list's top", (
+        tester,
+      ) async {
+        await start(tester);
+        expect(position(tester).pixels, 0);
+        expect(
+          date(17).evaluate().isEmpty ||
+              !whole(tester, tester.getRect(date(17))),
+          isTrue,
+        );
+
+        await pick(tester, 17);
+        expect(
+          tester.getRect(date(17)).top,
+          moreOrLessEquals(shown(tester).top + 4),
+        );
+      });
+
+      testWidgets(
+        "near the list's end, a day in view leaves the list where it is, "
+        'and one out of view goes as far up as the list allows',
+        (tester) async {
+          await start(tester);
+          await pick(tester, 16);
+          final end = position(tester).maxScrollExtent;
+          expect(position(tester).pixels, end);
+          expect(whole(tester, tester.getRect(date(16))), isTrue);
+
+          await pick(tester, 19);
+          expect(position(tester).pixels, 0);
+
+          position(tester).jumpTo(end - 100);
+          await tester.pumpAndSettle();
+          expect(whole(tester, tester.getRect(date(16))), isTrue);
+          expect(whole(tester, firstNote(tester, 16)), isTrue);
+          await pick(tester, 16);
+          expect(position(tester).pixels, end - 100);
+          expect(outlined(tester), [16]);
+        },
+      );
+
+      testWidgets('in a folded month, the list stays still and the folded '
+          "month marks the day", (tester) async {
+        // October's twenty days of notes fill the days the list keeps in
+        // view, so September folds.
+        seed();
+        final november = store.data['notes.v1']! as List;
+        seed(dates: [for (var date = 1; date <= 20; date++) date], month: 10);
+        final october = store.data['notes.v1']! as List;
+        seed(dates: [14], month: 9);
+        store.data['notes.v1'] = [
+          ...november,
+          ...october,
+          ...store.data['notes.v1']! as List,
+        ];
+        notes = NotesStore(store, now: () => DateTime(2026, 11, 19, 12));
+        await pumpApp(tester, size: const Size(1400, 600));
+        final september = find.byWidgetPredicate(
+          (widget) =>
+              widget is PeriodFoldRow &&
+              widget.period.first == DateTime(2026, 9),
+          skipOffstage: false,
+        );
+        final at = position(tester);
+        for (
+          var tries = 0;
+          tries < 40 && september.evaluate().isEmpty;
+          tries++
+        ) {
+          at.jumpTo((at.pixels + 300).clamp(0, at.maxScrollExtent));
+          await tester.pump();
+        }
+        await tester.pumpAndSettle();
+        expect(tester.widget<PeriodFoldRow>(september).open, isFalse);
+        final before = at.pixels;
+
+        await pickDay(tester, DateTime(2026, 9, 14));
+        expect(at.pixels, before);
+        expect(tester.widget<PeriodFoldRow>(september).open, isFalse);
+        expect(
+          tester.widget<PeriodFoldRow>(september).openDay,
+          DateTime(2026, 9, 14),
+        );
+      });
     });
 
     testWidgets("a note on the day's page opens with one click, alone", (
