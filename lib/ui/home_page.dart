@@ -10223,7 +10223,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
-  /// Pin tab, or with [pin] false Unpin tab, on the tab with [tabId].
+  /// Keep tab on every day, or with [pin] false Keep tab on this day only,
+  /// on the tab with [tabId].
   void _pinTab(String tabId, {required bool pin}) {
     if (_workspace.pin(_tabIndex(tabId), pin: pin)) setState(() {});
   }

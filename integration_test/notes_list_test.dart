@@ -1033,11 +1033,11 @@ void main() {
       kind: mouse,
     );
     await tester.pumpAndSettle();
-    expect(find.text('Pin tab'), findsOneWidget);
+    expect(find.text('Keep tab on every day'), findsOneWidget);
     expect(find.text('Close tab'), findsOneWidget);
     await boardShot(tester, 'tab-menu');
 
-    await click(tester, find.text('Pin tab'));
+    await click(tester, find.text('Keep tab on every day'));
     expect(shown().first.title, 'Reading list');
     expect(shown().first.pinned, isTrue);
     expect(
@@ -1052,7 +1052,7 @@ void main() {
       kind: mouse,
     );
     await tester.pumpAndSettle();
-    await click(tester, find.text('Unpin tab'));
+    await click(tester, find.text('Keep tab on this day only'));
     expect(shown().first.title, 'Reading list');
     expect(shown().first.pinned, isFalse);
     await boardShot(tester, 'tab-unpinned');

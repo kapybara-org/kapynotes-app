@@ -1370,7 +1370,7 @@ void main() {
       await tester.longPress(tab('mon-a'));
       await tester.pumpAndSettle();
       expect(find.text('Close tab'), findsOneWidget);
-      await tester.tap(find.text('Pin tab'));
+      await tester.tap(find.text('Keep tab on every day'));
       await tester.pumpAndSettle();
       expect(shown(tester, ['arjun', 'tue', 'mon-a']), [
         'mon-a',
@@ -1389,8 +1389,8 @@ void main() {
       await showTab(tester, 'mon-a');
       await tester.longPress(tab('mon-a'));
       await tester.pumpAndSettle();
-      expect(find.text('Pin tab'), findsNothing);
-      await tester.tap(find.text('Unpin tab'));
+      expect(find.text('Keep tab on every day'), findsNothing);
+      await tester.tap(find.text('Keep tab on this day only'));
       await tester.pumpAndSettle();
       expect(findKapyIcon(KapyIcons.pinOutlined), findsNothing);
       expect(openNoteBody(tester), startsWith('Standup notes'));
@@ -1421,7 +1421,11 @@ void main() {
       expect(find.byKey(const ValueKey('phone-tab-dragged')), findsOneWidget);
       await gesture.up();
       await tester.pumpAndSettle();
-      expect(find.text('Pin tab'), findsNothing, reason: 'a drag has no menu');
+      expect(
+        find.text('Keep tab on every day'),
+        findsNothing,
+        reason: 'a drag has no menu',
+      );
       expect(shown(tester, ['arjun', 'tue', 'mon-a']), [
         'mon-a',
         'arjun',
@@ -1506,7 +1510,7 @@ void main() {
           isSelected: true,
           hasTapAction: true,
           customActions: const [
-            CustomSemanticsAction(label: 'Pin tab'),
+            CustomSemanticsAction(label: 'Keep tab on every day'),
             CustomSemanticsAction(label: 'Close tab'),
             CustomSemanticsAction(label: 'Move left'),
             CustomSemanticsAction(label: 'Move right'),

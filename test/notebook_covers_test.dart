@@ -726,7 +726,7 @@ void main() {
         buttons: kSecondaryButton,
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Pin tab'));
+      await tester.tap(find.text('Keep tab on every day'));
       await tester.pumpAndSettle();
       expect(tabCover, findsNothing);
       expect(

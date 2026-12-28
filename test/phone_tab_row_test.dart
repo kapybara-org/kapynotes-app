@@ -165,8 +165,8 @@ void main() {
 
     await tester.longPress(tab('b'));
     await tester.pumpAndSettle();
-    expect(find.text('Pin tab'), findsOneWidget);
-    expect(find.text('Unpin tab'), findsNothing);
+    expect(find.text('Keep tab on every day'), findsOneWidget);
+    expect(find.text('Keep tab on this day only'), findsNothing);
     expect(find.text('Close tab'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('phone-tab-menu-pin')));
     await tester.pumpAndSettle();
@@ -201,7 +201,7 @@ void main() {
 
     await tester.longPress(tab('a'));
     await tester.pumpAndSettle();
-    expect(find.text('Unpin tab'), findsOneWidget);
+    expect(find.text('Keep tab on this day only'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('phone-tab-menu-pin')));
     await tester.pumpAndSettle();
     expect(calls, ['unpin a']);

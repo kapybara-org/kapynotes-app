@@ -370,7 +370,7 @@ void main() {
     await tester.longPress(tab('oct-reading'));
     await tester.pumpAndSettle();
     await shot('tabs-hold-menu-dark');
-    await tap(find.text('Pin tab'));
+    await tap(find.text('Keep tab on every day'));
     expect(
       tester.getRect(tab('oct-reading')).left,
       lessThan(tester.getRect(tab('oct-run')).left),
@@ -380,11 +380,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.longPress(tab('oct-reading'));
     await tester.pumpAndSettle();
-    expect(find.text('Unpin tab'), findsOneWidget);
+    expect(find.text('Keep tab on this day only'), findsOneWidget);
     await shot('tabs-hold-menu-light');
     await tester.tapAt(const Offset(8, 8));
     await tester.pumpAndSettle();
-    expect(find.text('Unpin tab'), findsNothing);
+    expect(find.text('Keep tab on this day only'), findsNothing);
     // + starts a note in a new tab right after the open one, ready to type.
     await tap(find.byKey(const ValueKey('phone-tabs-new')));
     await settleKeyboard(tester, up: true);

@@ -5956,7 +5956,7 @@ void main() {
       expect(row.first, 'Select');
       expect(shown, [
         ...row.skip(1),
-        'Pin tab',
+        'Keep tab on every day',
         'Close tab',
         'Close other tabs',
       ]);
@@ -6717,7 +6717,7 @@ void main() {
       // The front tab, pinned, stays first: nothing passes it.
       await tester.tap(tab(row.first), buttons: kSecondaryButton);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Pin tab'));
+      await tester.tap(find.text('Keep tab on every day'));
       await tester.pumpAndSettle();
       await move(row.last, LogicalKeyboardKey.arrowLeft);
       expect(tabTitles(tester), [row.first, row.last, row[1]]);
@@ -8292,7 +8292,7 @@ void main() {
         buttons: kSecondaryButton,
       );
       await tester.pumpAndSettle();
-      await tap(tester, find.text('Pin tab'));
+      await tap(tester, find.text('Keep tab on every day'));
       expect(dayOfTab(), findsNothing);
     });
 
@@ -8814,7 +8814,7 @@ void main() {
       expect(pinOn('Pricing ideas'), findsNothing);
 
       await tabMenu(tester, 'Pricing ideas');
-      await tap(tester, find.text('Pin tab'));
+      await tap(tester, find.text('Keep tab on every day'));
       expect(tabTitles(tester), [
         'Pricing ideas',
         'Call with Arjun',
@@ -8825,7 +8825,7 @@ void main() {
 
       // A tab pinned later goes after the pinned ones.
       await tabMenu(tester, 'Standup notes');
-      await tap(tester, find.text('Pin tab'));
+      await tap(tester, find.text('Keep tab on every day'));
       expect(tabTitles(tester), [
         'Pricing ideas',
         'Standup notes',
@@ -8839,7 +8839,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(pinOn('Standup notes'), findsOneWidget);
       await tabMenu(tester, 'Pricing ideas');
-      await tap(tester, find.text('Unpin tab'));
+      await tap(tester, find.text('Keep tab on this day only'));
       expect(tabTitles(tester), [
         'Standup notes',
         'Pricing ideas',
@@ -8873,12 +8873,12 @@ void main() {
 
       expect(
         actions('Standup notes').keys,
-        containsAll(['Pin tab', 'Close tab']),
+        containsAll(['Keep tab on every day', 'Close tab']),
       );
-      await act('Standup notes', 'Pin tab');
+      await act('Standup notes', 'Keep tab on every day');
       expect(tabTitles(tester), ['Standup notes', 'Call with Arjun']);
       expect(pinOn('Standup notes'), findsOneWidget);
-      await act('Standup notes', 'Unpin tab');
+      await act('Standup notes', 'Keep tab on this day only');
       expect(pinOn('Standup notes'), findsNothing);
       handle.dispose();
     });
@@ -8893,10 +8893,10 @@ void main() {
       expect(tabTitles(tester), ['Standup notes', 'Pricing ideas']);
 
       await tabMenu(tester, 'Pricing ideas');
-      await tap(tester, find.text('Pin tab'));
+      await tap(tester, find.text('Keep tab on every day'));
       expect(tabTitles(tester), ['Pricing ideas', 'Standup notes']);
       await tabMenu(tester, 'Standup notes');
-      await tap(tester, find.text('Pin tab'));
+      await tap(tester, find.text('Keep tab on every day'));
       expect(
         tester.widget<NoteTabRow>(find.byType(NoteTabRow)).tabs.last.pinned,
         isTrue,
