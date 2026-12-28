@@ -1372,9 +1372,10 @@ class _KapyNotesAppState extends State<KapyNotesApp>
 
   /// The Kapy AI a meeting's summary is written with: the one the person
   /// uses, while it can answer.
-  ({AnswerEngine engine, KapyModel model})? _meetingAi() {
+  Future<({AnswerEngine engine, KapyModel model})?> _meetingAi() async {
     final ai = _kapyAi;
     if (ai == null) return null;
+    await ai.ready();
     final model = ai.defaultModel;
     if (ai.recapHold(model) != null) return null;
     final engine = ai.recapEngine(model);

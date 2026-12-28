@@ -26,8 +26,11 @@ typedef MeetingNotePlacer =
     );
 
 /// The model Kapy AI answers with, and what it answers through; null when
-/// the person has no AI, or none that can write now.
-typedef MeetingNoteAi = ({AnswerEngine engine, KapyModel model})? Function();
+/// the person has no AI, or none that can write now. Asked once Kapy AI
+/// knows which models this computer has, so a recording that ends before
+/// it has looked still gets its outline.
+typedef MeetingNoteAi =
+    FutureOr<({AnswerEngine engine, KapyModel model})?> Function();
 
 /// What the live control is told as a recording that just ended is
 /// written up, once for each.
@@ -465,7 +468,7 @@ class MeetingNotes extends ChangeNotifier {
               noteId,
               about,
               left: _timeFor(tracks),
-              notes: _ai() != null,
+              notes: await _ai() != null,
             ),
           );
         }
@@ -814,7 +817,7 @@ class MeetingNotes extends ChangeNotifier {
 
   Future<void> _writeOutline(MeetingNoteJob job, NoteMeetingRef ref) async {
     final transcript = ref.transcript;
-    final ai = _ai();
+    final ai = await _ai();
     if (transcript == null || ai == null) {
       _update(job, (ref) => ref.copyWith(stage: MeetingNoteStage.done));
       _settled(job);

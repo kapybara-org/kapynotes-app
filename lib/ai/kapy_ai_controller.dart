@@ -288,6 +288,9 @@ class KapyAiController extends KapyAi {
   /// Everything the panel needs and the constructor must not do, once.
   Future<void> _ready() => _started ??= _start();
 
+  @override
+  Future<void> ready() => _ready();
+
   Future<void> _start() async {
     try {
       await Future.wait([_device.refresh(), _openRouter.load()]);

@@ -295,6 +295,27 @@ void main() {
     expect(only().stoppedQuiet, isTrue);
   });
 
+  test('an AI known only after a wait still writes the outline', () async {
+    final known = ai;
+    ai = null;
+    final made = MeetingNotes(
+      store: store,
+      notes: notes,
+      transcriber: () => words,
+      ai: () async {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        return known;
+      },
+      device: () => 'Sanjay’s MacBook Air',
+      now: () => now,
+    );
+    addTearDown(made.dispose);
+    made.placer = writer().placer;
+    await record(made);
+    expect(only().stage, MeetingNoteStage.done);
+    expect(only().outline!.summary, 'Launch moves to the 22nd.');
+  });
+
   test(
     'no AI: the words, the gaps and the sound, and nothing waiting',
     () async {
