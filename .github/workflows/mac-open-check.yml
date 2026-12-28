@@ -459,7 +459,7 @@ jobs:
             if [[ "$ip" =~ ^[0-9-]+,\ [0-9-]+,\ [0-9]+,\ [0-9]+$ ]]; then
               read x y w h <<<"$(echo "$ip" | tr -d ',')"
               echo "   clicking the icon at $((x + w / 2)),$((y + h / 2))"; /tmp/ax at $((x + w / 2)) $((y + h / 2)); sleep 3; shot "41-$tag-icon-clicked"
-              o=$(ax find "Open Kapy Notes" | head -1); echo "   panel: $o"
+              o=$(ax find "Open Kapy Notes" | tr "\n" " "); echo "   panel: $o"
               if [[ "$o" == found* ]]; then read x y w h <<<"$(echo "$o" | sed -E 's/.* at ([0-9-]+),([0-9-]+) ([0-9]+)x([0-9]+).*/\1 \2 \3 \4/')"; /tmp/ax at $((x + w / 2)) $((y + h / 2)); how="a mouse click (CGEvent) on the panel's Open Kapy Notes at $((x + w / 2)),$((y + h / 2))"
               else
                 echo "   no panel; the icon's menu"; osa 'tell application "System Events" to tell process "Kapy Notes" to perform action "AXShowMenu" of menu bar item 1 of menu bar 2'; sleep 2; shot "41-$tag-icon-menu"
