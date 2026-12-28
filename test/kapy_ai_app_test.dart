@@ -3457,6 +3457,27 @@ void main() {
       });
     }
 
+    testWidgets('words put away unsent are there when the box opens again, '
+        'until cleared (KAP-1049)', (tester) async {
+      await pumpPhone(tester);
+      String typed() => tester.widget<TextField>(field).controller!.text;
+
+      await tap(tester, bar);
+      await tester.enterText(field, 'What is due Fri');
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(box, findsNothing);
+      await tap(tester, bar);
+      expect(typed(), 'What is due Fri');
+
+      await tester.enterText(field, '');
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tap(tester, bar);
+      expect(typed(), isEmpty, reason: 'cleared');
+    });
+
     testWidgets('a note opened from the list does not open the box on Back', (
       tester,
     ) async {

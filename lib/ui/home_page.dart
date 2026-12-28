@@ -11006,6 +11006,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Whether the ask bar's box is up, so a second tap doesn't open another.
   bool _askOpen = false;
 
+  /// Words typed into the ask box and not sent, which it opens with again
+  /// while it asks about the same note, period, or nothing in particular.
+  ({String about, String words})? _askDraft;
+
   /// Whether an answer was put away before it was read: the ask bar carries
   /// a dot, and a tap on it brings the answer back.
   bool _kapyUnread = false;
@@ -11035,6 +11039,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (_askOpen) return;
     _askOpen = true;
     _askOnBack = null;
+    final about = note?.id ?? period?.label ?? '';
+    final draft = _askDraft;
+    if (words.isEmpty && draft != null && draft.about == about) {
+      words = draft.words;
+    }
     FocusManager.instance.primaryFocus?.unfocus();
     final ai = _kapyAiOn ? _kapyAi : null;
     final person = note == null
@@ -11071,6 +11080,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         onUpgrade: _kapyUpgrade,
         onFilesToNote: _kapyFilesToNote,
         onOpenNote: _openKapySource,
+        onWordsLeft: (left) => _askDraft = left.trim().isEmpty
+            ? null
+            : (about: about, words: left),
         matches: _askMatches,
         talks: platformTalks && (ai?.talkOffered ?? false),
       );
