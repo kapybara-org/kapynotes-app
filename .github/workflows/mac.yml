@@ -72,27 +72,9 @@ jobs:
       # once, with no retry; this fetches them first, with retries (KAP-320).
       - run: bash tool/ci/gemma_natives.sh
 
-      - name: Integration tests on the Mac
-        env:
-          TESTS: ${{ inputs.tests }}
-          MAC_PROFILE: ${{ inputs.profile }}
-          KAPYNOTES_FILM: ${{ inputs.film }}
-          FLUTTER_XCODE_CODE_SIGN_IDENTITY: '-'
-          FLUTTER_XCODE_CODE_SIGN_STYLE: Manual
-          FLUTTER_XCODE_DEVELOPMENT_TEAM: ''
-        run: |
-          read -ra tests <<< "$TESTS"
-          if [[ " $TESTS " == *voice_recording_test.dart* || " $TESTS " == *meeting_calls_test.dart* ]]; then
-            bash tool/ci/mac_microphone.sh
-          fi
-          if [[ " $TESTS " == *meeting_calls_test.dart* ]]; then
-            bash tool/ci/meeting_calls/setup.sh
-          fi
-          if [[ " $TESTS " == *apple_import_test.dart* ]]; then
-            bash tool/ci/mac_apple_import.sh
-            export APPLE_IMPORT_SEEDED=true
-          fi
-          bash tool/ci/mac_tests.sh "${tests[@]}"
+      # One-off on kapy973/mac-store-probe, never merged (KAP-973).
+      - name: The Mac App Store package, built, checked and started
+        run: bash tool/ci/mac_store_probe.sh
 
       # A film ends by itself, after the test that started it.
       - name: Wait for the films
