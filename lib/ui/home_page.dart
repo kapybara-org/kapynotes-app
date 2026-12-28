@@ -1015,6 +1015,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       find: () => unawaited(_openCommandMenu()),
       newTask: _newTask,
       openSettings: _showSettings,
+      openSpeechLanguage: () => _showSettings(
+        section: SettingsSection.voice,
+        reveal: 'voice-language-row',
+      ),
       openKeepRunning: () => _showSettings(
         section: SettingsSection.general,
         reveal: 'keep-running-toggle',
@@ -6985,6 +6989,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     setUpSpeech: widget.meetingNotes == null
         ? null
         : () => _showSettings(section: SettingsSection.voice),
+    chooseLanguage: widget.meetingNotes == null
+        ? null
+        : () => _showSettings(
+            section: SettingsSection.voice,
+            reveal: 'voice-language-row',
+          ),
+    languageGap: widget.meetingNotes?.language?.gap,
     writeAgain: widget.meetingNotes?.writeAgain,
     hasSound: widget.meetingNotes?.hasSound,
     child: _calendars == null

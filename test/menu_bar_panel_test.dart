@@ -181,6 +181,7 @@ void main() {
       openSettings: () => window.add('settings'),
       openKeepRunning: () => window.add('keep running'),
       openMenuBarSettings: () => window.add('menu bar settings'),
+      openSpeechLanguage: () => window.add('speech language'),
       explainNoteLimit: () => window.add('limit'),
     )),
     isTaken: taken.contains,

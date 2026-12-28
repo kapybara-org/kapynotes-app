@@ -12,7 +12,7 @@ import '../../meetings/meeting_timeline.dart';
 import '../../meetings/meeting_words.dart';
 import '../compact_icon_button.dart';
 import '../side_panel.dart';
-import 'meeting_block.dart' show meetingClockTime;
+import 'meeting_block.dart' show meetingClockTime, meetingUnwrittenIn;
 
 /// Kept together on one line, so "stay." is never left on its own.
 const String _wordsStay = 'The\u00A0words\u00A0stay.';
@@ -295,6 +295,8 @@ class _MeetingTranscriptState extends State<MeetingTranscript> {
 
   String _empty(NoteMeetingRef ref) => switch (ref.stage) {
     MeetingNoteStage.words => 'Writing down what was said…',
+    MeetingNoteStage.needsSpeech when ref.language != null =>
+      '${meetingUnwrittenIn(ref.language!, _here ? 'this computer' : ref.device)}.',
     MeetingNoteStage.needsSpeech =>
       'What was said gets written down once ${_here ? 'this computer' : ref.device} is set up for it.',
     MeetingNoteStage.nothingSaid => 'Nothing anyone said was heard.',

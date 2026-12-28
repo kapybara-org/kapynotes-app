@@ -8,6 +8,7 @@ import '../../core/region_time.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../data/note_attachment.dart';
+import '../../meetings/meeting_language.dart';
 import '../../meetings/meeting_timeline.dart';
 import '../busy_pie.dart';
 import '../tonal_button.dart';
@@ -20,6 +21,8 @@ class MeetingNoteScope extends InheritedWidget {
     required this.addTodos,
     required this.thisDevice,
     this.setUpSpeech,
+    this.chooseLanguage,
+    this.languageGap,
     this.writeAgain,
     this.hasSound,
     this.displayTime = _local,
@@ -50,9 +53,22 @@ class MeetingNoteScope extends InheritedWidget {
   /// Settings, where this computer gets what it needs to write words down.
   final VoidCallback? setUpSpeech;
 
+  /// Settings › Voice, at the language meetings are written down in.
+  final VoidCallback? chooseLanguage;
+
+  /// The language chosen, while this computer can't write meetings down in
+  /// it, and the one it can write them down in instead.
+  final Future<MeetingLanguageGap?> Function()? languageGap;
+
   /// Writes a recording that couldn't be written down up again from its
-  /// sound; false when the sound isn't on this computer any more.
-  final Future<bool> Function(String noteId, NoteMeetingRef ref)? writeAgain;
+  /// sound, in [language] when given; false when the sound isn't on this
+  /// computer any more.
+  final Future<bool> Function(
+    String noteId,
+    NoteMeetingRef ref, {
+    String? language,
+  })?
+  writeAgain;
 
   /// Whether a recording's sound is still on this computer.
   final Future<bool> Function(NoteMeetingRef ref)? hasSound;
@@ -65,6 +81,8 @@ class MeetingNoteScope extends InheritedWidget {
       openTranscript != oldWidget.openTranscript ||
       addTodos != oldWidget.addTodos ||
       setUpSpeech != oldWidget.setUpSpeech ||
+      chooseLanguage != oldWidget.chooseLanguage ||
+      languageGap != oldWidget.languageGap ||
       writeAgain != oldWidget.writeAgain ||
       hasSound != oldWidget.hasSound ||
       displayTime != oldWidget.displayTime;
@@ -141,6 +159,7 @@ class MeetingBlock extends StatelessWidget {
     final parts = _Parts.of(ref);
     var height = 0.0;
     if (parts.status) height += m.row + m.section;
+    if (parts.waitsFor != null) height += m.row;
     final summary = parts.summary;
     if (summary != null) {
       final painter = TextPainter(
@@ -192,6 +211,17 @@ class MeetingBlock extends StatelessWidget {
             readOnly: readOnly,
           ),
         ),
+        if (parts.waitsFor case final language?)
+          SizedBox(
+            height: m.row,
+            child: _LanguageWays(
+              ref: ref,
+              noteId: noteId,
+              language: language,
+              scope: scope,
+              readOnly: readOnly,
+            ),
+          ),
       ]);
     }
     final summary = parts.summary;
@@ -313,6 +343,7 @@ class _Parts {
     required this.todos,
     required this.timeline,
     required this.stoppedQuiet,
+    required this.waitsFor,
   });
 
   factory _Parts.of(NoteMeetingRef ref) {
@@ -329,9 +360,13 @@ class _Parts {
       todos: outline?.todos ?? const [],
       timeline: said ? timeline : const [],
       stoppedQuiet: ref.stoppedQuiet,
+      waitsFor: ref.stage == MeetingNoteStage.needsSpeech ? ref.language : null,
     );
   }
 
+  /// The language this recording's computer can't write it down in, while
+  /// its sound waits for another.
+  final String? waitsFor;
   final bool status;
   final String? summary;
   final List<MeetingMoment> decisions;
@@ -387,6 +422,10 @@ class _Status extends StatelessWidget {
     final (words, busy) = switch (ref.stage) {
       MeetingNoteStage.words => ('Writing down what was said$where…', true),
       MeetingNoteStage.outline => ('Writing the summary…', true),
+      MeetingNoteStage.needsSpeech when ref.language != null => (
+        meetingUnwrittenIn(ref.language!, here ? 'this computer' : ref.device),
+        false,
+      ),
       MeetingNoteStage.needsSpeech => (
         here
             ? 'What was said gets written down once this computer is set up for it'
@@ -425,6 +464,7 @@ class _Status extends StatelessWidget {
           ),
         ),
         if (ref.stage == MeetingNoteStage.needsSpeech &&
+            ref.language == null &&
             here &&
             setUp != null &&
             !readOnly)
@@ -453,6 +493,88 @@ class _Status extends StatelessWidget {
               hasSound: _wordsAreEnough,
               onPressed: () => again(noteId, ref),
             ),
+      ],
+    );
+  }
+}
+
+/// Where a meeting's note says why its words wait: [language] can't be
+/// written down on [computer].
+String meetingUnwrittenIn(String language, String computer) =>
+    '${languageName(language)} can’t be written down on $computer';
+
+/// The two ways on for a recording whose words wait for a language this
+/// computer has: choosing another in Settings, or writing this one down in
+/// the language this computer has. Elsewhere, where its sound is.
+class _LanguageWays extends StatelessWidget {
+  const _LanguageWays({
+    required this.ref,
+    required this.noteId,
+    required this.language,
+    required this.scope,
+    required this.readOnly,
+  });
+
+  final NoteMeetingRef ref;
+  final String noteId;
+  final String language;
+  final MeetingNoteScope? scope;
+  final bool readOnly;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final here = ref.device.isEmpty || scope?.thisDevice() == ref.device;
+    final choose = scope?.chooseLanguage;
+    final again = scope?.writeAgain;
+    final gap = scope?.languageGap;
+    if (!here || readOnly || choose == null || again == null || gap == null) {
+      return Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: Text(
+          'Its sound waits on ${here ? 'this computer' : ref.device}',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: _metaStyle(palette),
+        ),
+      );
+    }
+    return Row(
+      key: const ValueKey('meeting-language-ways'),
+      spacing: 4,
+      children: [
+        Flexible(
+          child: TextButton(
+            key: const ValueKey('meeting-choose-language'),
+            onPressed: choose,
+            style: _compact,
+            child: const Text(
+              'Choose another language',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ),
+        Flexible(
+          child: FutureBuilder<MeetingLanguageGap?>(
+            future: gap(),
+            builder: (context, snapshot) {
+              final instead = snapshot.data?.instead;
+              if (instead == null) return const SizedBox.shrink();
+              return TextButton(
+                key: const ValueKey('meeting-write-instead'),
+                onPressed: () =>
+                    unawaited(again(noteId, ref, language: instead)),
+                style: _compact,
+                child: Text(
+                  'Write it down in ${languageName(instead)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              );
+            },
+          ),
+        ),
       ],
     );
   }

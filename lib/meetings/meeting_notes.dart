@@ -10,6 +10,7 @@ import '../data/local_store.dart';
 import '../data/note_attachment.dart';
 import '../data/notes_store.dart';
 import '../speech/transcriber.dart';
+import 'meeting_language.dart';
 import '../sync/aead.dart';
 import 'meeting_folder.dart';
 import 'meeting_outline.dart';
@@ -73,6 +74,7 @@ class MeetingNoteJob {
     required this.about,
     this.attempts = 0,
     this.nextAt = 0,
+    this.language,
   });
 
   /// The recording's folder on this computer.
@@ -85,6 +87,10 @@ class MeetingNoteJob {
   /// Epoch milliseconds before which it isn't tried again.
   final int nextAt;
 
+  /// The language its words are written down in, ISO-639-1, when the
+  /// person chose one for this recording; else the one in Settings › Voice.
+  final String? language;
+
   MeetingNoteJob later(int attempts, int nextAt) => MeetingNoteJob(
     folder: folder,
     noteId: noteId,
@@ -92,6 +98,7 @@ class MeetingNoteJob {
     about: about,
     attempts: attempts,
     nextAt: nextAt,
+    language: language,
   );
 
   Map<String, Object?> toJson() => {
@@ -103,6 +110,7 @@ class MeetingNoteJob {
     'people': about.people,
     'attempts': attempts,
     'nextAt': nextAt,
+    if (language != null) 'language': language,
   };
 
   static MeetingNoteJob? fromJson(Object? raw) {
@@ -115,6 +123,7 @@ class MeetingNoteJob {
     final people = raw['people'];
     final attempts = raw['attempts'];
     final nextAt = raw['nextAt'];
+    final language = raw['language'];
     if (folder is! String ||
         noteId is! String ||
         hash is! String ||
@@ -133,6 +142,7 @@ class MeetingNoteJob {
       ),
       attempts: attempts is int ? attempts : 0,
       nextAt: nextAt is int ? nextAt : 0,
+      language: language is String ? language : null,
     );
   }
 }
@@ -154,6 +164,7 @@ class MeetingNotes extends ChangeNotifier {
     required MeetingNoteAi ai,
     required this.device,
     this.folders,
+    this.language,
     this.wordsTakeAtMost = wordsTakeAtMostHere,
     DateTime Function()? now,
   }) : _store = store,
@@ -173,6 +184,10 @@ class MeetingNotes extends ChangeNotifier {
 
   /// Where this computer keeps its meeting recordings.
   final Future<Directory> Function()? folders;
+
+  /// Whether this computer can write meetings down in the chosen language,
+  /// and its recognisers held to another.
+  final MeetingLanguage? language;
 
   /// The longest writing down a track of so many milliseconds may take
   /// before it is given up on and tried again.
@@ -583,7 +598,9 @@ class MeetingNotes extends ChangeNotifier {
   }
 
   static bool _stillWriting(NoteMeetingRef ref) => switch (ref.stage) {
-    MeetingNoteStage.words || MeetingNoteStage.outline => true,
+    MeetingNoteStage.words ||
+    MeetingNoteStage.outline ||
+    MeetingNoteStage.needsSpeech => true,
     _ => false,
   };
 
@@ -606,10 +623,30 @@ class MeetingNotes extends ChangeNotifier {
   /// Writes [ref], in [noteId], up again: Try again, where it couldn't be.
   /// From its sound when its words couldn't be written down, which is false
   /// when the sound isn't here any more; from its words when only the
-  /// summary, decisions and to-dos couldn't be.
-  Future<bool> writeAgain(String noteId, NoteMeetingRef ref) async {
+  /// summary, decisions and to-dos couldn't be. With [language], its words
+  /// are written down in that one, whatever Settings › Voice says.
+  Future<bool> writeAgain(
+    String noteId,
+    NoteMeetingRef ref, {
+    String? language,
+  }) async {
     await open();
-    if (_jobs.any((job) => job.hash == ref.hash)) return true;
+    final held = _jobs.indexWhere((job) => job.hash == ref.hash);
+    if (held >= 0) {
+      if (language != null) {
+        final job = _jobs[held];
+        _jobs[held] = MeetingNoteJob(
+          folder: job.folder,
+          noteId: job.noteId,
+          hash: job.hash,
+          about: job.about,
+          language: language,
+        );
+        _save();
+        unawaited(drain());
+      }
+      return true;
+    }
     if (ref.transcript == null && !await hasSound(ref)) return false;
     final note = _notes.byId(noteId);
     if (note == null) return false;
@@ -621,6 +658,7 @@ class MeetingNotes extends ChangeNotifier {
         title: note.title,
         startedAt: DateTime.fromMillisecondsSinceEpoch(ref.startedAt),
       ),
+      language: language,
     );
     _jobs.add(job);
     _update(
@@ -739,7 +777,10 @@ class MeetingNotes extends ChangeNotifier {
   }
 
   Future<void> _writeWords(MeetingNoteJob job, NoteMeetingRef ref) async {
-    final transcriber = _transcriber();
+    final transcriber = switch ((job.language, language)) {
+      (final chosen?, final language?) => language.transcriberIn(chosen),
+      _ => _transcriber(),
+    };
     final MeetingTracks? tracks;
     try {
       tracks = await MeetingFolder(Directory(job.folder)).finish();
@@ -753,16 +794,24 @@ class MeetingNotes extends ChangeNotifier {
     }
     final readiness = await transcriber?.readiness();
     if (transcriber == null || readiness != TranscriberReadiness.ready) {
-      // Waits, with its sound, for the speech model: its download drains
-      // again. A computer that can never write words down stops waiting.
-      if (ref.stage != MeetingNoteStage.needsSpeech) {
+      // Waits, with its sound, for the speech model, whose download drains
+      // again, or for a language this computer has, which choosing one
+      // does. Never given up on while its sound is here.
+      final waitsFor =
+          readiness == TranscriberReadiness.unsupported && job.language == null
+          ? (await language?.gap())?.chosen
+          : null;
+      if (ref.stage != MeetingNoteStage.needsSpeech ||
+          ref.language != waitsFor) {
         _update(
           job,
-          (ref) => ref.copyWith(stage: MeetingNoteStage.needsSpeech),
+          (ref) => ref.copyWith(
+            stage: MeetingNoteStage.needsSpeech,
+            language: waitsFor,
+          ),
         );
       }
       _settled(job);
-      if (readiness == TranscriberReadiness.unsupported) _finish(job);
       return;
     }
     final started = _now();
@@ -804,14 +853,15 @@ class MeetingNotes extends ChangeNotifier {
         (ref) => ref.copyWith(
           stage: MeetingNoteStage.outline,
           transcript: transcript,
+          language: null,
         ),
       );
       final placed = _ref(job);
       if (placed != null) await _writeOutline(job, placed);
     } on TranscriberUnavailable catch (error) {
+      if (!error.isTemporary) return _retry(job);
       _update(job, (ref) => ref.copyWith(stage: MeetingNoteStage.needsSpeech));
       _settled(job);
-      if (!error.isTemporary) _finish(job);
     } on Exception {
       _retry(job);
     }

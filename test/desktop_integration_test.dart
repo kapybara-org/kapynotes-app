@@ -1138,6 +1138,7 @@ void main() {
         openSettings: () {},
         openKeepRunning: () {},
         openMenuBarSettings: () => asked.add('menu bar settings'),
+        openSpeechLanguage: () => asked.add('speech language'),
         explainNoteLimit: () {},
       );
       prefs.keepRunningInBackground = false;

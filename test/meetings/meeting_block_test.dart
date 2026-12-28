@@ -26,8 +26,10 @@ NoteMeetingRef _ref({
   bool words = true,
   String device = _device,
   bool stoppedQuiet = false,
+  String? language,
 }) => NoteMeetingRef(
   stoppedQuiet: stoppedQuiet,
+  language: language,
   offset: 0,
   hash: 'meeting-20270108T101500-a9ee088e',
   key: Uint8List(32),
@@ -96,7 +98,9 @@ class _Opened {
   final transcripts = <(String, int?)>[];
   final todos = <List<int>>[];
   var setUp = 0;
+  var chose = 0;
   final again = <String>[];
+  final languages = <String?>[];
 }
 
 class _Backend implements VoicePlayerBackend {
@@ -148,8 +152,11 @@ void main() {
             addTodos: (noteId, ref, indices) async => opened.todos.add(indices),
             thisDevice: () => thisDevice,
             setUpSpeech: () => opened.setUp++,
-            writeAgain: (noteId, ref) async {
+            chooseLanguage: () => opened.chose++,
+            languageGap: () async => (chosen: 'hi', instead: 'en'),
+            writeAgain: (noteId, ref, {language}) async {
               opened.again.add(noteId);
+              opened.languages.add(language);
               return soundHere;
             },
             hasSound: (ref) async => soundHere,
@@ -174,6 +181,7 @@ void main() {
         _ref(stage: MeetingNoteStage.words, words: false),
         _ref(stage: MeetingNoteStage.outline),
         _ref(stage: MeetingNoteStage.needsSpeech, words: false),
+        _ref(stage: MeetingNoteStage.needsSpeech, words: false, language: 'hi'),
         _ref(stage: MeetingNoteStage.nothingSaid, words: false),
         _ref(stage: MeetingNoteStage.unwritten, words: false),
         _ref(outline: _outline, stoppedQuiet: true),
@@ -181,6 +189,7 @@ void main() {
       ]) {
         for (final width in [320.0, 560.0]) {
           await pump(tester, block(ref, width: width));
+          await tester.pump();
           final palette = tester.element(find.byType(MeetingBlock)).palette;
           expect(
             tester.getSize(find.byType(MeetingBlock)).height,
@@ -392,6 +401,40 @@ void main() {
         find.text(
           'What was said gets written down once Sanjay’s MacBook Air is set up for it',
         ),
+        findsOneWidget,
+      );
+    });
+
+    // KAP-1009: a meeting in a language its computer can't write down said
+    // only that the computer wasn't set up, and never got its words.
+    testWidgets('waiting for a language this computer has: names it, and '
+        'offers another language or this computer\'s own', (tester) async {
+      final ref = _ref(
+        stage: MeetingNoteStage.needsSpeech,
+        words: false,
+        language: 'hi',
+      );
+      final opened = await pump(tester, block(ref));
+      await tester.pump();
+      expect(
+        find.text('Hindi can’t be written down on this computer'),
+        findsOneWidget,
+      );
+      expect(find.text('Set up'), findsNothing);
+      await tester.tap(find.text('Choose another language'));
+      expect(opened.chose, 1);
+      await tester.tap(find.text('Write it down in English'));
+      expect(opened.languages, ['en']);
+
+      await pump(tester, block(ref), thisDevice: 'Sanjay’s iPhone');
+      await tester.pump();
+      expect(
+        find.text('Hindi can’t be written down on Sanjay’s MacBook Air'),
+        findsOneWidget,
+      );
+      expect(find.text('Choose another language'), findsNothing);
+      expect(
+        find.text('Its sound waits on Sanjay’s MacBook Air'),
         findsOneWidget,
       );
     });

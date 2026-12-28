@@ -14,6 +14,7 @@ import '../core/theme.dart';
 import '../meetings/call_sense.dart';
 import '../meetings/meeting_audio.dart';
 import '../meetings/meeting_control.dart';
+import '../meetings/meeting_language.dart';
 import '../meetings/meeting_prefs.dart';
 import 'app_logo.dart';
 import 'kapy_ai/kapy_ai_parts.dart';
@@ -172,6 +173,12 @@ List<String> askingLines(CalendarEvent? meeting) {
   return [for (final one in people) '$one · $where', if (people.isEmpty) where];
 }
 
+/// That a meeting in [language], ISO-639-1, can't be written down on this
+/// computer: the recording goes on, and its sound waits for another
+/// language.
+String unwrittenWords(String language) =>
+    '${languageName(language)} can’t be written down on $kapyThisDevice';
+
 /// Why a recording couldn't start, and what was kept.
 String failureWords(MeetingAudioError error, {required bool splitKept}) {
   final why = switch (error) {
@@ -205,6 +212,7 @@ class MeetingControlView extends StatelessWidget {
     required this.onOpenNote,
     required this.increaseContrast,
     required this.contrastChanges,
+    this.onLanguageSettings,
   });
 
   final MeetingControlPanel panel;
@@ -218,6 +226,9 @@ class MeetingControlView extends StatelessWidget {
 
   /// Brings the window forward with a note in it.
   final ValueChanged<String> onOpenNote;
+
+  /// Opens Settings › Voice at the language meetings are written down in.
+  final VoidCallback? onLanguageSettings;
 
   /// Whether the app is set to more contrast: Increase Contrast's clear
   /// outline goes round the control too.
@@ -264,6 +275,7 @@ class MeetingControlView extends StatelessWidget {
                         onEditLine: onEditLine,
                         onOpenNotes: onOpenNotes,
                         onMicrophoneSettings: onMicrophoneSettings,
+                        onLanguageSettings: onLanguageSettings,
                         onOpenNote: onOpenNote,
                       ),
                     ),
@@ -392,6 +404,7 @@ class MeetingControlFace extends StatelessWidget {
     required this.onEditLine,
     required this.onOpenNotes,
     required this.onMicrophoneSettings,
+    this.onLanguageSettings,
     this.onOpenNote,
   });
 
@@ -405,6 +418,9 @@ class MeetingControlFace extends StatelessWidget {
 
   /// Opens where the computer lets Kapy Notes use the microphone.
   final VoidCallback onMicrophoneSettings;
+
+  /// Opens Settings › Voice at the language meetings are written down in.
+  final VoidCallback? onLanguageSettings;
 
   /// Brings the window forward with a note in it: Notes are ready's Open.
   final ValueChanged<String>? onOpenNote;
@@ -489,16 +505,25 @@ class MeetingControlFace extends StatelessWidget {
     ControlAsking(menu: true, :final call) => _askingMenu(
       callAppName(call) ?? '',
     ),
-    ControlAsking(:final call, :final meeting, :final inBrowser) => _asking(
-      callAppName(call) ?? '',
-      meeting,
-      inBrowser: inBrowser,
-    ),
-    ControlStarted(byItself: true, :final meeting, :final line) => _byItself(
-      meeting,
-      line,
-    ),
-    ControlStarted(:final recorded, :final line) => _started(recorded, line),
+    ControlAsking(
+      :final call,
+      :final meeting,
+      :final inBrowser,
+      :final unwritten,
+    ) =>
+      _withUnwritten(
+        unwritten,
+        _asking(callAppName(call) ?? '', meeting, inBrowser: inBrowser),
+      ),
+    ControlStarted(
+      byItself: true,
+      :final meeting,
+      :final line,
+      :final unwritten,
+    ) =>
+      _withUnwritten(unwritten, _byItself(meeting, line)),
+    ControlStarted(:final recorded, :final line, :final unwritten) =>
+      _withUnwritten(unwritten, _started(recorded, line)),
     ControlLive(menu: true) => _menu(),
     final ControlLive live => _open(live),
     final ControlStillThere still => _stillThere(still),
@@ -817,6 +842,10 @@ class MeetingControlFace extends StatelessWidget {
           const SizedBox(height: 6),
           Text(note, style: _style(12.5, color: _Ink.mute)),
         ],
+        if (live.unwritten case final language?) ...[
+          const SizedBox(height: 12),
+          _unwritten(language),
+        ],
         const SizedBox(height: 14),
         Row(
           children: [
@@ -864,6 +893,41 @@ class MeetingControlFace extends StatelessWidget {
       ],
     );
   }
+
+  /// [face] with, under it, that a meeting can't be written down here in
+  /// [language], when it can't.
+  Widget _withUnwritten(String? language, Widget face) => language == null
+      ? face
+      : Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [face, const SizedBox(height: 14), _unwritten(language)],
+        );
+
+  Widget _unwritten(String language) => Row(
+    key: const ValueKey('meeting-unwritten'),
+    children: [
+      const KapyIcon(KapyIcons.translateRounded, size: 16, color: _Ink.amber),
+      const SizedBox(width: 10),
+      Expanded(
+        child: Semantics(
+          liveRegion: true,
+          child: Text(
+            unwrittenWords(language),
+            style: _style(12.5, color: _Ink.mute),
+          ),
+        ),
+      ),
+      if (onLanguageSettings case final open?) ...[
+        const SizedBox(width: 12),
+        _Button(
+          'Change language',
+          key: const ValueKey('meeting-change-language'),
+          onPressed: open,
+        ),
+      ],
+    ],
+  );
 
   Widget _menu() => Column(
     mainAxisSize: MainAxisSize.min,

@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:io' show Directory, File;
-import 'dart:ui' show AppExitResponse;
+import 'dart:ui' show AppExitResponse, PlatformDispatcher;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -40,6 +40,7 @@ import 'meetings/mac_meeting_audio.dart';
 import 'meetings/meeting_audio.dart';
 import 'meetings/meeting_control.dart';
 import 'meetings/meeting_folder.dart';
+import 'meetings/meeting_language.dart';
 import 'meetings/meeting_notes.dart';
 import 'meetings/meeting_placement.dart';
 import 'meetings/meeting_outline.dart';
@@ -450,6 +451,10 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   /// settings has to say whether this machine can do it, and why not.
   DeviceTranscriber? _deviceTranscriber;
 
+  /// Whether this computer can write meetings down in the language chosen
+  /// in Settings › Voice, with the device half held to another.
+  MeetingLanguage? _meetingLanguage;
+
   /// Online speech to text, which Settings routes voice notes to and Kapy AI
   /// writes an attached audio file out with while Settings has it on.
   CloudTranscriber? _cloudTranscriber;
@@ -716,6 +721,15 @@ class _KapyNotesAppState extends State<KapyNotesApp>
         language: () => _voicePrefs?.language,
       ),
     ]);
+    final models = _localModels!;
+    _meetingLanguage = MeetingLanguage(
+      chosen: () => _voicePrefs?.language,
+      transcriberIn: (language) => DeviceTranscriber([
+        AppleTranscriber(language: () => language),
+        SherpaTranscriber(models: models, language: () => language),
+      ]),
+      own: () => PlatformDispatcher.instance.locale.languageCode,
+    );
     _cloudAccess = CloudAccess(
       prefs: _voicePrefs!,
       device: _deviceTranscriber!,
@@ -1119,6 +1133,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       copy: (text) => Clipboard.setData(ClipboardData(text: text)),
       microphoneSettings: microphoneSettingsUrl() != null,
       microphoneRefused: audio.microphoneRefused,
+      languageGap: () async => await _meetingLanguage?.gap(),
       meetingNow: () async {
         final now = DateTime.now();
         return meetingOn(
@@ -1143,6 +1158,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       ai: _meetingAi,
       device: () => _meetingDevice,
       folders: _meetingsFolder,
+      language: _meetingLanguage,
     );
     control.addListener(
       () => _recordedMeeting = switch (control.face) {
@@ -1158,6 +1174,10 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     widget.desktopIntegration?.summonInstead = _openReadyMeeting;
     recorder.addListener(() => _onMeetingRecorder(recorder, writer));
     _localModels?.addListener(() => unawaited(writer.drain()));
+    _voicePrefs?.addListener(() {
+      unawaited(writer.drain());
+      control.recheckLanguage();
+    });
     _followMeetingLimit();
     widget.account?.addListener(_followMeetingLimit);
     setState(() {});
@@ -1396,6 +1416,14 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     final settings = microphoneSettingsUrl();
     if (settings == null) return;
     unawaited(launchUrl(settings, mode: LaunchMode.externalApplication));
+  }
+
+  void _openSpeechLanguage() {
+    final integration = widget.desktopIntegration;
+    if (integration == null) return;
+    unawaited(
+      integration.openInWindow((window) => window.openSpeechLanguage()),
+    );
   }
 
   void _openMeetingNotes(CalendarEvent meeting) {
@@ -1880,6 +1908,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
               onEditLine: _editMeetingLine,
               onOpenNotes: _openMeetingNotes,
               onMicrophoneSettings: _openMicrophoneSettings,
+              onLanguageSettings: _openSpeechLanguage,
               onOpenNote: _openMeetingNote,
               increaseContrast: () =>
                   widget.prefs.increaseContrast ?? _systemAsksForContrast,

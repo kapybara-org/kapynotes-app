@@ -1572,6 +1572,7 @@ final class NoteMeetingRef extends NoteAttachmentRef {
     this.outline,
     this.stoppedQuiet = false,
     this.outlineMissed = false,
+    this.language,
     super.mime = NoteVoiceRef.voiceMime,
   }) : super(bytes: 0, attachmentId: null);
 
@@ -1626,6 +1627,11 @@ final class NoteMeetingRef extends NoteAttachmentRef {
   /// to-dos couldn't be read, twice: the note offers Try again for them.
   final bool outlineMissed;
 
+  /// At [MeetingNoteStage.needsSpeech], the language chosen on the
+  /// computer that recorded it, which that computer can't write meetings
+  /// down in: ISO-639-1. Its sound waits there for another language.
+  final String? language;
+
   Duration get duration => Duration(milliseconds: durationMs);
 
   /// Nothing goes up: the sound stays on the computer that recorded it.
@@ -1675,6 +1681,10 @@ final class NoteMeetingRef extends NoteAttachmentRef {
       outline: MeetingOutline.fromJson(raw['outline']),
       stoppedQuiet: raw['stoppedQuiet'] == true,
       outlineMissed: raw['outlineMissed'] == true,
+      language: switch (raw['language']) {
+        final String code when code.isNotEmpty && code.length <= 16 => code,
+        _ => null,
+      },
     );
   }
 
@@ -1688,6 +1698,7 @@ final class NoteMeetingRef extends NoteAttachmentRef {
     Object? transcript = _keep,
     Object? outline = _keep,
     bool? outlineMissed,
+    Object? language = _keep,
   }) => NoteMeetingRef(
     offset: offset ?? this.offset,
     hash: hash,
@@ -1706,6 +1717,7 @@ final class NoteMeetingRef extends NoteAttachmentRef {
         : outline as MeetingOutline?,
     stoppedQuiet: stoppedQuiet,
     outlineMissed: outlineMissed ?? this.outlineMissed,
+    language: identical(language, _keep) ? this.language : language as String?,
   );
 
   @override
@@ -1729,6 +1741,7 @@ final class NoteMeetingRef extends NoteAttachmentRef {
     if (outline != null) 'outline': outline!.toJson(),
     if (stoppedQuiet) 'stoppedQuiet': true,
     if (outlineMissed) 'outlineMissed': true,
+    if (language != null) 'language': language,
   };
 
   /// Constant-time in the length of the words, like [NoteVoiceRef]'s.
@@ -1745,7 +1758,8 @@ final class NoteMeetingRef extends NoteAttachmentRef {
       other.transcript == transcript &&
       other.outline == outline &&
       other.stoppedQuiet == stoppedQuiet &&
-      other.outlineMissed == outlineMissed;
+      other.outlineMissed == outlineMissed &&
+      other.language == language;
 
   @override
   int get hashCode => Object.hash(
@@ -1760,6 +1774,7 @@ final class NoteMeetingRef extends NoteAttachmentRef {
     outline,
     stoppedQuiet,
     outlineMissed,
+    language,
   );
 }
 

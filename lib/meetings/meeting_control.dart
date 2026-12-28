@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../calendar/calendar_model.dart';
 import 'meeting_audio.dart';
+import 'meeting_language.dart';
 import 'meeting_prefs.dart';
 import 'meeting_recorder.dart';
 import 'meeting_rules.dart' show macBrowsers;
@@ -28,11 +29,15 @@ class ControlAsking extends ControlFace {
     this.meeting, {
     this.inBrowser = false,
     this.menu = false,
+    this.unwritten,
   });
   final CallApp call;
   final CalendarEvent? meeting;
   final bool inBrowser;
   final bool menu;
+
+  /// See [MeetingControl.unwritten].
+  final String? unwritten;
 }
 
 /// A recording just started: open for [MeetingControl.startedFor], longer while
@@ -43,11 +48,15 @@ class ControlStarted extends ControlFace {
     required this.line,
     required this.meeting,
     required this.recorded,
+    this.unwritten,
   });
 
   /// Started on its own, the meeting being set to record: says so, with
   /// Don't record.
   final bool byItself;
+
+  /// See [MeetingControl.unwritten].
+  final String? unwritten;
 
   /// The chat line, already copied; null when the person doesn't offer one.
   final String? line;
@@ -66,9 +75,13 @@ class ControlLive extends ControlFace {
     required this.meeting,
     required this.roomOnly,
     required this.callSilent,
+    this.unwritten,
   });
 
   final bool offTheRecord;
+
+  /// See [MeetingControl.unwritten].
+  final String? unwritten;
 
   /// On the record: the time recorded so far. Off it: the time off it.
   final Duration time;
@@ -194,6 +207,7 @@ class MeetingControl extends ChangeNotifier {
     this.meetingNow,
     this.microphoneSettings = false,
     this.microphoneRefused,
+    this.languageGap,
   }) {
     recorder.addListener(_onRecorder);
     prefs.addListener(notifyListeners);
@@ -217,6 +231,19 @@ class MeetingControl extends ChangeNotifier {
   /// and asking nothing. A new call checks it again, and a refused
   /// microphone allowed meanwhile lets the call's question through.
   final Future<bool> Function()? microphoneRefused;
+
+  /// Whether this computer can write meetings down in the language chosen
+  /// for them, looked up afresh: see [unwritten].
+  final Future<MeetingLanguageGap?> Function()? languageGap;
+
+  /// The language chosen in Settings › Voice, ISO-639-1, while this
+  /// computer can't write a meeting down in it: the question and the
+  /// recording say so, and offer the setting, before the words are lost.
+  /// Looked up for each call and when the setting changes; it never stops
+  /// a recording.
+  String? get unwritten => _unwritten;
+  String? _unwritten;
+  int _languageLookup = 0;
 
   /// How long a started recording stays open before it shrinks.
   static const Duration startedFor = Duration(seconds: 8);
@@ -580,6 +607,7 @@ class MeetingControl extends ChangeNotifier {
           _menu = false;
           unawaited(_lookUp());
           unawaited(_recheckMicrophone());
+          recheckLanguage();
         }
       case Recording():
         _stopsAt = state.stillThere
@@ -645,6 +673,26 @@ class MeetingControl extends ChangeNotifier {
     _ticker?.cancel();
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) => _rebuild());
     if (state.call != null && _meeting == null) unawaited(_lookUp());
+    recheckLanguage();
+  }
+
+  /// Looks [unwritten] up again: for a new call, and when the language
+  /// chosen in Settings › Voice changes.
+  void recheckLanguage() {
+    final find = languageGap;
+    if (find == null) return;
+    final ask = ++_languageLookup;
+    unawaited(() async {
+      String? chosen;
+      try {
+        chosen = (await find())?.chosen;
+      } catch (_) {
+        chosen = null;
+      }
+      if (_disposed || ask != _languageLookup || chosen == _unwritten) return;
+      _unwritten = chosen;
+      _rebuild();
+    }());
   }
 
   void _stopTicking() {
@@ -689,6 +737,7 @@ class MeetingControl extends ChangeNotifier {
         _meeting,
         inBrowser: macBrowsers.contains(call.bundleId),
         menu: _menu,
+        unwritten: _unwritten,
       ),
       Recording(stillThere: true, :final call) => ControlStillThere(
         recorded: _recorded,
@@ -700,6 +749,7 @@ class MeetingControl extends ChangeNotifier {
         line: _line,
         meeting: _meeting,
         recorded: _recorded,
+        unwritten: _unwritten,
       ),
       InProgress(:final roomOnly, :final callSilent) => ControlLive(
         offTheRecord: state is OffTheRecord,
@@ -712,6 +762,7 @@ class MeetingControl extends ChangeNotifier {
         meeting: _meeting,
         roomOnly: roomOnly != null,
         callSilent: callSilent,
+        unwritten: _unwritten,
       ),
       NotRecording() || Ended() when _ready != null => ControlReady(_ready!),
       NotRecording() ||
