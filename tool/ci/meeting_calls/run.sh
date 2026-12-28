@@ -35,7 +35,7 @@ for _ in $(seq 600); do
   sleep 1
 done
 curl -s --max-time 90 http://127.0.0.1:47392/log > "$out/driver.txt"
-grep -h 'its helper' "$out/driver.txt"
+grep -h 'its helper' "${RUNNER_TEMP:-}/meeting-calls/browser.out"
 pkill -f "$APP/Contents/MacOS/" 2>/dev/null
 cat "$out/calls.txt" "$out/calls.err"
 echo "== $result"
