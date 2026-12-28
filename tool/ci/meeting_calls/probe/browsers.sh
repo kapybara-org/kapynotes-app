@@ -31,7 +31,10 @@ grant() { # $1 app path
 browsers=()
 for app in '/Applications/Safari.app' '/Applications/Google Chrome.app' '/Applications/Microsoft Edge.app' \
   '/Applications/Firefox.app' '/Applications/Brave Browser.app' '/Applications/Arc.app'; do
-  if [[ -d $app ]]; then browsers+=("$app"); grant "$app"; else echo "not installed: $app"; fi
+  # Opened from Homebrew's download, a browser waits on "downloaded from the
+  # Internet" before it opens.
+  if [[ -d $app ]]; then browsers+=("$app"); grant "$app"; sudo xattr -dr com.apple.quarantine "$app" 2>/dev/null
+  else echo "not installed: $app"; fi
 done
 for c in "$pointer" /usr/sbin/screencapture /bin/bash; do
   for service in kTCCServiceScreenCapture kTCCServiceAccessibility kTCCServicePostEvent; do
@@ -58,10 +61,14 @@ launch() { # $1 app path
       within open -a "$1" "$url"
       # Safari asks the site for the microphone: Allow, the button above
       # "Never for This Website" (the title says Allow too).
-      at="$(within "$pointer" find 'Never for' 10)"
+      # A first launch on a fresh runner can take longer than 10 s.
+      at="$(within "$pointer" find 'Never for' 25)"
       echo "Safari's question: ${at:-none}"
       if [[ $at =~ ^([0-9]+)\ ([0-9]+)$ ]]; then
         within "$pointer" click "${BASH_REMATCH[1]}" "$((BASH_REMATCH[2] - 34))"
+      else
+        within screencapture -x -m "$work/safari-question.png"
+        echo "Safari's screen reads: $(within "$pointer" ocr "$work/safari-question.png" | cut -f2-)"
       fi
       # The page says "capturing" once it has the microphone.
       echo "Safari's page: $(within "$pointer" find capturing 10)" ;;
