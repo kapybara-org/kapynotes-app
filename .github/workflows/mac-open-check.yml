@@ -39,11 +39,11 @@ permissions:
   contents: read
 
 env:
-  RUN_ID: '52367739283'
-  ARTIFACT: macos-dmg-unsigned
+  RUN_ID: 'SET-ME'
+  ARTIFACT: macos
   # yes for a release's notarized DMG; no for Desktop CI's macos-dmg-unsigned,
   # which opens without the quarantine mark and skips the control.
-  SIGNED: 'no'
+  SIGNED: 'yes'
 
 jobs:
   open:
@@ -240,6 +240,18 @@ jobs:
               return hits >= 5
             }
             if hits == 0 { print("no exact: \(args[1])"); exit(1) }
+          case "xpress":
+            var hit: AXUIElement? = nil
+            _ = walk(root, 0) { e, _ in
+              for n in ["AXTitle", "AXDescription", "AXValue"] {
+                if let s = get(e, n) as? String, s.lowercased() == want { hit = e; return true }
+              }
+              return false
+            }
+            guard let h = hit else { print("no exact: \(args[1])"); exit(1) }
+            let err = AXUIElementPerformAction(h, kAXPressAction as CFString)
+            print("pressed exact '\(args[1])' at \(show(rect(h))): \(err == .success ? "done" : "error \(err.rawValue)")")
+            if err != .success, let r = rect(h) { click(CGPoint(x: r.midX, y: r.midY)); print("clicked its centre instead") }
           case "find", "press", "click":
             _ = walk(root, 0) { e, _ in
               if text(e).lowercased().contains(want) { found = e; return true }
@@ -405,6 +417,8 @@ jobs:
           if let f = first, let l = last { say("FAIL the window was on screen from \(f) to \(l) ms") } else { say("the window never came on screen in \(Int(seconds)) s") }
           say("running: \(!(app?.isTerminated ?? true)) as pid \(app?.processIdentifier ?? 0)")
           say("new menu bar items: \(newItems.isEmpty ? "none" : newItems.map { "\($0.key) of \($0.value)" }.sorted().joined(separator: "; "))")
+          let mine = (CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] ?? []).filter { ($0[kCGWindowOwnerName as String] as? String) == appName }
+          say("the app's windows: " + mine.map { w in let b = w[kCGWindowBounds as String] as? [String: Any] ?? [:]; return "layer \(num(w, kCGWindowLayer) ?? -1) \(b["Width"] ?? 0)x\(b["Height"] ?? 0) at \(b["X"] ?? 0),\(b["Y"] ?? 0) \((w[kCGWindowIsOnscreen as String] as? Bool) == true ? "on" : "off") screen" }.joined(separator: "; "))
           SWIFT
           within 180 xcrun swiftc -O -o /tmp/login /tmp/login.swift && echo "login launcher built" || echo "LOGIN LAUNCHER DID NOT BUILD"
           visible() { osa 'tell application "System Events" to get visible of process "Kapy Notes"'; }
@@ -437,12 +451,12 @@ jobs:
             local tag=$1 out
             out=$(/tmp/login "$app" 20); echo "$out"
             sleep 1; echo "   running after the login launch: $(pids) | menu bar items of the app: $(menubaritems) | visible: $(visible)"
-            shot "41-$tag-at-login"
+            shot "41-$tag-at-login"; screencapture -x -R 600,0,424,24 "$O/41-$tag-menu-bar-at-login.png"
             echo "login launch ($tag): $(echo "$out" | grep -E 'window|menu bar' | sed 's/^LOGIN //' | tr '\n' ';')" | tee -a "$GITHUB_STEP_SUMMARY"
             echo "$out" | grep -q FAIL && ok=0
             dockclick >/dev/null
             if winup 15; then echo "login ($tag): a click on the Dock icon shows the window" | tee -a "$GITHUB_STEP_SUMMARY"; else echo "login ($tag): Dock click: NO WINDOW" | tee -a "$GITHUB_STEP_SUMMARY"; ok=0; fi
-            sleep 2; away; shot "41-$tag-dock-click"
+            sleep 2; away; shot "41-$tag-dock-click"; screencapture -x -R 600,0,424,24 "$O/41-$tag-menu-bar-after-dock.png"
           }
           defaults write com.apple.dock persistent-apps -array-add "<dict><key>tile-data</key><dict><key>file-data</key><dict><key>_CFURLString</key><string>$app</string><key>_CFURLStringType</key><integer>0</integer></dict></dict></dict>"
           killall Dock; sleep 6
@@ -465,7 +479,9 @@ jobs:
             dockclick >/dev/null; sleep 3; echo "   back from the Dock: visible $(visible), window $(haswin && echo shown || echo 'NOT SHOWN')"
             front; keys h "command down, control down"; sleep 3; v=$(visible); away; shot "42-$tag-ctrl-cmd-h"
             echo "⌃⌘H ($tag): process visible $v | $(ax find 'Hidden' | head -1 | cut -c1-120)" | tee -a "$GITHUB_STEP_SUMMARY"
-            code 53; sleep 2; ax find 'Hidden' | head -2
+            code 53; sleep 2
+            if ax find 'Create a Hidden Notes PIN' >/dev/null; then echo "   Esc left the PIN dialog open; pressing Cancel"; echo "⌃⌘H ($tag): Esc did NOT close the PIN dialog" >> "$GITHUB_STEP_SUMMARY"; ax xpress Cancel; sleep 2; fi
+            ax find 'Create a Hidden Notes PIN' >/dev/null && { echo "   the PIN dialog is STILL open"; ax click Cancel; sleep 2; } || echo "   no dialog open"
           }
           hcheck first
           osa 'tell application "Finder" to activate' >/dev/null; sleep 3; echo "away: frontmost $(frontapp)"
@@ -485,7 +501,7 @@ jobs:
               open-n) open -n "$other" ;;
               binary) ( "$other/Contents/MacOS/$exe" > "$O/second-binary.txt" 2>&1 & ) ;;
             esac
-            sleep 15; away; shot "43-$tag"
+            sleep 3; echo "   3 s: frontmost $(frontapp), running $(pids)"; sleep 12; away; shot "43-$tag"
             echo "-- second copy by $how:"; paths
             n=$(pgrep -x "$exe" | wc -l | tr -d ' ')
             ao=$(ax find 'already open' | head -1)
