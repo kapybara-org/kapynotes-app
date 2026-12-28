@@ -512,10 +512,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// keeps the room, and the button beside the search brings it back.
   bool _phoneFiltersOpen = false;
 
-  /// Whether a phone note's week is open under its header. It opens by
-  /// default, and only the day button closes it (M11).
-  bool _phoneWeekOpen = true;
-
   /// The notes whose editor found a calculation, answered or hidden, which
   /// are the only ones that offer to hide or show them (KAP-601).
   final Set<String> _calculating = {};
@@ -9689,6 +9685,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           ],
         ],
         [
+          if (_windowLayout == WindowLayout.phone && _noteDays)
+            KapyMenuAction(
+              value: 'week',
+              label: widget.prefs.phoneWeekShown ? 'Hide week' : 'Show week',
+              icon: KapyIcons.calendarDateOutlined,
+            ),
           ?_calculationsAction(note, phone: true),
           if (!_specialMode)
             KapyMenuAction(
@@ -9852,6 +9854,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         _calendarMemory.togglePanel();
       case 'kapy-ai':
         _toggleKapyAi();
+      case 'week':
+        setState(
+          () => widget.prefs.phoneWeekShown = !widget.prefs.phoneWeekShown,
+        );
     }
     if (_notebookInFront case final folderId?) {
       if (widget.folders!.tree.byId(folderId) case final folder?) {
@@ -12190,7 +12196,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final tasks = hasDays ? _phoneTasksOn(day, today) : 0;
     final tabs = _ownPage ? null : _phoneTabs;
     final end = PhoneNoteHeaderEnd(
-      weekOpen: hasDays && _phoneWeekOpen,
+      weekOpen: hasDays && widget.prefs.phoneWeekShown,
       tasksLine: tasks == 0
           ? null
           : PhoneNoteHeader.tasksLine(tasks, day, today),
@@ -12226,14 +12232,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       onBack: () => unawaited(_phoneNavigator.currentState?.maybePop()),
       onList: regular ? () => _setListShown(!_listShown) : null,
       listShown: _listShown,
-      onPickDay: regular && hasDays
-          ? () => unawaited(_pickRegularDay(day, today))
-          : null,
+      onPickDay: hasDays ? () => unawaited(_pickDayFromChip(day, today)) : null,
       typing: typing,
       day: hasDays ? day : null,
       today: today,
-      weekOpen: _phoneWeekOpen,
-      onWeekToggled: () => setState(() => _phoneWeekOpen = !_phoneWeekOpen),
+      weekOpen: widget.prefs.phoneWeekShown,
       week: hasDays
           ? DayStrip(
               regular: regular,
@@ -12274,9 +12277,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     return (header: header, end: end);
   }
 
-  /// The regular layout's day chip: the calendar, on [day] as the note's
-  /// week has it, whose pick goes where a day picked in the week goes.
-  Future<void> _pickRegularDay(DateTime day, DateTime today) async {
+  /// The day chip: the calendar, on [day] as the note's week has it, whose
+  /// pick goes where a day picked in the week goes.
+  Future<void> _pickDayFromChip(DateTime day, DateTime today) async {
     final picked = await showDayPicker(
       context,
       today: today,

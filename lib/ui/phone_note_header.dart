@@ -11,13 +11,14 @@ import 'member_avatars.dart';
 import 'sidebar_timestamp.dart';
 
 /// A note's header on a phone, as M07 and M09 draw it: ← Back, then the
-/// note's day, Kapy AI and More. Under them, while the day has it open, the
-/// note's week. The page under it draws the rest, the day's tasks line,
-/// tabs and hairline, as a [PhoneNoteHeaderEnd], so they turn with the note.
+/// note's day, which opens the calendar to pick another, Kapy AI and More.
+/// Under them, unless More's Hide week put it away, the note's week. The
+/// page under it draws the rest, the day's tasks line, tabs and hairline, as
+/// a [PhoneNoteHeaderEnd], so they turn with the note.
 ///
 /// On a regular layout, where the list stands beside the note, Home gives
-/// way to a button that hides and shows the list, the week is always open
-/// and the day button opens the calendar instead of turning the week.
+/// way to a button that hides and shows the list, and the week is always
+/// open.
 class PhoneNoteHeader extends StatelessWidget {
   const PhoneNoteHeader({
     super.key,
@@ -30,7 +31,6 @@ class PhoneNoteHeader extends StatelessWidget {
     this.day,
     this.today,
     this.weekOpen = true,
-    this.onWeekToggled,
     this.week,
     this.members = const [],
     this.present = const [],
@@ -39,10 +39,7 @@ class PhoneNoteHeader extends StatelessWidget {
     this.calculations,
     this.assistant,
     this.typing = false,
-  }) : assert(
-         onPickDay == null || onList != null,
-         'the calendar is the regular layout\'s, with its list button',
-       );
+  });
 
   /// Back to the list the note was opened from, as the phone's own back
   /// goes.
@@ -57,8 +54,7 @@ class PhoneNoteHeader extends StatelessWidget {
   final VoidCallback? onList;
   final bool listShown;
 
-  /// On a regular layout, what the day button does: open the calendar to pick
-  /// another day. The week stays open under the header, [weekOpen] or not.
+  /// What the day button does: open the calendar to pick another day.
   final VoidCallback? onPickDay;
 
   /// The note's day, which the day button shows, and today. Null on a page
@@ -66,9 +62,9 @@ class PhoneNoteHeader extends StatelessWidget {
   final DateTime? day;
   final DateTime? today;
 
-  /// Whether the week is open under the header. The day button turns it.
+  /// Whether the week is open under the header, which on a regular layout it
+  /// always is.
   final bool weekOpen;
-  final VoidCallback? onWeekToggled;
   final Widget? week;
 
   /// Who else has the note, at the left of the day button.
@@ -153,12 +149,7 @@ class PhoneNoteHeader extends StatelessWidget {
                           ),
                         ),
                       if (day != null && today != null)
-                        _DayButton(
-                          day: day,
-                          open: open,
-                          opensCalendar: regular,
-                          onPressed: onPickDay ?? onWeekToggled,
-                        ),
+                        _DayButton(day: day, onPressed: onPickDay),
                       ?calculations,
                       ?assistant,
                       Builder(
@@ -332,18 +323,11 @@ class _ListButton extends StatelessWidget {
 
 /// The note's date in a 30 chip on the control fill, its figure in the
 /// text's colour on any day, as 2IW2-0 draws it, inside a 44 pt target: it
-/// opens and closes the week, or with [opensCalendar] opens the calendar.
+/// opens the calendar, as a date would.
 class _DayButton extends StatelessWidget {
-  const _DayButton({
-    required this.day,
-    required this.open,
-    required this.opensCalendar,
-    required this.onPressed,
-  });
+  const _DayButton({required this.day, required this.onPressed});
 
   final DateTime day;
-  final bool open;
-  final bool opensCalendar;
   final VoidCallback? onPressed;
 
   @override
@@ -351,12 +335,7 @@ class _DayButton extends StatelessWidget {
     final palette = context.palette;
     return Semantics(
       button: true,
-      toggled: opensCalendar ? null : open,
-      label: opensCalendar
-          ? 'Pick a day'
-          : open
-          ? 'Hide the week'
-          : 'Show the week',
+      label: 'Pick a day',
       excludeSemantics: true,
       onTap: onPressed,
       child: InkResponse(

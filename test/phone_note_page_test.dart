@@ -539,21 +539,57 @@ void main() {
       expect(figure('21'), palette.textPrimary);
     });
 
-    testWidgets('the day button hides the week and its tasks line, and '
-        'shows them again', (tester) async {
+    testWidgets('the day button opens Go to a day, and a day picked there '
+        'opens (KAP-1049)', (tester) async {
+      seed();
+      await pump(tester);
+      expect(day(19), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('page-day')));
+      await tester.pumpAndSettle();
+      expect(find.text('Go to a day'), findsOneWidget);
+      expect(day(19), findsOneWidget, reason: 'the week stays');
+      await tester.tap(find.byKey(const ValueKey('day-month-2025-11-18')));
+      await tester.pumpAndSettle();
+      expect(find.text('Go to a day'), findsNothing);
+      expect(openNoteBody(tester), startsWith('Standup notes'));
+    });
+
+    testWidgets("More's Hide week puts the week and its tasks line away, "
+        'remembered, and Show week brings them back (KAP-1049)', (
+      tester,
+    ) async {
       seed();
       await pump(tester);
       expect(day(19), findsOneWidget);
       expect(tasksLine, findsOneWidget);
 
-      await tester.tap(find.byKey(const ValueKey('page-day')));
+      await openMore(tester);
+      await tester.tap(find.text('Hide week'));
       await tester.pumpAndSettle();
       expect(day(19), findsNothing);
       expect(tasksLine, findsNothing);
+      expect(prefs.phoneWeekShown, isFalse);
+      expect(LayoutPrefs(store).phoneWeekShown, isTrue, reason: 'unloaded');
+      expect((LayoutPrefs(store)..load()).phoneWeekShown, isFalse);
 
-      await tester.tap(find.byKey(const ValueKey('page-day')));
+      await openMore(tester);
+      expect(find.text('Hide week'), findsNothing);
+      await tester.tap(find.text('Show week'));
       await tester.pumpAndSettle();
       expect(day(19), findsOneWidget);
+      expect(tasksLine, findsOneWidget);
+      expect((LayoutPrefs(store)..load()).phoneWeekShown, isTrue);
+    });
+
+    testWidgets('a week hidden before stays hidden on the next start', (
+      tester,
+    ) async {
+      seed();
+      store.data['phoneWeekShown.v1'] = false;
+      await pump(tester);
+      expect(day(19), findsNothing);
+      expect(find.byKey(const ValueKey('page-day')), findsOneWidget);
     });
 
     testWidgets(
@@ -574,30 +610,14 @@ void main() {
 
         expect(
           node('page-day'),
-          isSemantics(
-            label: 'Hide the week',
-            isButton: true,
-            hasToggledState: true,
-            isToggled: true,
-            hasTapAction: true,
-          ),
+          isSemantics(label: 'Pick a day', isButton: true, hasTapAction: true),
         );
         await press('page-day');
-        expect(day(19), findsNothing);
-        expect(tasksLine, findsNothing);
-        expect(
-          node('page-day'),
-          isSemantics(
-            label: 'Show the week',
-            isButton: true,
-            hasToggledState: true,
-            isToggled: false,
-            hasTapAction: true,
-          ),
-        );
-        await press('page-day');
-        expect(day(19), findsOneWidget);
-        expect(tasksLine, findsOneWidget);
+        expect(find.text('Go to a day'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('day-month-2025-11-18')));
+        await tester.pumpAndSettle();
+        expect(find.text('Go to a day'), findsNothing);
+        expect(openNoteBody(tester), startsWith('Standup notes'));
 
         expect(
           node('note-back'),

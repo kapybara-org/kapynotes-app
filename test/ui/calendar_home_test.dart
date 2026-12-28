@@ -569,10 +569,6 @@ void main() {
         calendars: source,
       );
       final shown = key('day-strip-2026-9-1');
-      if (shown.evaluate().isEmpty) {
-        await tester.tap(key('page-day'));
-        await tester.pumpAndSettle();
-      }
       await tester.tap(shown);
       await tester.pumpAndSettle();
       expect(lit(tester), PhoneTab.calendar);
