@@ -3526,6 +3526,134 @@ void main() {
     expect(notes.notes.single.body, 'Earlier thought\n\nMore');
   });
 
+  group("a computer's window", () {
+    // Yesterday's caret: coming back used to start an append session for
+    // it, which put a blank line under the note and the caret after it.
+    void yesterdaysNote() {
+      store.data['dailySeparators.v1'] = false;
+      store.data['notes.v1'] = [
+        {
+          'id': 'desktop-back',
+          'body': 'Earlier thought\nSecond line',
+          'createdAt': 1000,
+          'updatedAt': 2000,
+        },
+      ];
+      store.data['caret.v1'] = {
+        'desktop-back': [
+          5,
+          DateTime.now()
+              .subtract(const Duration(days: 1))
+              .millisecondsSinceEpoch,
+        ],
+      };
+    }
+
+    NoteField field(WidgetTester tester) => tester.widget<NoteField>(
+      find.descendant(of: find.byType(NoteEditor), matching: noteField),
+    );
+
+    Future<void> caretAtFive(WidgetTester tester) async {
+      field(tester).controller.selection = const TextSelection.collapsed(
+        offset: 5,
+      );
+      await tester.pump();
+    }
+
+    void lifecycle(WidgetTester tester, List<AppLifecycleState> states) {
+      for (final state in states) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+    }
+
+    testWidgets('that only gets the focus back from another app moves '
+        'nothing: no keyboard taken, no caret moved, nothing added', (
+      tester,
+    ) async {
+      yesterdaysNote();
+      final integration = DesktopIntegration(layoutPrefs: prefs);
+      await pumpApp(tester, desktopIntegration: integration);
+      await caretAtFive(tester);
+      final text = field(tester).controller.text;
+      field(tester).focusNode.unfocus();
+      await tester.pump();
+
+      lifecycle(tester, [
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]);
+      integration.onWindowFocus();
+      await tester.pumpAndSettle();
+
+      expect(field(tester).focusNode.hasFocus, isFalse);
+      expect(field(tester).controller.text, text);
+      expect(field(tester).controller.selection.baseOffset, 5);
+    });
+
+    testWidgets('that only gets the focus back leaves the keyboard with the '
+        'note that had it, its caret where it was', (tester) async {
+      yesterdaysNote();
+      await pumpApp(tester);
+      await caretAtFive(tester);
+      expect(field(tester).focusNode.hasFocus, isTrue);
+      final text = field(tester).controller.text;
+
+      lifecycle(tester, [
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]);
+      await tester.pumpAndSettle();
+
+      expect(field(tester).focusNode.hasFocus, isTrue);
+      expect(field(tester).controller.text, text);
+      expect(field(tester).controller.selection.baseOffset, 5);
+    });
+
+    testWidgets('coming back from minimised gives the note the keyboard when '
+        'nothing had it, with its caret where it was and nothing added', (
+      tester,
+    ) async {
+      yesterdaysNote();
+      final integration = DesktopIntegration(layoutPrefs: prefs);
+      await pumpApp(tester, desktopIntegration: integration);
+      await caretAtFive(tester);
+      final text = field(tester).controller.text;
+      field(tester).focusNode.unfocus();
+      await tester.pump();
+
+      integration.onWindowMinimize();
+      lifecycle(tester, [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]);
+      integration.onWindowFocus();
+      await tester.pumpAndSettle();
+
+      expect(field(tester).focusNode.hasFocus, isTrue);
+      expect(field(tester).controller.text, text);
+      expect(field(tester).controller.selection.baseOffset, 5);
+      expect(notes.notes.single.body, 'Earlier thought\nSecond line');
+    });
+
+    testWidgets('called up by the shortcut or the tray, the note that had '
+        'the keyboard keeps it where it was', (tester) async {
+      yesterdaysNote();
+      final integration = DesktopIntegration(layoutPrefs: prefs);
+      await pumpApp(tester, desktopIntegration: integration);
+      await caretAtFive(tester);
+      final text = field(tester).controller.text;
+
+      integration.onOpenRequested!();
+      await tester.pumpAndSettle();
+
+      expect(field(tester).focusNode.hasFocus, isTrue);
+      expect(field(tester).controller.text, text);
+      expect(field(tester).controller.selection.baseOffset, 5);
+    });
+  });
+
   testWidgets('a caret left on another day starts a new append session', (
     tester,
   ) async {
@@ -6476,14 +6604,22 @@ void main() {
         tester.binding.handleAppLifecycleStateChanged(
           AppLifecycleState.resumed,
         );
+        await tester.pump(HomePage.pressWithFocus);
         await tester.pumpAndSettle();
       }
 
-      Future<Note> pumpOnEighteenth(WidgetTester tester) async {
+      Future<Note> pumpOnEighteenth(
+        WidgetTester tester, {
+        DesktopIntegration? desktopIntegration,
+      }) async {
         clock = DateTime(2026, 11, 18, 22);
         notes = NotesStore(store, now: () => clock);
         final note = notes.create(body: 'Written on the 18th');
-        await pumpApp(tester, size: const Size(1400, 800));
+        await pumpApp(
+          tester,
+          size: const Size(1400, 800),
+          desktopIntegration: desktopIntegration,
+        );
         expect(openNoteBody(tester), 'Written on the 18th');
         return note;
       }
@@ -6536,6 +6672,100 @@ void main() {
         await away(tester, DateTime(2026, 11, 19, 8));
         expect(openNoteBody(tester), 'Chosen to open');
         expect(notes.byId(first.id), isNotNull);
+      });
+
+      testWidgets("on a computer, a plain switch back from another app after "
+          'midnight leaves the tabs, when the window was touched within the '
+          'hour', (tester) async {
+        await pumpOnEighteenth(tester);
+        clock = DateTime(2026, 11, 18, 23, 58);
+        await tester.sendKeyEvent(LogicalKeyboardKey.shiftLeft);
+        clock = DateTime(2026, 11, 19, 0, 2);
+        notes.create(body: 'Written on the 19th');
+        await away(tester, DateTime(2026, 11, 19, 0, 5));
+
+        expect(tabTitles(tester), ['Written on the 18th']);
+        expect(openNoteBody(tester), 'Written on the 18th');
+      });
+
+      testWidgets("on a computer, coming back from minimised on a later day "
+          "brings today's tabs, even within the hour", (tester) async {
+        final integration = DesktopIntegration(layoutPrefs: prefs);
+        await pumpOnEighteenth(tester, desktopIntegration: integration);
+        clock = DateTime(2026, 11, 18, 23, 58);
+        await tester.sendKeyEvent(LogicalKeyboardKey.shiftLeft);
+        clock = DateTime(2026, 11, 19, 0, 2);
+        notes.create(body: 'Written on the 19th');
+        integration.onWindowMinimize();
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        clock = DateTime(2026, 11, 19, 0, 5);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        integration.onWindowFocus();
+        await tester.pumpAndSettle();
+
+        expect(tabTitles(tester), ['Written on the 19th']);
+      });
+
+      testWidgets('on a computer, a window only covered by other windows '
+          '(which macOS reports as hidden) and shown again after midnight '
+          'leaves the tabs, when it was touched within the hour', (
+        tester,
+      ) async {
+        final integration = DesktopIntegration(layoutPrefs: prefs);
+        await pumpOnEighteenth(tester, desktopIntegration: integration);
+        clock = DateTime(2026, 11, 18, 23, 58);
+        await tester.sendKeyEvent(LogicalKeyboardKey.shiftLeft);
+        clock = DateTime(2026, 11, 19, 0, 2);
+        notes.create(body: 'Written on the 19th');
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        clock = DateTime(2026, 11, 19, 0, 5);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        integration.onWindowFocus();
+        await tester.pump(HomePage.pressWithFocus);
+        await tester.pumpAndSettle();
+
+        expect(tabTitles(tester), ['Written on the 18th']);
+        expect(openNoteBody(tester), 'Written on the 18th');
+      });
+
+      testWidgets('on a computer, a click that brings the window forward '
+          'after an hour lands on what was shown, and the tabs stay', (
+        tester,
+      ) async {
+        await pumpOnEighteenth(tester);
+        clock = DateTime(2026, 11, 19, 7);
+        notes.create(body: 'Written on the 19th');
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        clock = DateTime(2026, 11, 19, 8);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pump(const Duration(milliseconds: 30));
+        expect(tabTitles(tester), ['Written on the 18th']);
+        await tester.tapAt(tester.getCenter(find.byType(NoteEditor)));
+        await tester.pump(HomePage.pressWithFocus);
+        await tester.pumpAndSettle();
+
+        expect(tabTitles(tester), ['Written on the 18th']);
+        expect(openNoteBody(tester), 'Written on the 18th');
       });
 
       testWidgets('the same day, coming back changes nothing', (tester) async {
