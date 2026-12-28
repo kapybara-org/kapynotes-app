@@ -4193,16 +4193,70 @@ class SidebarQueryRow extends StatelessWidget {
   final String query;
   final VoidCallback onClear;
 
-  /// On a phone's page, in line with its title and its filter chip.
+  /// On a phone's page, in line with its title and its filter chip, and
+  /// drawn as that chip is, as wide as its words: a full-width row would
+  /// read as a second search field over the ask bar (KAP-1046).
   final bool phone;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    if (phone) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: Container(
+            key: const ValueKey('sidebar-query'),
+            height: 32,
+            padding: const EdgeInsets.only(left: 12),
+            decoration: BoxDecoration(
+              color: palette.tonalBackground,
+              border: Border.all(color: palette.tonalKeyBackground),
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                KapyIcon(
+                  KapyIcons.searchRounded,
+                  size: 12,
+                  color: palette.tonalKeyText,
+                ),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Semantics(
+                    label: 'Search, $query',
+                    excludeSemantics: true,
+                    child: Text(
+                      query,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: uiStyle(
+                        AppTypeScale.small,
+                        16,
+                        FontWeight.w400,
+                        palette.tonalForeground,
+                      ),
+                    ),
+                  ),
+                ),
+                CompactIconButton(
+                  key: const ValueKey('sidebar-query-clear'),
+                  tooltip: 'Clear search',
+                  extent: 32,
+                  foregroundColor: palette.tonalKeyText,
+                  onPressed: onClear,
+                  icon: const KapyIcon(KapyIcons.closeRounded, size: 12),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     return Padding(
-      padding: phone
-          ? const EdgeInsets.fromLTRB(20, 0, 20, 8)
-          : const EdgeInsets.fromLTRB(16, 0, 10, 8),
+      padding: const EdgeInsets.fromLTRB(16, 0, 10, 8),
       child: Container(
         key: const ValueKey('sidebar-query'),
         constraints: const BoxConstraints(minHeight: 30),

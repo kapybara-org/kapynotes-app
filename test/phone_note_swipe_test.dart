@@ -682,13 +682,14 @@ void main() {
   });
 
   group('Back', () {
+    /// A folder's page one level in, from its pinned card on Notes, which
+    /// goes back (KAP-1046).
     Future<String> openFolder(WidgetTester tester) async {
       final work = folders.create('Work')!;
       folders.file(['offsite', 'budget'], work.id);
+      folders.setPinned(work.id, pinned: true);
       await pump(tester);
-      await tester.tap(find.byKey(const ValueKey('sidebar-menu')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(ValueKey('sidebar-notebook-${work.id}')));
+      await tester.tap(find.byKey(ValueKey('pinned-notebook-${work.id}')));
       await tester.pumpAndSettle();
       return 'phone-folder-${work.id}';
     }
@@ -906,7 +907,16 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('sidebar-menu')));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(ValueKey('sidebar-notebook-${clients.id}')));
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(ValueKey('sidebar-notebook-${work.id}')),
+          matching: find.text('Work'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(ValueKey('phone-folder-${work.id}')), findsOneWidget);
+      await expectSwipes(tester, 'Team offsite', 'offsite');
+      await tester.tap(find.byKey(ValueKey('page-notebook-${clients.id}')));
       await tester.pumpAndSettle();
       expect(
         find.byKey(ValueKey('phone-folder-${clients.id}')),
@@ -914,7 +924,7 @@ void main() {
       );
       await expectSwipes(tester, 'Budget', 'budget');
 
-      // Back goes up to the notebook it sits in.
+      // Back goes to the notebook it was opened from.
       await tester.tap(find.byKey(const ValueKey('page-back')));
       await tester.pumpAndSettle();
       expect(find.byKey(ValueKey('phone-folder-${work.id}')), findsOneWidget);
