@@ -9,6 +9,8 @@
 # Beta 7: 51947577471. 1.36.0: 52107991668 on 52104732563's `macos` (a tag
 # run's artifact is `macos`, a beta's macos-beta-<v>-<build>). If xcode-27 has
 # no Mac, a copy with runs-on: macos-15 on its own branch works too.
+# KAPY-323 keys probe: set RUN_ID to the fix build's Desktop CI run (macos-dmg-unsigned,
+# SIGNED no). Rows "keys/1100-open: ..." in the run summary say works or DEAD.
 # The full-screen section only prints and takes pictures; it never fails the run.
 # 1.38.0 adds a print-only section before it: Kapy AI from a note in the first
 # window and at 400, from a task in Tasks at 400, and Focus mode on and off with
@@ -37,11 +39,11 @@ permissions:
   contents: read
 
 env:
-  RUN_ID: '52225986070'
-  ARTIFACT: macos
+  RUN_ID: 'SET-ME'
+  ARTIFACT: macos-dmg-unsigned
   # yes for a release's notarized DMG; no for Desktop CI's macos-dmg-unsigned,
   # which opens without the quarantine mark and skips the control.
-  SIGNED: 'yes'
+  SIGNED: 'no'
 
 jobs:
   open:
@@ -354,7 +356,7 @@ jobs:
           if within 20 /tmp/wins | grep -qE "pid=$pid[[:space:]]+layer=0"; then echo "its window is on screen"; else echo "NO WINDOW of pid $pid on screen"; ok=0; fi
           after=$(reports)
           if [ "$before" != "$after" ]; then echo "NEW CRASH REPORT:"; comm -13 <(echo "$before") <(echo "$after"); ok=0; else echo "no crash report"; fi
-          step "Keyboard after Quick find (focused rerun, 1.38.1)"
+          step "Keys after Quick find (KAPY-323 probe)"
           after_reports=$(reports)
           r_keycode_2=Tasks; r_keycode_1=Notes
           focusq() { m=$(osa 'tell application "System Events" to tell process "Kapy Notes" to get value of attribute "AXMenuItemMarkChar" of menu item "Focus Mode" of menu "View" of menu bar 1'); case "$m" in *✓*) echo on ;; *missing*|"") echo off ;; *) echo "? ($m)" ;; esac; }
@@ -379,36 +381,45 @@ jobs:
           ax press "notes | notes" >/dev/null; sleep 2
           keys n "command down"; sleep 2; typed "Quick find check"; sleep 2
           probe 20-0-before-quick-find
-          echo "-- round 0 at 1100 wide, list open: ⌘K, Esc, ⌘S, ⌘K"
-          se 'set size of window 1 to {1100, 600}'; sleep 3
-          listshown || { listmenu; sleep 3; }
-          echo "1100 start: list $(lst) | focused: $(keyfocus)"
-          keys k "command down"; sleep 3; typed "wide window check"; sleep 2; away; shot 21-1100-a-quick-find
-          echo "1100 ⌘K: focused $(keyfocus) | $(ax find 'wide window check' | head -1)"
-          code 53; sleep 2; echo "1100 after Esc: focused $(keyfocus)"; away; shot 21-1100-b-esc
-          b=$(lst); keys s "command down"; sleep 3; a=$(lst); away; shot 21-1100-c-cmd-s
-          echo "1100 ⌘S after Esc: list $b -> $a: $([ "$b" != "$a" ] && echo WORKS || echo 'DID NOTHING')"
-          keys k "command down"; sleep 3; typed "second try"; sleep 2; away; shot 21-1100-d-quick-find-again
-          k2=$(ax find 'second try' >/dev/null && echo WORKS || echo 'DID NOTHING')
-          echo "1100 ⌘K after Esc: $k2 | focused $(keyfocus)"
-          echo "1100 wide: ⌘S after Esc $([ "$b" != "$a" ] && echo works || echo DEAD), ⌘K after Esc $k2" >> "$GITHUB_STEP_SUMMARY"
-          code 53; sleep 1; code 53; sleep 1; listshown || { listmenu; sleep 3; }
-          ax click "Quick find check" >/dev/null; sleep 1
-          se 'set size of window 1 to {900, 600}'; sleep 2
-          n=0
-          for wd in 700 400 700; do
-            n=$((n+1)); tag="$n-$wd"
-            echo "-- round $n at $wd wide"
-            se "set size of window 1 to {$wd, 600}"; sleep 3
-            probe 20-$tag-a-resized
-            keys k "command down"; sleep 3; away; shot 12-qf-$tag-empty
-            typed "there is very less space to type here"; sleep 3; away; shot 12-qf-$tag-typed
-            echo "quick find $tag: field $(ax find 'there is very less space' | head -1)"
-            for h in Move Open "Ask Kapy" esc; do echo "   hint '$h': $(ax exact "$h" | head -1)"; done
-            echo "quick find $tag: $(ax find 'there is very less space' >/dev/null && echo open || echo 'NOT OPEN'), $(ax exact Move >/dev/null && echo 'Move hint still shows' || echo 'no Move hint')" | tee -a "$GITHUB_STEP_SUMMARY"
-            code 53; sleep 2; probe 20-$tag-b-one-esc || { front; probe 20-$tag-c-after-front || { ax click "Quick find check"; sleep 1; probe 20-$tag-d-after-click; }; }
-            code 53; sleep 2; probe 20-$tag-e-two-esc || { front; probe 20-$tag-f-after-front || { ax click "Quick find check"; sleep 1; probe 20-$tag-g-after-click; }; }
-          done
+          qfopen() { ax exact Drawings >/dev/null; }
+          setlist() { if [ "$1" = open ]; then listshown || { listmenu; sleep 3; }; else listshown && { listmenu; sleep 3; }; fi; }
+          tidy() { code 53; sleep 1; code 53; sleep 1; ax click "Quick find check" >/dev/null; sleep 1; }
+          cycle() {
+            local wd=$1 want=$2 tag="$1-$2" k1 k2 s1 b a f qf
+            echo "-- $wd wide, list $want: ⌘K, Esc, ⌘S, ⌘K"
+            se "set size of window 1 to {$wd, 600}"; sleep 3; setlist "$want"
+            echo "$tag start: list $(lst) | focused $(keyfocus)"; away; shot 22-$tag-0-start
+            keys k "command down"; sleep 3
+            if qfopen; then k1=works; typed "find $tag"; sleep 2; else k1=DEAD; fi
+            away; shot 22-$tag-1-cmd-k
+            code 53; sleep 2; f=$(keyfocus); qf=$(qfopen && echo 'still open' || echo closed); away; shot 22-$tag-2-esc
+            b=$(lst); keys s "command down"; sleep 3; a=$(lst); away; shot 22-$tag-3-cmd-s
+            s1=$([ "$b" != "$a" ] && echo works || echo DEAD)
+            keys k "command down"; sleep 3
+            if qfopen; then k2=works; typed "again $tag"; sleep 2; else k2=DEAD; fi
+            away; shot 22-$tag-4-cmd-k-again
+            echo "$tag: ⌘K $k1 | Esc: quick find $qf, focused $f | ⌘S $s1 (list $b -> $a) | ⌘K again $k2" | tee -a "$GITHUB_STEP_SUMMARY"
+            tidy
+          }
+          switchback() {
+            local wd=$1 tag="$1-switch" b a s1 k2
+            echo "-- $wd wide: ⌘K, Esc, switch to Finder and back, ⌘S, ⌘K"
+            se "set size of window 1 to {$wd, 600}"; sleep 3; setlist hidden
+            keys k "command down"; sleep 3; echo "$tag ⌘K: $(qfopen && echo works || echo DEAD)"; code 53; sleep 2
+            osa 'tell application "Finder" to activate' >/dev/null; sleep 3; echo "$tag away: frontmost $(frontapp)"; shot 22-$tag-1-finder
+            front; sleep 2; echo "$tag back: frontmost $(frontapp) | focused $(keyfocus)"
+            b=$(lst); keys s "command down"; sleep 3; a=$(lst); away; shot 22-$tag-2-cmd-s
+            s1=$([ "$b" != "$a" ] && echo works || echo DEAD)
+            keys k "command down"; sleep 3; k2=$(qfopen && echo works || echo DEAD); away; shot 22-$tag-3-cmd-k
+            echo "$tag: after switching back, ⌘S $s1 (list $b -> $a) | ⌘K $k2" | tee -a "$GITHUB_STEP_SUMMARY"
+            tidy
+          }
+          cycle 1100 open
+          cycle 700 open
+          cycle 400 hidden
+          switchback 400
+          cycle 700 hidden
+          cycle 1100 open
           se 'set size of window 1 to {900, 600}'; sleep 2
 
           step "The list slides open with the date at the left (KAP-1058, list moved from the View menu)"
