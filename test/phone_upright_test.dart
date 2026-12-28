@@ -5,8 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/ui/phone_upright.dart';
 
-/// Phones stay upright when they are turned; tablets and opened foldables
-/// still turn (KAP-1049, item 6).
+/// Phones stay upright when they are turned, but for a full-screen photo or
+/// video; tablets and opened foldables still turn (KAP-1049, item 6).
 void main() {
   test('the decision is by the display\'s smallest side', () {
     // Phones, held either way up, and a foldable's outer display.
@@ -108,6 +108,33 @@ void main() {
       expect(asked, [upOnly, <String>[], upOnly]);
     });
 
+    testWidgets('a full-screen photo or video lets the phone turn until '
+        'the last one open has closed', (tester) async {
+      listen(tester);
+      show(tester, display: const Size(1080, 2400));
+      await upright.start();
+      expect(asked, [upOnly]);
+
+      final photo = upright.letTurn();
+      await tester.pump();
+      expect(asked, [upOnly, <String>[]]);
+      final video = upright.letTurn();
+      await tester.pump();
+      expect(asked, hasLength(2));
+
+      photo();
+      photo();
+      await tester.pump();
+      expect(asked, hasLength(2), reason: 'the video is still open');
+      show(tester, display: const Size(2400, 1080));
+      await tester.pump();
+      expect(asked, hasLength(2), reason: 'turned with the video open');
+
+      video();
+      await tester.pump();
+      expect(asked, [upOnly, <String>[], upOnly]);
+    });
+
     testWidgets('a tablet turns', (tester) async {
       listen(tester);
       show(tester, display: const Size(2560, 1600));
@@ -185,4 +212,33 @@ void main() {
       expect(asked, isEmpty);
     });
   }
+
+  testWidgets('on an iPhone a full-screen photo or video asks the app to let '
+      'it turn, until the last one open has closed', (tester) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    final asked = <Object?>[];
+    const channel = MethodChannel('kapynotes/upright');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+      call,
+    ) async {
+      asked.add('${call.method} ${call.arguments}');
+      return null;
+    });
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      ),
+    );
+    final upright = PhoneUpright();
+    final photo = upright.letTurn();
+    final video = upright.letTurn();
+    photo();
+    await tester.pump();
+    expect(asked, ['letTurn true']);
+    video();
+    await tester.pump();
+    expect(asked, ['letTurn true', 'letTurn false']);
+  });
 }

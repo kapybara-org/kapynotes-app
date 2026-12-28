@@ -713,17 +713,16 @@ for test in phone_talk phone_remove_noise phone_recording_away; do
   drive "$test"
 done
 
-# phone_upright starts with the emulator locked on its side, and puts the
-# lock back as it was afterwards: the app has to stand itself upright. It is
-# locked over Settings, which turns, since an app held upright in front, as
-# the home screen is, moves the lock back upright with it.
+# phone_upright starts with the emulator held on its side, auto-rotate on,
+# and stands it up and puts auto-rotate back as it was afterwards: the app
+# has to stay upright on its own, and turn for a full-screen photo or video.
 if { $android || adb -s "$device" get-state >/dev/null 2>&1; } && wanted phone_upright; then
   turn=$(timeout 30 adb -s "$device" shell wm user-rotation | tr -d '\r')
-  timeout 30 adb -s "$device" shell am start -W -a android.settings.SETTINGS >/dev/null
-  timeout 30 adb -s "$device" shell wm user-rotation lock 1
+  timeout 30 adb -s "$device" shell wm user-rotation free
+  timeout 30 adb -s "$device" emu sensor set acceleration 9.81:0:0
   sleep 3
   drive phone_upright
-  timeout 30 adb -s "$device" shell am force-stop com.android.settings
+  timeout 30 adb -s "$device" emu sensor set acceleration 0:9.81:0
   # shellcheck disable=SC2086 # "free" or "lock 1", as two words.
   timeout 30 adb -s "$device" shell wm user-rotation ${turn:-free}
 fi
