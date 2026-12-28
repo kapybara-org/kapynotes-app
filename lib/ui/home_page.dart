@@ -1117,6 +1117,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
     if (state == AppLifecycleState.resumed) {
       _kapyAi?.checkTalk();
+      _kapyAi?.talk?.cameBack();
       if (AppPlatform.isDesktop) {
         _windowBack();
       } else {

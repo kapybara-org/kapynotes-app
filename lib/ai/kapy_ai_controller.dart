@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io' show Directory, File, Platform;
 import 'dart:math';
 
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:file_selector/file_selector.dart' show XFile;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show TextRange;
@@ -2994,11 +2995,32 @@ class KapyAiController extends KapyAi {
       host: host,
       speed: _store.talkSpeed,
       onSpeed: (speed) => _store.talkSpeed = speed,
+      // Wi-Fi to mobile data and back, on a phone: the talk rejoins over
+      // the new network at once rather than waiting to notice the old one is
+      // gone. A computer notices within seconds anyway.
+      networkChanges: connect == null && AppPlatform.isMobile
+          ? _networkChanges()
+          : null,
     )..addListener(_notify);
     host.talk = talk;
     unawaited(talk.start());
     _notify();
     return talk;
+  }
+
+  /// Each time the phone moves to another network than the one it was on
+  /// when the talk began: Wi-Fi to mobile data, or back.
+  static Stream<void> _networkChanges() async* {
+    final connectivity = Connectivity();
+    String key(List<ConnectivityResult> results) =>
+        (results.map((r) => r.name).toList()..sort()).join(',');
+    var last = key(await connectivity.checkConnectivity());
+    await for (final results in connectivity.onConnectivityChanged) {
+      final now = key(results);
+      if (now == last) continue;
+      last = now;
+      yield null;
+    }
   }
 
   /// Puts the talk away, ending it if it still goes on, and opens its chat,

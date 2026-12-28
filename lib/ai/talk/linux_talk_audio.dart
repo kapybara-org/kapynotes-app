@@ -185,7 +185,21 @@ class LinuxTalkAudio implements TalkAudio {
   Stream<TalkPress> get presses => const Stream.empty();
 
   @override
-  Future<void> close() async {
+  Future<void> close({Uint8List? tone}) async {
+    if (tone != null) {
+      final turn = _turn;
+      if (turn != null) await stop(turn);
+      play(talkToneTurn, tone);
+      await Future<void>.delayed(
+        Duration(
+              microseconds:
+                  tone.length *
+                  Duration.microsecondsPerSecond ~/
+                  (talkOutputRate * 2),
+            ) +
+            const Duration(milliseconds: _bufferMs),
+      );
+    }
     _generation++;
     _starting = null;
     _capture?.kill();

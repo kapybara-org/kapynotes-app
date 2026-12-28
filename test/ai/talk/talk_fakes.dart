@@ -13,9 +13,18 @@ class FakeConnection implements TalkConnection {
   final sent = <Map<String, Object?>>[];
   final sound = <Uint8List>[];
   bool closed = false;
+  int numbered = 0;
 
-  void say(Map<String, Object?> json) =>
-      server.add(TalkMessage.fromJson(json)!);
+  void say(Map<String, Object?> json) {
+    if (json['n'] case final int n) numbered = n;
+    server.add(TalkMessage.fromJson(json)!);
+  }
+
+  /// The socket goes, as a lost connection's does, with no `end`.
+  void drop() => unawaited(server.close());
+
+  @override
+  int get lastNumber => numbered;
 
   List<Object?> get kinds => [for (final message in sent) message['t']];
 
@@ -68,9 +77,13 @@ class FakeAudio implements TalkAudio {
   bool get playing => false;
 
   @override
-  Future<void> close() async {
+  Future<void> close({Uint8List? tone}) async {
     closed = true;
+    closingTone = tone;
   }
+
+  /// The tone played as the talk closed, when it ended by itself.
+  Uint8List? closingTone;
 
   /// Every state shown outside the app, in order, and null where it was
   /// taken away.

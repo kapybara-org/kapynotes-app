@@ -25,8 +25,9 @@ abstract class TalkAudio {
   /// Whether any of Kapy's voice is still to be heard.
   bool get playing;
 
-  /// Ends hearing and playing.
-  Future<void> close();
+  /// Ends hearing and playing. With [tone], 24 kHz PCM, Kapy stops and
+  /// [tone] plays out first: a call that ended by itself says so.
+  Future<void> close({Uint8List? tone});
 
   /// Shows the talk outside the app while it goes on, where the platform
   /// has a place for it (Android's ongoing notification, on the lock screen
@@ -47,8 +48,21 @@ abstract class TalkAudio {
 }
 
 /// A talk's state as it is shown outside the app.
-enum TalkOutside { listening, thinking, speaking, paused, muted }
+/// [paused] after a quiet spell, [callPaused] for a phone call.
+enum TalkOutside {
+  listening,
+  thinking,
+  speaking,
+  paused,
+  callPaused,
+  muted,
+  reconnecting,
+}
 
 /// A press on the talk shown outside the app, or [call]: the phone took the
-/// sound for a call.
-enum TalkPress { mute, unmute, end, call }
+/// sound for a call, and [carryOn]: Carry on was pressed, or the phone gave
+/// the sound back after the call.
+enum TalkPress { mute, unmute, end, call, carryOn }
+
+/// The turn a closing tone plays as: none of the server's.
+const int talkToneTurn = 0x7fffffff;

@@ -61,11 +61,12 @@ class ChannelTalkAudio implements TalkAudio {
         ..reset()
         ..start();
     }
-    _queued[turn] =
-        (_queued[turn] ?? Duration.zero) +
-        Duration(microseconds: pcm.length * 1000000 ~/ 48000);
+    _queued[turn] = (_queued[turn] ?? Duration.zero) + _lengthOf(pcm);
     unawaited(_channel.invokeMethod<void>('play', {'turn': turn, 'pcm': pcm}));
   }
+
+  static Duration _lengthOf(Uint8List pcm) =>
+      Duration(microseconds: pcm.length * 1000000 ~/ 48000);
 
   /// Stops [turn] at once; the native side says how much of it was heard.
   @override
@@ -128,7 +129,13 @@ class ChannelTalkAudio implements TalkAudio {
   }
 
   @override
-  Future<void> close() async {
+  Future<void> close({Uint8List? tone}) async {
+    if (tone != null) {
+      final turn = _turn;
+      if (turn != null) await stop(turn);
+      play(talkToneTurn, tone);
+      await Future<void>.delayed(_lengthOf(tone));
+    }
     _queued.clear();
     _turn = null;
     await _channel.invokeMethod<void>('close');

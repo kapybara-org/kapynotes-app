@@ -35,6 +35,9 @@
 # Each file's runs, with when each started, connected and ended and how, go
 # to build/screenshots/phone-progress.txt as they happen, so a job stopped
 # mid-run still shows which file it was on.
+# PHONE_REPEAT (1) runs each file that many times in a row, for a test that
+# must hold every time, and then nothing is filmed: a simulator filming is
+# slow, and a run that counts must not lean on it.
 # PHONE_TESTS, when set, names the only tests to run, such as
 # `phone_recording_away`, for a run that checks one test. A name that isn't
 # one of the phone tests below fails the run, so a typo, or a desktop test
@@ -142,6 +145,7 @@ if [[ -n ${PHONE_TESTS:-} && -z $picked ]]; then
   exit 1
 fi
 PHONE_TESTS=$picked
+if (( ${PHONE_REPEAT:-1} > 1 )); then export KAPYNOTES_NO_RECORDING=1; fi
 if [[ $device == --check ]]; then
   map=$(dirname "$0")/../../integration_test/phones.dart
   for name in $phone_tests; do
@@ -680,7 +684,7 @@ navbar() {
 
 if $android; then emulator_state; fi
 for test in "${tests[@]}"; do
-  drive "$test"
+  for (( round = 1; round <= ${PHONE_REPEAT:-1}; round++ )); do drive "$test"; done
 done
 
 # Reminders, on an iPhone only: Android has none. An iPhone ends an app
@@ -707,10 +711,12 @@ fi
 # drive uninstalls the app when a file ends, and its permissions go with it.
 # An emulator's is granted by the test's host.
 for test in phone_talk phone_remove_noise phone_recording_away; do
-  if wanted "$test" && ! $android && ! adb -s "$device" get-state >/dev/null 2>&1; then
-    set_privacy grant microphone || status=1
-  fi
-  drive "$test"
+  for (( round = 1; round <= ${PHONE_REPEAT:-1}; round++ )); do
+    if wanted "$test" && ! $android && ! adb -s "$device" get-state >/dev/null 2>&1; then
+      set_privacy grant microphone || status=1
+    fi
+    drive "$test"
+  done
 done
 
 if { $android || adb -s "$device" get-state >/dev/null 2>&1; } && wanted phone_bar_android; then

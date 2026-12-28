@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/talk/kapy_talk.dart';
 import 'package:kapy_notes/ai/talk/talk_protocol.dart';
+import 'package:kapy_notes/ai/talk/talk_socket.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_chats.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_conversation.dart';
@@ -381,8 +383,37 @@ void main() {
     await pump(tester, ai, panel());
     connection.say({'t': 'state', 'state': 'paused'});
     await tester.pump();
+    // It carries on when the person speaks; the tap stays too.
+    expect(find.text('Paused. Speak to carry on'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('kapy-talk-resume')));
     expect(connection.sent.last, {'t': 'resume'});
+    await talk.end();
+  });
+
+  testWidgets('a lost connection says Reconnecting while the talk rejoins', (
+    tester,
+  ) async {
+    asDesktop();
+    final never = Completer<TalkConnection>();
+    var opened = 0;
+    final talk = KapyTalk(
+      connect: () => opened++ == 0 ? Future.value(connection) : never.future,
+      audio: audio,
+      host: _Host(),
+      now: () => _now,
+    );
+    await talk.start();
+    connection.say({
+      't': 'ready',
+      'usage': _usage,
+      'talk': '0b7f5f2e-6a43-4d2c-9a3e-6f0d2c1a9b11',
+    });
+    final ai = FakeKapyAi(pro: true)..talkShown = talk;
+    await pump(tester, ai, panel());
+    connection.drop();
+    await tester.pump();
+    expect(find.text('Reconnecting'), findsOneWidget);
+    expect(talk.stopped, isNull);
     await talk.end();
   });
 

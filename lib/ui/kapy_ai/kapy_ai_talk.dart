@@ -149,6 +149,12 @@ enum KapyTalkWayOn { again, newTalk, settings, pro, signIn, addTime }
         line: 'What was said is kept in Chats. Start a new talk to carry on.',
         way: KapyTalkWayOn.newTalk,
       );
+    case TalkStop.quiet:
+      return (
+        title: 'The talk ended after a ten-minute pause',
+        line: 'What was said is kept in Chats. Start a new talk to carry on.',
+        way: KapyTalkWayOn.newTalk,
+      );
     case TalkStop.elsewhere:
       return (
         title: 'You’re talking with Kapy somewhere else',
@@ -610,6 +616,7 @@ class _Where extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final (Widget shape, String words) = switch (talk.phase) {
+      _ when talk.reconnecting => (const _Dots(), 'Reconnecting'),
       TalkPhase.opening => (const _Dots(), 'Starting'),
       TalkPhase.thinking => (const _Dots(), 'Thinking'),
       TalkPhase.listening when talk.muted => (
@@ -635,7 +642,7 @@ class _Where extends StatelessWidget {
       ),
       TalkPhase.paused => (
         KapyIcon(KapyIcons.pauseRounded, size: 28, color: palette.textPrimary),
-        talk.pausedForCall ? 'Paused for your call' : 'Paused. Tap to carry on',
+        talk.pausedForCall ? 'Paused for your call' : 'Paused. Speak to carry on',
       ),
       TalkPhase.ended => (const SizedBox.shrink(), ''),
     };
