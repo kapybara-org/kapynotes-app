@@ -32,7 +32,7 @@ name: Mac open check
 on:
   push:
     branches:
-      - kapy116/mac-keys-probe
+      - kapy116/mac-focus-probe
 
 permissions:
   actions: read
@@ -356,108 +356,69 @@ jobs:
           if within 20 /tmp/wins | grep -qE "pid=$pid[[:space:]]+layer=0"; then echo "its window is on screen"; else echo "NO WINDOW of pid $pid on screen"; ok=0; fi
           after=$(reports)
           if [ "$before" != "$after" ]; then echo "NEW CRASH REPORT:"; comm -13 <(echo "$before") <(echo "$after"); ok=0; else echo "no crash report"; fi
-          step "Keys after Quick find (KAPY-323 probe)"
+          step "Focus Mode from the View menu (probe for 1.39.0)"
           after_reports=$(reports)
           r_keycode_2=Tasks; r_keycode_1=Notes
           focusq() { m=$(osa 'tell application "System Events" to tell process "Kapy Notes" to get value of attribute "AXMenuItemMarkChar" of menu item "Focus Mode" of menu "View" of menu bar 1'); case "$m" in *✓*) echo on ;; *missing*|"") echo off ;; *) echo "? ($m)" ;; esac; }
-          park() { /tmp/ax move 600 450; sleep 1; }
           listshown() { osa 'tell application "System Events" to tell process "Kapy Notes" to get name of every menu item of menu "View" of menu bar 1' | grep -q "Hide Notes List"; }
           lst() { listshown && echo shown || echo hidden; }
-          frontapp() { osa 'tell application "System Events" to get name of first process whose frontmost is true'; }
-          keyfocus() { osa 'tell application "System Events" to tell process "Kapy Notes" to get {role, description} of (value of attribute "AXFocusedUIElement")' | cut -c1-100; }
-          listmenu() { osa 'tell application "System Events" to tell process "Kapy Notes" to click menu item 1 of menu "View" of menu bar 1' >/dev/null; }
-          focusmenu() { osa 'tell application "System Events" to tell process "Kapy Notes" to click menu item "Focus Mode" of menu "View" of menu bar 1' >/dev/null; }
-          probe() {
-            local b a
-            b=$(lst); keys s "command down"; sleep 3; a=$(lst)
-            echo "$1: frontmost $(frontapp) | focused: $(keyfocus) | ⌘S: list $b -> $a: $([ "$b" != "$a" ] && echo WORKS || echo 'DID NOTHING')"
-            echo "keys $1: $([ "$b" != "$a" ] && echo works || echo DEAD)" >> "$GITHUB_STEP_SUMMARY"
-            away; shot "$1"
-            [ "$b" != "$a" ] && { keys s "command down"; sleep 3; }
-            [ "$b" != "$a" ]
+          now() { perl -MTime::HiRes=time -e 'printf "%.3f", time'; }
+          series() {
+            local t0=$1 tag=$2 at
+            for at in 0.5 1 2 4; do
+              perl -MTime::HiRes=time,sleep -e "my \$d=$t0+$at-time; sleep(\$d) if \$d>0"
+              screencapture -x "$O/30-$tag-${at}s.png"; local t=$(now)
+              echo "   $tag at ${at}s (picture at $(perl -e "printf '%.2f', $t-$t0")s): tick $(focusq)"
+            done
           }
-          front; code 53; sleep 1
-          se 'set position of window 1 to {0, 31}'; sleep 1; se 'set size of window 1 to {900, 600}'; sleep 2
-          ax press "notes | notes" >/dev/null; sleep 2
-          keys n "command down"; sleep 2; typed "Quick find check"; sleep 2
-          probe 20-0-before-quick-find
-          qfopen() { ax exact Drawings >/dev/null; }
-          setlist() { if [ "$1" = open ]; then listshown || { listmenu; sleep 3; }; else listshown && { listmenu; sleep 3; }; fi; }
-          tidy() { code 53; sleep 1; code 53; sleep 1; ax click "Quick find check" >/dev/null; sleep 1; }
-          cycle() {
-            local wd=$1 want=$2 tag="$1-$2" k1 k2 s1 b a f qf
-            echo "-- $wd wide, list $want: ⌘K, Esc, ⌘S, ⌘K"
-            se "set size of window 1 to {$wd, 600}"; sleep 3; setlist "$want"
-            echo "$tag start: list $(lst) | focused $(keyfocus)"; away; shot 22-$tag-0-start
-            keys k "command down"; sleep 3
-            if qfopen; then k1=works; typed "find $tag"; sleep 2; else k1=DEAD; fi
-            away; shot 22-$tag-1-cmd-k
-            code 53; sleep 2; f=$(keyfocus); qf=$(qfopen && echo 'still open' || echo closed); away; shot 22-$tag-2-esc
-            b=$(lst); keys s "command down"; sleep 3; a=$(lst); away; shot 22-$tag-3-cmd-s
-            s1=$([ "$b" != "$a" ] && echo works || echo DEAD)
-            keys k "command down"; sleep 3
-            if qfopen; then k2=works; typed "again $tag"; sleep 2; else k2=DEAD; fi
-            away; shot 22-$tag-4-cmd-k-again
-            echo "$tag: ⌘K $k1 | Esc: quick find $qf, focused $f | ⌘S $s1 (list $b -> $a) | ⌘K again $k2" | tee -a "$GITHUB_STEP_SUMMARY"
-            tidy
+          turnoff() {
+            [ "$(focusq)" = on ] || { echo "   (already off)"; return; }
+            keys s "command down, shift down"; sleep 2
+            [ "$(focusq)" = on ] && { echo "   (⇧⌘S didn't turn it off; Esc)"; code 53; sleep 2; }
+            echo "   turned off: tick $(focusq)"
           }
-          switchback() {
-            local wd=$1 tag="$1-switch" b a s1 k2
-            echo "-- $wd wide: ⌘K, Esc, switch to Finder and back, ⌘S, ⌘K"
-            se "set size of window 1 to {$wd, 600}"; sleep 3; setlist hidden
-            keys k "command down"; sleep 3; echo "$tag ⌘K: $(qfopen && echo works || echo DEAD)"; code 53; sleep 2
-            osa 'tell application "Finder" to activate' >/dev/null; sleep 3; echo "$tag away: frontmost $(frontapp)"; shot 22-$tag-1-finder
-            front; sleep 2; echo "$tag back: frontmost $(frontapp) | focused $(keyfocus)"
-            b=$(lst); keys s "command down"; sleep 3; a=$(lst); away; shot 22-$tag-2-cmd-s
-            s1=$([ "$b" != "$a" ] && echo works || echo DEAD)
-            keys k "command down"; sleep 3; k2=$(qfopen && echo works || echo DEAD); away; shot 22-$tag-3-cmd-k
-            echo "$tag: after switching back, ⌘S $s1 (list $b -> $a) | ⌘K $k2" | tee -a "$GITHUB_STEP_SUMMARY"
-            tidy
+          viaclicks() {
+            local x y w h
+            read x y w h <<<"$(se 'get {position, size} of menu bar item "View" of menu bar 1' | tr -d ',')"
+            echo "   View in the menu bar at $x,$y ${w}x$h: real click at $((x + w / 2)),$((y + h / 2))"
+            /tmp/ax at $((x + w / 2)) $((y + h / 2)); sleep 1.5; screencapture -x "$O/30-$1-menu-open.png"
+            read x y w h <<<"$(se 'get {position, size} of menu item "Focus Mode" of menu 1 of menu bar item "View" of menu bar 1' | tr -d ',')"
+            echo "   Focus Mode in the open menu at $x,$y ${w}x$h: real click at $((x + w / 2)),$((y + h / 2))"
+            /tmp/ax at $((x + w / 2)) $((y + h / 2))
           }
-          cycle 1100 open
-          cycle 700 open
-          cycle 400 hidden
-          switchback 400
-          cycle 700 hidden
-          cycle 1100 open
-          se 'set size of window 1 to {900, 600}'; sleep 2
-
-          step "The list slides open with the date at the left (KAP-1058, list moved from the View menu)"
-          front; code 53; sleep 1
-          se 'set position of window 1 to {0, 31}'; sleep 1; se 'set size of window 1 to {900, 600}'; sleep 2
-          ax press "notes | notes" >/dev/null; sleep 2
-          film() {
-            local name=$1; shift
-            rm -f "$O/$name.mov"
-            within 20 screencapture -x -v -V 3 -R 0,31,900,140 "$O/$name.mov" > /dev/null 2>&1 & local fp=$!
-            sleep 0.6; "$@"; wait $fp
-            if [ -s "$O/$name.mov" ]; then echo "film $name.mov: $(stat -f %z "$O/$name.mov") bytes"
-            else echo "no film for $name; stills instead"; "$@" ; fi
+          viakeys() { keys s "command down, shift down"; }
+          viase() { osa 'tell application "System Events" to tell process "Kapy Notes" to click menu item "Focus Mode" of menu "View" of menu bar 1'; }
+          trythree() {
+            local st=$1 how t0
+            for how in a-clicks b-keys c-sysevents; do
+              echo "-- $st, $how: before: tick $(focusq) | list $(lst)"
+              front; /tmp/ax move 450 400; sleep 1
+              case $how in a-clicks) viaclicks "$st-$how"; t0=$(now) ;; b-keys) t0=$(now); viakeys ;; c-sysevents) t0=$(now); viase ;; esac
+              series "$t0" "$st-$how"
+              echo "focus $st $how: $(focusq) at 4 s" >> "$GITHUB_STEP_SUMMARY"
+              turnoff; sleep 2
+            done
           }
-          burst() { local name=$1; shift; "$@" & for i in $(seq 1 12); do screencapture -x -R 0,31,900,140 "$O/$name-$(printf %02d $i).png"; done; wait; }
-          edge() { /tmp/ax move 900 400; sleep 0.3; /tmp/ax move 2 300; }
-          away2() { /tmp/ax move 700 450; }
-          listshown && { listmenu; sleep 3; }
-          echo "list hidden: $(listshown && echo NO || echo yes)"; park; shot 14-0-list-hidden
-          echo "-- pointing at the left edge, list hidden, Focus mode $(focusq)"
-          away2; sleep 2; film 14-a-edge-open edge; sleep 2; shot 14-a-after-edge; echo "after pointing (Focus mode off): list $(lst)"
-          away2; sleep 3; shot 14-b-after-leaving; echo "after leaving the edge: list $(lst)"
-          listshown && { listmenu; sleep 3; }
-          echo "-- View menu opens the list, then shuts it"
-          film 14-c-menu-open listmenu; sleep 2; shot 14-c-after-menu-open; echo "after the View menu (open): list $(lst)"
-          film 14-d-menu-shut listmenu; sleep 2; shot 14-d-after-menu-shut; echo "after the View menu (shut): list $(lst)"
-          listshown && { listmenu; sleep 3; }
-          echo "-- ⌘S opens it"
-          front; film 14-g-key-open keys s "command down"; sleep 2; shot 14-g-after-key-open; echo "after ⌘S: list $(lst)"
-          listshown && { listmenu; sleep 3; }
-          echo "-- Focus mode from the View menu, pointing at the left edge"
-          focusmenu; sleep 3; echo "Focus mode: $(focusq)"
-          away2; sleep 2; film 14-e-focus-edge edge; sleep 1; shot 14-e-after-focus-edge; echo "after pointing in Focus mode: list $(lst)"
-          away2; sleep 3; [ "$(focusq)" = on ] && { focusmenu; sleep 3; }
-          listshown && { listmenu; sleep 3; }
-          burst 14-f-menu-open-still listmenu; sleep 2
-          ls "$O" | grep -c '^14-' | sed 's/^/KAP-1058 files: /'
-          after=$(reports); [ "$after_reports" != "$after" ] && { echo "CRASH REPORT during the rerun:"; comm -13 <(echo "$after_reports") <(echo "$after"); }
+          setup() {
+            se 'set position of window 1 to {0, 31}'; sleep 1; se 'set size of window 1 to {900, 600}'; sleep 2
+            echo "   window: $(frame) | list $(lst) | Focus mode $(focusq)"
+          }
+          echo "== state 1: fresh start, nothing touched"
+          front; setup; screencapture -x "$O/30-s1-start.png"
+          trythree s1
+          echo "== state 2: a fresh start, ⌘S opens the list, View > Hide Notes List shuts it"
+          osa 'tell application "System Events" to tell process "Kapy Notes" to set frontmost to true' >/dev/null
+          keys q "command down"; for i in $(seq 1 15); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+          kill -0 "$pid" 2>/dev/null && { echo "⌘Q didn't quit; TERM"; kill "$pid"; sleep 3; } || echo "quit with ⌘Q"
+          sleep 2; open "$app" > "$O/open-s2.txt" 2>&1 & opid=$!
+          pid=""; for i in $(seq 1 30); do pid=$(pgrep -x "$exe" | head -1); haswin && break; sleep 1; done
+          kill "$opid" 2>/dev/null; sleep 5; echo "opened again as pid '$pid'"
+          front; setup
+          listshown || { keys s "command down"; sleep 3; }; echo "   after ⌘S: list $(lst)"
+          osa 'tell application "System Events" to tell process "Kapy Notes" to click menu item "Hide Notes List" of menu "View" of menu bar 1' >/dev/null; sleep 3
+          echo "   after View > Hide Notes List: list $(lst)"; screencapture -x "$O/30-s2-start.png"
+          trythree s2
+          after=$(reports); [ "$after_reports" != "$after" ] && { echo "CRASH REPORT during the probe:"; comm -13 <(echo "$after_reports") <(echo "$after"); }
           pkill -x "$exe"; sleep 3; save_logs; logs_saved=0
 
           if [ "$SIGNED" = yes ]; then
