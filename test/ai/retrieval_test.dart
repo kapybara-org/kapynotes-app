@@ -1178,4 +1178,54 @@ void main() {
       expect(result.about, named, reason: question);
     }
   });
+
+  test('"to" before a verb that is also a note\'s title names no note: '
+      'the change stays in the open note', () async {
+    final store = await notesWith([
+      noteJson('open', 'Goa trip\nflights\nhotel'),
+      noteJson('plan', 'Plan\nQ1'),
+      noteJson('books', 'Books\nDune'),
+      noteJson('work', 'Work\nDeck'),
+      noteJson('travel', 'Travel\nVisa'),
+      noteJson('call', 'Call\nArjun'),
+      noteJson('gym', 'Gym\nLeg day'),
+      noteJson('read', 'Read\nDune'),
+    ]);
+    for (final question in [
+      'add a task to plan the offsite',
+      'add a task to book the hotel',
+      'add a task to work on the deck',
+      'add a reminder to travel light',
+      'add a task to call Priya on Friday',
+      'add a note to go to the gym',
+      'add a step to read the contract',
+      'add buying milk on the way home',
+    ]) {
+      final result = retrieve(
+        store: store,
+        question: question,
+        budget: budget,
+        onScreen: 'open',
+        change: true,
+        everything: true,
+      );
+      expect(result.about, 'open', reason: question);
+    }
+    for (final (question, named) in [
+      ('add the offsite to Plan', 'plan'),
+      ('put Dune in Books, and tick it off', 'books'),
+      ('add leg day to my gym note', 'gym'),
+      ('add squats to the gym list', 'gym'),
+    ]) {
+      final result = retrieve(
+        store: store,
+        question: question,
+        budget: budget,
+        onScreen: 'open',
+        change: true,
+        everything: true,
+      );
+      expect(result.about, named, reason: question);
+    }
+  });
 }
