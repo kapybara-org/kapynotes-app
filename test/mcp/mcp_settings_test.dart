@@ -87,12 +87,14 @@ void main() {
   });
 
   test('Ask before deleting changes only in Settings', () {
-    expect(prefs.askBeforeDeleting, isTrue);
-    expect(
-      () => settings.change('ask_before_deleting', 'Off'),
-      throwsA(isA<McpRefusal>()),
-    );
-    expect(prefs.askBeforeDeleting, isTrue);
+    for (final (chosen, asked) in [(true, 'Off'), (false, 'On')]) {
+      prefs.askBeforeDeleting = chosen;
+      expect(
+        () => settings.change('ask_before_deleting', asked),
+        throwsA(isA<McpRefusal>()),
+      );
+      expect(prefs.askBeforeDeleting, chosen);
+    }
     expect(settings.find('ask_before_deleting')!.toJson()['can_change'], false);
   });
 

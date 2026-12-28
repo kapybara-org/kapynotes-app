@@ -4775,15 +4775,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// goes for good, behind [_deleteNow]'s question. A note somebody else
   /// shares with this account only leaves its own notes. A question goes
   /// first while the person wants one ([LayoutPrefs.askBeforeDeleting]),
-  /// offering not to be asked again, and on a computer always for a note
-  /// shared with others and for Kapy AI's step ([ask]). Otherwise Undo is
-  /// the way back.
+  /// offering not to be asked again, and always for a note shared with
+  /// others and for Kapy AI's step ([ask]). Otherwise Undo is the way back.
   Future<void> _deleteNote(String id, {bool ask = false}) async {
     final note = widget.notes.byId(id);
     if (note == null || !_canRemoveNote(note)) return;
     final owner = _sharedBy(note);
     if (note.isTrashed && owner == null) return _deleteNow([id]);
-    final always = AppPlatform.isDesktop && (ask || _sharedWithOthers(note));
+    final always = ask || _sharedWithOthers(note);
     if (always || widget.prefs.askBeforeDeleting) {
       final title = note.name.trim();
       final name = title.isEmpty ? 'this note' : '"$title"';
@@ -4806,8 +4805,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Whether deleting [note] asks first, as [_deleteNote] does when no
   /// step of Kapy AI's asked for it, so its menu item ends in an ellipsis.
   bool _asksToDelete(Note note) =>
-      widget.prefs.askBeforeDeleting ||
-      (AppPlatform.isDesktop && _sharedWithOthers(note));
+      widget.prefs.askBeforeDeleting || _sharedWithOthers(note);
 
   /// Whether [note] is in a space shared with other people, theirs or this
   /// account's: deleting it asks first, whatever Settings says.
@@ -9846,7 +9844,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           value: _specialMode ? 'delete' : 'archive',
           label: !_specialMode
               ? 'Archive note'
-              : widget.prefs.askBeforeDeleting
+              : _asksToDelete(note)
               ? 'Delete note…'
               : 'Delete note',
           icon: _specialMode ? trashIcon : archiveIcon,
@@ -10483,7 +10481,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           : null,
       deleteLabel: [
         theirs ? 'Remove note' : 'Delete note',
-        if (widget.prefs.askBeforeDeleting) '…',
+        if (_asksToDelete(note)) '…',
       ].join(),
       deleteCannotUndo: theirs,
     );

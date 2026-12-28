@@ -797,7 +797,7 @@ void main() {
     ];
     // Select leads since KAP-902, then the ways to open the note.
     expect(menu.take(3), ['Select', 'Open in new tab', 'Open to the side']);
-    expect(menu, containsAll(['Pin note', 'Delete note…']));
+    expect(menu, containsAll(['Pin note', 'Delete note']));
     expect(
       tester
           .widget<KapyMenuActionRow>(
