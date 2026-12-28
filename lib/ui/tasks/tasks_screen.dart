@@ -23,6 +23,7 @@ import '../checklist_pie.dart';
 import '../context_menu.dart';
 import '../editor/editor_context_menu.dart';
 import '../editor/note_editor.dart' show NoteEditorState;
+import '../focus_ring.dart';
 import '../kapy_ai/kapy_ai_panel.dart' show KapyAiDock;
 import '../kapy_ai/kapy_ask_bar.dart' show KapyBarRoom;
 import '../sidebar.dart' show FadingFoot;
@@ -244,7 +245,11 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
 
   bool get _composing =>
       widget.addFocus.hasFocus || _descriptionFocus.hasFocus || _picking;
-  final _listFocus = FocusNode(debugLabel: 'tasks-list');
+  final _listFocus = NoRingFocusNode(debugLabel: 'tasks-list');
+
+  /// Whether the list holds the keys and a key brought them there, so the
+  /// open task's row shows that the arrows move from it.
+  bool _keysOnList = false;
   final _washKey = GlobalKey();
 
   /// The bar and the list, kept as they are while the note comes and goes
@@ -264,6 +269,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
     _descriptionFocus.addListener(_focusChanged);
     widget.controller.sheetRequest.addListener(_takeSheetRequest);
     FocusManager.instance.addListener(_typingChanged);
+    _listFocus.addListener(_listFocusChanged);
     _followFilter();
     // An ask made before this screen existed — a menu bar click while the app
     // was showing Notes — is waiting for its first listener.
@@ -414,6 +420,11 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
     return focused != null &&
         (focused.widget is EditableText ||
             focused.findAncestorWidgetOfExactType<EditableText>() != null);
+  }
+
+  void _listFocusChanged() {
+    final keyed = _listFocus.hasFocus && FocusRing.byKey;
+    if (keyed != _keysOnList && mounted) setState(() => _keysOnList = keyed);
   }
 
   void _typingChanged() {
@@ -1013,6 +1024,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
     setState(() {
       _sheetId = item.id;
       _sheetIndex = _open(_tasks.read()).indexWhere((row) => row.id == item.id);
+      _keysOnList = FocusRing.byKey;
     });
     _listFocus.requestFocus();
   }
@@ -1102,6 +1114,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
       setState(() {
         _sheetIndex = next;
         _sheetId = open[next].id;
+        _keysOnList = true;
       });
       return KeyEventResult.handled;
     }
@@ -1187,6 +1200,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
       now: _tasks.now(),
       label: _rowLabelOf(board, item),
       wash: item.id == _washId,
+      chosen: _keysOnList && _listFocus.hasFocus && item.id == _sheetId,
       menu: menu,
       onTick: onTick,
       editing: item.id == _editingId,
@@ -3102,6 +3116,7 @@ class _TaskRow extends StatefulWidget {
     required this.now,
     required this.label,
     required this.wash,
+    required this.chosen,
     required this.menu,
     required this.onTick,
     required this.editing,
@@ -3128,6 +3143,10 @@ class _TaskRow extends StatefulWidget {
 
   /// Picked, waiting in Up next.
   final bool picked;
+
+  /// The open task while the list holds the keys: the row the arrows move
+  /// from, edged in the focus colour as a ring would round a button.
+  final bool chosen;
   final DateTime now;
 
   /// The note's name; null for a task with no note.
@@ -3443,6 +3462,9 @@ class _TaskRowState extends State<_TaskRow> {
                     ? ink.rowHover
                     : null,
                 borderRadius: BorderRadius.circular(6),
+                border: widget.chosen
+                    ? Border.all(color: context.palette.focusRing, width: 2)
+                    : null,
               ),
               child: child,
             ),
