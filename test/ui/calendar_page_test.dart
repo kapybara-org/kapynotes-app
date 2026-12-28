@@ -1,4 +1,5 @@
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/calendar/calendar_agenda.dart';
@@ -18,6 +19,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../calendar/agenda_fixtures.dart';
 import '../calendar/calendar_fakes.dart';
+import '../support/whole_words.dart';
 import '../test_fonts.dart';
 import 'calendar_harness.dart';
 
@@ -118,34 +120,157 @@ void main() {
     }
   }, variant: onMac);
 
-  testWidgets('at the largest text, the view switcher and the meeting blocks '
-      'keep their words whole', (tester) async {
-    tester.platformDispatcher.textScaleFactorTestValue = 2;
-    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-    final source = await boardSource(tester);
-    await pumpCalendarPage(tester, source: source);
-    expect(tester.takeException(), isNull);
-    for (final view in CalendarView.values) {
-      final button = tester.getRect(key('calendar-view-${view.name}'));
-      final words = tester.getRect(
-        find.descendant(
-          of: key('calendar-view-${view.name}'),
-          matching: find.text(view.label),
-        ),
-      );
-      expect(button.top, lessThanOrEqualTo(words.top), reason: view.label);
-      expect(
-        button.bottom,
-        greaterThanOrEqualTo(words.bottom),
-        reason: view.label,
-      );
+  group('at the largest text', () {
+    // Windows' largest text, 225%, with Kapy Notes' own Large on top.
+    const largest = 2.25 * 1.2;
+    final computers = TargetPlatformVariant(const {
+      TargetPlatform.macOS,
+      TargetPlatform.windows,
+    });
+    void largestText(WidgetTester tester) {
+      tester.platformDispatcher.textScaleFactorTestValue = largest;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     }
-    for (final view in ['week', 'month']) {
-      await tester.tap(key('calendar-view-$view'));
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull, reason: view);
-    }
-  }, variant: onMac);
+
+    /// The meeting block on the grid around [title].
+    Finder block(String title) => find
+        .ancestor(
+          of: find.text(title),
+          matching: find.byWidgetPredicate(
+            (w) =>
+                w.key is ValueKey<String> &&
+                (w.key! as ValueKey<String>).value.startsWith(
+                  'calendar-meeting-',
+                ),
+          ),
+        )
+        .first;
+
+    testWidgets('the switch between Day, Week and Month keeps its words '
+        'whole, as three buttons in a wide window and as one in a narrow '
+        'one', (tester) async {
+      largestText(tester);
+      final source = await boardSource(tester);
+      for (final (width, whole) in const [(1920.0, true), (716.0, false)]) {
+        final (:memory, log: _, times: _) = await pumpCalendarPage(
+          tester,
+          source: source,
+          size: Size(width, 900),
+          sidebar: whole,
+        );
+        expect(
+          key('calendar-view-menu'),
+          whole ? findsNothing : findsOneWidget,
+          reason: '$width',
+        );
+        for (final view in CalendarView.values) {
+          memory.setView(view);
+          await tester.pumpAndSettle();
+          final button = whole
+              ? key('calendar-view-${view.name}')
+              : key('calendar-view-menu');
+          final words = find.descendant(
+            of: button,
+            matching: find.text(view.label),
+          );
+          expect(words, findsOneWidget, reason: '${view.label} at $width');
+          final paragraph = tester.renderObject<RenderParagraph>(words);
+          expect(
+            paragraph.size.height,
+            greaterThanOrEqualTo(
+              paragraph.getMaxIntrinsicHeight(paragraph.size.width),
+            ),
+            reason: '${view.label} at $width',
+          );
+          expect(
+            tester.getRect(button).contains(tester.getRect(words).topLeft) &&
+                tester.getRect(button).bottom >=
+                    tester.getRect(words).bottom - 0.5,
+            isTrue,
+            reason: '${view.label} at $width',
+          );
+          expect(
+            cutWords(tester).where(
+              (cut) => CalendarView.values.any(
+                (view) => cut.startsWith('"${view.label}"'),
+              ),
+            ),
+            isEmpty,
+            reason: '${view.label} at $width',
+          );
+          expect(tester.takeException(), isNull);
+        }
+      }
+    }, variant: computers);
+
+    testWidgets("a meeting block holds its title whole, the shortest too, "
+        "as the hours grow to hold it; at the default text they don't move", (
+      tester,
+    ) async {
+      final source = await boardSource(tester);
+      await pumpCalendarPage(tester, source: source);
+      final pricing = tester.getRect(block('Pricing review with Arjun')).height;
+      expect(tester.getRect(block('Standup')).height, 20);
+      expect(pricing, 45 / 60 * 46 - 2);
+
+      largestText(tester);
+      for (final view in [CalendarView.day, CalendarView.week]) {
+        await pumpCalendarPage(tester, source: source, view: view);
+        for (final title in ['Standup', 'Pricing review with Arjun']) {
+          final words = find.descendant(
+            of: block(title),
+            matching: find.text(title),
+          );
+          final paragraph = tester.renderObject<RenderParagraph>(words);
+          final tall = paragraph.getMaxIntrinsicHeight(paragraph.size.width);
+          expect(
+            paragraph.size.height,
+            greaterThanOrEqualTo(tall),
+            reason: '$title in ${view.label}',
+          );
+          final inside = tester.getRect(block(title));
+          final at = tester.getRect(words);
+          expect(at.top, greaterThanOrEqualTo(inside.top), reason: title);
+          expect(
+            at.top + tall,
+            lessThanOrEqualTo(inside.bottom),
+            reason: '$title in ${view.label}',
+          );
+        }
+        expect(
+          tester.getRect(block('Pricing review with Arjun')).height,
+          greaterThan(pricing),
+        );
+        expect(cutWords(tester), isEmpty, reason: view.label);
+        expect(tester.takeException(), isNull);
+      }
+    }, variant: computers);
+
+    testWidgets('no word in Day, Week or Month is cut, in any window from '
+        'the widest to the narrowest', (tester) async {
+      largestText(tester);
+      final source = await boardSource(tester);
+      for (final size in const [
+        Size(1440, 900),
+        Size(1024, 700),
+        Size(716, 760),
+        Size(400, 760),
+      ]) {
+        for (final view in CalendarView.values) {
+          await pumpCalendarPage(
+            tester,
+            source: source,
+            view: view,
+            size: size,
+            sidebar: size.width >= 1024,
+          );
+          final where = '${view.label} at ${size.width}';
+          expect(cutWords(tester), isEmpty, reason: where);
+          expect(tester.takeException(), isNull, reason: where);
+        }
+      }
+    }, variant: computers);
+  });
 
   testWidgets('Day\'s pane starts at Tasks, or at Notes with only notes, when '
       'nothing is next, and still names the day for a screen reader', (

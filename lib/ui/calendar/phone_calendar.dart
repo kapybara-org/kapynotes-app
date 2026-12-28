@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -542,31 +543,51 @@ class _DayCell extends StatelessWidget {
   final String? weekday;
   final bool faded;
 
+  static TextStyle _numberStyle(
+    Color color, {
+    double weight = AppWeight.semibold,
+  }) => chromeStyle(
+    size: 16,
+    line: 21,
+    weight: weight,
+    color: color,
+    tabular: true,
+  );
+
+  static TextStyle _weekdayStyle(Color color) =>
+      TextRole.label.inColor(color, touch: false);
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final weekday = this.weekday;
-    final number = Container(
-      width: 32,
-      height: 32,
-      alignment: Alignment.center,
-      decoration: today
-          ? BoxDecoration(color: palette.accentFill, shape: BoxShape.circle)
-          : null,
-      child: Text(
-        '${day.day}',
-        style: chromeStyle(
-          size: 16,
-          line: 21,
-          weight: today || picked ? AppWeight.semibold : AppWeight.medium,
-          color: today
-              ? palette.onAccent
-              : faded
-              ? palette.textTertiary
-              : palette.textPrimary,
-          tabular: true,
-        ),
-      ),
+    final scaler = MediaQuery.textScalerOf(context);
+    final number = LayoutBuilder(
+      builder: (context, box) {
+        final size = math.min(
+          box.maxWidth,
+          math.max(32.0, scaler.scale(16) / 16 * 21 + 11),
+        );
+        return Container(
+          width: size,
+          height: size,
+          alignment: Alignment.center,
+          decoration: today
+              ? BoxDecoration(color: palette.accentFill, shape: BoxShape.circle)
+              : null,
+          child: Text(
+            '${day.day}',
+            style: _numberStyle(
+              today
+                  ? palette.onAccent
+                  : faded
+                  ? palette.textTertiary
+                  : palette.textPrimary,
+              weight: today || picked ? AppWeight.semibold : AppWeight.medium,
+            ),
+          ),
+        );
+      },
     );
     return Semantics(
       button: true,
@@ -594,13 +615,7 @@ class _DayCell extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (weekday != null) ...[
-                Text(
-                  weekday,
-                  style: TextRole.label.inColor(
-                    palette.textTertiary,
-                    touch: false,
-                  ),
-                ),
+                Text(weekday, style: _weekdayStyle(palette.textTertiary)),
                 const SizedBox(height: 4),
               ],
               number,
@@ -668,23 +683,53 @@ class _WeekStrip extends StatelessWidget {
       },
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-        child: Row(
-          children: [
+        child: _FittedDays(
+          weekdays: [
             for (var i = 0; i < 7; i++)
-              if (DateTime(week.year, week.month, week.day + i) case final day)
-                Expanded(
-                  child: _DayCell(
-                    day: day,
-                    weekday: shortWeekday(day),
-                    today: sameDay(day, today),
-                    picked: sameDay(day, picked),
-                    dots: List.filled(marks(day), null),
-                    onTap: () => onPick(day),
-                  ),
-                ),
+              shortWeekday(DateTime(week.year, week.month, week.day + i)),
           ],
+          child: Row(
+            children: [
+              for (var i = 0; i < 7; i++)
+                if (DateTime(week.year, week.month, week.day + i)
+                    case final day)
+                  Expanded(
+                    child: _DayCell(
+                      day: day,
+                      weekday: shortWeekday(day),
+                      today: sameDay(day, today),
+                      picked: sameDay(day, picked),
+                      dots: List.filled(marks(day), null),
+                      onTap: () => onPick(day),
+                    ),
+                  ),
+            ],
+          ),
         ),
       ),
+    ),
+  );
+}
+
+/// Seven days side by side at the reader's text size, or smaller where it
+/// would cut the widest number, or the widest of [weekdays], in a column.
+class _FittedDays extends StatelessWidget {
+  const _FittedDays({required this.weekdays, required this.child});
+
+  final List<String> weekdays;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) => MediaQuery(
+      data: MediaQuery.of(context).copyWith(
+        textScaler: calendarFitted(context, box.maxWidth / 7 - 6 - 4, [
+          ('00', _DayCell._numberStyle(const Color(0xFF000000))),
+          for (final weekday in weekdays)
+            (weekday, _DayCell._weekdayStyle(const Color(0xFF000000))),
+        ]),
+      ),
+      child: child,
     ),
   );
 }
@@ -716,42 +761,45 @@ class _Month extends StatelessWidget {
     return Padding(
       key: const ValueKey('phone-calendar-month-grid'),
       padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              for (final weekday in region.weekdays)
-                Expanded(
-                  child: Center(
-                    child: Text(
-                      shortWeekday(DateTime(2024, 1, weekday))[0],
-                      style: TextRole.label.inColor(
-                        palette.textTertiary,
-                        touch: false,
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          for (var row = 0; row < days.length ~/ 7; row++)
+      child: _FittedDays(
+        weekdays: [
+          for (final weekday in region.weekdays)
+            shortWeekday(DateTime(2024, 1, weekday))[0],
+        ],
+        child: Column(
+          children: [
             Row(
               children: [
-                for (final day in days.sublist(row * 7, row * 7 + 7))
+                for (final weekday in region.weekdays)
                   Expanded(
-                    child: _DayCell(
-                      day: day,
-                      today: sameDay(day, today),
-                      picked: sameDay(day, picked),
-                      faded: day.month != month.month,
-                      dots: marks(day),
-                      onTap: () => onPick(day),
+                    child: Center(
+                      child: Text(
+                        shortWeekday(DateTime(2024, 1, weekday))[0],
+                        style: _DayCell._weekdayStyle(palette.textTertiary),
+                      ),
                     ),
                   ),
               ],
             ),
-        ],
+            const SizedBox(height: 4),
+            for (var row = 0; row < days.length ~/ 7; row++)
+              Row(
+                children: [
+                  for (final day in days.sublist(row * 7, row * 7 + 7))
+                    Expanded(
+                      child: _DayCell(
+                        day: day,
+                        today: sameDay(day, today),
+                        picked: sameDay(day, picked),
+                        faded: day.month != month.month,
+                        dots: marks(day),
+                        onTap: () => onPick(day),
+                      ),
+                    ),
+                ],
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -781,10 +829,10 @@ class _ToPlanRow extends StatelessWidget {
           onTap: onTap,
           label: 'To plan, $count',
           radius: 0,
-          child: SizedBox(
-            height: 48,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 14, 0),
+              padding: const EdgeInsets.fromLTRB(16, 4, 14, 4),
               child: Row(
                 spacing: 8,
                 children: [
