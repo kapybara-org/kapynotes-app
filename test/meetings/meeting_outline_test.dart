@@ -177,6 +177,31 @@ void main() {
     expect(cloud.asked.single.answerTokens, isNull);
   });
 
+  test('items in any script are each kept, and only a repeat goes', () async {
+    final outline = await MeetingOutliner(
+      engine: ScriptedEngine([
+        _answer(
+          decisions: [
+            {'at': '1:00', 'text': 'Запуск переносим на пятницу'},
+            {'at': '2:00', 'text': 'Бюджет утверждён'},
+            {'at': '3:00', 'text': '予算を承認した'},
+            {'at': '4:00', 'text': 'бюджет утверждён.'},
+          ],
+          todos: [
+            {'text': 'Отправить баннеры', 'who': 'Даниил'},
+            {'text': 'Позвонить клиенту', 'who': 'Мария'},
+          ],
+        ),
+      ]),
+      model: _device,
+    ).outline(about: _about, segments: _words(10), durationMs: 600000);
+    expect(
+      [for (final d in outline.decisions) d.t],
+      ['Запуск переносим на пятницу', 'Бюджет утверждён', '予算を承認した'],
+    );
+    expect(outline.todos, hasLength(2));
+  });
+
   test(
     'a device model\'s to-dos keep the words as said but no due date',
     () async {

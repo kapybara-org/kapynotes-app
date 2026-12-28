@@ -1173,6 +1173,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
         ),
       );
     }
+    if (!mounted) return;
     // What a note says is still being written is picked up once the notes
     // are read.
     unawaited(Future(() => _hydration).then((_) => writer.placerReady()));

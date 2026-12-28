@@ -179,7 +179,12 @@ class MeetingOutliner {
     final seen = <String>{};
     return [
       for (final item in items)
-        if (seen.add(text(item).toLowerCase().replaceAll(RegExp(r'\W'), '')))
+        if (seen.add(
+          text(item).toLowerCase().replaceAll(
+            RegExp(r'[^\p{L}\p{N}]', unicode: true),
+            '',
+          ),
+        ))
           item,
     ];
   }
