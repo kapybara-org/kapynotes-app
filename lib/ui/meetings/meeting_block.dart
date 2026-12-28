@@ -534,7 +534,7 @@ class _LanguageWays extends StatelessWidget {
       return Align(
         alignment: AlignmentDirectional.centerStart,
         child: Text(
-          'The recording is on ${here ? 'this computer' : ref.device}',
+          'The sound is kept on ${here ? 'this computer' : ref.device}',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: _metaStyle(palette),

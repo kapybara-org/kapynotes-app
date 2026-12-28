@@ -431,7 +431,7 @@ void main() {
       );
       expect(find.text('Change language'), findsNothing);
       expect(
-        find.text('The recording is on Sanjay’s MacBook Air'),
+        find.text('The sound is kept on Sanjay’s MacBook Air'),
         findsOneWidget,
       );
     });
