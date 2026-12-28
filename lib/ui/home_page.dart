@@ -537,7 +537,18 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   set _phonePageOpen(bool open) {
     _pageOpen = open;
     widget.prefs.phoneNoteOpen = open;
+    if (!open && _drawingMadeFrom != null) {
+      final folders = _drawingMadeFrom!;
+      _drawingMadeFrom = null;
+      _setDrawingsOnly(false);
+      _foldersHeading = folders;
+    }
   }
+
+  /// Whether a phone's Notes was on its Folders heading when a drawing was
+  /// made there, so Back from the drawing is that list again rather than
+  /// Drawings; null when no drawing made outside Drawings is open.
+  bool? _drawingMadeFrom;
 
   /// The notes as [_reconcileSelection] last saw them, to tell what the note
   /// it had open was once it has gone.
@@ -4132,6 +4143,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }) {
     final creatingHidden = _hiddenMode;
     final folderId = drawing ? null : _notebookInFront ?? _phoneFolderShown?.id;
+    final madeFrom =
+        drawing &&
+            _windowLayout == WindowLayout.phone &&
+            !_drawingsOnly &&
+            !_tasksMode &&
+            !_calendarMode
+        ? _foldersHeading
+        : null;
     final blank = drawing || body.isNotEmpty ? null : _blankNoteAlreadyOpen();
     if (blank == null && !(_noteLimit?.canCreate ?? true)) {
       TypeAhead.letGo();
@@ -4176,6 +4195,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       _listOverlaid = false;
       _showMade(note.id);
       _phonePageOpen = true;
+      _drawingMadeFrom = madeFrom;
     });
     widget.prefs.lastOpenedNoteId = note.id;
     if (!drawing) _focusSelectedEditorAtEnd();

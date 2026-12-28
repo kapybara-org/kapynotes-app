@@ -14808,6 +14808,33 @@ void main() {
       expect(find.byType(DrawingCanvas), findsOneWidget);
     });
 
+    testWidgets('Back from a drawing made on Notes is Notes again, and from '
+        'one made on Drawings, Drawings (KAP-1049)', (tester) async {
+      await pumpApp(tester, size: const Size(393, 852));
+      await showNotesList(tester);
+
+      await tester.tap(find.byKey(const ValueKey('phone-new')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('phone-new-drawing')));
+      await tester.pumpAndSettle();
+      expect(find.byType(DrawingCanvas), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('note-back')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('home-title-notes')), findsOneWidget);
+      expect(find.widgetWithText(NoteRow, 'Lisbon trip'), findsOneWidget);
+
+      await openPhoneDrawings(tester);
+      await tester.tap(find.byKey(const ValueKey('phone-new')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('phone-new-drawing')));
+      await tester.pumpAndSettle();
+      expect(find.byType(DrawingCanvas), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('note-back')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('home-title-notes')), findsNothing);
+      expect(find.widgetWithText(NoteRow, 'Lisbon trip'), findsNothing);
+    });
+
     testWidgets('the bar moves between spaces and its targets are 44 pt', (
       tester,
     ) async {
