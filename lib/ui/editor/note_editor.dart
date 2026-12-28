@@ -588,7 +588,9 @@ class NoteEditorState extends State<NoteEditor>
   bool _windowMovedSinceKeyboardRequest = false;
 
   /// Whether the soft keyboard was up the last time the window was measured,
-  /// which is what turns a metrics change into "the keyboard just went".
+  /// which is what turns a metrics change into "the keyboard just went". A
+  /// note opened under a keyboard already up measures it as it opens, so the
+  /// format bar goes with that keyboard too.
   bool _keyboardWasUp = false;
 
   /// How long the keyboard must stay down before the editor takes it as
@@ -1057,6 +1059,7 @@ class NoteEditorState extends State<NoteEditor>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _keyboardWasUp = _keyboardInset > 0;
     _controller.palette = context.palette;
     final locale =
         Localizations.maybeLocaleOf(context) ??
