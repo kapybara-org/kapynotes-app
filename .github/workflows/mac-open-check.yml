@@ -30,7 +30,7 @@ name: Mac open check
 on:
   push:
     branches:
-      - kapy116/mac-open-check-1381c
+      - kapy116/mac-keys-probe
 
 permissions:
   actions: read
@@ -379,6 +379,22 @@ jobs:
           ax press "notes | notes" >/dev/null; sleep 2
           keys n "command down"; sleep 2; typed "Quick find check"; sleep 2
           probe 20-0-before-quick-find
+          echo "-- round 0 at 1100 wide, list open: ⌘K, Esc, ⌘S, ⌘K"
+          se 'set size of window 1 to {1100, 600}'; sleep 3
+          listshown || { listmenu; sleep 3; }
+          echo "1100 start: list $(lst) | focused: $(keyfocus)"
+          keys k "command down"; sleep 3; typed "wide window check"; sleep 2; away; shot 21-1100-a-quick-find
+          echo "1100 ⌘K: focused $(keyfocus) | $(ax find 'wide window check' | head -1)"
+          code 53; sleep 2; echo "1100 after Esc: focused $(keyfocus)"; away; shot 21-1100-b-esc
+          b=$(lst); keys s "command down"; sleep 3; a=$(lst); away; shot 21-1100-c-cmd-s
+          echo "1100 ⌘S after Esc: list $b -> $a: $([ "$b" != "$a" ] && echo WORKS || echo 'DID NOTHING')"
+          keys k "command down"; sleep 3; typed "second try"; sleep 2; away; shot 21-1100-d-quick-find-again
+          k2=$(ax find 'second try' >/dev/null && echo WORKS || echo 'DID NOTHING')
+          echo "1100 ⌘K after Esc: $k2 | focused $(keyfocus)"
+          echo "1100 wide: ⌘S after Esc $([ "$b" != "$a" ] && echo works || echo DEAD), ⌘K after Esc $k2" >> "$GITHUB_STEP_SUMMARY"
+          code 53; sleep 1; code 53; sleep 1; listshown || { listmenu; sleep 3; }
+          ax click "Quick find check" >/dev/null; sleep 1
+          se 'set size of window 1 to {900, 600}'; sleep 2
           n=0
           for wd in 700 400 700; do
             n=$((n+1)); tag="$n-$wd"
