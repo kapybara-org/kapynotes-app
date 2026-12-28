@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:clock/clock.dart';
 import 'package:file_selector/file_selector.dart' show XFile;
+import 'package:flutter/gestures.dart' show GestureBinding;
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:flutter/services.dart'
@@ -894,6 +895,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _focusModeWas = widget.prefs.focusMode;
     widget.prefs.addListener(_focusModeChanged);
     if (AppPlatform.isDesktop) {
+      _lastTouch = widget.notes.now();
+      _watchingTouch = true;
+      HardwareKeyboard.instance.addHandler(_touchedByKey);
+      GestureBinding.instance.pointerRouter.addGlobalRoute(_touchedByPointer);
       _focusTip.countSession();
       EscapeKey.takeLast(_escapeFocusMode);
       HardwareKeyboard.instance.addHandler(_watchWriting);
@@ -944,7 +949,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     // The system-wide new-note shortcut has already raised the window by the
     // time this runs; the note itself is this page's to make.
     widget.desktopIntegration?.onNewNoteRequested = _createNote;
-    widget.desktopIntegration?.onOpenRequested = _beginOpenSession;
+    widget.desktopIntegration?.onOpenRequested = _returnToWindow;
     widget.desktopIntegration?.window = (
       openNote: _openTaskNote,
       openNewNote: _openNewNote,
@@ -1009,6 +1014,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     widget.prefs.removeListener(_focusModeChanged);
     EscapeKey.releaseLast(_escapeFocusMode);
     HardwareKeyboard.instance.removeHandler(_watchWriting);
+    if (_watchingTouch) {
+      HardwareKeyboard.instance.removeHandler(_touchedByKey);
+      GestureBinding.instance.pointerRouter.removeGlobalRoute(
+        _touchedByPointer,
+      );
+    }
     Toast.up.removeListener(_toastCame);
     _focusTipWait?.cancel();
     _railReveal.dispose();
@@ -1071,8 +1082,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
     if (state == AppLifecycleState.resumed) {
       _kapyAi?.checkTalk();
-      _beginOpenSession();
-      _startNewDay();
+      if (AppPlatform.isDesktop) {
+        _windowBack();
+      } else {
+        _beginOpenSession();
+        _startNewDay();
+      }
       _watchMidnight();
       // A widget tapped while the app was already running. The platform has
       // been holding that fact since the intent or the URL arrived, and gives
@@ -1081,6 +1096,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       unawaited(_runWidgetActions(QuickCapture.launchIntent()));
       unawaited(_takeShares());
     } else {
+      if (state == AppLifecycleState.hidden ||
+          state == AppLifecycleState.paused) {
+        _windowOutOfSight = true;
+      }
       _namer?.left(_selectedId);
     }
   }
@@ -1250,7 +1269,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// moves while a recording runs, which holds the switch for the next time
   /// the app comes back, or on a page that shows no tabs; and nobody who
   /// stays in the app across midnight is moved, since only coming back
-  /// starts the day.
+  /// starts the day. On a computer, coming back is from out of sight, or to
+  /// a window nobody touched for an hour, never a plain switch from another
+  /// app ([_windowBack]).
   void _startNewDay() {
     final today = _todayShown;
     final day = WritingStreak.dayOf(today);
@@ -1286,6 +1307,66 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         _watchMidnight();
       },
     );
+  }
+
+  /// On a computer: whether the window went out of sight (hidden or
+  /// minimised) since it was last on screen.
+  bool _windowOutOfSight = false;
+
+  /// On a computer: the last key or pointer press in the window, on the
+  /// notes' clock, while [_watchingTouch].
+  bool _watchingTouch = false;
+  DateTime _lastTouch = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// How long a computer's window must go untouched before getting the
+  /// focus back counts as coming back to it, which may start a new day.
+  static const untouchedForNewDay = Duration(hours: 1);
+
+  bool _touchedByKey(KeyEvent event) {
+    if (event is KeyDownEvent) _lastTouch = widget.notes.now();
+    return false;
+  }
+
+  void _touchedByPointer(PointerEvent event) {
+    if (event is PointerDownEvent) _lastTouch = widget.notes.now();
+  }
+
+  /// A computer's window became the one in front. If it was out of sight,
+  /// that is coming back to it; if it only lost the focus to another app,
+  /// nothing in it moves, unless it went untouched for an hour, when a new
+  /// day may start as it would on coming back.
+  void _windowBack() {
+    if (_windowOutOfSight) {
+      _returnToWindow();
+      return;
+    }
+    final untouched = widget.notes.now().difference(_lastTouch);
+    if (untouched >= untouchedForNewDay) _startNewDay();
+  }
+
+  /// Coming back to a computer's window from out of sight: from minimised
+  /// or hidden, or called up by the shortcut or the tray. On a later day
+  /// today's tabs come up, as on a launch. Whatever had the keyboard keeps
+  /// it; the note in front takes it only when nothing had it, with its caret
+  /// where it was. Nothing is appended and nothing scrolls to the end: that
+  /// is a launch's, which still opens ready to type.
+  void _returnToWindow() {
+    _windowOutOfSight = false;
+    _startNewDay();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final focus = FocusManager.instance.primaryFocus;
+      if (focus != null && focus is! FocusScopeNode) return;
+      if (_selectedId != null && _selectedId == _untouchedWelcomeId) return;
+      if (!_readyToTypeOnOpen ||
+          _readingDay ||
+          _editorFocusSuppressed ||
+          ModalRoute.of(context)?.isCurrent == false) {
+        return;
+      }
+      _selectedEditor?.focusHere();
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   void _beginOpenSession() {

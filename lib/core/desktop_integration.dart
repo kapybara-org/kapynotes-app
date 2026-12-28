@@ -91,10 +91,17 @@ class DesktopIntegration extends ChangeNotifier with WindowListener {
   /// dropped rather than queued — there is no note list yet to add to.
   VoidCallback? onNewNoteRequested;
 
-  /// Called after an existing window is brought forward from the tray or a
-  /// system-wide shortcut. The notes UI uses this to restore its chosen
-  /// ready-to-type behavior after the native window owns focus again.
+  /// Called when the window comes back from out of sight: brought forward
+  /// from the tray or a system-wide shortcut, or focused again after it was
+  /// minimised or put away. The notes UI gives the keyboard back there. A
+  /// window that only gets the focus back from another app is not reported:
+  /// nothing in it should move for that.
   VoidCallback? onOpenRequested;
+
+  /// Whether the window went out of sight since it was last on screen:
+  /// minimised, or hidden by this app (closed to the tray, or put away by
+  /// the summon shortcut).
+  bool _outOfSight = false;
 
   /// Run before the process ends, so unsaved work reaches disk. Set by the
   /// app root, which owns the store.
@@ -618,6 +625,7 @@ class DesktopIntegration extends ChangeNotifier with WindowListener {
   }
 
   Future<void> _summon({bool notifyOpen = true}) async {
+    _outOfSight = false;
     await windowManager.show();
     await windowManager.focus();
     if (notifyOpen) onOpenRequested?.call();
@@ -709,6 +717,7 @@ class DesktopIntegration extends ChangeNotifier with WindowListener {
   Future<void> _hideAfterClosing() async {
     await _rememberWindowBounds();
     await onBeforeClose?.call();
+    _outOfSight = true;
     await windowManager.hide();
   }
 
@@ -719,7 +728,12 @@ class DesktopIntegration extends ChangeNotifier with WindowListener {
   void onWindowLeaveFullScreen() => WindowChrome.fullScreen.value = false;
 
   @override
+  void onWindowMinimize() => _outOfSight = true;
+
+  @override
   void onWindowFocus() {
+    if (!_outOfSight) return;
+    _outOfSight = false;
     onOpenRequested?.call();
   }
 
@@ -732,6 +746,7 @@ class DesktopIntegration extends ChangeNotifier with WindowListener {
   /// have done.
   Future<void> toggleWindow() async {
     if (await windowManager.isVisible() && await windowManager.isFocused()) {
+      _outOfSight = true;
       await windowManager.hide();
       return;
     }

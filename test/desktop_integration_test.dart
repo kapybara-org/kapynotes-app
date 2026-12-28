@@ -500,6 +500,29 @@ void main() {
     );
     expect(opened, 1);
 
+    // The focus that follows the summon is the same coming back, not another.
+    integration.onWindowFocus();
+    expect(opened, 1);
+  });
+
+  test('a window that only gets the focus back from another app reports '
+      'nothing; one coming back from minimised or put away does', () async {
+    var opened = 0;
+    integration.onOpenRequested = () => opened++;
+
+    integration.onWindowFocus();
+    expect(opened, 0);
+
+    integration.onWindowMinimize();
+    integration.onWindowFocus();
+    expect(opened, 1);
+    integration.onWindowFocus();
+    expect(opened, 1);
+
+    window.answers['isVisible'] = true;
+    window.answers['isFocused'] = true;
+    await integration.toggleWindow();
+    expect(window.calls, contains('hide'));
     integration.onWindowFocus();
     expect(opened, 2);
   });
