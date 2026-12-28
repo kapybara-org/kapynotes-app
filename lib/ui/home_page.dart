@@ -5784,8 +5784,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   String get _rowListLabel => _focusMode
       ? 'Show everything'
       : WindowChrome.rowAcross && _listShown
-      ? 'Hide notes'
-      : 'Show notes';
+      ? hideListWords
+      : showListWords;
   String? get _rowListShortcut => _focusMode
       ? widget.shortcuts.hintFor(ShortcutAction.focusMode)?.keycapLabel
       : _sidebarShortcut;
@@ -9783,7 +9783,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           if (widget.prefs.resultsVisible)
             MacMenuItem(
               'calculations',
-              macMenuTitle(calculations?.label ?? 'Hide calculations'),
+              macMenuTitle(calculations?.label ?? 'Hide results'),
               onChoose: calculations == null
                   ? null
                   : () => _toggleCalculations(note!.id),
@@ -9995,7 +9995,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
-  /// Hide calculations or Show calculations, for a note that has one while
+  /// Hide results or Show results, for a note that has one while
   /// its page shows answers at all: a phone always does, a desktop unless
   /// they are off for the whole app.
   KapyMenuAction? _calculationsAction(Note? note, {required bool phone}) {
@@ -10007,7 +10007,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final hidden = widget.notes.calculationsHidden(note.id);
     return KapyMenuAction(
       value: 'calculations',
-      label: hidden ? 'Show calculations' : 'Hide calculations',
+      label: switch ((hidden, AppPlatform.isDesktop)) {
+        (true, true) => 'Show results',
+        (false, true) => 'Hide results',
+        (true, false) => 'Show calculations',
+        (false, false) => 'Hide calculations',
+      },
       icon: KapyIcons.calculatorOutlined,
     );
   }

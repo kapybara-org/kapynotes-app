@@ -3395,8 +3395,8 @@ class SidebarWindowBar extends StatelessWidget {
                           CompactIconButton(
                             key: const ValueKey('sidebar-hide'),
                             tooltip: hideShortcut == null
-                                ? 'Hide notes'
-                                : 'Hide notes  ${hideShortcut.keycapLabel}',
+                                ? hideListWords
+                                : '$hideListWords  ${hideShortcut.keycapLabel}',
                             extent: extent,
                             radius: AppRadii.control,
                             onPressed: onHide,

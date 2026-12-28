@@ -907,7 +907,7 @@ class _EmptyPaneState extends State<EmptyPane> {
             : EmptyAction(
                 key: const ValueKey('empty-pane-show-list'),
                 icon: KapyIcons.menuOpenRounded,
-                label: 'Show notes',
+                label: showListWords,
                 onPressed: onShowNotes,
               ),
       ),

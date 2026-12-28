@@ -21,6 +21,7 @@ import 'package:kapy_notes/ui/chrome_capsule.dart'
     show CapsuleButton, FadesUnder, FirstFit;
 import 'package:kapy_notes/ui/settings_dialog.dart';
 import 'package:kapy_notes/ui/settings_rows.dart';
+import 'package:kapy_notes/ui/empty_state.dart' show showListWords;
 import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
@@ -178,7 +179,7 @@ Future<void> _openSettings(WidgetTester tester) async {
   // list put away opens that first.
   final open = find.byWidgetPredicate(
     (widget) =>
-        widget is Tooltip && (widget.message ?? '').startsWith('Show notes'),
+        widget is Tooltip && (widget.message ?? '').startsWith(showListWords),
   );
   if (open.evaluate().isNotEmpty) {
     await tester.tap(open.first);
@@ -579,7 +580,7 @@ void main() {
                   matching: find.byWidgetPredicate(
                     (w) =>
                         w is Tooltip &&
-                            (w.message?.startsWith('Show notes') ?? false) ||
+                            (w.message?.startsWith(showListWords) ?? false) ||
                         w is Tooltip &&
                             (w.message?.startsWith('New note') ?? false) ||
                         w is Text && w.data == 'My notes',
