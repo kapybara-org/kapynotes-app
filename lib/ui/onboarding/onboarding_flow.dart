@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
 import '../../ai/kapy_ai.dart';
 import '../../billing/billing.dart';
@@ -119,6 +120,7 @@ class _FirstRunStepsState extends State<FirstRunSteps> {
     super.initState();
     final onboarding = Onboarding(widget.store);
     if (widget.held || !onboarding.setupDue) return;
+    if (AppPlatform.isDesktop) unawaited(_seeWhatsNew());
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       await showOnboarding(
@@ -138,6 +140,17 @@ class _FirstRunStepsState extends State<FirstRunSteps> {
       );
       onboarding.markSetupDone();
     });
+  }
+
+  /// A first launch has nothing to compare, so the version it installed has
+  /// no news to tell: What's new waits for the next one.
+  Future<void> _seeWhatsNew() async {
+    try {
+      final info = await PackageInfo.fromPlatform();
+      widget.prefs.dismissWhatsNew(info.version);
+    } catch (error) {
+      debugPrint('KapyNotes: could not read the installed version: $error');
+    }
   }
 
   @override
@@ -833,6 +846,11 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     OnboardingStep.done when widget.replay => (
       'You’re all set',
       'You can change any of this in Settings.',
+    ),
+    // Welcome and the note itself already say the sums on a computer.
+    OnboardingStep.done when AppPlatform.isDesktop => (
+      'You’re all set',
+      'Your first note shows what Kapy Notes can do.',
     ),
     OnboardingStep.done => (
       'You’re all set',

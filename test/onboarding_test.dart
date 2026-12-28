@@ -454,6 +454,88 @@ void main() {
       );
     }
 
+    for (final platform in [TargetPlatform.macOS, TargetPlatform.iOS]) {
+      final computer = platform == TargetPlatform.macOS;
+      testWidgets(
+        computer
+            ? 'on a computer, a first launch has no What\'s new for the '
+                  'version it installed, only for the next'
+            : 'on a phone, a first launch leaves What\'s new as it was',
+        (tester) async {
+          PackageInfo.setMockInitialValues(
+            appName: 'Kapy Notes',
+            packageName: 'com.kapybara.kapynotes',
+            version: '1.39.0',
+            buildNumber: '1',
+            buildSignature: '',
+          );
+          final prefs = await _launch(
+            tester,
+            MemoryStore(),
+            platform: platform,
+            size: computer ? const Size(1200, 800) : const Size(393, 852),
+          );
+          expect(_flow, findsOneWidget);
+          expect(prefs.showWhatsNew('1.39.0'), !computer);
+          expect(prefs.showWhatsNew('1.40.0'), isTrue);
+        },
+      );
+    }
+
+    testWidgets('a launch after the first leaves What\'s new alone', (
+      tester,
+    ) async {
+      PackageInfo.setMockInitialValues(
+        appName: 'Kapy Notes',
+        packageName: 'com.kapybara.kapynotes',
+        version: '1.39.0',
+        buildNumber: '1',
+        buildSignature: '',
+      );
+      final store = MemoryStore();
+      store.data[Onboarding.setupKey] = true;
+      final prefs = await _launch(
+        tester,
+        store,
+        platform: TargetPlatform.macOS,
+      );
+      expect(_flow, findsNothing);
+      expect(prefs.showWhatsNew('1.39.0'), isTrue);
+    });
+
+    for (final platform in [TargetPlatform.macOS, TargetPlatform.iOS]) {
+      final computer = platform == TargetPlatform.macOS;
+      testWidgets(
+        computer
+            ? 'on a computer, All set leaves the sums to Welcome and the note'
+            : 'on a phone, All set still says the total follows',
+        (tester) async {
+          await _launch(
+            tester,
+            MemoryStore(),
+            platform: platform,
+            size: computer ? const Size(1200, 800) : const Size(393, 852),
+          );
+          await _tap(tester, _primary);
+          await _tap(tester, _primary);
+          await _tap(tester, find.byKey(const ValueKey('onboarding-not-now')));
+          await _notAskedEachDay(tester);
+          expect(find.text('You’re all set'), findsOneWidget);
+          const sums = 'Change a number and the total follows.';
+          expect(
+            find.textContaining(sums),
+            computer ? findsNothing : findsOneWidget,
+          );
+          expect(
+            find.textContaining(
+              'Your first note shows what Kapy Notes can do.',
+            ),
+            findsOneWidget,
+          );
+        },
+      );
+    }
+
     testWidgets('Make it yours sets the look the whole app uses', (
       tester,
     ) async {
