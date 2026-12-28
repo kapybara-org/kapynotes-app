@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -613,6 +614,43 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       return height - (visualHeight + 4) - buttons < heading + 32;
     }
 
+    final picture = Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: visualHeight),
+        // Make it yours' phone is drawn large enough to read, and runs off
+        // the panel's foot.
+        child: Container(
+          key: _step == OnboardingStep.pro
+              ? const ValueKey('onboarding-pro-picture')
+              : null,
+          height: visualHeight,
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: onboardingPanel(p, dark),
+            borderRadius: BorderRadius.circular(24),
+          ),
+          alignment: Alignment.center,
+          padding: _art == OnboardingArt.appearance
+              ? const EdgeInsets.fromLTRB(16, 20, 16, 0)
+              : const EdgeInsets.all(16),
+          child: _art == OnboardingArt.appearance
+              ? OverflowBox(
+                  alignment: Alignment.topCenter,
+                  maxHeight: double.infinity,
+                  child: OnboardingVisual(art: _art, phone: true),
+                )
+              : FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: OnboardingVisual(art: _art, phone: true),
+                ),
+        ),
+      ),
+    );
+    final words = SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(24, 20, 24, 12),
+      child: _words(context, phone: true),
+    );
     return Material(
       color: p.sidebarBackground,
       child: SafeArea(
@@ -625,48 +663,6 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
                 LayoutBuilder(
                   builder: (context, constraints) => Column(
                     children: [
-                      if (!dropsVisual(constraints.maxHeight))
-                        Flexible(
-                          flex: 0,
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-                            child: ConstrainedBox(
-                              constraints: BoxConstraints(
-                                maxHeight: visualHeight,
-                              ),
-                              // Make it yours' phone is drawn large enough to
-                              // read, and runs off the panel's foot.
-                              child: Container(
-                                height: visualHeight,
-                                clipBehavior: Clip.antiAlias,
-                                decoration: BoxDecoration(
-                                  color: onboardingPanel(p, dark),
-                                  borderRadius: BorderRadius.circular(24),
-                                ),
-                                alignment: Alignment.center,
-                                padding: _art == OnboardingArt.appearance
-                                    ? const EdgeInsets.fromLTRB(16, 20, 16, 0)
-                                    : const EdgeInsets.all(16),
-                                child: _art == OnboardingArt.appearance
-                                    ? OverflowBox(
-                                        alignment: Alignment.topCenter,
-                                        maxHeight: double.infinity,
-                                        child: OnboardingVisual(
-                                          art: _art,
-                                          phone: true,
-                                        ),
-                                      )
-                                    : FittedBox(
-                                        fit: BoxFit.scaleDown,
-                                        child: OnboardingVisual(
-                                          art: _art,
-                                          phone: true,
-                                        ),
-                                      ),
-                              ),
-                            ),
-                          ),
-                        ),
                       if (accessibilityTextSize(context))
                         // The buttons scroll with the words at the
                         // accessibility sizes, so nothing starts under
@@ -701,19 +697,25 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
                           ),
                         )
                       else ...[
-                        Expanded(
-                          child: Center(
-                            child: SingleChildScrollView(
-                              padding: const EdgeInsets.fromLTRB(
-                                24,
-                                20,
-                                24,
-                                12,
-                              ),
-                              child: _words(context, phone: true),
+                        if (_step == OnboardingStep.pro &&
+                            !dropsVisual(constraints.maxHeight))
+                          // Pro's picture gives way to its words, so the
+                          // price, the trial and Terms show whole on a short
+                          // phone.
+                          Expanded(
+                            child: CustomMultiChildLayout(
+                              delegate: _PictureGivesWay(visualHeight + 4),
+                              children: [
+                                LayoutId(id: #picture, child: picture),
+                                LayoutId(id: #words, child: words),
+                              ],
                             ),
-                          ),
-                        ),
+                          )
+                        else ...[
+                          if (!dropsVisual(constraints.maxHeight))
+                            Flexible(flex: 0, child: picture),
+                          Expanded(child: Center(child: words)),
+                        ],
                         Padding(
                           padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                           child: _actions(context, phone: true),
@@ -1731,4 +1733,35 @@ class _PlanCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A phone's picture over its words: the words take the height they need,
+/// and the picture what is left of [full], down to [least], and none below
+/// it. The words centre in the room under the picture, as a step's do.
+class _PictureGivesWay extends MultiChildLayoutDelegate {
+  _PictureGivesWay(this.full);
+
+  final double full;
+
+  static const double least = 100;
+
+  @override
+  void performLayout(Size size) {
+    final words = layoutChild(
+      #words,
+      BoxConstraints(
+        minWidth: size.width,
+        maxWidth: size.width,
+        maxHeight: size.height,
+      ),
+    );
+    final room = size.height - words.height;
+    final picture = room < least ? 0.0 : math.min(full, room);
+    layoutChild(#picture, BoxConstraints.tight(Size(size.width, picture)));
+    positionChild(#picture, Offset.zero);
+    positionChild(#words, Offset(0, picture + (room - picture) / 2));
+  }
+
+  @override
+  bool shouldRelayout(_PictureGivesWay old) => full != old.full;
 }

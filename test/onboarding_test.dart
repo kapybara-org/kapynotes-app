@@ -968,6 +968,65 @@ void main() {
     final offerLine = find.byKey(const ValueKey('onboarding-trial-offer'));
     final proSignIn = find.byKey(const ValueKey('onboarding-pro-sign-in'));
 
+    testWidgets("on a short phone Pro's picture gives way, so the price, "
+        'the trial and the row with Terms show whole; a tall one keeps it '
+        'whole (KAP-1049)', (tester) async {
+      final picture = find.byKey(const ValueKey('onboarding-pro-picture'));
+      for (final (platform, size, top, bottom) in const [
+        (TargetPlatform.android, Size(360, 640), 24.0, 16.0),
+        (TargetPlatform.android, Size(360, 800), 24.0, 48.0),
+        (TargetPlatform.android, Size(360, 800), 24.0, 16.0),
+        (TargetPlatform.iOS, Size(375, 667), 20.0, 0.0),
+        (TargetPlatform.iOS, Size(375, 812), 44.0, 34.0),
+        (TargetPlatform.iOS, Size(390, 844), 47.0, 34.0),
+        (TargetPlatform.android, Size(412, 915), 24.0, 48.0),
+      ]) {
+        final where = '${platform.name} $size';
+        final store = MemoryStore();
+        final terms = enforcedTerms(store);
+        tester.view.padding = FakeViewPadding(top: top, bottom: bottom);
+        tester.view.viewPadding = FakeViewPadding(top: top, bottom: bottom);
+        await _launch(
+          tester,
+          store,
+          size: size,
+          platform: platform,
+          account: (notes) => signedOutAccount(
+            store,
+            notes,
+            terms: terms,
+            billingApi: FakeBillingApi(),
+            purchases: FakePurchaseStore(),
+          ),
+        );
+        await toPro(tester);
+        final buy = tester.getRect(
+          find.byKey(const ValueKey('onboarding-buy')),
+        );
+        expect(find.text('Restore purchases'), findsOneWidget, reason: where);
+        expect(
+          offerLine,
+          platform == TargetPlatform.iOS ? findsNothing : findsOneWidget,
+          reason: where,
+        );
+        for (final line in [
+          find.text('Paid once. Not a subscription.'),
+          if (platform == TargetPlatform.android) offerLine,
+          find.text('Terms'),
+        ]) {
+          expect(
+            tester.getRect(line).bottom,
+            lessThanOrEqualTo(buy.top),
+            reason: '$where: $line',
+          );
+        }
+        if (size.height >= 812) {
+          expect(tester.getSize(picture).height, 180, reason: where);
+        }
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
     testWidgets("in a phone's layout, Pro's buttons leave the trial line and "
         'Terms and Privacy in sight above them (KAP-1049)', (tester) async {
       for (final size in const [Size(400, 760), Size(600, 760)]) {
