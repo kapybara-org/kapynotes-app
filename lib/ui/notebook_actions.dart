@@ -371,7 +371,10 @@ void togglePinnedNotebook(
   );
 }
 
-/// What deleting [folder] does to what is in it, as its alert says: its
+/// What [deleteNotebookWords] says of a notebook with nothing in it.
+const deleteNotebookEmpty = 'It’s empty.';
+
+/// What deleting [folder] does to what is in it, as its toast says: its
 /// notes and notebooks move up to the notebook it sits in, or its notes to
 /// Notes and its notebooks to the top. [notes] are the ones notebooks hold.
 String deleteNotebookWords(FolderTree tree, List<Note> notes, Folder folder) {
@@ -380,7 +383,7 @@ String deleteNotebookWords(FolderTree tree, List<Note> notes, Folder folder) {
   final count = inside.length;
   final nn = held == 1 ? '1 note' : '$held notes';
   final bn = count == 1 ? '1 notebook' : '$count notebooks';
-  if (held == 0 && count == 0) return 'It’s empty.';
+  if (held == 0 && count == 0) return deleteNotebookEmpty;
   if (tree.byId(folder.parentId ?? '') case final parent?) {
     final up = parent.name;
     if (held > 0 && count > 0) {
@@ -404,44 +407,57 @@ String deleteNotebookWords(FolderTree tree, List<Note> notes, Folder folder) {
   ].join(' ');
 }
 
-/// Asks once, then deletes [folder] and offers Undo, which puts it back
-/// with everything that was in it. [onDeleted] runs once it is gone.
-Future<void> confirmDeleteNotebook(
+/// Deletes [folder] and offers Undo, which puts it back with everything
+/// that was in it. On a computer
+/// only Kapy AI's step [ask]s first, and the toast says where its notes
+/// went; elsewhere it always asks. [onDeleted] runs once it is gone.
+Future<void> deleteNotebook(
   BuildContext context,
   FolderStore store,
   List<Note> notes,
   Folder folder, {
   VoidCallback? onDeleted,
-}) => showDialog<void>(
-  context: context,
-  builder: (dialog) => AlertDialog(
-    key: const ValueKey('notebook-delete'),
-    title: Text('Delete “${folder.name}”?'),
-    content: Text(deleteNotebookWords(store.tree, notes, folder)),
-    actions: [
-      QuietTextButton(
-        onPressed: () => Navigator.of(dialog).pop(),
-        child: const Text('Cancel'),
-      ),
-      FilledButton(
-        key: const ValueKey('notebook-delete-confirm'),
-        style: KapyTheme.destructiveButton(dialog),
-        onPressed: () {
-          Navigator.of(dialog).pop();
-          store.delete(folder.id);
-          onDeleted?.call();
-          Toast.show(
-            context,
-            'Deleted “${folder.name}”',
-            action: 'Undo',
-            onAction: () => store.restore(folder.id),
-          );
-        },
-        child: const Text('Delete'),
-      ),
-    ],
-  ),
-);
+  bool ask = false,
+}) async {
+  final words = deleteNotebookWords(store.tree, notes, folder);
+  void delete({required bool asked}) {
+    store.delete(folder.id);
+    onDeleted?.call();
+    Toast.show(
+      context,
+      asked || words == deleteNotebookEmpty
+          ? 'Deleted “${folder.name}”'
+          : 'Deleted “${folder.name}”. $words',
+      action: 'Undo',
+      onAction: () => store.restore(folder.id),
+    );
+  }
+
+  if (!ask && AppPlatform.isDesktop) return delete(asked: false);
+  await showDialog<void>(
+    context: context,
+    builder: (dialog) => AlertDialog(
+      key: const ValueKey('notebook-delete'),
+      title: Text('Delete “${folder.name}”?'),
+      content: Text(words),
+      actions: [
+        QuietTextButton(
+          onPressed: () => Navigator.of(dialog).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          key: const ValueKey('notebook-delete-confirm'),
+          style: KapyTheme.destructiveButton(dialog),
+          onPressed: () {
+            Navigator.of(dialog).pop();
+            delete(asked: true);
+          },
+          child: const Text('Delete'),
+        ),
+      ],
+    ),
+  );
+}
 
 /// The sheet's frame: the grabber, [title] with [end] across from it, then
 /// [children].

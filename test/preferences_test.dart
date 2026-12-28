@@ -250,8 +250,13 @@ void main() {
     expect((LayoutPrefs(store)..load()).hiddenFolderVisible, isFalse);
   });
 
-  test('deleting a note asks by default, and a no survives a launch', () {
+  test('deleting a note asks by default only off a computer, and a no '
+      'survives a launch (KAP-1049)', () {
     final store = _MemoryStore();
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    expect((LayoutPrefs(_MemoryStore())..load()).askBeforeDeleting, isFalse);
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
     final prefs = LayoutPrefs(store)..load();
     expect(prefs.askBeforeDeleting, isTrue);
 

@@ -45,7 +45,6 @@ import 'golden_test.dart'
         goldenTags,
         pumpForGolden;
 import 'kapy_icon_finder.dart';
-import 'support/confirm_buttons.dart';
 import 'test_fonts.dart';
 
 void main() {
@@ -948,22 +947,16 @@ void main() {
       expect(names(work.id), ['Clients', 'Suppliers']);
 
       await choose('delete');
-      expect(find.text('Delete “Office”?'), findsOneWidget);
+      expect(find.byType(AlertDialog), findsNothing, reason: 'Undo is enough');
+      expect(names(null), ['Clients', 'Suppliers']);
+      expect(goldenFolders.tree.folderOf(note.id), isNull);
       expect(
         find.text(
-          'Its note moves to Notes. Its 2 notebooks stay, with their notes, '
-          'under Notebooks.',
+          'Deleted “Office”. Its note moves to Notes. Its 2 notebooks stay, '
+          'with their notes, under Notebooks.',
         ),
         findsOneWidget,
       );
-      expectDestructive(
-        tester,
-        find.byKey(const ValueKey('notebook-delete-confirm')),
-      );
-      await tapKey(tester, 'notebook-delete-confirm');
-      expect(names(null), ['Clients', 'Suppliers']);
-      expect(goldenFolders.tree.folderOf(note.id), isNull);
-      expect(find.text('Deleted “Office”'), findsOneWidget);
 
       await tester.tap(find.text('Undo'));
       await tester.pumpAndSettle();
@@ -2219,7 +2212,6 @@ void main() {
 
       await tapKey(tester, 'page-more');
       await tapKey(tester, 'page-more-delete');
-      await tapKey(tester, 'notebook-delete-confirm');
       expect(goldenFolders.tree.byId(work.id), isNull);
       expect(page(), findsNothing, reason: "the deleted notebook's tab closed");
     });

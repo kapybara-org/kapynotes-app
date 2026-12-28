@@ -175,6 +175,21 @@ void main() {
     );
   });
 
+  testWidgets('on a computer a note shared with others asks before it goes, '
+      'without offering to stop asking', (tester) async {
+    await signIn(tester);
+    await shareBothWays(tester);
+    await pumpShared(tester);
+    expect(prefs.askBeforeDeleting, isFalse);
+
+    await deletePicked(tester, ['Trip budget']);
+    expect(find.text('Delete note?'), findsOneWidget);
+    expect(find.text('Don’t ask again'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('confirm-delete')));
+    await tester.pumpAndSettle();
+    expect(find.text('Moved to Recently deleted'), findsOneWidget);
+  });
+
   testWidgets('a pick of notes shared with you only says they left your '
       'notes', (tester) async {
     await signIn(tester);

@@ -3748,7 +3748,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           _openFolder(folder.id, behind: false);
         }
       case 'delete':
-        unawaited(confirmDeleteNotebook(context, store, _folderNotes, folder));
+        unawaited(deleteNotebook(context, store, _folderNotes, folder));
     }
   }
 
@@ -4608,13 +4608,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Recently deleted on every device it syncs to, and one already there
   /// goes for good, behind [_deleteNow]'s question. A note somebody else
   /// shares with this account only leaves its own notes. A question goes
-  /// first; it offers not to be asked again, and Settings asks it again.
-  Future<void> _deleteNote(String id) async {
+  /// first while the person wants one ([LayoutPrefs.askBeforeDeleting]),
+  /// offering not to be asked again, and on a computer always for a note
+  /// shared with others and for Kapy AI's step ([ask]). Otherwise Undo is
+  /// the way back.
+  Future<void> _deleteNote(String id, {bool ask = false}) async {
     final note = widget.notes.byId(id);
     if (note == null || !_canRemoveNote(note)) return;
     final owner = _sharedBy(note);
     if (note.isTrashed && owner == null) return _deleteNow([id]);
-    if (widget.prefs.askBeforeDeleting) {
+    final always = AppPlatform.isDesktop && (ask || _sharedWithOthers(note));
+    if (always || widget.prefs.askBeforeDeleting) {
       final title = note.name.trim();
       final name = title.isEmpty ? 'this note' : '"$title"';
       final confirmed = await _confirmDelete(
@@ -4626,12 +4630,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   'once they are up to date. $owner and '
                   "everyone it's shared with keep it.",
         action: owner == null ? 'Delete' : 'Remove',
-        canStopAsking: true,
+        canStopAsking: !always,
       );
       if (!confirmed || !mounted) return;
     }
     _forget([id]);
   }
+
+  /// Whether [note] is in a space shared with other people, theirs or this
+  /// account's: deleting it asks first, whatever Settings says.
+  bool _sharedWithOthers(Note note) =>
+      widget.account?.sharing?.spaceOf(note)?.isTeam ?? false;
 
   /// Who owns [note]'s shared space, when that is somebody else. Only they
   /// delete it for everyone; here it only leaves this account's notes.
@@ -4676,14 +4685,26 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _forget(ids);
   }
 
-  /// Deletes picked notes. One goes as its row's Delete does, asking only if
-  /// the reader still wants to be asked; several always ask, with how many.
+  /// Deletes picked notes. One goes as its row's Delete does; several ask,
+  /// with how many, except on a computer when none of them is shared with
+  /// others and the person doesn't want to be asked: those go with Undo.
   Future<void> _deletePicked(List<String> picked) async {
     if (picked.length == 1) return _deleteNote(picked.single);
     final ids = picked
         .where((id) => _canRemoveNote(widget.notes.byId(id)))
         .toList();
     if (ids.isEmpty) return;
+    final shared = ids.any(
+      (id) => switch (widget.notes.byId(id)) {
+        final note? => _sharedWithOthers(note),
+        null => false,
+      },
+    );
+    if (AppPlatform.isDesktop && !shared && !widget.prefs.askBeforeDeleting) {
+      _forget(ids);
+      _picks.clear();
+      return;
+    }
     final removed = _sharedByOthers(ids);
     final theirs = removed == ids.length;
     final confirmed = await _confirmDelete(
@@ -8009,7 +8030,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         unawaited(_openAddNotes(folder));
       case 'delete':
         unawaited(
-          confirmDeleteNotebook(
+          deleteNotebook(
             context,
             store,
             _folderNotes,
@@ -13454,7 +13475,7 @@ class _HomeKapyHost implements KapyHost {
     final id = step.id;
     switch (step.kind) {
       case KapyStepKind.deleteNote when id != null:
-        await _page._deleteNote(id);
+        await _page._deleteNote(id, ask: true);
       case KapyStepKind.hideNote when id != null:
         await _page._hideNote(id);
       case KapyStepKind.shareNote when id != null:
@@ -13463,11 +13484,12 @@ class _HomeKapyHost implements KapyHost {
         final folders = _widget.folders;
         final folder = folders?.tree.byId(id);
         if (folders == null || folder == null) return;
-        await confirmDeleteNotebook(
+        await deleteNotebook(
           _page.context,
           folders,
           _page._folderNotes,
           folder,
+          ask: true,
         );
       case KapyStepKind.deleteTag when id != null:
         final store = _widget.tags;
@@ -13476,7 +13498,7 @@ class _HomeKapyHost implements KapyHost {
             .where((entry) => entry.tag.name.v == id)
             .firstOrNull;
         if (store == null || entry == null) return;
-        await deleteTag(_page.context, store, entry);
+        await deleteTag(_page.context, store, entry, ask: true);
       case KapyStepKind.showHidden:
         if (!_page._hiddenMode) await _page._toggleHiddenNotes();
       case KapyStepKind.signOut:

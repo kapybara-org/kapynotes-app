@@ -2991,7 +2991,7 @@ void main() {
       expect(count(), contains('2'));
     });
 
-    testWidgets('delete asks once, and Undo puts the tag back in place', (
+    testWidgets('delete goes at once, and Undo puts the tag back in place', (
       tester,
     ) async {
       final note = notes.create(body: 'Plans');
@@ -3005,6 +3005,31 @@ void main() {
           tag: ideas,
           count: 1,
         )),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(namesOn(note.id), ['Work']);
+      expect(find.text('Deleted “Ideas”'), findsOneWidget);
+
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(namesOn(note.id), ['Ideas', 'Work']);
+    });
+
+    testWidgets("Kapy AI's delete asks once, and Undo puts the tag back", (
+      tester,
+    ) async {
+      final note = notes.create(body: 'Plans');
+      final ideas = tags.create('Ideas')!;
+      final work = tags.create('Work')!;
+      tags.setTags(note.id, [ideas.id, work.id]);
+      await pumpApp(tester, tags: tags);
+
+      unawaited(
+        deleteTag(tester.element(find.byType(HomePage)), tags, (
+          tag: ideas,
+          count: 1,
+        ), ask: true),
       );
       await tester.pumpAndSettle();
       expect(find.text('Delete “Ideas”?'), findsOneWidget);
@@ -13412,8 +13437,9 @@ void main() {
       expect(notes.archivedNotes.single.title, 'Third');
     });
 
-    testWidgets('moves a note in the archive to Recently deleted, once the '
-        'question is answered', (tester) async {
+    testWidgets('moves a note in the archive to Recently deleted at once', (
+      tester,
+    ) async {
       await openNote(tester, TargetPlatform.macOS);
       for (final note in [...notes.notes]) {
         notes.archive(note.id);
@@ -13429,12 +13455,8 @@ void main() {
         LogicalKeyboardKey.backspace,
       );
 
-      // Nothing has gone, and nothing has been archived twice either.
-      expect(notes.archivedNotes, hasLength(3));
-      expect(find.text('Delete note?'), findsOneWidget);
-
-      await tester.tap(find.byKey(const ValueKey('confirm-delete')));
-      await tester.pumpAndSettle();
+      // It goes to Recently deleted, not archived twice.
+      expect(find.text('Delete note?'), findsNothing);
       expect(
         notes.archivedNotes.map((note) => note.title),
         unorderedEquals(['First', 'Second']),
@@ -13912,9 +13934,7 @@ void main() {
       expect(notes.archivedNotes, hasLength(1));
     });
 
-    testWidgets('asks before it moves an archived note to Recently deleted', (
-      tester,
-    ) async {
+    testWidgets('moves an archived note to Recently deleted', (tester) async {
       await threeNotes(tester);
       for (final note in [...notes.notes]) {
         notes.archive(note.id);
@@ -13929,13 +13949,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Delete note?'), findsNothing);
 
-      await chord(tester);
-
       expect(notes.archivedNotes, hasLength(3));
-      expect(find.text('Delete note?'), findsOneWidget);
 
-      await tester.tap(find.byKey(const ValueKey('confirm-delete')));
-      await tester.pumpAndSettle();
+      await chord(tester);
+      expect(find.text('Delete note?'), findsNothing);
       expect(
         notes.archivedNotes.map((note) => note.title),
         unorderedEquals(['First', 'Second']),
@@ -14048,11 +14065,7 @@ void main() {
       await openNoteActions(tester, third.id);
       await tester.tap(find.byKey(ValueKey('delete-note-${third.id}')));
       await tester.pumpAndSettle();
-
-      // Nothing is gone until the question is answered.
-      expect(notes.archivedNotes, hasLength(3));
-      expect(find.text('Delete note?'), findsOneWidget);
-      await confirm(tester);
+      expect(find.text('Delete note?'), findsNothing);
 
       expect(
         notes.archivedNotes.map((note) => note.title),
@@ -14065,8 +14078,10 @@ void main() {
       expect(notes.tombstones, isEmpty);
     });
 
-    testWidgets('backing out of the question keeps the note', (tester) async {
+    testWidgets('backing out of the question, when asked for, keeps the '
+        'note', (tester) async {
       final archived = await openArchive(tester);
+      prefs.askBeforeDeleting = true;
       await openNoteActions(tester, archived.first.id);
       await tester.tap(
         find.byKey(ValueKey('delete-note-${archived.first.id}')),
@@ -14138,8 +14153,7 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('picked-delete')));
       await tester.pumpAndSettle();
-      expect(find.text('Delete 3 notes?'), findsOneWidget);
-      await confirm(tester);
+      expect(find.text('Delete 3 notes?'), findsNothing);
 
       expect(notes.archivedNotes, isEmpty);
       Toast.debugTimeUp();

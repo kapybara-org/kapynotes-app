@@ -983,11 +983,28 @@ Future<void> showTagActions(
   }
 }
 
-/// Asks once, deletes, and offers Undo, which puts the tag back on the same
-/// notes in the same place.
-Future<void> deleteTag(BuildContext context, TagStore store, TagEntry entry) {
+/// Deletes, and offers Undo, which puts the tag back on the same notes in
+/// the same place. On a computer only Kapy AI's step [ask]s first;
+/// elsewhere it always asks.
+Future<void> deleteTag(
+  BuildContext context,
+  TagStore store,
+  TagEntry entry, {
+  bool ask = false,
+}) async {
   final name = entry.tag.name.v;
-  return showDialog<void>(
+  void delete(BuildContext from) {
+    store.delete(entry.tag.id);
+    Toast.show(
+      from,
+      'Deleted “$name”',
+      action: 'Undo',
+      onAction: () => store.restore(entry.tag.id),
+    );
+  }
+
+  if (!ask && AppPlatform.isDesktop) return delete(context);
+  await showDialog<void>(
     context: context,
     builder: (context) => AlertDialog(
       title: Text('Delete “$name”?'),
@@ -1006,13 +1023,7 @@ Future<void> deleteTag(BuildContext context, TagStore store, TagEntry entry) {
           // The toast goes up from the dialog, whose overlay outlives the
           // menu that asked: that menu may close while the dialog is open.
           onPressed: () {
-            store.delete(entry.tag.id);
-            Toast.show(
-              context,
-              'Deleted “$name”',
-              action: 'Undo',
-              onAction: () => store.restore(entry.tag.id),
-            );
+            delete(context);
             Navigator.of(context).pop();
           },
           child: const Text('Delete'),

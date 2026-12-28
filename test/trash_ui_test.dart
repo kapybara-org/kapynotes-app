@@ -165,15 +165,7 @@ void main() {
       final second = _note('Second');
 
       await _choose(tester, 'Second', 'delete');
-      expect(find.text('Delete note?'), findsOneWidget);
-      expect(
-        find.text(
-          'Moves "Second" to Recently deleted. You can put it back for 30 '
-          'days.',
-        ),
-        findsOneWidget,
-      );
-      await _confirm(tester);
+      expect(find.byType(AlertDialog), findsNothing, reason: 'no question');
 
       expect(find.text('Moved to Recently deleted'), findsOneWidget);
       expect(_row('Second'), findsNothing);
@@ -186,8 +178,12 @@ void main() {
       expect(notes.trashedNotes, isEmpty);
       expect(notes.byId(second.id)!.isArchived, isFalse);
 
+      Toast.debugAnimateLifetimeInTests = true;
+      addTearDown(() => Toast.debugAnimateLifetimeInTests = false);
       await _choose(tester, 'Second', 'delete');
-      await _confirmAndLetNoticeGo(tester);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(Toast.actionLifetime);
+      await tester.pumpAndSettle();
       expect(notes.trashedNotes.single.id, second.id);
       expect(notes.tombstones, isEmpty);
     });

@@ -317,7 +317,7 @@ extension _NotesSection on _SettingsDialogState {
             'Deleted notes wait in Recently deleted for 30 days',
             value: prefs.askBeforeDeleting,
             onChanged: (value) => prefs.askBeforeDeleting = value,
-            byDefault: true,
+            byDefault: !AppPlatform.isDesktop,
             keywords: [
               'ask before deleting notes',
               'delete',
