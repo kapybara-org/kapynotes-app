@@ -952,8 +952,8 @@ void main() {
       expect(goldenFolders.tree.folderOf(note.id), isNull);
       expect(
         find.text(
-          'Deleted “Office”. Its note moves to Notes. Its 2 notebooks stay, '
-          'with their notes, under Notebooks.',
+          'Deleted “Office”. Its notes are in Notes, its notebooks in '
+          'Notebooks.',
         ),
         findsOneWidget,
       );

@@ -371,10 +371,7 @@ void togglePinnedNotebook(
   );
 }
 
-/// What [deleteNotebookWords] says of a notebook with nothing in it.
-const deleteNotebookEmpty = 'It’s empty.';
-
-/// What deleting [folder] does to what is in it, as its toast says: its
+/// What deleting [folder] does to what is in it, as its question says: its
 /// notes and notebooks move up to the notebook it sits in, or its notes to
 /// Notes and its notebooks to the top. [notes] are the ones notebooks hold.
 String deleteNotebookWords(FolderTree tree, List<Note> notes, Folder folder) {
@@ -383,7 +380,7 @@ String deleteNotebookWords(FolderTree tree, List<Note> notes, Folder folder) {
   final count = inside.length;
   final nn = held == 1 ? '1 note' : '$held notes';
   final bn = count == 1 ? '1 notebook' : '$count notebooks';
-  if (held == 0 && count == 0) return deleteNotebookEmpty;
+  if (held == 0 && count == 0) return 'It’s empty.';
   if (tree.byId(folder.parentId ?? '') case final parent?) {
     final up = parent.name;
     if (held > 0 && count > 0) {
@@ -407,6 +404,29 @@ String deleteNotebookWords(FolderTree tree, List<Note> notes, Folder folder) {
   ].join(' ');
 }
 
+/// The toast once [folder] is deleted without a question, short enough for
+/// its two lines: where what was in it is now.
+String deletedNotebookWords(FolderTree tree, List<Note> notes, Folder folder) {
+  final held = tree.notesIn(notes, folder.id).length;
+  final count = tree.childrenOf(folder.id).length;
+  final deleted = 'Deleted “${folder.name}”';
+  if (held == 0 && count == 0) return deleted;
+  final what = switch ((held, count)) {
+    (1, 0) => 'Its note is',
+    (_, 0) => 'Its $held notes are',
+    (0, 1) => 'Its notebook is',
+    (0, _) => 'Its $count notebooks are',
+    _ => 'Its notes and notebooks are',
+  };
+  if (tree.byId(folder.parentId ?? '') case final parent?) {
+    return '$deleted. $what in ${parent.name}.';
+  }
+  if (held > 0 && count > 0) {
+    return '$deleted. Its notes are in Notes, its notebooks in Notebooks.';
+  }
+  return '$deleted. $what in ${held > 0 ? 'Notes' : 'Notebooks'}.';
+}
+
 /// Deletes [folder] and offers Undo, which puts it back with everything
 /// that was in it. On a computer
 /// only Kapy AI's step [ask]s first, and the toast says where its notes
@@ -420,14 +440,13 @@ Future<void> deleteNotebook(
   bool ask = false,
 }) async {
   final words = deleteNotebookWords(store.tree, notes, folder);
+  final deleted = deletedNotebookWords(store.tree, notes, folder);
   void delete({required bool asked}) {
     store.delete(folder.id);
     onDeleted?.call();
     Toast.show(
       context,
-      asked || words == deleteNotebookEmpty
-          ? 'Deleted “${folder.name}”'
-          : 'Deleted “${folder.name}”. $words',
+      asked ? 'Deleted “${folder.name}”' : deleted,
       action: 'Undo',
       onAction: () => store.restore(folder.id),
     );
