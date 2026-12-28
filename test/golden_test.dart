@@ -1210,7 +1210,7 @@ void main() {
         ),
       );
 
-      await mouse.moveTo(const Offset(700, 20));
+      await mouse.moveTo(const Offset(700, 4));
       await tester.pump(EdgeReveal.leaveAfter);
       await tester.pumpAndSettle();
       await expectLater(

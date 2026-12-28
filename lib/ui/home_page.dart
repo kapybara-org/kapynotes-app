@@ -8682,7 +8682,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       child: RevealEdges(
         rail: _focusMode && !_listOverlaid ? _railReveal : null,
         row: _rowHides && !_listOverlaid ? _rowReveal : null,
-        rowHeight: AppControlMetrics.scaleBar(context, PageToolbar.height),
         rowExtent: PageToolbar.extentOf(
           context,
           width: MediaQuery.sizeOf(context).width,

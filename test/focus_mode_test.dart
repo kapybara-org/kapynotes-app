@@ -174,6 +174,16 @@ void main() {
     return mouse;
   }
 
+  /// Rests the pointer at the window's top edge, as long as the row waits.
+  Future<void> restAtTop(
+    WidgetTester tester,
+    TestGesture mouse, {
+    double x = 600,
+  }) async {
+    await mouse.moveTo(Offset(x, 4));
+    await tester.pump(RevealEdges.rest);
+  }
+
   testWidgets(
     'its keys put away the rail, the list, the row and the bar, and bring '
     'back exactly what was there',
@@ -305,6 +315,33 @@ void main() {
   }, variant: TargetPlatformVariant.desktop());
 
   testWidgets(
+    'a pointer passing through the top, as on its way to a Mac\'s menu bar, '
+    'or resting below its thin edge, brings no row',
+    (tester) async {
+      await pump(tester);
+      await press(tester, ShortcutAction.focusMode);
+
+      final mouse = await mouseAt(tester, const Offset(600, 400));
+      await mouse.moveTo(const Offset(600, 4));
+      await tester.pump(const Duration(milliseconds: 100));
+      await mouse.moveTo(const Offset(600, 400));
+      await tester.pump(RevealEdges.rest);
+      await tester.pumpAndSettle();
+      expect(rowShown(tester), isFalse);
+
+      await mouse.moveTo(const Offset(600, RevealEdges.topEdge + 4));
+      await tester.pump(RevealEdges.rest * 2);
+      await tester.pumpAndSettle();
+      expect(rowShown(tester), isFalse);
+
+      await restAtTop(tester, mouse);
+      await tester.pumpAndSettle();
+      expect(rowShown(tester), isTrue);
+    },
+    variant: TargetPlatformVariant.desktop(),
+  );
+
+  testWidgets(
     'pointing at the top brings back the row over the note, which leaves '
     'after the pointer does',
     (tester) async {
@@ -313,7 +350,7 @@ void main() {
       final alone = words(tester);
 
       final mouse = await mouseAt(tester, const Offset(600, 400));
-      await mouse.moveTo(const Offset(600, 20));
+      await restAtTop(tester, mouse);
       await tester.pumpAndSettle();
       expect(rowShown(tester), isTrue);
       expect(rail, findsNothing);
@@ -336,7 +373,7 @@ void main() {
       await pump(tester);
       await press(tester, ShortcutAction.focusMode);
       final mouse = await mouseAt(tester, const Offset(600, 400));
-      await mouse.moveTo(const Offset(600, 20));
+      await restAtTop(tester, mouse);
       await tester.pumpAndSettle();
       expect(rowShown(tester), isTrue);
 
@@ -390,7 +427,7 @@ void main() {
       expect(rail.hitTestable(), findsNothing, reason: 'before it would leave');
       await tester.pumpAndSettle();
 
-      await mouse.moveTo(const Offset(600, 20));
+      await restAtTop(tester, mouse);
       await tester.pumpAndSettle();
       expect(rowShown(tester), isTrue);
       await mouse.moveTo(const Offset(600, 400));
@@ -408,7 +445,7 @@ void main() {
     await pump(tester);
     await press(tester, ShortcutAction.focusMode);
     final mouse = await mouseAt(tester, const Offset(600, 400));
-    await mouse.moveTo(const Offset(600, 20));
+    await restAtTop(tester, mouse);
     await tester.pumpAndSettle();
     expect(rowShown(tester), isTrue);
     await mouse.moveTo(const Offset(600, -20));
@@ -469,7 +506,7 @@ void main() {
     await pump(tester);
     await press(tester, ShortcutAction.focusMode);
     final mouse = await mouseAt(tester, const Offset(600, 400));
-    await mouse.moveTo(const Offset(600, 20));
+    await restAtTop(tester, mouse);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('page-more')));
     await tester.pumpAndSettle();
@@ -514,7 +551,7 @@ void main() {
     await pump(tester);
     await press(tester, ShortcutAction.focusMode);
     final mouse = await mouseAt(tester, const Offset(600, 400));
-    await mouse.moveTo(const Offset(600, 20));
+    await restAtTop(tester, mouse);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('page-more')));
     await tester.pumpAndSettle();
@@ -547,7 +584,7 @@ void main() {
       expect(prefs.focusMode, isTrue);
 
       final mouse = await mouseAt(tester, const Offset(600, 400));
-      await mouse.moveTo(const Offset(600, 20));
+      await restAtTop(tester, mouse);
       await tester.pumpAndSettle();
       final first = find.byKey(const ValueKey('page-show-list'));
       final tooltip = tester.widget<Tooltip>(
@@ -720,7 +757,7 @@ void main() {
     expect(rail, findsOneWidget);
     expect(listOnScreen(tester), isTrue);
     // Off the list, at the top: the rail leaves and the row comes.
-    await mouse.moveTo(const Offset(390, 10));
+    await restAtTop(tester, mouse, x: 390);
     await tester.pump(EdgeReveal.leaveAfter);
     await tester.pumpAndSettle();
     expect(rail, findsNothing);
@@ -743,7 +780,7 @@ void main() {
       expect(calls, [false]);
 
       final mouse = await mouseAt(tester, const Offset(600, 400));
-      await mouse.moveTo(const Offset(600, 20));
+      await restAtTop(tester, mouse);
       await tester.pumpAndSettle();
       expect(calls, [false, true]);
       await mouse.moveTo(const Offset(600, 400));
@@ -1171,7 +1208,7 @@ void main() {
       final before = lineAt(tester, line);
 
       final mouse = await mouseAt(tester, const Offset(600, 400));
-      await mouse.moveTo(const Offset(600, 20));
+      await restAtTop(tester, mouse);
       await tester.pumpAndSettle();
       expect(rowShown(tester), isTrue);
       expect(find.byType(RowEdge), findsOneWidget);
@@ -1488,7 +1525,7 @@ void main() {
         expect(noteHasKeyboard(), isTrue);
 
         // The row brought back at the top.
-        await mouse.moveTo(const Offset(600, 20));
+        await restAtTop(tester, mouse);
         await tester.pumpAndSettle();
         expect(rowShown(tester), isTrue);
         await escape(tester);
@@ -1496,7 +1533,7 @@ void main() {
         expect(prefs.focusMode, isTrue);
 
         // A menu over the window, More's.
-        await mouse.moveTo(const Offset(600, 20));
+        await restAtTop(tester, mouse);
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('page-more')));
         await tester.pumpAndSettle();
