@@ -305,8 +305,8 @@ extension _NotesSection on _SettingsDialogState {
           note: touch
               ? 'A note takes its first tag’s colour. Touch and hold to '
                     'reorder.'
-              : 'A note takes its first tag’s colour. Drag to reorder '
-                    'everywhere. Only you see your tags.',
+              : 'A note takes its first tag’s colour. Drag to reorder. '
+                    'Only you see your tags.',
         ),
       _Group(
         'Deleting',

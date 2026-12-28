@@ -14781,6 +14781,28 @@ void main() {
       );
     });
 
+    testWidgets("Settings search says how to show results: the key, or "
+        "where to choose one when it has none", (tester) async {
+      await pumpApp(tester);
+      await openSettings(tester, section: SettingsSection.notes);
+      final field = find.byKey(const ValueKey('settings-search'));
+      final key = shortcuts.bindingFor(ShortcutAction.toggleResults)!;
+
+      await tester.enterText(field, 'results');
+      await tester.pumpAndSettle();
+      expect(find.text('Press ${key.keycapLabel} on the page'), findsOneWidget);
+
+      shortcuts.clear(ShortcutAction.toggleResults);
+      await tester.enterText(field, '');
+      await tester.pumpAndSettle();
+      await tester.enterText(field, 'results');
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Choose keys for Toggle results in Shortcuts'),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('keeps results beside their lines on phones', (tester) async {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
       addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);

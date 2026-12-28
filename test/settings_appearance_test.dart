@@ -616,6 +616,14 @@ void main() {
       final tags = TagStore(_Store());
       await open(tester, SettingsSection.notes, tags: tags);
       expect(find.text('No tags yet'), findsOneWidget);
+      expect(
+        find.text(
+          'A note takes its first tag’s colour. Drag to reorder. Only you '
+          'see your tags.',
+        ),
+        findsOneWidget,
+        reason: "a note's own tags keep its order, so not everywhere",
+      );
       await tester.ensureVisible(
         find.byKey(const ValueKey('settings-new-tag')),
       );
