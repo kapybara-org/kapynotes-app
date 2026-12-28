@@ -844,6 +844,7 @@ void main() {
 
     test('voices on either track keep it from asking; loudness alone '
         'does not', () async {
+      final started = watch.elapsed;
       await quietly.record(call: _zoom);
       audio.play(const Duration(seconds: 2));
       final voices = <Duration>[];
@@ -855,15 +856,19 @@ void main() {
       }
       // Only a stall longer than [quiet] between two voices could ask.
       for (final at in asks) {
-        timedFrom(at, voices.lastWhere((v) => v < at));
+        timedFrom(at, voices.lastWhere((v) => v < at, orElse: () => started));
       }
       final heard = watch.elapsed;
       final loud = asks.length;
-      for (var i = 0; i < 8; i++) {
+      // Loud right up to the ask: loudness that kept it from asking would
+      // leave it never asking, and a stall only brings the ask sooner.
+      final by = heard + const Duration(seconds: 10);
+      while (asks.length == loud) {
+        if (watch.elapsed > by) fail('a fan kept it from asking');
         await settle(const Duration(milliseconds: 60));
         audio.soundLevel(0.8);
       }
-      final asked = await askedAfter(heard);
+      final asked = asks[loud];
       expect(asks, hasLength(loud + 1), reason: 'a fan is loud, and nobody');
       timedFrom(asked, voices.last);
     });
