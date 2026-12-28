@@ -1966,6 +1966,7 @@ class KapyAiController extends KapyAi {
         files: suggestion.files,
         media: suggestion.media,
         timeTask: _host?.timeTask,
+        dayTask: _host?.dayTask,
         talk: suggestion.talk,
       ),
     ).then((taken) => _made(id, reply, outcome, taken, hold: hold));

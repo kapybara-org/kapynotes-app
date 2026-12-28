@@ -100,6 +100,10 @@ abstract interface class KapyHost {
   /// Gives the open task [words] in the note [noteId] [time], as When does.
   /// False when there's no such task, or no tasks here to time.
   Future<bool> timeTask(String noteId, String words, TaskTime time);
+
+  /// Puts the open task [words] in the note [noteId] on [day] with no hour.
+  /// False when there's no such task, or no tasks here to place.
+  Future<bool> dayTask(String noteId, String words, DateTime day);
 }
 
 /// An action as Kapy AI offers it to a model: its name, and what it does
@@ -183,7 +187,8 @@ List<KapyActionSpec> kapyActionSpecs({
           'and time, copied exactly from their question, "date": '
           '"YYYY-MM-DD", "time": "HH:MM" or null} or null}. A day alone is '
           'enough: when they give no clock time, set "time" to null and never '
-          'ask for one, since the app puts 9:00 on it.',
+          'ask for one. The app puts the task on that day, or at 9:00 when '
+          'they ask to be reminded.',
     ),
     (name: taskNoteAction, about: taskNoteAbout),
     (
@@ -340,6 +345,7 @@ typedef KapyAsked = ({
   List<String> files,
   Future<List<NoteAttachmentRef>> Function() media,
   TimeTask? timeTask,
+  DayTask? dayTask,
   bool talk,
 });
 
@@ -383,6 +389,7 @@ Future<KapyActionsDone> takeKapyActions(
           files: asked.files,
           markdownNote: asked.markdownNote,
           timeTask: asked.timeTask,
+          dayTask: asked.dayTask,
           talk: asked.talk,
         );
         made = (note: note.note, task: note.task);
@@ -417,9 +424,10 @@ Future<KapyActionsDone> takeKapyActions(
 }
 
 /// Adds the task [words] to [note], and gives it the day and time [when]
-/// names in the person's own words, as [makeTaskNote] does: at 9:00 when
-/// they said a day alone, with Remind me on. Without [asked] or a way to
-/// time it, or once that time has gone, the date goes in the task's words.
+/// names in the person's own words, as [makeTaskNote] does: a day alone
+/// puts it on that day with no hour, or at 9:00 with Remind me on when they
+/// asked to be reminded. Without [asked] or a way to place it, or once that
+/// time has gone, the date goes in the task's words.
 Future<_Taken> _addTask(
   Note note,
   String words,
@@ -431,15 +439,24 @@ Future<_Taken> _addTask(
       ? null
       : taskWhenOf(when, asked.question, asked.now, talk: asked.talk).when;
   final timeTask = asked?.timeTask;
-  final (:at, gone: _, :timed) = read == null
-      ? (at: null, gone: false, timed: false)
-      : taskTiming(read, asked!.now, canTime: timeTask != null);
+  final dayTask = asked?.dayTask;
+  final (:at, gone: _, :timed, :onDay) = read == null
+      ? (at: null, gone: false, timed: false, onDay: false)
+      : taskTiming(
+          read,
+          asked!.now,
+          canTime: timeTask != null,
+          canDay: dayTask != null,
+          reminds: asksToBeReminded(asked.question),
+        );
   final added = await run('add_task', {
     'note_id': note.id,
-    'text': at == null || timed ? words : '$words · ${at.label}',
+    'text': at == null || timed || onDay ? words : '$words · ${at.label}',
   });
   if (timed) {
     await timeTask!(note.id, words, TaskTime(at!.day, at.minute!, alert: true));
+  } else if (onDay) {
+    await dayTask!(note.id, words, at!.day);
   }
   return added;
 }

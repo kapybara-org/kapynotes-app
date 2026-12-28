@@ -241,14 +241,16 @@ class TasksController extends ChangeNotifier {
     final at = _stamp();
     final before = tick.before;
     index.update(
-      _placedBack(entry, TaskPlace.of(before), at).copyWith(
-        repeat: entry.repeat,
-        ticks: capTicks({...entry.ticks, dayKey(tick.day): -at}),
-        dot: Stamped(before.dot.v, at),
-        doNow: Stamped(before.doNow.v, at),
-        doneAt: last ? Stamped(null, at) : null,
-        touchedAt: at,
-      ),
+      entry
+          .placedBackAt(TaskPlace.of(before), at)
+          .copyWith(
+            repeat: entry.repeat,
+            ticks: capTicks({...entry.ticks, dayKey(tick.day): -at}),
+            dot: Stamped(before.dot.v, at),
+            doNow: Stamped(before.doNow.v, at),
+            doneAt: last ? Stamped(null, at) : null,
+            touchedAt: at,
+          ),
     );
     await reconcileNow();
   }
@@ -607,16 +609,7 @@ class TasksController extends ChangeNotifier {
   /// so a task that never repeated carries none.
   void setWhen(TaskItem item, TaskTime? time, {required TaskRepeat? repeat}) {
     final at = _stamp();
-    final rule = time == null ? null : repeat;
-    _change(
-      item,
-      (entry) => entry.copyWith(
-        time: Stamped(time, at),
-        day: entry.day.v == null ? null : Stamped(null, at),
-        repeat: entry.repeat.v == rule ? null : Stamped(rule, at),
-        touchedAt: at,
-      ),
-    );
+    _change(item, (entry) => entry.timedAt(time, repeat: repeat, at: at));
   }
 
   /// Puts [item] on [day] with no hour, so it shows in the day's All day,
@@ -634,15 +627,14 @@ class TasksController extends ChangeNotifier {
       return;
     }
     final at = _stamp();
-    _change(item, (entry) {
-      final rule = repeat ?? (keepRepeat ? entry.repeat.v : null);
-      return entry.copyWith(
-        time: Stamped(null, at),
-        day: Stamped(dateOnlyOf(day), at),
-        repeat: entry.repeat.v == rule ? null : Stamped(rule, at),
-        touchedAt: at,
-      );
-    });
+    _change(
+      item,
+      (entry) => entry.onDayAt(
+        day,
+        repeat: repeat ?? (keepRepeat ? entry.repeat.v : null),
+        at: at,
+      ),
+    );
   }
 
   /// Takes [item]'s hour away and keeps it on its day, with its repeat.
@@ -677,26 +669,8 @@ class TasksController extends ChangeNotifier {
   /// day with no hour, or with no date, on every device.
   void restorePlace(TaskItem item, TaskPlace place) {
     final at = _stamp();
-    _change(
-      item,
-      (entry) => _placedBack(entry, place, at).copyWith(touchedAt: at),
-    );
+    _change(item, (entry) => entry.placedBackAt(place, at));
   }
-
-  /// [entry] with [place]'s time, day and repeat again, its time and day
-  /// stamped [at]. A field it never had and that [place] doesn't hold stays
-  /// out of the payload, and the repeat is written only where it differs.
-  static TaskEntry _placedBack(
-    TaskEntry entry,
-    TaskPlace place,
-    int at,
-  ) => entry.copyWith(
-    time: entry.time.at == 0 && place.time == null
-        ? null
-        : Stamped(place.time, at),
-    day: entry.day.at == 0 && place.day == null ? null : Stamped(place.day, at),
-    repeat: entry.repeat.v == place.repeat ? null : Stamped(place.repeat, at),
-  );
 
   /// Gives the open task [words] in the note [noteId] [time], repeating
   /// never: what Kapy AI does for a task it has just written. False when
@@ -708,6 +682,19 @@ class TasksController extends ChangeNotifier {
         .lastOrNull;
     if (item == null) return false;
     setWhen(item, time, repeat: null);
+    return true;
+  }
+
+  /// Puts the open task [words] in the note [noteId] on [day] with no hour,
+  /// repeating never: what Kapy AI does for a task it has just written with
+  /// a day alone. False when the note holds no such task.
+  Future<bool> dayTaskIn(String noteId, String words, DateTime day) async {
+    await reconcileNow();
+    final item = read().open
+        .where((item) => item.note.id == noteId && item.words == words)
+        .lastOrNull;
+    if (item == null) return false;
+    setDay(item, day, keepRepeat: false);
     return true;
   }
 
@@ -910,37 +897,6 @@ class TasksController extends ChangeNotifier {
     }
     notifyListeners();
   }
-}
-
-/// Where a task was on the calendar, for an Undo: its time, or the day it
-/// sat on with no hour, and how it repeated. See
-/// [TasksController.placeOf] and [TasksController.restorePlace].
-@immutable
-class TaskPlace {
-  const TaskPlace({this.time, this.day, this.repeat});
-
-  /// [entry]'s place: its time, its day only while it has no hour
-  /// ([TaskEntry.onDay]), and its repeat.
-  TaskPlace.of(TaskEntry entry)
-    : time = entry.time.v,
-      day = entry.onDay,
-      repeat = entry.repeat.v;
-
-  final TaskTime? time;
-
-  /// The day it sat on with no hour; null when it had a time or no date.
-  final DateTime? day;
-  final TaskRepeat? repeat;
-
-  @override
-  bool operator ==(Object other) =>
-      other is TaskPlace &&
-      other.time == time &&
-      other.day == day &&
-      other.repeat == repeat;
-
-  @override
-  int get hashCode => Object.hash(time, day, repeat);
 }
 
 /// What a repeating task's tick did, for its toast and its Undo.

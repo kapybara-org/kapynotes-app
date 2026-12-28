@@ -8,6 +8,7 @@ import '../mcp/mcp_test_helpers.dart';
 class _Host implements KapyHost {
   final calls = <String>[];
   final times = <TaskTime>[];
+  final days = <DateTime>[];
   bool timesWork = false;
 
   @override
@@ -36,6 +37,13 @@ class _Host implements KapyHost {
   Future<bool> timeTask(String noteId, String words, TaskTime time) async {
     calls.add('time:$words');
     times.add(time);
+    return timesWork;
+  }
+
+  @override
+  Future<bool> dayTask(String noteId, String words, DateTime day) async {
+    calls.add('day-only:$words');
+    days.add(day);
     return timesWork;
   }
 }
@@ -78,6 +86,7 @@ void main() {
     files: const <String>[],
     media: () async => const [],
     timeTask: time ? host.timeTask : null,
+    dayTask: time ? host.dayTask : null,
     talk: talk,
   );
 
@@ -158,13 +167,27 @@ void main() {
       'when': {'words': words, 'date': date, 'time': time},
     };
 
-    test('a day alone is 9:00, with Remind me on', () async {
+    test('a day alone, with no reminder asked for, puts the task on that day '
+        'with no hour (KAP-1034)', () async {
       host.timesWork = true;
       final done = await take(
         [act('add_task', task('Book hotel', 'on Monday', '2026-12-28'))],
         asked: askedAt('Add book hotel to my trip budget on Monday', saturday),
       );
       expect(done.refused, isEmpty);
+      expect(host.days.single, DateTime(2026, 12, 28));
+      expect(host.times, isEmpty, reason: 'no hour nobody asked for');
+      expect(f.notes.byId(f.plain)!.body, contains('Book hotel'));
+      expect(f.notes.byId(f.plain)!.body, isNot(contains('28 Dec')));
+    });
+
+    test('a day alone with "remind me" is 9:00, with Remind me on', () async {
+      host.timesWork = true;
+      final done = await take([
+        act('add_task', task('Book hotel', 'on Monday', '2026-12-28')),
+      ], asked: askedAt('Remind me to book the hotel on Monday', saturday));
+      expect(done.refused, isEmpty);
+      expect(host.days, isEmpty);
       expect(host.times.single.day, DateTime(2026, 12, 28));
       expect(host.times.single.minute, 9 * 60);
       expect(host.times.single.alert, isTrue);
@@ -188,6 +211,23 @@ void main() {
       );
       expect(host.times.single.day, DateTime(2026, 12, 27));
       expect(host.times.single.minute, 18 * 60);
+    });
+
+    test('"remind me" for today once 9:00 has gone is the next whole hour, '
+        'and today alone with no reminder is today with no hour', () async {
+      host.timesWork = true;
+      await take([
+        act('add_task', task('Pack', 'today', '2026-12-26')),
+      ], asked: askedAt('Remind me to pack today', saturday));
+      expect(
+        host.times.single,
+        TaskTime(DateTime(2026, 12, 26), 11 * 60, alert: true),
+      );
+      await take([
+        act('add_task', task('Pack', 'today', '2026-12-26')),
+      ], asked: askedAt('Add pack to my trip budget today', saturday));
+      expect(host.days.single, DateTime(2026, 12, 26));
+      expect(host.times, hasLength(1));
     });
 
     test(
@@ -235,7 +275,7 @@ void main() {
     });
 
     group('in a talk, which reading of the day wins', () {
-      Future<TaskTime> timed(
+      Future<({DateTime day, int? minute})> timed(
         String question,
         Map<String, Object?> when, {
         required bool talk,
@@ -248,7 +288,9 @@ void main() {
             'when': when,
           }),
         ], asked: askedAt(question, saturday, talk: talk));
-        return host.times.last;
+        return host.times.isEmpty
+            ? (day: host.days.last, minute: null)
+            : (day: host.times.last.day, minute: host.times.last.minute);
       }
 
       test('a weekday the talk settled on later is the model\'s day', () async {
@@ -258,7 +300,7 @@ void main() {
           talk: true,
         );
         expect(time.day, DateTime(2027, 1, 18));
-        expect(time.minute, 9 * 60);
+        expect(time.minute, isNull, reason: 'a day alone, no reminder asked');
       });
 
       test(

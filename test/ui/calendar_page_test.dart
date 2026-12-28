@@ -1,7 +1,9 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/calendar/calendar_agenda.dart';
 import 'package:kapy_notes/calendar/calendar_model.dart';
+import 'package:kapy_notes/core/theme.dart' show KapyTheme;
 import 'package:kapy_notes/core/permissions.dart';
 import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/task_board.dart' show TaskItem;
@@ -329,11 +331,14 @@ void main() {
     });
 
     testWidgets('⌘Z on the page takes back the last change to a task\'s '
-        'place while its toast is up', (tester) async {
+        'place while its toast is up, and nothing once a later change showed '
+        'none', (tester) async {
       addTearDown(TaskUndo.debugReset);
       await pumpCalendarPage(tester);
       var undone = 0;
-      TaskUndo.offer(null, 'Time removed', () => undone++);
+      final overlay = tester.state<OverlayState>(find.byType(Overlay).first);
+      TaskUndo.offer(overlay, 'Time removed', () => undone++);
+      await tester.pump();
       await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
       await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
@@ -343,6 +348,50 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
       expect(undone, 1, reason: 'once only');
+
+      TaskUndo.offer(overlay, 'Time removed', () => undone++);
+      await tester.pump();
+      TaskUndo.offer(null, 'Time removed', () => undone++);
+      expect(TaskUndo.pending, isFalse);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await tester.pumpAndSettle();
+      expect(
+        undone,
+        1,
+        reason: 'a change with no toast leaves nothing older for ⌘Z',
+      );
+    }, variant: onMac);
+
+    testWidgets('a repeating task\'s date ahead or tick isn\'t picked up; '
+        'its own row is', (tester) async {
+      final item = boardAgenda().agenda.anytimeOn(calendarToday).first.item;
+      Future<bool> picksUp(AgendaTaskKind kind) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: KapyTheme.dark(),
+            home: CalendarDraggable(
+              drag: TaskDrag(
+                AgendaTask(
+                  item,
+                  time: null,
+                  day: calendarToday,
+                  done: kind == AgendaTaskKind.tick,
+                  kind: kind,
+                ),
+              ),
+              label: item.words,
+              child: Text(item.words),
+            ),
+          ),
+        );
+        return find.byType(Draggable<CalendarDrag>).evaluate().isNotEmpty;
+      }
+
+      expect(await picksUp(AgendaTaskKind.live), isTrue);
+      expect(await picksUp(AgendaTaskKind.ahead), isFalse);
+      expect(await picksUp(AgendaTaskKind.tick), isFalse);
     }, variant: onMac);
 
     test('a refused write changes nothing and says so', () {

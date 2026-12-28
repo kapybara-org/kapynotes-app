@@ -57,6 +57,10 @@ class _Host implements KapyHost {
     calls.add('account');
     return const ['Plan: Pro', 'Signed-in devices: Studio Mac (macos)'];
   }
+
+  @override
+  Future<bool> dayTask(String noteId, String words, DateTime day) async =>
+      false;
 }
 
 void main() {
