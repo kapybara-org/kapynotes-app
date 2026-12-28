@@ -858,6 +858,8 @@ jobs:
       # What a .deb's system update does, from the published repository in
       # clean containers, before the feed moves. The edge may serve the
       # previous InRelease for up to five minutes, so it waits for this one.
+      # The key is copied in as a normal file, as a person's would be: the
+      # package's postinst replaces it, which a read-only mount refuses.
       - name: Check the apt repository
         env:
           VERSION: ${{ needs.verify.outputs.version }}
@@ -865,9 +867,10 @@ jobs:
           set -euo pipefail
           key="$GITHUB_WORKSPACE/repo/packaging/linux/apt/kapynotes-archive-keyring.asc"
           for image in ubuntu:24.04 debian:13; do
-            docker run --rm -v "$key:/usr/share/keyrings/kapynotes-archive-keyring.asc:ro" \
+            docker run --rm -v "$key:/tmp/kapynotes-archive-keyring.asc:ro" \
               -e VERSION="$VERSION" -e DEBIAN_FRONTEND=noninteractive "$image" sh -euc '
                 apt-get update -qq && apt-get install -y -qq ca-certificates >/dev/null
+                install -m 0644 /tmp/kapynotes-archive-keyring.asc /usr/share/keyrings/kapynotes-archive-keyring.asc
                 printf "%s\n" "Types: deb" "URIs: https://dl.kapynotes.com" "Suites: stable" \
                   "Components: main" "Architectures: amd64" \
                   "Signed-By: /usr/share/keyrings/kapynotes-archive-keyring.asc" \
@@ -884,7 +887,7 @@ jobs:
                   sleep 30
                 done
                 [ "$candidate" = "$VERSION" ] || { echo "the repository never offered $VERSION"; exit 1; }
-                apt-get install -y -qq kapynotes >/dev/null
+                apt-get install -y -qq kapynotes >/tmp/install.log 2>&1 || { cat /tmp/install.log; exit 1; }
                 [ "$(dpkg-query -W -f="\${Version}" kapynotes)" = "$VERSION" ]
                 echo "$(. /etc/os-release && echo "$PRETTY_NAME"): apt installs kapynotes $VERSION"
               '
