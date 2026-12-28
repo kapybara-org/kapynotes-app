@@ -395,7 +395,7 @@ void main() {
 
     // A row not picked offers what its right click offers, which picks it.
     final offered = actions('Third').keys.toList();
-    expect(offered, contains('Delete 3 notes…'));
+    expect(offered, contains('Delete 3 notes'));
     await tester.tap(row('Third'), buttons: kSecondaryButton, kind: mouse);
     await tester.pumpAndSettle();
     expect(
