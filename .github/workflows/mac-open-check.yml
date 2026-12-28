@@ -32,7 +32,7 @@ name: Mac open check
 on:
   push:
     branches:
-      - kapy116/mac-check-1391-rel
+      - kapy116/mac-check-1391-copy
 
 permissions:
   actions: read
@@ -368,66 +368,10 @@ jobs:
           if within 20 /tmp/wins | grep -qE "pid=$pid[[:space:]]+layer=0"; then echo "its window is on screen"; else echo "NO WINDOW of pid $pid on screen"; ok=0; fi
           after=$(reports)
           if [ "$before" != "$after" ]; then echo "NEW CRASH REPORT:"; comm -13 <(echo "$before") <(echo "$after"); ok=0; else echo "no crash report"; fi
-          step "1.39.1 checks: setting up"
+          step "second copy checks: setting up"
           after_reports=$(reports)
           r_keycode_2=Tasks; r_keycode_1=Notes
           echo "first open: window $(haswin && echo shown || echo 'NOT SHOWN')" | tee -a "$GITHUB_STEP_SUMMARY"
-          cat > /tmp/login.swift <<'SWIFT'
-          // Opens Kapy Notes as macOS does at login (keyAELaunchedAsLogInItem in its
-          // open event), after integration_test/login_launch_probe.swift, and leaves it
-          // running: watches for the window every few ms for <seconds>, and for new
-          // menu bar items. Prints LOGIN lines.
-          import AppKit
-          let appURL = URL(fileURLWithPath: CommandLine.arguments[1])
-          let seconds = Double(CommandLine.arguments.count > 2 ? CommandLine.arguments[2] : "20") ?? 20
-          let appName = appURL.deletingPathExtension().lastPathComponent
-          let statusLayer = Int(CGWindowLevelForKey(.statusWindow))
-          func say(_ s: String) { print("LOGIN \(s)"); fflush(stdout) }
-          func spin(_ s: Double) { RunLoop.current.run(until: Date().addingTimeInterval(s)) }
-          func num(_ w: [String: Any], _ k: CFString) -> Int? { (w[k as String] as? NSNumber)?.intValue }
-          func items() -> [Int: String] {
-            let all = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] ?? []
-            var o: [Int: String] = [:]
-            for w in all where num(w, kCGWindowLayer) == statusLayer { if let id = num(w, kCGWindowNumber) { o[id] = w[kCGWindowOwnerName as String] as? String ?? "?" } }
-            return o
-          }
-          func mainWindowUp() -> Bool {
-            let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
-            return all.contains { ($0[kCGWindowOwnerName as String] as? String) == appName && num($0, kCGWindowLayer) == 0 && ((($0[kCGWindowBounds as String] as? [String: Any])?["Width"] as? NSNumber)?.intValue ?? 0) >= 200 }
-          }
-          let c = NSWorkspace.OpenConfiguration()
-          c.activates = false
-          c.addsToRecentItems = false
-          let e = NSAppleEventDescriptor(eventClass: AEEventClass(kCoreEventClass), eventID: AEEventID(kAEOpenApplication), targetDescriptor: nil, returnID: AEReturnID(kAutoGenerateReturnID), transactionID: AETransactionID(kAnyTransactionID))
-          e.setParam(NSAppleEventDescriptor(enumCode: OSType(keyAELaunchedAsLogInItem)), forKeyword: AEKeyword(keyAEPropData))
-          c.appleEvent = e
-          let before = items()
-          var app: NSRunningApplication?; var err: String?; var done = false
-          let start = Date()
-          NSWorkspace.shared.openApplication(at: appURL, configuration: c) { a, x in DispatchQueue.main.async { app = a; err = x?.localizedDescription; done = true } }
-          var first: Int?; var last: Int?; var newItems: [Int: String] = [:]; var read = start
-          while Date().timeIntervalSince(start) < seconds {
-            let ms = Int(Date().timeIntervalSince(start) * 1000)
-            if mainWindowUp() { first = first ?? ms; last = ms }
-            if Date().timeIntervalSince(read) >= 0.25 { read = Date(); for (id, o) in items() where before[id] == nil { newItems[id] = o } }
-            if done && app == nil { break }
-            spin(0.004)
-          }
-          if let err = err { say("FAIL the login launch didn't start: \(err)"); exit(1) }
-          if let f = first, let l = last { say("FAIL the window was on screen from \(f) to \(l) ms") } else { say("the window never came on screen in \(Int(seconds)) s") }
-          say("running: \(!(app?.isTerminated ?? true)) as pid \(app?.processIdentifier ?? 0)")
-          say("new menu bar items: \(newItems.isEmpty ? "none" : newItems.map { "\($0.key) of \($0.value)" }.sorted().joined(separator: "; "))")
-          func describe(_ w: [String: Any]) -> String {
-            let b = w[kCGWindowBounds as String] as? [String: Any] ?? [:]
-            let size = "\((b["Width"] as? NSNumber)?.intValue ?? 0)x\((b["Height"] as? NSNumber)?.intValue ?? 0)"
-            let at = "\((b["X"] as? NSNumber)?.intValue ?? 0),\((b["Y"] as? NSNumber)?.intValue ?? 0)"
-            let on = (w[kCGWindowIsOnscreen as String] as? Bool) == true ? "on" : "off"
-            return "layer \(num(w, kCGWindowLayer) ?? -1) \(size) at \(at) \(on) screen"
-          }
-          let mine = (CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] ?? []).filter { ($0[kCGWindowOwnerName as String] as? String) == appName }
-          say("the app's windows: " + mine.map(describe).joined(separator: "; "))
-          SWIFT
-          within 180 xcrun swiftc -O -o /tmp/login /tmp/login.swift && echo "login launcher built" || echo "LOGIN LAUNCHER DID NOT BUILD"
           visible() { osa 'tell application "System Events" to get visible of process "Kapy Notes"'; }
           frontapp() { osa 'tell application "System Events" to get name of first process whose frontmost is true'; }
           pids() { pgrep -x "$exe" | tr '\n' ' '; }
@@ -443,92 +387,12 @@ jobs:
           skipwelcome() { if ax exact Skip >/dev/null; then echo "   welcome screen; Skip"; ax press Skip >/dev/null; sleep 4; fi; }
           dockclick() { osa 'tell application "System Events" to tell process "Dock" to click UI element "Kapy Notes" of list 1'; }
           bar() { screencapture -x -R 560,0,464,24 "$O/$1.png"; }
-          icon() { osa 'tell application "System Events" to tell process "Kapy Notes" to get {position, size} of menu bar item 1 of menu bar 2' 2>&1 | head -1; }
-          loginlaunch() {
-            local tag=$1 out x y w h
-            ( /tmp/login "$app" 20 > /tmp/login-out.txt 2>&1 & )
-            sleep 3; bar "41-$tag-bar-03s"; sleep 5; bar "41-$tag-bar-08s"; sleep 7; bar "41-$tag-bar-15s"; sleep 7; bar "41-$tag-bar-22s"
-            sleep 1; out=$(cat /tmp/login-out.txt); echo "$out"
-            echo "   running: $(pids) | visible: $(visible) | the icon by System Events: $(icon)"
-            shot "41-$tag-at-login"
-            echo "login ($tag): $(echo "$out" | grep -E 'window never|on screen from|running' | sed 's/^LOGIN //' | tr '\n' ';') icon: $(icon)" | tee -a "$GITHUB_STEP_SUMMARY"
-          }
-          iconopen() {
-            local tag=$1 ip x y w h
-            ip=$(icon)
-            if [[ "$ip" =~ ^[0-9-]+,\ [0-9-]+,\ [0-9]+,\ [0-9]+$ ]]; then
-              read x y w h <<<"$(echo "$ip" | tr -d ',')"
-              echo "   clicking the icon at $((x + w / 2)),$((y + h / 2))"; /tmp/ax at $((x + w / 2)) $((y + h / 2)); sleep 3; shot "41-$tag-icon-clicked"
-              o=$(ax find "Open Kapy Notes" | tr "\n" " "); echo "   panel: $o"
-              if [[ "$o" == found* ]]; then read x y w h <<<"$(echo "$o" | sed -E 's/.* at ([0-9-]+),([0-9-]+) ([0-9]+)x([0-9]+).*/\1 \2 \3 \4/')"; /tmp/ax at $((x + w / 2)) $((y + h / 2)); how="a mouse click (CGEvent) on the panel's Open Kapy Notes at $((x + w / 2)),$((y + h / 2))"
-              else
-                echo "   no panel; the icon's menu"; osa 'tell application "System Events" to tell process "Kapy Notes" to perform action "AXShowMenu" of menu bar item 1 of menu bar 2'; sleep 2; shot "41-$tag-icon-menu"
-                osa 'tell application "System Events" to tell process "Kapy Notes" to get name of every menu item of menu 1 of menu bar item 1 of menu bar 2' | cut -c1-200
-                osa 'tell application "System Events" to tell process "Kapy Notes" to click menu item "Open Kapy Notes" of menu 1 of menu bar item 1 of menu bar 2' >/dev/null; how="the menu's Open Kapy Notes"
-              fi
-              if winup 15; then r="window up"; else r="NO WINDOW"; ok=0; fi
-              sleep 2; fp=$(osa 'tell application "System Events" to get unix id of first process whose frontmost is true'); fa=$(frontapp)
-              typed "zqx"; sleep 2; tz=$(ax find "zqx" | head -1); away; shot "41-$tag-opened-from-icon"
-              echo "login ($tag): icon clicked, $how: $r | frontmost $fa (pid $fp; the app is $pid: $([ "$fp" = "$pid" ] && echo ACTIVE || echo 'NOT active')) | typed zqx: $([[ "$tz" == found* ]] && echo 'went into the app' || echo 'NOT in the app')" | tee -a "$GITHUB_STEP_SUMMARY"
-            else
-              echo "login ($tag): NO ICON to click ($ip); the Dock instead" | tee -a "$GITHUB_STEP_SUMMARY"; ok=0
-              dockclick >/dev/null; winup 15 && echo "   Dock click: window up" || echo "   Dock click: NO WINDOW"; shot "41-$tag-dock-click"
-            fi
-          }
 
-          openby() {
-            local how=$1 tag=$2 t0 r
-            t0=$(date +%s)
-            case $how in
-              open) open "$app" ;;
-              Finder) osa "tell application \"Finder\" to open POSIX file \"$app\"" >/dev/null ;;
-              Dock) dockclick >/dev/null ;;
-            esac
-            if winup 40; then r="window shown after $(( $(date +%s) - t0 )) s"; else r="NO WINDOW in 40 s (running: $(pids))"; ok=0; fi
-            sleep 3; away; shot "40-$tag"
-            echo "open by $how ($tag): $r" | tee -a "$GITHUB_STEP_SUMMARY"
-          }
-          defaults write com.apple.dock persistent-apps -array-add "<dict><key>tile-data</key><dict><key>file-data</key><dict><key>_CFURLString</key><string>$app</string><key>_CFURLStringType</key><integer>0</integer></dict></dict></dict>"
-          killall Dock; sleep 6
-
-          step "Opened as a person opens it, clean profile (1.39.1)"
-          front; skipwelcome; front
-          se 'set position of window 1 to {0, 31}'; sleep 1; se 'set size of window 1 to {900, 600}'; sleep 2
-          keys n "command down"; sleep 2; typed "Written in 1.39.1"; sleep 3; bar 40-bar-ordinary
-          for how in open Finder Dock; do quitapp; openby $how clean-$how; done
-          quitapp; openby open clean-again
-
-          step "Started at login, clean profile, Keep running on (1.39.1)"
-          quitapp; loginlaunch clean; iconopen clean
-
-          step "⌘H, Finder and back, ⌃⌘H (1.39.1)"
-          pinclose() {
-            local tag=$1
-            ax find 'Create a Hidden Notes PIN' >/dev/null || { echo "   no PIN dialog"; return; }
-            code 53; sleep 2; ax find 'Create a Hidden Notes PIN' >/dev/null && e1=open || e1=closed
-            [ $e1 = open ] && { /tmp/ax key 53 none; sleep 2; ax find 'Create a Hidden Notes PIN' >/dev/null && e2=open || e2=closed; } || e2=-
-            [ "$e2" = open ] && { c=$(ax find 'Create a Hidden Notes PIN' | head -1); ax click 'PIN' >/dev/null; sleep 1; code 53; sleep 2; ax find 'Create a Hidden Notes PIN' >/dev/null && e3=open || e3=closed; } || e3=-
-            echo "PIN dialog ($tag): System Events Esc: $e1 | CGEvent Esc: $e2 | Esc after a click in the field: $e3" | tee -a "$GITHUB_STEP_SUMMARY"
-            ax find 'Create a Hidden Notes PIN' >/dev/null && { ax xpress Cancel; sleep 2; }
-            ax find 'Create a Hidden Notes PIN' >/dev/null && echo "   the PIN dialog is STILL open after Cancel" || echo "   the PIN dialog is closed"
-          }
-          hcheck() {
-            local tag=$1 v w
-            front; sleep 1; ax click "Written in 1.39.1" >/dev/null; sleep 1
-            keys h "command down"; sleep 3; v=$(visible); w=$(haswin && echo "still on screen" || echo "off screen"); shot "42-$tag-cmd-h"
-            echo "⌘H ($tag): process visible $v, window $w, frontmost $(frontapp)" | tee -a "$GITHUB_STEP_SUMMARY"
-            [ "$v" = false ] || ok=0
-            dockclick >/dev/null; sleep 3; echo "   back from the Dock: visible $(visible), window $(haswin && echo shown || echo 'NOT SHOWN')"
-            front; keys h "command down, control down"; sleep 3; v=$(visible); away; shot "42-$tag-ctrl-cmd-h"
-            echo "⌃⌘H ($tag): process visible $v | $(ax find 'Hidden' | head -1 | cut -c1-100)" | tee -a "$GITHUB_STEP_SUMMARY"
-            pinclose "$tag"
-          }
-          winup 10 >/dev/null; hcheck first
-          osa 'tell application "Finder" to activate' >/dev/null; sleep 3; echo "away: frontmost $(frontapp)"
-          front; sleep 2; echo "back: frontmost $(frontapp)"
-          hcheck after-finder
-
-          step "A second copy from another folder, Finder in front (1.39.1)"
+          step "The first copy in /Applications, not translocated (1.39.1)"
+          quitapp; pkill -x "$exe"; sleep 2; xattr -cr "$app"
+          open "$app"; winup 40 && echo "first copy up with its window" || echo "first copy: NO WINDOW"
+          sleep 4; front; skipwelcome; front; paths
+          echo "first copy path: $(ps -o command= -p $(pgrep -x "$exe" | head -1) | grep -q AppTranslocation && echo TRANSLOCATED || echo 'not translocated')" | tee -a "$GITHUB_STEP_SUMMARY"
           frontpid() { osa 'tell application "System Events" to get unix id of first process whose frontmost is true'; }
           who() { local p; p=$(frontpid); if [ "$p" = "$1" ]; then echo "the first copy"; elif pgrep -x "$exe" | grep -qx "$p"; then echo "the SECOND copy ($p)"; else echo "$(frontapp) ($p)"; fi; }
           other="$HOME/Desktop/Other/Kapy Notes.app"; mkdir -p "$HOME/Desktop/Other"; ditto "$app" "$other"; xattr -cr "$other"
@@ -541,52 +405,33 @@ jobs:
               Finder) osa "tell application \"Finder\" to open POSIX file \"$other\"" >/dev/null ;;
               open-n) open -n "$other" ;;
             esac
-            sleep 1; f1=$(who $first); w1=$(winof $first && echo on || echo off); s1=$(pids); shot "43-$tag-1s"
-            sleep 2; f3=$(who $first); w3=$(winof $first && echo on || echo off); s3=$(pids); shot "43-$tag-3s"
-            sleep 12; f15=$(who $first); w15=$(winof $first && echo on || echo off); away; shot "43-$tag-15s"
+            sleep 1; f1=$(who $first); w1=$(winof $first && echo on || echo off); s1=$(pids); shot "46-$tag-1s"
+            sleep 2; f3=$(who $first); w3=$(winof $first && echo on || echo off); s3=$(pids); shot "46-$tag-3s"
+            sleep 12; f15=$(who $first); w15=$(winof $first && echo on || echo off); away; shot "46-$tag-15s"
             paths; n=$(pgrep -x "$exe" | wc -l | tr -d ' '); ao=$(ax find 'already open' | head -1)
             echo "one copy ($tag, by $how): frontmost 1 s: $f1 / 3 s: $f3 / 15 s: $f15 | first copy's window $w1 / $w3 / $w15 | running at 1 s: $s1, 3 s: $s3, 15 s: $n | first $(kill -0 $first 2>/dev/null && echo alive || echo GONE) | 'already open' $([[ "$ao" == found* ]] && echo SHOWN || echo none)" | tee -a "$GITHUB_STEP_SUMMARY"
             [ "$n" = 1 ] || { ok=0; for p in $(pgrep -x "$exe"); do [ "$p" != "$first" ] && kill $p; done; sleep 2; }
           }
+          lslog() { log show --last ${1:-40s} --style compact --predicate 'process == "Kapy Notes" OR process == "launchservicesd" OR process == "runningboardd"' 2>/dev/null | grep -i -E "kapy|reopen|openApplication|activat" | grep -v -E "vfs.disk-space" | tail -${2:-30} | cut -c1-260; }
           front; winup 5 >/dev/null
           onecopy Finder 1-window-open
           onecopy open-n 2-window-open-n
           front; closewin; echo "after the close button: running $(pids), window $(haswin && echo on || echo off) screen, icon $(icon)"
           onecopy Finder 3-window-closed
+          echo "-- system log around case 3:"; lslog 40s 40
           front; closewin; echo "after the close button: running $(pids), window $(haswin && echo on || echo off) screen"
           onecopy open-n 4-window-closed-open-n
+
+          step "The second copy's binary started directly, the first copy's window closed (1.39.1)"
+          front; closewin; first=$(pgrep -x "$exe" | head -1); echo "first copy $first, window $(winof $first && echo on || echo off)"
+          osa 'tell application "Finder" to activate' >/dev/null; sleep 2
+          ( "$other/Contents/MacOS/Kapy Notes" > /tmp/second.txt 2>&1 & )
+          sleep 1; shot 46-5-direct-1s; sleep 2; shot 46-5-direct-3s; f3=$(who $first); sleep 12; f15=$(who $first); shot 46-5-direct-15s
+          echo "direct: frontmost 3 s: $f3 / 15 s: $f15 | first copy's window $(winof $first && echo on || echo off) | running: $(pids)" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "-- the second copy's own output:"; grep -v -E "^\s*$" /tmp/second.txt | tail -30 | cut -c1-240
+          echo "-- system log:"; lslog 30s 40
+          for p in $(pgrep -x "$exe"); do [ "$p" != "$first" ] && kill $p; done
           rm -rf "$HOME/Desktop/Other"
-
-          step "Keep running in the menu bar off, started at login (1.39.1)"
-          dockclick >/dev/null; winup 10 >/dev/null; front; code 53; sleep 1
-          keys "," "command down"; sleep 4
-          echo "   $(ax press 'keep running in the menu bar' | head -2 | tr '\n' ' ')"; sleep 3; shot 45-keep-running-off; bar 45-bar-keep-running-off
-          echo "   icon now: $(icon)"
-          code 53; sleep 1; quitapp; loginlaunch keep-running-off
-          if winup 5; then echo "keep running off: at login the window came up" | tee -a "$GITHUB_STEP_SUMMARY"; else echo "keep running off: at login NO WINDOW (running: $(pids))" | tee -a "$GITHUB_STEP_SUMMARY"; ok=0; dockclick >/dev/null; winup 10; fi
-          shot 45-keep-running-off-login
-
-          step "Started at login on a 1.39.0 profile (1.39.1)"
-          quitapp; pkill -x "$exe"; sleep 2
-          rm -rf "$app" ~/Library/Containers/com.kapybara.kapynotes 2>&1 | tail -2
-          within 300 curl -fsSL -o /tmp/k139.dmg https://dl.kapynotes.com/downloads/KapyNotes-1.39.0.dmg && ls -l /tmp/k139.dmg
-          m0=$(within 120 hdiutil attach -nobrowse /tmp/k139.dmg | awk -F'\t' '/\/Volumes\//{print $NF}' | tail -1)
-          ditto "$m0/Kapy Notes.app" "$app"; hdiutil detach "$m0" -quiet || true; xattr -cr "$app"
-          echo "installed: $(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")"
-          open "$app"; winup 40 && echo "1.39.0 up with its window" || echo "1.39.0: no window"
-          sleep 5; front; skipwelcome; front
-          se 'set position of window 1 to {0, 31}'; sleep 1; se 'set size of window 1 to {900, 600}'; sleep 2
-          keys n "command down"; sleep 2; typed "Kept from 1.39.0"; sleep 4; bar 44-bar-1.39.0; shot 44-1.39.0-note
-          echo "-- the same Open Kapy Notes on 1.39.0, its window closed"; front; closewin; osa 'tell application "Finder" to activate' >/dev/null; sleep 2; iconopen 1.39.0
-          quitapp
-          m1=$(within 120 hdiutil attach -nobrowse "$dmg" | awk -F'\t' '/\/Volumes\//{print $NF}' | tail -1)
-          rm -rf "$app"; ditto "$m1/Kapy Notes.app" "$app"; hdiutil detach "$m1" -quiet || true; xattr -cr "$app"
-          echo "installed: $(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist") ($(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Contents/Info.plist"))"
-          openby open v139-open
-          n1=$(ax find 'Kept from 1.39.0' | head -1); echo "1.39.0 profile: note $([[ "$n1" == found* ]] && echo kept || echo MISSING), welcome $(ax exact 'Get started' >/dev/null && echo BACK || echo none)" | tee -a "$GITHUB_STEP_SUMMARY"
-          for how in Finder Dock open; do quitapp; openby $how v139-$how; done
-          quitapp; loginlaunch v139; iconopen v139
-          after=$(reports); [ "$after_reports" != "$after" ] && { echo "CRASH REPORT during the checks:"; comm -13 <(echo "$after_reports") <(echo "$after"); ok=0; }
           pkill -x "$exe"; sleep 3; save_logs; logs_saved=0
 
           if [ "$SIGNED" = yes ]; then
