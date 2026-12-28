@@ -1,0 +1,107 @@
+# One-off for 1.39.1 (KAPY-303), never merged: a real turn of an iPhone 17
+# and an iPad on iOS 27.2, with AXe 2.3.0 turning the simulator, which the
+# Phones run can't do. Runs only on a push to kapy303/turn-1391.
+name: Turn check
+on:
+  push:
+    branches: ['kapy303/turn-1391']
+permissions:
+  contents: read
+env:
+  FLUTTER_VERSION: '3.50.4'
+jobs:
+  ios:
+    runs-on: xcode-27
+    timeout-minutes: 90
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Create an iPhone 17 and an iPad on iOS 27.2
+        id: sims
+        run: |
+          set -euo pipefail
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+          rt=com.apple.CoreSimulator.SimRuntime.iOS-27-2
+          ipad_type=$(xcrun simctl list runtimes -j | python3 -c '
+          import json, sys
+          rt = next(r for r in json.load(sys.stdin)["runtimes"] if r["identifier"] == sys.argv[1])
+          pads = [d["name"] for d in rt["supportedDeviceTypes"] if d["name"].startswith("iPad")]
+          print(next((n for n in pads if n.startswith("iPad Air 11")), None) or next((n for n in pads if n.startswith("iPad (")), None) or pads[0])
+          ' "$rt")
+          echo "iPad: $ipad_type"
+          phone=$(xcrun simctl create turn-iphone "iPhone 17" "$rt")
+          ipad=$(xcrun simctl create turn-ipad "$ipad_type" "$rt")
+          xcrun simctl boot "$phone" >/dev/null 2>&1 &
+          xcrun simctl boot "$ipad" >/dev/null 2>&1 &
+          echo "phone=$phone" >> "$GITHUB_OUTPUT"
+          echo "ipad=$ipad" >> "$GITHUB_OUTPUT"
+
+      - uses: ./.github/actions/flutter
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+
+      - run: flutter pub get --enforce-lockfile
+
+      - run: bash tool/ci/gemma_natives.sh ios_sim_arm64
+
+      - name: Wait for both
+        env:
+          PHONE: ${{ steps.sims.outputs.phone }}
+          IPAD: ${{ steps.sims.outputs.ipad }}
+        run: |
+          xcrun simctl bootstatus "$PHONE" -b
+          xcrun simctl bootstatus "$IPAD" -b
+          xcrun simctl list devices booted
+
+      - name: Install AXe 2.3.0
+        env:
+          PHONE: ${{ steps.sims.outputs.phone }}
+          IPAD: ${{ steps.sims.outputs.ipad }}
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/axe.tar.gz" https://github.com/cameroncooke/AXe/releases/download/v2.3.0/AXe-macOS-v2.3.0-universal.tar.gz
+          echo "30ce35792b98bf65374383ff68c764a55241402b4948f8bf660b156ddcb0357a  $RUNNER_TEMP/axe.tar.gz" | shasum -a 256 -c -
+          mkdir "$RUNNER_TEMP/axe"
+          tar -xzf "$RUNNER_TEMP/axe.tar.gz" -C "$RUNNER_TEMP/axe"
+          echo "$RUNNER_TEMP/axe" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/axe/axe" --version
+          for udid in "$PHONE" "$IPAD"; do
+            for _ in 1 2 3; do
+              "$RUNNER_TEMP/axe/axe" describe-ui --udid "$udid" >/dev/null && break
+              sleep 5
+            done
+            "$RUNNER_TEMP/axe/axe" displays --udid "$udid" || true
+          done
+
+      - name: Turn the iPhone
+        env:
+          KAPYNOTES_DEVICE_SHOTS: ${{ steps.sims.outputs.phone }}
+        run: |
+          set -o pipefail
+          mkdir -p build/screenshots
+          flutter drive --no-pub --driver test_driver/turn_1391_driver.dart \
+            --target integration_test/turn_1391_test.dart -d "$KAPYNOTES_DEVICE_SHOTS" \
+            --dart-define=KAPYNOTES_SYNC=false \
+            --dart-define=KAPYNOTES_DEVICE_SHOTS="$KAPYNOTES_DEVICE_SHOTS" 2>&1 | tee build/screenshots/drive-iphone.log
+
+      - name: Turn the iPad
+        if: ${{ !cancelled() }}
+        env:
+          KAPYNOTES_DEVICE_SHOTS: ${{ steps.sims.outputs.ipad }}
+        run: |
+          set -o pipefail
+          mkdir -p build/screenshots
+          flutter drive --no-pub --driver test_driver/turn_1391_driver.dart \
+            --target integration_test/turn_1391_test.dart -d "$KAPYNOTES_DEVICE_SHOTS" \
+            --dart-define=KAPYNOTES_SYNC=false \
+            --dart-define=KAPYNOTES_DEVICE_SHOTS="$KAPYNOTES_DEVICE_SHOTS" 2>&1 | tee build/screenshots/drive-ipad.log
+
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: turn-screenshots
+          path: build/screenshots/
+          if-no-files-found: error
