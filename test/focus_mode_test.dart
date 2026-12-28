@@ -16,6 +16,8 @@ import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/rates.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
+import 'package:kapy_notes/data/task_library.dart';
+import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/ui/command_menu.dart';
 import 'package:kapy_notes/ui/editor/note_field.dart';
 import 'package:kapy_notes/ui/editor/note_find.dart' show NoteFindBar;
@@ -80,6 +82,7 @@ void main() {
     bool listShown = true,
     bool fresh = true,
     String body = 'Groceries\nMilk and bread',
+    TaskLibrary? tasks,
   }) async {
     AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
@@ -102,6 +105,7 @@ void main() {
         rates: RatesRepository(store),
         prefs: prefs,
         shortcuts: shortcuts,
+        tasks: tasks,
       ),
     );
     await tester.pumpAndSettle();
@@ -1317,6 +1321,60 @@ void main() {
         expect(rowShown(tester), isTrue);
       }, variant: TargetPlatformVariant.desktop());
     }
+
+    testWidgets(
+      'in Tasks the pair is part of the page: with "Which is more important?" '
+      'showing, Esc closes Add a task, the next Esc ends Focus mode, and no '
+      'task changes',
+      (tester) async {
+        await notes.load();
+        final library = TaskLibrary(
+          notes: notes,
+          store: store,
+          storage: MemoryDocStorage(),
+        );
+        await library.load();
+        notes.create(body: 'Tasks\n☐ Call Arjun\n☐ Book the room');
+        await library.reconcileNow();
+        await pump(tester, tasks: library);
+        await press(tester, ShortcutAction.showTasks);
+        await press(tester, ShortcutAction.focusMode);
+
+        final question = find.text('Which is more important?');
+        final adding = find.text('Description');
+        final pair = find.byKey(const ValueKey('tasks-pair-left'));
+        expect(question, findsOneWidget);
+        expect(adding, findsOneWidget, reason: 'Add a task has the keys');
+        String tasksNow() => [
+          for (final entry in library.index.entries)
+            '${entry.anchor} ${entry.doNow.v} ${entry.doNow.at}',
+        ].join('\n');
+        final before = tasksNow();
+        expect(library.chosenOver, isNull);
+        expect(find.text('esc'), findsNothing, reason: 'no key names esc');
+
+        await escape(tester);
+        expect(adding, findsNothing);
+        expect(prefs.focusMode, isTrue);
+        expect(question, findsOneWidget);
+
+        await escape(tester);
+        expect(prefs.focusMode, isFalse);
+        expect(rail, findsOneWidget);
+        expect(question, findsOneWidget);
+        expect(pair, findsOneWidget);
+        expect(library.chosenOver, isNull);
+        expect(tasksNow(), before);
+        expect(library.index.entries.where((entry) => entry.doNow.v), isEmpty);
+
+        // With Focus mode off, the pair's esc is as in 1.38.0: it stops
+        // choosing.
+        expect(await escape(tester), isTrue);
+        expect(question, findsNothing);
+        expect(library.chosenOver, isNotNull);
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
 
     testWidgets(
       'with Focus mode off, Esc does and passes on what it did before: in '

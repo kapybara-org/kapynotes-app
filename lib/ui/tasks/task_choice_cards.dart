@@ -1437,6 +1437,7 @@ class TaskReviewCard extends StatelessWidget {
     required this.onStop,
     this.phone = false,
     this.keysWork = true,
+    this.escStops = true,
   });
 
   final TaskItem item;
@@ -1460,6 +1461,10 @@ class TaskReviewCard extends StatelessWidget {
 
   /// Whether ← → and esc answer, which they don't while a field has the keys.
   final bool keysWork;
+
+  /// Whether esc is Stop's, which it isn't in Focus mode: there it turns the
+  /// mode off, so Stop shows no key.
+  final bool escStops;
 
   @override
   Widget build(BuildContext context) {
@@ -1576,7 +1581,7 @@ class TaskReviewCard extends StatelessWidget {
               key: const ValueKey('tasks-review-stop'),
               label: 'Stop',
               semantics: 'Stop going through old tasks',
-              keyLabel: keys ? 'esc' : null,
+              keyLabel: keys && escStops ? 'esc' : null,
               onPressed: onStop,
               phone: phone,
             ),

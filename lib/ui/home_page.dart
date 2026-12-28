@@ -8361,6 +8361,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             onStartEarly: _tasksMode
                 ? () => _tasksPage.currentState?.startEarly() ?? false
                 : null,
+            inFocusMode: _focusMode,
             onSearch: _openCommandMenu,
             onFindInNote: _tasksMode || _calendarMode
                 ? null
@@ -10088,6 +10089,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           onShowInCalendar: _calendars == null ? null : _openCalendarAt,
           key: _tasksPage,
           prefs: widget.prefs,
+          inFocusMode: _focusMode,
           controller: tasks,
           filter: filter,
           addFocus: _taskAddFocus,
@@ -12989,6 +12991,7 @@ class _DesktopShortcuts extends StatelessWidget {
     this.onKeepChoice,
     this.onTakeNext,
     this.onStartEarly,
+    required this.inFocusMode,
     required this.onSearch,
     required this.onFindInNote,
     required this.onNewTask,
@@ -13044,6 +13047,7 @@ class _DesktopShortcuts extends StatelessWidget {
     final action = switch (event.logicalKey) {
       LogicalKeyboardKey.arrowLeft => onKeepChoice,
       LogicalKeyboardKey.arrowRight => onTakeNext,
+      LogicalKeyboardKey.escape when inFocusMode => null,
       LogicalKeyboardKey.escape ||
       LogicalKeyboardKey.enter ||
       LogicalKeyboardKey.numpadEnter => onStartEarly,
@@ -13073,6 +13077,11 @@ class _DesktopShortcuts extends StatelessWidget {
   final bool Function()? onKeepChoice;
   final bool Function()? onTakeNext;
   final bool Function()? onStartEarly;
+
+  /// Whether the window is in Focus mode, where the pair is part of the page
+  /// and esc is the mode's: it goes on to [EscapeLast] and never stops
+  /// choosing.
+  final bool inFocusMode;
   final VoidCallback onSearch;
 
   /// Null where no note is in front of the reader, such as on Tasks.

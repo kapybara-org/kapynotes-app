@@ -67,6 +67,7 @@ void main() {
     double textScale = 1,
     Size? size,
     Widget? above,
+    bool inFocusMode = false,
   }) async {
     await tester.binding.setSurfaceSize(
       size ?? (phone ? const Size(393, 852) : const Size(900, 1000)),
@@ -85,6 +86,7 @@ void main() {
         onFilter: onFilter,
         newTaskShortcut: '⌘N',
         phone: phone,
+        inFocusMode: inFocusMode,
       ),
     );
     await tester.pumpWidget(
@@ -1226,6 +1228,27 @@ void main() {
         find.byKey(const ValueKey('task-row-picked')),
         findsNWidgets(picks.length),
       );
+    });
+
+    testWidgets("in Focus mode, where esc turns the mode off, Stop on old "
+        "tasks doesn't name esc as its key", (tester) async {
+      await setUpTasks(tester, list(4));
+      clock = clock.add(const Duration(days: 15));
+      await tasks.reconcileNow();
+      final stop = find.byKey(const ValueKey('tasks-review-stop'));
+      Finder esc() => find.descendant(of: stop, matching: find.text('esc'));
+
+      await pumpScreen(tester);
+      await tester.tap(find.byKey(const ValueKey('tasks-old-offer')));
+      await settle(tester);
+      expect(esc(), findsOneWidget);
+
+      await pumpScreen(tester, inFocusMode: true);
+      expect(stop, findsOneWidget);
+      expect(esc(), findsNothing);
+
+      await pumpScreen(tester);
+      expect(esc(), findsOneWidget);
     });
 
     testWidgets('old tasks ask nothing on their rows; one line offers to go '

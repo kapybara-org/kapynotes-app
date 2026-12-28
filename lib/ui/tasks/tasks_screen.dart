@@ -112,10 +112,15 @@ class TasksScreen extends StatefulWidget {
     this.onNoteShown,
     this.onNoteMenu,
     required this.prefs,
+    this.inFocusMode = false,
   });
 
   /// Where this device keeps when old tasks were last gone through.
   final LayoutPrefs prefs;
+
+  /// Whether the window is in Focus mode, where esc turns the mode off and
+  /// never stops going through old tasks, so Stop doesn't offer it.
+  final bool inFocusMode;
 
   /// A window's note beside the list: Show note in the bar, the note's name
   /// there, and a task's mark open it, at the task. Null leaves it out, and
@@ -1568,6 +1573,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
                 canChange: _tasks.canEdit(item.note),
                 phone: phone,
                 keysWork: !_typing,
+                escStops: !widget.inFocusMode,
                 onKeep: _keepOld,
                 onRemove: () => unawaited(_removeOld()),
                 onUndo: _review!.past.isEmpty
