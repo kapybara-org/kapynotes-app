@@ -13,6 +13,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../calendar/agenda_fixtures.dart';
 import '../calendar/calendar_fakes.dart';
+import '../support/whole_words.dart';
 import '../test_fonts.dart';
 import 'calendar_harness.dart';
 
@@ -127,6 +128,27 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(strip(tester), [7, 8, 9, 10, 11, 12, 13]);
+    }, variant: onPhones);
+
+    testWidgets("at the largest text, the week, the day's meetings, the "
+        'month and the way between them keep their words whole', (
+      tester,
+    ) async {
+      // A phone's largest text, with Kapy Notes' own Large on top.
+      tester.platformDispatcher.textScaleFactorTestValue = 3.1 * 1.2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final source = await boardSource(tester);
+      await pumpPhoneCalendar(tester, source: source);
+      expect(find.text('in 20 min'), findsOneWidget);
+      expect(find.text('Anytime'), findsOneWidget);
+      expect(cutWords(tester), isEmpty);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(key('phone-calendar-month'));
+      await tester.pumpAndSettle();
+      expect(key('phone-calendar-month-grid'), findsOneWidget);
+      expect(cutWords(tester), isEmpty);
+      expect(tester.takeException(), isNull);
     }, variant: onPhones);
 
     testWidgets('the month opens from its name over the day, and closes once '

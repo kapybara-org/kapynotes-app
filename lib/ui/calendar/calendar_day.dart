@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -132,14 +133,23 @@ class CalendarDay extends StatelessWidget {
   final double bottom;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      LayoutBuilder(builder: (context, box) => _list(context, box.maxWidth));
+
+  Widget _list(BuildContext context, double width) {
     final palette = context.palette;
     final region = CalendarRegion.of(context);
-    final labelWidth = region.use24Hour
-        ? style.labelWidth24
-        : style.labelWidth12;
     final today = sameDay(day, now);
     final list = AgendaDay.of(agenda, day, events);
+    final labelWidth = _labelWidth(context, style, [
+      if (list.allDay.isNotEmpty || list.allDayTasks.isNotEmpty) 'All day',
+      if (list.anytime.isNotEmpty) 'Anytime',
+      for (final item in list.timed) region.time(item.at),
+      region.time(now),
+    ], least: region.use24Hour ? style.labelWidth24 : style.labelWidth12);
+    // At the largest text, where the times would take over a third of the
+    // line, each stands over what's on it and leaves it the whole line.
+    final stacked = labelWidth > (width - 2 * style.inset) / 3;
     final notes = style.forPhone ? list.notes : const <AgendaNote>[];
     final empty = list.empty && notes.isEmpty;
     final soon = list.soonAfter(now);
@@ -148,7 +158,7 @@ class CalendarDay extends StatelessWidget {
 
     final head = Padding(
       padding: EdgeInsets.fromLTRB(inset, style.forPhone ? 18 : 16, inset, 4),
-      child: Row(
+      child: Wrap(
         spacing: 8,
         children: [
           Text(
@@ -181,13 +191,16 @@ class CalendarDay extends StatelessWidget {
 
     Widget slot(String? label, double top, Widget child) => _Slot(
       label: label,
-      width: labelWidth,
+      width: stacked ? null : labelWidth,
       top: top,
       style: style,
       child: child,
     );
-    Widget nowLine() =>
-        _NowLine(label: region.time(now), width: labelWidth, style: style);
+    Widget nowLine() => _NowLine(
+      label: region.time(now),
+      width: stacked ? null : labelWidth,
+      style: style,
+    );
 
     Iterable<Widget> notesOf(CalendarEvent event) => [
       for (final note in agenda.notesOfMeeting(event))
@@ -313,6 +326,36 @@ class CalendarDay extends StatelessWidget {
   }
 }
 
+/// The first column's width: [least], or wider where the reader's text size
+/// would cut one of [labels].
+double _labelWidth(
+  BuildContext context,
+  CalendarDayStyle style,
+  List<String> labels, {
+  required double least,
+}) {
+  var widest = least;
+  for (final label in labels) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: label,
+        style: style.text(
+          style.label,
+          const Color(0xFF000000),
+          weight: AppWeight.medium,
+          tabular: true,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    widest = math.max(widest, painter.width.ceilToDouble() + 1);
+    painter.dispose();
+  }
+  return widest;
+}
+
 /// One line of the day: a time, or a word, in the first column, and what's
 /// on it.
 class _Slot extends StatelessWidget {
@@ -325,7 +368,9 @@ class _Slot extends StatelessWidget {
   });
 
   final String? label;
-  final double width;
+
+  /// The first column's width, or null where the label stands over [child].
+  final double? width;
   final double top;
   final CalendarDayStyle style;
   final Widget child;
@@ -334,34 +379,38 @@ class _Slot extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final label = this.label;
+    final width = this.width;
+    final words = label == null
+        ? null
+        : Text(
+            label,
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.fade,
+            style: style.text(style.label, palette.textTertiary, tabular: true),
+          );
     return Padding(
       padding: EdgeInsets.fromLTRB(style.inset, 3, style.inset, 3),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 8,
-        children: [
-          SizedBox(
-            width: width,
-            child: Padding(
-              padding: EdgeInsets.only(top: top),
-              child: label == null
-                  ? null
-                  : Text(
-                      label,
-                      maxLines: 1,
-                      softWrap: false,
-                      overflow: TextOverflow.fade,
-                      style: style.text(
-                        style.label,
-                        palette.textTertiary,
-                        tabular: true,
-                      ),
-                    ),
+      child: width == null
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 4,
+              children: [?words, child],
+            )
+          : Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 8,
+              children: [
+                SizedBox(
+                  width: width,
+                  child: Padding(
+                    padding: EdgeInsets.only(top: top),
+                    child: words,
+                  ),
+                ),
+                Expanded(child: child),
+              ],
             ),
-          ),
-          Expanded(child: child),
-        ],
-      ),
     );
   }
 }
@@ -375,7 +424,7 @@ class _NowLine extends StatelessWidget {
   });
 
   final String label;
-  final double width;
+  final double? width;
   final CalendarDayStyle style;
 
   @override
@@ -460,18 +509,36 @@ class CalendarDayMeeting extends StatelessWidget {
           borderRadius: BorderRadius.circular(AppRadii.group),
         ),
         clipBehavior: Clip.antiAlias,
-        child: IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Container(width: 3, color: past ? color.withAlpha(0x80) : color),
-              Expanded(
-                child: Padding(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: style.forPhone ? 12 : 10,
-                    vertical: style.meetingPad,
-                  ),
-                  child: Column(
+        child: Stack(
+          children: [
+            Padding(
+              padding: EdgeInsetsDirectional.fromSTEB(
+                3 + (style.forPhone ? 12 : 10),
+                style.meetingPad,
+                style.forPhone ? 12 : 10,
+                style.meetingPad,
+              ),
+              child: LayoutBuilder(
+                builder: (context, box) {
+                  final soonStyle = style.text(
+                    style.line,
+                    palette.textSecondary,
+                    weight: AppWeight.medium,
+                    tabular: true,
+                  );
+                  final soonWords = inMinutes(start.difference(now));
+                  // Where "in 20 min" would take more than half the
+                  // line, it stands on a line of its own.
+                  final soonApart =
+                      soon &&
+                      !calendarFits(
+                        context,
+                        soonWords,
+                        soonStyle,
+                        box.maxWidth / 2,
+                      );
+                  final soonText = Text(soonWords, style: soonStyle);
+                  return Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     spacing: 2,
                     children: [
@@ -492,18 +559,10 @@ class CalendarDayMeeting extends StatelessWidget {
                               ),
                             ),
                           ),
-                          if (soon)
-                            Text(
-                              inMinutes(start.difference(now)),
-                              style: style.text(
-                                style.line,
-                                palette.textSecondary,
-                                weight: AppWeight.medium,
-                                tabular: true,
-                              ),
-                            ),
+                          if (soon && !soonApart) soonText,
                         ],
                       ),
+                      if (soonApart) soonText,
                       Text(
                         line,
                         maxLines: 1,
@@ -515,11 +574,18 @@ class CalendarDayMeeting extends StatelessWidget {
                         ),
                       ),
                     ],
-                  ),
-                ),
+                  );
+                },
               ),
-            ],
-          ),
+            ),
+            PositionedDirectional(
+              start: 0,
+              top: 0,
+              bottom: 0,
+              width: 3,
+              child: ColoredBox(color: past ? color.withAlpha(0x80) : color),
+            ),
+          ],
         ),
       ),
     );
@@ -782,36 +848,57 @@ class CalendarNoteRow extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           spacing: 4,
           children: [
-            Row(
-              spacing: 6,
-              children: [
-                Expanded(
-                  child: Text(
-                    note.note.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: chromeStyle(
-                      size: phone ? 15 : 14,
-                      line: phone ? 20 : 18,
-                      weight: AppWeight.medium,
-                      color: palette.textPrimary,
-                    ),
-                  ),
-                ),
-                if (note.reminds) const ReminderBell(),
-                Text(
-                  time == null
-                      ? region.time(note.note.updatedAt.toLocal())
-                      : region.minute(time.minute),
+            LayoutBuilder(
+              builder: (context, box) {
+                final when = time == null
+                    ? region.time(note.note.updatedAt.toLocal())
+                    : region.minute(time.minute);
+                final whenStyle = chromeStyle(
+                  size: small.$1,
+                  line: small.$2,
+                  weight: AppWeight.regular,
+                  color: palette.textTertiary,
+                  tabular: true,
+                );
+                final title = Text(
+                  note.note.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: chromeStyle(
-                    size: small.$1,
-                    line: small.$2,
-                    weight: AppWeight.regular,
-                    color: palette.textTertiary,
-                    tabular: true,
+                    size: phone ? 15 : 14,
+                    line: phone ? 20 : 18,
+                    weight: AppWeight.medium,
+                    color: palette.textPrimary,
                   ),
-                ),
-              ],
+                );
+                final marks = [
+                  if (note.reminds) const ReminderBell(),
+                  Text(when, style: whenStyle),
+                ];
+                // Where the time would take more than half the line, it
+                // goes under the title.
+                if (!calendarFits(context, when, whenStyle, box.maxWidth / 2)) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 4,
+                    children: [
+                      title,
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 6,
+                        children: marks,
+                      ),
+                    ],
+                  );
+                }
+                return Row(
+                  spacing: 6,
+                  children: [
+                    Expanded(child: title),
+                    ...marks,
+                  ],
+                );
+              },
             ),
             if (highlight.isNotEmpty)
               Text(
