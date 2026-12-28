@@ -609,6 +609,48 @@ void main() {
       );
     });
 
+    testWidgets('a phone keeps the main button in one place on every step, '
+        'so a second tap there never lands on Not now (KAP-1049)', (
+      tester,
+    ) async {
+      for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
+        final store = MemoryStore();
+        await _launch(
+          tester,
+          store,
+          size: _iPhone,
+          platform: platform,
+          account: _signedOut(store, purchases: FakePurchaseStore()),
+        );
+        final where = tester.getRect(_primary);
+        final steps = <String>[];
+        Future<void> same(String step, Finder main) async {
+          steps.add(step);
+          expect(tester.getRect(main), where, reason: '$step, $platform');
+        }
+
+        await same('Welcome', _primary);
+        await _tap(tester, _primary);
+        await same('Make it yours', _primary);
+        await _tap(tester, _primary);
+        expect(find.text('Bring your notes'), findsOneWidget);
+        await same('Bring your notes', _primary);
+        final notNow = find.byKey(const ValueKey('onboarding-not-now'));
+        expect(tester.getRect(notNow).top, greaterThan(where.bottom));
+        await _tap(tester, notNow);
+        await same('the day’s question', _primary);
+        await _notAskedEachDay(tester);
+        expect(find.text('Write without limits'), findsOneWidget);
+        expect(
+          tester.getRect(find.byKey(const ValueKey('onboarding-buy'))).top,
+          where.top,
+          reason: 'Pro, $platform',
+        );
+        expect(steps, hasLength(4));
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
     testWidgets('a device already signed in gets the short version', (
       tester,
     ) async {

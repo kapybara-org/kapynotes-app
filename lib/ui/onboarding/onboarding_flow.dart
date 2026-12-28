@@ -1346,17 +1346,32 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
         child: Text(text),
       ),
     );
-    Widget stack(Widget first, [Widget? second]) => Column(
+    final across = phone
+        ? CrossAxisAlignment.stretch
+        : CrossAxisAlignment.center;
+    // Every step keeps room under its main button for a second one, so the
+    // main button is in one place throughout and a second tap there never
+    // lands on Not now.
+    Widget stack(Widget first, [Widget? second, double? gap]) => Column(
       mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: phone
-          ? CrossAxisAlignment.stretch
-          : CrossAxisAlignment.center,
+      crossAxisAlignment: across,
       children: [
         if (second == null)
           first
         else
           SizedBox(width: phone ? null : 320, child: first),
-        if (second != null) ...[SizedBox(height: phone ? 4 : 6), second],
+        SizedBox(
+          height: (phone ? 10 : 8) + height,
+          child: second == null
+              ? null
+              : Column(
+                  crossAxisAlignment: across,
+                  children: [
+                    SizedBox(height: gap ?? (phone ? 4 : 6)),
+                    second,
+                  ],
+                ),
+        ),
       ],
     );
 
@@ -1365,34 +1380,25 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
         if (!_offerSignIn || _account == null) {
           return stack(primary('Get started', _next));
         }
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: phone
-              ? CrossAxisAlignment.stretch
-              : CrossAxisAlignment.center,
-          spacing: phone ? 10 : 8,
-          children: [
-            SizedBox(
-              width: phone ? null : 320,
-              child: primary('Get started', _next),
-            ),
-            SizedBox(
-              height: height,
-              width: phone ? null : 320,
-              child: FilledButton(
-                key: const ValueKey('onboarding-sign-in'),
-                onPressed: _haveAccount,
-                style: FilledButton.styleFrom(
-                  backgroundColor: p.controlBackground,
-                  foregroundColor: p.textPrimary,
-                  shape: shape,
-                  padding: const EdgeInsets.symmetric(horizontal: 22),
-                  textStyle: label.copyWith(color: p.textPrimary),
-                ),
-                child: const Text('Sign in'),
+        return stack(
+          primary('Get started', _next),
+          SizedBox(
+            height: height,
+            width: phone ? null : 320,
+            child: FilledButton(
+              key: const ValueKey('onboarding-sign-in'),
+              onPressed: _haveAccount,
+              style: FilledButton.styleFrom(
+                backgroundColor: p.controlBackground,
+                foregroundColor: p.textPrimary,
+                shape: shape,
+                padding: const EdgeInsets.symmetric(horizontal: 22),
+                textStyle: label.copyWith(color: p.textPrimary),
               ),
+              child: const Text('Sign in'),
             ),
-          ],
+          ),
+          phone ? 10 : 8,
         );
       case OnboardingStep.appearance || OnboardingStep.kapyAi:
         return stack(primary('Continue', _next));
@@ -1425,43 +1431,45 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
         };
         Widget half(Widget child) =>
             phone ? Expanded(child: child) : SizedBox(width: 155, child: child);
-        return Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            half(
-              SizedBox(
-                height: height,
-                child: FilledButton(
-                  key: const ValueKey('onboarding-not-now'),
-                  onPressed: _next,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: p.controlBackground,
-                    foregroundColor: p.textPrimary,
-                    shape: shape,
-                    textStyle: label.copyWith(color: p.textPrimary),
+        return stack(
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              half(
+                SizedBox(
+                  height: height,
+                  child: FilledButton(
+                    key: const ValueKey('onboarding-not-now'),
+                    onPressed: _next,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: p.controlBackground,
+                      foregroundColor: p.textPrimary,
+                      shape: shape,
+                      textStyle: label.copyWith(color: p.textPrimary),
+                    ),
+                    child: const Text('Not now'),
                   ),
-                  child: const Text('Not now'),
                 ),
               ),
-            ),
-            const SizedBox(width: 10),
-            half(
-              SizedBox(
-                height: height,
-                child: FilledButton(
-                  key: const ValueKey('onboarding-buy'),
-                  onPressed: busy || !ready ? null : _buyPro,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: p.accentFill,
-                    foregroundColor: p.onAccent,
-                    shape: shape,
-                    textStyle: label,
+              const SizedBox(width: 10),
+              half(
+                SizedBox(
+                  height: height,
+                  child: FilledButton(
+                    key: const ValueKey('onboarding-buy'),
+                    onPressed: busy || !ready ? null : _buyPro,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: p.accentFill,
+                      foregroundColor: p.onAccent,
+                      shape: shape,
+                      textStyle: label,
+                    ),
+                    child: Text(buyLabel),
                   ),
-                  child: Text(buyLabel),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         );
       case OnboardingStep.done:
         return stack(primary('Start writing', widget.onFinish));
