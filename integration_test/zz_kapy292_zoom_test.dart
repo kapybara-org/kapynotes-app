@@ -142,16 +142,30 @@ void main() {
     await rig('/zoom/yes');
     await rig('/shot/call1-later');
 
-    // 3. Ended with the call: within 10 s of leaving.
+    // 3. Ended with the call: the call ends for the app when Zoom lets go
+    // of the microphone, by leaving the meeting or, failing that within
+    // 20 s, by Zoom quitting.
+    Future<bool> endsWithin(Duration wait) async {
+      final by = DateTime.now().add(wait);
+      while (recorder.value is! Ended && DateTime.now().isBefore(by)) {
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      }
+      return recorder.value is Ended;
+    }
+
     await rig('/zoom/leave');
-    final left = DateTime.now();
-    final endBy = left.add(const Duration(seconds: 30));
-    while (recorder.value is! Ended && DateTime.now().isBefore(endBy)) {
-      await Future<void>.delayed(const Duration(milliseconds: 200));
+    var left = DateTime.now();
+    var how = 'leaving the meeting';
+    if (!await endsWithin(const Duration(seconds: 20))) {
+      how = 'quitting Zoom (leaving didn\'t let go of the microphone in 20 s)';
+      await rig('/zoom/quit');
+      left = DateTime.now();
+      await endsWithin(const Duration(seconds: 20));
     }
     final ended = recorder.value;
     debugPrint(
-      '${at()} FINDING after Leave: ${ended is Ended ? 'ended (${ended.reason.name}) ${DateTime.now().difference(left).inMilliseconds} ms later' : 'still ${ended.runtimeType} at 30 s'}'
+      '${at()} FINDING the call ended by $how: '
+      '${ended is Ended ? 'the recording ended (${ended.reason.name}) ${DateTime.now().difference(left).inMilliseconds} ms later' : 'still ${ended.runtimeType} 20 s later'}'
       '; Zoom ${firstHeard('lets go zoom') != null || firstHeard('lets go Zoom') != null ? 'let go of' : 'kept'} the microphone',
     );
     if (ended is! Ended) await recorder.stop();
@@ -159,7 +173,9 @@ void main() {
     expect(first.tracks, isNotNull, reason: 'the first call was kept');
     expect(first.tracks!.room?.lengthSync() ?? 0, greaterThan(0));
 
-    // 4. A second call, whose microphone grant goes 30 s in.
+    // 4. A second call, in a fresh Zoom, whose microphone grant goes 30 s
+    // in.
+    await rig('/zoom/quit');
     await Future<void>.delayed(const Duration(seconds: 10));
     await joinUntilRecording('call2');
     await Future<void>.delayed(const Duration(seconds: 30));
