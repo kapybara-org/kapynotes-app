@@ -216,15 +216,18 @@ void main() {
         overflows.found.clear();
         await tester.pump();
         // It opens on what it offers, not on a picture with the buttons
-        // over the words.
+        // over the words: the heading's first line is in sight, uncovered.
         final heading = find.text('Write without limits');
-        final hits = tester.hitTestOnBinding(tester.getCenter(heading));
+        final top = tester.getRect(heading);
+        final hits = tester.hitTestOnBinding(
+          Offset(top.center.dx, top.top + 8),
+        );
         final opensOnHeading = hits.path.any(
           (entry) => entry.target == tester.renderObject(heading),
         );
 
         await expectWhole(tester, overflows, find.byType(OnboardingFlow));
-        expect(opensOnHeading, isTrue, reason: 'the heading is in sight');
+        expect(opensOnHeading, isTrue, reason: 'the heading starts in sight');
       });
     }
   });
