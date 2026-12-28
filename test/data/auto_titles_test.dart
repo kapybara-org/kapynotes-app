@@ -384,6 +384,28 @@ void main() {
       });
     });
 
+    test('leaves code as it was: a note under New Note is named in its '
+        'place, and one that opens with code is not named (KAP-1030)', () {
+      fakeAsync((async) {
+        start(async);
+        const code = '```sh\nflutter pub get\nflutter run\n```\n$_trip';
+        final note = write(code);
+        namer.left(note.id);
+        model.answer('Run the app');
+        async.flushMicrotasks();
+        expect(notes.byId(note.id)!.body, 'Run the app\n$code');
+
+        final opens = write(
+          code.substring(code.indexOf('\n') + 1),
+          title: '```sh',
+        );
+        async.elapse(const Duration(seconds: 5));
+        namer.left(opens.id);
+        expect(model.prompts, hasLength(1));
+        expect(notes.byId(opens.id)!.body, code);
+      });
+    });
+
     test('never names a Hidden note', () {
       fakeAsync((async) {
         start(async);

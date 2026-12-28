@@ -1,5 +1,5 @@
 import 'dart:ffi';
-import 'dart:io' show File, Platform;
+import 'dart:io' show File, FileSystemException, Platform;
 
 import 'package:flutter/foundation.dart';
 
@@ -20,6 +20,9 @@ class AppPlatform {
 
   @visibleForTesting
   static bool? debugIsReplaceableAppImageOverride;
+
+  @visibleForTesting
+  static bool? debugIsUpdatedByAptOverride;
 
   @visibleForTesting
   static int? debugAppleVersionOverride;
@@ -113,10 +116,71 @@ class AppPlatform {
     }
   }
 
+  /// The .deb, with Kapy Notes' apt repository among the system's sources:
+  /// the system's own updates bring new versions. The package adds the
+  /// source once (packaging/linux/apt/postinst); a .deb whose source was
+  /// taken out or set to "Enabled: no" is left to Download, as before.
+  static bool get isUpdatedByApt =>
+      isLinux &&
+      !isFlatpak &&
+      (debugIsUpdatedByAptOverride ?? _debWithAptSource);
+
+  static final bool _debWithAptSource =
+      !kIsWeb &&
+      Platform.isLinux &&
+      Platform.resolvedExecutable == '/usr/lib/kapynotes/kapynotes' &&
+      aptSourceEnabled(_readOrNull(aptSourcePath));
+
+  static const aptSourcePath = '/etc/apt/sources.list.d/kapynotes.sources';
+
+  /// What apt's StringToBool reads as false.
+  static const _aptFalse = {'no', 'false', 'without', 'off', 'disable', '0'};
+
+  static String? _readOrNull(String path) {
+    try {
+      return File(path).readAsStringSync();
+    } on FileSystemException {
+      return null;
+    }
+  }
+
+  /// Whether a deb822 sources file has a stanza apt uses: one whose
+  /// `Enabled` is missing or not a value apt reads as false. Field names are
+  /// case-insensitive, and `#` starts a comment line.
+  @visibleForTesting
+  static bool aptSourceEnabled(String? contents) {
+    if (contents == null) return false;
+    final stanzas = <List<String>>[[]];
+    for (final raw in contents.split('\n')) {
+      final line = raw.trimRight();
+      if (line.startsWith('#')) continue;
+      if (line.trim().isEmpty) {
+        if (stanzas.last.isNotEmpty) stanzas.add([]);
+        continue;
+      }
+      stanzas.last.add(line);
+    }
+    return stanzas.any((fields) {
+      if (fields.isEmpty) return false;
+      for (final field in fields) {
+        final colon = field.indexOf(':');
+        if (colon < 0) continue;
+        if (field.substring(0, colon).trim().toLowerCase() == 'enabled') {
+          return !_aptFalse.contains(
+            field.substring(colon + 1).trim().toLowerCase(),
+          );
+        }
+      }
+      return true;
+    });
+  }
+
   /// Where something other than the app keeps it up to date on a desktop:
-  /// Flatpak, or the Microsoft Store. The app neither checks for a release
-  /// nor offers a download there.
-  static bool get isUpdatedByStore => isFlatpak || isMicrosoftStore;
+  /// Flatpak, the Microsoft Store, or the system's updates for a .deb with
+  /// Kapy Notes' apt source. The app neither checks for a release nor offers
+  /// a download there.
+  static bool get isUpdatedByStore =>
+      isFlatpak || isMicrosoftStore || isUpdatedByApt;
 
   /// An AppImage the app may put a newer release in place of: see
   /// [RunningAppImage]. Not the .deb, the tarball or the Flatpak.

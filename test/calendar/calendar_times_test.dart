@@ -72,6 +72,24 @@ void main() {
     expect(times.ofTask(deck().entry), isNull);
   });
 
+  test('a task taken off the calendar, from a time or from a day, says so; '
+      'one never on it, or on it now, does not', () {
+    TaskEntry entry() => tasks.index.byId(deck().id)!;
+    expect(times.tookOff(entry()), isFalse, reason: 'never on it');
+    times.setTask(deck(), (day: today, minute: 720, alert: false));
+    expect(times.tookOff(entry()), isFalse);
+    times.setTaskDay(deck(), null);
+    expect(times.tookOff(entry()), isTrue);
+    times.setTaskDay(deck(), today);
+    expect(times.tookOff(entry()), isFalse, reason: 'on a day again');
+    times.setTask(deck(), (day: today, minute: 600, alert: false));
+    tasks.removeTime(deck());
+    expect(entry().onDay, today);
+    expect(times.tookOff(entry()), isFalse, reason: 'Remove time keeps it');
+    times.setTaskDay(deck(), null);
+    expect(times.tookOff(entry()), isTrue);
+  });
+
   test("a note's time is its day record's, on the note's day", () {
     expect(times.ofNote(noteId), isNull);
     var told = 0;

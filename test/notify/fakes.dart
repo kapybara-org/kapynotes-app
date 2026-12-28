@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:kapy_notes/data/local_store.dart';
+import 'package:kapy_notes/notify/reminder.dart';
 import 'package:kapy_notes/notify/reminder_host.dart';
 
 class MemoryStore extends LocalStore {
@@ -21,6 +24,9 @@ typedef Scheduled = ({
   String body,
   String payload,
   bool exact,
+  ReminderKind kind,
+  List<ReminderAction> actions,
+  DateTime? expires,
 });
 
 /// The system, as the scheduler sees it, kept in memory.
@@ -31,28 +37,54 @@ class FakeHost implements ReminderHost {
   final bool holdsSchedule;
 
   final Map<int, Scheduled> pending = {};
-  final List<({int id, String title, String body, String payload})> shown = [];
+  final List<
+    ({
+      int id,
+      String title,
+      String body,
+      String payload,
+      ReminderKind kind,
+      List<ReminderAction> actions,
+    })
+  >
+  shown = [];
   final List<int> scheduled = [];
   final List<int> cancelled = [];
   int asked = 0;
   bool onTime = true;
+  int allowedOnTime = 0;
   bool permitted = true;
   String? launch;
+  String? launchedBy;
+
+  /// While set and not complete, the system hasn't said what started the
+  /// app.
+  Completer<void>? launchHeld;
+
+  /// While set and not complete, the system's side isn't ready.
+  Completer<void>? initializeHeld;
   Set<int> refuse = {};
-  ValueChanged<String?>? onTap;
+  ReminderResponse? onTap;
   VoidCallback? onClockChanged;
 
   @override
   Future<void> initialize({
-    required ValueChanged<String?> onTap,
+    required ReminderResponse onTap,
     required VoidCallback onClockChanged,
   }) async {
     this.onTap = onTap;
     this.onClockChanged = onClockChanged;
+    await initializeHeld?.future;
   }
 
   @override
-  Future<String?> launchPayload() async => launch;
+  Future<String?> launchPayload() async {
+    await launchHeld?.future;
+    return launch;
+  }
+
+  @override
+  Future<String?> launchAction() async => launchedBy;
 
   @override
   Future<List<HeldReminder>> held() async => [
@@ -68,6 +100,9 @@ class FakeHost implements ReminderHost {
     required String body,
     required String payload,
     required bool exact,
+    ReminderKind kind = ReminderKind.note,
+    List<ReminderAction> actions = const [],
+    DateTime? expires,
   }) async {
     if (refuse.contains(id)) throw StateError('refused');
     scheduled.add(id);
@@ -77,6 +112,9 @@ class FakeHost implements ReminderHost {
       body: body,
       payload: payload,
       exact: exact,
+      kind: kind,
+      actions: actions,
+      expires: expires,
     );
   }
 
@@ -92,16 +130,26 @@ class FakeHost implements ReminderHost {
     required String title,
     required String body,
     required String payload,
+    ReminderKind kind = ReminderKind.note,
+    List<ReminderAction> actions = const [],
+    DateTime? expires,
   }) async {
     if (refuse.contains(id)) throw StateError('refused');
-    shown.add((id: id, title: title, body: body, payload: payload));
+    shown.add((
+      id: id,
+      title: title,
+      body: body,
+      payload: payload,
+      kind: kind,
+      actions: actions,
+    ));
   }
 
   @override
   Future<bool> canBeOnTime() async => onTime;
 
   @override
-  Future<void> allowOnTime() async {}
+  Future<void> allowOnTime() async => allowedOnTime++;
 
   @override
   Future<void> askPermission() async => asked++;

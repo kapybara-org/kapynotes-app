@@ -69,6 +69,7 @@ class NoteField extends StatefulWidget {
     this.keyboardRoom,
     this.onKeyboardRoom,
     this.coveredBelow = 0,
+    this.bleed = EdgeInsets.zero,
     this.onFloatingCursor,
   });
 
@@ -186,6 +187,11 @@ class NoteField extends StatefulWidget {
   /// field, such as Kapy AI's sheet, so the note's last lines can scroll up
   /// above it.
   final double coveredBelow;
+
+  /// How far over and under the field its lines go on being drawn as they
+  /// scroll out of it: under the window's row and the bar at the page's
+  /// foot, which they slide beneath, where the page fades them out.
+  final EdgeInsets bleed;
 
   @override
   State<NoteField> createState() => NoteFieldState();
@@ -2210,6 +2216,24 @@ class NoteFieldState extends State<NoteField>
     return heights.topOf(line) - (scroll.hasClients ? scroll.offset : 0.0);
   }
 
+  /// How far over and under its box the field draws its lines.
+  EdgeInsets get bleed => widget.bleed;
+
+  /// Whether one of the note's lines shows at [global], a point on the
+  /// screen: in the field's box, or in the bleed over and under it.
+  bool showsLineAt(Offset global) {
+    final heights = _layout?.heights;
+    final box = this.box;
+    if (heights == null || box == null) return false;
+    final local = box.globalToLocal(global);
+    if (local.dy < -bleed.top || local.dy >= box.size.height + bleed.bottom) {
+      return false;
+    }
+    final scroll = widget.scrollController;
+    final y = local.dy + (scroll.hasClients ? scroll.offset : 0.0);
+    return y >= 0 && y < heights.total;
+  }
+
   /// The field's box, once laid out.
   RenderBox? get box {
     final box = context.findRenderObject();
@@ -3043,6 +3067,7 @@ class NoteFieldState extends State<NoteField>
           Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.4)
       ..sideBarThickness = scrollbar.thickness?.resolve(const {}) ?? 4
       ..columnWidth = widget.columnWidth
+      ..bleed = widget.bleed
       ..trailingOf = widget.trailingOf
       ..selectionOf = widget.selectionOf
       ..selectionClipOf = widget.selectionClipOf
@@ -3119,9 +3144,16 @@ class NoteFieldState extends State<NoteField>
                             ),
                           ),
                           child: ClipRect(
-                            clipper: const _RowsClip(),
+                            clipper: _RowsClip(widget.bleed),
                             child: CustomScrollView(
                               clipBehavior: Clip.none,
+                              scrollCacheExtent: ScrollCacheExtent.pixels(
+                                RenderAbstractViewport.defaultCacheExtent +
+                                    math.max(
+                                      widget.bleed.top,
+                                      widget.bleed.bottom,
+                                    ),
+                              ),
                               controller: widget.scrollController,
                               scrollBehavior: ScrollConfiguration.of(
                                 context,
@@ -3257,18 +3289,90 @@ class _SideBarDrag extends OneSequenceGestureRecognizer {
   String get debugDescription => 'code block scrollbar drag';
 }
 
+/// Over the bleed above or below a [NoteField]'s box, where its lines go on
+/// showing under the row and the bar at the page's foot: a click, a tap or a
+/// drag on one of those lines is the field's, as it is in its box. Elsewhere
+/// in the bleed it takes nothing.
+class NoteFieldBleed extends StatefulWidget {
+  const NoteFieldBleed({super.key, required this.field, required this.around});
+
+  final GlobalKey<NoteFieldState> field;
+
+  /// What the page around the field hears of a pointer over its lines.
+  final Widget Function(Widget child) around;
+
+  @override
+  State<NoteFieldBleed> createState() => _NoteFieldBleedState();
+}
+
+class _NoteFieldBleedState extends State<NoteFieldBleed> {
+  @override
+  Widget build(BuildContext context) {
+    final field = widget.field.currentState;
+    if (field == null) {
+      // The field is built after this on the first frame.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() {});
+      });
+      return const SizedBox.shrink();
+    }
+    return _OverLines(
+      field: field,
+      child: widget.around(
+        MouseRegion(
+          cursor: field.widget.mouseCursor,
+          child: field._gestures.build(child: const SizedBox.expand()),
+        ),
+      ),
+    );
+  }
+}
+
+class _OverLines extends SingleChildRenderObjectWidget {
+  const _OverLines({required this.field, super.child});
+
+  final NoteFieldState field;
+
+  @override
+  _RenderOverLines createRenderObject(BuildContext context) =>
+      _RenderOverLines(field);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderOverLines renderObject,
+  ) => renderObject.field = field;
+}
+
+class _RenderOverLines extends RenderProxyBox {
+  _RenderOverLines(this.field);
+
+  NoteFieldState field;
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) =>
+      field.showsLineAt(localToGlobal(position)) &&
+      super.hitTest(result, position: position);
+}
+
 /// Cuts the lines off where the field ends above and below, and lets them
 /// reach past its sides: a table wider than the column reaches into the
 /// margin, and so does the selection over it.
 class _RowsClip extends CustomClipper<Rect> {
-  const _RowsClip();
+  const _RowsClip(this.bleed);
+
+  final EdgeInsets bleed;
 
   @override
-  Rect getClip(Size size) =>
-      Rect.fromLTRB(-size.width, 0, size.width * 2, size.height);
+  Rect getClip(Size size) => Rect.fromLTRB(
+    -size.width,
+    -bleed.top,
+    size.width * 2,
+    size.height + bleed.bottom,
+  );
 
   @override
-  bool shouldReclip(_RowsClip oldClipper) => false;
+  bool shouldReclip(_RowsClip oldClipper) => bleed != oldClipper.bleed;
 }
 
 /// The field's own node in the semantics tree, described afresh with every

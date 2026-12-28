@@ -131,6 +131,10 @@ class KapyIcons {
     0xE0EA,
     HugeIcons.strokeRoundedCalendarMinus02,
   );
+  static const calendarOffOutlined = KapyIconData(
+    0xE1D0,
+    HugeIcons.strokeRoundedCalendarRemove02,
+  );
   static const cameraOutlined = KapyIconData(
     0xE00D,
     HugeIcons.strokeRoundedCamera01,
@@ -653,6 +657,10 @@ class KapyIcons {
     HugeIcons.strokeRoundedSunset,
   );
   static const sunOutlined = KapyIconData(0xE0ED, HugeIcons.strokeRoundedSun03);
+  static const sunriseOutlined = KapyIconData(
+    0xE1D1,
+    HugeIcons.strokeRoundedSunrise,
+  );
   static const moonOutlined = KapyIconData(
     0xE0EE,
     HugeIcons.strokeRoundedMoon02,

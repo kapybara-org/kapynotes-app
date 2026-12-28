@@ -253,14 +253,28 @@ class RenderMarkdownBackdrop extends RenderBox {
     // boxes already account for its scroll offset.
     final fieldOrigin = box.localToGlobal(Offset.zero);
     final origin = globalToLocal(fieldOrigin);
-    final visible = origin & box.size;
+    // The field's lines go on under the row and the bar at the page's foot,
+    // and so does what is drawn behind them.
+    final bleed = field.bleed;
+    final visible = Rect.fromLTRB(
+      origin.dx,
+      origin.dy - bleed.top,
+      origin.dx + box.size.width,
+      origin.dy + box.size.height + bleed.bottom,
+    );
     double rowY(double y) => origin.dy + y;
 
     // Only what is on screen. A long note can hold thousands of bullets, and
     // each one asked about below is a layout query.
-    final firstShown = field.positionAt(fieldOrigin).offset;
+    final firstShown = field
+        .positionAt(fieldOrigin - Offset(0, bleed.top))
+        .offset;
     final lastShown = field
-        .positionAt(fieldOrigin + box.size.bottomRight(Offset.zero))
+        .positionAt(
+          fieldOrigin +
+              box.size.bottomRight(Offset.zero) +
+              Offset(0, bleed.bottom),
+        )
         .offset;
     bool onScreen(int start, int end) =>
         end >= firstShown && start <= lastShown + 1;

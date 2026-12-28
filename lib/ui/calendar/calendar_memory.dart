@@ -73,12 +73,17 @@ class CalendarMemory extends ChangeNotifier {
   CalendarView _view = CalendarView.day;
   DateTime? _day;
   CalendarPick? _pagePick;
+  DateTime? _pickDay;
   double _divider = defaultDivider;
 
   bool get panelOpen => _panelOpen;
   CalendarPick? get panelPick => _panelPick;
   CalendarView get view => _view;
   CalendarPick? get pagePick => _pagePick;
+
+  /// The day the page's pick was opened from, for its way back in Week and
+  /// Month; the page's day by default.
+  DateTime get pickDay => _pickDay ?? day;
   double get divider => _divider;
 
   /// The page's day: today until another is picked.
@@ -119,9 +124,12 @@ class CalendarMemory extends ChangeNotifier {
     notifyListeners();
   }
 
-  void pickOnPage(CalendarPick? pick) {
-    if (_pagePick == pick) return;
+  /// Opens [pick] in the page's pane, from [on] in Week or Month.
+  void pickOnPage(CalendarPick? pick, {DateTime? on}) {
+    final day = on == null ? _pickDay : DateTime(on.year, on.month, on.day);
+    if (_pagePick == pick && _pickDay == day) return;
     _pagePick = pick;
+    _pickDay = pick == null ? null : day;
     notifyListeners();
   }
 

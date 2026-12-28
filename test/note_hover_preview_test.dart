@@ -780,6 +780,56 @@ void main() {
       },
     );
 
+    test('a task line drawn as code is shown as code, never as a task', () {
+      final blocks = NotePreviewContent.of(
+        _note(
+          'x',
+          'Trip\n'
+              '- Packing\n'
+              '  ```\n'
+              '  - [ ] Book tickets\n'
+              '  ```\n'
+              '~~~\n'
+              '- [ ] Pack bags\n'
+              '```\n'
+              '☐ still code, the tildes never closed',
+        ),
+      ).blocks;
+      expect(blocks.whereType<PreviewText>().map((line) => line.text), [
+        'Packing',
+      ]);
+      expect(blocks.whereType<PreviewCode>().map((code) => code.text), [
+        '  - [ ] Book tickets',
+        '- [ ] Pack bags\n```\n☐ still code, the tildes never closed',
+      ]);
+    });
+
+    test('a pasted code block under a fence for a title shows as code', () {
+      final blocks = NotePreviewContent.of(
+        _note('x', '```\n- [ ] Book tickets\n- [ ] Pack bags\n```'),
+      ).blocks;
+      expect(blocks.whereType<PreviewText>(), isEmpty);
+      expect(
+        (blocks.single as PreviewCode).text,
+        '- [ ] Book tickets\n- [ ] Pack bags',
+      );
+    });
+
+    test('words indented as code show as code, a smaller task as a task', () {
+      final blocks = NotePreviewContent.of(
+        _note(
+          'x',
+          'Plan\nWords\n\n    - [ ] indented code\n\n- [ ] Parent\n'
+              '    - [ ] Child',
+        ),
+      ).blocks;
+      expect((blocks[1] as PreviewCode).text, '    - [ ] indented code');
+      final tasks = blocks.whereType<PreviewText>().where(
+        (b) => b.task != null,
+      );
+      expect(tasks.map((task) => task.text), ['Parent', 'Child']);
+    });
+
     test("a table's cells read as words, without a <br> or an escape", () {
       final blocks = NotePreviewContent.of(
         _note('x', 'Plan\n| line one<br>line two | a \\| b |\n| --- | --- |'),

@@ -1,5 +1,6 @@
 import 'package:flutter/gestures.dart'
     show PointerDeviceKind, PointerScrollEvent;
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
@@ -158,6 +159,58 @@ void main() {
     expect(find.descendant(of: actions, matching: date), findsNothing);
     expect(tester.getRect(date), at);
     expect(tester.getRect(date).right, lessThan(tester.getRect(folded).left));
+  });
+
+  testWidgets('on a computer the tabs fold beside the open day rather than '
+      'vanish under it, and unfold as it shuts', (tester) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+    tester.view.physicalSize = const Size(1000, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(page());
+    expect(folded, findsNothing);
+
+    await tester.tap(date);
+    await tester.pumpAndSettle();
+    final navigator = find.byKey(const ValueKey('day-navigator'));
+    expect(navigator, findsOneWidget);
+    expect(folded, findsOneWidget);
+    expect(
+      find.descendant(of: folded, matching: find.text('Lisbon trip')),
+      findsOneWidget,
+    );
+    // The row's gap past the open day, and shown, taking clicks.
+    final open = GrowsOpen.shown(tester.renderObject(navigator))!;
+    expect(tester.getRect(folded).left, greaterThanOrEqualTo(open.right + 8));
+    expect(
+      tester
+          .widgetList<Opacity>(
+            find.ancestor(of: folded, matching: find.byType(Opacity)),
+          )
+          .every((opacity) => opacity.opacity == 1),
+      isTrue,
+    );
+    expect(
+      tester
+          .widgetList<AnimatedOpacity>(
+            find.ancestor(of: folded, matching: find.byType(AnimatedOpacity)),
+          )
+          .every((opacity) => opacity.opacity == 1),
+      isTrue,
+    );
+    expect(
+      tester
+          .hitTestOnBinding(tester.getCenter(folded))
+          .path
+          .map((entry) => entry.target),
+      contains(tester.renderObject(folded)),
+    );
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(navigator, findsNothing);
+    expect(folded, findsNothing);
+    expect(find.byKey(const ValueKey('note-tab-gym')), findsOneWidget);
   });
 
   testWidgets('scrolling up, or back to the top, unfolds it', (tester) async {

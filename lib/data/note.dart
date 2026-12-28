@@ -127,6 +127,11 @@ class Note {
   /// text, so every surface, device and older build lists it the same way.
   static const String blankBody = '$untitled\n';
 
+  /// The name of the note a day's question is answered in, and what one
+  /// starts as: its name, and the line the cursor waits on.
+  static const String dayEntryTitle = 'My day';
+  static const String dayEntryBody = '$dayEntryTitle\n';
+
   /// How many characters of a first line a title holds, give or take the
   /// word it ends in; see [titleCut].
   static const int titleLimit = 60;
@@ -393,6 +398,17 @@ class Note {
   bool get isBlank =>
       body == blankBody && attachments.isEmpty && drawing == null;
 
+  /// A day's entry exactly as the day's question made it, never touched
+  /// since: its name alone, no picture, recording or canvas. Like a blank
+  /// new note it is held back from sync and goes once it is left. A note
+  /// somebody named "My day" themselves was edited after it was made, so it
+  /// is theirs.
+  bool get isUntouchedDayEntry =>
+      body == dayEntryBody &&
+      updatedAt == createdAt &&
+      attachments.isEmpty &&
+      drawing == null;
+
   /// Whether the first line is still the title a new note starts with.
   bool get hasDefaultTitle => firstLine == untitled;
 
@@ -511,12 +527,11 @@ class Note {
   Iterable<_NoteSearchCandidate> _searchCandidates([
     Map<int, String> results = const {},
   ]) sync* {
-    var foundTitle = false;
+    final titleAt = titleLine;
     for (final (i, line) in body.split('\n').indexed) {
       final text = line.replaceAll(NoteAttachmentRef.placeholder, '').trim();
       if (text.isEmpty) continue;
-      final isTitle = !foundTitle;
-      foundTitle = true;
+      final isTitle = i == titleAt;
       final result = results[i];
       yield _NoteSearchCandidate(
         text,
@@ -615,13 +630,30 @@ class Note {
   /// keeps it: without this, a note that opens with a photo is listed under an
   /// invisible character, and one that is *only* a recording is titled with a
   /// box glyph in every sidebar it appears in.
-  String? _firstNonEmptyLine() {
-    for (final line in body.split('\n')) {
+  String? _firstNonEmptyLine() => switch (titleLine) {
+    final i? =>
+      body.split('\n')[i].replaceAll(NoteAttachmentRef.placeholder, ''),
+    null => null,
+  };
+
+  /// The index of the line [title] is taken from: the first with words on
+  /// it. A code block's fence, with or without its language word, has none,
+  /// so a note that opens with code is named by its first line of code.
+  /// Null for a note with no words.
+  int? get titleLine => titleLineIn(body);
+
+  /// [titleLine] for a note whose text is [body].
+  static int? titleLineIn(String body) {
+    for (final (i, line) in body.split('\n').indexed) {
       final text = line.replaceAll(NoteAttachmentRef.placeholder, '');
-      if (text.trim().isNotEmpty) return text;
+      if (text.trim().isNotEmpty && !isCodeFence(text)) return i;
     }
     return null;
   }
+
+  /// Whether [line] is a code block's fence, with or without its language
+  /// word: a line with no words of its own.
+  static bool isCodeFence(String line) => _codeFence.hasMatch(line.trim());
 
   Map<String, Object?> toJson() => {
     'id': id,

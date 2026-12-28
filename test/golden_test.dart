@@ -48,10 +48,11 @@ import 'package:kapy_notes/images/note_image_provider.dart';
 import 'package:kapy_notes/ui/page_toolbar.dart' show RowInset;
 import 'package:kapy_notes/ui/calendar/calendar_panel.dart'
     show CalendarPanelButton;
-import 'package:kapy_notes/ui/just_the_note.dart';
+import 'package:kapy_notes/ui/focus_mode.dart';
 import 'package:kapy_notes/ui/phone_tab_row.dart';
 import 'package:kapy_notes/ui/app_logo.dart';
 import 'package:kapy_notes/ui/editor/note_editor.dart';
+import 'package:kapy_notes/ui/editor/note_field.dart';
 import 'package:kapy_notes/ui/reminders/when_picker.dart' show WhenFor;
 import 'package:kapy_notes/ui/reminders/when_route.dart' show showWhen;
 import 'package:kapy_notes/ui/note_tabs.dart' show NoteTabRow;
@@ -166,6 +167,9 @@ Future<void> pumpForGolden(
   /// restart leaves it: the rail's mark with no toast.
   bool keptOnTop = false,
 
+  /// A later session on this device, so Focus mode's tip is due.
+  bool focusTipDue = false,
+
   /// Drawings in the store, the newest pinned, for the Drawings space.
   bool withDrawings = false,
 
@@ -248,6 +252,7 @@ Future<void> pumpForGolden(
   if (!firstRun) store.data[Onboarding.storeKey] = Onboarding.welcomeRevision;
   if (!onboarding) store.data[Onboarding.setupKey] = true;
   if (keptOnTop) store.data['alwaysOnTop.v1'] = true;
+  if (focusTipDue) store.data['focusModeTipSessions.v1'] = 1;
   store.data['rates.v1'] = RateSnapshot(
     base: 'USD',
     date: '01 Sep 2026',
@@ -1090,14 +1095,17 @@ void main() {
 
   // Too narrow for its button beside the tab and the actions, Update moves
   // to the top of More, with a dot on ⋮ (KAPY-35's step 4).
-  // Beside Windows' caption buttons the row is short enough that Update
-  // waits in More; elsewhere at this width the tabs' own row leaves it room.
+  // The row across the window has room for the update's own button on
+  // Windows even in the smallest window; a Mac's, keeping the way to the
+  // list and New on its first line, sends it into More at larger text.
   testWidgets('desktop dark, update ready, in More', (tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await pumpForGolden(
       tester,
-      size: const Size(760, 520),
+      size: const Size(400, 520),
       brightness: Brightness.dark,
-      platform: TargetPlatform.windows,
+      platform: TargetPlatform.macOS,
       updateReady: true,
     );
     expect(find.byKey(const ValueKey('page-more-update-dot')), findsOneWidget);
@@ -1170,22 +1178,20 @@ void main() {
   });
 
   for (final brightness in Brightness.values) {
-    // Just the note (KAP-990): the window with only the note, then the rail
+    // Focus mode (KAP-990): the window with only the note, then the rail
     // and the list slid in over it from the left edge, then the row back
     // over it from the top. The note's words stay where they are.
-    testWidgets('desktop ${brightness.name} just the note', (tester) async {
+    testWidgets('desktop ${brightness.name} focus mode', (tester) async {
       await pumpForGolden(
         tester,
         size: const Size(1000, 640),
         brightness: brightness,
       );
-      goldenPrefs.justTheNote = true;
+      goldenPrefs.focusMode = true;
       await tester.pumpAndSettle();
       await expectLater(
         find.byType(KapyNotesApp),
-        matchesGoldenFile(
-          'goldens/desktop_${brightness.name}_just_the_note.png',
-        ),
+        matchesGoldenFile('goldens/desktop_${brightness.name}_focus_mode.png'),
       );
 
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
@@ -1197,7 +1203,7 @@ void main() {
       await expectLater(
         find.byType(KapyNotesApp),
         matchesGoldenFile(
-          'goldens/desktop_${brightness.name}_just_the_note_rail.png',
+          'goldens/desktop_${brightness.name}_focus_mode_rail.png',
         ),
       );
 
@@ -1207,7 +1213,65 @@ void main() {
       await expectLater(
         find.byType(KapyNotesApp),
         matchesGoldenFile(
-          'goldens/desktop_${brightness.name}_just_the_note_row.png',
+          'goldens/desktop_${brightness.name}_focus_mode_row.png',
+        ),
+      );
+    });
+  }
+
+  for (final brightness in Brightness.values) {
+    // A note scrolled so a line with its result stands wholly between the
+    // row and the note's top, and lines wholly under the bar at the foot:
+    // they go on under both and fade out there, rather than pop away.
+    testWidgets('desktop ${brightness.name} note scrolled under the row', (
+      tester,
+    ) async {
+      await pumpForGolden(
+        tester,
+        size: const Size(760, 440),
+        brightness: brightness,
+      );
+      final note = find.byType(NoteField).first;
+      final field = tester.state<NoteFieldState>(note);
+      final scroll = tester.widget<NoteField>(note).scrollController;
+      scroll.jumpTo(
+        scroll.offset + field.lineTop(3)! + field.layout.rowHeight + 2,
+      );
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile(
+          'goldens/desktop_${brightness.name}_note_under_the_row.png',
+        ),
+      );
+    });
+  }
+
+  for (final brightness in Brightness.values) {
+    // Focus mode's one tip (KAP-1032), under the way to the list just after
+    // the list was hidden.
+    testWidgets('desktop ${brightness.name} focus mode tip', (tester) async {
+      await pumpForGolden(
+        tester,
+        size: const Size(1000, 640),
+        brightness: brightness,
+        focusTipDue: true,
+      );
+      // The notes list hidden with its keys.
+      final keys = ShortcutPrefs.defaultFor(ShortcutAction.toggleSidebar)!;
+      final command = keys.meta
+          ? LogicalKeyboardKey.metaLeft
+          : LogicalKeyboardKey.controlLeft;
+      await tester.sendKeyDownEvent(command);
+      await tester.sendKeyEvent(keys.logicalKey);
+      await tester.sendKeyUpEvent(command);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(find.byType(FocusTip), findsOneWidget);
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile(
+          'goldens/desktop_${brightness.name}_focus_mode_tip.png',
         ),
       );
     });
@@ -1601,6 +1665,17 @@ void main() {
           );
           expect(part.hitTestable(), findsOneWidget, reason: '$part presses');
         }
+        // The way to the list and New lead the row's first line, in the
+        // window's corner over the rail, as in a wide window.
+        if (scale == 1) {
+          expect(
+            tester.getCenter(find.byKey(const ValueKey('page-show-list'))).dy,
+            moreOrLessEquals(
+              tester.getCenter(find.byKey(const ValueKey('page-more'))).dy,
+              epsilon: 0.5,
+            ),
+          );
+        }
         expect(
           find.descendant(
             of: find.byKey(const ValueKey('day-strip-date')),
@@ -1671,9 +1746,11 @@ void main() {
         }
 
         // Open, the day's navigator is whole and in reach too. Where it
-        // has no room before the day, as on Windows here, it takes the
-        // actions' capsule, which keeps its edges, while the calendar and
-        // More step out beneath it (rc-log741 add.5).
+        // has no room before the day, as on Windows at double-size text,
+        // it takes the actions' capsule, which keeps its edges, while the
+        // calendar and More step out beneath it (rc-log741 add.5); at the
+        // regular size the row across the window leaves it room over the
+        // pane.
         final capsule = find.byKey(const ValueKey('page-actions'));
         final shut = tester.getRect(capsule);
         final calendar = find.descendant(
@@ -1724,7 +1801,7 @@ void main() {
             reason: '${part.widget.key} presses',
           );
         }
-        final taken = platform == TargetPlatform.windows;
+        final taken = platform == TargetPlatform.windows && scale == 2;
         if (taken) {
           expect(tester.getRect(capsule), shut);
           expect(shut.inflate(0.5).contains(open.topLeft), isTrue);

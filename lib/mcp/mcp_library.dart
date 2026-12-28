@@ -214,10 +214,14 @@ class McpLibrary {
   ({TaskRepeat rule, DateTime next})? repeatOf(McpTask task) {
     final entry = _taskEntry?.call(task.note, task.line);
     final rule = entry?.repeating;
-    final time = entry?.time.v;
-    if (rule == null || time == null) return null;
-    return (rule: rule, next: time.day);
+    final day = entry?.placedDay;
+    if (rule == null || day == null) return null;
+    return (rule: rule, next: day);
   }
+
+  /// The day [task] is due, with its time when it has an hour, or null
+  /// when it has no date of its own.
+  TaskDue? dueOf(McpTask task) => _taskEntry?.call(task.note, task.line)?.due;
 
   static const String notFound = 'No note with that id.';
   static final RegExp _glyphBox = RegExp(r'^[ \t]*[☐☑]');
