@@ -32,18 +32,18 @@ name: Mac open check
 on:
   push:
     branches:
-      - kapy116/mac-check-1391
+      - kapy116/mac-check-1391-rel
 
 permissions:
   actions: read
   contents: read
 
 env:
-  RUN_ID: '52386734862'
-  ARTIFACT: macos-dmg-unsigned
+  RUN_ID: 'SET-ME'
+  ARTIFACT: macos
   # yes for a release's notarized DMG; no for Desktop CI's macos-dmg-unsigned,
   # which opens without the quarantine mark and skips the control.
-  SIGNED: 'no'
+  SIGNED: 'yes'
 
 jobs:
   open:
@@ -475,10 +475,29 @@ jobs:
             fi
           }
 
-          step "Started at login, clean profile, Keep running on (1.39.1)"
+          openby() {
+            local how=$1 tag=$2 t0 r
+            t0=$(date +%s)
+            case $how in
+              open) open "$app" ;;
+              Finder) osa "tell application \"Finder\" to open POSIX file \"$app\"" >/dev/null ;;
+              Dock) dockclick >/dev/null ;;
+            esac
+            if winup 40; then r="window shown after $(( $(date +%s) - t0 )) s"; else r="NO WINDOW in 40 s (running: $(pids))"; ok=0; fi
+            sleep 3; away; shot "40-$tag"
+            echo "open by $how ($tag): $r" | tee -a "$GITHUB_STEP_SUMMARY"
+          }
+          defaults write com.apple.dock persistent-apps -array-add "<dict><key>tile-data</key><dict><key>file-data</key><dict><key>_CFURLString</key><string>$app</string><key>_CFURLStringType</key><integer>0</integer></dict></dict></dict>"
+          killall Dock; sleep 6
+
+          step "Opened as a person opens it, clean profile (1.39.1)"
           front; skipwelcome; front
           se 'set position of window 1 to {0, 31}'; sleep 1; se 'set size of window 1 to {900, 600}'; sleep 2
           keys n "command down"; sleep 2; typed "Written in 1.39.1"; sleep 3; bar 40-bar-ordinary
+          for how in open Finder Dock; do quitapp; openby $how clean-$how; done
+          quitapp; openby open clean-again
+
+          step "Started at login, clean profile, Keep running on (1.39.1)"
           quitapp; loginlaunch clean; iconopen clean
 
           step "⌘H, Finder and back, ⌃⌘H (1.39.1)"
@@ -509,28 +528,31 @@ jobs:
           hcheck after-finder
 
           step "A second copy from another folder, Finder in front (1.39.1)"
+          frontpid() { osa 'tell application "System Events" to get unix id of first process whose frontmost is true'; }
+          who() { local p; p=$(frontpid); if [ "$p" = "$1" ]; then echo "the first copy"; elif pgrep -x "$exe" | grep -qx "$p"; then echo "the SECOND copy ($p)"; else echo "$(frontapp) ($p)"; fi; }
           other="$HOME/Desktop/Other/Kapy Notes.app"; mkdir -p "$HOME/Desktop/Other"; ditto "$app" "$other"; xattr -cr "$other"
+          closewin() { se 'click (first button of window 1 whose subrole is "AXCloseButton")' >/dev/null; sleep 3; }
           onecopy() {
-            local how=$1 tag=$2 first n ao
+            local how=$1 tag=$2 first n ao f1 f3 f15 w1 w3 w15 s1 s3
             first=$(pgrep -x "$exe" | head -1)
-            osa 'tell application "Finder" to activate' >/dev/null; sleep 2; echo "-- $tag: first copy pid $first, window $(winof $first && echo on || echo off) screen, frontmost $(frontapp)"
+            osa 'tell application "Finder" to activate' >/dev/null; sleep 2; echo "-- $tag: first copy pid $first, window $(winof $first && echo on || echo off) screen, icon $(icon), frontmost $(who $first)"
             case $how in
               Finder) osa "tell application \"Finder\" to open POSIX file \"$other\"" >/dev/null ;;
               open-n) open -n "$other" ;;
             esac
-            sleep 1; f1=$(frontapp); w1=$(winof $first && echo on || echo off)
-            sleep 2; f3=$(frontapp); w3=$(winof $first && echo on || echo off)
-            sleep 12; f15=$(frontapp); w15=$(winof $first && echo on || echo off); away; shot "43-$tag"
+            sleep 1; f1=$(who $first); w1=$(winof $first && echo on || echo off); s1=$(pids); shot "43-$tag-1s"
+            sleep 2; f3=$(who $first); w3=$(winof $first && echo on || echo off); s3=$(pids); shot "43-$tag-3s"
+            sleep 12; f15=$(who $first); w15=$(winof $first && echo on || echo off); away; shot "43-$tag-15s"
             paths; n=$(pgrep -x "$exe" | wc -l | tr -d ' '); ao=$(ax find 'already open' | head -1)
-            echo "one copy ($tag, by $how): frontmost 1 s $f1 / 3 s $f3 / 15 s $f15 | first copy's window $w1 / $w3 / $w15 | running $n, first $(kill -0 $first 2>/dev/null && echo alive || echo GONE) | 'already open' $([[ "$ao" == found* ]] && echo SHOWN || echo none)" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "one copy ($tag, by $how): frontmost 1 s: $f1 / 3 s: $f3 / 15 s: $f15 | first copy's window $w1 / $w3 / $w15 | running at 1 s: $s1, 3 s: $s3, 15 s: $n | first $(kill -0 $first 2>/dev/null && echo alive || echo GONE) | 'already open' $([[ "$ao" == found* ]] && echo SHOWN || echo none)" | tee -a "$GITHUB_STEP_SUMMARY"
             [ "$n" = 1 ] || { ok=0; for p in $(pgrep -x "$exe"); do [ "$p" != "$first" ] && kill $p; done; sleep 2; }
           }
           front; winup 5 >/dev/null
           onecopy Finder 1-window-open
           onecopy open-n 2-window-open-n
-          front; keys w "command down"; sleep 3; echo "after ⌘W: running $(pids), window $(haswin && echo on || echo off) screen, icon $(icon)"
+          front; closewin; echo "after the close button: running $(pids), window $(haswin && echo on || echo off) screen, icon $(icon)"
           onecopy Finder 3-window-closed
-          front; keys w "command down"; sleep 3
+          front; closewin; echo "after the close button: running $(pids), window $(haswin && echo on || echo off) screen"
           onecopy open-n 4-window-closed-open-n
           rm -rf "$HOME/Desktop/Other"
 
@@ -558,8 +580,10 @@ jobs:
           m1=$(within 120 hdiutil attach -nobrowse "$dmg" | awk -F'\t' '/\/Volumes\//{print $NF}' | tail -1)
           rm -rf "$app"; ditto "$m1/Kapy Notes.app" "$app"; hdiutil detach "$m1" -quiet || true; xattr -cr "$app"
           echo "installed: $(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist") ($(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Contents/Info.plist"))"
-          loginlaunch v139; iconopen v139
-          n1=$(ax find 'Kept from 1.39.0' | head -1); echo "1.39.0 profile: note $([[ "$n1" == found* ]] && echo kept || echo MISSING)" | tee -a "$GITHUB_STEP_SUMMARY"
+          openby open v139-open
+          n1=$(ax find 'Kept from 1.39.0' | head -1); echo "1.39.0 profile: note $([[ "$n1" == found* ]] && echo kept || echo MISSING), welcome $(ax exact 'Get started' >/dev/null && echo BACK || echo none)" | tee -a "$GITHUB_STEP_SUMMARY"
+          for how in Finder Dock open; do quitapp; openby $how v139-$how; done
+          quitapp; loginlaunch v139; iconopen v139
           after=$(reports); [ "$after_reports" != "$after" ] && { echo "CRASH REPORT during the checks:"; comm -13 <(echo "$after_reports") <(echo "$after"); ok=0; }
           pkill -x "$exe"; sleep 3; save_logs; logs_saved=0
 
