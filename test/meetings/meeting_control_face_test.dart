@@ -362,15 +362,41 @@ void main() {
     await tester.pump(MeetingControlFace.flow);
     await tester.pump(MeetingControl.startedFor - MeetingControlFace.flow);
     await tester.pump();
-    await tester.pump(MeetingControlFace.flow ~/ 2);
+    await tester.pump(MeetingControlFace.flow ~/ 4);
+    expect(find.text('Recording'), findsOneWidget, reason: 'fading out');
+    await tester.pump(MeetingControlFace.flow ~/ 4);
     final between = size();
     expect(between.width, lessThan(open.width));
-    expect(find.text('Recording'), findsOneWidget, reason: 'fading out');
     await tester.pump(MeetingControlFace.flow);
     final small = size();
     expect(small.width, lessThan(between.width));
     expect(small.height, 30);
     expect(find.text('Recording'), findsNothing);
+    await end(tester);
+  });
+
+  testWidgets('the face coming in is at full strength only once the shape '
+      'nearly fits it', (tester) async {
+    double strength(String text) => tester
+        .widgetList<FadeTransition>(
+          find.ancestor(
+            of: find.text(text),
+            matching: find.byType(FadeTransition),
+          ),
+        )
+        .fold(1.0, (all, fade) => all * fade.opacity.value);
+    recorder.value = _recording();
+    await pump(tester);
+    await tester.pump(MeetingControl.startedFor);
+    await flow(tester);
+    await tester.tap(find.byKey(const ValueKey('meeting-control-small')));
+    await tester.pump();
+    await tester.pump(MeetingControlFace.flow ~/ 2);
+    expect(strength('Stop'), lessThan(0.6));
+    await tester.pump(MeetingControlFace.flow ~/ 4);
+    expect(strength('Stop'), 1);
+    await flow(tester);
+    expect(strength('Stop'), 1);
     await end(tester);
   });
 
