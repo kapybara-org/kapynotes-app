@@ -20,6 +20,15 @@ jobs:
         with:
           persist-credentials: false
 
+      # The pub cache's key, taken before the simulators boot: hashFiles has a
+      # hard 120 s limit, which it ran past in phones.yml with one booting.
+      - name: Hash the lockfile
+        id: lock
+        shell: bash
+        run: |
+          hash=$(openssl dgst -sha256 -binary pubspec.lock | shasum -a 256 | cut -d' ' -f1)
+          echo "hash=$hash" >> "$GITHUB_OUTPUT"
+
       - name: Create an iPhone 17 and an iPad on iOS 27.2
         id: sims
         run: |
@@ -43,6 +52,7 @@ jobs:
       - uses: ./.github/actions/flutter
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
+          lock-hash: ${{ steps.lock.outputs.hash }}
 
       - run: flutter pub get --enforce-lockfile
 
