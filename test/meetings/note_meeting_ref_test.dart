@@ -55,6 +55,20 @@ void main() {
     expect(back.gaps, [(960000, 180000)]);
   });
 
+  test('a summary that couldn\'t be written says so, and reads back so', () {
+    final plain = _ref();
+    expect(plain.toJson().containsKey('outlineMissed'), isFalse);
+    final missed = plain.copyWith(outlineMissed: true);
+    final back =
+        NoteAttachmentRef.fromJson(jsonDecode(jsonEncode(missed.toJson())))
+            as NoteMeetingRef;
+    expect(back.outlineMissed, isTrue);
+    expect(back, missed);
+    expect(missed, isNot(plain));
+    expect(back.copyWith(stage: MeetingNoteStage.done).outlineMissed, isTrue);
+    expect(back.copyWith(outlineMissed: false), plain);
+  });
+
   test('one that stopped by itself says so, and reads back so', () {
     final plain = _ref();
     expect(plain.toJson().containsKey('stoppedQuiet'), isFalse);

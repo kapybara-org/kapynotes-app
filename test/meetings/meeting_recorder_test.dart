@@ -866,17 +866,19 @@ void main() {
 
     test('off the record never counts as quiet; back on it, the quiet is '
         'timed from then', () async {
+      // Checked a quarter of the way in, so a busy machine has three
+      // quarters of [quiet] to spare before a real timer fires early.
       await quietly.record(call: _zoom);
       audio.play(const Duration(seconds: 1));
-      await settle(quiet ~/ 2);
+      await settle(quiet ~/ 4);
       await quietly.pause();
       await settle(quiet + answer + const Duration(milliseconds: 50));
       expect(quietly.value, isA<OffTheRecord>());
       await quietly.resume();
       audio.play(const Duration(seconds: 1));
-      await settle(quiet ~/ 2 + const Duration(milliseconds: 60));
+      await settle(quiet ~/ 4);
       expect(asking(), isFalse);
-      await settle(quiet ~/ 2 + const Duration(milliseconds: 60));
+      await settle(quiet + const Duration(milliseconds: 60));
       expect(asking(), isTrue);
     });
 

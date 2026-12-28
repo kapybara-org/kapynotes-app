@@ -1571,6 +1571,7 @@ final class NoteMeetingRef extends NoteAttachmentRef {
     this.transcript,
     this.outline,
     this.stoppedQuiet = false,
+    this.outlineMissed = false,
     super.mime = NoteVoiceRef.voiceMime,
   }) : super(bytes: 0, attachmentId: null);
 
@@ -1621,6 +1622,10 @@ final class NoteMeetingRef extends NoteAttachmentRef {
   /// nobody said they were still in the call.
   final bool stoppedQuiet;
 
+  /// The words are there but what came back for the summary, decisions and
+  /// to-dos couldn't be read, twice: the note offers Try again for them.
+  final bool outlineMissed;
+
   Duration get duration => Duration(milliseconds: durationMs);
 
   /// Nothing goes up: the sound stays on the computer that recorded it.
@@ -1669,6 +1674,7 @@ final class NoteMeetingRef extends NoteAttachmentRef {
       transcript: VoiceTranscript.fromJson(raw['transcript']),
       outline: MeetingOutline.fromJson(raw['outline']),
       stoppedQuiet: raw['stoppedQuiet'] == true,
+      outlineMissed: raw['outlineMissed'] == true,
     );
   }
 
@@ -1681,6 +1687,7 @@ final class NoteMeetingRef extends NoteAttachmentRef {
     MeetingNoteStage? stage,
     Object? transcript = _keep,
     Object? outline = _keep,
+    bool? outlineMissed,
   }) => NoteMeetingRef(
     offset: offset ?? this.offset,
     hash: hash,
@@ -1698,6 +1705,7 @@ final class NoteMeetingRef extends NoteAttachmentRef {
         ? this.outline
         : outline as MeetingOutline?,
     stoppedQuiet: stoppedQuiet,
+    outlineMissed: outlineMissed ?? this.outlineMissed,
   );
 
   @override
@@ -1720,6 +1728,7 @@ final class NoteMeetingRef extends NoteAttachmentRef {
     if (transcript != null) 'transcript': transcript!.toJson(),
     if (outline != null) 'outline': outline!.toJson(),
     if (stoppedQuiet) 'stoppedQuiet': true,
+    if (outlineMissed) 'outlineMissed': true,
   };
 
   /// Constant-time in the length of the words, like [NoteVoiceRef]'s.
@@ -1735,7 +1744,8 @@ final class NoteMeetingRef extends NoteAttachmentRef {
       other.device == device &&
       other.transcript == transcript &&
       other.outline == outline &&
-      other.stoppedQuiet == stoppedQuiet;
+      other.stoppedQuiet == stoppedQuiet &&
+      other.outlineMissed == outlineMissed;
 
   @override
   int get hashCode => Object.hash(
@@ -1749,6 +1759,7 @@ final class NoteMeetingRef extends NoteAttachmentRef {
     transcript,
     outline,
     stoppedQuiet,
+    outlineMissed,
   );
 }
 
