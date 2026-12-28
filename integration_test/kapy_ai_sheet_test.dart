@@ -153,9 +153,11 @@ void main() {
       binding.shouldPropagateDevicePointerEvents = false;
       ai.set(answering: false);
       await tester.pumpAndSettle();
+      // Nothing tags the note any more (KAPY-325): the question asked from
+      // its pill goes out with it as the open note.
       expect(
-        find.text('About Call with Arjun'),
-        findsOneWidget,
+        ai.calls,
+        contains('ask:Sum it up:${call.id}'),
         reason: 'the sheet asks about the note it was opened from',
       );
       final sheet = find.byKey(const ValueKey('kapy-ai-sheet'));
