@@ -37,29 +37,20 @@ void main() {
 
   test('nothing back means the picker was dismissed', () async {
     answerWith((call) async => null);
-    final result = await FileExport.save(
-      path: '/tmp/a.zip',
-      suggestedName: 'a',
-    );
+    final result = await FileExport.save(path: '/tmp/a.zip', suggestedName: 'a');
     expect(result.outcome, FileExportOutcome.cancelled);
   });
 
   test('a platform that tried and could not is a failure', () async {
     answerWith((call) async => throw PlatformException(code: 'write-failed'));
-    final result = await FileExport.save(
-      path: '/tmp/a.zip',
-      suggestedName: 'a',
-    );
+    final result = await FileExport.save(path: '/tmp/a.zip', suggestedName: 'a');
     expect(result.outcome, FileExportOutcome.failed);
   });
 
   test('no handler at all is unsupported, not a failure', () async {
     // The distinction the caller acts on: a platform this was never wired for
     // still gets its export, in a folder the app picks.
-    final result = await FileExport.save(
-      path: '/tmp/a.zip',
-      suggestedName: 'a',
-    );
+    final result = await FileExport.save(path: '/tmp/a.zip', suggestedName: 'a');
     expect(result.outcome, FileExportOutcome.unsupported);
   });
 }

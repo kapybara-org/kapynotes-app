@@ -320,10 +320,7 @@ class TranscriptSegment {
 
   @override
   bool operator ==(Object other) =>
-      other is TranscriptSegment &&
-      other.s == s &&
-      other.e == e &&
-      other.t == t;
+      other is TranscriptSegment && other.s == s && other.e == e && other.t == t;
 
   @override
   int get hashCode => Object.hash(s, e, t);
@@ -548,9 +545,7 @@ final class NoteVoiceRef extends NoteAttachmentRef {
     transcript: identical(transcript, _keep)
         ? this.transcript
         : transcript as VoiceTranscript?,
-    summary: identical(summary, _keep)
-        ? this.summary
-        : summary as VoiceSummary?,
+    summary: identical(summary, _keep) ? this.summary : summary as VoiceSummary?,
     attachmentId: attachmentId ?? this.attachmentId,
   );
 
@@ -797,7 +792,10 @@ List<NoteAttachmentRef> rebaseNoteAttachments({
       : delta < 0
       // A collapsed caret losing characters is either a backspace or a
       // forward delete. Both are offered; only one will reproduce [newText].
-      ? [(start: start + delta, end: start), (start: start, end: start - delta)]
+      ? [
+          (start: start + delta, end: start),
+          (start: start, end: start - delta),
+        ]
       : [(start: start, end: start)];
 
   for (final candidate in candidates) {

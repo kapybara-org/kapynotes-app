@@ -341,7 +341,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(send.sawPath('POST', 'links/$token/request'), isTrue);
       expect(find.text('You are in “Family”.'), findsOneWidget);
-      expect(find.text(notesArriveLine), findsOneWidget);
+      expect(
+        find.text(
+          notesArriveLine,
+        ),
+        findsOneWidget,
+      );
       expect(find.byKey(const ValueKey('join-link-join')), findsNothing);
     });
 

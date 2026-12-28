@@ -89,17 +89,12 @@ void main() {
       final note = noteWith(anchor, [
         recording(transcript: spoken(['we should renew the lease in March'])),
       ]);
-      expect(
-        note.matchSnippet('lease'),
-        '🎙 we should renew the lease in March',
-      );
+      expect(note.matchSnippet('lease'), '🎙 we should renew the lease in March');
     });
 
     test('the matching segment is shown, not the whole transcript', () {
       final note = noteWith(anchor, [
-        recording(
-          transcript: spoken(['first thing', 'the lease again', 'last thing']),
-        ),
+        recording(transcript: spoken(['first thing', 'the lease again', 'last thing'])),
       ]);
       expect(note.matchSnippet('lease'), '🎙 the lease again');
     });
@@ -121,9 +116,7 @@ void main() {
     });
 
     test('no match anywhere is null', () {
-      final note = noteWith(anchor, [
-        recording(transcript: spoken(['hello'])),
-      ]);
+      final note = noteWith(anchor, [recording(transcript: spoken(['hello']))]);
       expect(note.matchSnippet('mortgage'), isNull);
     });
   });

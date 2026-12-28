@@ -69,28 +69,25 @@ void main() {
   });
 
   group('identity keys', () {
-    test(
-      'private halves are sealed under the master key and nothing else',
-      () async {
-        final identity = await IdentityKeys.generate();
-        final master = randomKey();
-        final wire = await identity.wrapUnder(master);
+    test('private halves are sealed under the master key and nothing else', () async {
+      final identity = await IdentityKeys.generate();
+      final master = randomKey();
+      final wire = await identity.wrapUnder(master);
 
-        // Public halves in the clear; private halves not.
-        expect(wire.x25519Public, identity.x25519Public);
-        expect(wire.toJson()['x25519Public'], isA<String>());
-        expect(wire.x25519Wrapped.cipherText, isNot(identity.x25519Private));
+      // Public halves in the clear; private halves not.
+      expect(wire.x25519Public, identity.x25519Public);
+      expect(wire.toJson()['x25519Public'], isA<String>());
+      expect(wire.x25519Wrapped.cipherText, isNot(identity.x25519Private));
 
-        final back = await IdentityKeys.unwrap(
-          WireIdentity.fromJson(wire.toJson())!,
-          master,
-        );
-        expect(back, isNotNull);
-        expect(back!.x25519Private, identity.x25519Private);
-        expect(back.ed25519Private, identity.ed25519Private);
-        expect(await IdentityKeys.unwrap(wire, randomKey()), isNull);
-      },
-    );
+      final back = await IdentityKeys.unwrap(
+        WireIdentity.fromJson(wire.toJson())!,
+        master,
+      );
+      expect(back, isNotNull);
+      expect(back!.x25519Private, identity.x25519Private);
+      expect(back.ed25519Private, identity.ed25519Private);
+      expect(await IdentityKeys.unwrap(wire, randomKey()), isNull);
+    });
 
     test('a fingerprint is short, stable, and different per key', () async {
       final a = await IdentityKeys.generate();

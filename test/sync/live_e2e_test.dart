@@ -73,10 +73,7 @@ void main() {
         notes: notes,
         state: state,
         api: connection,
-        docs: DocStore(
-          MemoryDocStorage(),
-          replica: state.deviceId.substring(0, 12),
-        ),
+        docs: DocStore(MemoryDocStorage(), replica: state.deviceId.substring(0, 12)),
         keyring: SpaceKeyring(
           userId: 'e2e',
           store: store,
@@ -91,43 +88,40 @@ void main() {
   late String editId;
   late String deleteId;
 
-  test(
-    '1. key bundle: reachable from the passphrase, and only from it',
-    () async {
-      var bundle = await api().fetchKeyBundle();
-      if (bundle == null) {
-        final setup = await Vault.create(passphrase: passphrase);
-        await api().createKeyBundle(
-          KeyBundle(
-            wrappedMasterKey: setup.wrappedMasterKey,
-            kdf: setup.kdf,
-            recoveryWrappedMasterKey: setup.recoveryWrappedMasterKey,
-          ),
-        );
-        bundle = await api().fetchKeyBundle();
-      }
-      expect(bundle, isNotNull);
-
-      // A new device holds nothing but the passphrase and what the server sends.
-      final unlocked = await Vault.unlockWithPassphrase(
-        passphrase: passphrase,
-        kdf: bundle!.kdf,
-        wrappedMasterKey: bundle.wrappedMasterKey,
-      );
-      expect(unlocked, isNotNull, reason: 'the passphrase must reach the key');
-
-      expect(
-        await Vault.unlockWithPassphrase(
-          passphrase: 'not the passphrase',
-          kdf: bundle.kdf,
-          wrappedMasterKey: bundle.wrappedMasterKey,
+  test('1. key bundle: reachable from the passphrase, and only from it', () async {
+    var bundle = await api().fetchKeyBundle();
+    if (bundle == null) {
+      final setup = await Vault.create(passphrase: passphrase);
+      await api().createKeyBundle(
+        KeyBundle(
+          wrappedMasterKey: setup.wrappedMasterKey,
+          kdf: setup.kdf,
+          recoveryWrappedMasterKey: setup.recoveryWrappedMasterKey,
         ),
-        isNull,
-        reason: 'and nothing else may',
       );
-      vault = unlocked!;
-    },
-  );
+      bundle = await api().fetchKeyBundle();
+    }
+    expect(bundle, isNotNull);
+
+    // A new device holds nothing but the passphrase and what the server sends.
+    final unlocked = await Vault.unlockWithPassphrase(
+      passphrase: passphrase,
+      kdf: bundle!.kdf,
+      wrappedMasterKey: bundle.wrappedMasterKey,
+    );
+    expect(unlocked, isNotNull, reason: 'the passphrase must reach the key');
+
+    expect(
+      await Vault.unlockWithPassphrase(
+        passphrase: 'not the passphrase',
+        kdf: bundle.kdf,
+        wrappedMasterKey: bundle.wrappedMasterKey,
+      ),
+      isNull,
+      reason: 'and nothing else may',
+    );
+    vault = unlocked!;
+  });
 
   test('2. a device pushes notes', () async {
     final d = device(vault);
@@ -157,11 +151,7 @@ void main() {
       '$run doomed',
       '$run groceries 62.40',
     });
-    expect(
-      d.notes.hasPendingChanges,
-      isFalse,
-      reason: 'pulled notes are clean',
-    );
+    expect(d.notes.hasPendingChanges, isFalse, reason: 'pulled notes are clean');
     d.sync.dispose();
   });
 
@@ -201,9 +191,7 @@ void main() {
   });
 
   test('6. the server holds nothing it can read', () async {
-    final request = await HttpClient().getUrl(
-      base.resolve('sync/pull?limit=200'),
-    );
+    final request = await HttpClient().getUrl(base.resolve('sync/pull?limit=200'));
     request.headers.set('authorization', 'Bearer $token');
     final response = await request.close();
     final raw = await response.transform(utf8.decoder).join();
@@ -213,13 +201,11 @@ void main() {
       expect(raw, isNot(contains(secret)), reason: '"$secret" left the device');
     }
 
-    final rows =
-        (jsonDecode(raw) as Map<String, Object?>)['notes'] as List<Object?>;
+    final rows = (jsonDecode(raw) as Map<String, Object?>)['notes'] as List<Object?>;
     final live = rows.firstWhere((r) => (r as Map)['deletedAt'] == null) as Map;
     // All the server gets: an id, a timestamp, and bytes it cannot open.
     expect((live['payload'] as Map).keys.toSet(), {'ct', 'n', 'v'});
-    final stone =
-        rows.firstWhere((r) => (r as Map)['deletedAt'] != null) as Map;
+    final stone = rows.firstWhere((r) => (r as Map)['deletedAt'] != null) as Map;
     expect(stone['payload'], isNull, reason: 'a delete keeps no ciphertext');
   });
 }

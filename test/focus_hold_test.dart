@@ -16,9 +16,7 @@ void main() {
     final node = FocusNode();
     addTearDown(node.dispose);
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: TextField(focusNode: node)),
-      ),
+      MaterialApp(home: Scaffold(body: TextField(focusNode: node))),
     );
     await tester.tap(find.byType(TextField));
     await tester.pump();
