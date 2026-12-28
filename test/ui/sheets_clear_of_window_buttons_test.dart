@@ -29,13 +29,18 @@ class _Session extends ChangeNotifier {
 
 /// What a sheet, dialog or popover does under a Mac's close, minimise and
 /// zoom buttons (KAP-1044): where its card would come within 8 of them, it
-/// starts just under them, keeping its foot where it was; in full screen,
+/// starts under the window's row they sit on, keeping its foot where it
+/// was; in full screen,
 /// where the buttons are gone, and wherever it stays clear of them, it lies
 /// where it always has.
 void main() {
   setUpAll(loadTestFonts);
 
   final settings = find.byKey(const ValueKey('settings-dialog-content'));
+
+  /// Under the window's row, whose middle line the buttons sit on, on a
+  /// whole point.
+  double rowBottom() => (2 * WindowChrome.rowMiddle.value).ceilToDouble();
 
   Future<void> setText(WidgetTester tester, double text) async {
     tester.platformDispatcher.textScaleFactorTestValue = text;
@@ -66,8 +71,8 @@ void main() {
     final clear = tester.getRect(card);
     expect(
       clear.top,
-      windowButtonsKeepClear().bottom.ceilToDouble(),
-      reason: '$where starts just under the buttons, at $clear',
+      rowBottom(),
+      reason: '$where starts under the row the buttons sit on, at $clear',
     );
     expect(clear.left, free.left, reason: where);
     expect(clear.right, free.right, reason: where);
@@ -129,8 +134,12 @@ void main() {
     );
     await tapSettings(tester);
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('settings-section-shortcuts')));
+    final shortcuts = find.byKey(const ValueKey('settings-section-shortcuts'));
+    await tester.ensureVisible(shortcuts);
     await tester.pumpAndSettle();
+    await tester.tap(shortcuts);
+    await tester.pumpAndSettle();
+    expect(settings, findsOneWidget);
     expectClearOfWindowButtons(tester, 'Shortcuts', within: settings);
   });
 
@@ -228,7 +237,7 @@ void main() {
     final clear = tester.getRect(card);
     // It grows up from the bar at the page's foot, so it gives up its top.
     expect(clear.bottom, free.bottom);
-    expect(clear.top, windowButtonsKeepClear().bottom.ceilToDouble());
+    expect(clear.top, rowBottom());
     expectClearOfWindowButtons(tester, 'Quick find', within: card);
   });
 

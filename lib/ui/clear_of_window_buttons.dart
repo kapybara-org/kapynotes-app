@@ -12,10 +12,12 @@ import '../core/window_chrome.dart';
 /// the card, which fills the window, and [WindowButtonsCard] marks the card.
 ///
 /// A card that stays out of the room lies exactly where its page puts it.
-/// One that would come into it starts just under it instead: it moves down
-/// as far as it keeps as much room below it as it had above it, and gives
-/// up its top beyond that, so it scrolls a little more. In full screen,
-/// where the buttons are gone, and off a Mac, nothing moves.
+/// One that would come into it starts under the window's row instead
+/// ([WindowChrome.rowBottom]), so the row stays whole above it, as it does
+/// above a pane over the page: it moves down as far as it keeps as much
+/// room below it as it had above it, and gives up its top beyond that, so
+/// it scrolls a little more. In full screen, where the buttons are gone,
+/// and off a Mac, nothing moves.
 class ClearOfWindowButtons extends StatelessWidget {
   const ClearOfWindowButtons({super.key, required this.child});
 
@@ -24,8 +26,11 @@ class ClearOfWindowButtons extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: WindowChrome.buttonsRoomChanges,
-    builder: (context, child) =>
-        _ClearOfButtons(room: WindowChrome.buttonsRoom, child: child),
+    builder: (context, child) => _ClearOfButtons(
+      room: WindowChrome.buttonsRoom,
+      under: WindowChrome.rowBottom,
+      child: child,
+    ),
     child: child,
   );
 }
@@ -40,29 +45,42 @@ class WindowButtonsCard extends SingleChildRenderObjectWidget {
 }
 
 class _ClearOfButtons extends SingleChildRenderObjectWidget {
-  const _ClearOfButtons({required this.room, super.child});
+  const _ClearOfButtons({required this.room, required this.under, super.child});
 
   final Rect? room;
+  final double under;
 
   @override
   RenderObject createRenderObject(BuildContext context) =>
-      _RenderClearOfButtons(room);
+      _RenderClearOfButtons(room, under);
 
   @override
   void updateRenderObject(
     BuildContext context,
     _RenderClearOfButtons renderObject,
-  ) => renderObject.room = room;
+  ) => renderObject
+    ..room = room
+    ..under = under;
 }
 
 class _RenderClearOfButtons extends RenderShiftedBox {
-  _RenderClearOfButtons(this._room) : super(null);
+  _RenderClearOfButtons(this._room, this._under) : super(null);
 
+  /// The room the window's buttons keep, where there is any.
   Rect? get room => _room;
   Rect? _room;
   set room(Rect? value) {
     if (value == _room) return;
     _room = value;
+    markNeedsLayout();
+  }
+
+  /// Where a card that would come into [room] starts.
+  double get under => _under;
+  double _under;
+  set under(double value) {
+    if (value == _under) return;
+    _under = value;
     markNeedsLayout();
   }
 
@@ -99,7 +117,7 @@ class _RenderClearOfButtons extends RenderShiftedBox {
     final at = card == null ? null : _rectOf(card, child);
     if (room != null && at != null && at.overlaps(room)) {
       // On a whole point, so its edge stays sharp.
-      final top = room.bottom.ceilToDouble();
+      final top = _under.ceilToDouble();
       // As much room under the card as it had over it, or what it has.
       final floor = math.max(at.bottom, size.height - at.top);
       _limit(card!, math.max(0.0, math.min(at.height, floor - top)));

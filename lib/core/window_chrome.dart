@@ -95,7 +95,10 @@ class WindowChrome {
     ).inflate(buttonsClearance);
   }
 
-  /// Tells when [buttonsRoom] may have changed.
+  /// Where the window's row, whose middle line the buttons sit on, ends.
+  static double get rowBottom => 2 * _rowMiddle.value;
+
+  /// Tells when [buttonsRoom] or [rowBottom] may have changed.
   static final Listenable buttonsRoomChanges = Listenable.merge([
     fullScreen,
     _buttonsShown,
