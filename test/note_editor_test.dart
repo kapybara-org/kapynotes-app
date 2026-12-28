@@ -4033,6 +4033,9 @@ total to usd''';
       findsOneWidget,
     );
     expect(find.textContaining('Copied'), findsNothing);
+    expect(tester.takeAnnouncements().map((a) => a.message), [
+      'Copied ${result.copyText}',
+    ], reason: 'a screen reader still hears it (KAPY-330 L2)');
     await tester.pumpAndSettle(const Duration(seconds: 2));
   });
 

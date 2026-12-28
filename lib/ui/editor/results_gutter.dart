@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/semantics.dart' show SemanticsService;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
@@ -201,8 +203,19 @@ class _ResultChipState extends State<ResultChip> {
       await Clipboard.setData(ClipboardData(text: value));
       if (!mounted) return;
       setState(() => _justCopied = true);
-      // A computer's chip says it with its tick, where the pointer is.
-      if (!AppPlatform.isDesktop) Toast.show(context, 'Copied $value');
+      // A computer's chip says it with its tick, where the pointer is, and
+      // aloud for a screen reader, which the toast's live region did.
+      if (AppPlatform.isDesktop) {
+        unawaited(
+          SemanticsService.sendAnnouncement(
+            View.of(context),
+            'Copied $value',
+            Directionality.of(context),
+          ),
+        );
+      } else {
+        Toast.show(context, 'Copied $value');
+      }
       Future.delayed(const Duration(milliseconds: 900), () {
         if (mounted) setState(() => _justCopied = false);
       });
