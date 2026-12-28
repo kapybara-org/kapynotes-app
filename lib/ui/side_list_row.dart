@@ -62,6 +62,7 @@ class _SideListRowState extends State<SideListRow> {
       button: true,
       child: InkWell(
         onTap: widget.onPressed,
+        enableFeedback: false,
         onHover: (value) => setState(() => _hovering = value),
         onSecondaryTapUp: onMenu == null
             ? null

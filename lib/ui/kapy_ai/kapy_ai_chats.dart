@@ -228,6 +228,7 @@ class _KapyAiChatsState extends State<KapyAiChats> {
           onTap: () => _open(chat),
           onSecondaryTapUp: (details) =>
               unawaited(_showMenu(chat, details.globalPosition)),
+          enableFeedback: false,
           onLongPress: AppPlatform.hasPointer
               ? null
               : () {
