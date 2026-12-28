@@ -416,12 +416,9 @@ void main() {
       );
       final opened = await pump(tester, block(ref));
       await tester.pump();
-      expect(
-        find.text('Hindi can’t be written down on this computer'),
-        findsOneWidget,
-      );
+      expect(find.text('This computer can’t write down Hindi'), findsOneWidget);
       expect(find.text('Set up'), findsNothing);
-      await tester.tap(find.text('Choose another language'));
+      await tester.tap(find.text('Change language'));
       expect(opened.chose, 1);
       await tester.tap(find.text('Write it down in English'));
       expect(opened.languages, ['en']);
@@ -429,12 +426,12 @@ void main() {
       await pump(tester, block(ref), thisDevice: 'Sanjay’s iPhone');
       await tester.pump();
       expect(
-        find.text('Hindi can’t be written down on Sanjay’s MacBook Air'),
+        find.text('Sanjay’s MacBook Air can’t write down Hindi'),
         findsOneWidget,
       );
-      expect(find.text('Choose another language'), findsNothing);
+      expect(find.text('Change language'), findsNothing);
       expect(
-        find.text('Its sound waits on Sanjay’s MacBook Air'),
+        find.text('The recording is on Sanjay’s MacBook Air'),
         findsOneWidget,
       );
     });

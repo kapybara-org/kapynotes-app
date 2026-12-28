@@ -498,10 +498,12 @@ class _Status extends StatelessWidget {
   }
 }
 
-/// Where a meeting's note says why its words wait: [language] can't be
-/// written down on [computer].
+/// Where a meeting's note says why its words wait: [computer] can't write
+/// down [language]. "this computer" starts the sentence capitalised; a
+/// device's own name stays as it is.
 String meetingUnwrittenIn(String language, String computer) =>
-    '${languageName(language)} can’t be written down on $computer';
+    '${computer == 'this computer' ? 'This computer' : computer} '
+    'can’t write down ${languageName(language)}';
 
 /// The two ways on for a recording whose words wait for a language this
 /// computer has: choosing another in Settings, or writing this one down in
@@ -532,7 +534,7 @@ class _LanguageWays extends StatelessWidget {
       return Align(
         alignment: AlignmentDirectional.centerStart,
         child: Text(
-          'Its sound waits on ${here ? 'this computer' : ref.device}',
+          'The recording is on ${here ? 'this computer' : ref.device}',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: _metaStyle(palette),
@@ -549,7 +551,7 @@ class _LanguageWays extends StatelessWidget {
             onPressed: choose,
             style: _compact,
             child: const Text(
-              'Choose another language',
+              'Change language',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),

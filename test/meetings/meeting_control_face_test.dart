@@ -171,10 +171,7 @@ void main() {
     recorder.value = const Asked(_zoom);
     await pump(tester);
     await flow(tester);
-    expect(
-      whole(tester, 'can’t be written'),
-      'Hindi can’t be written down on this Mac',
-    );
+    expect(whole(tester, 'can’t write'), 'This Mac can’t write down Hindi');
     expect(find.text('Record'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('meeting-change-language')));
     expect(languageSettings, 1);

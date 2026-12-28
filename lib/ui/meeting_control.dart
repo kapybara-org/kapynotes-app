@@ -173,11 +173,12 @@ List<String> askingLines(CalendarEvent? meeting) {
   return [for (final one in people) '$one · $where', if (people.isEmpty) where];
 }
 
-/// That a meeting in [language], ISO-639-1, can't be written down on this
-/// computer: the recording goes on, and its sound waits for another
+/// That this computer can't write down a meeting in [language],
+/// ISO-639-1: the recording goes on, and its sound waits for another
 /// language.
 String unwrittenWords(String language) =>
-    '${languageName(language)} can’t be written down on $kapyThisDevice';
+    '${kapyThisDevice[0].toUpperCase()}${kapyThisDevice.substring(1)} '
+    'can’t write down ${languageName(language)}';
 
 /// Why a recording couldn't start, and what was kept.
 String failureWords(MeetingAudioError error, {required bool splitKept}) {
