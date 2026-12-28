@@ -1061,6 +1061,19 @@ class _Hours extends StatefulWidget {
 class _HoursState extends State<_Hours> {
   ScrollController? _scroll;
 
+  /// Whether the days just came to today, by the arrows, Today or a day
+  /// picked, so the hours open again as they first did.
+  bool _arrived = false;
+
+  bool _hasToday(List<DateTime> days) =>
+      days.any((day) => sameDay(day, widget.args.now));
+
+  @override
+  void didUpdateWidget(_Hours old) {
+    super.didUpdateWidget(old);
+    if (!_hasToday(old.days) && _hasToday(widget.days)) _arrived = true;
+  }
+
   @override
   void dispose() {
     _scroll?.dispose();
@@ -1073,7 +1086,7 @@ class _HoursState extends State<_Hours> {
   double _opensAt(double height, double hour, double room) {
     final morning = 8 * hour - 10;
     final now = widget.args.now;
-    if (!height.isFinite || !widget.days.any((day) => sameDay(day, now))) {
+    if (!height.isFinite || !_hasToday(widget.days)) {
       return morning;
     }
     final shown = height - room;
@@ -1097,6 +1110,18 @@ class _HoursState extends State<_Hours> {
     final hour = _hourOf(context);
     final grow = _gridGrowth(context);
     final room = KapyBarRoom.of(context);
+    if (_arrived) {
+      _arrived = false;
+      final to = _opensAt(height, hour, room);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final scroll = _scroll;
+        if (!mounted || scroll == null || !scroll.hasClients) return;
+        final position = scroll.position;
+        scroll.jumpTo(
+          to.clamp(position.minScrollExtent, position.maxScrollExtent),
+        );
+      });
+    }
     return SingleChildScrollView(
       controller: _scroll ??= ScrollController(
         initialScrollOffset: _opensAt(height, hour, room),
