@@ -149,7 +149,6 @@ class RatesRepository extends ChangeNotifier {
   );
 
   final LocalStore _store;
-  final bool _useStartingRates;
   http.Client? _client;
 
   RateSnapshot? _snapshot;
@@ -158,12 +157,7 @@ class RatesRepository extends ChangeNotifier {
   bool _cacheLoaded = false;
   Timer? _refreshTimer;
 
-  RatesRepository(
-    this._store, {
-    http.Client? client,
-    bool useStartingRates = true,
-  }) : _client = client,
-       _useStartingRates = useStartingRates;
+  RatesRepository(this._store, {http.Client? client}) : _client = client;
 
   /// The rates built into the app, dated by their own day. No fetch brought
   /// them, so they are stale from the start and are never stored: a newer
@@ -199,7 +193,7 @@ class RatesRepository extends ChangeNotifier {
     _cacheLoaded = true;
     _snapshot =
         RateSnapshot.fromJson(_store.read<Map<String, Object?>>(storeKey)) ??
-        (_useStartingRates ? _startingSnapshot() : null);
+        _startingSnapshot();
     notifyListeners();
   }
 

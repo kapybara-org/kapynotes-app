@@ -7834,9 +7834,15 @@ void main() {
         '(KAP-548)', (tester) async {
       // The row's first words, with Show previews on.
       store.data['notesPreviews.v1'] = true;
+      // Rates with no euro among them, until the refresh below lands.
+      store.data[RatesRepository.storeKey] = RateSnapshot(
+        base: 'USD',
+        date: '19 Nov 2026',
+        fetchedAt: DateTime(2026, 11, 19),
+        rates: const {'USD': 1},
+      ).toJson();
       rates = RatesRepository(
         store,
-        useStartingRates: false,
         client: MockClient(
           (_) async => http.Response(
             jsonEncode([
