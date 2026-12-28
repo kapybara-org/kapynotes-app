@@ -220,11 +220,14 @@ void main() {
     expect(find.text('Get Pro Lifetime'), findsOneWidget);
     expect(find.text(r'$24.00'), findsOneWidget);
     expect(
-      find.textContaining('Unlimited notes unlock on this device'),
+      find.textContaining('Unlimited notes start on this device at once.'),
       findsOneWidget,
     );
     expect(find.text('No subscription. Lifetime updates included.'), findsOne);
-    expect(find.textContaining('Paid once through your Apple ID.'), findsOne);
+    expect(
+      find.textContaining('Paid once through your Apple Account.'),
+      findsOne,
+    );
     expect(find.byKey(const ValueKey('pro-restore')), findsOneWidget);
     expect(find.byKey(const ValueKey('pro-sign-in')), findsOneWidget);
     expect(find.byKey(const ValueKey('pro-trial-offer')), findsNothing);
