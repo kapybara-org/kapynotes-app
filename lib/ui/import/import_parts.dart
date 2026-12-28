@@ -11,6 +11,7 @@ import '../../import/import_model.dart';
 import '../../import/import_writer.dart';
 import '../../import/task_lists.dart' show importedTaskMinute;
 import '../../sync/device_name.dart' show thisDeviceWord, thisPhoneWord;
+import '../clear_of_window_buttons.dart';
 import '../reminders/reminder_time.dart' show minuteTime;
 import '../settings_rows.dart' show SettingsSwitch;
 import '../sharing_sheet.dart';
@@ -167,35 +168,37 @@ class ImportFrame extends StatelessWidget {
       surfaceTintColor: Colors.transparent,
       shadowColor: Colors.transparent,
       elevation: 0,
-      child: Container(
-        key: const ValueKey('import-dialog'),
-        width: math.min(width, media.width - 40),
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          color: palette.surfaceBackground,
-          borderRadius: corners,
-        ),
-        foregroundDecoration: BoxDecoration(
-          borderRadius: corners,
-          border: Border.all(
-            color: palette.brightness == Brightness.dark
-                ? const Color(0xFF1D1D1C)
-                : const Color(0xFFE3E3E2),
-            width: 3,
-            strokeAlign: BorderSide.strokeAlignOutside,
+      child: WindowButtonsCard(
+        child: Container(
+          key: const ValueKey('import-dialog'),
+          width: math.min(width, media.width - 40),
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: palette.surfaceBackground,
+            borderRadius: corners,
           ),
-        ),
-        child: DefaultTextHeightBehavior(
-          textHeightBehavior: const TextHeightBehavior(
-            leadingDistribution: TextLeadingDistribution.even,
+          foregroundDecoration: BoxDecoration(
+            borderRadius: corners,
+            border: Border.all(
+              color: palette.brightness == Brightness.dark
+                  ? const Color(0xFF1D1D1C)
+                  : const Color(0xFFE3E3E2),
+              width: 3,
+              strokeAlign: BorderSide.strokeAlignOutside,
+            ),
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              header,
-              Flexible(child: content),
-            ],
+          child: DefaultTextHeightBehavior(
+            textHeightBehavior: const TextHeightBehavior(
+              leadingDistribution: TextLeadingDistribution.even,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                header,
+                Flexible(child: content),
+              ],
+            ),
           ),
         ),
       ),

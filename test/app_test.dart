@@ -4408,6 +4408,10 @@ void main() {
       find.descendant(of: toggle, matching: find.text('Check spelling')),
       findsOneWidget,
     );
+    // On a Mac, Settings starts under the window's row, so the switch may
+    // be further down its pane.
+    await tester.ensureVisible(toggle);
+    await tester.pumpAndSettle();
     await tester.tap(toggle);
     await tester.pumpAndSettle();
 

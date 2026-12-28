@@ -8,6 +8,7 @@ import '../../billing/purchase_store.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../core/toast.dart';
+import '../clear_of_window_buttons.dart';
 import '../safety_dialogs.dart' show unawaitedLaunch;
 import '../store_rating_scope.dart';
 import '../touch_sheet.dart';
@@ -243,9 +244,11 @@ class _ProSheetState extends State<ProSheet> {
       backgroundColor: palette.surfaceBackground,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 500, maxHeight: 760),
-        child: body,
+      child: WindowButtonsCard(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 500, maxHeight: 760),
+          child: body,
+        ),
       ),
     );
   }

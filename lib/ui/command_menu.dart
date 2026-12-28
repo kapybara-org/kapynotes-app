@@ -17,6 +17,7 @@ import '../data/notes_store.dart';
 import '../data/shortcut_prefs.dart';
 import '../data/tags.dart';
 import '../data/task_board.dart';
+import 'clear_of_window_buttons.dart';
 import 'compact_icon_button.dart';
 import 'editor/editor_context_menu.dart';
 import 'floating_glass.dart';
@@ -265,7 +266,7 @@ Future<CommandChoice?> showCommandMenu(
     barrierColor: Colors.transparent,
     useSafeArea: false,
     routeSettings: const TypingPopupSettings(),
-    builder: build,
+    builder: (context) => ClearOfWindowButtons(child: build(context)),
   );
 }
 
@@ -1337,62 +1338,69 @@ class _CommandMenuState extends State<CommandMenu> {
               bottom: bottom,
               child: Align(
                 alignment: Alignment.bottomCenter,
-                child: FloatingGlass(
-                  key: const ValueKey('command-menu'),
-                  role: GlassRole.read,
-                  look: GlassLook.of(context),
-                  radius: AppRadii.menu,
-                  child: Material(
-                    type: MaterialType.transparency,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        // The field first for a screen reader, though it is drawn
-                        // last, in the bar's place; then the scopes; then the
-                        // results, best first.
-                        if (picker == null)
-                          Semantics(
-                            sortKey: const OrdinalSortKey(1),
-                            child: Padding(
-                              padding: const EdgeInsets.only(top: 6),
-                              child: _scopePills(palette),
+                child: WindowButtonsCard(
+                  child: FloatingGlass(
+                    key: const ValueKey('command-menu'),
+                    role: GlassRole.read,
+                    look: GlassLook.of(context),
+                    radius: AppRadii.menu,
+                    child: Material(
+                      type: MaterialType.transparency,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          // The field first for a screen reader, though it is drawn
+                          // last, in the bar's place; then the scopes; then the
+                          // results, best first.
+                          if (picker == null)
+                            Semantics(
+                              sortKey: const OrdinalSortKey(1),
+                              child: Padding(
+                                padding: const EdgeInsets.only(top: 6),
+                                child: _scopePills(palette),
+                              ),
                             ),
-                          ),
-                        if (picker != null)
-                          _tagList(picker, palette)
-                        else
-                          Flexible(
-                            child: Semantics(
-                              sortKey: const OrdinalSortKey(2),
-                              child: SingleChildScrollView(
-                                controller: _scroll,
-                                reverse: true,
-                                padding: const EdgeInsets.fromLTRB(8, 2, 8, 2),
-                                child: Column(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    for (final index in _fromBelowOrder())
-                                      Semantics(
-                                        sortKey: OrdinalSortKey(
-                                          index.toDouble(),
+                          if (picker != null)
+                            _tagList(picker, palette)
+                          else
+                            Flexible(
+                              child: Semantics(
+                                sortKey: const OrdinalSortKey(2),
+                                child: SingleChildScrollView(
+                                  controller: _scroll,
+                                  reverse: true,
+                                  padding: const EdgeInsets.fromLTRB(
+                                    8,
+                                    2,
+                                    8,
+                                    2,
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      for (final index in _fromBelowOrder())
+                                        Semantics(
+                                          sortKey: OrdinalSortKey(
+                                            index.toDouble(),
+                                          ),
+                                          child: _line(index, terms, palette),
                                         ),
-                                        child: _line(index, terms, palette),
-                                      ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
+                          Semantics(
+                            sortKey: const OrdinalSortKey(0),
+                            child: _searchField(
+                              palette,
+                              height: from?.height ?? KapyPageBar.height,
+                            ),
                           ),
-                        Semantics(
-                          sortKey: const OrdinalSortKey(0),
-                          child: _searchField(
-                            palette,
-                            height: from?.height ?? KapyPageBar.height,
-                          ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
