@@ -273,29 +273,39 @@ Future<String?> _act(String device, String action) async {
     return '${result.stdout}'.trim().endsWith(' 1');
   }
 
-  // Lock, pressed and then waited for: on a busy simulator AXe's press can
-  // reach SpringBoard tens of seconds late, so the screen is asked until it
-  // says locked, and the press is made once more if it hasn't come within
-  // half a minute. Each step's time goes to the run's log.
+  // Lock, pressed once and then waited for. On a busy simulator AXe's press
+  // can take minutes to come back, and SpringBoard can lock before it does,
+  // so the screen is asked every 2 s while the press is still going, for up
+  // to five minutes. One press only: a second one landing late would wake
+  // the phone again. Each step's time, and the Mac's load every 30 s, go to
+  // the run's log.
   Future<String?> lockSimulator() async {
     final started = DateTime.now();
     String took() => '${DateTime.now().difference(started).inSeconds} s';
-    var error = await press('lock');
-    stderr.writeln(
-      'host: lock pressed after ${took()}${error == null ? '' : ': $error'}',
+    String? error;
+    var pressed = false;
+    unawaited(
+      press('lock').then((result) {
+        error = result;
+        pressed = true;
+        stderr.writeln(
+          'host: lock press came back after ${took()}'
+          '${result == null ? '' : ': $result'}',
+        );
+      }),
     );
-    var pressedAgain = false;
-    while (DateTime.now().difference(started) < const Duration(seconds: 150)) {
+    var loadAt = started;
+    while (DateTime.now().difference(started) < const Duration(minutes: 5)) {
       if (await springBoard('lockstate')) {
         stderr.writeln('host: locked after ${took()}');
         return null;
       }
-      if (!pressedAgain &&
-          DateTime.now().difference(started) > const Duration(seconds: 30)) {
-        pressedAgain = true;
-        error = await press('lock');
+      if (pressed && error != null) return error;
+      if (DateTime.now().difference(loadAt) >= const Duration(seconds: 30)) {
+        loadAt = DateTime.now();
+        final load = await Process.run('sysctl', ['-n', 'vm.loadavg']);
         stderr.writeln(
-          'host: lock pressed again after ${took()}${error == null ? '' : ': $error'}',
+          'host: not locked yet after ${took()}, load ${'${load.stdout}'.trim()}',
         );
       }
       await Future<void>.delayed(const Duration(seconds: 2));

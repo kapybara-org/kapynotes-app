@@ -212,7 +212,7 @@ const _lockedFor = Duration(seconds: 130);
 Future<String?> act(String action) async {
   final started = DateTime.now();
   hostLog('host: $action…');
-  final error = await deviceAction(action, timeout: const Duration(minutes: 3));
+  final error = await deviceAction(action, timeout: const Duration(minutes: 6));
   hostLog(
     'host: $action ${error ?? 'done'} in '
     '${DateTime.now().difference(started).inMilliseconds} ms',
@@ -371,7 +371,10 @@ void main() {
     // Filmed from here, the talk on screen: a simulator filming is slow,
     // so the lock above isn't in it.
     filmed = phone && await act('record:phone-talk') == null;
-    deviceShots = !(filmed && Platform.isIOS);
+    // On an iPhone simulator the host reads its screen slowly while a talk's
+    // sound runs, so the talk's own pictures stand for it there; the lock
+    // screen above is the one the host reads.
+    deviceShots = !Platform.isIOS;
     await wait(1800);
     await screenshot('phone-talk-listening', device: deviceShots);
 
