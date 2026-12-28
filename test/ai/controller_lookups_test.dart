@@ -150,8 +150,26 @@ void main() {
       final answered = ai.current!.messages.last;
       expect(answered.text, 'It runs to 31 August 2027.');
       expect(answered.read.map((ref) => ref.noteId), contains('lease'));
+      expect(answered.looked, isTrue);
     },
   );
+
+  test('an answer that read no note through the lookups lists its notes as '
+      'before', () async {
+    final ai = await build();
+    replies = [
+      lookup([
+        {
+          'id': 'r1c1',
+          'name': 'calculate',
+          'arguments': '{"expression":"2+2"}',
+        },
+      ]),
+      answer('4.'),
+    ];
+    await ask(ai, 'Show me the rent agreement');
+    expect(ai.current!.messages.last.looked, isFalse);
+  });
 
   test('once the server says it looks things up, a question nothing matches '
       'leaves the latest notes for the model to ask for, and keeps the short '

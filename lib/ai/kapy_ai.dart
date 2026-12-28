@@ -769,6 +769,7 @@ class KapyMessage {
     this.read = const [],
     this.matching = 0,
     this.latest = 0,
+    this.looked = false,
     this.model,
     this.readTo,
     this.leftOut = const [],
@@ -792,6 +793,10 @@ class KapyMessage {
   /// For an answer: how many of [read] are the person's recent notes rather
   /// than ones that match ("Read 2 matching notes and your 6 latest").
   final int latest;
+
+  /// For an answer: whether Kapy AI Cloud looked notes up itself, so [read]
+  /// holds notes it asked for, not only ones that match ("Read 6 notes").
+  final bool looked;
 
   /// For an answer: what wrote it, for its source line.
   final KapyModel? model;
@@ -847,6 +852,7 @@ class KapyMessage {
         read: read,
         matching: matching,
         latest: latest,
+        looked: looked,
         model: model,
         readTo: readTo,
         leftOut: leftOut,

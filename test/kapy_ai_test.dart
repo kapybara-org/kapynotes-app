@@ -61,6 +61,7 @@ KapyMessage _answer(
   List<KapyNoteRef> read = const [],
   int matching = 0,
   int latest = 0,
+  bool looked = false,
   List<String> leftOut = const [],
   int? credits,
 }) => KapyMessage(
@@ -71,6 +72,7 @@ KapyMessage _answer(
   read: read,
   matching: matching,
   latest: latest,
+  looked: looked,
   model: model,
   leftOut: leftOut,
   credits: credits,
@@ -1287,6 +1289,49 @@ void main() {
           _harness(_panel(ai, controller, onOpenNote: opened.add)),
         );
         expect(find.text(heading), findsOneWidget, reason: heading);
+        await tester.tap(find.byKey(const ValueKey('kapy-ai-read-n1')));
+        expect(opened, ['n1']);
+      }
+    });
+
+    testWidgets('an answer whose notes Kapy AI Cloud looked up itself says '
+        'how many it read, not that they were asked about or matched', (
+      tester,
+    ) async {
+      KapyNoteRef ref(String id) =>
+          KapyNoteRef(noteId: id, title: id, edited: DateTime(2026, 11, 16));
+      for (final (refs, matching, heading) in [
+        (['n1', 'n2'], 0, 'Read 2 notes'),
+        (['n1'], 0, 'Read 1 note'),
+        (['n1', 'n2', 'n3'], 7, 'Read 3 notes'),
+      ]) {
+        final opened = <String>[];
+        final ai = FakeKapyAi()
+          ..set(
+            current: _chat(
+              'c1',
+              'Lease',
+              model: KapyModel.cloud,
+              messages: [
+                _question('When does my lease end?'),
+                _answer(
+                  'On 31 August 2027.',
+                  model: KapyModel.cloud,
+                  read: [for (final id in refs) ref(id)],
+                  matching: matching,
+                  looked: true,
+                ),
+              ],
+            ),
+          );
+        final controller = KapyAiPanelController()..open();
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          _harness(_panel(ai, controller, onOpenNote: opened.add)),
+        );
+        expect(find.text(heading), findsOneWidget, reason: heading);
+        expect(find.textContaining('asked about'), findsNothing);
+        expect(find.textContaining('matching'), findsNothing);
         await tester.tap(find.byKey(const ValueKey('kapy-ai-read-n1')));
         expect(opened, ['n1']);
       }
@@ -4063,6 +4108,7 @@ void main() {
                     'Rajma chawal and the banana bread, from your Recipes '
                     'notebook.',
                     model: KapyModel.cloud,
+                    looked: true,
                     read: [
                       KapyNoteRef(
                         noteId: 'n1',
@@ -4080,7 +4126,7 @@ void main() {
               ),
             )
             ..memoryNotes['q'] = const KapyMemoryNote(
-              remembered: ['You are vegetarian'],
+              remembered: ["You're vegetarian"],
               firstNoticed: true,
             );
           final controller = KapyAiPanelController()..open();

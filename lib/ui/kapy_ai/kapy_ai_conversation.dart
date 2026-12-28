@@ -1529,7 +1529,9 @@ class _NotesReadState extends State<_NotesRead> {
     final from = period == null ? '' : ' from ${period.label}';
     final latest = message.latest;
     final found = read - latest;
-    final heading = latest > 0
+    final heading = message.looked
+        ? (read == 1 ? 'Read 1 note' : 'Read $read notes')
+        : latest > 0
         ? (found <= 0
               ? (read == 1
                     ? 'Read your latest note'

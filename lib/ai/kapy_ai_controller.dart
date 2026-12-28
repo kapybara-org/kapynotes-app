@@ -1950,6 +1950,7 @@ class KapyAiController extends KapyAi {
               ],
               matching: retrieval.matching,
               latest: retrieval.latest,
+              looked: lookups?.read.isNotEmpty ?? false,
               model: using,
               readTo: heard?.readTo,
               leftOut: leftOut,
