@@ -107,7 +107,24 @@ class Toast {
   /// Hides the toast showing, its time paused, while [hidden]: a row's menu
   /// does while it is open, so the menu never sits under the toast nor uses
   /// up its Undo. A new toast shows, so a menu's own notice replaces it.
-  static void hide(bool hidden) => _hidden.value = hidden;
+  static void hide(bool hidden) {
+    _hiddenByMenu = hidden;
+    _hidden.value = _hiddenByMenu || _holds > 0;
+  }
+
+  static bool _hiddenByMenu = false;
+
+  /// Holds every toast out of sight, its time paused, from [held] true until
+  /// it is let go with false, a toast that comes meanwhile too: Quick find
+  /// does while it is open, as it lies where a toast would, its field at the
+  /// window's foot (KAP-1049). Each comes back, its Undo still there, as
+  /// the hold is let go.
+  static void hold(bool held) {
+    _holds = math.max(0, _holds + (held ? 1 : -1));
+    _hidden.value = _hiddenByMenu || _holds > 0;
+  }
+
+  static int _holds = 0;
 
   /// Ends a toast whose [show] onGone is still to run, as its time running
   /// out would: for the app leaving the foreground, where a phone stops
@@ -282,7 +299,8 @@ class Toast {
     VoidCallback? onGone,
   }) {
     _current?.remove();
-    _hidden.value = false;
+    _hiddenByMenu = false;
+    _hidden.value = _holds > 0;
     _gone();
     _whenGone = onGone;
     final generation = ++_generation;

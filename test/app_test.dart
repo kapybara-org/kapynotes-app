@@ -30,6 +30,7 @@ import 'package:kapy_notes/core/status_bar.dart';
 import 'package:kapy_notes/core/editor_font.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/core/toast.dart';
+import 'package:kapy_notes/ui/command_menu.dart';
 import 'package:kapy_notes/data/usage_counts.dart';
 import 'package:kapy_notes/data/auto_titles.dart';
 import 'package:kapy_notes/data/blob_store.dart';
@@ -55,6 +56,8 @@ import 'package:kapy_notes/core/system_region.dart';
 import 'package:kapy_notes/data/stamped.dart';
 import 'package:kapy_notes/data/time_zones.dart';
 import 'package:kapy_notes/data/writing_streak.dart';
+import 'package:kapy_notes/data/kapy_peek_day.dart';
+import 'package:kapy_notes/ui/kapy_cursor_peek.dart';
 import 'package:kapy_notes/images/camera_capture.dart';
 import 'package:kapy_notes/images/image_picker.dart';
 import 'package:image_picker_platform_interface/image_picker_platform_interface.dart'
@@ -13211,6 +13214,148 @@ void main() {
     },
   );
 
+  testWidgets('on a Mac ⌘H is left to the app menu, which hides the app, '
+      'from a note and from Hidden Notes, and ⌃⌘H opens Hidden Notes', (
+    tester,
+  ) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    await notes.load();
+    notes.hide(notes.create(body: 'Private note').id);
+    notes.create(body: 'Visible note');
+    await pumpApp(tester, hiddenNotesGate: _HiddenGate());
+    expect(openNoteField(tester).focusNode.hasFocus, isTrue);
+
+    Future<bool> commandH() async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      final handled = await tester.sendKeyDownEvent(LogicalKeyboardKey.keyH);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.keyH);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await tester.pumpAndSettle();
+      return handled;
+    }
+
+    expect(await commandH(), isFalse, reason: 'the menu gets ⌘H');
+    expect(spaceTitle(tester), isNot('Hidden'));
+    expect(openNoteBody(tester), 'Visible note');
+
+    final hidden = shortcuts.bindingFor(ShortcutAction.toggleHiddenFolder)!;
+    expect(hidden.keycapLabel, '⌃⌘H');
+    await pressShortcut(tester, hidden);
+    expect(spaceTitle(tester), 'Hidden');
+    expect(await commandH(), isFalse, reason: 'the menu gets ⌘H');
+    expect(spaceTitle(tester), 'Hidden');
+  });
+
+  testWidgets("Kapy peeks from the caret once on the app's day, and not in "
+      'the next note opened that day', (tester) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    await notes.load();
+    notes.create(body: 'First note');
+    notes.create(body: 'Second note');
+    await pumpApp(tester);
+    final peek = find.byKey(KapyCursorPeek.overlayKey);
+    expect(openNoteField(tester).focusNode.hasFocus, isTrue);
+
+    await tester.pump(NoteEditor.kapyPeekIdleDelay);
+    await tester.pump();
+    expect(peek, findsOneWidget);
+    expect(store.data[KapyPeekDay.cursorKey], WritingStreak.dayOf(notes.now()));
+    await tester.pump(KapyCursorPeek.defaultDuration);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.widgetWithText(NoteRow, 'First note'));
+    await tester.pumpAndSettle();
+    expect(openNoteBody(tester), 'First note');
+    await tester.tap(
+      find.descendant(of: find.byType(NoteEditor), matching: noteField),
+    );
+    await tester.pumpAndSettle();
+    expect(openNoteField(tester).focusNode.hasFocus, isTrue);
+    await tester.pump(NoteEditor.kapyPeekIdleDelay);
+    await tester.pump();
+    expect(peek, findsNothing);
+  });
+
+  for (final width in [400.0, 900.0, 1280.0]) {
+    testWidgets('no notice lies over Quick find at ${width.toInt()} wide: '
+        "Focus mode's waits, its time paused, and comes back with its Undo, "
+        'and one that comes while Quick find is open waits too', (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      Toast.debugAnimateLifetimeInTests = true;
+      addTearDown(() => Toast.debugAnimateLifetimeInTests = false);
+      await notes.load();
+      notes.create(body: 'Lisbon trip\nFlights 420');
+      await pumpApp(tester, size: Size(width, 760));
+      final notice = find.byKey(const ValueKey('toast-surface'));
+      final quickFind = find.byType(CommandMenu);
+
+      /// Pumps for [time] a frame at a time, and at every frame no notice
+      /// on screen overlaps Quick find.
+      Future<void> watch(Duration time) async {
+        const frame = Duration(milliseconds: 100);
+        for (var gone = Duration.zero; gone < time; gone += frame) {
+          await tester.pump(frame);
+          if (notice.hitTestable().evaluate().isEmpty) continue;
+          if (quickFind.evaluate().isEmpty) continue;
+          expect(
+            tester.getRect(notice).overlaps(tester.getRect(quickFind)),
+            isFalse,
+            reason: 'a notice over Quick find at $gone',
+          );
+        }
+      }
+
+      await pressShortcut(
+        tester,
+        shortcuts.bindingFor(ShortcutAction.focusMode)!,
+        settle: false,
+      );
+      await watch(const Duration(milliseconds: 300));
+      expect(prefs.focusMode, isTrue);
+      expect(notice.hitTestable(), findsOneWidget);
+
+      await pressShortcut(
+        tester,
+        shortcuts.bindingFor(ShortcutAction.findNotes)!,
+        settle: false,
+      );
+      await watch(const Duration(seconds: 1));
+      expect(quickFind, findsOneWidget);
+      expect(notice.hitTestable(), findsNothing);
+      // Longer than the notice has, which stands still meanwhile.
+      await watch(Toast.actionLifetime + const Duration(seconds: 2));
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await watch(const Duration(seconds: 1));
+      expect(quickFind, findsNothing);
+      expect(prefs.focusMode, isTrue);
+      expect(notice.hitTestable(), findsOneWidget);
+      await tester.tap(find.text('Undo').hitTestable());
+      await watch(const Duration(milliseconds: 300));
+      expect(prefs.focusMode, isFalse, reason: 'its Undo still works');
+
+      await pressShortcut(
+        tester,
+        shortcuts.bindingFor(ShortcutAction.findNotes)!,
+        settle: false,
+      );
+      await watch(const Duration(seconds: 1));
+      Toast.show(tester.element(quickFind), 'Copied');
+      await watch(const Duration(seconds: 1));
+      expect(notice.hitTestable(), findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await watch(const Duration(seconds: 1));
+      expect(quickFind, findsNothing);
+      expect(find.text('Copied').hitTestable(), findsOneWidget);
+      await watch(Toast.plainLifetime + const Duration(seconds: 1));
+    });
+  }
+
   testWidgets('Hidden shows no tabs, and leaving it brings the tabs back as '
       'they were (KAPY-129)', (tester) async {
     notes = NotesStore(store, now: noonClock());
@@ -21854,6 +21999,7 @@ void main() {
 
     final homeTitle = find.byKey(const ValueKey('home-title-notes'));
     late Folder work;
+    late Folder inner;
     late FolderStore notebooks;
 
     // Each level opened over its tab's own page, with what shows the level
@@ -21876,6 +22022,20 @@ void main() {
         await showInFilter(tester, NotesShow.archive);
         return (find.widgetWithText(NoteRow, 'Done with'), homeTitle);
       },
+      // A notebook opened in a notebook goes back to that notebook, through
+      // the trail, on the same level.
+      'a folder in a folder': (tester) async {
+        notebooks.setPinned(work.id, pinned: true);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(ValueKey('pinned-notebook-${work.id}')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(ValueKey('page-notebook-${inner.id}')));
+        await tester.pumpAndSettle();
+        return (
+          find.byKey(ValueKey('phone-folder-${inner.id}')),
+          find.byKey(ValueKey('phone-folder-${work.id}')),
+        );
+      },
     };
 
     // A row on each level, which an edge swipe starts over.
@@ -21883,6 +22043,7 @@ void main() {
       'Pinned': 'Lisbon trip',
       'a folder': 'Acme brief',
       'Archive': 'Done with',
+      'a folder in a folder': 'Deep plan',
     };
 
     Future<(Finder, Finder)> open(WidgetTester tester, String level) async {
@@ -21895,10 +22056,13 @@ void main() {
       final done = notes.create(body: 'Done with\nFiled');
       notes.archive(done.id);
       final brief = notes.create(body: 'Acme brief\nScope and dates');
+      final deep = notes.create(body: 'Deep plan\nInside');
       final folders = FolderStore(store);
       await folders.load();
       work = folders.create('Work')!;
+      inner = folders.create('Inner', parentId: work.id)!;
       folders.file([brief.id], work.id);
+      folders.file([deep.id], inner.id);
       notebooks = folders;
       await pumpApp(tester, size: const Size(393, 852), folders: folders);
       await showNotesList(tester);
@@ -21946,22 +22110,27 @@ void main() {
     });
 
     for (final level in levels.keys) {
-      testWidgets('on an iPhone, a part swipe from the left edge of $level '
-          'follows the finger, and let go early it stays', (tester) async {
-        final (shown, under) = await open(tester, level);
-        final left = tester.getTopLeft(shown).dx;
+      // A notebook in a notebook goes back through the trail, with no page
+      // under it to show while the finger moves; its edge swipe short of a
+      // quarter is the one below that stays.
+      if (level != 'a folder in a folder') {
+        testWidgets('on an iPhone, a part swipe from the left edge of $level '
+            'follows the finger, and let go early it stays', (tester) async {
+          final (shown, under) = await open(tester, level);
+          final left = tester.getTopLeft(shown).dx;
 
-        final gesture = await drag(tester, 100);
-        expect(under, findsOneWidget, reason: 'the page under it shows');
-        expect(tester.getTopLeft(shown).dx, greaterThan(left + 80));
-        expect(tester.getTopLeft(shown).dx, lessThan(left + 125));
+          final gesture = await drag(tester, 100);
+          expect(under, findsOneWidget, reason: 'the page under it shows');
+          expect(tester.getTopLeft(shown).dx, greaterThan(left + 80));
+          expect(tester.getTopLeft(shown).dx, lessThan(left + 125));
 
-        await gesture.up(timeStamp: const Duration(milliseconds: 1700));
-        await tester.pumpAndSettle();
-        expect(shown, findsOneWidget);
-        expect(under, findsNothing);
-        expect(tester.getTopLeft(shown).dx, left);
-      }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+          await gesture.up(timeStamp: const Duration(milliseconds: 1700));
+          await tester.pumpAndSettle();
+          expect(shown, findsOneWidget);
+          expect(under, findsNothing);
+          expect(tester.getTopLeft(shown).dx, left);
+        }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+      }
 
       testWidgets('on an iPhone, a whole swipe from the left edge takes '
           '$level back one level', (tester) async {
@@ -21972,6 +22141,28 @@ void main() {
         expect(shown, findsNothing);
         expect(under, findsOneWidget);
       }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+      // In from the very edge, where iOS's own back swipe starts, beside a
+      // row: quick, slow past the middle, and slow short of a quarter.
+      for (final (way, by, time, back) in const [
+        ('a quick swipe', 200.0, 300, true),
+        ('a slow swipe past the middle', 260.0, 2000, true),
+        ('a slow swipe short of a quarter', 80.0, 2000, false),
+      ]) {
+        testWidgets('on an iPhone, $way from the very left edge of $level '
+            '${back ? 'goes back one level' : 'stays'}', (tester) async {
+          final (shown, under) = await open(tester, level);
+          final row = find.widgetWithText(NoteRow, rows[level]!);
+          await tester.timedDragFrom(
+            Offset(2, tester.getCenter(row).dy),
+            Offset(by, 0),
+            Duration(milliseconds: time),
+          );
+          await tester.pumpAndSettle();
+          expect(shown, back ? findsNothing : findsOneWidget);
+          expect(under, back ? findsOneWidget : findsNothing);
+        }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+      }
 
       testWidgets('on Android, a swipe in from the left edge over a row of '
           '$level goes back one level', (tester) async {

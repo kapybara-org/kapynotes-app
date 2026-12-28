@@ -43,6 +43,7 @@ import '../../core/theme.dart';
 import '../../core/toast.dart';
 import '../../core/type_ahead.dart';
 import '../../data/daily_separator.dart';
+import '../../data/kapy_peek_day.dart';
 import '../../data/attachment_limits.dart';
 import '../../data/note.dart';
 import '../../data/task_details.dart';
@@ -242,6 +243,8 @@ class NoteEditor extends StatefulWidget {
     this.readOnlyIcon = KapyIcons.visibilityOutlined,
     this.onReadOnlyPressed,
     this.idlePeekHeld,
+    this.cursorPeekDay,
+    this.pagePeekDay,
     required this.engine,
     required this.highlighter,
     this.keepResultRoom = false,
@@ -429,6 +432,14 @@ class NoteEditor extends StatefulWidget {
   /// Kapy from peeking in at the page's corner right now.
   final bool Function()? idlePeekHeld;
 
+  /// Whether Kapy has yet to peek out from the caret today, and where the
+  /// peek is told it started. Without one Kapy never peeks from the caret.
+  final KapyPeekDay? cursorPeekDay;
+
+  /// Whether Kapy has yet to look in from the page's corner today, shared by
+  /// every pane. Without one Kapy never looks in.
+  final KapyPeekDay? pagePeekDay;
+
   final CalcEngine engine;
   final Highlighter highlighter;
 
@@ -556,8 +567,8 @@ class NoteEditor extends StatefulWidget {
   /// and the tick a repeating task's box takes.
   final NoteTaskRepeats? taskRepeats;
 
-  /// Kapy peeks once after both typing and caret activity have been quiet for
-  /// this long. A new activity starts a fresh one-shot wait.
+  /// Kapy peeks after both typing and caret activity have been quiet for this
+  /// long, once a day ([cursorPeekDay]).
   static const kapyPeekIdleDelay = Duration(seconds: 5);
 
   @override
@@ -6222,6 +6233,7 @@ class NoteEditorState extends State<NoteEditor>
     _kapyPeekIdleTimer = null;
     _dismissKapyPeek();
     if (!mounted || widget.readOnly || !_focusNode.hasFocus) return;
+    if (!(widget.cursorPeekDay?.due ?? false)) return;
     _kapyPeekIdleTimer = Timer(
       NoteEditor.kapyPeekIdleDelay,
       _showKapyPeekIfStillIdle,
@@ -6230,7 +6242,8 @@ class NoteEditorState extends State<NoteEditor>
 
   void _showKapyPeekIfStillIdle() {
     _kapyPeekIdleTimer = null;
-    if (!mounted || !_focusNode.hasFocus) return;
+    final day = widget.cursorPeekDay;
+    if (!mounted || !_focusNode.hasFocus || day == null || !day.due) return;
     final selection = _controller.selection;
     if (!selection.isValid || !selection.isCollapsed) return;
     final field = _field;
@@ -6246,6 +6259,7 @@ class NoteEditorState extends State<NoteEditor>
         if (identical(_kapyPeekDismiss, dismiss)) _kapyPeekDismiss = null;
       },
     );
+    if (dismiss != null) day.peeked();
     _kapyPeekDismiss = dismiss;
   }
 
@@ -11285,6 +11299,7 @@ class NoteEditorState extends State<NoteEditor>
                           bottom: 0,
                           child: KapyPagePeek(
                             key: _peekKey,
+                            day: widget.pagePeekDay,
                             held: () =>
                                 (widget.idlePeekHeld?.call() ?? false) ||
                                 _tableUnderPeek(),

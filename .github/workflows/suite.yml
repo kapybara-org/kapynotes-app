@@ -66,7 +66,10 @@ jobs:
           echo "::error::$REF is not a branch, a tag or a branch's latest commit in $REPO"
           exit 1
 
+      # A hung checkout (52304420351, 28 Dec) fails here in minutes instead of
+      # running out the job's whole limit.
       - uses: actions/checkout@v4
+        timeout-minutes: 5
         with:
           ref: ${{ inputs.ref || github.ref }}
           persist-credentials: false
@@ -74,6 +77,7 @@ jobs:
       # This workflow's own commit, for the Flutter setup and the CI scripts,
       # so a branch cut before a fix here still runs with it.
       - uses: actions/checkout@v4
+        timeout-minutes: 5
         with:
           path: .ci
           persist-credentials: false
