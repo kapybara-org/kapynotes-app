@@ -1,0 +1,183 @@
+# The Mac App Store package, started by hand (KAP-973).
+#
+#   Actions -> Mac App Store -> Run workflow, from the branch to build
+#
+# With signed off (the default) it builds packaging/release.sh
+# mac-store-unsigned on GitHub's Mac: the Release-AppStore archive, signed ad
+# hoc with the Store's entitlements, in an unsigned installer. It needs no
+# secret and no certificate, and proves with packaging/mac_store_check.py that
+# the package carries no Sparkle, no KapyToolRunner, no updater key, no
+# mach-lookup exception and nothing unsandboxed. The package is the
+# mac-store-unsigned artifact.
+#
+# With signed on it builds packaging/release.sh mac-store with the App Store
+# Connect key of the store-release environment (behind its approval), and
+# Apple's cloud-managed distribution and installer certificates sign the
+# export. The same check runs on the signed package, which is the mac-store
+# artifact. Nothing is uploaded.
+#
+# Uploading is a job of its own that runs only with upload on and signed on,
+# behind the store-release approval once more. Nothing starts it by itself:
+# no push, no tag, no other workflow. It hands the package to App Store
+# Connect with packaging/upload_ios.sh (UPLOAD_PLATFORM=macos) and sends
+# nothing to review.
+name: Mac App Store
+
+on:
+  workflow_dispatch:
+    inputs:
+      signed:
+        description: Sign with the App Store Connect key (store-release approval); off builds the unsigned package to check
+        type: boolean
+        default: false
+      upload:
+        description: Then upload the signed package to App Store Connect (its own approval); needs signed
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-store-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  FLUTTER_VERSION: '3.50.4'
+
+jobs:
+  # The rules, on Linux first, so a Mac is never spent on a broken check.
+  checks:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          python3 packaging/test_mac_store_check.py
+          python3 packaging/test_mac_store_workflow.py
+          python3 packaging/test_asc_submit.py
+
+  package:
+    needs: checks
+    environment: ${{ inputs.signed && 'store-release' || '' }}
+    runs-on: xcode-27
+    timeout-minutes: 90
+    env:
+      KEY_DIR: /Users/runner/.appstoreconnect/private_keys
+    outputs:
+      pkg: ${{ steps.build.outputs.pkg }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Select the newest Xcode
+        run: |
+          set -euo pipefail
+          xcode="$(find /Applications -maxdepth 1 -name 'Xcode_*.app' -type d | sort -V | tail -1)"
+          echo "DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
+          DEVELOPER_DIR="$xcode/Contents/Developer" xcodebuild -version
+
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: false
+
+      - run: flutter pub get --enforce-lockfile
+
+      - run: bash tool/ci/gemma_natives.sh
+
+      - name: Write the App Store Connect API key
+        if: ${{ inputs.signed }}
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_APPSTORE_KEY_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_APPSTORE_KEY_P8 }}
+        run: |
+          set -euo pipefail
+          if [ -z "${ASC_KEY_ID:-}" ] || [ -z "${ASC_KEY_P8:-}" ]; then
+            echo "::error::ASC_APPSTORE_KEY_ID or ASC_APPSTORE_KEY_P8 is not set on the store-release environment"
+            exit 1
+          fi
+          mkdir -p "$KEY_DIR"
+          key="$KEY_DIR/AuthKey_$ASC_KEY_ID.p8"
+          if [[ "$ASC_KEY_P8" == "-----BEGIN"* ]]; then
+            printf '%s\n' "$ASC_KEY_P8" > "$key"
+          else
+            printf '%s' "$ASC_KEY_P8" | base64 --decode > "$key"
+          fi
+          chmod 600 "$key"
+
+      - name: Build the package
+        id: build
+        env:
+          SIGNED: ${{ inputs.signed }}
+          XCODE_AUTH_KEY_ID: ${{ inputs.signed && secrets.ASC_APPSTORE_KEY_ID || '' }}
+          XCODE_AUTH_ISSUER_ID: ${{ inputs.signed && secrets.ASC_APPSTORE_ISSUER_ID || '' }}
+          KAPYNOTES_GOOGLE_CLIENT_ID: ${{ inputs.signed && secrets.KAPYNOTES_GOOGLE_CLIENT_ID || '' }}
+          KAPYNOTES_GOOGLE_CLIENT_SECRET: ${{ inputs.signed && secrets.KAPYNOTES_GOOGLE_CLIENT_SECRET || '' }}
+          KAPYNOTES_MICROSOFT_CLIENT_ID: ${{ inputs.signed && secrets.KAPYNOTES_MICROSOFT_CLIENT_ID || '' }}
+        run: |
+          set -euo pipefail
+          FLUTTER="$(command -v flutter)"
+          export FLUTTER
+          if [[ "$SIGNED" == true ]]; then
+            export XCODE_AUTH_KEY_PATH="$KEY_DIR/AuthKey_$XCODE_AUTH_KEY_ID.p8"
+            packaging/release.sh mac-store
+            pkg="$(ls build/release/KapyNotes-*-macappstore.pkg)"
+          else
+            packaging/release.sh mac-store-unsigned
+            pkg="$(ls build/release/KapyNotes-*-macappstore-unsigned.pkg)"
+          fi
+          echo "pkg=$(basename "$pkg")" >> "$GITHUB_OUTPUT"
+          {
+            echo "### $(basename "$pkg")"
+            echo "$(du -h "$pkg" | cut -f1), checked by packaging/mac_store_check.py. Not uploaded."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.signed && 'mac-store' || 'mac-store-unsigned' }}
+          path: build/release/${{ steps.build.outputs.pkg }}
+          retention-days: 14
+          if-no-files-found: error
+
+  upload:
+    needs: package
+    if: ${{ inputs.signed && inputs.upload }}
+    environment: store-release
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      KEY_DIR: /Users/runner/.appstoreconnect/private_keys
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: mac-store
+          path: build/release
+
+      - name: Upload to App Store Connect
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_APPSTORE_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_APPSTORE_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_APPSTORE_KEY_P8 }}
+          PKG: ${{ needs.package.outputs.pkg }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$KEY_DIR"
+          key="$KEY_DIR/AuthKey_$ASC_KEY_ID.p8"
+          if [[ "$ASC_KEY_P8" == "-----BEGIN"* ]]; then
+            printf '%s\n' "$ASC_KEY_P8" > "$key"
+          else
+            printf '%s' "$ASC_KEY_P8" | base64 --decode > "$key"
+          fi
+          chmod 600 "$key"
+          python3 packaging/mac_store_check.py "build/release/$PKG"
+          UPLOAD_PLATFORM=macos MAC_STORE_PKG="build/release/$PKG" packaging/upload_ios.sh upload

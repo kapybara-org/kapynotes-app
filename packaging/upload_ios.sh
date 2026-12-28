@@ -8,6 +8,11 @@
 #
 # With no argument it runs confirm → validate → upload in that order.
 #
+# UPLOAD_PLATFORM=macos delivers the Mac App Store package that
+# packaging/release.sh mac-store made instead of the IPA. Nothing runs that
+# by itself: only the Mac App Store workflow's upload job, behind its approval
+# gate, and only when the run asks for it.
+#
 # Delivery uses an App Store Connect API key, which needs three things:
 #
 #   1. A key with the App Manager role, created at App Store Connect →
@@ -25,7 +30,12 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
-IPA="$ROOT/build/release/kapy-ios.ipa"
+PLATFORM="${UPLOAD_PLATFORM:-ios}"
+case "$PLATFORM" in
+  ios) IPA="$ROOT/build/release/kapy-ios.ipa" ;;
+  macos) IPA="${MAC_STORE_PKG:-}" ;;
+  *) echo "UPLOAD_PLATFORM is $PLATFORM; it can be ios or macos" >&2; exit 2 ;;
+esac
 BUNDLE_ID="com.kapybara.kapynotes"
 KEY_DIR="$HOME/.appstoreconnect/private_keys"
 CREDS="$ROOT/packaging/.asc-credentials"
@@ -53,7 +63,11 @@ require_credentials() {
 }
 
 require_ipa() {
-  [[ -f "$IPA" ]] || die "no IPA at $IPA. Run packaging/release.sh ios first."
+  if [[ "$PLATFORM" == macos ]]; then
+    [[ -f "$IPA" ]] || die "no package at '$IPA'. Set MAC_STORE_PKG to what packaging/release.sh mac-store made."
+  else
+    [[ -f "$IPA" ]] || die "no IPA at $IPA. Run packaging/release.sh ios first."
+  fi
 }
 
 # altool mints the ES256 token the API expects, which saves reimplementing JWT
@@ -109,13 +123,13 @@ EOF
 
 validate_build() {
   info "Validating $VERSION ($BUILD_NUMBER)"
-  xcrun altool --validate-app -f "$IPA" -t ios \
+  xcrun altool --validate-app -f "$IPA" -t "$PLATFORM" \
     --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
 }
 
 upload_build() {
   info "Uploading $VERSION ($BUILD_NUMBER) to App Store Connect"
-  xcrun altool --upload-app -f "$IPA" -t ios \
+  xcrun altool --upload-app -f "$IPA" -t "$PLATFORM" \
     --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
   cat <<EOF
 

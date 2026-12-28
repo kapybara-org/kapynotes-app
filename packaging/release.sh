@@ -4,6 +4,10 @@
 #
 #   mac-direct    → build/release/KapyNotes-<version>.dmg  notarised, to ship
 #   mac-unsigned  → build/release/KapyNotes-<version>-unsigned.dmg  CI only
+#   mac-store     → build/release/KapyNotes-<version>-macappstore.pkg  signed,
+#                   for App Store Connect; uploads nothing
+#   mac-store-unsigned → build/release/KapyNotes-<version>-macappstore-unsigned.pkg
+#                   CI only, to check what the Store package carries
 #   ios           → build/release/kapy-ios.ipa       for App Store Connect
 #   android       → build/release/kapy-android.aab   for Google Play
 #   linux         → build/release/KapyNotes-<version>-linux-<arch>.tar.gz,
@@ -11,7 +15,15 @@
 #                   KapyNotes-<version>-<arch>.AppImage, unsigned, for the
 #                   arch of the Linux machine it runs on
 #
-# Usage:  packaging/release.sh [mac-direct|mac-unsigned|ios|android|linux]
+# Usage:  packaging/release.sh [mac-direct|mac-unsigned|mac-store|mac-store-unsigned|ios|android|linux]
+#
+# Both mac-store builds are the Release-AppStore configuration with
+# KAPYNOTES_MAC_APP_STORE=true: no Sparkle, no KapyToolRunner, no updater
+# keys, AppStore.entitlements, and packaging/mac_store_check.py proves it of
+# the package before the build counts. mac-store signs like the iOS build:
+# with XCODE_AUTH_KEY_PATH and the rest set, Apple's cloud-managed
+# distribution and installer certificates sign the export; without them, the
+# certificates in this Mac's keychain do.
 #
 # `dmg-template` regenerates the committed DMG window layout; see
 # build_dmg_template. It is a maintenance command, not a build.
@@ -572,6 +584,85 @@ build_dmg_template() {
 # An installable-looking image built without any certificate, for CI to hand
 # back on every push. Gatekeeper will refuse it on any machine but the one that
 # built it — the point is to see the app and the installer window, not to ship.
+# The Mac App Store's copy, built as Release-AppStore from Dart compiled with
+# the Store's define. Flutter writes only the configuration, which the
+# archive reads.
+prepare_mac_store() {
+  # shellcheck disable=SC2046
+  "$FLUTTER" build macos --release --config-only $(dart_size_flags macos-appstore) \
+    --dart-define=KAPYNOTES_MAC_APP_STORE=true
+}
+
+archive_mac_store() {
+  local archive="$1"
+  shift
+  rm -rf "$archive"
+  xcodebuild archive \
+    -workspace "$ROOT/macos/Runner.xcworkspace" \
+    -scheme Runner \
+    -configuration Release-AppStore \
+    -archivePath "$archive" \
+    -destination 'generic/platform=macOS' \
+    "$@"
+}
+
+# Like the iOS build, the archive is left unsigned, so a fresh runner never
+# mints a development certificate, and given an ad hoc signature with the
+# entitlements each bundle asks for, which the export keeps (KAP-982). The
+# export then signs it all for the Store and wraps it in a signed installer.
+build_mac_store() {
+  info "macOS $VERSION ($BUILD_NUMBER) → Mac App Store package"
+  prepare_mac_store
+  local archive="$ARCHIVES/kapy-macappstore.xcarchive"
+  archive_mac_store "$archive" CODE_SIGNING_ALLOWED=NO
+  sign_mac_store_ad_hoc "$archive/Products/Applications/$APP_NAME.app"
+  local export="$OUT/macappstore"
+  rm -rf "$export"
+  local auth=()
+  if [[ -n "${XCODE_AUTH_KEY_PATH:-}" ]]; then
+    auth=(-allowProvisioningUpdates
+      -authenticationKeyPath "$XCODE_AUTH_KEY_PATH"
+      -authenticationKeyID "$XCODE_AUTH_KEY_ID"
+      -authenticationKeyIssuerID "$XCODE_AUTH_ISSUER_ID")
+  fi
+  xcodebuild -exportArchive \
+    -archivePath "$archive" \
+    -exportOptionsPlist "$ROOT/packaging/ExportOptions-macos-appstore.plist" \
+    -exportPath "$export" \
+    ${auth[@]+"${auth[@]}"}
+  local pkg="$OUT/$DMG_NAME-$VERSION-macappstore.pkg"
+  cp "$export/$APP_NAME.pkg" "$pkg"
+  python3 "$ROOT/packaging/mac_store_check.py" "$pkg"
+  echo "  → $pkg (not uploaded)"
+}
+
+# What mac-store makes, with no certificate: the same archive, signed ad hoc
+# with the Store's entitlements and put in an unsigned installer, so CI can
+# prove what the package carries before the account has a Mac certificate.
+build_mac_store_unsigned() {
+  info "macOS $VERSION ($BUILD_NUMBER) → Mac App Store package, unsigned, to check"
+  prepare_mac_store
+  local archive="$ARCHIVES/kapy-macappstore-unsigned.xcarchive"
+  archive_mac_store "$archive" CODE_SIGNING_ALLOWED=NO
+  local app="$archive/Products/Applications/$APP_NAME.app"
+  sign_mac_store_ad_hoc "$app"
+  local pkg="$OUT/$DMG_NAME-$VERSION-macappstore-unsigned.pkg"
+  rm -f "$pkg"
+  productbuild --component "$app" /Applications "$pkg"
+  python3 "$ROOT/packaging/mac_store_check.py" "$pkg" --unsigned
+  echo "  → $pkg (unsigned — for the check only)"
+}
+
+# Inside out: each nested framework and library first, then the app with
+# AppStore.entitlements, so the export carries them and the check reads them.
+sign_mac_store_ad_hoc() {
+  local app="$1"
+  find "$app/Contents/Frameworks" -depth \( -name '*.framework' -o -name '*.dylib' \) \
+    -exec codesign --force --sign - --timestamp=none {} \;
+  codesign --force --sign - --timestamp=none \
+    --entitlements "$ROOT/macos/Runner/AppStore.entitlements" "$app"
+}
+
 build_mac_unsigned() {
   info "macOS $VERSION ($BUILD_NUMBER) → unsigned, for testing only"
   prepare_macos
@@ -610,10 +701,12 @@ case "${1:-mac-direct}" in
   mac-direct)   build_mac_direct ;;
   ios)          build_ios ;;
   mac-unsigned) build_mac_unsigned ;;
+  mac-store)    build_mac_store ;;
+  mac-store-unsigned) build_mac_store_unsigned ;;
   android)      build_android ;;
   dmg-template) build_dmg_template ;;
   linux)        build_linux ;;
-  *)            echo "Usage: $0 [mac-direct|mac-unsigned|ios|android|linux|dmg-template]" >&2; exit 1 ;;
+  *)            echo "Usage: $0 [mac-direct|mac-unsigned|mac-store|mac-store-unsigned|ios|android|linux|dmg-template]" >&2; exit 1 ;;
 esac
 
 info "Done"

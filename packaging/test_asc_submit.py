@@ -5,6 +5,7 @@ import os
 import sys
 import tempfile
 import unittest
+import unittest.mock
 import urllib.error
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -1134,6 +1135,42 @@ class TestFlightTest(unittest.TestCase):
                 with self.assertRaises(SystemExit):
                     self.run_testflight()
                 self.assertEqual(api.requests, [])
+
+
+class Platform(unittest.TestCase):
+    """The Mac App Store's copy shares the listing, with versions of its own."""
+
+    def load(self, value):
+        import importlib
+        env = {} if value is None else {"ASC_PLATFORM": value}
+        with unittest.mock.patch.dict(os.environ, env):
+            if value is None:
+                os.environ.pop("ASC_PLATFORM", None)
+            return importlib.reload(asc_submit)
+
+    def tearDown(self):
+        import importlib
+        with unittest.mock.patch.dict(os.environ, {}):
+            os.environ.pop("ASC_PLATFORM", None)
+            importlib.reload(asc_submit)
+
+    def test_the_iphone_by_default(self):
+        self.assertEqual(self.load(None).PLATFORM, "IOS")
+
+    def test_the_mac_asks_for_its_own_versions_and_builds(self):
+        module = self.load("MAC_OS")
+        self.assertEqual(module.PLATFORM, "MAC_OS")
+        seen = []
+        module.call = lambda method, path, body=None, **_: seen.append(path) or {"data": []}
+        with unittest.mock.patch.dict(os.environ, {"VER": "1.40.0", "BUILD": "12"}):
+            module.find_version()
+            module.find_build()
+        self.assertIn("filter[platform]=MAC_OS", seen[0])
+        self.assertIn("filter[preReleaseVersion.platform]=MAC_OS", seen[1])
+
+    def test_anything_else_is_refused(self):
+        with self.assertRaises(SystemExit):
+            self.load("TV_OS")
 
 if __name__ == "__main__":
     unittest.main()

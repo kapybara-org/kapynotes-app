@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 #
-# Takes an uploaded iOS build through to App Review.
+# Takes an uploaded iOS build, or the Mac App Store's with ASC_PLATFORM=MAC_OS,
+# through to App Review.
 #
 #   packaging/asc_submit.py build     wait until App Store Connect has processed the build
 #   packaging/asc_submit.py prepare   create the version (or swap in an earlier one waiting for
@@ -104,6 +105,13 @@ import urllib.request
 
 API = "https://api.appstoreconnect.apple.com"
 APP = "6807810082"
+# The listing is one record for the iPhone and the Mac (universal purchase);
+# each has its own versions, builds and submissions. ASC_PLATFORM=MAC_OS takes
+# the Mac App Store's copy through; unset, it is the iPhone's, as before.
+PLATFORMS = ("IOS", "MAC_OS")
+PLATFORM = os.environ.get("ASC_PLATFORM", "").strip() or "IOS"
+if PLATFORM not in PLATFORMS:
+    raise SystemExit(f"ASC_PLATFORM is {PLATFORM}; it can be {' or '.join(PLATFORMS)}")
 TOKEN_LIFETIME = 20 * 60
 TOKEN_REFRESH = 10 * 60
 POLL_SECONDS = 60
@@ -273,7 +281,7 @@ def optional_quiet(path):
 
 def earlier_contacts(version_id):
     """The contact fields of the newest other version that has all four."""
-    versions = every(f"/v1/apps/{APP}/appStoreVersions?filter[platform]=IOS&limit=200")
+    versions = every(f"/v1/apps/{APP}/appStoreVersions?filter[platform]={PLATFORM}&limit=200")
     for version in sorted(versions, key=lambda v: version_key(v["attributes"].get("versionString")),
                           reverse=True):
         if version["id"] == version_id:
@@ -337,7 +345,8 @@ def find_build():
     found = call(
         "GET",
         f"/v1/builds?filter[app]={APP}&filter[version]={env('BUILD')}"
-        f"&filter[preReleaseVersion.version]={env('VER')}&include=preReleaseVersion",
+        f"&filter[preReleaseVersion.version]={env('VER')}"
+        f"&filter[preReleaseVersion.platform]={PLATFORM}&include=preReleaseVersion",
     )["data"]
     return found[0] if found else None
 
@@ -345,7 +354,7 @@ def find_build():
 def find_version():
     found = call(
         "GET",
-        f"/v1/apps/{APP}/appStoreVersions?filter[versionString]={env('VER')}&filter[platform]=IOS",
+        f"/v1/apps/{APP}/appStoreVersions?filter[versionString]={env('VER')}&filter[platform]={PLATFORM}",
     )["data"]
     return found[0] if found else None
 
@@ -395,7 +404,7 @@ def plan_new_version():
     DEFERRED_EXIT when an earlier version is in review or later.
     """
     pending = [version for version in
-               every(f"/v1/apps/{APP}/appStoreVersions?filter[platform]=IOS&limit=200")
+               every(f"/v1/apps/{APP}/appStoreVersions?filter[platform]={PLATFORM}&limit=200")
                if stage(version) != "released"]
     if not pending:
         return None
@@ -415,7 +424,7 @@ def plan_new_version():
         raise SystemExit(f"version {name} is {sorted(states(old))}, not WAITING_FOR_REVIEW in both "
                          "appStoreState and appVersionState; stopping")
 
-    submissions = every(f"/v1/reviewSubmissions?filter[app]={APP}&filter[platform]=IOS"
+    submissions = every(f"/v1/reviewSubmissions?filter[app]={APP}&filter[platform]={PLATFORM}"
                         f"&filter[state]={OPEN_SUBMISSIONS}&limit=200")
     if len(submissions) != 1:
         raise SystemExit(f"{len(submissions)} open review submissions, not one; stopping")
@@ -508,7 +517,7 @@ def unsent_submission(version_id):
     after creating it would otherwise stop every retry. It's reused only when
     it holds nothing or only this version.
     """
-    unsent = [s for s in every(f"/v1/reviewSubmissions?filter[app]={APP}&filter[platform]=IOS"
+    unsent = [s for s in every(f"/v1/reviewSubmissions?filter[app]={APP}&filter[platform]={PLATFORM}"
                                f"&filter[state]=READY_FOR_REVIEW&limit=200")
               if s["attributes"].get("state") == "READY_FOR_REVIEW"]
     if not unsent:
@@ -538,7 +547,7 @@ def send_for_review(version_id, progress, reuse=None):
     else:
         submission_id = call("POST", "/v1/reviewSubmissions", {"data": {
             "type": "reviewSubmissions",
-            "attributes": {"platform": "IOS"},
+            "attributes": {"platform": PLATFORM},
             "relationships": {"app": {"data": {"type": "apps", "id": APP}}},
         }})["data"]["id"]
         held = []
@@ -761,7 +770,7 @@ def prepare():
     if not version:
         version = call("POST", "/v1/appStoreVersions", {"data": {
             "type": "appStoreVersions",
-            "attributes": {"platform": "IOS", "versionString": env("VER"),
+            "attributes": {"platform": PLATFORM, "versionString": env("VER"),
                            "releaseType": release_type()},
             "relationships": {"app": {"data": {"type": "apps", "id": APP}}},
         }})["data"]
