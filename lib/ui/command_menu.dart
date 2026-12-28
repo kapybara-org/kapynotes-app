@@ -9,6 +9,7 @@ import '../calendar/calendar_model.dart';
 import '../core/phone_keyboard.dart';
 import '../core/platform.dart';
 import '../core/region_time.dart';
+import '../core/toast.dart';
 import '../core/popup_keyboard.dart';
 import '../core/theme.dart';
 import '../data/folders.dart' show Folder, FolderTree, namesNotebooks;
@@ -200,7 +201,6 @@ Future<CommandChoice?> showCommandMenu(
   Future<void> Function(TaskItem item, {required bool done})? onSetTaskDone,
   Rect? from,
 }) {
-  final palette = context.palette;
   Widget build(BuildContext context) {
     final menu = CommandMenu(
       notes: notes,
@@ -232,6 +232,45 @@ Future<CommandChoice?> showCommandMenu(
     return marksOf == null ? menu : TagMarks(marksOf: marksOf, child: menu);
   }
 
+  // No notice lies over the menu's field, hints or results: one showing, or
+  // one that comes while it is open, waits with its time paused and comes
+  // back once the menu has gone (KAP-1049).
+  Toast.hold(true);
+  return _showCommandMenuRoute(
+    context,
+    phone: phone,
+    build: (context) => _HoldsToasts(child: build(context)),
+  );
+}
+
+/// Lets go of [Toast.hold] as the menu leaves the screen, not as it starts
+/// to go, so a notice coming back never shows over it on its way out.
+class _HoldsToasts extends StatefulWidget {
+  const _HoldsToasts({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_HoldsToasts> createState() => _HoldsToastsState();
+}
+
+class _HoldsToastsState extends State<_HoldsToasts> {
+  @override
+  void dispose() {
+    Toast.hold(false);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
+Future<CommandChoice?> _showCommandMenuRoute(
+  BuildContext context, {
+  required bool phone,
+  required WidgetBuilder build,
+}) {
+  final palette = context.palette;
   if (phone &&
       AppPlatform.isAndroid &&
       windowLayout(context) == WindowLayout.phone) {
