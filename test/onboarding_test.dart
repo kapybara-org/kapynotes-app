@@ -24,6 +24,7 @@ import 'package:kapy_notes/ui/import/import_notes.dart'
 import 'package:kapy_notes/ui/import/import_parts.dart' show ImportAppWords;
 import 'package:kapy_notes/ui/onboarding/onboarding_art.dart';
 import 'package:kapy_notes/ui/onboarding/onboarding_flow.dart';
+import 'package:kapy_notes/ui/theme_cards.dart';
 import 'package:kapy_notes/ui/settings/settings_sections.dart';
 import 'package:kapy_notes/ui/settings_dialog.dart' show SettingsDialog;
 import 'package:material_ui/material_ui.dart';
@@ -967,6 +968,40 @@ void main() {
     const offer = 'New accounts get 14 days of Pro free, no card needed.';
     final offerLine = find.byKey(const ValueKey('onboarding-trial-offer'));
     final proSignIn = find.byKey(const ValueKey('onboarding-pro-sign-in'));
+
+    testWidgets("on an iPhone SE every step's picture gives way, so what "
+        'the step offers stays above its main button (KAP-1049)', (
+      tester,
+    ) async {
+      tester.view.padding = const FakeViewPadding(top: 20);
+      tester.view.viewPadding = const FakeViewPadding(top: 20);
+      final store = MemoryStore();
+      await _launch(
+        tester,
+        store,
+        size: const Size(375, 667),
+        platform: TargetPlatform.iOS,
+        account: _signedOut(store, purchases: FakePurchaseStore()),
+        kapyAi: FakeKapyAi(),
+      );
+      void above(Finder offered, String step) => expect(
+        tester.getRect(offered).bottom,
+        lessThanOrEqualTo(tester.getRect(_primary).top),
+        reason: step,
+      );
+
+      await _tap(tester, _primary);
+      above(find.byType(AppearanceModes), 'Make it yours');
+      above(find.byType(ThemeSwatches), 'Make it yours');
+      await _tap(tester, _primary);
+      await _onward(tester);
+      above(find.byKey(const ValueKey('onboarding-kapy-ai')), 'Kapy AI');
+      await _tap(tester, _primary);
+      above(
+        find.byKey(const ValueKey('onboarding-check-in-time')),
+        'the day’s question',
+      );
+    });
 
     testWidgets("on a short phone Pro's picture gives way, so the price, "
         'the trial and the row with Terms show whole; a tall one keeps it '
