@@ -166,9 +166,11 @@ String neverInBrowserTitle(String app) =>
 
 /// The question's lines under its title: who is in the meeting, and that
 /// its words are written down on this computer, as a meeting's always are,
-/// whatever voice notes are set to.
-List<String> askingLines(CalendarEvent? meeting) {
-  final where = 'written down on $kapyThisDevice';
+/// whatever voice notes are set to; only recorded on it while it can't
+/// write down the meeting's language ([unwritten]), as the line under the
+/// question then says.
+List<String> askingLines(CalendarEvent? meeting, {bool unwritten = false}) {
+  final where = '${unwritten ? 'recorded' : 'written down'} on $kapyThisDevice';
   final people = meetingPeople(meeting);
   return [for (final one in people) '$one · $where', if (people.isEmpty) where];
 }
@@ -514,7 +516,12 @@ class MeetingControlFace extends StatelessWidget {
     ) =>
       _withUnwritten(
         unwritten,
-        _asking(callAppName(call) ?? '', meeting, inBrowser: inBrowser),
+        _asking(
+          callAppName(call) ?? '',
+          meeting,
+          inBrowser: inBrowser,
+          unwritten: unwritten != null,
+        ),
       ),
     ControlStarted(
       byItself: true,
@@ -636,8 +643,13 @@ class MeetingControlFace extends StatelessWidget {
     );
   }
 
-  Widget _asking(String app, CalendarEvent? meeting, {bool inBrowser = false}) {
-    final subs = askingLines(meeting);
+  Widget _asking(
+    String app,
+    CalendarEvent? meeting, {
+    bool inBrowser = false,
+    bool unwritten = false,
+  }) {
+    final subs = askingLines(meeting, unwritten: unwritten);
     final title = askingTitle(app, meeting);
     return Row(
       children: [
