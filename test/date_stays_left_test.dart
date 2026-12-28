@@ -72,20 +72,26 @@ Future<LayoutPrefs> _pump(
   return prefs;
 }
 
-/// The day's and the tabs' places in each frame from [prefs]' list being
-/// opened or shut until it has settled, the settled one last.
-Future<List<(Rect, Rect)>> _slide(
+/// The day's and the tabs' places and where the page starts, before
+/// [prefs]' list is opened or shut and in each frame after until it has
+/// settled, the settled one last.
+Future<List<(Rect, Rect, double)>> _slide(
   WidgetTester tester,
   LayoutPrefs prefs,
 ) async {
-  final frames = <(Rect, Rect)>[];
-  void read(String when) {
-    expect(_day, findsOneWidget, reason: 'no day $when');
-    frames.add((tester.getRect(_day), tester.getRect(_tabs.first)));
-  }
-
+  final frames = <(Rect, Rect, double)>[];
   final start = find.byType(PageStart);
   double pageStart() => tester.widget<PageStart>(start).start;
+  void read(String when) {
+    expect(_day, findsOneWidget, reason: 'no day $when');
+    frames.add((
+      tester.getRect(_day),
+      tester.getRect(_tabs.first),
+      pageStart(),
+    ));
+  }
+
+  read('before');
   final from = pageStart();
   prefs.toggleSidebar();
   for (var i = 0; i < 90; i++) {
@@ -109,10 +115,10 @@ void main() {
         tester,
       ) async {
         final prefs = await _pump(tester, width: width, listShown: !opening);
-        final before = tester.getRect(_day);
         final frames = await _slide(tester, prefs);
-        final (settled, _) = frames.last;
-        for (final (i, (day, tabs)) in frames.indexed) {
+        final (before, _, _) = frames.first;
+        final (settled, _, _) = frames.last;
+        for (final (i, (day, tabs, start)) in frames.indexed.skip(1)) {
           expect(day.left, before.left, reason: 'the day moved in frame $i');
           expect(
             day.width,
@@ -123,6 +129,13 @@ void main() {
             tabs.left,
             greaterThanOrEqualTo(day.right),
             reason: 'the tabs started under the day in frame $i',
+          );
+          // They go with the list, never ahead of it.
+          final (_, tabsBefore, startBefore) = frames[i - 1];
+          expect(
+            (tabs.left - tabsBefore.left).abs(),
+            lessThanOrEqualTo((start - startBefore).abs() + 1),
+            reason: 'the tabs jumped in frame $i',
           );
         }
       });

@@ -313,25 +313,28 @@ class PageToolbar extends StatelessWidget {
 
   /// Where the page's part of a row over the list's pane starts: the
   /// page's start ([_overList]) as the list slides, but never short of the
-  /// day before it, so the tabs go with the list without passing under the
-  /// day. Zero where the row doesn't stand over the list's pane.
+  /// day before it and the row's gap, as with the list hidden, so the tabs
+  /// stay where they were until the list reaches them, then go with it.
+  /// The day's width is [date]'s own where the row has it, or its widest.
+  /// Zero where the row doesn't stand over the list's pane.
   static double _pagePartStart(
     BuildContext context, {
     required bool listVisible,
     required bool dated,
     required bool offersNew,
+    Widget? date,
   }) {
     final overList = _overList(context, listVisible: listVisible);
     if (overList == 0 || !dated) return overList;
+    final rest = _dayOverList(context, offersNew: offersNew);
     return math.max(
       overList,
       _left(context) +
           _listButtonsWidth(offersNew: offersNew) +
           8 +
-          DayNavigator.restWidth(
-            context,
-            _dayOverList(context, offersNew: offersNew),
-          ) +
+          (date is DayNavigator
+              ? date.shownWidth(context, rest)
+              : DayNavigator.restWidth(context, rest)) +
           8 -
           inset,
     );
@@ -615,6 +618,27 @@ class PageToolbar extends StatelessWidget {
     );
   }
 
+  /// The [tabs] of a row whose list is sliding shut, held where the page
+  /// still starts until the list's pane has gone past where they stand with
+  /// the list hidden, [from] the row's left: they go back with the list
+  /// rather than jump at once. Nothing once the list has settled.
+  static Widget _slidingShut(
+    BuildContext context, {
+    required bool tabs,
+    required double from,
+    required Widget child,
+  }) {
+    final start = PageStart.of(context);
+    final shift = tabs && WindowChrome.rowAcross && start > 0
+        ? math.max(0.0, math.max(0.0, start - lead) + inset - from)
+        : 0.0;
+    // Always the same widget, so the tabs keep their state as it changes.
+    return Padding(
+      padding: EdgeInsets.only(left: shift),
+      child: child,
+    );
+  }
+
   /// The calendar and More in their capsule: the least the right end keeps
   /// once the day has moved to the row's start.
   static double get _rightEndBare =>
@@ -683,6 +707,7 @@ class PageToolbar extends StatelessWidget {
       listVisible: listVisible,
       dated: date != null,
       offersNew: create != null,
+      date: date,
     );
     // One row, whose empty stretches drag the window, over the list's pane
     // as well as the page; what grows open in it fades what it covers.
@@ -1032,24 +1057,36 @@ class PageToolbar extends StatelessWidget {
             // A pointer on the left of a folded row unfolds it;
             // the day keeps it folded, to grow in its capsule.
             Expanded(
-              child: unfolds(
-                Align(
-                  alignment: Alignment.centerLeft,
-                  // The tabs fade their capsule alone.
-                  child: below
-                      ? const SizedBox.shrink()
-                      : tabs != null
-                      ? _BesideDay(child: tabs)
-                      : FadesUnder(
-                          child: switch ((crumb, crumbLarge)) {
-                            (final crumb?, final large?) => _CrumbRoom(
-                              whole: whole,
-                              large: large,
-                              child: crumb,
-                            ),
-                            _ => crumb ?? _pathOf(pathWidth),
-                          },
-                        ),
+              child: _slidingShut(
+                context,
+                tabs: tabs != null && ownRow && !listVisible,
+                from:
+                    _left(context) +
+                    (!listVisible && (!below || listStays)
+                        ? _listButtonsWidth(offersNew: create != null) + 8
+                        : 0) +
+                    (date is DayNavigator && leads != null
+                        ? date.shownWidth(context, leads) + 8
+                        : 0),
+                child: unfolds(
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    // The tabs fade their capsule alone.
+                    child: below
+                        ? const SizedBox.shrink()
+                        : tabs != null
+                        ? _BesideDay(child: tabs)
+                        : FadesUnder(
+                            child: switch ((crumb, crumbLarge)) {
+                              (final crumb?, final large?) => _CrumbRoom(
+                                whole: whole,
+                                large: large,
+                                child: crumb,
+                              ),
+                              _ => crumb ?? _pathOf(pathWidth),
+                            },
+                          ),
+                  ),
                 ),
               ),
             ),
