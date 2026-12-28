@@ -1,4 +1,5 @@
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
@@ -155,7 +156,9 @@ void main() {
     final heading = tester.widget<Text>(find.text('From notes'));
     expect(heading.style!.fontSize, 12);
     expect(heading.style!.height! * 12, closeTo(16, 0.01));
-    final credit = find.text('Based on FVP by Mark Forster');
+    final credit = find.text(
+      'Based on Final Version Perfected by Mark Forster',
+    );
     expect(tester.widget<Text>(credit).style!.fontSize, 12);
     expect(
       tester.getTopLeft(credit).dx -
@@ -167,6 +170,44 @@ void main() {
           tester.getTopLeft(find.byType(TasksSidebar)).dx,
       8,
     );
+  });
+
+  testWidgets('the credit opens How Tasks works on a click or Enter, never '
+      'under a passing pointer, and a second click, Esc or a click elsewhere '
+      'puts it away', (tester) async {
+    await setUpTasks();
+    await pumpSidebar(tester);
+    final credit = find.byKey(const ValueKey('tasks-method-line'));
+    final card = find.byWidgetPredicate(
+      (widget) => widget is HowTasksWorksCard && widget.floating,
+    );
+
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    addTearDown(mouse.removePointer);
+    await mouse.addPointer(location: tester.getCenter(credit));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(card, findsNothing, reason: 'resting on it opens nothing');
+
+    await tester.tap(credit);
+    await tester.pumpAndSettle();
+    expect(card, findsOneWidget);
+    await tester.tap(credit);
+    await tester.pumpAndSettle();
+    expect(card, findsNothing);
+
+    await tester.tap(credit);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(card, findsNothing);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(card, findsOneWidget, reason: 'the keyboard stayed on the credit');
+    await tester.tapAt(tester.getCenter(find.text('From notes')));
+    await tester.pumpAndSettle();
+    expect(card, findsNothing);
   });
 
   testWidgets('the chosen list sits on the selected fill and the others on '
