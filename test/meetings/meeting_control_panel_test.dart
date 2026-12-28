@@ -325,10 +325,10 @@ void main() {
       expect(panel.aroundNotch, notch);
       Border? edge() {
         final shell = tester
-            .widgetList<Container>(
+            .widgetList<DecoratedBox>(
               find.descendant(
                 of: find.byType(MeetingControlFace),
-                matching: find.byType(Container),
+                matching: find.byType(DecoratedBox),
               ),
             )
             .map((box) => box.decoration)

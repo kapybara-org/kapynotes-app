@@ -112,6 +112,12 @@ void main() {
     await tester.pump();
   }
 
+  /// Lets the control flow to its new face.
+  Future<void> flow(WidgetTester tester) async {
+    await tester.pump();
+    await tester.pump(MeetingControlFace.flow);
+  }
+
   Future<void> end(WidgetTester tester) async {
     recorder.value = const Ended(EndReason.stopped, null);
     await tester.pump(MeetingControl.copiedFor);
@@ -271,7 +277,7 @@ void main() {
     );
     expect(find.byKey(const ValueKey('meeting-quiet-stop')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('meeting-keep-recording')));
-    await tester.pump();
+    await flow(tester);
     expect((recorder.value as Recording).stillThere, isFalse);
     expect(find.text('Still in the call?'), findsNothing);
     await end(tester);
@@ -347,20 +353,59 @@ void main() {
     await end(tester);
   });
 
+  testWidgets('from one face to the next the shape flows, its size moving '
+      'with it', (tester) async {
+    Size size() => tester.getSize(find.byType(MeetingControlFace));
+    recorder.value = _recording();
+    await pump(tester);
+    final open = size();
+    await tester.pump(MeetingControlFace.flow);
+    await tester.pump(MeetingControl.startedFor - MeetingControlFace.flow);
+    await tester.pump();
+    await tester.pump(MeetingControlFace.flow ~/ 2);
+    final between = size();
+    expect(between.width, lessThan(open.width));
+    expect(find.text('Recording'), findsOneWidget, reason: 'fading out');
+    await tester.pump(MeetingControlFace.flow);
+    final small = size();
+    expect(small.width, lessThan(between.width));
+    expect(small.height, 30);
+    expect(find.text('Recording'), findsNothing);
+    await end(tester);
+  });
+
+  testWidgets('with Reduce Motion the faces only fade: the shape is the new '
+      'one at once', (tester) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    recorder.value = _recording();
+    await pump(tester);
+    await tester.pump(MeetingControl.startedFor);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(tester.getSize(find.byType(MeetingControlFace)).height, 30);
+    expect(find.text('Recording'), findsOneWidget, reason: 'fading out');
+    await tester.pump(MeetingControlFace.flow);
+    expect(find.text('Recording'), findsNothing);
+    await end(tester);
+  });
+
   testWidgets('small, it shows the time and opens on a click', (tester) async {
     recorder.value = _recording();
     await pump(tester);
     await tester.pump(MeetingControl.startedFor);
+    await flow(tester);
     expect(find.text('0:08'), findsOneWidget);
     expect(find.bySemanticsLabel('Recording, 0:08'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('meeting-control-small')));
-    await tester.pump();
+    await flow(tester);
     expect(find.text('Off the record'), findsOneWidget);
     expect(find.text('Stop'), findsOneWidget);
     expect(find.text('Your notes'), findsNothing);
 
     await tester.tap(find.byKey(const ValueKey('meeting-more')));
-    await tester.pump();
+    await flow(tester);
     expect(find.text('Split here'), findsOneWidget);
     expect(find.text('Copy a line for the chat'), findsOneWidget);
     expect(find.text('Stop and delete'), findsOneWidget);
@@ -481,14 +526,14 @@ void main() {
       refusing.value = const Asked(_zoom);
       await pump(tester);
       await tester.tap(find.byKey(const ValueKey('meeting-record')));
-      await tester.pump();
+      await flow(tester);
       expect(find.text('Couldn’t start recording'), findsOneWidget);
       expect(
         find.textContaining('isn’t allowed to use the microphone. Nothing was'),
         findsOneWidget,
       );
       await tester.tap(find.byKey(const ValueKey('meeting-failed-settings')));
-      await tester.pump();
+      await flow(tester);
       expect(settings, 1);
       expect(find.byType(Text), findsNothing);
     });
@@ -511,7 +556,7 @@ void main() {
     refusing.value = const Asked(_zoom);
     await pump(tester);
     await tester.tap(find.byKey(const ValueKey('meeting-record')));
-    await tester.pump();
+    await flow(tester);
     expect(
       find.text(
         'Kapy Notes couldn’t use the microphone. Nothing was recorded.',
@@ -572,7 +617,7 @@ void main() {
       expect(find.text('about 1 min'), findsOneWidget);
       expect(find.text('Weekly design sync'), findsNothing);
       await tester.tap(find.byKey(const ValueKey('meeting-writing-small')));
-      await tester.pump();
+      await flow(tester);
       expect(find.text('Writing the notes'), findsOneWidget);
       expect(find.text('Weekly design sync · about 1 min'), findsOneWidget);
       control.ready(null);
@@ -691,7 +736,7 @@ void main() {
       expect(writing.hasAction(SemanticsAction.tap), isTrue);
 
       control.ready(ready);
-      await tester.pump();
+      await flow(tester);
       final words = tester
           .getSemantics(find.text('Notes are ready'))
           .getSemanticsData();
@@ -701,7 +746,7 @@ void main() {
       expect(openedNotes, ['n1']);
 
       control.ready(ready);
-      await tester.pump();
+      await flow(tester);
       tester.semantics.tap(find.semantics.byLabel('Close'));
       await tester.pump();
       expect(control.face, isA<ControlHidden>());

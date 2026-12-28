@@ -406,9 +406,43 @@ class MeetingControlFace extends StatelessWidget {
 
   static const double width = 520;
 
+  /// How long the control takes to flow from one face to the next.
+  static const Duration flow = Duration(milliseconds: 320);
+
   @override
-  Widget build(BuildContext context) => switch (face) {
-    ControlHidden() => const SizedBox.shrink(),
+  Widget build(BuildContext context) {
+    final face = this.face;
+    if (face is ControlHidden) return const SizedBox.shrink();
+    final small =
+        face is ControlLive && !face.open && !face.menu ||
+        face is ControlWriting && !face.open;
+    final menu = switch (face) {
+      ControlLive(:final menu) || ControlAsking(:final menu) => menu,
+      _ => false,
+    };
+    return _Flowing(
+      aroundNotch: aroundNotch,
+      radius: switch ((small, aroundNotch)) {
+        (true, true) => const BorderRadius.vertical(
+          bottom: Radius.circular(14),
+        ),
+        (true, false) => BorderRadius.circular(15),
+        (false, true) => const BorderRadius.vertical(
+          bottom: Radius.circular(_Panel.notchRadius),
+        ),
+        (false, false) => BorderRadius.circular(_Panel.radius),
+      },
+      kind:
+          '${face.runtimeType} ${small
+              ? 'small'
+              : menu
+              ? 'menu'
+              : 'open'}',
+      child: _face(context),
+    );
+  }
+
+  Widget _face(BuildContext context) => switch (face) {
     ControlLive(open: false, menu: false) && final ControlLive live => _small(
       live,
     ),
@@ -433,6 +467,7 @@ class MeetingControlFace extends StatelessWidget {
         : 'Recording, ${controlTime(live.time)}',
     child: GestureDetector(
       key: const ValueKey('meeting-control-small'),
+      behavior: HitTestBehavior.opaque,
       onTap: control.toggleOpen,
       child: ExcludeSemantics(
         child: Material(
@@ -480,6 +515,7 @@ class MeetingControlFace extends StatelessWidget {
           : '${writingTitle(writing)}, ${writingLeft(left)}',
       child: GestureDetector(
         key: const ValueKey('meeting-writing-small'),
+        behavior: HitTestBehavior.opaque,
         onTap: control.toggleOpen,
         child: ExcludeSemantics(
           child: Material(
@@ -976,6 +1012,146 @@ BoxDecoration _shell(
   );
 }
 
+/// The control's shape, flowing from one face's to the next: its size and
+/// corners move together while the faces cross-fade inside it. With Reduce
+/// Motion, the faces only fade.
+class _Flowing extends StatelessWidget {
+  const _Flowing({
+    required this.aroundNotch,
+    required this.radius,
+    required this.kind,
+    required this.child,
+  });
+
+  final bool aroundNotch;
+  final BorderRadius radius;
+
+  /// Which face [child] is: a new kind fades in, the same kind changes in
+  /// place.
+  final String kind;
+  final Widget child;
+
+  static const Duration morph = MeetingControlFace.flow;
+  static const Duration fade = Duration(milliseconds: 160);
+  static const Curve curve = Curves.easeOutCubic;
+
+  @override
+  Widget build(BuildContext context) {
+    final still = MediaQuery.disableAnimationsOf(context);
+    final faces = _CrossFade(duration: fade, kind: kind, child: child);
+    return TweenAnimationBuilder<BorderRadius?>(
+      tween: BorderRadiusTween(end: radius),
+      duration: still ? Duration.zero : morph,
+      curve: curve,
+      builder: (context, now, child) => DecoratedBox(
+        decoration: _shell(
+          context,
+          radius: now ?? radius,
+          aroundNotch: aroundNotch,
+        ),
+        child: ClipRRect(borderRadius: now ?? radius, child: child),
+      ),
+      child: still
+          ? faces
+          : AnimatedSize(
+              duration: morph,
+              curve: curve,
+              alignment: Alignment.topCenter,
+              child: faces,
+            ),
+    );
+  }
+}
+
+/// The face coming in fading over the one going, for [duration] even with
+/// Reduce Motion, which turns motion into fades. The face coming in is there
+/// to be pressed and read at once, and sets the size; the one going is only
+/// seen.
+class _CrossFade extends StatefulWidget {
+  const _CrossFade({
+    required this.duration,
+    required this.kind,
+    required this.child,
+  });
+
+  final Duration duration;
+
+  /// Which face [child] is: a new kind fades in, the same kind changes in
+  /// place.
+  final String kind;
+  final Widget child;
+
+  @override
+  State<_CrossFade> createState() => _CrossFadeState();
+}
+
+class _CrossFadeState extends State<_CrossFade>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _fade = AnimationController(
+    vsync: this,
+    duration: widget.duration,
+    value: 1,
+    animationBehavior: AnimationBehavior.preserve,
+  )..addStatusListener(_faded);
+  Widget? _gone;
+  String? _goneKind;
+
+  @override
+  void didUpdateWidget(_CrossFade oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.kind == widget.kind) return;
+    _gone = oldWidget.child;
+    _goneKind = oldWidget.kind;
+    _fade.forward(from: 0);
+  }
+
+  void _faded(AnimationStatus status) {
+    if (status == AnimationStatus.completed && _gone != null) {
+      setState(() {
+        _gone = null;
+        _goneKind = null;
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _fade.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final gone = _gone;
+    return Stack(
+      alignment: Alignment.topCenter,
+      children: [
+        if (gone != null)
+          Positioned(
+            key: ValueKey(_goneKind),
+            top: 0,
+            child: IgnorePointer(
+              child: ExcludeSemantics(
+                child: FadeTransition(
+                  opacity: ReverseAnimation(_fade),
+                  child: gone,
+                ),
+              ),
+            ),
+          ),
+        KeyedSubtree(
+          key: ValueKey(widget.kind),
+          child: FadeTransition(
+            opacity: _fade,
+            alwaysIncludeSemantics: true,
+            child: widget.child,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _Panel extends StatelessWidget {
   const _Panel({
     required this.aroundNotch,
@@ -1007,13 +1183,6 @@ class _Panel extends StatelessWidget {
             menuInset,
           )
         : EdgeInsets.fromLTRB(20, aroundNotch ? notchHeight + 4 : 18, 20, 20),
-    decoration: _shell(
-      context,
-      radius: aroundNotch
-          ? const BorderRadius.vertical(bottom: Radius.circular(notchRadius))
-          : BorderRadius.circular(radius),
-      aroundNotch: aroundNotch,
-    ),
     child: Material(
       type: MaterialType.transparency,
       child: _MenuCorner(
@@ -1056,13 +1225,8 @@ class _NotchWings extends StatelessWidget {
     final off = live.offTheRecord;
     final wing = off ? 124.0 : 76.0;
     final height = screen.notchHeight ?? 37;
-    return Container(
+    return SizedBox(
       height: height,
-      decoration: _shell(
-        context,
-        radius: const BorderRadius.vertical(bottom: Radius.circular(14)),
-        aroundNotch: true,
-      ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -1099,11 +1263,6 @@ class _SmallPill extends StatelessWidget {
     return Container(
       height: 30,
       padding: const EdgeInsets.only(left: 12, right: 14),
-      decoration: _shell(
-        context,
-        radius: BorderRadius.circular(15),
-        aroundNotch: false,
-      ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -1189,13 +1348,8 @@ class _SmallParts extends StatelessWidget {
   Widget build(BuildContext context) {
     final trail = this.trail;
     if (aroundNotch) {
-      return Container(
+      return SizedBox(
         height: screen.notchHeight ?? 37,
-        decoration: _shell(
-          context,
-          radius: const BorderRadius.vertical(bottom: Radius.circular(14)),
-          aroundNotch: true,
-        ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -1219,11 +1373,6 @@ class _SmallParts extends StatelessWidget {
     return Container(
       height: 30,
       padding: const EdgeInsets.only(left: 12, right: 14),
-      decoration: _shell(
-        context,
-        radius: BorderRadius.circular(15),
-        aroundNotch: false,
-      ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
