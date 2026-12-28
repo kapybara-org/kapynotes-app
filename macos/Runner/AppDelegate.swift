@@ -3,11 +3,14 @@ import FlutterMacOS
 
 @main
 class AppDelegate: FlutterAppDelegate {
-  override func applicationWillFinishLaunching(_ notification: Notification) {
-    // While the event that launched the app is still the current one: a
-    // launch at login starts in the menu bar (LoginItem.launchedAtLogin).
-    LoginItem.readLaunchEvent()
-    super.applicationWillFinishLaunching(notification)
+  /// Only now is the event that launched the app the current one. A launch
+  /// at login puts the window away before anybody sees it: the app starts in
+  /// the menu bar, and lib/main.dart shows the window again when Keep running
+  /// is off (KAP-1049). FlutterAppDelegate has no version of this to call.
+  override func applicationDidFinishLaunching(_ notification: Notification) {
+    if LoginItem.readLaunchEvent() {
+      NSApp.windows.first { $0 is MainFlutterWindow }?.orderOut(nil)
+    }
   }
 
   override func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
