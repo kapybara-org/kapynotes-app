@@ -4,11 +4,15 @@
 #
 #   bash tool/ci/mac_tests.sh [integration_test/<name>_test.dart ...]
 #
+# A file may also be tool/ci/mac_login_launch.sh, the launch at login, which
+# it runs as it is rather than under flutter drive.
+#
 # It builds and launches the app under its real bundle id, so it refuses to
 # run anywhere but CI. On your own Mac, run one test with flutter test, as
 # that test's header says.
 #
-# With no files it runs every integration_test/*_test.dart except these:
+# With no files it runs mac_login_launch.sh first, then every
+# integration_test/*_test.dart except these:
 # - phone_*, kapy_ask_box and kapy_ai_sheet, which test the phones' screens;
 # - apple_transcribe and voice_recording, which need speech recognition or
 #   the microphone. voice_recording runs when it's named, after
@@ -31,7 +35,7 @@ fi
 if (($#)); then
   tests=("$@")
 else
-  tests=()
+  tests=(tool/ci/mac_login_launch.sh)
   for test in integration_test/*_test.dart; do
     case ${test#integration_test/} in
       phone_* | kapy_ask_box_test.dart | kapy_ai_sheet_test.dart) ;;
@@ -49,6 +53,10 @@ mode=()
 
 status=0
 for test in "${tests[@]}"; do
+  if [[ $test == *.sh ]]; then
+    bash "$test" || status=1
+    continue
+  fi
   # window_buttons_test reads the window off the screen, the buttons macOS
   # draws included, and mac_menu_bar_test the screen with each of the app's
   # menus open (test_driver/integration_test.dart).
