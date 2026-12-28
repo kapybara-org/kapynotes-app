@@ -66,6 +66,7 @@ within_limit() {
   set +m
   (
     sleep 600
+    kill -0 "$job" 2>/dev/null || exit
     touch "$stopped"
     echo "::error::$test ran for 10 minutes and was stopped"
     kill -TERM -- "-$job" 2>/dev/null
