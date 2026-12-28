@@ -1274,7 +1274,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// starts the day. On a computer, coming back is from out of sight, or to
   /// a window nobody touched for an hour, never a plain switch from another
   /// app ([_windowBack]).
-  void _startNewDay() {
+  ///
+  /// A phone never puts away a note left on screen: the day waits for Back
+  /// or a new note ([_startHeldDay]). With no note on screen it comes back
+  /// to the list, not to an empty page.
+  void _startNewDay({bool held = false}) {
     final today = _todayShown;
     final day = WritingStreak.dayOf(today);
     if (_ownPage ||
@@ -1282,6 +1286,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         !_workspace.startsNewDay(day)) {
       return;
     }
+    if (!held &&
+        _onPhone &&
+        _phonePageOpen &&
+        _shownNote(_selectedId) != null) {
+      _newDayHeld = true;
+      return;
+    }
+    _newDayHeld = false;
+    final toList = !held && _onPhone;
     _changeTabs(_workspace.openNoteIds, () {
       _workspace.startDay(day);
       var moved = _showRowOf(today, picked: true);
@@ -1293,6 +1306,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       }
       return moved;
     }, focus: false);
+    if (toList) _closePhonePage();
+  }
+
+  /// Whether a phone's new day waits for the note left on screen to go.
+  bool _newDayHeld = false;
+
+  /// Starts the day a phone held for the note on screen, as Back takes the
+  /// note away or a new note is made, which then goes on today.
+  void _startHeldDay() {
+    if (_newDayHeld) _startNewDay(held: true);
   }
 
   /// Rebuilds at midnight, which is when the week's today moves on. The
@@ -3917,6 +3940,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       unawaited(_explainNoteLimit(creating: true));
       return;
     }
+    _startHeldDay();
     final folderId = _notebookInFront;
     _keepTypingForMade();
     _leavePinned();
@@ -4212,6 +4236,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     bool titled = true,
     ValueChanged<String>? onMade,
   }) {
+    _startHeldDay();
     final creatingHidden = _hiddenMode;
     final folderId = drawing ? null : _notebookInFront ?? _phoneFolderShown?.id;
     final blank = drawing || body.isNotEmpty ? null : _blankNoteAlreadyOpen();
@@ -10850,6 +10875,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     FocusManager.instance.primaryFocus?.unfocus();
     _scrolled.clear();
     setState(() => _phonePageOpen = false);
+    _startHeldDay();
     _scheduleDiscardAbandonedBlanks();
     final find = _findOnBack;
     _findOnBack = null;
@@ -12944,6 +12970,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         onShowList: listShown || _touchLayout
             ? null
             : () => _setListShown(true),
+        paper: _touchLayout ? context.palette.sidebarColor : null,
       );
     }
     final none = _visibleNotes.isEmpty;

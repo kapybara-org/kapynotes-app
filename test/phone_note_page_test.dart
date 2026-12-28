@@ -39,6 +39,7 @@ import 'package:kapy_notes/ui/editor/note_editor.dart'
 import 'package:kapy_notes/ui/editor/note_field.dart'
     show NoteField, NoteFieldState;
 import 'package:kapy_notes/ui/editor/note_header.dart' show NoteMetaRow;
+import 'package:kapy_notes/ui/empty_state.dart' show EmptyState;
 import 'package:kapy_notes/ui/hidden_notes_gate.dart';
 import 'package:kapy_notes/ui/home_page.dart' show HomePage;
 import 'package:kapy_notes/ui/notebook_paper.dart';
@@ -351,6 +352,23 @@ void main() {
       expect(reminders.taps.pending, isNull);
       expect(openNoteBody(tester), startsWith('Standup notes'));
     });
+  });
+
+  testWidgets("a day's own page, with no note, is the colour of a note's "
+      'page, not white (KAP-1049)', (tester) async {
+    seed();
+    await pump(tester);
+    await open(tester, 20);
+    final page = find.descendant(
+      of: find.byType(EmptyState),
+      matching: find.byType(Container),
+    );
+    final colours = [
+      for (final box in tester.widgetList<Container>(page)) box.color,
+    ].whereType<Color>();
+    expect(colours, isNotEmpty);
+    // What a note's page stands on (_phoneNoteArea).
+    expect(colours.first, tester.element(header).palette.sidebarColor);
   });
 
   group('the header', () {

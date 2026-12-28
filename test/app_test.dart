@@ -15262,9 +15262,11 @@ void main() {
       expect(notes.byId(beta.id), isNotNull);
     });
 
-    testWidgets("coming back on a later day, a phone's note page shows "
-        "today's note, or today's own page, as a launch would, and the "
-        "day before keeps its tabs", (tester) async {
+    testWidgets("coming back on a later day, a phone keeps the note left on "
+        "screen; Back finds today's tabs, and with no note on screen it "
+        'comes back to the list, never an empty page (KAP-1049)', (
+      tester,
+    ) async {
       var clock = DateTime(2026, 11, 18, 22);
       notes = NotesStore(store, now: () => clock);
       notes.create(body: 'Written on the 18th');
@@ -15285,19 +15287,57 @@ void main() {
       clock = DateTime(2026, 11, 19, 7);
       notes.create(body: 'Written on the 19th');
       await away(DateTime(2026, 11, 19, 8));
-      expect(openNoteBody(tester), 'Written on the 19th');
+      expect(openNoteBody(tester), 'Written on the 18th');
       expect(notes.notes, hasLength(2), reason: 'no blank note is made');
       expect(
         tester.widget<DayStrip>(find.byType(DayStrip)).today,
         DateTime(2026, 11, 19),
       );
 
+      await tester.tap(find.byKey(const ValueKey('note-back')));
+      await tester.pumpAndSettle();
+      expect(find.byType(NoteEditor), findsNothing);
+      await tester.tap(find.text('Written on the 19th').first);
+      await tester.pumpAndSettle();
+      expect(openNoteBody(tester), 'Written on the 19th');
+      expect(
+        find.byKey(ValueKey('phone-tab-${notes.notes.last.id}')),
+        findsNothing,
+        reason: "the 18th's tab stays with the 18th",
+      );
+
       await away(DateTime(2026, 11, 19, 20));
       expect(openNoteBody(tester), 'Written on the 19th');
 
+      await tester.tap(find.byKey(const ValueKey('note-back')));
+      await tester.pumpAndSettle();
       await away(DateTime(2026, 11, 20, 8));
       expect(find.byType(NoteEditor), findsNothing);
+      expect(find.text('Friday, 20 November'), findsNothing);
       expect(notes.notes, hasLength(2), reason: 'no blank note is made');
+      await tester.pump(const Duration(seconds: 30));
+    });
+
+    testWidgets("a note made while a later day waits for the phone's open "
+        'note goes on that day, the new one (KAP-1049)', (tester) async {
+      var clock = DateTime(2026, 11, 18, 22);
+      notes = NotesStore(store, now: () => clock);
+      notes.create(body: 'Written on the 18th');
+      await pumpApp(tester, size: const Size(390, 844));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      clock = DateTime(2026, 11, 19, 8);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(openNoteBody(tester), 'Written on the 18th');
+
+      await tester.tap(find.byKey(const ValueKey('phone-tabs-new')));
+      await tester.pumpAndSettle();
+      expect(notes.notes, hasLength(2));
+      expect(openNoteBody(tester), isNot('Written on the 18th'));
+      expect(
+        tester.widget<DayStrip>(find.byType(DayStrip)).picked,
+        DateTime(2026, 11, 19),
+      );
       await tester.pump(const Duration(seconds: 30));
     });
 
