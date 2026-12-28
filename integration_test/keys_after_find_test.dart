@@ -266,7 +266,10 @@ void main() {
     await findAndClose('switched-back', commandSInField: false);
     reset();
     await press('s', _keyS, command: true);
-    expect((commandS, listSwitches), (1, 1), reason: 'after a switch back');
+    // Through Flutter or, with no key window, the menus' key equivalent
+    // (View › Hide Notes List): either way, the list switches once.
+    expect(listSwitches, 1, reason: 'after a switch back');
+    expect(commandS, lessThanOrEqualTo(1), reason: 'after a switch back');
 
     // A field under another input source, where this Mac has one.
     final before = (await _keys.invokeMethod<String>('inputSource'))!;

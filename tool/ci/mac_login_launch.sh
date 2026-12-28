@@ -7,8 +7,8 @@
 #
 #   bash tool/ci/mac_login_launch.sh
 #
-# mac_tests.sh runs it first. It empties the app's own data before each
-# launch, so it refuses to run anywhere but CI.
+# mac_tests.sh runs it first. It empties the app's own data before the
+# first launch and after the last, so it refuses to run anywhere but CI.
 set -eu
 
 if [[ ${CI:-} != true ]]; then
