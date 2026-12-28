@@ -437,7 +437,7 @@ void main() {
   testWidgets('Kapy peeks once after five seconds without typing', (
     tester,
   ) async {
-    final day = KapyPeekDay(_MemoryStore(), today: () => 1);
+    final day = KapyPeekDay.cursor(_MemoryStore(), today: () => 1);
     await tester.pumpWidget(
       harness('A quiet note', autofocus: true, cursorPeekDay: day),
     );
@@ -476,7 +476,7 @@ void main() {
       harness(
         'first line\nsecond line',
         autofocus: true,
-        cursorPeekDay: KapyPeekDay(_MemoryStore(), today: () => 1),
+        cursorPeekDay: KapyPeekDay.cursor(_MemoryStore(), today: () => 1),
       ),
     );
     await tester.pumpAndSettle();
@@ -496,7 +496,7 @@ void main() {
       'again', (tester) async {
     final store = _MemoryStore();
     var today = 20000;
-    KapyPeekDay day() => KapyPeekDay(store, today: () => today);
+    KapyPeekDay day() => KapyPeekDay.cursor(store, today: () => today);
     final peek = find.byKey(KapyCursorPeek.overlayKey);
     Future<void> pause() async {
       await tester.pump(NoteEditor.kapyPeekIdleDelay);
@@ -509,7 +509,7 @@ void main() {
     await tester.pumpAndSettle();
     await pause();
     expect(peek, findsOneWidget);
-    expect(store.data[KapyPeekDay.storeKey], today, reason: 'counted once on');
+    expect(store.data[KapyPeekDay.cursorKey], today, reason: 'counted once on');
     await tester.pump(KapyCursorPeek.defaultDuration);
     await tester.pump();
 
@@ -536,7 +536,7 @@ void main() {
   testWidgets('a pause with motion reduced shows no peek and leaves the day '
       'its one', (tester) async {
     final store = _MemoryStore();
-    final day = KapyPeekDay(store, today: () => 20000);
+    final day = KapyPeekDay.cursor(store, today: () => 20000);
     tester.platformDispatcher.accessibilityFeaturesTestValue =
         const FakeAccessibilityFeatures(disableAnimations: true);
     addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);

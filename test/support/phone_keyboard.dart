@@ -65,7 +65,7 @@ Future<NoteDriver> openOnPhone(
             keyboardLearns: learns,
             cursorPeekDay: kapyPeekToday == null
                 ? null
-                : KapyPeekDay(_MemoryStore(), today: kapyPeekToday),
+                : KapyPeekDay.cursor(_MemoryStore(), today: kapyPeekToday),
             initialBody: body,
             engine: engine,
             highlighter: Highlighter(engine.registry),

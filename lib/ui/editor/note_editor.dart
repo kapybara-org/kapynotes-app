@@ -244,6 +244,7 @@ class NoteEditor extends StatefulWidget {
     this.onReadOnlyPressed,
     this.idlePeekHeld,
     this.cursorPeekDay,
+    this.pagePeekDay,
     required this.engine,
     required this.highlighter,
     this.keepResultRoom = false,
@@ -434,6 +435,10 @@ class NoteEditor extends StatefulWidget {
   /// Whether Kapy has yet to peek out from the caret today, and where the
   /// peek is told it started. Without one Kapy never peeks from the caret.
   final KapyPeekDay? cursorPeekDay;
+
+  /// Whether Kapy has yet to look in from the page's corner today, shared by
+  /// every pane. Without one Kapy never looks in.
+  final KapyPeekDay? pagePeekDay;
 
   final CalcEngine engine;
   final Highlighter highlighter;
@@ -11294,6 +11299,7 @@ class NoteEditorState extends State<NoteEditor>
                           bottom: 0,
                           child: KapyPagePeek(
                             key: _peekKey,
+                            day: widget.pagePeekDay,
                             held: () =>
                                 (widget.idlePeekHeld?.call() ?? false) ||
                                 _tableUnderPeek(),
