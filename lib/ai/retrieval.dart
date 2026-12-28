@@ -819,32 +819,72 @@ Retrieval _inSpan(
     );
   }
   chosen = [...chosen]..sort(byDay);
-  // A note can be on a day of the span other than the day it was last
+  List<ReadNote> together({int less = 0}) => _together(
+    chosen,
+    texts,
+    days,
+    span,
+    RetrievalBudget(
+      notes: slots - (less > 0 ? 1 : 0),
+      chars: room - less,
+      charsPerNote: budget.charsPerNote,
+    ),
+    size,
+  );
+  var read = together();
+  // Told that every note of the span is here whole, and how to answer what
+  // the person wrote or did then, the model has no reason to read the span
+  // again; and a note can be on a day other than the day it was last
   // changed, which its own date would not tell.
-  if (byTitle == 0 &&
-      slots > chosen.length &&
-      chosen.any((note) => !_sameDay(days[note.id]!, note.updatedAt))) {
-    final onDays = _spanDays(span, chosen, days);
-    if (onDays.text.length <= room ~/ 4) {
-      out.add(onDays);
-      room -= onDays.text.length;
-      slots -= 1;
+  if (byTitle == 0 && chosen.isNotEmpty) {
+    final made = [
+      ...inSpan,
+      ...first.where((note) => days.containsKey(note.id)),
+    ].where((note) => span.holds(note.createdAt)).length;
+    final complete = _spanDays(
+      span,
+      chosen,
+      days,
+      complete: (total: total, made: made),
+    );
+    final after = complete.text.length <= room ~/ 4
+        ? together(less: complete.text.length)
+        : const <ReadNote>[];
+    final byId = {for (final note in chosen) note.id: note};
+    final whole = {
+      for (final read in after)
+        if (read.parts.isEmpty && read.text == texts[read.id]?.text)
+          read.id
+        else if (read.parts.isNotEmpty &&
+            read.text ==
+                [
+                  for (final part in read.parts)
+                    '${_partHeading(byId[part.id]!, days)}\n${texts[part.id]!.text}',
+                ].join('\n\n'))
+          for (final part in read.parts) part.id,
+    };
+    final openingWhole = first
+        .where((note) => days.containsKey(note.id))
+        .every(
+          (note) => opening.any(
+            (given) =>
+                given.id == note.id &&
+                given.text == _asRead(note, results).text,
+          ),
+        );
+    if (openingWhole && chosen.every((note) => whole.contains(note.id))) {
+      out.add(complete);
+      read = after;
+    } else if (slots > chosen.length &&
+        chosen.any((note) => !_sameDay(days[note.id]!, note.updatedAt))) {
+      final onDays = _spanDays(span, chosen, days);
+      if (onDays.text.length <= room ~/ 4) {
+        out.add(onDays);
+        read = together(less: onDays.text.length);
+      }
     }
   }
-  out.addAll(
-    _together(
-      chosen,
-      texts,
-      days,
-      span,
-      RetrievalBudget(
-        notes: slots,
-        chars: room,
-        charsPerNote: budget.charsPerNote,
-      ),
-      size,
-    ),
-  );
+  out.addAll(read);
   final spanIds = {
     for (final note in out) note.id,
     ...{
@@ -876,15 +916,43 @@ Retrieval _inSpan(
   );
 }
 
-/// The notes of [span] that are all read, by the day each is on.
+/// The notes of [span] that are all read, by the day each is on; with
+/// [complete], how many the span holds, [total] of them [made] in it, each
+/// in full, and how to answer what the person wrote or did then.
 ReadNote _spanDays(
   AskedSpan span,
   List<Note> notes,
-  Map<String, DateTime> days,
-) {
+  Map<String, DateTime> days, {
+  ({int total, int made})? complete,
+}) {
+  String counted(int total, int made) {
+    final older = total - made;
+    final inIt = made == 0 ? null : '$made made in it';
+    final before = older == 0
+        ? null
+        : '$older older ${older == 1 ? 'one' : 'ones'} changed or dated in it';
+    return total == 1
+        ? 'This is the only note from ${span.label}, '
+              '${made == 1 ? 'made in it' : 'an older one changed or dated in it'}. '
+              'It is among the notes in full. '
+        : 'These are all $total notes from ${span.label}: '
+              '${[?inIt, ?before].join(' and ')}. '
+              'Each is among the notes in full, in the order of their days. ';
+  }
+
   final lines = <String>[
-    'The notes from ${span.label}, by the day each is on, which can be other '
-        'than the day it was last changed:',
+    if (complete case (:final total, :final made))
+      '${counted(total, made)}'
+          'Asked what the person wrote, did or what happened then, start with '
+          'the one-off events in the daily notes, each with its day: go '
+          'through every day in order, so no day\'s event is left out, even '
+          'a day with only a daily note. Then the other notes by subject; say '
+          'everyday repeats once, and never only list titles. Other questions '
+          'about this time are answered as usual. By the day each is on, '
+          'which can be other than the day it was last changed:'
+    else
+      'The notes from ${span.label}, by the day each is on, which can be '
+          'other than the day it was last changed:',
   ];
   String? day;
   for (final note in notes) {
@@ -951,7 +1019,9 @@ ReadNote _spanIndex(
 }
 
 /// [notes] in order, each on its own while [budget] has a note for each, and
-/// otherwise the shortest several to one, each under its day and title.
+/// otherwise several to one strictly by day, each under its day and title,
+/// as read_notes gives them: a long note is set apart only when they can't
+/// all fit otherwise.
 List<ReadNote> _together(
   List<Note> notes,
   Map<String, ReadNote> texts,
@@ -966,7 +1036,7 @@ List<ReadNote> _together(
     return _fit([for (final note in notes) texts[note.id]!], budget);
   }
   final longest = [...notes]..sort((a, b) => size(b).compareTo(size(a)));
-  for (var alone = slots - 1; alone >= 0; alone--) {
+  for (var alone = 0; alone < slots; alone++) {
     final own = {for (final note in longest.take(alone)) note.id};
     final groups = <List<Note>>[];
     var group = <Note>[];
