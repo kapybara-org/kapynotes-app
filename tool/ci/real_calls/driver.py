@@ -219,15 +219,40 @@ tell application "System Events"
 end tell''')[1]
 
 
+CLOSE_MEETING = '''
+tell application "System Events"
+  tell process "zoom.us"
+    set frontmost to true
+    set seen to {}
+    repeat with w in windows
+      set n to (name of w as text)
+      set seen to seen & n
+      if n is "Zoom Meeting" or n is "" or n contains "Meeting" then
+        try
+          set cb to (first button of w whose subrole is "AXCloseButton")
+          perform action "AXRaise" of w
+          click cb
+          return "closed the window named '" & n & "'"
+        end try
+      end if
+    end repeat
+    set AppleScript's text item delimiters to ", "
+    return "no meeting window among: " & (seen as text)
+  end tell
+end tell'''
+
+
 def zoom_leave():
     click(["Done", "Yes"], lone=True)
     run(["screencapture", "-x", os.path.join(OUT, "leave-before.png")])
-    out = menu_click(["Leave Meeting", "Leave meeting", "End Meeting", "End meeting"])
+    with open(os.path.join(OUT, "menus.txt"), "w") as menus:
+        menus.write(osa(MENU)[1].replace("missing value", " | "))
+    out = menu_click(["Leave Meeting", "Leave meeting", "Leave", "End Meeting", "End meeting"])
     time.sleep(2)
     if "clicked" not in out:
-        osa('tell application "zoom.us" to activate')
-        osa('tell application "System Events" to keystroke "w" using command down')
+        out += "; " + osa(CLOSE_MEETING)[1]
         time.sleep(2)
+    run(["screencapture", "-x", os.path.join(OUT, "leave-asked.png")])
     confirmed = click(["Leave Meeting", "Leave meeting", "Leave"])[1]
     out += "; " + confirmed
     if "clicked" not in confirmed:
