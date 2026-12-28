@@ -161,6 +161,9 @@ final class MeetingControlPanel: NSObject {
           glass = current
         } else {
           glass = NSGlassEffectView()
+          // The control's words are white: its glass is the dark one on any
+          // desktop, light or dark, never the light frost.
+          glass.appearance = NSAppearance(named: .darkAqua)
           glass.tintColor = NSColor.black.withAlphaComponent(0.35)
           panel.contentViewController = nil
           controller.view.removeFromSuperview()
