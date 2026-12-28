@@ -122,8 +122,10 @@ void main() {
     expect(spot.center.dy, lessThan(button.center.dy));
   });
 
-  testWidgets("where even its last stage doesn't fit, what the row's right "
-      'end clips away takes no clicks', (tester) async {
+  testWidgets("on a tablet, where even its last stage doesn't fit, what the "
+      "row's right end clips away takes no clicks (on a computer the date "
+      'leads the row instead)', (tester) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
     var taps = 0;
     await tester.pumpWidget(
       harness(
