@@ -268,6 +268,26 @@ void main() {
     await choose(tester, 'focusMode');
   });
 
+  testWidgets('Hide Calculations is there to choose for a note that '
+      'calculates, and its title follows', (tester) async {
+    final note = notes.create(body: 'Budget\n12 + 30');
+    await pump(tester);
+    await tester.tap(find.widgetWithText(NoteRow, 'Budget'));
+    await tester.pumpAndSettle();
+    expect(itemsOf(MacMenuName.view)['calculations'], {
+      'id': 'calculations',
+      'title': 'Hide Calculations',
+      'enabled': true,
+    });
+
+    await choose(tester, 'calculations');
+    expect(notes.calculationsHidden(note.id), isTrue);
+    expect(
+      itemsOf(MacMenuName.view)['calculations']!['title'],
+      'Show Calculations',
+    );
+  });
+
   testWidgets('the keys shown are the ones Settings gives now', (tester) async {
     await pump(tester);
     expect(itemsOf(MacMenuName.window)['toggleAlwaysOnTop']!['key'], 't');
