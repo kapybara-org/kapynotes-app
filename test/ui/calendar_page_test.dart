@@ -1053,8 +1053,49 @@ void main() {
       }, variant: onMac);
     }
 
+    testWidgets('arriving on today by the arrows, Today or a day in Month '
+        'opens as first opening does, at now in the evening', (tester) async {
+      final (:memory, log: _, times: _) = await pumpCalendarPage(
+        tester,
+        source: await boardSource(tester),
+        day: DateTime(2026, 12, 11),
+        size: const Size(1440, 700),
+        now: () => DateTime(2026, 12, 10, 21),
+      );
+      Finder scrollable() => find
+          .ancestor(
+            of: find.text('12:00').first,
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      Future<void> scrolledAway() async {
+        await tester.drag(scrollable(), const Offset(0, 300));
+        await tester.pumpAndSettle();
+      }
+
+      await scrolledAway();
+      memory.showToday();
+      await tester.pumpAndSettle();
+      shows(tester, '21:00', 'Today');
+      shows(tester, '20:00', 'Today, the hour before');
+
+      memory.step(-1);
+      await tester.pumpAndSettle();
+      await scrolledAway();
+      memory.step(1);
+      await tester.pumpAndSettle();
+      shows(tester, '21:00', 'the arrow');
+
+      memory.setView(CalendarView.month);
+      await tester.pumpAndSettle();
+      await tester.tap(key('calendar-month-day-12-10'));
+      await tester.pumpAndSettle();
+      expect(memory.view, CalendarView.day);
+      shows(tester, '21:00', 'Month');
+    }, variant: onMac);
+
     testWidgets('a low window at 3 PM opens at 3 PM; another day, and a '
-        'scrolled grid, stay as they are', (tester) async {
+        'scrolled grid as the hours pass, stay as they are', (tester) async {
       var now = DateTime(2026, 12, 10, 15);
       final (:memory, log: _, times: _) = await pumpCalendarPage(
         tester,
@@ -1076,9 +1117,8 @@ void main() {
       await tester.pumpAndSettle();
       final scrolled = grid(tester).pixels;
       now = DateTime(2026, 12, 10, 22);
-      memory.step(1);
-      await tester.pumpAndSettle();
-      memory.showToday();
+      memory.setDivider(memory.divider);
+      await tester.pump(const Duration(minutes: 1));
       await tester.pumpAndSettle();
       expect(grid(tester).pixels, moreOrLessEquals(scrolled, epsilon: 0.5));
 
