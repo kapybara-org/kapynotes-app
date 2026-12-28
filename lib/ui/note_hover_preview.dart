@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../calc/engine.dart' show LineResult;
+import '../core/escape_key.dart';
 import '../core/theme.dart';
 import '../data/blob_store.dart';
 import '../data/note.dart';
@@ -243,7 +244,11 @@ class _NotePreviewState extends State<NotePreview>
   void didChangeMetrics() => _disarm();
 
   bool _onKey(KeyEvent event) {
-    if (event is! KeyUpEvent) _disarm();
+    if (event is KeyUpEvent) return false;
+    if (event.logicalKey == LogicalKeyboardKey.escape && _shown.value != null) {
+      EscapeKey.taken(event);
+    }
+    _disarm();
     return false;
   }
 

@@ -15,6 +15,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/escape_key.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../context_menu.dart';
@@ -817,6 +818,7 @@ class _TableControlsLayerState extends State<TableControlsLayer> {
         event.logicalKey != LogicalKeyboardKey.escape) {
       return false;
     }
+    EscapeKey.taken(event);
     _endGesture();
     return true;
   }

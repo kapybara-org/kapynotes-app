@@ -45,6 +45,7 @@ import '../speech/transcriber.dart';
 import '../speech/transcription_queue.dart';
 import '../core/app_zoom.dart';
 import '../core/desktop_integration.dart';
+import '../core/escape_key.dart';
 import '../core/mobile_data.dart';
 import '../core/platform.dart';
 import '../core/quick_capture.dart';
@@ -894,6 +895,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     widget.prefs.addListener(_focusModeChanged);
     if (AppPlatform.isDesktop) {
       _focusTip.countSession();
+      EscapeKey.takeLast(_escapeFocusMode);
       HardwareKeyboard.instance.addHandler(_watchWriting);
       Toast.up.addListener(_toastCame);
     }
@@ -1005,6 +1007,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     widget.notes.removeListener(_onNotesChanged);
     widget.prefs.removeListener(_onTopChanged);
     widget.prefs.removeListener(_focusModeChanged);
+    EscapeKey.releaseLast(_escapeFocusMode);
     HardwareKeyboard.instance.removeHandler(_watchWriting);
     Toast.up.removeListener(_toastCame);
     _focusTipWait?.cancel();
@@ -2583,14 +2586,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (!on) return Toast.withdraw(_endFocusMode);
     if (widget.prefs.focusModeHints >= 2 || !mounted) return;
     widget.prefs.countFocusModeHint();
-    final keys = widget.shortcuts
-        .hintFor(ShortcutAction.focusMode)
-        ?.keycapLabel;
     Toast.show(
       context,
-      keys == null
-          ? 'Focus mode is on. Point at the left edge for your notes'
-          : '$keys turns Focus mode off',
+      'Focus mode is on. Esc turns it off',
       icon: KapyIcons.fullScreenRounded,
       action: 'Undo',
       onAction: _endFocusMode,
@@ -2599,6 +2597,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   void _endFocusMode() {
     if (widget.prefs.focusMode) _toggleFocusMode();
+  }
+
+  /// Escape that nothing else used turns Focus mode off, as its keys do:
+  /// whatever is open, the notes list over the note included, closes first.
+  bool _escapeFocusMode() {
+    if (!mounted || !_focusMode || _somethingOver()) return false;
+    _toggleFocusMode();
+    return true;
   }
 
   /// Focus mode's one tip (KAP-1032): whether it is still due on this
@@ -13218,8 +13224,9 @@ class _DesktopShortcuts extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // Each waits for keys typed before it to reach the field they were
-    // kept for, as ⌘N then a title then ⌘J: see [TypeAhead.inTurn].
-    return CallbackShortcuts(
+    // kept for, as ⌘N then a title then ⌘J: see [TypeAhead.inTurn]. Escape
+    // that nothing in the window used comes up to [EscapeLast].
+    final keys = CallbackShortcuts(
       bindings: {
         for (final MapEntry(key: activator, value: action) in _bindings.entries)
           activator: () => TypeAhead.inTurn(action),
@@ -13231,6 +13238,7 @@ class _DesktopShortcuts extends StatelessWidget {
         child: child,
       ),
     );
+    return EscapeLast(child: keys);
   }
 }
 

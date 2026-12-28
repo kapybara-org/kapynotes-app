@@ -13,6 +13,7 @@ import 'package:flutter/semantics.dart' show SemanticsService;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/escape_key.dart';
 import '../core/platform.dart';
 import '../core/theme.dart';
 import '../data/folders.dart';
@@ -790,6 +791,7 @@ class NotebookTreeState extends State<NotebookTree> {
         _carried == null) {
       return false;
     }
+    EscapeKey.taken(event);
     _dropCarry();
     return true;
   }
