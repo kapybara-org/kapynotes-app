@@ -78,6 +78,18 @@ jobs:
           cd build/macos/Build/Products/Profile
           ditto -c -k --keepParent "Kapy Notes.app" "$GITHUB_WORKSPACE/kapy-notes-calls.zip"
 
+      # Which running app a WebKit process is, by the name the system gives
+      # it in any language (macos/Runner/CallWatcher.swift).
+      - name: Call watcher native check
+        working-directory: macos
+        run: >-
+          xcodebuild test -quiet
+          -workspace Runner.xcworkspace -scheme Runner -configuration Debug
+          -destination 'platform=macOS'
+          -only-testing:RunnerTests/RunnerTests/testWebKitProcessWithTheAppsNameInFront
+          -only-testing:RunnerTests/RunnerTests/testWebKitProcessWithTheAppsNameBehind
+          CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=
+
       - uses: actions/upload-artifact@v4
         with:
           name: kapy-notes-calls-app
@@ -113,6 +125,7 @@ jobs:
   # under what name; whether a browser's sound shows on its microphone only.
   # Prints, and fails only if it can't run.
   browsers:
+    if: ${{ contains(github.event.head_commit.message, '[browsers]') }}
     runs-on: macos-15
     timeout-minutes: 30
     steps:
