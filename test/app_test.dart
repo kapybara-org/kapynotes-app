@@ -10980,6 +10980,7 @@ void main() {
       required double scale,
       Size size = const Size(1100, 760),
       DateTime? today,
+      List<String> errands = const [],
     }) async {
       final now = today ?? DateTime(2026, 12, 1, 12);
       notes = NotesStore(store, now: () => now);
@@ -10991,6 +10992,9 @@ void main() {
             'tickets\n☐ Pack the adapters\n☐ Print the boarding passes',
       );
       notes.create(body: 'Quote for the deck\n☐ Book the room');
+      if (errands.isNotEmpty) {
+        notes.create(body: 'Errands\n${errands.map((e) => '☐ $e').join('\n')}');
+      }
       final tasks = TaskLibrary(
         notes: notes,
         store: store,
@@ -11135,6 +11139,39 @@ void main() {
       await tester.pumpAndSettle();
       expect(crumbSizes(tester).$1, 13);
       expect(countShown(tester), isNot('gone'));
+    });
+
+    testWidgets("with ten tasks, Tasks' count keeps the room of its widest, "
+        '"10 of 10 done today", while it says "0 of 10"', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      await pumpTasksChoosing(
+        tester,
+        scale: 1,
+        errands: const [
+          'Buy stamps',
+          'Return the library books',
+          'Water the plants',
+          'Call the bank',
+        ],
+      );
+      expect(countShown(tester), '0 of 10 done today');
+      final text = tester.widget<Text>(find.byKey(count));
+      final painter = TextPainter(
+        text: TextSpan(
+          text: '10 of 10 done today',
+          style: DefaultTextStyle.of(
+            tester.element(find.byKey(count)),
+          ).style.merge(text.style),
+        ),
+        textDirection: TextDirection.ltr,
+        maxLines: 1,
+      )..layout();
+      addTearDown(painter.dispose);
+      expect(
+        tester.getSize(find.byKey(count)).width,
+        greaterThanOrEqualTo(painter.width - 0.5),
+      );
     });
 
     for (final scale in [1.0, 1.5]) {
