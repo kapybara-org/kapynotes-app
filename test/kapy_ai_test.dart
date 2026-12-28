@@ -1944,8 +1944,10 @@ void main() {
       );
       expect(
         find.textContaining(
-          'If no note matches well, or you ask what you’ve been up to, it '
-          'also sends the words you typed in your latest notes',
+          'To find them, it searches your notes, to-dos and earlier chats on '
+          'this device and sends what fits, or, if nothing does, your latest '
+          'notes and a short list of the past week’s note titles and open '
+          'tasks, with the names of your notebooks and tags.',
         ),
         findsOneWidget,
       );
