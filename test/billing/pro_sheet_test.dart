@@ -110,10 +110,12 @@ void main() {
     expect(find.text('Get Pro Lifetime'), findsOneWidget);
     expect(find.text(r'$24.00'), findsOneWidget);
     expect(
-      find.textContaining('Unlimited notes unlock on this device'),
+      find.text(
+        'Unlimited notes start on this device at once. Sign in to use Pro on '
+        'your other devices too, with sync, sharing and Kapy AI Cloud.',
+      ),
       findsOneWidget,
     );
-    expect(find.textContaining('cloud features everywhere'), findsOneWidget);
     // Restoring is offered too: a wiped device unlocks its notes again.
     expect(find.byKey(const ValueKey('pro-restore')), findsOneWidget);
     expect(find.byKey(const ValueKey('pro-sign-in')), findsOneWidget);
@@ -148,7 +150,7 @@ void main() {
     expect(find.byKey(const ValueKey('pro-owned-here')), findsOneWidget);
     expect(find.textContaining('on this device'), findsWidgets);
     expect(
-      find.textContaining('Sign in to use Pro on other devices'),
+      find.textContaining('Sign in to use Pro on your other devices'),
       findsOneWidget,
     );
     expect(find.byKey(const ValueKey('pro-buy')), findsNothing);
@@ -221,7 +223,7 @@ void main() {
       findsOneWidget,
     );
     expect(
-      find.textContaining('Unlimited notes unlock on this device'),
+      find.textContaining('Unlimited notes start on this device'),
       findsNothing,
     );
     expect(find.byKey(const ValueKey('pro-restore')), findsNothing);

@@ -206,7 +206,7 @@ class _ProSheetState extends State<ProSheet> {
       case RestoreResult.failed:
         Toast.show(
           context,
-          'Could not reach $storeName. Try again in a moment.',
+          'Couldn’t reach $storeName. Try again in a moment.',
           isError: true,
         );
     }
@@ -343,9 +343,10 @@ class _ProSheetState extends State<ProSheet> {
         : 'Sync on $devices devices. Add more for $price each, paid once.';
     if (now == null) {
       return limited ??
-          'Keep every note on every device, and invite others in.';
+          'Keep your notes on your phones, tablets and computers, and '
+              'invite others in.';
     }
-    if (now.isPro) return 'Available on every signed-in device.';
+    if (now.isPro) return 'Yours on each device you sign in on.';
     if (_billing.trialRunning) {
       return 'Included during your trial. Pro keeps it active.';
     }
@@ -387,9 +388,11 @@ class _ProSheetState extends State<ProSheet> {
                         'opens in your browser.',
                 }
               : owned
-              ? 'Sign in to use Pro on other devices and enable cloud features.'
-              : 'Unlimited notes unlock on this device immediately. Sign in '
-                    'to use Pro and cloud features everywhere.',
+              ? 'Sign in to use Pro on your other devices, with sync, sharing '
+                    'and Kapy AI Cloud.'
+              : 'Unlimited notes start on this device at once. Sign in to use '
+                    'Pro on your other devices too, with sync, sharing and Kapy '
+                    'AI Cloud.',
           textAlign: TextAlign.center,
           style: caption,
         ),
