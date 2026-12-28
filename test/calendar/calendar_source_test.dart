@@ -799,6 +799,28 @@ void main() {
     granted.dispose();
   });
 
+  test('a calendar is connected with an account, or with Apple Calendar on '
+      'and allowed', () async {
+    final withAccounts = make();
+    expect(await withAccounts.anyConnected(), isTrue);
+
+    keychain = MemorySecureStore();
+    final none = make();
+    expect(await none.anyConnected(), isFalse);
+    await none.setDeviceCalendars(true);
+    expect(await none.anyConnected(), isTrue);
+    await none.setDeviceCalendars(false);
+    expect(await none.anyConnected(), isFalse);
+
+    apple = FakeDeviceCalendar(grant: false);
+    final refused = make();
+    await refused.setDeviceCalendars(true);
+    expect(await refused.anyConnected(), isFalse);
+    withAccounts.dispose();
+    none.dispose();
+    refused.dispose();
+  });
+
   test('colours picked here win over the calendar\'s own', () {
     final prefs = CalendarPrefs(MemoryLocalStore());
     expect(prefs.colorOf(workCal), work);

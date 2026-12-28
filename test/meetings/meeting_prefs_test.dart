@@ -177,6 +177,21 @@ void main() {
       expect(prefs.app('app.0'), isNull);
       expect(prefs.app('app.${MeetingPrefs.appsMax}'), isNotNull);
     });
+
+    test('an app turned off is never the one let go', () {
+      prefs
+        ..sawApp('com.apple.Safari', 'Safari', DateTime(2025, 1, 1))
+        ..setAppOn('com.apple.Safari', false);
+      for (var i = 0; i <= MeetingPrefs.appsMax; i++) {
+        prefs.sawApp(
+          'app.$i',
+          'App $i',
+          DateTime(2026, 1, 1).add(Duration(hours: i)),
+        );
+      }
+      expect(prefs.apps, hasLength(MeetingPrefs.appsMax));
+      expect(prefs.app('com.apple.Safari')?.on, isFalse);
+    });
   });
 
   group('a meeting\'s own choice', () {

@@ -219,6 +219,30 @@ void main() {
     });
   }
 
+  testWidgets('a call in a browser: More, then Don’t ask in it', (
+    tester,
+  ) async {
+    recorder.value = const Asked(_zoom);
+    await pump(tester);
+    expect(find.byKey(const ValueKey('meeting-asking-more')), findsNothing);
+
+    const chrome = CallApp(
+      pid: 777,
+      bundleId: 'com.google.Chrome',
+      name: 'Google Chrome',
+    );
+    recorder.value = const Asked(chrome);
+    await pump(tester);
+    await tester.tap(find.byKey(const ValueKey('meeting-asking-more')));
+    await tester.pump();
+    expect(find.text('Don’t ask in Google Chrome'), findsOneWidget);
+    expect(find.text('Turn it back on in Settings › Meetings'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('meeting-never-in-browser')));
+    await tester.pump();
+    expect(recorder.value, isA<NotRecording>());
+    expect(prefs.app(chrome.bundleId)?.on, isFalse);
+  });
+
   testWidgets('Not now goes away', (tester) async {
     recorder.value = const Asked(_zoom);
     await pump(tester);

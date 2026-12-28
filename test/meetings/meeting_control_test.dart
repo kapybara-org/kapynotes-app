@@ -272,6 +272,56 @@ void main() {
       });
     });
 
+    test('a call in a browser has one more choice, behind More: not to be '
+        'asked about that browser again', () {
+      fakeAsync((time) {
+        make();
+        const chrome = CallApp(
+          pid: 777,
+          bundleId: 'com.google.Chrome',
+          name: 'Google Chrome',
+        );
+        recorder.value = const Asked(_zoom);
+        time.flushMicrotasks();
+        expect((control.face as ControlAsking).inBrowser, isFalse);
+        control.neverInThisBrowser();
+        expect(recorder.value, isA<Asked>(), reason: 'only for browsers');
+        expect(prefs.app(_zoom.bundleId), isNull);
+
+        recorder.value = const Asked(chrome);
+        time.flushMicrotasks();
+        expect((control.face as ControlAsking).inBrowser, isTrue);
+        control.toggleMenu();
+        expect((control.face as ControlAsking).menu, isTrue);
+        control.neverInThisBrowser();
+        time.flushMicrotasks();
+        expect(recorder.value, isA<NotRecording>());
+        expect(prefs.app(chrome.bundleId)?.on, isFalse);
+        expect(control.face, isA<ControlHidden>());
+
+        recorder.value = const Asked(_zoom);
+        time.flushMicrotasks();
+        expect((control.face as ControlAsking).menu, isFalse);
+      });
+    });
+
+    test('Not now leaves a browser on', () {
+      fakeAsync((time) {
+        make();
+        const safari = CallApp(
+          pid: 778,
+          bundleId: 'com.apple.Safari',
+          name: 'Safari',
+        );
+        prefs.sawApp(safari.bundleId, safari.name, DateTime(2026, 12, 28));
+        recorder.value = const Asked(safari);
+        time.flushMicrotasks();
+        control.notNow();
+        expect(recorder.value, isA<NotRecording>());
+        expect(prefs.app(safari.bundleId)?.on, isTrue);
+      });
+    });
+
     test('a calendar that fails leaves the question without a meeting', () {
       fakeAsync((time) {
         make(meetingNow: () async => throw const SocketException('offline'));

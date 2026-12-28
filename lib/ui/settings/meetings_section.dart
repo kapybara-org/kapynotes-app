@@ -66,8 +66,9 @@ extension _MeetingsSection on _SettingsDialogState {
         ],
         note:
             'An app shows up here the first time Kapy Notes notices a call in '
-            'it. Calls in a browser count only when a meeting on your calendar '
-            'is on.',
+            'it. With a calendar connected, calls in a browser count only '
+            'while a meeting on it is on. Turn an app off and its calls aren’t '
+            'asked about.',
       ),
       _Group(
         'While recording',

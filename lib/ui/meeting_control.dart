@@ -160,6 +160,10 @@ String askingTitle(String app, CalendarEvent? meeting) =>
     ? 'A call'
     : 'A call in $app';
 
+/// More › on the question about a call in a browser: never ask about [app].
+String neverInBrowserTitle(String app) =>
+    app.isEmpty ? 'Don’t ask in this browser' : 'Don’t ask in $app';
+
 /// The question's lines under its title: who is in the meeting, and where
 /// its words are written down.
 List<String> askingLines(
@@ -439,9 +443,13 @@ class MeetingControlFace extends StatelessWidget {
   );
 
   Widget _body(BuildContext context) => switch (face) {
-    ControlAsking(:final call, :final meeting) => _asking(
+    ControlAsking(menu: true, :final call) => _askingMenu(
+      callAppName(call) ?? '',
+    ),
+    ControlAsking(:final call, :final meeting, :final inBrowser) => _asking(
       callAppName(call) ?? '',
       meeting,
+      inBrowser: inBrowser,
     ),
     ControlStarted(byItself: true, :final meeting, :final line) => _byItself(
       meeting,
@@ -558,7 +566,7 @@ class MeetingControlFace extends StatelessWidget {
     );
   }
 
-  Widget _asking(String app, CalendarEvent? meeting) {
+  Widget _asking(String app, CalendarEvent? meeting, {bool inBrowser = false}) {
     final subs = askingLines(meeting, writtenOnDevice: writtenOnDevice);
     final title = askingTitle(app, meeting);
     return Row(
@@ -569,6 +577,16 @@ class MeetingControlFace extends StatelessWidget {
           child: _FittedWords(title: title, subs: subs),
         ),
         const SizedBox(width: 12),
+        if (inBrowser) ...[
+          _Button(
+            '',
+            key: const ValueKey('meeting-asking-more'),
+            icon: KapyIcons.moreHorizontalRounded,
+            semantics: 'More',
+            onPressed: control.toggleMenu,
+          ),
+          const SizedBox(width: 8),
+        ],
         _Button(
           'Not now',
           key: const ValueKey('meeting-not-now'),
@@ -585,6 +603,20 @@ class MeetingControlFace extends StatelessWidget {
       ],
     );
   }
+
+  Widget _askingMenu(String app) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      _MenuItem(
+        key: const ValueKey('meeting-never-in-browser'),
+        icon: KapyIcons.globeOffOutlined,
+        title: neverInBrowserTitle(app),
+        sub: 'Turn it back on in Settings › Meetings',
+        onTap: control.neverInThisBrowser,
+      ),
+    ],
+  );
 
   Widget _stillThere(ControlStillThere still) => Row(
     children: [
