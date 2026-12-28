@@ -7,15 +7,24 @@
 # a copy that finds a newer data version opens nothing and asks to be
 # updated. Then: UPDATE_STORED_FIELDS=1 flutter test test/data/stored_fields_test.dart
 #
+# A file is added as "new <path>:" and filled in by the command above,
+# which writes it as it stands, whatever it already stores. From then on
+# its "fields" line holds it, an empty one too.
+#
 # "keeps" names each other file that writes into the store, with why its
 # values aren't listed: an older copy keeps a top-level key it doesn't know,
 # and settings, hints and caches it may reset lose nothing a person wrote.
+# It also names a file a listed one brings in whose maps are never stored.
 
 dataVersion 1
 
+fields lib/ai/kapy_actions.dart: action add archived colour create_missing date day done edits find folder folder_id id kind label move_to move_to_note_id name new_name note note_id page parent parent_id period pinned remove replacement setting tag task task_id text time title value when words
+fields lib/ai/kapy_ai.dart: added beyond changed d done f hash id kind label lines newNoteId noteId noteIds p refused removed removesMost sources status steps task taskNoteId tasks title url v words
+fields lib/ai/kapy_attachment.dart: b d h k m n t w y
 fields lib/ai/kapy_chat_book.dart: at k known localDeleted meta parked sig skipped synced
 fields lib/ai/kapy_chat_records.dart: act at attached chatId createdAt credits edited end id kind label latest leftOut matching media mentions messageId model noteId part parts read readTo role text title web
 fields lib/ai/kapy_memory.dart: createdAt kind memories memoryId on text
+fields lib/ai/task_note.dart: body date dateDropped day details label minute nextYear reminds task text time timePassed title words
 fields lib/crdt/note_doc.dart: archived att clock created draw fmt hidden nodes offset pending regs trashed v
 fields lib/data/check_in_prefs.dart: minute offer on
 fields lib/data/folders.dart: colour createdAt deleted folder folders id kapy kind lilac look moss name navy noteId notes order parent pattern peach pinned rose sage sea slate stone wheat
@@ -34,6 +43,7 @@ fields lib/data/task_library.dart: end id key replica
 fields lib/data/task_repeat.dart: after days ends every interval monthDay nth on start week weekStart weekday
 fields lib/data/tombstone.dart: deletedAt editedAt id spaceId syncedAt
 fields lib/notify/reminder.dart: actions at body day exact id kind minute note repeats title
+fields lib/recaps/recap_period.dart: first kind last
 fields lib/sync/doc_store.dart: covers deleted deviceSeq doc from id offline ops opsSinceSnapshot outbox ownOpsSinceSnapshot seed seeded serverEpoch snapshot spaceId unreadSeq unreadSpaceId v
 
 keeps lib/ai/kapy_ai_store.dart: Kapy AI's settings
@@ -58,6 +68,7 @@ keeps lib/files/file_opener.dart: which app opens which file
 keeps lib/images/image_ingest.dart: pictures waiting to be processed, by hash
 keeps lib/images/note_image_provider.dart: picture sizes, measured again
 keeps lib/mcp/mcp_service.dart: connected apps' settings and recent changes
+keeps lib/mcp/mcp_settings.dart: settings as connected apps read them, never stored
 keeps lib/notify/reminder_scheduler.dart: which reminders were handed to the system
 keeps lib/recaps/recap_maker.dart: which recaps were dealt with
 keeps lib/speech/transcription_queue.dart: recordings waiting for their words
