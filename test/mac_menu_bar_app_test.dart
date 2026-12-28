@@ -1,5 +1,7 @@
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show ValueKey;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/mac_menu_bar.dart';
 import 'package:kapy_notes/core/platform.dart';
@@ -14,6 +16,7 @@ import 'package:kapy_notes/data/tags.dart';
 import 'package:kapy_notes/ui/sidebar.dart' show NoteRow;
 
 import 'app_test.dart' show MemoryStore;
+import 'fake_kapy_ai.dart';
 import 'test_fonts.dart';
 
 /// The Mac's menu bar (KAP-1035): every command in the page's bar and its
@@ -40,7 +43,13 @@ void main() {
     WidgetTester tester, {
     TargetPlatform platform = TargetPlatform.macOS,
     bool features = true,
+    bool kapyAi = false,
   }) async {
+    if (kapyAi) {
+      final wasAvailable = kapyAiAvailable;
+      kapyAiAvailable = true;
+      addTearDown(() => kapyAiAvailable = wasAvailable);
+    }
     AppPlatform.debugTargetPlatformOverride = platform;
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -75,6 +84,7 @@ void main() {
         tags: features ? TagStore(store) : null,
         folders: features ? FolderStore(store) : null,
         days: features ? NoteDayStore(store) : null,
+        kapyAi: kapyAi ? FakeKapyAi() : null,
       ),
     );
     await tester.pumpAndSettle();
@@ -286,6 +296,32 @@ void main() {
       itemsOf(MacMenuName.view)['calculations']!['title'],
       'Show Calculations',
     );
+  });
+
+  testWidgets('Show Kapy AI opens its panel, and the line then says Hide', (
+    tester,
+  ) async {
+    notes.create(body: 'alpha');
+    await pump(tester, kapyAi: true);
+    await open(tester, 'alpha');
+    expect(itemsOf(MacMenuName.view)['toggleKapyAi'], {
+      'id': 'toggleKapyAi',
+      'title': 'Show Kapy AI',
+      'enabled': true,
+      'key': 'j',
+      'meta': true,
+      'shift': false,
+      'alt': false,
+      'control': false,
+    });
+
+    await choose(tester, 'toggleKapyAi');
+    expect(find.byKey(const ValueKey('kapy-ai-close')), findsWidgets);
+    expect(itemsOf(MacMenuName.view)['toggleKapyAi']!['title'], 'Hide Kapy AI');
+
+    await choose(tester, 'toggleKapyAi');
+    expect(find.byKey(const ValueKey('kapy-ai-close')), findsNothing);
+    expect(itemsOf(MacMenuName.view)['toggleKapyAi']!['title'], 'Show Kapy AI');
   });
 
   testWidgets('the keys shown are the ones Settings gives now', (tester) async {

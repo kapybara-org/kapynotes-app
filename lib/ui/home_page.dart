@@ -9443,7 +9443,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   late final Listenable _menuBarSources = Listenable.merge([
     _toolbarSources,
     widget.notes,
-    ?widget.tags,
     _calendarMemory,
     _kapyPanel,
   ]);
