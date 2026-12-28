@@ -379,7 +379,7 @@ class KapyAiModelButton extends StatelessWidget {
   final VoidCallback onPressed;
 
   /// The phone's page sets its label as meta, 13 px at 400; without it,
-  /// [TextRole.secondary]'s size.
+  /// [TextRole.meta]'s size.
   final double? fontSize;
   final FontWeight weight;
   final bool whole;
@@ -395,7 +395,7 @@ class KapyAiModelButton extends StatelessWidget {
   }
 
   TextStyle _style(CalcPalette palette) => kapyText(
-    fontSize ?? TextRole.secondary.size,
+    fontSize ?? TextRole.meta.size,
     16,
     palette.textSecondary,
     weight: weight,
@@ -410,7 +410,7 @@ class KapyAiModelButton extends StatelessWidget {
     FontWeight weight = FontWeight.w400,
   }) {
     final style = kapyText(
-      fontSize ?? TextRole.secondary.size,
+      fontSize ?? TextRole.meta.size,
       16,
       context.palette.textSecondary,
       weight: weight,

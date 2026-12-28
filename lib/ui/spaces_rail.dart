@@ -354,9 +354,21 @@ class SpacesRail extends StatelessWidget {
 }
 
 /// The words on the rail: a space's name under its icon, and the streak's
-/// run of days under its flame. 11 on a Mac, a floor above that elsewhere.
-TextStyle _railLabel(Color color, {double weight = AppWeight.regular}) =>
-    TextRole.label.inColor(color, weight: weight, tabular: true);
+/// run of days under its flame, as [TextRole.label]. A touch rail's tile is
+/// 60 wide, a board's metric, so its names keep the 11.5 they fit at.
+TextStyle _railLabel(
+  Color color, {
+  double weight = AppWeight.regular,
+  bool touch = false,
+}) => touch
+    ? chromeStyle(
+        size: 11.5,
+        line: 14,
+        weight: weight,
+        color: color,
+        tabular: true,
+      )
+    : TextRole.label.inColor(color, weight: weight, tabular: true);
 
 /// One space on the computer's rail (A · Quiet rail): an 18 icon on a 36
 /// square, the square in [DeskRoles.selected] while the list shows the space
@@ -525,7 +537,11 @@ class _RailItem extends StatefulWidget {
   /// largest at which the longest still fits in a tile, so that no name is
   /// set smaller than the rest.
   static TextScaler fitting(TextScaler scaler, Iterable<String> labels) {
-    final style = _railLabel(const Color(0x00000000), weight: AppWeight.medium);
+    final style = _railLabel(
+      const Color(0x00000000),
+      weight: AppWeight.medium,
+      touch: true,
+    );
     double widest(TextScaler scaler) {
       var widest = 0.0;
       for (final label in labels) {
@@ -637,6 +653,7 @@ class _RailItemState extends State<_RailItem> {
                     weight: widget.touch && selected
                         ? AppWeight.medium
                         : AppWeight.regular,
+                    touch: widget.touch,
                   ),
                 ),
               ),
