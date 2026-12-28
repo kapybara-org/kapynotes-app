@@ -1080,7 +1080,7 @@ class _RecapDrawerState extends State<RecapDrawer> {
 /// What the header says under the title: "This month so far · 1 to 28
 /// December", up to today while it lasts, "1 to 31 October" or "1 January to
 /// 31 December". A day and its month never break apart where a long span
-/// wraps.
+/// wraps, nor a month's whole span.
 String recapSpan(RecapPeriod period, {required DateTime today}) {
   final first = period.first;
   final ongoing = period.isOngoing(today);
@@ -1089,7 +1089,7 @@ String recapSpan(RecapPeriod period, {required DateTime today}) {
       : period.last;
   String day(DateTime it) => '${it.day}\u00A0${SidebarTimestamp.monthName(it)}';
   final span = period.kind == RecapKind.month
-      ? '${first.day} to ${day(last)}'
+      ? '${first.day}\u00A0to\u00A0${day(last)}'
       : '${day(first)} to ${day(last)}';
   final lead = ongoing ? 'This ${period.kind.name} so far' : null;
   return lead == null ? span : '$lead · $span';
