@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' show FlutterView, Size;
 
 import 'package:flutter/services.dart';
@@ -86,11 +87,34 @@ class MeetingControlPanel extends ChangeNotifier with WidgetsBindingObserver {
 
   bool get isShown => _shown;
 
-  /// The size the control's content measured: the panel takes it. Nothing,
-  /// while the control is hidden, isn't a size: the window keeps the last
-  /// face's until the next face measures.
-  void fit(Size size) {
-    if (size.isEmpty || _size == size) return;
+  /// The size the face is going to, and how long it flows there, if it
+  /// does: the panel takes it. While a face flows into the next, the window
+  /// takes once the size that holds both, the face's shape flows inside it,
+  /// and the window takes the new face's size when the flow is over. A
+  /// window resized at every step of the flow can't keep up on a Mac: it
+  /// showed the old size empty, then the new face at once. Nothing, while
+  /// the control is hidden, isn't a size: the window keeps the last face's
+  /// until the next face measures.
+  void fit(Size size, {Duration? flowing}) {
+    if (size.isEmpty) return;
+    _face = size;
+    _settle?.cancel();
+    final now = _size;
+    if (flowing == null || now == null || !_shown) return _resize(size);
+    final holds = Size(
+      math.max(now.width, size.width),
+      math.max(now.height, size.height),
+    );
+    if (holds != size) _settle = Timer(flowing, () => _resize(size));
+    _resize(holds);
+  }
+
+  /// What the face is going to, while the window may still hold more.
+  Size? _face;
+  Timer? _settle;
+
+  void _resize(Size size) {
+    if (_size == size) return;
     _size = size;
     if (_shown || _showing) unawaited(_placeNow());
   }
@@ -165,6 +189,8 @@ class MeetingControlPanel extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> _hide() async {
+    _settle?.cancel();
+    if (_face case final face?) _size = face;
     _shown = false;
     _showing = false;
     notifyListeners();
@@ -213,6 +239,7 @@ class MeetingControlPanel extends ChangeNotifier with WidgetsBindingObserver {
   @override
   void dispose() {
     _disposed = true;
+    _settle?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _channel.setMethodCallHandler(null);
     control.removeListener(_follow);

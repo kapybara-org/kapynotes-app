@@ -259,20 +259,22 @@ class MeetingControlView extends StatelessWidget {
                     ? Alignment.topRight
                     : Alignment.topCenter,
                 child: _Measured(
-                  onSize: panel.fit,
-                  child: ListenableBuilder(
-                    listenable: control,
-                    builder: (context, _) => MeetingControlFace(
-                      face: control.face,
-                      control: control,
-                      level: level,
-                      screen: panel.screen,
-                      aroundNotch: panel.aroundNotch,
-                      writtenOnDevice: writtenOnDevice(),
-                      onEditLine: onEditLine,
-                      onOpenNotes: onOpenNotes,
-                      onMicrophoneSettings: onMicrophoneSettings,
-                      onOpenNote: onOpenNote,
+                  child: _FaceFit(
+                    onFit: panel.fit,
+                    child: ListenableBuilder(
+                      listenable: control,
+                      builder: (context, _) => MeetingControlFace(
+                        face: control.face,
+                        control: control,
+                        level: level,
+                        screen: panel.screen,
+                        aroundNotch: panel.aroundNotch,
+                        writtenOnDevice: writtenOnDevice(),
+                        onEditLine: onEditLine,
+                        onOpenNotes: onOpenNotes,
+                        onMicrophoneSettings: onMicrophoneSettings,
+                        onOpenNote: onOpenNote,
+                      ),
                     ),
                   ),
                 ),
@@ -283,6 +285,21 @@ class MeetingControlView extends StatelessWidget {
       );
     },
   );
+}
+
+/// Where a face says the size it is going to, and how long it flows there,
+/// if it does: the panel, which sizes its window to hold it.
+class _FaceFit extends InheritedWidget {
+  const _FaceFit({required this.onFit, required super.child});
+
+  final void Function(Size size, {Duration? flowing}) onFit;
+
+  static void Function(Size size, {Duration? flowing})? of(
+    BuildContext context,
+  ) => context.getInheritedWidgetOfExactType<_FaceFit>()?.onFit;
+
+  @override
+  bool updateShouldNotify(_FaceFit oldWidget) => oldWidget.onFit != onFit;
 }
 
 /// Decodes the question's logo as soon as the view is there, so the
@@ -317,12 +334,11 @@ class _LogoReadyState extends State<_LogoReady> {
   Widget build(BuildContext context) => widget.child;
 }
 
-/// Lays [child] out at its own size and says what that is after each
-/// layout that changed it, whichever face the child has changed to.
+/// Lays [child] out at its own size, whatever the window's is: the face
+/// says what size it goes to itself (_FaceFit).
 class _Measured extends StatelessWidget {
-  const _Measured({required this.onSize, required this.child});
+  const _Measured({required this.child});
 
-  final ValueChanged<Size> onSize;
   final Widget child;
 
   @override
@@ -331,7 +347,7 @@ class _Measured extends StatelessWidget {
     // Until a window that resizes on its own time (X11's) has taken a new
     // face's size, what doesn't fit yet is cut off rather than overflowing.
     clipBehavior: Clip.hardEdge,
-    child: _SizeReporter(onSize: onSize, child: child),
+    child: child,
   );
 }
 
@@ -1040,13 +1056,20 @@ class _Flowing extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final still = MediaQuery.disableAnimationsOf(context);
-    final faces = _CrossFade(
+    final fit = _FaceFit.of(context);
+    final crossFade = _CrossFade(
       duration: still ? fade : morph,
       out: still ? 1 : fade.inMicroseconds / morph.inMicroseconds,
       inEnd: still ? 1 : 0.75,
       kind: kind,
       child: child,
     );
+    final faces = fit == null
+        ? crossFade
+        : _SizeReporter(
+            onSize: (size) => fit(size, flowing: still ? null : morph),
+            child: crossFade,
+          );
     return TweenAnimationBuilder<BorderRadius?>(
       tween: BorderRadiusTween(end: radius),
       duration: still ? Duration.zero : morph,
