@@ -172,6 +172,24 @@ void main() {
     variant: TargetPlatformVariant.desktop(),
   );
 
+  testWidgets(
+    'Focus mode turned on by its keys, with no tip shown, brings the toast '
+    'centred on the page and as far above its foot as toasts stand with no '
+    'bar',
+    (tester) async {
+      await pump(tester);
+      await press(tester, ShortcutAction.focusMode);
+      expect(prefs.focusMode, isTrue);
+      expect(tip, findsNothing);
+      // The rail and the bar have gone with the rest, so the page is the
+      // whole window now (KAPY-330 L3).
+      final toast = tester.getRect(find.byKey(const ValueKey('toast-surface')));
+      expect((toast.center.dx - 1100 / 2).abs(), lessThan(1));
+      expect(toast.bottom, closeTo(760 - 24, 1));
+    },
+    variant: TargetPlatformVariant.desktop(),
+  );
+
   testWidgets('it waits while a toast is up, and gives way to a new one', (
     tester,
   ) async {
