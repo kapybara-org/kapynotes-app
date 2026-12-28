@@ -1028,7 +1028,8 @@ void main() {
       expect(result.notes.length, lessThanOrEqualTo(budget.notes));
       final read = {
         for (final note in result.notes)
-          for (final one in note.parts.isEmpty ? [note] : note.parts) one.id,
+          for (final one in note.parts.isEmpty ? [note] : note.parts)
+            if (one.id.isNotEmpty) one.id,
       };
       expect(read, hasLength(30));
       final together = result.notes.firstWhere((note) => note.parts.isNotEmpty);
@@ -1103,7 +1104,11 @@ void main() {
         span: spanOf('did I follow this since Monday?'),
         onScreen: 'open',
       );
-      expect(result.notes.map((note) => note.id), ['open', 'mon']);
+      expect(result.notes.map((note) => note.id), ['open', '', 'mon']);
+      expect(
+        result.notes[1].text,
+        startsWith('This is the only note from since 16 Nov, made in it.'),
+      );
       expect(result.about, 'open');
     });
 
@@ -1125,7 +1130,93 @@ void main() {
           span: spanOf('What did I do on 3 Nov?'),
           onScreen: 'open',
         );
-        expect(result.notes.map((note) => note.id), ['day']);
+        expect(result.notes.map((note) => note.id), ['', 'day']);
+      },
+    );
+
+    test('a stretch read whole says these are all its notes, how many were '
+        'made in it, and how to answer what was written then; they go '
+        'strictly by day, a long one not set apart', () async {
+      final store = await notesWith([
+        for (var i = 0; i < 15; i++)
+          noteJson(
+            'log$i',
+            'Daily log\nDay $i, the usual walk',
+            updated: ago(14 - i),
+          ),
+        noteJson(
+          'long',
+          'Offsite agenda\n${'Roadmap and hackathon. ' * 200}',
+          updated: ago(10),
+        ),
+        {
+          ...noteJson('older', 'Hiring plan\nTwo designers', updated: ago(3)),
+          'createdAt': ago(90).millisecondsSinceEpoch,
+        },
+      ]);
+      final result = retrieve(
+        store: store,
+        question: 'What did I write this month?',
+        budget: const RetrievalBudget(
+          notes: 4,
+          chars: 48000,
+          charsPerNote: 12000,
+        ),
+        span: spanOf('What did I write this month?'),
+      );
+      final period = result.notes.first;
+      expect(period.id, isEmpty);
+      expect(
+        period.text,
+        startsWith(
+          'These are all 17 notes from this month: 16 made in it and 1 older '
+          'one changed or dated in it. Each is among the notes in full, in '
+          'the order of their days. Asked what the person wrote, did or what '
+          'happened then, start with the one-off events in the daily notes',
+        ),
+      );
+      final parts = [
+        for (final note in result.notes.skip(1))
+          for (final one in note.parts.isEmpty ? [note] : note.parts) one.id,
+      ];
+      expect(parts, hasLength(17));
+      expect(
+        parts.indexOf('long'),
+        allOf(
+          greaterThan(parts.indexOf('log3')),
+          lessThan(parts.indexOf('log5')),
+        ),
+        reason: 'by day, not set apart for being long',
+      );
+      expect(
+        result.notes.any((note) => note.parts.any((part) => part.id == 'long')),
+        isTrue,
+        reason: 'among the others of its days, not on its own for being long',
+      );
+      expect(result.byTitle, 0);
+    });
+
+    test(
+      'a stretch not read whole says nothing of being all its notes',
+      () async {
+        final store = await notesWith([
+          for (var i = 0; i < 14; i++)
+            noteJson('n$i', 'Note $i\n${'words ' * 1000}', updated: ago(i)),
+        ]);
+        final result = retrieve(
+          store: store,
+          question: 'What did I write this month?',
+          budget: const RetrievalBudget(
+            notes: 4,
+            chars: 20000,
+            charsPerNote: 12000,
+          ),
+          span: spanOf('What did I write this month?'),
+        );
+        expect(
+          result.notes.map((note) => note.text).join(),
+          isNot(contains('These are all')),
+        );
       },
     );
   });
