@@ -1,0 +1,86 @@
+# Every field Kapy Notes writes into a person's notes, tasks, notebooks,
+# chats and the files beside them, by the file that writes it, and the data
+# version they were written at. Read by test/data/stored_fields_test.dart.
+#
+# A new field here means a copy from before it would drop it the next time
+# it saved. So adding one raises kDataVersion in lib/data/data_version.dart;
+# a copy that finds a newer data version opens nothing and asks to be
+# updated. Then: UPDATE_STORED_FIELDS=1 flutter test test/data/stored_fields_test.dart
+#
+# A file is added as "new <path>:" and filled in by the command above,
+# which writes it as it stands, whatever it already stores. From then on
+# its "fields" line holds it, an empty one too.
+#
+# "keeps" names each other file that writes into the store, with why its
+# values aren't listed: an older copy keeps a top-level key it doesn't know,
+# and settings, hints and caches it may reset lose nothing a person wrote.
+# It also names a file a listed one brings in whose maps are never stored.
+
+dataVersion 1
+
+fields lib/ai/kapy_actions.dart: action add archived colour create_missing date day done edits find folder folder_id id kind label move_to move_to_note_id name new_name note note_id page parent parent_id period pinned remove replacement setting tag task task_id text time title value when words
+fields lib/ai/kapy_ai.dart: added beyond changed d done f hash id kind label lines newNoteId noteId noteIds p refused removed removesMost sources status steps task taskNoteId tasks title url v words
+fields lib/ai/kapy_attachment.dart: b d h k m n t w y
+fields lib/ai/kapy_chat_book.dart: at k known localDeleted meta parked sig skipped synced
+fields lib/ai/kapy_chat_records.dart: act at attached chatId createdAt credits edited end id kind label latest leftOut matching media mentions messageId model noteId part parts read readTo role text title web
+fields lib/ai/kapy_memory.dart: createdAt kind memories memoryId on text
+fields lib/ai/task_note.dart: body date dateDropped day details label minute nextYear reminds task text time timePassed title words
+fields lib/crdt/note_doc.dart: archived att clock created draw fmt hidden nodes offset pending regs trashed v
+fields lib/data/check_in_prefs.dart: minute offer on
+fields lib/data/folders.dart: colour createdAt deleted folder folders id kapy kind lilac look moss name navy noteId notes order parent pattern peach pinned rose sage sea slate stone wheat
+fields lib/data/note.dart: archivedAt attachments body contentKey contentKeyEpoch contentKeyGeneration createdAt drawing formats hiddenAt id spaceId syncedAt trashedAt updatedAt
+fields lib/data/note_attachment.dart: at attachmentId bytes durationMs e engine hash height instruction jobId key kind lang mime name named offset peaks points s segments sp speakers src summary t takes text thumbHash thumbId title transcript width widthFactor
+fields lib/data/note_days.dart: alert allDay calendar day days email end event kind meeting minute name noteId occurrence people source start time title
+fields lib/data/note_drawing.dart: c elements f id k p s w z
+fields lib/data/note_format.dart: end format start
+fields lib/data/notes_store.dart: editedAt joinedAt notes standing tombstones
+fields lib/data/record_book.dart: deleted dirty key payload updatedAt
+fields lib/data/stamped.dart: at v
+fields lib/data/tags.dart: colour createdAt id kind name noteId notes order tags unknown updatedAt
+fields lib/data/task_details.dart: 
+fields lib/data/task_index.dart: addedAt alert anchor cursor day dirty dismissed doNow doneAt dot enteredAt entries id mine minute noteId payload repeat scanned stones ticks time touchedAt updatedAt words
+fields lib/data/task_library.dart: end id key replica
+fields lib/data/task_repeat.dart: after days ends every interval monthDay nth on start week weekStart weekday
+fields lib/data/tombstone.dart: deletedAt editedAt id spaceId syncedAt
+fields lib/notify/reminder.dart: actions at body day exact id kind minute note repeats title
+fields lib/recaps/recap_period.dart: first kind last
+fields lib/sync/doc_store.dart: covers deleted deviceSeq doc from id offline ops opsSinceSnapshot outbox ownOpsSinceSnapshot seed seeded serverEpoch snapshot spaceId unreadSeq unreadSpaceId v
+
+keeps lib/ai/kapy_ai_store.dart: Kapy AI's settings
+keeps lib/ai/recording_translation.dart: translations of recordings, made again when asked
+keeps lib/billing/plan_terms.dart: the server's plan terms, read again from it
+keeps lib/billing/trial_notice.dart: when the trial notice was shown
+keeps lib/calendar/calendar_prefs.dart: calendar settings
+keeps lib/data/editor_workspace.dart: which notes are open in tabs
+keeps lib/data/focus_tip.dart: a hint shown once
+keeps lib/data/layout_prefs.dart: settings, one value per key
+keeps lib/data/onboarding.dart: how far the introduction got
+keeps lib/data/rates.dart: exchange rates, fetched again
+keeps lib/data/release_history.dart: the changelog, fetched again
+keeps lib/data/shortcut_prefs.dart: keyboard shortcuts
+keeps lib/data/store_rating.dart: when the app last asked for a rating
+keeps lib/data/store_updates.dart: what the store last said about updates
+keeps lib/data/task_folds.dart: which task groups are folded, and hints
+keeps lib/data/update_checker.dart: what the update check last found
+keeps lib/data/usage_counts.dart: usage counts waiting to be sent
+keeps lib/data/voice_prefs.dart: voice settings
+keeps lib/files/file_opener.dart: which app opens which file
+keeps lib/images/image_ingest.dart: pictures waiting to be processed, by hash
+keeps lib/images/note_image_provider.dart: picture sizes, measured again
+keeps lib/mcp/mcp_service.dart: connected apps' settings and recent changes
+keeps lib/mcp/mcp_settings.dart: settings as connected apps read them, never stored
+keeps lib/notify/reminder_scheduler.dart: which reminders were handed to the system
+keeps lib/recaps/recap_maker.dart: which recaps were dealt with
+keeps lib/speech/transcription_queue.dart: recordings waiting for their words
+keeps lib/sync/account.dart: sync bookkeeping, rebuilt from the server
+keeps lib/sync/account_removal.dart: a sign-out still to finish
+keeps lib/sync/image_sync.dart: sync bookkeeping, rebuilt from the server
+keeps lib/sync/link_settings.dart: settings copied by linking a device
+keeps lib/sync/sharing.dart: sync bookkeeping, rebuilt from the server
+keeps lib/sync/space_keyring.dart: sync bookkeeping, rebuilt from the server
+keeps lib/sync/sync_state.dart: sync bookkeeping, rebuilt from the server
+keeps lib/sync/trust.dart: sync bookkeeping, rebuilt from the server
+keeps lib/ui/editor/note_editor.dart: where the cursor and scroll were
+keeps lib/ui/editor/note_video_view.dart: where a video was paused
+keeps lib/ui/home_page.dart: which page was open
+keeps lib/video/video_ingest.dart: videos waiting to be processed, by hash

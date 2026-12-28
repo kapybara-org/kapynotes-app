@@ -23,6 +23,9 @@
 # - gemma_summary and parakeet_transcribe, which skip themselves without
 #   their models, 2.6 GB and 670 MB.
 #
+# one_copy_mac runs last: it opens a second copy of the app, which quits by
+# itself, and no other file's app should meet it.
+#
 # Every file runs even when one fails, and the script exits 1 if any did. A
 # test that hangs is stopped after 10 minutes.
 set -u
@@ -42,9 +45,11 @@ else
       apple_transcribe_test.dart | voice_recording_test.dart) ;;
       apple_import_test.dart) ;;
       gemma_summary_test.dart | parakeet_transcribe_test.dart) ;;
+      one_copy_mac_test.dart) ;;
       *) tests+=("$test") ;;
     esac
   done
+  tests+=(integration_test/one_copy_mac_test.dart)
 fi
 
 # MAC_PROFILE=true builds in profile mode, for a test that times frames.
