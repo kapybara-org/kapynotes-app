@@ -250,9 +250,10 @@ class _GuardPage extends StatelessWidget {
                   children: [
                     Text(
                       title,
-                      style: TextStyle(
-                        fontSize: AppTypeScale.title,
-                        fontWeight: FontWeight.w600,
+                      style: chromeStyle(
+                        size: AppTypeScale.paneTitle,
+                        line: AppTypeScale.paneTitle + 5,
+                        weight: 600,
                         color: palette.textPrimary,
                       ),
                     ),
