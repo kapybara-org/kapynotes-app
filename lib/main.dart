@@ -63,6 +63,7 @@ import 'sync/sign_in/google_sign_in.dart';
 import 'sync/sign_in/platform_sign_in.dart';
 import 'sync/sync_api.dart';
 import 'sync/sync_state.dart';
+import 'ui/phone_upright.dart';
 
 Future<void> main([List<String> args = const []]) async {
   if (AppPlatform.isDesktop) {
@@ -81,6 +82,8 @@ Future<void> main([List<String> args = const []]) async {
     holdFocusWhileInactive(WidgetsBinding.instance.platformDispatcher);
   }
   EscapeKey.install();
+  // Asked first, so a phone opened on its side has turned by the first frame.
+  final upright = PhoneUpright.instance.start();
 
   // Flutter otherwise retains up to 100 MB of decoded images globally. Note
   // previews are durable on disk and cheap to decode again, so a smaller
@@ -306,6 +309,7 @@ Future<void> main([List<String> args = const []]) async {
     await RegionTime.refresh();
   }
 
+  await upright;
   runApp(
     KapyNotesApp(
       store: store,

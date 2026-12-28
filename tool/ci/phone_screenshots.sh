@@ -126,7 +126,7 @@ wanted() {
 }
 
 tests=(phone_v2 phone_back phone_format_bar phone_sharing phone_home kapy_ask_box phone_ask_bar phone_notebooks_sidebar kapy_ai_sheet kapy_ai_notice phone_keyboard phone_cursor phone_tasks phone_note_page phone_when phone_about phone_note_swipe phone_trash phone_voice_chip phone_card_move phone_voice_window phone_time_line phone_video phone_video_shrink ai_media_native phone_camera phone_page_turn phone_glass_motion phone_recap_story phone_note_open phone_recap_rail phone_update_notice phone_calendar phone_link phone_tab_swipe link_pill_emoji phone_share)
-phone_tests=" ${tests[*]} phone_reminders_refused phone_reminders phone_talk phone_remove_noise phone_recording_away phone_bar_android "
+phone_tests=" ${tests[*]} phone_reminders_refused phone_reminders phone_talk phone_remove_noise phone_recording_away phone_bar_android phone_upright "
 picked=
 set -f
 for name in ${PHONE_TESTS:-}; do
@@ -712,6 +712,21 @@ for test in phone_talk phone_remove_noise phone_recording_away; do
   fi
   drive "$test"
 done
+
+# phone_upright starts with the emulator locked on its side, and puts the
+# lock back as it was afterwards: the app has to stand itself upright. It is
+# locked over Settings, which turns, since an app held upright in front, as
+# the home screen is, moves the lock back upright with it.
+if { $android || adb -s "$device" get-state >/dev/null 2>&1; } && wanted phone_upright; then
+  turn=$(timeout 30 adb -s "$device" shell wm user-rotation | tr -d '\r')
+  timeout 30 adb -s "$device" shell am start -W -a android.settings.SETTINGS >/dev/null
+  timeout 30 adb -s "$device" shell wm user-rotation lock 1
+  sleep 3
+  drive phone_upright
+  timeout 30 adb -s "$device" shell am force-stop com.android.settings
+  # shellcheck disable=SC2086 # "free" or "lock 1", as two words.
+  timeout 30 adb -s "$device" shell wm user-rotation ${turn:-free}
+fi
 
 if { $android || adb -s "$device" get-state >/dev/null 2>&1; } && wanted phone_bar_android; then
   mode=$(timeout 30 adb -s "$device" shell settings get secure navigation_mode | tr -d '\r')
