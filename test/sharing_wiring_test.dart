@@ -1196,7 +1196,9 @@ void main() {
 
     await openTab(tester, SidebarTab.shared, phone: true);
     expect(find.byKey(const ValueKey('shared-page')), findsOneWidget);
-    expect(find.text('Search shared notes'), findsOneWidget);
+    // One search: the ask bar at its foot, and no well under its title.
+    expect(find.byKey(const ValueKey('sidebar-search-field')), findsNothing);
+    expect(find.byKey(const ValueKey('kapy-ask-bar')), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('page-back')));
     await tester.pumpAndSettle();

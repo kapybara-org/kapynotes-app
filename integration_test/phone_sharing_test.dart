@@ -297,7 +297,9 @@ void main() {
       await shareAround(tester);
       await openSharedPage(tester);
 
-      expect(find.text('Search shared notes'), findsOneWidget);
+      // One search: the ask bar at its foot, and no well under its title.
+      expect(find.byKey(const ValueKey('sidebar-search-box')), findsNothing);
+      expect(find.byKey(const ValueKey('kapy-ask-bar')), findsOneWidget);
       expect(find.byKey(const ValueKey('page-back')), findsOneWidget);
       expect(listed('Trip budget'), isTrue);
       expect(listed('Packing list'), isTrue);

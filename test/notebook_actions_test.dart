@@ -1,4 +1,5 @@
 import 'package:flutter/gestures.dart' show kLongPressTimeout;
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/platform.dart';
@@ -14,10 +15,11 @@ import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/ui/note_lift.dart';
 import 'package:kapy_notes/ui/notebook_actions.dart';
 import 'package:kapy_notes/ui/notebooks_sidebar.dart' show SidebarMenuButton;
+import 'package:kapy_notes/ui/notes_list.dart' show NotesShow;
 import 'package:kapy_notes/ui/sidebar.dart' show PhonePinnedCards;
 import 'package:material_ui/material_ui.dart';
 
-import 'app_test.dart' show MemoryStore;
+import 'app_test.dart' show MemoryStore, showInFilter;
 import 'test_fonts.dart';
 
 final _now = DateTime(2025, 11, 19, 9, 41);
@@ -435,6 +437,351 @@ void main() {
       expect(find.text('There’s already a clients here'), findsOneWidget);
       await tester.pumpAndSettle();
       expect(folders.tree.childrenOf(work.id), hasLength(1));
+    });
+  });
+
+  group("New notebook in the phone's +", () {
+    final plus = find.byKey(const ValueKey('phone-new'));
+    final newNotebook = find.byKey(const ValueKey('phone-new-notebook'));
+
+    /// What New offers, in order.
+    List<String> offered(WidgetTester tester) => [
+      for (final element
+          in find
+              .byWidgetPredicate(
+                (widget) =>
+                    widget.key is ValueKey<String> &&
+                    (widget.key! as ValueKey<String>).value.startsWith(
+                      'phone-new-',
+                    ) &&
+                    widget is InkWell,
+              )
+              .evaluate())
+        (element.widget.key! as ValueKey<String>).value.substring(10),
+    ];
+
+    testWidgets('on Notes it comes last, and makes one at the top, named at '
+        "the sidebar's foot as its own New notebook does", (tester) async {
+      await _pump(tester);
+      await _tap(tester, plus);
+      expect(offered(tester).last, 'notebook');
+      expect(find.text('New notebook'), findsOneWidget);
+      await _tap(tester, newNotebook);
+      expect(_panel, findsOneWidget);
+      final naming = find.byKey(const ValueKey('sidebar-naming'));
+      expect(naming, findsOneWidget);
+      expect(
+        tester.getRect(naming).top,
+        greaterThan(tester.getRect(_row(trips)).bottom - 1),
+      );
+      await tester.enterText(_sidebarField, 'Reading');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      final reading = folders.tree.top.singleWhere((f) => f.name == 'Reading');
+      expect(reading.parentId, isNull);
+      expect(reading.look, isNotNull);
+      expect(_row(reading), findsOneWidget);
+    });
+
+    testWidgets('on Notes with the grid, it is named on a new cover', (
+      tester,
+    ) async {
+      await _pump(tester, grid: true);
+      await _tap(tester, plus);
+      await _tap(tester, newNotebook);
+      expect(_panel, findsOneWidget);
+      await tester.enterText(_sidebarField, 'Reading');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(folders.tree.top.map((f) => f.name), contains('Reading'));
+    });
+
+    testWidgets('in a notebook it makes one inside it, named in place at the '
+        "top of its page, as ··· › New notebook inside does", (tester) async {
+      await _pump(tester);
+      await _openPage(tester, work);
+      await _tap(tester, plus);
+      expect(offered(tester).last, 'notebook');
+      await _tap(tester, newNotebook);
+      expect(_panel, findsNothing);
+      final naming = find.byKey(const ValueKey('page-naming'));
+      expect(naming, findsOneWidget);
+      expect(
+        tester.getRect(naming).bottom,
+        lessThan(tester.getRect(find.text('Acme brief').first).top),
+      );
+      await tester.enterText(_pageField, 'Acme');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      final acme = folders.tree
+          .childrenOf(work.id)
+          .singleWhere((f) => f.name == 'Acme');
+      expect(acme.look, isNotNull);
+      expect(find.byKey(ValueKey('page-notebook-${acme.id}')), findsOneWidget);
+      expect(_page(work), findsOneWidget);
+    });
+
+    testWidgets('in a notebook inside another it makes one inside that one', (
+      tester,
+    ) async {
+      await _pump(tester);
+      await _openPage(tester, work);
+      await _tap(tester, find.byKey(ValueKey('page-notebook-${clients.id}')));
+      expect(_page(clients), findsOneWidget);
+      await _tap(tester, plus);
+      await _tap(tester, newNotebook);
+      await tester.enterText(_pageField, 'Acme');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(folders.tree.childrenOf(clients.id).single.name, 'Acme');
+      expect(folders.tree.childrenOf(work.id).single.id, clients.id);
+    });
+
+    testWidgets('an empty name makes nothing, and one already there says so '
+        'and makes nothing', (tester) async {
+      await _pump(tester);
+      await _openPage(tester, work);
+      await _tap(tester, plus);
+      await _tap(tester, newNotebook);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(folders.tree.childrenOf(work.id), hasLength(1));
+      expect(find.byKey(const ValueKey('page-naming')), findsNothing);
+
+      await _tap(tester, plus);
+      await _tap(tester, newNotebook);
+      await tester.enterText(_pageField, 'clients');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(find.text('There’s already a clients here'), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(folders.tree.childrenOf(work.id), hasLength(1));
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(_page(work), findsNothing);
+      await _tap(tester, plus);
+      await _tap(tester, newNotebook);
+      await tester.enterText(_sidebarField, 'trips');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(find.text('There’s already a trips here'), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(folders.tree.top, hasLength(2));
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(_panel, findsNothing);
+
+      await _tap(tester, plus);
+      await _tap(tester, newNotebook);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(folders.tree.top, hasLength(2));
+    });
+
+    testWidgets('a notebook as deep as they go offers none, the one above '
+        'it still does, and ··· keeps what it has', (tester) async {
+      final chain = [work, clients];
+      while (chain.last.depth < folderDepthMax) {
+        chain.add(
+          folders.create(
+            'Level ${chain.last.depth + 1}',
+            parentId: chain.last.id,
+          )!,
+        );
+      }
+      await _pump(tester);
+      await _openPage(tester, work);
+      for (final folder in chain.skip(1)) {
+        await _tap(tester, find.byKey(ValueKey('page-notebook-${folder.id}')));
+        expect(_page(folder), findsOneWidget);
+        await _tap(tester, plus);
+        expect(
+          offered(tester).contains('notebook'),
+          folder.depth < folderDepthMax,
+          reason: folder.name,
+        );
+        await _tap(tester, find.byKey(const ValueKey('phone-new-close')));
+      }
+      await _tap(tester, _more);
+      expect(_items(chain.last), contains('inside'));
+    });
+
+    testWidgets('Pinned offers it; Tasks, Calendar, Drawings and Archive '
+        'have none', (tester) async {
+      Future<List<String>> holdPlus() async {
+        await tester.longPress(plus);
+        await tester.pumpAndSettle();
+        final shown = offered(tester);
+        await _tap(tester, find.byKey(const ValueKey('phone-new-close')));
+        return shown;
+      }
+
+      (store.data['notes.v1']! as List<Map<String, Object?>>).addAll([
+        _note('pasta', 'Pasta\nTomatoes'),
+        _note('gym', 'Gym\nLegs'),
+      ]);
+      await _pump(tester);
+      for (final id in [
+        'groceries',
+        'loose',
+        'lisbon',
+        'pasta',
+        'gym',
+        'brief',
+      ]) {
+        notes.togglePinned(id);
+      }
+      await tester.pumpAndSettle();
+      await _tap(tester, find.byKey(const ValueKey('sidebar-view-all-pinned')));
+      expect(find.byKey(const ValueKey('pinned-page')), findsOneWidget);
+      expect(await holdPlus(), contains('notebook'));
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      for (final tab in ['bar-tasks', 'bar-calendar']) {
+        await _tap(tester, find.byKey(ValueKey(tab)));
+        expect(await holdPlus(), isNot(contains('notebook')), reason: tab);
+      }
+      await _tap(tester, find.byKey(const ValueKey('bar-notes')));
+      expect(await holdPlus(), contains('notebook'));
+
+      await _open(tester);
+      await _tap(tester, find.byKey(const ValueKey('sidebar-place-drawings')));
+      expect(await holdPlus(), isNot(contains('notebook')), reason: 'Drawings');
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      await showInFilter(tester, NotesShow.archive);
+      expect(await holdPlus(), isNot(contains('notebook')), reason: 'Archive');
+    });
+
+    testWidgets('at 2× text its words are whole', (tester) async {
+      await _pump(tester);
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpAndSettle();
+      await _tap(tester, plus);
+      final words = tester.renderObject<RenderParagraph>(
+        find.descendant(of: newNotebook, matching: find.byType(RichText)),
+      );
+      expect(words.didExceedMaxLines, isFalse);
+      expect(tester.getRect(newNotebook).top, greaterThanOrEqualTo(0));
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('one search on every page: the ask bar at its foot', () {
+    final bar = find.byKey(const ValueKey('kapy-ask-bar'));
+    final well = find.byKey(const ValueKey('sidebar-search-box'));
+    final box = find.byKey(const ValueKey('kapy-ask-box'));
+    final askField = find.byKey(const ValueKey('kapy-ask-field'));
+    final chip = find.byKey(const ValueKey('notes-filter-chip'));
+    final row = find.byKey(const ValueKey('phone-filter-row'));
+
+    void expectOneSearch(String page) {
+      expect(well, findsNothing, reason: page);
+      expect(bar, findsOneWidget, reason: page);
+    }
+
+    testWidgets('a notebook with notes, with notebooks inside, an empty one, '
+        'Drawings, Pinned and Archive have no well', (tester) async {
+      (store.data['notes.v1']! as List<Map<String, Object?>>).add({
+        ..._note('old', 'Old plans\nFrom last year'),
+        'archivedAt': _now.millisecondsSinceEpoch,
+      });
+      final empty = folders.create('Empty')!;
+      await _pump(tester);
+      expectOneSearch('Notes');
+      await _openPage(tester, work);
+      expectOneSearch('a notebook with notebooks inside');
+      await _tap(tester, find.byKey(ValueKey('page-notebook-${clients.id}')));
+      expectOneSearch('a notebook with notes');
+      await _openPage(tester, empty);
+      expect(find.text('Nothing in this notebook yet'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('phone-folder-empty-add')),
+        findsOneWidget,
+      );
+      expectOneSearch('an empty notebook');
+      await _open(tester);
+      await _tap(tester, find.byKey(const ValueKey('sidebar-place-drawings')));
+      expectOneSearch('Drawings');
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      notes.togglePinned('groceries');
+      await tester.pumpAndSettle();
+      await showInFilter(tester, NotesShow.archive);
+      expect(find.text('Old plans'), findsWidgets);
+      expectOneSearch('Archive');
+      expect(chip, findsNothing, reason: 'Archive is the page, not a filter');
+    });
+
+    testWidgets("in a notebook the box's View opens the filters; a filter "
+        'shows the Filtered chip under the title, which opens them again, '
+        'and its × clears it there', (tester) async {
+      await _pump(tester);
+      await _openPage(tester, work);
+      expect(row, findsNothing);
+      await _tap(tester, bar);
+      await _tap(tester, find.byKey(const ValueKey('kapy-ask-view')));
+      expect(box, findsNothing);
+      expect(row, findsOneWidget);
+      await _tap(tester, find.byKey(const ValueKey('sidebar-notes-filter')));
+      await _tap(tester, find.byKey(const ValueKey('media-filter-Voice')));
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await _tap(tester, bar);
+      await _tap(tester, find.byKey(const ValueKey('kapy-ask-view')));
+      expect(row, findsNothing);
+      expect(chip, findsOneWidget);
+      final title = tester.getRect(
+        find.descendant(of: _page(work), matching: find.text('Work')).first,
+      );
+      expect(tester.getRect(chip).top, greaterThan(title.bottom));
+      expect(tester.getTopLeft(chip).dx, 20);
+      expect(find.text('Acme brief'), findsNothing);
+
+      await _tap(tester, find.byKey(const ValueKey('notes-filter-chip-open')));
+      expect(row, findsOneWidget);
+      await _tap(tester, bar);
+      await _tap(tester, find.byKey(const ValueKey('kapy-ask-view')));
+      await _tap(tester, find.byKey(const ValueKey('notes-filter-chip-clear')));
+      expect(chip, findsNothing);
+      expect(_page(work), findsOneWidget);
+      expect(find.text('Acme brief'), findsWidgets);
+    });
+
+    testWidgets('from a notebook the box finds its notes, the notebooks and '
+        'what Archive holds, which opens narrowed with Clear search', (
+      tester,
+    ) async {
+      (store.data['notes.v1']! as List<Map<String, Object?>>).add({
+        ..._note('old', 'Acme old brief\nFrom last year'),
+        'archivedAt': _now.millisecondsSinceEpoch,
+      });
+      await _pump(tester);
+      await _openPage(tester, work);
+      await _tap(tester, bar);
+      await tester.enterText(askField, 'acme');
+      await tester.pumpAndSettle();
+      Finder inBox(String key) =>
+          find.descendant(of: box, matching: find.byKey(ValueKey(key)));
+      expect(inBox('command-menu-row-Acme brief'), findsOneWidget);
+      expect(inBox('command-menu-row-Acme invoice'), findsOneWidget);
+      await tester.enterText(askField, 'clients');
+      await tester.pumpAndSettle();
+      expect(inBox('command-menu-row-Clients'), findsOneWidget);
+      await tester.enterText(askField, 'old brief');
+      await tester.pumpAndSettle();
+      await _tap(tester, inBox('command-menu-row-1 more in Archive'));
+      expect(box, findsNothing);
+      final query = find.byKey(const ValueKey('sidebar-query'));
+      expect(query, findsOneWidget);
+      expect(tester.getTopLeft(query).dx, 20);
+      expect(find.text('Acme old brief'), findsWidgets);
+      await _tap(tester, find.byKey(const ValueKey('sidebar-query-clear')));
+      expect(query, findsNothing);
     });
   });
 
