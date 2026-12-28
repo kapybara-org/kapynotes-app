@@ -437,8 +437,7 @@ class Sidebar extends StatelessWidget {
   final DateTime Function() now;
 
   /// A phone's home: a large title over the list, the rest as rows that
-  /// swipe, and a pull down for Quick find. Only beside a [windowBar], which
-  /// is the phone's title.
+  /// swipe. Only beside a [windowBar], which is the phone's title.
   final bool phone;
 
   /// The tiles a phone's Folders puts over its tree: Drawings and Shared.
@@ -2701,9 +2700,7 @@ extension on Sidebar {
   }
 
   /// [list] fading out at the foot of the list beside the rail.
-  Widget _fading(BuildContext context, Widget list) => FadingFoot(
-    child: phone ? _PullToFind(onPulled: onSearch, child: list) : list,
-  );
+  Widget _fading(BuildContext context, Widget list) => FadingFoot(child: list);
 }
 
 /// [child], a list, fading into the page's colour over its last 64 points,
@@ -6170,52 +6167,4 @@ class PhoneListTitle extends StatelessWidget {
       ],
     );
   }
-}
-
-/// Opens Quick find when the list is pulled down past its top, once per
-/// pull: iOS's bounce and Android's stretch alike.
-class _PullToFind extends StatefulWidget {
-  const _PullToFind({required this.onPulled, required this.child});
-
-  final VoidCallback onPulled;
-  final Widget child;
-
-  static const double distance = 72;
-
-  @override
-  State<_PullToFind> createState() => _PullToFindState();
-}
-
-class _PullToFindState extends State<_PullToFind> {
-  double _pull = 0;
-  bool _fired = false;
-
-  bool _onScroll(ScrollNotification notification) {
-    if (notification.depth != 0) return false;
-    switch (notification) {
-      case ScrollStartNotification():
-        _pull = 0;
-        _fired = false;
-      case OverscrollNotification(:final overscroll, dragDetails: _?)
-          when overscroll < 0:
-        _pull -= overscroll;
-      case ScrollUpdateNotification(:final metrics, dragDetails: _?):
-        if (metrics.pixels < metrics.minScrollExtent) {
-          _pull = metrics.minScrollExtent - metrics.pixels;
-        }
-      default:
-    }
-    if (!_fired && _pull >= _PullToFind.distance) {
-      _fired = true;
-      widget.onPulled();
-    }
-    return false;
-  }
-
-  @override
-  Widget build(BuildContext context) =>
-      NotificationListener<ScrollNotification>(
-        onNotification: _onScroll,
-        child: widget.child,
-      );
 }

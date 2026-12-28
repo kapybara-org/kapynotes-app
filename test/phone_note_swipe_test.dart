@@ -15,6 +15,7 @@ import 'package:kapy_notes/data/tags.dart';
 import 'package:kapy_notes/data/task_library.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/ui/back_entry.dart';
+import 'package:kapy_notes/ui/command_menu.dart' show CommandMenu;
 import 'package:kapy_notes/ui/note_row_swipe.dart';
 import 'package:kapy_notes/ui/notes_list.dart' show NotesShow;
 import 'package:kapy_notes/ui/sidebar.dart' show NoteRow, archiveIcon;
@@ -253,6 +254,20 @@ void main() {
       await tester.tap(_row('Budget'));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('note-back')), findsOneWidget);
+    });
+
+    testWidgets('a pull down at the top of the list opens nothing '
+        '(KAP-1049)', (tester) async {
+      await pump(tester);
+      await tester.timedDrag(
+        _row('Groceries'),
+        const Offset(0, 240),
+        const Duration(milliseconds: 600),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(CommandMenu), findsNothing);
+      expect(tester.testTextInput.isVisible, isFalse);
+      expect(find.byKey(const ValueKey('note-back')), findsNothing);
     });
 
     testWidgets('closes when its list scrolls', (tester) async {
