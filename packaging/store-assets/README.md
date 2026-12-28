@@ -39,7 +39,10 @@ layout are in `tool/store_board.py`.
   on a rooted emulator (a google_apis image) sets its clock, status bar, look,
   language and orientation, then takes the shot into `build/screenshots/`.
   With `phone`, `tab10` or `tab7` for `<shot>` it takes that device's whole
-  set in one run.
+  set in one run. The phone is 1080 × 2400 at 420 dpi with the hole cutout
+  (a 136-pixel status bar), the 10" 2560 × 1600 at 320 dpi, and the 7"
+  1200 × 1920 at 320 dpi with no cutout, which on its side would push the
+  app over by 136 pixels.
 - **iPhone and iPad:** the same test on an iPhone 17 Pro Max and an iPad Pro
   13-inch simulator, with `KAPYNOTES_STORE_SET` set to `iphone` or `ipad`, the
   iPad turned on its side. The captures go in `build/screenshots/apple/iphone`
