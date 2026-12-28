@@ -123,13 +123,20 @@ on run {menuName}
 end run
 ''';
 
+/// For osascript: brings the app to the front, so a menu opened next is not
+/// closed again by the app becoming active.
+const _frontMac = '''
+tell application "System Events"
+  set frontmost of (first application process whose name is "Kapy Notes") to true
+end tell
+''';
+
 /// For osascript: opens the app's menu named by its first argument, as a
 /// click on the menu bar does, without waiting for the menu to close.
 const _openMenu = '''
 on run {menuName}
   tell application "System Events"
     tell (first application process whose name is "Kapy Notes")
-      set frontmost to true
       ignoring application responses
         click menu bar item menuName of menu bar 1
       end ignoring
@@ -138,15 +145,84 @@ on run {menuName}
 end run
 ''';
 
+/// For osascript: whether the app's menu named by its first argument is open,
+/// and the middle of its title on the screen: `true 212 12`.
+const _menuState = '''
+on run {menuName}
+  tell application "System Events"
+    tell (first application process whose name is "Kapy Notes")
+      set barItem to menu bar item menuName of menu bar 1
+      set {x, y} to position of barItem
+      set {w, h} to size of barItem
+      set isOpen to false
+      try
+        set isOpen to (value of attribute "AXSelected" of barItem)
+      end try
+      return (isOpen as text) & " " & ((x + w / 2) as integer) & " " & ((y + h / 2) as integer)
+    end tell
+  end tell
+end run
+''';
+
+/// For osascript, in JavaScript: a click of the mouse at the point its two
+/// arguments give, as a hand on the trackpad makes.
+const _clickAt = r'''
+ObjC.import('CoreGraphics');
+function run(argv) {
+  const at = $.CGPointMake(Number(argv[0]), Number(argv[1]));
+  for (const type of [5, 1, 2]) {
+    $.CGEventPost(0, $.CGEventCreateMouseEvent(null, type, at, 0));
+    delay(0.1);
+  }
+}
+''';
+
+/// The app's menu [title] as the menu bar has it now: whether it is open,
+/// and where its title is; null when System Events does not say within a
+/// few seconds, as when it is still pressing the title.
+Future<(bool, String, String)?> _macMenuState(String title) async {
+  final asked = await Process.start('osascript', ['-e', _menuState, title]);
+  final out = asked.stdout.transform(const SystemEncoding().decoder).join();
+  final code = await asked.exitCode.timeout(
+    const Duration(seconds: 4),
+    onTimeout: () {
+      asked.kill();
+      return -1;
+    },
+  );
+  final words = (await out).trim().split(' ');
+  if (code != 0 || words.length != 3) {
+    stdout.writeln('MAC_MENU_STATE $title: exit $code, ${words.join(' ')}');
+    return null;
+  }
+  return (words[0] == 'true', words[1], words[2]);
+}
+
+/// Waits up to [tries] half seconds for the app's menu [title] to be open:
+/// true once it is, false while it is not, null once nothing says.
+Future<bool?> _macMenuOpens(String title, {int tries = 6}) async {
+  for (var i = 0; i < tries; i++) {
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    final state = await _macMenuState(title);
+    if (state == null) return null;
+    if (state.$1) return true;
+  }
+  return false;
+}
+
 /// Does what [action] names to the Mac's menu bar, for a test that pictures
 /// it. `menu:<title>` prints the menu's items as `MAC_MENU <title>: …` lines,
 /// opens it, reads the whole screen with it open into
 /// build/screenshots/mac-menu-<title>-device.png and closes it with esc, all
-/// here, since the app may not answer while a menu is open. Returns why it
-/// could not, or null. It needs the host's permission to control the computer.
+/// here, since the app may not answer while a menu is open. The menu opens
+/// as Accessibility clicks its title or, failing that, as the mouse does;
+/// one that opens neither way is an error. It needs the host's permission to
+/// control the computer.
 Future<String?> _actOnMac(String action) async {
   if (!action.startsWith('menu:')) return 'no $action on a Mac';
   final title = action.substring(5);
+  await Process.run('osascript', ['-e', _frontMac]);
+  await Future<void>.delayed(const Duration(seconds: 1));
   final listed = await Process.run('osascript', ['-e', _listMenu, title]);
   if (listed.exitCode != 0) return '$title: ${listed.stderr}'.trim();
   for (final line in '${listed.stdout}'.trim().split(RegExp(r'[\r\n]+'))) {
@@ -156,12 +232,33 @@ Future<String?> _actOnMac(String action) async {
     'build/screenshots/mac-menu-${title.toLowerCase()}-device.png',
   );
   await file.parent.create(recursive: true);
+  final at = await _macMenuState(title);
   final opener = await Process.start('osascript', ['-e', _openMenu, title]);
   try {
-    await Future<void>.delayed(const Duration(seconds: 2));
+    var how = 'Accessibility';
+    var open = await _macMenuOpens(title);
+    if (open == null) how = 'Accessibility, with System Events still busy';
+    if (open == false && at != null) {
+      how = 'the mouse';
+      final clicked = await Process.run('osascript', [
+        '-l',
+        'JavaScript',
+        '-e',
+        _clickAt,
+        at.$2,
+        at.$3,
+      ]);
+      if (clicked.exitCode != 0) {
+        stdout.writeln('MAC_MENU_CLICK $title: ${clicked.stderr}'.trim());
+      }
+      open = await _macMenuOpens(title);
+    }
+    if (open == false) how = '';
+    stdout.writeln('MAC_MENU_OPEN $title: ${how.isEmpty ? 'no' : how}');
+    await Future<void>.delayed(const Duration(milliseconds: 700));
     final read = await Process.run('screencapture', ['-x', '-m', file.path]);
     if (read.exitCode != 0) return '$title: ${read.stderr}'.trim();
-    return null;
+    return how.isEmpty ? '$title did not open' : null;
   } finally {
     await Process.run('osascript', [
       '-e',

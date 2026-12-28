@@ -87,7 +87,11 @@ void main() {
     expect(find.byKey(const ValueKey('page-more')), findsOneWidget);
 
     for (final menu in ['File', 'View', 'Note', 'Window']) {
-      expect(await deviceAction('menu:$menu'), isNull, reason: menu);
+      expect(
+        await deviceAction('menu:$menu', timeout: const Duration(minutes: 2)),
+        isNull,
+        reason: menu,
+      );
       await tester.pumpAndSettle();
     }
   }, skip: !Platform.isMacOS || !hostReadsScreens);
