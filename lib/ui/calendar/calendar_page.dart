@@ -2382,12 +2382,23 @@ class _MonthDay extends StatelessWidget {
       return _cell(
         context,
         shown,
-        more: more > 0 ? _moreLabel(context, more, box.maxWidth) : null,
+        more: more > 0
+            ? (
+                text: _moreLabel(context, more, box.maxWidth),
+                spoken: '$more more',
+              )
+            : null,
       );
     },
   );
 
-  Widget _cell(BuildContext context, int shown, {required String? more}) {
+  /// [more] is the count as drawn, and as a screen reader says it, whole
+  /// even where the cell is too narrow for the words.
+  Widget _cell(
+    BuildContext context,
+    int shown, {
+    required ({String text, String spoken})? more,
+  }) {
     final palette = context.palette;
     return CalendarTap(
       key: ValueKey('calendar-month-day-${day.month}-${day.day}'),
@@ -2447,7 +2458,8 @@ class _MonthDay extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.only(left: 2, top: 1),
                   child: Text(
-                    more,
+                    more.text,
+                    semanticsLabel: more.spoken,
                     maxLines: 1,
                     softWrap: false,
                     overflow: TextOverflow.clip,

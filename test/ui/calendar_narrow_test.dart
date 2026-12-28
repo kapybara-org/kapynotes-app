@@ -385,6 +385,13 @@ void main() {
         reason: '$height tall: the count at $count, the day at $day',
       );
       expect(count.height, lessThan(20), reason: '$height tall: one line');
+      // A screen reader hears the words, even where only "+n" is drawn.
+      final drawn = tester.widget<Text>(more);
+      expect(
+        drawn.semanticsLabel,
+        '${drawn.data!.split(' ').first.substring(1)} more',
+        reason: '$height tall',
+      );
       seen[height] = shown();
     }
     final (tallLines, tallMore) = seen[1000]!;
