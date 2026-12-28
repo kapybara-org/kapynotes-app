@@ -2,7 +2,9 @@
 // `StandIn listen` holds the microphone and plays nothing, as dictation or
 // Siri's listener does; `StandIn call` holds it and plays a quiet 440 Hz
 // tone, as a call does; `StandIn browser` plays it on the microphone's own
-// device, as a browser's call on a headset does. Audio queues rather than an engine, so the listener
+// device, as a browser's call on a headset does, and `StandIn browser-host`
+// starts that in a helper inside its app, as Chrome does, which is no app of
+// its own to the system. Audio queues rather than an engine, so the listener
 // never runs an output and the call's two halves are what they say. Keeps
 // nothing it hears. Runs until it is stopped.
 import AVFoundation
@@ -37,6 +39,25 @@ func fail(_ what: String, _ status: OSStatus) -> Never {
 let mode = CommandLine.arguments.dropFirst().first ?? "listen"
 print("stand-in \(mode) starting, pid \(getpid()), microphone permission \(AVCaptureDevice.authorizationStatus(for: .audio).rawValue)")
 fflush(stdout)
+
+if mode == "browser-host" {
+  let helper = Process()
+  helper.executableURL = Bundle.main.bundleURL.appendingPathComponent(
+    "Contents/Frameworks/Stand-in Browser Helper.app/Contents/MacOS/StandIn")
+  helper.arguments = ["browser"]
+  helper.terminationHandler = { _ in exit(0) }
+  do { try helper.run() } catch { fail("start its helper: \(error)", -1) }
+  signal(SIGTERM, SIG_IGN)
+  let stop = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+  stop.setEventHandler {
+    helper.terminate()
+    exit(0)
+  }
+  stop.resume()
+  print("stand-in browser-host, pid \(getpid()), its helper pid \(helper.processIdentifier)")
+  fflush(stdout)
+  RunLoop.main.run()
+}
 
 var input: AudioQueueRef?
 var status = AudioQueueNewInput(

@@ -199,7 +199,7 @@ final class CallWatcher {
   private func describe(pid: pid_t, process: AudioObjectID) -> MicUser? {
     let running = NSRunningApplication(processIdentifier: pid)
     let reported = CoreAudioQuery.string(process, kAudioProcessPropertyBundleID) ?? ""
-    let location = running?.bundleURL ?? running?.executableURL
+    let location = running?.bundleURL ?? running?.executableURL ?? Self.executable(of: pid)
     if let app = location.flatMap(Self.outermostApp) {
       if app.resolvingSymlinksInPath().standardizedFileURL == ownApp { return nil }
       let bundle = Bundle(url: app)
@@ -233,6 +233,15 @@ final class CallWatcher {
       }
     }
     return nil
+  }
+
+  /// Where [pid]'s program is, for a process that isn't an app of its own:
+  /// Chrome's, Edge's and Brave's helpers, which hold the microphone for a
+  /// call in them, live inside their app.
+  private static func executable(of pid: pid_t) -> URL? {
+    var path = [CChar](repeating: 0, count: 4096)
+    guard proc_pidpath(pid, &path, UInt32(path.count)) > 0 else { return nil }
+    return URL(fileURLWithPath: String(cString: path))
   }
 
   private static func outermostApp(_ url: URL) -> URL? {

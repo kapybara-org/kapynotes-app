@@ -21,8 +21,9 @@
 // and macOS shows an app that only listens on such a device as playing on
 // it. The calls play on another device, as a Mac's speakers are: setup.sh
 // makes that the output. A stand-in browser plays on the microphone's own
-// device, as a browser's call on a headset does, and is asked about only
-// after 10 s.
+// device, as a browser's call on a headset does, from a helper inside it
+// that the system lists as no app of its own, as Chrome's is; it is asked
+// about, under the browser's name, only after 10 s.
 import 'dart:io';
 import 'dart:math' as math;
 

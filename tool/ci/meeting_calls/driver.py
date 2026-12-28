@@ -16,7 +16,7 @@ who = {
     'listener': ('Stand-in Listener', 'listen'),
     'a': ('Stand-in Call A', 'call'),
     'b': ('Stand-in Call B', 'call'),
-    'browser': ('Stand-in Browser', 'browser'),
+    'browser': ('Stand-in Browser', 'browser-host'),
 }
 
 
@@ -76,7 +76,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 'open', '-n', '--stdout', out + '.out', '--stderr', out + '.err',
                 app, '--args', mode]).returncode == 0
         else:
-            subprocess.run(['pkill', '-f', app + '/Contents/MacOS/'])
+            subprocess.run(['pkill', '-f', app + '/Contents/'])
             done = True
         self.send_response(200 if done else 500)
         self.end_headers()
