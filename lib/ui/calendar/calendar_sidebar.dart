@@ -456,12 +456,12 @@ class _SmallMonthState extends State<_SmallMonth> {
           ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: AppSpace.s4),
-            // At the largest text the days stay whole: no larger than seven
-            // of the widest number fit side by side.
+            // At the largest text the days stay whole and apart: no larger
+            // than seven of the widest number fit side by side, 8 apart.
             child: LayoutBuilder(
               builder: (context, box) => MediaQuery(
                 data: MediaQuery.of(context).copyWith(
-                  textScaler: calendarFitted(context, box.maxWidth / 7 - 2, [
+                  textScaler: calendarFitted(context, box.maxWidth / 7 - 8, [
                     ('00', small(const Color(0xFF000000))),
                   ]),
                 ),
