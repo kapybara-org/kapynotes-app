@@ -4015,6 +4015,91 @@ void main() {
         );
       }
 
+      // KAP-1050.
+      for (final (phone, brightness) in [
+        (false, Brightness.light),
+        (true, Brightness.dark),
+      ]) {
+        final where = '${phone ? 'phone' : 'desktop'}_${brightness.name}';
+        testWidgets('looking something up on the device, $where', (
+          tester,
+        ) async {
+          final ai = FakeKapyAi(pro: true)
+            ..set(
+              model: KapyModel.cloud,
+              current: _chat(
+                'c1',
+                'Rent agreement',
+                model: KapyModel.cloud,
+                messages: [_question('When does my lease end?')],
+              ),
+              answering: true,
+            )
+            ..lookingLine = 'Looking for “rent agreement”';
+          final controller = KapyAiPanelController()..open();
+          addTearDown(controller.dispose);
+          await shoot(
+            tester,
+            'looking_up_$where',
+            _panel(ai, controller, inSheet: phone),
+            brightness: brightness,
+            width: phone ? 390 : 360,
+          );
+        });
+
+        testWidgets('kept without "remember", the first time, $where', (
+          tester,
+        ) async {
+          final ai = FakeKapyAi(pro: true)
+            ..set(
+              model: KapyModel.cloud,
+              current: _chat(
+                'c1',
+                'Recipes',
+                model: KapyModel.cloud,
+                messages: [
+                  _question("I'm vegetarian. Which recipes can I make?"),
+                  _answer(
+                    'Rajma chawal and the banana bread, from your Recipes '
+                    'notebook.',
+                    model: KapyModel.cloud,
+                    read: [
+                      KapyNoteRef(
+                        noteId: 'n1',
+                        title: 'Rajma chawal',
+                        edited: DateTime(2026, 11, 16),
+                      ),
+                      KapyNoteRef(
+                        noteId: 'n2',
+                        title: 'Banana bread',
+                        edited: DateTime(2026, 11, 14),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            )
+            ..memoryNotes['q'] = const KapyMemoryNote(
+              remembered: ['You are vegetarian'],
+              firstNoticed: true,
+            );
+          final controller = KapyAiPanelController()..open();
+          addTearDown(controller.dispose);
+          await shoot(
+            tester,
+            'remembered_first_$where',
+            _panel(
+              ai,
+              controller,
+              titles: const {'n1': 'Rajma chawal', 'n2': 'Banana bread'},
+              inSheet: phone,
+            ),
+            brightness: brightness,
+            width: phone ? 390 : 360,
+          );
+        });
+      }
+
       for (final phone in [false, true]) {
         final where = '${phone ? 'phone' : 'desktop'}_light';
         // KAP-988.

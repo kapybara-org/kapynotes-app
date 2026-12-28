@@ -132,6 +132,24 @@ void main() {
     expect(hint, findsNothing);
   });
 
+  test(
+    'a fact Kapy AI Cloud wrote to the person reads on from "Remembered:"',
+    () {
+      expect(
+        const KapyMemoryNote(remembered: ['You are vegetarian']).line,
+        'Remembered: you are vegetarian',
+      );
+      expect(
+        const KapyMemoryNote(remembered: ['Your daughter is Meera']).line,
+        'Remembered: your daughter is Meera',
+      );
+      expect(
+        const KapyMemoryNote(remembered: ['Yoga at 6 every morning']).line,
+        'Remembered: Yoga at 6 every morning',
+      );
+    },
+  );
+
   testWidgets('no line where nothing was remembered', (tester) async {
     await pump(tester, FakeKapyAi());
     expect(find.byKey(const ValueKey('kapy-ai-memory-line')), findsNothing);

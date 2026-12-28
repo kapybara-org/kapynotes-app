@@ -1092,6 +1092,11 @@ class KapyMemoryNote {
   /// Undo takes it back.
   String? get hint => firstNoticed && !undone ? firstNoticedHint : null;
 
+  /// [fact] after "Remembered:": one Kapy AI Cloud wrote to the person,
+  /// "You are vegetarian", reads "you are vegetarian"; a name stays as it is.
+  static String _inLine(String fact) =>
+      RegExp(r"^You(r|'|\s)").hasMatch(fact) ? 'y${fact.substring(1)}' : fact;
+
   static const String firstNoticedHint =
       'Kapy AI remembers things like this by itself. See them all, or turn '
       'Memory off, in Settings › Kapy AI.';
@@ -1101,7 +1106,8 @@ class KapyMemoryNote {
   String get line => undone
       ? (remembered.isNotEmpty ? 'Not remembered' : 'Still remembered')
       : [
-          if (remembered.isNotEmpty) 'Remembered: ${remembered.join('; ')}',
+          if (remembered.isNotEmpty)
+            'Remembered: ${[for (final fact in remembered) _inLine(fact)].join('; ')}',
           if (forgot.length == 1)
             'Forgot: ${forgot.single}'
           else if (forgot.isNotEmpty)

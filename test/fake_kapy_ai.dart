@@ -196,6 +196,12 @@ class FakeKapyAi extends KapyAi {
   @override
   List<KapySearchLine> get searching => searchLines;
 
+  /// What the answer on its way is looking up, as [looking] says it.
+  String? lookingLine;
+
+  @override
+  String? get looking => lookingLine;
+
   bool _webSearch = true;
 
   @override
