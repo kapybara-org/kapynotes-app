@@ -539,9 +539,9 @@ class SidePanelHeader extends StatelessWidget {
       constraints: grows ? BoxConstraints(minHeight: height) : null,
       padding: EdgeInsets.fromLTRB(
         leading == null ? 16 : 10,
-        grows ? 4 : 0,
+        grows ? 6 : 0,
         10,
-        grows ? 4 : 0,
+        grows ? 6 : 0,
       ),
       decoration: BoxDecoration(
         border: Border(
