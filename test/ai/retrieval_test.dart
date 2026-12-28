@@ -1196,6 +1196,35 @@ void main() {
       expect(result.byTitle, 0);
     });
 
+    test('an open note of the stretch cut to its share means no claim that '
+        'all are in full', () async {
+      final store = await notesWith([
+        noteJson(
+          'open',
+          'Today\n${'Long day of notes. ' * 1000}',
+          updated: ago(0),
+        ),
+        noteJson('mon', 'Daily log\nRan 10 km', updated: ago(1)),
+      ]);
+      final result = retrieve(
+        store: store,
+        question: 'did I follow this since Monday?',
+        budget: const RetrievalBudget(
+          notes: 4,
+          chars: 48000,
+          charsPerNote: 12000,
+        ),
+        span: spanOf('did I follow this since Monday?'),
+        onScreen: 'open',
+      );
+      final open = result.notes.firstWhere((note) => note.id == 'open');
+      expect(open.text.length, lessThan(store.byId('open')!.body.length));
+      expect(
+        result.notes.map((note) => note.text).join(),
+        isNot(contains('in full')),
+      );
+    });
+
     test(
       'a stretch not read whole says nothing of being all its notes',
       () async {

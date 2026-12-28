@@ -863,7 +863,16 @@ Retrieval _inSpan(
                 ].join('\n\n'))
           for (final part in read.parts) part.id,
     };
-    if (chosen.every((note) => whole.contains(note.id))) {
+    final openingWhole = first
+        .where((note) => days.containsKey(note.id))
+        .every(
+          (note) => opening.any(
+            (given) =>
+                given.id == note.id &&
+                given.text == _asRead(note, results).text,
+          ),
+        );
+    if (openingWhole && chosen.every((note) => whole.contains(note.id))) {
       out.add(complete);
       read = after;
     } else if (slots > chosen.length &&
