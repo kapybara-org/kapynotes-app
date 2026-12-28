@@ -22,6 +22,10 @@ class WindowChrome {
   static const double buttonSize = 14;
   static const double buttonPitch = 23;
 
+  /// The row across the window at the usual text size: 14 above and below
+  /// a 36 capsule, the page's row and what a pane under it keeps clear of.
+  static const double rowHeight = 64;
+
   /// From the window's left edge to the zoom button's right.
   static const double buttonsEnd = buttonsLeft + 2 * buttonPitch + buttonSize;
 

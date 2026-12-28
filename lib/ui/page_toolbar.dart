@@ -228,7 +228,7 @@ class PageToolbar extends StatelessWidget {
   final List<Widget>? actions;
 
   /// The row: 14 above and below a 36 capsule.
-  static const double height = 64;
+  static const double height = WindowChrome.rowHeight;
 
   /// From the page's edges to the row's ends.
   static const double inset = 16;
@@ -747,6 +747,17 @@ class PageToolbar extends StatelessWidget {
         // the list, less the room the tabs keep at each stage, or with the
         // tabs and the way back to the list in a row of their own, all of
         // it.
+        // A pane open under the row's first line, over where the way to
+        // the list would lead the second, leaves them nowhere else: there
+        // they keep the first line with the calculator, the calendar and
+        // Kapy AI in More, rather than all of them in sight (KAP-1038).
+        final secondLineCovered =
+            ownRow &&
+            constraints.maxWidth -
+                    inset -
+                    _pastPane(context) -
+                    _listButtonsWidth(offersNew: true) <
+                SidePanelDock.coveredUnderRowOf(context);
         final listStays =
             !listVisible &&
             _listKeepsFirstLine(
@@ -762,9 +773,19 @@ class PageToolbar extends StatelessWidget {
                           _listButtonsWidth(offersNew: create != null) -
                           8 >=
                       _pathRightEndLeast(context, dated: date != null) +
-                          [calculations, assistant].nonNulls.length *
-                              (CapsuleButton.width + 2),
+                          (secondLineCovered
+                              ? 0
+                              : [calculations, assistant].nonNulls.length *
+                                    (CapsuleButton.width + 2)),
             );
+        if (ownRow) {
+          SidePanelDock.keepRowClear(
+            context,
+            below && !listVisible && !listStays && secondLineCovered
+                ? rowHeight + tabsRowHeight(context)
+                : 0,
+          );
+        }
         final trailingRoom = below
             ? math.max(
                 0.0,

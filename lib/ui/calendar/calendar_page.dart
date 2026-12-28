@@ -2341,10 +2341,69 @@ class _MonthDay extends StatelessWidget {
   final VoidCallback onTap;
   final _MonthTask Function(AgendaTask task) taskOf;
 
+  /// The day's number and the gap under it.
+  static const double _head = 22 + 4;
+  static const double _line = 19;
+
+  /// How many of the day's lines a cell [height] tall shows: up to
+  /// [_MonthView.shown], fewer where a short window leaves less room, with
+  /// "+n more" under them, [more] tall with its gap, for the rest.
+  int _shownIn(double height, {required double more}) {
+    final room = height - 8 - 6 - _head;
+    final all = math.min(lines.length, _MonthView.shown);
+    if (lines.length <= _MonthView.shown && all * _line <= room) return all;
+    return math.max(0, math.min(all, ((room - more) / _line).floor()));
+  }
+
+  TextStyle _moreStyle(BuildContext context) =>
+      TextRole.label.inColor(context.palette.textTertiary, touch: false);
+
+  /// "+n more" for the [more] lines not shown, or "+n" in a cell [width]
+  /// wide too narrow for the words on one line.
+  String _moreLabel(BuildContext context, int more, double width) {
+    final whole = '+$more more';
+    final painter = TextPainter(
+      text: TextSpan(text: whole, style: _moreStyle(context)),
+      textScaler: MediaQuery.textScalerOf(context),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+    )..layout();
+    final fits = painter.width <= width - 10 - 8 - 2;
+    painter.dispose();
+    return fits ? whole : '+$more';
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final shown = box.hasBoundedHeight
+          ? _shownIn(
+              box.maxHeight,
+              more: 1 + MediaQuery.textScalerOf(context).scale(14),
+            )
+          : _MonthView.shown;
+      final more = lines.length - shown;
+      return _cell(
+        context,
+        shown,
+        more: more > 0
+            ? (
+                text: _moreLabel(context, more, box.maxWidth),
+                spoken: '$more more',
+              )
+            : null,
+      );
+    },
+  );
+
+  /// [more] is the count as drawn, and as a screen reader says it, whole
+  /// even where the cell is too narrow for the words.
+  Widget _cell(
+    BuildContext context,
+    int shown, {
+    required ({String text, String spoken})? more,
+  }) {
     final palette = context.palette;
-    final more = lines.length - _MonthView.shown;
     return CalendarTap(
       key: ValueKey('calendar-month-day-${day.month}-${day.day}'),
       onTap: onTap,
@@ -2392,20 +2451,21 @@ class _MonthDay extends StatelessWidget {
                       ),
               ),
               const SizedBox(height: 4),
-              for (final line in lines.take(_MonthView.shown))
+              for (final line in lines.take(shown))
                 switch (line.task) {
                   final task? => _MonthItem(line: line, task: taskOf(task)),
                   null => _MonthItem(line: line),
                 },
-              if (more > 0)
+              if (more != null)
                 Padding(
                   padding: const EdgeInsets.only(left: 2, top: 1),
                   child: Text(
-                    '+$more more',
-                    style: TextRole.label.inColor(
-                      palette.textTertiary,
-                      touch: false,
-                    ),
+                    more.text,
+                    semanticsLabel: more.spoken,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.clip,
+                    style: _moreStyle(context),
                   ),
                 ),
             ],
