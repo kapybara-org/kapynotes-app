@@ -1,6 +1,7 @@
-// A note last edited on an earlier day moves to today once it is edited, and
-// the page goes to today with it (KAPY-220), on the desktop the person
-// actually runs: the real window, clock and time zone, and on Windows keys
+// A note last edited on an earlier day is stamped today once it is edited,
+// and keeps its row in the list, and the page its day, while it stays open;
+// once another note opens, it moves under Today (KAPY-220, KAP-1049). On the
+// desktop the person actually runs: the real window, clock and time zone, and on Windows keys
 // from the system's own keyboard input, so the words reach the editor the way
 // typing does. Elsewhere the words come through the editor's controller: a
 // Mac runner has no keyboard to send, and xdotool under Xvfb loses keys.
@@ -193,7 +194,20 @@ void main() {
     );
   }
 
-  void expectOnToday(WidgetTester tester, String id) {
+  /// The days the list's strong headings name: the page's own day.
+  List<DateTime> pageDays(WidgetTester tester) => [
+    for (final heading in tester.widgetList<NotesGroupHeading>(dayHeadings))
+      if (heading.strong) dayOf(heading),
+  ];
+
+  DateTime yesterday() {
+    final day = today().subtract(const Duration(days: 1));
+    return DateTime(day.year, day.month, day.day);
+  }
+
+  /// [id] was edited today and still sits under yesterday, on yesterday's
+  /// page, while it is the note open.
+  void expectHeld(WidgetTester tester, String id) {
     final note = notes.byId(id)!;
     final shown = dayShown(note.updatedAt, prefs.displayTime);
     // ignore: avoid_print
@@ -205,19 +219,33 @@ void main() {
     expect(days.shownDayOf(id), isNull, reason: 'it has no day of its own');
     expect(listedDays(tester), [
       today(),
-    ], reason: "yesterday's only note is under Today now");
+      yesterday(),
+    ], reason: 'the open note keeps its row under yesterday');
     expect(
-      [
-        for (final heading in tester.widgetList<NotesGroupHeading>(dayHeadings))
-          if (heading.strong) dayOf(heading),
-      ],
-      [today()],
-      reason: 'the page went to today with the note',
+      pageDays(tester),
+      contains(yesterday()),
+      reason: 'the page keeps its day while the note is open',
     );
   }
 
-  testWidgets("a note of yesterday's, picked by its day, once typed in, moves "
-      'under Today with the page', (tester) async {
+  /// Plan opened, yesterday's note has gone under Today, and the page with
+  /// it.
+  Future<void> expectOnTodayAfterAnother(WidgetTester tester) async {
+    await tester.tap(
+      find.widgetWithText(NoteRow, 'Plan'),
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pumpAndSettle();
+    expect(tester.widget<NoteField>(field).controller.text, startsWith('Plan'));
+    expect(listedDays(tester), [
+      today(),
+    ], reason: "yesterday's only note is under Today now");
+    expect(pageDays(tester), [today()], reason: 'the page shows today');
+  }
+
+  testWidgets("a note of yesterday's, picked by its day, once typed in, keeps "
+      'its row and the page its day, and moves under Today once another note '
+      'opens', (tester) async {
     await launch(tester);
     final yesterday = today().subtract(const Duration(days: 1));
     expect(listedDays(tester), [
@@ -250,14 +278,16 @@ void main() {
       startsWith('Groceries'),
     );
     await type(tester, ' and milk');
-    expectOnToday(tester, 'Groceries');
-    // The editor kept the keyboard and the caret through the move.
+    expectHeld(tester, 'Groceries');
+    // The editor kept the keyboard and the caret.
     await type(tester, ', eggs', click: false);
-    expectOnToday(tester, 'Groceries');
+    expectHeld(tester, 'Groceries');
+    await expectOnTodayAfterAnother(tester);
   });
 
   testWidgets("a note opened from yesterday's heading in the list, once typed "
-      'in, moves under Today with the page', (tester) async {
+      'in, keeps its row and the page its day, and moves under Today once '
+      'another note opens', (tester) async {
     await launch(tester);
     await tester.tap(
       find.widgetWithText(NoteRow, 'Groceries'),
@@ -269,15 +299,16 @@ void main() {
       startsWith('Groceries'),
     );
     await type(tester, ' and bread');
-    expectOnToday(tester, 'Groceries');
-    // The editor kept the keyboard and the caret through the move.
+    expectHeld(tester, 'Groceries');
+    // The editor kept the keyboard and the caret.
     await type(tester, ', eggs', click: false);
-    expectOnToday(tester, 'Groceries');
+    expectHeld(tester, 'Groceries');
+    await expectOnTodayAfterAnother(tester);
   });
 
   testWidgets("in a new window, 600 wide with the list hidden, a note of "
-      "yesterday's picked from the calendar, once typed in, takes the page "
-      'to today', (tester) async {
+      "yesterday's picked from the calendar, once typed in, keeps the page on "
+      'its day', (tester) async {
     await launch(tester, size: const Size(600, 720), list: false);
     final date = find.byKey(const ValueKey('day-strip-date'));
     String dateShown() => tester
@@ -309,13 +340,14 @@ void main() {
       startsWith('Groceries'),
     );
     await type(tester, ' and milk');
-    expect(dateShown(), todayShown, reason: 'the page went to today');
+    expect(dateShown(), isNot(todayShown), reason: 'the page keeps its day');
     expect(days.shownDayOf('Groceries'), isNull);
     expect(
       dayShown(notes.byId('Groceries')!.updatedAt, prefs.displayTime),
       today(),
     );
     await type(tester, ', eggs', click: false);
-    expect(dateShown(), todayShown);
+    expect(dateShown(), isNot(todayShown));
+    expect(dateShown(), contains('${yesterday.day}'), reason: "yesterday's");
   });
 }
