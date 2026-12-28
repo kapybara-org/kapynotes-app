@@ -1157,6 +1157,47 @@ void main() {
   });
 
   group('tasks', () {
+    testWidgets('a tick strikes its own line, never the plain lines under it', (
+      tester,
+    ) async {
+      final phone = AppPlatform.isMobile;
+      AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      await tester.pumpWidget(
+        harness(
+          'Plan\n- [ ] Send the deck\n  with the numbers\nAgenda first\n'
+          'Then the budget\n- [ ] Call Ana',
+          phone: phone,
+        ),
+      );
+      await tester.pumpAndSettle();
+      bool struck(String needle) =>
+          styleOf(tester, needle).decoration == TextDecoration.lineThrough;
+
+      await tester.tapAt(centerOf(tester, '[ ]'));
+      await tester.pumpAndSettle();
+      expect(controllerOf(tester).text, contains('- [x] Send the deck'));
+      expect(struck('Send the deck'), isTrue);
+      expect(struck('with the numbers'), isTrue, reason: 'indented under it');
+      expect(struck('Agenda first'), isFalse);
+      expect(struck('Then the budget'), isFalse);
+      expect(struck('Call Ana'), isFalse, reason: 'a task of its own');
+
+      // Unticked, nothing is struck.
+      final box = controllerOf(tester).text.indexOf('[x]');
+      await tester.tapAt(centerOfRange(tester, box, box + 3));
+      await tester.pumpAndSettle();
+      expect(controllerOf(tester).text, contains('- [ ] Send the deck'));
+      for (final line in [
+        'Send the deck',
+        'with the numbers',
+        'Agenda first',
+        'Call Ana',
+      ]) {
+        expect(struck(line), isFalse, reason: line);
+      }
+    }, variant: TargetPlatformVariant.all());
+
     testWidgets('a tap on the box ticks it, and cheers the last one', (
       tester,
     ) async {

@@ -709,8 +709,10 @@ void main() {
       await frames();
       expect(scrolled(), 0, reason: 'not where it was left');
 
-      // Coming back to the window leaves it be.
-      integration.onWindowFocus();
+      // Coming back to the window, put away, leaves it be.
+      integration
+        ..onWindowMinimize()
+        ..onWindowFocus();
       await frames();
       expect(typingIn(noteId), isFalse, reason: 'still being read');
 
@@ -721,7 +723,9 @@ void main() {
       expect(typingIn(noteId), isTrue);
       FocusManager.instance.primaryFocus?.unfocus();
       await frames();
-      integration.onWindowFocus();
+      integration
+        ..onWindowMinimize()
+        ..onWindowFocus();
       await frames();
       expect(typingIn(noteId), isTrue, reason: 'it was typed in');
       await quit(tester);

@@ -500,8 +500,51 @@ void main() {
     );
     expect(opened, 1);
 
+    // The focus that follows the summon is the same coming back, not another.
+    integration.onWindowFocus();
+    expect(opened, 1);
+  });
+
+  test('a window that only gets the focus back from another app reports '
+      'nothing; one coming back from minimised or put away does', () async {
+    var opened = 0;
+    integration.onOpenRequested = () => opened++;
+
+    integration.onWindowFocus();
+    expect(opened, 0);
+
+    integration.onWindowMinimize();
+    integration.onWindowFocus();
+    expect(opened, 1);
+    integration.onWindowFocus();
+    expect(opened, 1);
+
+    window.answers['isVisible'] = true;
+    window.answers['isFocused'] = true;
+    await integration.toggleWindow();
+    expect(window.calls, contains('hide'));
     integration.onWindowFocus();
     expect(opened, 2);
+  });
+
+  test('on a Mac, the window coming forward after the person hid the app '
+      'is coming back', () async {
+    await integration.initialize(ShortcutPrefs(_MemoryStore())..load());
+    var opened = 0;
+    integration.onOpenRequested = () => opened++;
+
+    await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .handlePlatformMessage(
+          DesktopIntegration.appHidden.name,
+          const StandardMethodCodec().encodeMethodCall(
+            const MethodCall('hidden'),
+          ),
+          (_) {},
+        );
+    integration.onWindowFocus();
+    expect(opened, 1);
+    integration.onWindowFocus();
+    expect(opened, 1, reason: 'a later plain focus is not');
   });
 
   test('follows the window into full screen and out, for the bar that steps '
