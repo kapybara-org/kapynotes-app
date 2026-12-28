@@ -1129,4 +1129,53 @@ void main() {
       },
     );
   });
+
+  test('a change names another note only when it means that note, not when '
+      'a word of what it asks for is that note\'s title', () async {
+    final store = await notesWith([
+      noteJson('open', 'Goa trip\nflights\nhotel'),
+      noteJson('tasks', 'Tasks\nRenew passport'),
+      noteJson('shopping', 'Shopping list\nOat milk'),
+      noteJson('reminders', 'Reminders\nDentist'),
+      noteJson('links', 'Links\nexample.com'),
+    ]);
+    for (final question in [
+      'add a task to call Priya on Friday',
+      'add a shopping list for the trip',
+      'add a reminder to pay rent',
+      'put the links at the end',
+      'add my ideas about pricing',
+      'make a plan for the week',
+      'add the books Arjun suggested',
+      'write up the meeting notes',
+      'add work items for Monday',
+    ]) {
+      final result = retrieve(
+        store: store,
+        question: question,
+        budget: budget,
+        onScreen: 'open',
+        change: true,
+        everything: true,
+      );
+      expect(result.about, 'open', reason: question);
+    }
+    for (final (question, named) in [
+      ('add oat milk to the shopping list', 'shopping'),
+      ("add 'Renew licence' to my Tasks note", 'tasks'),
+      ('put this in Links', 'links'),
+      ('update the reminders list', 'reminders'),
+      ('shopping list mein eggs jod do', 'shopping'),
+    ]) {
+      final result = retrieve(
+        store: store,
+        question: question,
+        budget: budget,
+        onScreen: 'open',
+        change: true,
+        everything: true,
+      );
+      expect(result.about, named, reason: question);
+    }
+  });
 }

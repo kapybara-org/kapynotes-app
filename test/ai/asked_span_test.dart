@@ -24,7 +24,7 @@ void main() {
   }
 
   test('this, last and next week, from the day weeks start on', () {
-    expectSpan('What did I do this week?', d(12, 14), d(12, 18), 'this week');
+    expectSpan('What did I do this week?', d(12, 14), d(12, 21), 'this week');
     expectSpan('Summarise last week', d(12, 7), d(12, 14), 'last week');
     expectSpan(
       'anything planned for next week',
@@ -35,7 +35,7 @@ void main() {
     expectSpan(
       'What did I do this week?',
       d(12, 13),
-      d(12, 18),
+      d(12, 20),
       'this week',
       firstWeekday: DateTime.sunday,
     );
@@ -46,7 +46,7 @@ void main() {
     expectSpan(
       'What did I write this month?',
       d(12, 1),
-      d(12, 18),
+      d(1, 1, 2027),
       'this month',
     );
     expectSpan('Summarise last month', d(11, 1), d(12, 1), 'last month');
@@ -112,13 +112,18 @@ void main() {
   });
 
   test('in Hindi and Hinglish, the way today’s words work', () {
-    expectSpan('is hafte maine kya kiya?', d(12, 14), d(12, 18), 'this week');
+    expectSpan('is hafte maine kya kiya?', d(12, 14), d(12, 21), 'this week');
     expectSpan('pichhle hafte kya hua', d(12, 7), d(12, 14), 'last week');
     expectSpan('पिछले हफ्ते क्या हुआ?', d(12, 7), d(12, 14), 'last week');
-    expectSpan('इस हफ़्ते क्या लिखा', d(12, 14), d(12, 18), 'this week');
-    expectSpan('is mahine kya likha', d(12, 1), d(12, 18), 'this month');
+    expectSpan('इस हफ़्ते क्या लिखा', d(12, 14), d(12, 21), 'this week');
+    expectSpan('is mahine kya likha', d(12, 1), d(1, 1, 2027), 'this month');
     expectSpan('pichhle mahine kya kya hua?', d(11, 1), d(12, 1), 'last month');
-    expectSpan('इस महीने मैंने क्या लिखा?', d(12, 1), d(12, 18), 'this month');
+    expectSpan(
+      'इस महीने मैंने क्या लिखा?',
+      d(12, 1),
+      d(1, 1, 2027),
+      'this month',
+    );
     expectSpan('इस साल क्या किया', d(1, 1), d(12, 18), 'this year');
     expectSpan('नवंबर में क्या हुआ', d(11, 1), d(12, 1), 'November 2026');
     expectSpan('somvar se kya kiya', d(12, 14), d(12, 18), 'since 14 Dec');
@@ -152,4 +157,36 @@ void main() {
     expect(withoutDayWords('Summarise last week'), 'Summarise');
     expect(withoutDayWords('पिछले हफ्ते क्या हुआ?'), 'क्या हुआ?');
   });
+
+  test(
+    'a question about what is coming on a weekday reads that coming day',
+    () {
+      // Thursday 17 Dec: the Saturday ahead is the 19th.
+      for (final question in [
+        'What do I have on Saturday?',
+        "What's on Saturday?",
+        'Anything planned on Saturday?',
+      ]) {
+        final span = askedSpan(question, now);
+        expect(span, isNotNull, reason: question);
+        expect(
+          span!.holds(d(12, 19, 2026).add(const Duration(hours: 10))),
+          isTrue,
+          reason: '$question: $span',
+        );
+      }
+      for (final question in [
+        'What did I do on Saturday?',
+        'What happened last Saturday?',
+        'Saturday ko kya kiya?',
+      ]) {
+        final span = askedSpan(question, now)!;
+        expect(
+          span.holds(d(12, 12, 2026).add(const Duration(hours: 10))),
+          isTrue,
+          reason: '$question: $span',
+        );
+      }
+    },
+  );
 }

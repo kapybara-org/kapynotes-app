@@ -563,15 +563,17 @@ const Set<String> _askWords = {
 
 /// The notes [question] names by their title, other than by @: "add milk to
 /// the grocery list" names "Grocery list". Words in quotes are what to
-/// write, never a name. Among notes of the same title the latest counts,
-/// and of two titles the longer one, so "home repairs" beats "Home"; none
-/// when two of the same length are named.
+/// write, never a name. A title counts only where the words point at it as
+/// a note: after "to", "in" or "into" ("add it to Tasks", "grocery list
+/// mein"), or as "the … note" or "my … list". "Add a task to call Priya"
+/// names no note called Tasks. Among notes of the same title the latest
+/// counts, and of two titles the longer one, so "home repairs" beats
+/// "Home"; none when two of the same length are named.
 List<Note> namedNotes(String question, List<Note> notes) {
-  final words = {
-    for (final term in questionTerms(question.replaceAll(_quoted, ' ')))
-      wordStem(term),
-  };
+  final unquoted = question.replaceAll(_quoted, ' ');
+  final words = {for (final term in questionTerms(unquoted)) wordStem(term)};
   if (words.isEmpty) return const [];
+  final said = _wordStems(unquoted);
   final byTitle = <String, Note>{};
   for (final note in notes) {
     final title = [
@@ -579,6 +581,7 @@ List<Note> namedNotes(String question, List<Note> notes) {
         if (term.length >= 3) wordStem(term),
     ];
     if (title.isEmpty || !title.every(words.contains)) continue;
+    if (!_pointsAtTitle(said, _wordStems(note.title))) continue;
     final key = title.join(' ');
     final kept = byTitle[key];
     if (kept == null || note.updatedAt.isAfter(kept.updatedAt)) {
@@ -596,6 +599,50 @@ List<Note> namedNotes(String question, List<Note> notes) {
 }
 
 final RegExp _quoted = RegExp(r"""'[^']*'|"[^"]*"|“[^”]*”|‘[^’]*’""");
+
+/// Every word of [text], lowercased and stemmed, in order.
+List<String> _wordStems(String text) => [
+  for (final match in _wordRun.allMatches(text.toLowerCase()))
+    wordStem(match[0]!),
+];
+
+final RegExp _wordRun = RegExp(r'[\p{L}\p{M}\p{N}]+', unicode: true);
+
+/// Whether [said] has [title] where it points at a note: after a word that
+/// puts something in it, as "the … note" or "my … list", or before "mein".
+bool _pointsAtTitle(List<String> said, List<String> title) {
+  if (title.isEmpty || title.length > said.length) return false;
+  for (var at = 0; at + title.length <= said.length; at++) {
+    var same = true;
+    for (var i = 0; i < title.length && same; i++) {
+      same = said[at + i] == title[i];
+    }
+    if (!same) continue;
+    var before = at - 1;
+    final owned = before >= 0 && _owners.contains(said[before]);
+    if (owned) before--;
+    final after = at + title.length;
+    final next = after < said.length ? said[after] : null;
+    if (before >= 0 && _into.contains(said[before])) return true;
+    if (owned && next != null && _noteKinds.contains(next)) return true;
+    if (next != null && _inHindi.contains(next)) return true;
+  }
+  return false;
+}
+
+const _owners = {'the', 'my', 'our'};
+final Set<String> _into = {
+  for (final word in ['to', 'in', 'into', 'onto', 'inside', 'under', 'on'])
+    wordStem(word),
+};
+final Set<String> _noteKinds = {
+  for (final word in ['note', 'notes', 'list', 'page', 'doc', 'file'])
+    wordStem(word),
+};
+final Set<String> _inHindi = {
+  for (final word in ['mein', 'me', 'mai', 'में', 'par', 'pe', 'पर'])
+    wordStem(word),
+};
 
 /// The notes past [focus] that [terms] reach: ones that hold, in the title
 /// or all together, the question's words [focus] does not, once the words
