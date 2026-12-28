@@ -9,6 +9,7 @@ import '../../ai/kapy_ai.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../recaps/recap_story.dart';
+import '../clear_of_window_buttons.dart';
 import '../regular_width.dart';
 import 'recap_cards.dart';
 
@@ -65,8 +66,9 @@ Future<void> showRecapStory(
       barrierLabel: 'Close recap',
       barrierColor: recapScrim,
       transitionDuration: fade,
-      pageBuilder: (_, _, _) =>
-          RecapStoryView(story: story, actions: actions, desktop: true),
+      pageBuilder: (_, _, _) => ClearOfWindowButtons(
+        child: RecapStoryView(story: story, actions: actions, desktop: true),
+      ),
     );
   }
   final view = GlobalKey();
@@ -303,55 +305,57 @@ class _RecapStoryViewState extends State<RecapStoryView>
     final first = _index == 0;
     final last = _index == _cards.length - 1;
     return Center(
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                spacing: 24,
-                children: [
-                  _Arrow(
-                    shown: !first,
-                    label: 'Previous card',
-                    icon: KapyIcons.chevronLeftRounded,
-                    onTap: () => _go(_index - 1),
-                  ),
-                  Container(
-                    width: RecapStoryView.frame.width,
-                    height: RecapStoryView.frame.height,
-                    clipBehavior: Clip.antiAlias,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(22),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Color(0x80000000),
-                          offset: Offset(0, 24),
-                          blurRadius: 60,
-                        ),
-                      ],
+      child: WindowButtonsCard(
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 24,
+                  children: [
+                    _Arrow(
+                      shown: !first,
+                      label: 'Previous card',
+                      icon: KapyIcons.chevronLeftRounded,
+                      onTap: () => _go(_index - 1),
                     ),
-                    child: _story(tones, top: 10, bottom: 44),
-                  ),
-                  _Arrow(
-                    shown: !last,
-                    label: 'Next card',
-                    icon: KapyIcons.chevronRightRounded,
-                    onTap: () => _go(_index + 1),
+                    Container(
+                      width: RecapStoryView.frame.width,
+                      height: RecapStoryView.frame.height,
+                      clipBehavior: Clip.antiAlias,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(22),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x80000000),
+                            offset: Offset(0, 24),
+                            blurRadius: 60,
+                          ),
+                        ],
+                      ),
+                      child: _story(tones, top: 10, bottom: 44),
+                    ),
+                    _Arrow(
+                      shown: !last,
+                      label: 'Next card',
+                      icon: KapyIcons.chevronRightRounded,
+                      onTap: () => _go(_index + 1),
+                    ),
+                  ],
+                ),
+                if (AppPlatform.hasPointer) ...[
+                  const SizedBox(height: 22),
+                  Text(
+                    '← and → to move · Space to pause · Esc to close',
+                    style: recapText(12.5, 16, 400, const Color(0x8CFFFFFF)),
                   ),
                 ],
-              ),
-              if (AppPlatform.hasPointer) ...[
-                const SizedBox(height: 22),
-                Text(
-                  '← and → to move · Space to pause · Esc to close',
-                  style: recapText(12.5, 16, 400, const Color(0x8CFFFFFF)),
-                ),
               ],
-            ],
+            ),
           ),
         ),
       ),

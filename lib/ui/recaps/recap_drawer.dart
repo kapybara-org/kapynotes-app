@@ -10,6 +10,7 @@ import '../../recaps/recap_maker.dart';
 import '../../recaps/recap_period.dart';
 import '../../recaps/recap_story.dart';
 import '../billing/trial_offer.dart';
+import '../clear_of_window_buttons.dart';
 import '../context_menu.dart';
 import '../kapy_ai/kapy_ai_parts.dart';
 import '../sidebar_timestamp.dart';
@@ -78,9 +79,11 @@ Future<void> showRecapDrawer(
     return showKapyPopover<void>(
       context: context,
       barrierLabel: 'Close recap',
-      pageBuilder: (_, _, _) => CustomSingleChildLayout(
-        delegate: _BesideAnchor(anchor),
-        child: drawer(true),
+      pageBuilder: (_, _, _) => ClearOfWindowButtons(
+        child: CustomSingleChildLayout(
+          delegate: _BesideAnchor(anchor),
+          child: WindowButtonsCard(child: drawer(true)),
+        ),
       ),
     );
   }

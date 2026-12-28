@@ -1,86 +1,13 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hugeicons/hugeicons.dart' show HugeIcon;
 import 'package:kapy_notes/core/window_chrome.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
-import 'package:kapy_notes/ui/chrome_capsule.dart' show ChromeCapsule;
 import 'package:kapy_notes/ui/split_view.dart' show PageStart;
-import 'package:kapy_notes/ui/window_pane.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../golden_test.dart' show goldenPrefs, pumpForGolden;
+import '../support/window_buttons.dart';
 import '../test_fonts.dart';
 import 'calendar_harness.dart';
-
-/// The room the Mac's close, minimise and zoom buttons take, where macOS
-/// draws them over the window, and 8 more all round: nothing of ours may
-/// come into it.
-Rect _keepClear() {
-  final middle = WindowChrome.rowMiddle.value;
-  return Rect.fromLTRB(
-    WindowChrome.buttonsLeft,
-    middle - WindowChrome.buttonSize / 2,
-    WindowChrome.buttonsEnd,
-    middle + WindowChrome.buttonSize / 2,
-  ).inflate(8);
-}
-
-/// Every word, icon, picture, button and card edge on screen.
-final _ours = find.byWidgetPredicate(
-  (widget) =>
-      widget is RichText ||
-      widget is HugeIcon ||
-      widget is RawImage ||
-      widget is WindowPane ||
-      widget is ChromeCapsule ||
-      widget is ButtonStyleButton ||
-      widget is InkWell,
-);
-
-/// Where [box] shows on screen: inside every clip above it, such as a
-/// scrolling list's, which lays out more than it shows. Null where none of
-/// it shows.
-Rect? _shown(RenderBox box) {
-  var rect = MatrixUtils.transformRect(
-    box.getTransformTo(null),
-    Offset.zero & box.size,
-  );
-  RenderObject child = box;
-  for (var parent = box.parent; parent != null; parent = parent.parent) {
-    final clip = parent.describeApproximatePaintClip(child);
-    if (clip != null) {
-      rect = rect.intersect(
-        MatrixUtils.transformRect(parent.getTransformTo(null), clip),
-      );
-      if (rect.isEmpty) return null;
-    }
-    child = parent;
-  }
-  return rect;
-}
-
-void _expectClear(WidgetTester tester, String where) {
-  final keepClear = _keepClear();
-  var looked = 0;
-  for (final element in _ours.evaluate()) {
-    final box = element.renderObject;
-    if (box is! RenderBox || !box.attached || !box.hasSize) continue;
-    if (box.size.isEmpty) continue;
-    final rect = _shown(box);
-    if (rect == null) continue;
-    looked++;
-    expect(
-      rect.overlaps(keepClear),
-      isFalse,
-      reason:
-          '${switch (element.widget) {
-            final RichText words => words.text.toPlainText(),
-            final other => other.toStringShort(),
-          }} at $rect comes within 8 of '
-          "the window's buttons, $keepClear, $where",
-    );
-  }
-  expect(looked, greaterThan(10), reason: 'the page is on screen, $where');
-}
 
 void main() {
   setUpAll(loadTestFonts);
@@ -129,7 +56,10 @@ void main() {
               goldenPrefs.toggleSidebar();
               await tester.pumpAndSettle();
             }
-            _expectClear(tester, 'with the list ${shown ? 'open' : 'hidden'}');
+            expectClearOfWindowButtons(
+              tester,
+              'with the list ${shown ? 'open' : 'hidden'}',
+            );
             if (space == 'notes') {
               expect(
                 find.byKey(const ValueKey('day-strip-date')),
@@ -169,7 +99,7 @@ void main() {
       ) {
         goldenPrefs.sidebarWidth = width;
         await tester.pumpAndSettle();
-        _expectClear(tester, 'with the list $width wide');
+        expectClearOfWindowButtons(tester, 'with the list $width wide');
         expect(date, findsOneWidget);
         final noteEdge = PageStart.of(tester.element(date));
         final rect = tester.getRect(date);

@@ -58,6 +58,7 @@ import 'account/sync_pane.dart';
 import 'app_logo.dart';
 import 'back_forward.dart';
 import 'billing/pro_sheet.dart';
+import 'clear_of_window_buttons.dart';
 import 'calendars_pane.dart';
 import 'check_in/check_in_time.dart';
 import 'control_surface.dart';
@@ -1775,40 +1776,42 @@ class _SettingsDialogState extends State<SettingsDialog>
       surfaceTintColor: Colors.transparent,
       shadowColor: Colors.transparent,
       elevation: 0,
-      child: Container(
-        key: const ValueKey('settings-dialog-content'),
-        width: width,
-        height: height,
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          color: palette.sidebarBackground,
-          borderRadius: corners,
-          boxShadow: AppPlatform.hasPointer
-              ? palette.desk.floating
-              : [
-                  BoxShadow(
-                    color: dark
-                        ? const Color(0x1AFFFFFF)
-                        : const Color(0x24000000),
-                    spreadRadius: 0.5,
-                  ),
-                  BoxShadow(
-                    color: dark
-                        ? const Color(0xA6000000)
-                        : const Color(0x38000000),
-                    offset: const Offset(0, 30),
-                    blurRadius: 70,
-                  ),
-                ],
-        ),
-        // Line heights here are the design's, which centre a line's leading
-        // the way CSS does.
-        child: InkLayer(
-          child: DefaultTextHeightBehavior(
-            textHeightBehavior: const TextHeightBehavior(
-              leadingDistribution: TextLeadingDistribution.even,
+      child: WindowButtonsCard(
+        child: Container(
+          key: const ValueKey('settings-dialog-content'),
+          width: width,
+          height: height,
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: palette.sidebarBackground,
+            borderRadius: corners,
+            boxShadow: AppPlatform.hasPointer
+                ? palette.desk.floating
+                : [
+                    BoxShadow(
+                      color: dark
+                          ? const Color(0x1AFFFFFF)
+                          : const Color(0x24000000),
+                      spreadRadius: 0.5,
+                    ),
+                    BoxShadow(
+                      color: dark
+                          ? const Color(0xA6000000)
+                          : const Color(0x38000000),
+                      offset: const Offset(0, 30),
+                      blurRadius: 70,
+                    ),
+                  ],
+          ),
+          // Line heights here are the design's, which centre a line's leading
+          // the way CSS does.
+          child: InkLayer(
+            child: DefaultTextHeightBehavior(
+              textHeightBehavior: const TextHeightBehavior(
+                leadingDistribution: TextLeadingDistribution.even,
+              ),
+              child: paned ? _buildPaned(context) : _buildNarrow(context),
             ),
-            child: paned ? _buildPaned(context) : _buildNarrow(context),
           ),
         ),
       ),
