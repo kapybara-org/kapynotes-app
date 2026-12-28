@@ -159,6 +159,16 @@ void main() {
       expect(quickFind, findsNothing, reason: '$where: esc closes Quick find');
     }
 
+    // In front, where the runner lets it be.
+    Future<void> inFront() async {
+      // ignore: avoid_print
+      print('KEYS ${await _keys.invokeMethod<String>('active')}');
+    }
+
+    await _keys.invokeMethod<void>('activate', {'on': true});
+    await settle();
+    await inFront();
+
     // Accessibility on, as VoiceOver turns it on.
     await _keys.invokeMethod<void>('accessibility', {'on': true});
     await settle();
@@ -240,6 +250,7 @@ void main() {
     await Future<void>.delayed(const Duration(seconds: 1));
     await _keys.invokeMethod<void>('activate', {'on': true});
     await settle();
+    await inFront();
     await findAndClose('switched-back');
     reset();
     await press('s', _keyS, command: true);
@@ -247,6 +258,7 @@ void main() {
 
     // A field under another input source, where this Mac has one.
     final before = (await _keys.invokeMethod<String>('inputSource'))!;
+    addTearDown(() => _keys.invokeMethod<bool>('inputSource', {'id': before}));
     for (final source in _inputSources) {
       final chosen = await _keys.invokeMethod<bool>('inputSource', {
         'id': source,
