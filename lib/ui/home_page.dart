@@ -8911,6 +8911,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                                       memory: _calendarMemory,
                                                     ),
                                                   ],
+                                                  actionsInMore: () =>
+                                                      CalendarViewControls.linesInMore(
+                                                        _calendarMemory,
+                                                      ),
                                                   assistant: _kapyAiButton(
                                                     extent: PageToolbar
                                                         .buttonExtent,
@@ -8926,11 +8930,18 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                                           .settingsGearOutlined,
                                                     ),
                                                   ],
-                                                  onMore: (_, _) =>
-                                                      _showSettings(
-                                                        section: SettingsSection
-                                                            .calendars,
-                                                      ),
+                                                  onMore: (value, _) {
+                                                    if (CalendarViewControls.chooseInMore(
+                                                      _calendarMemory,
+                                                      value,
+                                                    )) {
+                                                      return;
+                                                    }
+                                                    _showSettings(
+                                                      section: SettingsSection
+                                                          .calendars,
+                                                    );
+                                                  },
                                                   updates: widget.updates,
                                                 ),
                                               ),

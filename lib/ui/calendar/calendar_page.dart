@@ -312,6 +312,68 @@ class CalendarViewControls extends StatelessWidget {
 
   final CalendarMemory memory;
 
+  static const String _inMore = 'calendar-view-';
+
+  /// Day, Week and Month with a tick by the one showing, then with
+  /// [travel] the way back, Today and the way forward; each line's value
+  /// after [prefix].
+  static List<List<KapyMenuAction>> _lines(
+    CalendarMemory memory, {
+    required bool travel,
+    String prefix = '',
+  }) {
+    final unit = memory.view.label.toLowerCase();
+    return [
+      [
+        for (final view in CalendarView.values)
+          KapyMenuAction(
+            value: '$prefix${view.name}',
+            label: view.label,
+            checked: view == memory.view,
+          ),
+      ],
+      if (travel)
+        [
+          KapyMenuAction(value: '${prefix}previous', label: 'Previous $unit'),
+          KapyMenuAction(value: '${prefix}today', label: 'Today'),
+          KapyMenuAction(value: '${prefix}next', label: 'Next $unit'),
+        ],
+    ];
+  }
+
+  /// Does what the line of [_lines] with [prefix] whose value is [value]
+  /// says, and says whether it was one of them.
+  static bool _choose(
+    CalendarMemory memory,
+    String value, {
+    String prefix = '',
+  }) {
+    if (!value.startsWith(prefix)) return false;
+    switch (value.substring(prefix.length)) {
+      case 'previous':
+        memory.step(-1);
+      case 'today':
+        memory.showToday();
+      case 'next':
+        memory.step(1);
+      case final name:
+        final view = CalendarView.values.asNameMap()[name];
+        if (view == null) return false;
+        memory.setView(view);
+    }
+    return true;
+  }
+
+  /// The controls as lines of the toolbar's More, where the row has no room
+  /// for them even as one button beside the page's title.
+  static List<List<KapyMenuAction>> linesInMore(CalendarMemory memory) =>
+      _lines(memory, travel: true, prefix: _inMore);
+
+  /// Does what the line of [linesInMore] whose value is [value] says, and
+  /// says whether it was one of them.
+  static bool chooseInMore(CalendarMemory memory, String value) =>
+      _choose(memory, value, prefix: _inMore);
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: memory,
@@ -445,14 +507,13 @@ class _ViewMenuButton extends StatelessWidget {
 
   /// Whether the way back, Today and the way forward are in its menu too,
   /// where the row has no room for them; then it is only as wide as the
-  /// view it names.
+  /// view it names, its word nearer its start.
   final bool travel;
 
   static TextStyle _style(Color color) =>
       TextRole.secondary.inColor(color, weight: AppWeight.medium, touch: false);
 
   Future<void> _open(BuildContext context) async {
-    final unit = memory.view.label.toLowerCase();
     final box = context.findRenderObject()! as RenderBox;
     final bounds = box.localToGlobal(Offset.zero) & box.size;
     final picked = await showKapyContextMenu<String>(
@@ -461,36 +522,10 @@ class _ViewMenuButton extends StatelessWidget {
       avoidGlobalBounds: bounds,
       items: kapyMenuItems((
         heading: null,
-        groups: [
-          [
-            for (final view in CalendarView.values)
-              KapyMenuAction(
-                value: view.name,
-                label: view.label,
-                checked: view == memory.view,
-              ),
-          ],
-          if (travel)
-            [
-              KapyMenuAction(value: 'previous', label: 'Previous $unit'),
-              const KapyMenuAction(value: 'today', label: 'Today'),
-              KapyMenuAction(value: 'next', label: 'Next $unit'),
-            ],
-        ],
+        groups: CalendarViewControls._lines(memory, travel: travel),
       ), key: (value) => 'calendar-view-$value'),
     );
-    switch (picked) {
-      case null:
-        return;
-      case 'previous':
-        memory.step(-1);
-      case 'today':
-        memory.showToday();
-      case 'next':
-        memory.step(1);
-      default:
-        memory.setView(CalendarView.values.byName(picked));
-    }
+    if (picked != null) CalendarViewControls._choose(memory, picked);
   }
 
   @override
@@ -521,7 +556,7 @@ class _ViewMenuButton extends StatelessWidget {
                     ) +
                 8,
           ),
-          padding: const EdgeInsets.only(left: 12, right: 9),
+          padding: EdgeInsets.only(left: travel ? 8 : 12, right: 9),
           decoration: BoxDecoration(
             color: palette.trackBackground,
             borderRadius: BorderRadius.circular(AppRadii.group),
