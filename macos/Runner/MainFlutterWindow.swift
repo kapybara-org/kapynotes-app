@@ -723,11 +723,12 @@ final class ReminderClock {
     }
   }
 
-  /// For integration_test/keys_after_find_test.dart, in debug builds only:
-  /// turns accessibility on as VoiceOver does, presses keys through AppKit
-  /// from NSApp down as the keyboard does, names what holds the window's
-  /// keyboard, switches the input source, puts up an AppKit alert, switches
-  /// to another app and back, and can turn
+  /// For integration_test/keys_after_find_test.dart and hide_app_test.dart,
+  /// in debug builds only: turns accessibility on as VoiceOver does, presses
+  /// keys through AppKit from NSApp down as the keyboard does, names what
+  /// holds the window's keyboard, switches the input source, puts up an
+  /// AppKit alert, switches to another app and back, says whether the app is
+  /// hidden and brings it back, and can turn
   /// MainFlutterWindow.keepKeysInFlutter off to show what it is for.
   enum TestKeys {
     static var keepsKeys = true
@@ -768,11 +769,20 @@ final class ReminderClock {
             return
           }
           let command = args["command"] as? Bool ?? false
+          let control = args["control"] as? Bool ?? false
           DispatchQueue.main.async {
             TestKeys.press(
-              characters, keyCode: UInt16(keyCode), command: command, in: window)
+              characters, keyCode: UInt16(keyCode), command: command, control: control,
+              in: window)
             result(nil)
           }
+        case "hidden":
+          result(NSApp.isHidden)
+        case "unhide":
+          NSApp.unhide(nil)
+          NSApp.activate(ignoringOtherApps: true)
+          window.makeKeyAndOrderFront(nil)
+          result(nil)
         case "inputSource":
           if let id = args["id"] as? String {
             result(TestKeys.select(inputSource: id))
@@ -834,7 +844,8 @@ final class ReminderClock {
     /// has no key window to send a key to, so this takes the same turns
     /// itself: the window's key equivalents, the menus, then the window.
     static func press(
-      _ characters: String, keyCode: UInt16, command: Bool, in window: NSWindow
+      _ characters: String, keyCode: UInt16, command: Bool, control: Bool = false,
+      in window: NSWindow
     ) {
       func send(
         _ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags, _ text: String, _ code: UInt16
@@ -860,16 +871,23 @@ final class ReminderClock {
         }
         target.sendEvent(event)
       }
-      // The left Command key, with the device bit a real one carries
-      // (NX_DEVICELCMDKEYMASK), by which Flutter tells which one it is.
+      // The left Command and Control keys, with the device bits real ones
+      // carry (NX_DEVICELCMDKEYMASK, NX_DEVICELCTLKEYMASK), by which Flutter
+      // tells which one it is.
       let commandKey: UInt16 = 55
+      let controlKey: UInt16 = 59
       let leftCommand = NSEvent.ModifierFlags(
         rawValue: NSEvent.ModifierFlags.command.rawValue | 0x8)
-      let flags: NSEvent.ModifierFlags = command ? leftCommand : []
-      if command { send(.flagsChanged, leftCommand, "", commandKey) }
+      let leftControl = NSEvent.ModifierFlags(
+        rawValue: NSEvent.ModifierFlags.control.rawValue | 0x1)
+      let held: NSEvent.ModifierFlags = control ? leftControl : []
+      let flags = held.union(command ? leftCommand : [])
+      if control { send(.flagsChanged, held, "", controlKey) }
+      if command { send(.flagsChanged, flags, "", commandKey) }
       send(.keyDown, flags, characters, keyCode)
       send(.keyUp, flags, characters, keyCode)
-      if command { send(.flagsChanged, [], "", commandKey) }
+      if command { send(.flagsChanged, held, "", commandKey) }
+      if control { send(.flagsChanged, [], "", controlKey) }
     }
 
     static func menuItem(titled title: String, in menu: NSMenu?) -> (NSMenu, Int)? {

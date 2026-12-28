@@ -13165,6 +13165,39 @@ void main() {
     },
   );
 
+  testWidgets('on a Mac ⌘H is left to the app menu, which hides the app, '
+      'from a note and from Hidden Notes, and ⌃⌘H opens Hidden Notes', (
+    tester,
+  ) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    await notes.load();
+    notes.hide(notes.create(body: 'Private note').id);
+    notes.create(body: 'Visible note');
+    await pumpApp(tester, hiddenNotesGate: _HiddenGate());
+    expect(openNoteField(tester).focusNode.hasFocus, isTrue);
+
+    Future<bool> commandH() async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      final handled = await tester.sendKeyDownEvent(LogicalKeyboardKey.keyH);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.keyH);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await tester.pumpAndSettle();
+      return handled;
+    }
+
+    expect(await commandH(), isFalse, reason: 'the menu gets ⌘H');
+    expect(spaceTitle(tester), isNot('Hidden'));
+    expect(openNoteBody(tester), 'Visible note');
+
+    final hidden = shortcuts.bindingFor(ShortcutAction.toggleHiddenFolder)!;
+    expect(hidden.keycapLabel, '⌃⌘H');
+    await pressShortcut(tester, hidden);
+    expect(spaceTitle(tester), 'Hidden');
+    expect(await commandH(), isFalse, reason: 'the menu gets ⌘H');
+    expect(spaceTitle(tester), 'Hidden');
+  });
+
   testWidgets('Hidden shows no tabs, and leaving it brings the tabs back as '
       'they were (KAPY-129)', (tester) async {
     notes = NotesStore(store, now: noonClock());
