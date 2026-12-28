@@ -1981,7 +1981,7 @@ class _DayColumnList extends StatelessWidget {
           ),
           child: Padding(
             padding: EdgeInsets.fromLTRB(20, 14, 20, foot),
-            child: const _PlanHint(),
+            child: _PlanHint(nothing: args.eventsOn(day).isEmpty),
           ),
         ),
       ],
@@ -2067,7 +2067,11 @@ class _StepIntent extends Intent {
 /// A day with no task or note on it, as Day's list says so: what to drag
 /// onto it, and from where.
 class _PlanHint extends StatelessWidget {
-  const _PlanHint();
+  const _PlanHint({required this.nothing});
+
+  /// Whether nothing at all is on the day, meetings included, so it says
+  /// so; else it only says what to drag.
+  final bool nothing;
 
   /// Whether [day] has no task and no note to list, as [_DayLists] lists
   /// them.
@@ -2086,15 +2090,16 @@ class _PlanHint extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       spacing: 6,
       children: [
-        Text(
-          'Nothing on this day',
-          textAlign: TextAlign.center,
-          style: TextRole.control.inColor(
-            palette.textSecondary,
-            line: 17,
-            touch: false,
+        if (nothing)
+          Text(
+            'Nothing on this day',
+            textAlign: TextAlign.center,
+            style: TextRole.control.inColor(
+              palette.textSecondary,
+              line: 17,
+              touch: false,
+            ),
           ),
-        ),
         Text(
           'Drag a task from To plan onto an hour.',
           textAlign: TextAlign.center,
@@ -2131,9 +2136,9 @@ class _DayLists extends StatelessWidget {
         if (note.time == null) note,
     ];
     if (tasks.isEmpty && notes.isEmpty) {
-      return const Padding(
-        padding: EdgeInsets.only(top: 40),
-        child: Center(child: _PlanHint()),
+      return Padding(
+        padding: const EdgeInsets.only(top: 40),
+        child: Center(child: _PlanHint(nothing: args.eventsOn(day).isEmpty)),
       );
     }
     final hairline = AppHairline.of(context);

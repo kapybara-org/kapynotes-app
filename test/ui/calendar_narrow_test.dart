@@ -10,6 +10,8 @@ import 'package:kapy_notes/ui/chrome_capsule.dart' show RowEnd;
 import 'package:kapy_notes/ui/page_toolbar.dart' show PageToolbar;
 import 'package:material_ui/material_ui.dart';
 
+import '../calendar/agenda_fixtures.dart';
+import '../calendar/calendar_fakes.dart' show FakeCalendarTimes;
 import '../test_fonts.dart';
 import 'calendar_harness.dart';
 
@@ -273,12 +275,13 @@ void main() {
         WidgetTester tester,
         double width, {
         CalendarView view = CalendarView.day,
+        double height = 760,
       }) async {
         final (:memory, log: _, times: _) = await pumpCalendarPage(
           tester,
           source: await boardSource(tester),
           view: view,
-          size: Size(width, 760),
+          size: Size(width, height),
           sidebar: false,
           now: () => threePm,
         );
@@ -291,12 +294,15 @@ void main() {
           tester.getRect(key('calendar-day-hour-drop-$at'));
 
       /// That the list of [day] shows [at] o'clock, and with [before] a
-      /// little of the hour before it, else starts at it.
+      /// little of the hour before it, else starts at it; or, where the day
+      /// is too short to bring it up there and it shows from the top, opens
+      /// at the top, unless it must have [scrolled].
       void opensAt(
         WidgetTester tester,
         DateTime day,
         int at, {
         required bool before,
+        bool scrolled = false,
         String? why,
       }) {
         final view = tester.getRect(dayList(day));
@@ -318,6 +324,17 @@ void main() {
           reason: why,
         );
         expect(hour(tester, at).bottom, lessThan(view.bottom), reason: why);
+        if (!scrolled && position.pixels == 0) {
+          expect(
+            find.descendant(
+              of: dayList(day),
+              matching: find.text(day == calendarToday ? 'Today' : 'All day'),
+            ),
+            findsWidgets,
+            reason: '$why: the day\'s head shows',
+          );
+          return;
+        }
         if (before) {
           expect(hour(tester, at - 1).bottom, greaterThan(top), reason: why);
           expect(hour(tester, at).top, greaterThan(top), reason: why);
@@ -338,22 +355,59 @@ void main() {
         }
       }
 
-      for (final (width, scale) in const [
-        (400.0, 1.0),
-        (400.0, 2.0),
-        (600.0, 2.0),
-        (800.0, 2.0),
+      for (final (width, scale, height) in const [
+        (400.0, 1.0, 500.0),
+        (400.0, 2.0, 760.0),
+        (600.0, 2.0, 760.0),
+        (800.0, 2.0, 760.0),
       ]) {
-        testWidgets('${width.toInt()} wide at ${scale}x text, Day at 3 PM '
-            'opens at 3 PM, not at midnight', (t) async {
+        testWidgets('${width.toInt()} x ${height.toInt()} at ${scale}x text, '
+            'Day at 3 PM opens at 3 PM, not at midnight', (t) async {
           t.platformDispatcher.textScaleFactorTestValue = scale;
           addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
-          await at3(t, width);
+          await at3(t, width, height: height);
           expect(dayList(calendarToday), findsOneWidget);
-          opensAt(t, calendarToday, 15, before: true, why: '$width, ${scale}x');
+          opensAt(
+            t,
+            calendarToday,
+            15,
+            before: true,
+            scrolled: true,
+            why: '$width, ${scale}x',
+          );
           expect(t.takeException(), isNull);
         }, variant: onMac);
       }
+
+      testWidgets('a day too short to bring 3 PM up opens at its head, '
+          'where 3 PM already shows', (t) async {
+        await at3(t, 400);
+        final position = t
+            .state<ScrollableState>(
+              find
+                  .descendant(
+                    of: dayList(calendarToday),
+                    matching: find.byType(Scrollable),
+                  )
+                  .first,
+            )
+            .position;
+        expect(position.maxScrollExtent, greaterThan(0));
+        expect(position.pixels, 0);
+        final view = t.getRect(dayList(calendarToday));
+        expect(hour(t, 15).bottom, lessThanOrEqualTo(view.bottom));
+        expect(
+          t
+              .getRect(
+                find.descendant(
+                  of: dayList(calendarToday),
+                  matching: find.text('Today'),
+                ),
+              )
+              .top,
+          greaterThanOrEqualTo(view.top),
+        );
+      }, variant: onMac);
 
       testWidgets('600 wide at the default text keeps the grid, which '
           'shows 3 PM too', (t) async {
@@ -414,6 +468,39 @@ void main() {
         memory.pickOnPage(null);
         await t.pumpAndSettle();
         expect(hour(t, 15).top, moreOrLessEquals(left, epsilon: 0.5));
+      }, variant: onMac);
+
+      testWidgets('never scrolled, it stays at the hour it opened at as '
+          'the clock turns past the next', (t) async {
+        var now = threePm;
+        final (:memory, log: _, times: _) = await pumpCalendarPage(
+          t,
+          source: await boardSource(t),
+          size: const Size(400, 500),
+          sidebar: false,
+          now: () => now,
+        );
+        final opened = hour(t, 15).top;
+        now = DateTime(2026, 12, 10, 16, 5);
+        memory.setDivider(memory.divider);
+        await t.pump(const Duration(minutes: 1));
+        await t.pumpAndSettle();
+        expect(hour(t, 15).top, moreOrLessEquals(opened, epsilon: 0.5));
+      }, variant: onMac);
+
+      testWidgets('a day with meetings and no task or note only says what '
+          'to drag, never that nothing is on it', (t) async {
+        await pumpCalendarPage(
+          t,
+          source: await boardSource(t),
+          own: (agenda: agendaOf(), times: FakeCalendarTimes()),
+          size: const Size(400, 760),
+          sidebar: false,
+          now: () => threePm,
+        );
+        expect(find.text('Standup'), findsOneWidget);
+        expect(find.text('Drag a task from To plan onto an hour.'), findsOne);
+        expect(find.text('Nothing on this day'), findsNothing);
       }, variant: onMac);
 
       testWidgets('a day with no task or note says what to drag onto it, '

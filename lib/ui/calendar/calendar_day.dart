@@ -476,9 +476,10 @@ const int _dayStarts = 8;
 
 /// A day planned in place, opened as the page's grid opens: today at the
 /// hour now is in, with a little of the one before it ([before]), another
-/// day at its first hour of the morning. It keeps to that hour while what's
-/// on the day loads, until the person scrolls; from then on it's left where
-/// they put it.
+/// day at its first hour of the morning; or at the top, where that hour
+/// already shows there and the day can't scroll it up. It keeps to that
+/// hour while what's on the day loads, until the person scrolls; from then
+/// on it's left where they put it.
 class _Opening extends StatefulWidget {
   const _Opening({
     required this.hour,
@@ -499,6 +500,9 @@ class _Opening extends StatefulWidget {
 class _OpeningState extends State<_Opening> {
   final _scroll = ScrollController();
   final _hours = <int, BuildContext>{};
+
+  /// The hour it opened at, kept as the clock turns past it.
+  late final int _hour = widget.hour;
   bool _held = true;
   bool _placing = false;
 
@@ -515,13 +519,20 @@ class _OpeningState extends State<_Opening> {
 
   void _place() {
     if (!mounted || !_held || !_scroll.hasClients) return;
-    final at = _boxOf(widget.hour);
+    final at = _boxOf(_hour);
     if (at == null) return;
     final position = _scroll.position;
-    var offset = RenderAbstractViewport.of(at).getOffsetToReveal(at, 0).offset;
-    if (widget.before && widget.hour > 0) {
-      final room = _boxOf(widget.hour - 1)?.size.height ?? 0;
+    final top = RenderAbstractViewport.of(at).getOffsetToReveal(at, 0).offset;
+    var offset = top;
+    if (widget.before && _hour > 0) {
+      final room = _boxOf(_hour - 1)?.size.height ?? 0;
       offset -= math.min(room, position.viewportDimension / 4);
+    }
+    // A day too short to bring the hour up to where it belongs opens at its
+    // head where the hour shows from there, and at its end only where not.
+    if (offset > position.maxScrollExtent &&
+        top + at.size.height <= position.viewportDimension) {
+      offset = position.minScrollExtent;
     }
     offset = offset.clamp(position.minScrollExtent, position.maxScrollExtent);
     if ((offset - position.pixels).abs() < 0.5) return;
