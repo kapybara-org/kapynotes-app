@@ -348,6 +348,24 @@ void main() {
   });
 
   group('recording', () {
+    test('Still in the call? that can no longer be seen stops the recording, '
+        'as an unseen recording does', () {
+      fakeAsync((time) {
+        make(time);
+        unawaited(recorder.record(call: _zoom));
+        time.flushMicrotasks();
+        recorder.value = (recorder.value as Recording).copyWith(
+          stillThere: true,
+        );
+        time.flushMicrotasks();
+        expect(notifications.current!.title, 'Still in the call?');
+        notifications.switchOff();
+        time.flushMicrotasks();
+        expect(recorder.log, ['record', 'stop']);
+        dispose(time);
+      });
+    });
+
     test('nobody heard for a while: Still in the call?, with Stop and Keep '
         'recording, kept up as the recording is; Keep recording goes back to '
         'it', () {
