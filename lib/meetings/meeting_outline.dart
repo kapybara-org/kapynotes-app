@@ -125,7 +125,8 @@ class MeetingOutliner {
   /// Whether the words around [source] bear [text] out as a decision, or a
   /// to-do, asked of the model about that item alone: a device model writing
   /// a whole part up lists facts and ideas as either. Kept unless the answer
-  /// names one of those, and when the line can't be found.
+  /// names one of those, when the line can't be found, and when the model
+  /// can't answer: what the outline has written stays.
   Future<bool> _holds(
     List<_Line> lines,
     int? source,
@@ -146,29 +147,34 @@ class MeetingOutliner {
         '${lines[source + 1].who}: '
             '${_sentences(lines[source + 1].text).take(2).join(' ')}',
     ].join('\n');
-    final answer = await engine.answer(
-      model,
-      AnswerRequest(
-        question: decision
-            ? 'What is "$text" in these lines? A: a decision the people '
-                  'took, a choice proposed and accepted or said as the plan. '
-                  'B: a report of what happened, or a fact. C: an idea, an '
-                  'opinion or a suggestion. D: something left to decide later. '
-                  'Answer with the letter alone.'
-            : 'What is "$text" in these lines? A: something a person said '
-                  'they will do, or was asked to do. B: a report of what '
-                  'happened, or a fact. C: an idea, a wish or a suggestion '
-                  'nobody took on. Answer with the letter alone.',
-        notes: [
-          ReadNote(id: 'lines', title: 'Lines', text: said, edited: _now()),
-        ],
-        today: _now(),
-        ownInstructions:
-            'You check a meeting\'s write-up against its words. Answer with '
-            'one letter.',
-        answerTokens: 4,
-      ),
-    );
+    final String answer;
+    try {
+      answer = await engine.answer(
+        model,
+        AnswerRequest(
+          question: decision
+              ? 'What is "$text" in these lines? A: a decision the people '
+                    'took, a choice proposed and accepted or said as the plan. '
+                    'B: a report of what happened, or a fact. C: an idea, an '
+                    'opinion or a suggestion. D: something left to decide later. '
+                    'Answer with the letter alone.'
+              : 'What is "$text" in these lines? A: something a person said '
+                    'they will do, or was asked to do. B: a report of what '
+                    'happened, or a fact. C: an idea, a wish or a suggestion '
+                    'nobody took on. Answer with the letter alone.',
+          notes: [
+            ReadNote(id: 'lines', title: 'Lines', text: said, edited: _now()),
+          ],
+          today: _now(),
+          ownInstructions:
+              'You check a meeting\'s write-up against its words. Answer with '
+              'one letter.',
+          answerTokens: 4,
+        ),
+      );
+    } on AnswerFailure {
+      return true;
+    }
     return !RegExp(r'^\W*[BCD]\b').hasMatch(answer);
   }
 
@@ -235,7 +241,7 @@ class MeetingOutliner {
   }
 
   static List<String> _sentences(String text) => [
-    for (final sentence in text.split(RegExp(r'(?<=[.!?。？！])\s*')))
+    for (final sentence in text.split(RegExp(r'(?<=[.!?])\s+|(?<=[。？！])')))
       if (sentence.trim().isNotEmpty) sentence.trim(),
   ];
 

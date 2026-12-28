@@ -332,6 +332,83 @@ void main() {
       );
     });
 
+    test('keeps what it has written when a check can\'t be answered, and '
+        'keeps an item it finds no line for, with nobody named', () async {
+      final engine = ScriptedEngine([
+        _answer(
+          decisions: [
+            {'at': '0:00', 'text': 'Move the launch to the 22nd'},
+          ],
+          todos: [
+            {'text': 'Send the screenshots by Friday', 'who': 'Daniel'},
+            {'text': 'Renew the domain', 'who': 'Ann'},
+          ],
+        ),
+      ])..reply = (_) => throw const AnswerFailed('The model stopped.');
+      final outline = await MeetingOutliner(
+        engine: engine,
+        model: _device,
+      ).outline(about: _about, segments: call, durationMs: 60000);
+      expect(outline.summary, isNotEmpty);
+      expect(outline.decisions, hasLength(1));
+      expect(
+        {for (final todo in outline.todos) todo.t: todo.who},
+        {'Send the screenshots by Friday': 'Daniel', 'Renew the domain': null},
+      );
+    });
+
+    test(
+      'takes a name only as a word of the line, never inside another',
+      () async {
+        final outline =
+            await MeetingOutliner(
+              engine: ScriptedEngine([
+                _answer(
+                  todos: [
+                    {'text': 'Book the legal review', 'who': 'Ann'},
+                  ],
+                ),
+              ])..reply = (_) => 'A',
+              model: _device,
+            ).outline(
+              about: _about,
+              segments: _said([
+                (meetingOthers, 'The planning is done.'),
+                (meetingOthers, 'Someone should book the legal review.'),
+              ]),
+              durationMs: 60000,
+            );
+        expect(outline.todos.single.who, isNull);
+      },
+    );
+
+    test('reads a number with a point as one sentence', () async {
+      final outline =
+          await MeetingOutliner(
+            engine: ScriptedEngine([
+              _answer(
+                todos: [
+                  {
+                    'text': 'Send version 4.5 to the store tonight',
+                    'who': 'You',
+                  },
+                ],
+              ),
+            ])..reply = (_) => 'A',
+            model: _device,
+          ).outline(
+            about: _about,
+            segments: _said([
+              (
+                meetingOthers,
+                "Good. I'll send version 4.5 to the store tonight.",
+              ),
+            ]),
+            durationMs: 60000,
+          );
+      expect(outline.todos.single.who, 'The others');
+    });
+
     test('is the only one asked again: Kapy AI Cloud\'s outline is kept as '
         'written', () async {
       final engine = ScriptedEngine([written]);
