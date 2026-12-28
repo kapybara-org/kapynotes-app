@@ -11043,8 +11043,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _askOpen = true;
     _askOnBack = null;
     final about = note?.id ?? period?.label ?? '';
+    // Words a found note's Back brings back are that search's, there once.
+    final carried = words.isNotEmpty;
     final draft = _askDraft;
-    if (words.isEmpty && draft != null && draft.about == about) {
+    if (!carried && draft != null && draft.about == about) {
       words = draft.words;
     }
     FocusManager.instance.primaryFocus?.unfocus();
@@ -11083,7 +11085,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         onUpgrade: _kapyUpgrade,
         onFilesToNote: _kapyFilesToNote,
         onOpenNote: _openKapySource,
-        onWordsLeft: (left) => _askDraft = left.trim().isEmpty
+        onWordsLeft: (left) => _askDraft = carried || left.trim().isEmpty
             ? null
             : (about: about, words: left),
         matches: _askMatches,

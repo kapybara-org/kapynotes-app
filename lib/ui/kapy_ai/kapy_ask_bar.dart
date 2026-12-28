@@ -997,7 +997,8 @@ class KapyAskBox extends StatefulWidget {
   final ValueChanged<String>? onOpenNote;
 
   /// What the field holds as the box goes, for [words] the next time it
-  /// opens: empty once a question was sent, so only unsent words come back.
+  /// opens: empty once they were used, by a question sent or a note opened,
+  /// so only words put away unused come back.
   final ValueChanged<String>? onWordsLeft;
 
   /// Closes the box with what was chosen, or null to put it away.
@@ -1014,7 +1015,7 @@ class _KapyAskBoxState extends State<KapyAskBox> {
   final _matches = KapyAskMatches();
   bool _picking = false;
   bool _done = false;
-  bool _sent = false;
+  bool _used = false;
   bool _offline = false;
   late KapyNamedNote? _note = widget.kapyAi?.enabled ?? false
       ? widget.note
@@ -1064,7 +1065,7 @@ class _KapyAskBoxState extends State<KapyAskBox> {
 
   @override
   void dispose() {
-    widget.onWordsLeft?.call(_sent ? '' : _field.text);
+    widget.onWordsLeft?.call(_used ? '' : _field.text);
     _field.dispose();
     _focus.dispose();
     _attachments.dispose();
@@ -1079,7 +1080,7 @@ class _KapyAskBoxState extends State<KapyAskBox> {
   void _close([KapyAskOutcome? outcome]) {
     if (_done) return;
     _done = true;
-    _sent = outcome is KapyAskQuestion;
+    _used = outcome != null;
     _focus.unfocus();
     widget.onDone(outcome);
   }
