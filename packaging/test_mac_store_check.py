@@ -93,6 +93,17 @@ class CheckApp(unittest.TestCase):
         self.entitlements[loose] = {msc.SANDBOX: True, msc.INHERIT: True}
         self.check()
 
+    def test_the_keychain_group_is_the_site_copys(self):
+        self.entitlements[self.app] = {**SANDBOXED, "keychain-access-groups": ["96V66447C6."]}
+        self.refused("has keychain group ['96V66447C6.'], not ['96V66447C6.com.kapybara.kapynotes']")
+        self.entitlements[self.app] = {msc.SANDBOX: True}
+        self.refused("has keychain group None")
+
+    def test_an_unfilled_xcode_variable_is_refused(self):
+        self.entitlements[self.app] = {
+            **SANDBOXED, "keychain-access-groups": ["$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)"]}
+        self.refused("keeps an Xcode variable in its entitlements")
+
     def test_another_team_is_refused_unless_unsigned(self):
         with self.assertRaises(msc.Refused):
             msc.check_app(self.app, lambda p: SANDBOXED, signer_of=lambda p: "OTHER")

@@ -2,6 +2,9 @@
 #
 #   Actions -> Mac App Store -> Run workflow, from the branch to build
 #
+# A signed run has to start from a release/* branch: the store-release
+# environment hands its key to no other branch.
+#
 # With signed off (the default) it builds packaging/release.sh
 # mac-store-unsigned on GitHub's Mac: the Release-AppStore archive, signed ad
 # hoc with the Store's entitlements, in an unsigned installer. It needs no

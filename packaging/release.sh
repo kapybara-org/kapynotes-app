@@ -655,12 +655,24 @@ build_mac_store_unsigned() {
 
 # Inside out: each nested framework and library first, then the app with
 # AppStore.entitlements, so the export carries them and the check reads them.
+# codesign keeps the file's text as it is, and the export fills in only
+# $(AppIdentifierPrefix), so the variables are filled in here as Xcode would.
 sign_mac_store_ad_hoc() {
   local app="$1"
+  local bundle_id entitlements
+  bundle_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist")"
+  entitlements="$(mktemp -t kapy-appstore-entitlements)"
+  sed -e 's/\$(AppIdentifierPrefix)/96V66447C6./g' \
+    -e 's/\$(PRODUCT_BUNDLE_IDENTIFIER)/'"$bundle_id"'/g' \
+    "$ROOT/macos/Runner/AppStore.entitlements" > "$entitlements"
+  if grep -q '\$(' "$entitlements"; then
+    echo "error: AppStore.entitlements uses a variable release.sh doesn't fill in" >&2
+    exit 1
+  fi
   find "$app/Contents/Frameworks" -depth \( -name '*.framework' -o -name '*.dylib' \) \
     -exec codesign --force --sign - --timestamp=none {} \;
-  codesign --force --sign - --timestamp=none \
-    --entitlements "$ROOT/macos/Runner/AppStore.entitlements" "$app"
+  codesign --force --sign - --timestamp=none --entitlements "$entitlements" "$app"
+  rm -f "$entitlements"
 }
 
 build_mac_unsigned() {

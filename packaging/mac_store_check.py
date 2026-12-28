@@ -15,7 +15,10 @@
 #   needed, and no get-task-allow;
 # - the sandbox on every process it can start: the app itself, every nested
 #   app, extension, XPC service and login item, and every loose executable
-#   (which also inherits it).
+#   (which also inherits it);
+# - the site copy's keychain access group, TEAM_ID.BUNDLE_ID, so it finds the
+#   session and master key an earlier install stored, and no entitlement
+#   holding an Xcode variable nobody filled in.
 #
 # A signed package (the default) must be signed by an installer certificate
 # and the app by our team; --unsigned is for the CI build with no
@@ -38,6 +41,7 @@ APP_NAME = "Kapy Notes.app"
 SANDBOX = "com.apple.security.app-sandbox"
 INHERIT = "com.apple.security.inherit"
 MACH_LOOKUP = "com.apple.security.temporary-exception.mach-lookup.global-name"
+KEYCHAIN = "keychain-access-groups"
 PROCESS_BUNDLES = (".app", ".appex", ".xpc")
 MACHO_MAGIC = {
     b"\xfe\xed\xfa\xce", b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa\xcf",
@@ -120,6 +124,10 @@ def check_app(app, entitlements_of, unsigned=False, signer_of=None):
             problems.append(f"{rel} keeps a mach-lookup exception: {wanted[MACH_LOOKUP]}")
         if wanted.get("com.apple.security.get-task-allow"):
             problems.append(f"{rel} is signed with get-task-allow")
+        if "$(" in repr(wanted) or "${" in repr(wanted):
+            problems.append(f"{rel} keeps an Xcode variable in its entitlements")
+        if path == app and wanted.get(KEYCHAIN) != [f"{TEAM_ID}.{BUNDLE_ID}"]:
+            problems.append(f"{rel} has keychain group {wanted.get(KEYCHAIN)}, not ['{TEAM_ID}.{BUNDLE_ID}']")
         if not unsigned and signer_of is not None and signer_of(path) != TEAM_ID:
             problems.append(f"{rel} isn't signed by team {TEAM_ID}")
     if problems:
