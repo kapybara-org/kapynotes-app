@@ -2063,23 +2063,19 @@ void main() {
       expect(askRow, findsNothing);
     }
 
-    testWidgets('on a phone, Drawings\' field opens on the Drawings pill', (
-      tester,
-    ) async {
+    // A phone's Drawings finds through the ask bar's box; the regular
+    // layout's Drawings keeps its well.
+    testWidgets('on a touch screen\'s regular layout, Drawings\' field opens '
+        'on the Drawings pill', (tester) async {
       tripAndMap();
       await _pump(
         tester,
-        size: const Size(402, 874),
+        size: const Size(700, 1000),
         platform: TargetPlatform.iOS,
       );
-      final back = find.byKey(const ValueKey('note-back'));
-      if (back.evaluate().isNotEmpty) {
-        await tester.tap(back);
-        await tester.pumpAndSettle();
-      }
-      await tester.tap(find.byKey(const ValueKey('sidebar-menu')));
+      await tester.tap(find.byKey(const ValueKey('touch-rail-folders')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('sidebar-place-drawings')));
+      await tester.tap(find.byKey(const ValueKey('folders-drawings-tile')));
       await tester.pumpAndSettle();
       await searchFromField(tester);
       expect(
@@ -3555,15 +3551,32 @@ void main() {
       expect(words(tester), 'Search or ask Kapy');
     });
 
-    testWidgets("Drawings' field still names what it searches", (tester) async {
-      Finder well(String words) => find.descendant(
-        of: find.byKey(const ValueKey('sidebar-search-field')),
-        matching: find.text(words),
-      );
+    testWidgets('Drawings has no search well: the box finds a drawing by its '
+        'name and opens it, and its View opens the filters', (tester) async {
+      final drawing = notes.create(drawing: true);
+      notes.updateDrawing(drawing.id, NoteDrawing.empty, title: 'Sintra map');
       await pumpPhone(tester, folders: FolderStore(store));
       await tap(tester, find.byKey(const ValueKey('sidebar-menu')));
       await tap(tester, find.byKey(const ValueKey('sidebar-place-drawings')));
-      expect(well('Search drawings'), findsOneWidget);
+      expect(find.byType(SidebarSearchField), findsNothing);
+      expect(bar, findsOneWidget);
+
+      await tap(tester, bar);
+      await tap(tester, find.byKey(const ValueKey('kapy-ask-view')));
+      expect(box, findsNothing);
+      expect(find.byKey(const ValueKey('phone-filter-row')), findsOneWidget);
+
+      await tap(tester, bar);
+      await tester.enterText(field, 'sintra');
+      await tester.pumpAndSettle();
+      final row = find.descendant(
+        of: box,
+        matching: find.byKey(const ValueKey('command-menu-row-Sintra map')),
+      );
+      expect(row, findsOneWidget);
+      await tap(tester, row);
+      expect(box, findsNothing);
+      expect(find.byKey(const ValueKey('note-back')), findsOneWidget);
     });
 
     testWidgets('a build without Kapy AI has a bar that only searches', (

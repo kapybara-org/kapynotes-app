@@ -447,7 +447,18 @@ void main() {
     for (final mode in [AppearanceMode.dark, AppearanceMode.light]) {
       prefs.appearance = mode;
       await openNotebook('Clients');
-      await tap(find.byKey(const ValueKey('phone-add-notes')));
+      // Add notes is in the page's ···: the page's one search is the ask
+      // bar at its foot.
+      await tap(find.byKey(const ValueKey('page-list-more')));
+      await tap(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget.key is ValueKey<String> &&
+              (widget.key! as ValueKey<String>).value.startsWith(
+                'notebook-add-',
+              ),
+        ),
+      );
       expect(inSheet('Add notes to Clients'), findsOneWidget);
       expect(inSheet('Groceries'), findsOneWidget);
       expect(inSheet('Call with Arjun'), findsNothing);

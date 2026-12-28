@@ -4987,12 +4987,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// again on the way out.
   void _clearFilter() {
     _setShow(NotesShow.all);
-    setState(() {
-      _mediaFilter = NoteMedia.values.toSet();
-      _tagFilter = const TagFilter();
-      _when = NotesWhen.anyTime;
-    });
+    _clearNarrowing();
   }
+
+  /// Drops what narrows the list and keeps which notes it shows: a phone's
+  /// Archive, Hidden Notes and Recently deleted stay where they are.
+  void _clearNarrowing() => setState(() {
+    _mediaFilter = NoteMedia.values.toSet();
+    _tagFilter = const TagFilter();
+    _when = NotesWhen.anyTime;
+  });
 
   void _setWhen(NotesWhen when) => setState(() => _when = when);
 
@@ -7295,26 +7299,28 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     phone: phone,
   );
 
-  /// What narrows the list beside the rail, as one chip under its search
-  /// or before the View icon on a folder's page; null while nothing does.
-  /// A phone's Notes, while a filter narrows it and the filter row is put
-  /// away: "Filtered: …" under the title, which opens the row.
+  /// A phone's list, while a filter narrows it and the filter row is put
+  /// away: "Filtered: …" under the title, which opens the row; null while
+  /// nothing does. Archive, Hidden Notes and Recently deleted are pages of
+  /// their own there, which their titles name, so the chip leaves them out,
+  /// and Drawings has no media to narrow.
   Widget? _phoneFilterChip() {
+    final media = _space == LibrarySpace.drawings ? null : _mediaFilter;
     final tags = widget.tags == null ? null : _tagsNarrowed;
     if (!NotesFilterChip.shows(
-      show: _show,
-      media: _mediaFilter,
+      show: NotesShow.all,
+      media: media,
       tags: tags,
       when: _when,
     )) {
       return null;
     }
     return NotesFilterChip(
-      show: _show,
-      media: _mediaFilter,
+      show: NotesShow.all,
+      media: media,
       tags: tags,
       when: _when,
-      onClear: _clearFilter,
+      onClear: _clearNarrowing,
       onOpen: () => setState(() => _phoneFiltersOpen = true),
     );
   }
@@ -7537,6 +7543,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       case RevealSettingChoice(:final section, :final reveal, :final page):
         _showSettings(section: section, reveal: reveal, page: page);
       case SearchArchiveChoice(:final query):
+        // Archive holds notes no notebook does, so a phone finds there from
+        // Notes rather than from the notebook it was asked in.
+        if (_windowLayout == WindowLayout.phone) _leaveNotebooks();
         _showNotes(NotesShow.archive);
         setState(() => _archiveQuery = query);
       case AskKapyAiChoice(:final text):
@@ -10893,10 +10902,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
-  /// What the box's View or Filter names: Notes' filters and Tasks', and
-  /// none on Calendar or Folders, which have none.
+  /// What the box's View or Filter names: the filters of Notes' list, of a
+  /// notebook, Pinned, Drawings, Shared and Archive's pages, and Tasks', and
+  /// none on Calendar or the notebooks' tree, which have none.
   String? get _askViewLabel => switch (_phoneTab) {
-    PhoneTab.notes when !_foldersHeading => 'View',
+    PhoneTab.notes when !_foldersHeading || _phoneLevel != null => 'View',
     PhoneTab.tasks when _taskController != null => 'Filter',
     _ => null,
   };
@@ -11127,6 +11137,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         label: 'New drawing',
         icon: KapyIcons.penRounded,
       ),
+      if (_plusMakesNotebook)
+        const KapyMenuAction(
+          value: 'notebook',
+          label: 'New notebook',
+          icon: KapyIcons.folderAddOutlined,
+        ),
     ],
     onCreateAction: _createFromPhone,
     page: page,
@@ -11307,7 +11323,32 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         });
       case 'drawing':
         _createNote(drawing: true);
+      case 'notebook':
+        _newNotebookFromPlus();
     }
+  }
+
+  /// Whether the phone's + offers New notebook: on Notes' tab, at the top,
+  /// and in a notebook, inside it, while one more level can go there. Not
+  /// on Tasks, Calendar, Drawings or Shared, nor in Archive, Hidden Notes
+  /// or Recently deleted, whose notes no notebook holds.
+  bool get _plusMakesNotebook =>
+      widget.folders != null &&
+      _phoneTab == PhoneTab.notes &&
+      !_tasksMode &&
+      !_drawingsOnly &&
+      !_sharedPage &&
+      !_specialMode &&
+      (_phoneFolderShown?.depth ?? 0) < folderDepthMax;
+
+  /// New notebook from the +: in a notebook, one inside it, named in place
+  /// at the top of its page as its ··· has it; on Notes, one at the top,
+  /// named in the sidebar as its own New notebook has it.
+  void _newNotebookFromPlus() {
+    if (_phoneFolderShown case final folder?) {
+      return _nameOnPage(folder, SidebarNaming.create(parentId: folder.id));
+    }
+    _nameInSidebar(const SidebarNaming.create(parentId: null));
   }
 
   /// Shared on a phone: a page of Folders, reached from its tile, which its
@@ -11419,14 +11460,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final notes = tree ? _folderNotes : inFolder ?? _phoneHomeNotes;
     final page = (folder != null && !tree) || _drawingsOnly || _sharedPage;
     final pinnedPage = !folders && _showingPinnedOnly;
-    // A phone's Notes has no search well: the ask bar finds and asks, and
-    // its View opens the filters (KAP-1000).
-    final bare =
-        _windowLayout == WindowLayout.phone &&
-        _phoneHome &&
-        !page &&
-        !tree &&
-        !pinnedPage;
+    // A phone's pages have no search well: the ask bar at their foot finds
+    // and asks, and its View opens the filters (KAP-1000). The regular
+    // layout, with no bar, keeps its well.
+    final bar = _windowLayout == WindowLayout.phone;
     return Sidebar(
       key: _sharedPage
           ? const ValueKey('shared-page')
@@ -11493,7 +11530,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           : null,
       query: _archiveQuery,
       displayTime: widget.prefs.displayTime,
-      onSearch: bare
+      onSearch: bar
           ? () => unawaited(_openAskBox())
           : () => unawaited(_openCommandMenu(field: true)),
       onClearQuery: () => setState(() => _archiveQuery = ''),
@@ -11540,8 +11577,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       engine: widget.engines.engine,
       now: widget.notes.now,
       controls: tree ? null : _notesControls(_space, phone: true),
-      searchField: !bare,
-      filterChip: bare ? _phoneFilterChip() : null,
+      searchField: !bar,
+      filterChip: bar ? _phoneFilterChip() : null,
       waitingLine: _phoneHome && !page && !tree && !pinnedPage
           ? _waitingLine()
           : null,
