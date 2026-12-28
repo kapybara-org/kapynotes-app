@@ -42,8 +42,9 @@ class AskedSpan {
 ///   Hindi ("is hafte", "pichhle mahine", "इस साल");
 /// - today, tonight, yesterday, last night and tomorrow, "aaj" and "आज",
 ///   and "kal" and "कल", which are yesterday or tomorrow, so both;
-/// - a weekday after "on" or "last", or before "ko": the latest one, today
-///   included.
+/// - a weekday after "on" or before "ko": the coming one, today included,
+///   unless the question is put in the past ("did", "was", "kiya"); after
+///   "last", the latest one.
 ///
 /// When it names more than one, the first in this order wins.
 AskedSpan? askedSpan(
@@ -96,14 +97,17 @@ AskedSpan? askedSpan(
   DateTime week(int weeks) =>
       DateTime(weekStart.year, weekStart.month, weekStart.day + 7 * weeks);
   for (final (pattern, span) in <(RegExp, AskedSpan Function())>[
-    (_thisWeek, () => AskedSpan(weekStart, tomorrow, 'this week')),
+    (_thisWeek, () => AskedSpan(weekStart, week(1), 'this week')),
     (_lastWeek, () => AskedSpan(week(-1), weekStart, 'last week')),
     (_nextWeek, () => AskedSpan(week(1), week(2), 'next week')),
     (_pastWeek, () => AskedSpan(day(6), tomorrow, 'the last week')),
     (
       _thisMonth,
-      () =>
-          AskedSpan(DateTime(today.year, today.month), tomorrow, 'this month'),
+      () => AskedSpan(
+        DateTime(today.year, today.month),
+        DateTime(today.year, today.month + 1),
+        'this month',
+      ),
     ),
     (
       _lastMonth,
@@ -140,7 +144,12 @@ AskedSpan? askedSpan(
   }
   if (_onWeekday.firstMatch(words) case final match?) {
     final named = match.namedGroup('what') ?? match.namedGroup('ko');
-    final on = named == null ? null : _dayNamed(named, today);
+    final past = match.namedGroup('last') != null || _pastTense.hasMatch(words);
+    final on = named == null
+        ? null
+        : past
+        ? _dayNamed(named, today)
+        : _comingDay(named, today);
     if (on != null) return oneDay(on, _dayLabel(on, today));
   }
   return null;
@@ -233,8 +242,16 @@ final _since = _words(
 );
 final _sinceAfter = _words('(?<what>$_weekdayWords|$_dayAndMonth) (?:se|से)');
 final _onWeekday = _words(
-  '(?:on|last|this past|pichhle|पिछले) (?<what>$_weekdayWords)|'
+  '(?:on|(?<last>last|this past|pichhle|पिछले)) (?<what>$_weekdayWords)|'
   '(?<ko>$_weekdayWords) (?:ko|को)',
+);
+
+/// Words that put a question in the past: "What did I do on Friday?" is the
+/// Friday gone, "What do I have on Friday?" the one coming.
+final _pastTense = _words(
+  'did|was|were|had|went|happened|wrote|written|met|said|decided|'
+  'discussed|kiya|kiye|kiyaa|tha|thi|hua|hui|hue|gaya|gayi|likha|किया|किए|'
+  'था|थी|थे|हुआ|हुई|गया|गई|लिखा',
 );
 
 const _numberWords = {
@@ -309,6 +326,19 @@ int? _weekdayOf(String word) {
     if (names.contains(word)) return i + 1;
   }
   return null;
+}
+
+/// The weekday [what] names, the coming one, today included; or the date
+/// it names.
+DateTime? _comingDay(String what, DateTime today) {
+  if (_weekdayOf(what.trim()) case final weekday?) {
+    return DateTime(
+      today.year,
+      today.month,
+      today.day + (weekday - today.weekday) % 7,
+    );
+  }
+  return _date(what, today);
 }
 
 /// A weekday (the latest one, today included) or a date that [what] names.
