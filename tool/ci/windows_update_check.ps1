@@ -94,7 +94,9 @@ function Installed-Exe {
 $silent = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
 
 Write-Host '=== 1. 1.39.1 installed silently (its [Run] entry starts it)'
-$setup = Start-Process -FilePath $Old -ArgumentList $silent -PassThru -Wait
+# Start-Process -Wait would also wait for the app its [Run] entry starts.
+$setup = Start-Process -FilePath $Old -ArgumentList $silent -PassThru
+if (-not $setup.WaitForExit(300000)) { Write-Host 'RESULT first installer still running after 5 minutes' }
 Write-Host "installer exit $($setup.ExitCode)"
 $exe = Installed-Exe
 Write-Host "installed: $exe, $((Get-Item $exe).VersionInfo.ProductVersion)"
