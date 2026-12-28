@@ -9796,6 +9796,21 @@ void main() {
     );
   });
 
+  testWidgets('in a window too short for it, Settings comes up over the '
+      "top of the page's New, so none of New shows above it", (tester) async {
+    await pumpApp(tester, size: const Size(1100, 700));
+    final dialog = find.byKey(const ValueKey('settings-dialog-content'));
+    final create = find.byKey(const ValueKey('page-new'));
+    expect(create, findsOneWidget);
+    await openSettings(tester);
+
+    expect(
+      tester.getRect(dialog).top,
+      lessThanOrEqualTo(tester.getRect(create).top),
+    );
+    expect(tester.getRect(dialog).height, 700 - 32);
+  });
+
   testWidgets('note actions fade in inside a sidebar that can hold them', (
     tester,
   ) async {

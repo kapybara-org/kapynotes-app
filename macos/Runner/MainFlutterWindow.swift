@@ -18,8 +18,7 @@ class MainFlutterWindow: NSWindow {
   private var windowPinChannel: FlutterMethodChannel?
   private var systemRegionChannel: FlutterMethodChannel?
   private var appleImportChannel: FlutterMethodChannel?
-  private var fileMenu: FileMenu?
-  private var viewMenu: ViewMenu?
+  private var menuBar: MenuBar?
   private var contrastChannel: FlutterMethodChannel?
   private var reduceTransparencyChannel: FlutterMethodChannel?
   private var updaterChannel: FlutterMethodChannel?
@@ -130,8 +129,7 @@ class MainFlutterWindow: NSWindow {
     appleImportChannel = AppleImport.register(
       with: flutterViewController.engine.binaryMessenger
     )
-    fileMenu = FileMenu(messenger: flutterViewController.engine.binaryMessenger)
-    viewMenu = ViewMenu(messenger: flutterViewController.engine.binaryMessenger)
+    menuBar = MenuBar(messenger: flutterViewController.engine.binaryMessenger)
     contrastChannel = ContrastSetting.register(
       with: flutterViewController.engine.binaryMessenger
     )
