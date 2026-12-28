@@ -7964,8 +7964,8 @@ void main() {
       expect(dayPageNote('Standup notes'), findsOneWidget);
     });
 
-    testWidgets("a day's heading in the list picks that day, as the week's "
-        'own day does: its notes come up and the week moves to it (KAPY-153)', (
+    testWidgets("a day's date in the list is words: a click on it changes "
+        'neither the list, the tabs nor the day picked (KAP-1048)', (
       tester,
     ) async {
       final days = NoteDayStore(store);
@@ -7974,59 +7974,56 @@ void main() {
       Finder heading(int date) => dayDate(date);
       DateTime? picked() =>
           tester.widget<DayNavigator>(find.byType(DayNavigator)).picked;
+      ScrollPosition list() => tester
+          .state<ScrollableState>(
+            find
+                .ancestor(of: heading(17), matching: find.byType(Scrollable))
+                .first,
+          )
+          .position;
+      final semantics = tester.ensureSemantics();
       expect(
         tester.getSemantics(heading(17)),
         isSemantics(
-          isButton: true,
-          hasTapAction: true,
+          isHeader: true,
+          isButton: false,
+          hasTapAction: false,
           label: 'Tuesday, 17 November, 1 note',
+          hint: '',
         ),
       );
+      semantics.dispose();
 
-      // A later day's heading over the list picks it too.
+      Future<void> clickChangesNothing(Finder date) async {
+        final day = picked();
+        final tabs = tabTitles(tester);
+        final body = openNoteBody(tester);
+        final at = list().pixels;
+        await tester.tap(
+          find.descendant(of: date, matching: find.byType(Text)).first,
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pumpAndSettle();
+        expect(picked(), day);
+        expect(tabTitles(tester), tabs);
+        expect(openNoteBody(tester), body);
+        expect(list().pixels, at);
+      }
+
+      await clickChangesNothing(heading(17));
+      expect(outlined(tester), [19]);
+      await clickChangesNothing(heading(18));
+
+      // A later day's heading over the list, there while it is picked, is
+      // words too.
       days.setDay('October plan', DateTime(2026, 11, 21));
       await tester.pumpAndSettle();
       await pick(tester, 21);
       final later = find.byKey(const ValueKey('sidebar-group-picked-later'));
-      expect(tester.widget<NotesGroupHeading>(later).onTap, isNotNull);
-
-      await tap(tester, heading(17));
-      expect(picked(), DateTime(2026, 11, 17));
-      expect(tabTitles(tester), ['Pricing ideas']);
-      expect(openNoteBody(tester), 'Pricing ideas');
-      expect(lit(tester), ['Pricing ideas']);
-      expect(outlined(tester), [17]);
-
-      await tap(tester, heading(18));
-      expect(picked(), DateTime(2026, 11, 18));
-      expect(tabTitles(tester), ['Standup notes']);
-      expect(outlined(tester), [18]);
-
-      // The day shown, its tabs on screen, stays as it is.
-      await tap(tester, find.widgetWithText(NoteRow, 'Pricing ideas'));
-      expect(tabTitles(tester), ['Pricing ideas']);
-      await tap(tester, heading(17));
-      expect(tabTitles(tester), ['Pricing ideas']);
-
-      // Grouped by tag or A to Z, no heading is a day's.
-      for (final grouping in [NotesGrouping.byTag, NotesGrouping.aToZ]) {
-        prefs.notesGrouping = grouping;
-        await tester.pumpAndSettle();
-        expect(
-          find.byWidgetPredicate(
-            (widget) =>
-                widget is NotesGroupHeading &&
-                '${widget.key}'.contains('day-heading-'),
-          ),
-          findsNothing,
-        );
-        expect(
-          tester
-              .widgetList<PickDayHeading>(find.byType(PickDayHeading))
-              .where((heading) => heading.onTap != null),
-          isEmpty,
-        );
-      }
+      expect(later, findsOneWidget);
+      await clickChangesNothing(later);
+      await clickChangesNothing(heading(17));
+      expect(picked(), DateTime(2026, 11, 21));
     });
 
     testWidgets("a day picked brings its heading, whole, to the list's top, "

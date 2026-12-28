@@ -8640,7 +8640,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                           id != _selectedId &&
                           widget.notes.changedElsewhere(id),
                       pickedLater: _pickedLater,
-                      onPickDay: pageDate == null ? null : _pickDay,
                       revealId: _pickedDayReveal,
                       when: _when,
                       onWhenChanged: _setWhen,

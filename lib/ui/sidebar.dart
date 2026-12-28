@@ -194,7 +194,6 @@ class Sidebar extends StatelessWidget {
     this.openDay,
     this.changedElsewhere,
     this.pickedLater,
-    this.onPickDay,
     this.revealId,
     this.onOpenInNewTab,
     this.onOpenSelectedInNewTab,
@@ -313,10 +312,6 @@ class Sidebar extends StatelessWidget {
   /// until their day: shown under that day's heading over the list while the
   /// day stays picked.
   final ({DateTime day, List<Note> notes})? pickedLater;
-
-  /// Picks a day from its heading in the list, with the notes under it, as
-  /// the page's week does. Null leaves the headings labels.
-  final void Function(DateTime day, List<Note> notes)? onPickDay;
 
   /// The note whose row scrolls into view as it comes to this, as a day
   /// picked in the week names the first of its notes.
@@ -2155,7 +2150,6 @@ extension on Sidebar {
                     if (day == openDay) 'selected day',
                     '${notes.length} ${notes.length == 1 ? 'note' : 'notes'}',
                   ].join(', '),
-                  onTap: _pickDayOf(day, notes),
                 ),
                 notes,
               ),
@@ -2339,10 +2333,7 @@ extension on Sidebar {
                     'recap-heading-day-${day.year}-${day.month}-${day.day}',
                   ),
                   axis: axis,
-                  title: PickDayHeading(
-                    onTap: _pickDayOf(day, notes),
-                    child: dayTitle(day),
-                  ),
+                  title: dayTitle(day),
                 ),
                 notes,
               ),
@@ -2570,7 +2561,6 @@ extension on Sidebar {
                 today: dayShown(now(), displayTime),
               ).$1,
               strong: day == openDay,
-              onTap: _pickDayOf(day, notes),
             ),
             notes,
           ),
@@ -2601,10 +2591,6 @@ extension on Sidebar {
               label: group.label,
               detail: group.detail,
               strong: group.day != null && group.day == openDay,
-              onTap: switch (group.day) {
-                final day? => _pickDayOf(day, group.notes),
-                null => null,
-              },
             ),
             group.notes,
           ),
@@ -2615,13 +2601,6 @@ extension on Sidebar {
 
     return _fading(context, _list(rows, revealAt: revealAt));
   }
-
-  /// What clicking [day]'s heading does: picks it, with [notes] under it.
-  VoidCallback? _pickDayOf(DateTime day, List<Note> notes) =>
-      switch (onPickDay) {
-        final pick? => () => pick(day, notes),
-        null => null,
-      };
 
   /// How far under the list's top its first heading sits: past the list's
   /// own room, and the room a first heading has over it.
