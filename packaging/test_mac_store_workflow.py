@@ -31,6 +31,16 @@ class MacStoreWorkflow(unittest.TestCase):
             self.assertNotIn(word, package)
         self.assertIn("packaging/release.sh mac-store-unsigned", package)
 
+    def test_the_signed_build_masks_each_encoded_define(self):
+        package = job("package")
+        loop = re.search(r"for name in ([A-Z_ ]+); do\n(.*?)done", package, re.S)
+        self.assertIsNotNone(loop, "the public log must not show a define in base64")
+        self.assertEqual(loop.group(1).split(),
+                         ["KAPYNOTES_GOOGLE_CLIENT_ID", "KAPYNOTES_GOOGLE_CLIENT_SECRET", "KAPYNOTES_MICROSOFT_CLIENT_ID"])
+        self.assertIn("::add-mask::", loop.group(2))
+        self.assertIn("base64", loop.group(2))
+        self.assertLess(package.index("::add-mask::"), package.index("packaging/release.sh mac-store\n"))
+
     def test_the_upload_needs_signed_upload_and_the_approval(self):
         upload = job("upload")
         self.assertIn("if: ${{ inputs.signed && inputs.upload }}", upload)

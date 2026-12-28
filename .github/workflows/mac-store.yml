@@ -125,6 +125,13 @@ jobs:
           FLUTTER="$(command -v flutter)"
           export FLUTTER
           if [[ "$SIGNED" == true ]]; then
+            # xcodebuild prints DART_DEFINES, each define base64-encoded, which
+            # GitHub's own masking misses; the repository and its logs are public.
+            for name in KAPYNOTES_GOOGLE_CLIENT_ID KAPYNOTES_GOOGLE_CLIENT_SECRET KAPYNOTES_MICROSOFT_CLIENT_ID; do
+              if [[ -n "${!name:-}" ]]; then
+                echo "::add-mask::$(printf '%s=%s' "$name" "${!name}" | base64 | tr -d '\n')"
+              fi
+            done
             export XCODE_AUTH_KEY_PATH="$KEY_DIR/AuthKey_$XCODE_AUTH_KEY_ID.p8"
             packaging/release.sh mac-store
             pkg="$(ls build/release/KapyNotes-*-macappstore.pkg)"
