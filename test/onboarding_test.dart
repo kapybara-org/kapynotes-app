@@ -1003,6 +1003,40 @@ void main() {
       );
     });
 
+    testWidgets("Make it yours' phone shows its note down to the total with "
+        'room under it, or is left out, at every height (KAP-1049)', (
+      tester,
+    ) async {
+      tester.view.padding = const FakeViewPadding(top: 20);
+      tester.view.viewPadding = const FakeViewPadding(top: 20);
+      final picture = find.byKey(const ValueKey('onboarding-picture'));
+      final shown = <double>[];
+      for (final height in [for (var h = 560.0; h <= 760; h += 10) h, 667.0]) {
+        // A new app each time, not the last one carried on.
+        await tester.pumpWidget(const SizedBox());
+        final store = MemoryStore();
+        await _launch(
+          tester,
+          store,
+          size: Size(375, height),
+          platform: TargetPlatform.iOS,
+          account: _signedOut(store, purchases: FakePurchaseStore()),
+          kapyAi: FakeKapyAi(),
+        );
+        await _tap(tester, _primary);
+        expect(find.byType(AppearanceModes), findsOneWidget);
+        if (picture.evaluate().isEmpty) continue;
+        shown.add(height);
+        expect(
+          tester.getRect(find.text('22.89').last).bottom,
+          lessThanOrEqualTo(tester.getRect(picture).bottom - 8),
+          reason: '375 x $height',
+        );
+      }
+      expect(shown, contains(667), reason: 'an iPhone SE keeps it');
+      expect(shown, isNot(contains(620)), reason: 'too short to keep it');
+    });
+
     testWidgets("on a short phone Pro's picture gives way, so the price, "
         'the trial and the row with Terms show whole; a tall one keeps it '
         'whole (KAP-1049)', (tester) async {
