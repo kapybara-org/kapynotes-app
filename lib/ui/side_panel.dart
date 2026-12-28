@@ -6,7 +6,6 @@ import '../core/theme.dart';
 import '../core/window_chrome.dart';
 import '../core/toast.dart';
 import 'glass_motion.dart';
-import 'page_toolbar.dart' show PageToolbar;
 import 'split_view.dart' show PageStart;
 import 'window_pane.dart';
 
@@ -77,6 +76,32 @@ class SidePanelDock extends StatefulWidget {
   static double coveredOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_PaneOver>()?.right ?? 0;
 
+  /// How much of the right of the page that holds [context] an open pane
+  /// lying over it under the first line of a row across the window covers,
+  /// with its margin, once it has slid in: what a second line of the row
+  /// loses to it. 0 where none does.
+  static double coveredUnderRowOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_PaneOver>()?.underRow ?? 0;
+
+  /// Tells every pane over the page that holds [context] how much of the
+  /// window's top a row across it needs clear of them: [height] where the
+  /// row's second line holds what can't go anywhere else, as the way to
+  /// the list, and 0 where its first line is all it needs. A pane under the
+  /// row then starts under that much of it (KAP-1038).
+  static void keepRowClear(BuildContext context, double height) {
+    final kept = <ValueNotifier<double>>[];
+    context.visitAncestorElements((element) {
+      if (element.widget case _RowKept(:final notifier)) kept.add(notifier);
+      return true;
+    });
+    if (kept.every((notifier) => notifier.value == height)) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      for (final notifier in kept) {
+        notifier.value = height;
+      }
+    });
+  }
+
   /// Whether what [context] holds lies over the page, on the floating card's
   /// well, rather than in a column of its own.
   static bool floats(BuildContext context) =>
@@ -122,9 +147,14 @@ class _SidePanelDockState extends State<SidePanelDock>
   /// Whether the window has just come: a pane open at once takes its place.
   bool _settling = true;
 
+  /// How much of the window's top the row across it needs kept clear of a
+  /// pane under it: see [SidePanelDock.keepRowClear].
+  final _rowKept = ValueNotifier<double>(0);
+
   @override
   void initState() {
     super.initState();
+    _rowKept.addListener(_rowKeptChanged);
     GlassMotion.afterFirstFrames(() => _settling = false);
     _springs.springs.add(_open);
   }
@@ -151,8 +181,13 @@ class _SidePanelDockState extends State<SidePanelDock>
     _springs.wake();
   }
 
+  void _rowKeptChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
+    _rowKept.dispose();
     _springs.dispose();
     super.dispose();
   }
@@ -310,14 +345,23 @@ class _SidePanelDockState extends State<SidePanelDock>
             (1 - math.max(0.0, _open.value)) * (paneWidth + WindowPane.inset);
         final covered = math.max(0.0, paneWidth + WindowPane.inset - slid);
         final top = underRow
-            ? AppControlMetrics.scaleBar(context, PageToolbar.height)
+            ? math.max(
+                AppControlMetrics.scaleBar(context, WindowChrome.rowHeight),
+                _rowKept.value,
+              )
             : WindowChrome.captionHeight + WindowPane.inset;
         final page = _PaneOver(
           right: math.max(
             underRow ? 0.0 : covered,
             SidePanelDock.coveredOf(context),
           ),
-          child: widget.child,
+          underRow: math.max(
+            underRow && widget.panel != null
+                ? paneWidth + WindowPane.inset
+                : 0.0,
+            SidePanelDock.coveredUnderRowOf(context),
+          ),
+          child: _RowKept(notifier: _rowKept, child: widget.child),
         );
         return Stack(
           fit: StackFit.expand,
@@ -428,12 +472,27 @@ class _PaneComing extends InheritedWidget {
 }
 
 class _PaneOver extends InheritedWidget {
-  const _PaneOver({required this.right, required super.child});
+  const _PaneOver({
+    required this.right,
+    required this.underRow,
+    required super.child,
+  });
 
   final double right;
+  final double underRow;
 
   @override
-  bool updateShouldNotify(_PaneOver oldWidget) => right != oldWidget.right;
+  bool updateShouldNotify(_PaneOver oldWidget) =>
+      right != oldWidget.right || underRow != oldWidget.underRow;
+}
+
+class _RowKept extends InheritedWidget {
+  const _RowKept({required this.notifier, required super.child});
+
+  final ValueNotifier<double> notifier;
+
+  @override
+  bool updateShouldNotify(_RowKept oldWidget) => false;
 }
 
 class _Floating extends InheritedWidget {

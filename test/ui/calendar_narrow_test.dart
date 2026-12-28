@@ -350,4 +350,55 @@ void main() {
       }
     }
   });
+  testWidgets('400 wide, a Month day with more than its cell holds shows '
+      'what fits and counts the rest on one line, cutting nothing', (
+    tester,
+  ) async {
+    final cell = key(
+      'calendar-month-day-${calendarToday.month}-${calendarToday.day}',
+    );
+    final more = find.descendant(
+      of: cell,
+      matching: find.textContaining(RegExp(r'^\+\d+( more)?$')),
+    );
+
+    /// The day's lines shown, and the count under them.
+    (int, int) shown() {
+      final texts = find.descendant(of: cell, matching: find.byType(Text));
+      final count = tester.widget<Text>(more).data!;
+      return (
+        texts.evaluate().length - 2,
+        int.parse(count.split(' ').first.substring(1)),
+      );
+    }
+
+    final seen = <double, (int, int)>{};
+    for (final height in [1000.0, 760.0, 600.0]) {
+      await narrow(tester, 400, view: CalendarView.month, height: height);
+      expect(tester.takeException(), isNull, reason: '$height tall');
+      expect(more, findsOneWidget, reason: '$height tall');
+      final day = tester.getRect(cell);
+      final count = tester.getRect(more);
+      expect(
+        count.bottom,
+        lessThanOrEqualTo(day.bottom),
+        reason: '$height tall: the count at $count, the day at $day',
+      );
+      expect(count.height, lessThan(20), reason: '$height tall: one line');
+      // A screen reader hears the words, even where only "+n" is drawn.
+      final drawn = tester.widget<Text>(more);
+      expect(
+        drawn.semanticsLabel,
+        '${drawn.data!.split(' ').first.substring(1)} more',
+        reason: '$height tall',
+      );
+      seen[height] = shown();
+    }
+    final (tallLines, tallMore) = seen[1000]!;
+    expect(tallLines, 4);
+    for (final MapEntry(key: height, value: (lines, rest)) in seen.entries) {
+      expect(lines + rest, tallLines + tallMore, reason: '$height tall');
+    }
+    expect(seen[600]!.$1, lessThan(4));
+  }, variant: onMac);
 }

@@ -510,7 +510,7 @@ class KapyAiModelButton extends StatelessWidget {
                       maxLines: wraps ? null : 1,
                       overflow: wraps
                           ? TextOverflow.visible
-                          : TextOverflow.ellipsis,
+                          : TextOverflow.clip,
                       style: style,
                     ),
                   ),
