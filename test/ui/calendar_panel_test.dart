@@ -484,7 +484,9 @@ void main() {
       addTearDown(source.dispose);
       await panel(tester, source: source);
       expect(key('calendar-panel-intro'), findsOneWidget);
-      await tester.tap(key('calendar-intro-close'));
+      final close = key('calendar-intro-close');
+      expect(tester.getSize(close), const Size(28, 28));
+      await tester.tapAt(tester.getCenter(close) + const Offset(11, 11));
       await tester.pumpAndSettle();
       expect(key('calendar-panel-intro'), findsNothing);
       expect(source.prefs.panelIntroSeen, isTrue);

@@ -1313,11 +1313,7 @@ class CalendarIntro extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Expanded(child: title),
-        SizedBox(
-          width: style.forPhone ? 24 : 20,
-          height: style.forPhone ? 24 : 18,
-          child: OverflowBox(maxWidth: 44, maxHeight: 44, child: close),
-        ),
+        SizedBox(width: style.forPhone ? 24 : 20),
       ],
     );
     final problem = source.connecting == null ? source.connectProblem : null;
@@ -1334,65 +1330,90 @@ class CalendarIntro extends StatelessWidget {
       ),
     );
     if (!style.forPhone) {
-      return Container(
-        key: const ValueKey('calendar-panel-intro'),
-        padding: const EdgeInsets.fromLTRB(16, 20, 16, 18),
-        decoration: BoxDecoration(
-          border: Border(
-            bottom: BorderSide(
-              color: palette.separator,
-              width: AppHairline.of(context),
-            ),
-          ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            head,
-            const SizedBox(height: 6),
-            line,
-            const SizedBox(height: 14),
-            buttons.first,
-            if (buttons.length > 1) ...[
-              const SizedBox(height: 8),
-              Wrap(spacing: 8, runSpacing: 8, children: buttons.sublist(1)),
-            ],
-            const SizedBox(height: 12),
-            only,
-          ],
-        ),
-      );
-    }
-    return Container(
-      key: const ValueKey('calendar-panel-intro'),
-      margin: EdgeInsets.fromLTRB(style.inset - 2, 16, style.inset - 2, 6),
-      padding: const EdgeInsets.fromLTRB(18, 18, 18, 18),
-      decoration: BoxDecoration(
-        color: palette.cardBackground,
-        borderRadius: BorderRadius.circular(AppRadii.card),
-        boxShadow: listCardEdge(palette),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      return Stack(
         children: [
-          head,
-          const SizedBox(height: 6),
-          line,
-          const SizedBox(height: 16),
-          buttons.first,
-          if (buttons.length > 1) ...[
-            const SizedBox(height: 8),
-            Row(
-              spacing: 8,
+          Container(
+            key: const ValueKey('calendar-panel-intro'),
+            padding: const EdgeInsets.fromLTRB(16, 20, 16, 18),
+            decoration: BoxDecoration(
+              border: Border(
+                bottom: BorderSide(
+                  color: palette.separator,
+                  width: AppHairline.of(context),
+                ),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                for (final button in buttons.skip(1)) Expanded(child: button),
+                head,
+                const SizedBox(height: 6),
+                line,
+                const SizedBox(height: 14),
+                buttons.first,
+                if (buttons.length > 1) ...[
+                  const SizedBox(height: 8),
+                  Wrap(spacing: 8, runSpacing: 8, children: buttons.sublist(1)),
+                ],
+                const SizedBox(height: 12),
+                only,
               ],
             ),
-          ],
-          const SizedBox(height: 14),
-          only,
+          ),
+          Positioned(
+            top: 15,
+            right: 12,
+            child: SizedBox.square(
+              dimension: style.forPhone ? 44 : 28,
+              child: close,
+            ),
+          ),
         ],
-      ),
+      );
+    }
+    return Stack(
+      children: [
+        Container(
+          key: const ValueKey('calendar-panel-intro'),
+          margin: EdgeInsets.fromLTRB(style.inset - 2, 16, style.inset - 2, 6),
+          padding: const EdgeInsets.fromLTRB(18, 18, 18, 18),
+          decoration: BoxDecoration(
+            color: palette.cardBackground,
+            borderRadius: BorderRadius.circular(AppRadii.card),
+            boxShadow: listCardEdge(palette),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              head,
+              const SizedBox(height: 6),
+              line,
+              const SizedBox(height: 16),
+              buttons.first,
+              if (buttons.length > 1) ...[
+                const SizedBox(height: 8),
+                Row(
+                  spacing: 8,
+                  children: [
+                    for (final button in buttons.skip(1))
+                      Expanded(child: button),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 14),
+              only,
+            ],
+          ),
+        ),
+        Positioned(
+          top: 16 + 8,
+          right: style.inset - 2 + 8,
+          child: SizedBox.square(
+            dimension: style.forPhone ? 44 : 28,
+            child: close,
+          ),
+        ),
+      ],
     );
   }
 }

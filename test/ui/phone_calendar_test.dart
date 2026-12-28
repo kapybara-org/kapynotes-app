@@ -499,7 +499,8 @@ void main() {
               .right,
         ),
       );
-      await tester.tap(close);
+      // Near its edge, as well as at its centre, the 44 pt takes the tap.
+      await tester.tapAt(tester.getCenter(close) + const Offset(0, 18));
       await tester.pumpAndSettle();
       expect(find.text('See your meetings here'), findsNothing);
       expect(first.prefs.panelIntroSeen, isTrue);
