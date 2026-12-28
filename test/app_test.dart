@@ -30,6 +30,7 @@ import 'package:kapy_notes/core/status_bar.dart';
 import 'package:kapy_notes/core/editor_font.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/core/toast.dart';
+import 'package:kapy_notes/ui/command_menu.dart';
 import 'package:kapy_notes/data/usage_counts.dart';
 import 'package:kapy_notes/data/auto_titles.dart';
 import 'package:kapy_notes/data/blob_store.dart';
@@ -13242,6 +13243,84 @@ void main() {
     await tester.pump();
     expect(peek, findsNothing);
   });
+
+  for (final width in [400.0, 900.0, 1280.0]) {
+    testWidgets('no notice lies over Quick find at ${width.toInt()} wide: '
+        "Focus mode's waits, its time paused, and comes back with its Undo, "
+        'and one that comes while Quick find is open waits too', (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      Toast.debugAnimateLifetimeInTests = true;
+      addTearDown(() => Toast.debugAnimateLifetimeInTests = false);
+      await notes.load();
+      notes.create(body: 'Lisbon trip\nFlights 420');
+      await pumpApp(tester, size: Size(width, 760));
+      final notice = find.byKey(const ValueKey('toast-surface'));
+      final quickFind = find.byType(CommandMenu);
+
+      /// Pumps for [time] a frame at a time, and at every frame no notice
+      /// on screen overlaps Quick find.
+      Future<void> watch(Duration time) async {
+        const frame = Duration(milliseconds: 100);
+        for (var gone = Duration.zero; gone < time; gone += frame) {
+          await tester.pump(frame);
+          if (notice.hitTestable().evaluate().isEmpty) continue;
+          if (quickFind.evaluate().isEmpty) continue;
+          expect(
+            tester.getRect(notice).overlaps(tester.getRect(quickFind)),
+            isFalse,
+            reason: 'a notice over Quick find at $gone',
+          );
+        }
+      }
+
+      await pressShortcut(
+        tester,
+        shortcuts.bindingFor(ShortcutAction.focusMode)!,
+        settle: false,
+      );
+      await watch(const Duration(milliseconds: 300));
+      expect(prefs.focusMode, isTrue);
+      expect(notice.hitTestable(), findsOneWidget);
+
+      await pressShortcut(
+        tester,
+        shortcuts.bindingFor(ShortcutAction.findNotes)!,
+        settle: false,
+      );
+      await watch(const Duration(seconds: 1));
+      expect(quickFind, findsOneWidget);
+      expect(notice.hitTestable(), findsNothing);
+      // Longer than the notice has, which stands still meanwhile.
+      await watch(Toast.actionLifetime + const Duration(seconds: 2));
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await watch(const Duration(seconds: 1));
+      expect(quickFind, findsNothing);
+      expect(prefs.focusMode, isTrue);
+      expect(notice.hitTestable(), findsOneWidget);
+      await tester.tap(find.text('Undo').hitTestable());
+      await watch(const Duration(milliseconds: 300));
+      expect(prefs.focusMode, isFalse, reason: 'its Undo still works');
+
+      await pressShortcut(
+        tester,
+        shortcuts.bindingFor(ShortcutAction.findNotes)!,
+        settle: false,
+      );
+      await watch(const Duration(seconds: 1));
+      Toast.show(tester.element(quickFind), 'Copied');
+      await watch(const Duration(seconds: 1));
+      expect(notice.hitTestable(), findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await watch(const Duration(seconds: 1));
+      expect(quickFind, findsNothing);
+      expect(find.text('Copied').hitTestable(), findsOneWidget);
+      await watch(Toast.plainLifetime + const Duration(seconds: 1));
+    });
+  }
 
   testWidgets('Hidden shows no tabs, and leaving it brings the tabs back as '
       'they were (KAPY-129)', (tester) async {
