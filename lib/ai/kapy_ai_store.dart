@@ -36,10 +36,16 @@ class KapyAiStore {
   set defaultModel(KapyModel? value) => _set('defaultModel', value?.toJson());
 
   /// "Before the first answer", agreed to on this device since it has said
-  /// that the latest notes go too when no note matches. Agreeing to an
+  /// that Kapy AI searches notes, to-dos and earlier chats on the device and
+  /// sends what fits, with the names of notebooks and tags. Agreeing to an
   /// earlier notice, before that, is asked once more.
-  bool get cloudConsent => _settings['cloudLatestConsent'] == true;
-  set cloudConsent(bool value) => _set('cloudLatestConsent', value);
+  bool get cloudConsent => _settings['cloudLookupsConsent'] == true;
+  set cloudConsent(bool value) => _set('cloudLookupsConsent', value);
+
+  /// Whether Kapy AI has kept something on this device without being told
+  /// to remember it, so the line saying where to see them all shows once.
+  bool get memoryNoticed => _settings['memoryNoticed'] == true;
+  set memoryNoticed(bool value) => _set('memoryNoticed', value);
 
   /// The same, agreed to for a recording's transcript: it covers questions
   /// about a recording only, so the panel still asks before it sends notes.

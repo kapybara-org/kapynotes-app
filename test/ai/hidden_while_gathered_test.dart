@@ -63,7 +63,7 @@ void main() {
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
     final store = MemoryStore()
-      ..data['kapyAi.v1'] = {'cloudLatestConsent': true};
+      ..data['kapyAi.v1'] = {'cloudLookupsConsent': true};
     final web = <http.Request>[];
     final notes = await notesWith([
       noteJson('open', 'Lisbon trip\nflights on Friday'),

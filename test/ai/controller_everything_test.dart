@@ -311,7 +311,7 @@ void main() {
           bytes: 1,
         );
         store = MemoryStore();
-        store.data['kapyAi.v1'] = {'cloudLatestConsent': true};
+        store.data['kapyAi.v1'] = {'cloudLookupsConsent': true};
         notes = await notesWith([
           Note(
             id: 'board',

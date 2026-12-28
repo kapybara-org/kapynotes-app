@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:http/http.dart' as http;
 
 import '../sync/sync_api.dart' show protocolHeader, protocolVersion;
 import 'answer_engine.dart';
 import 'kapy_ai.dart';
+import 'lookups.dart';
 import 'server_events.dart';
 
 /// Kapy AI Cloud: Kapy's server, which hands the question and the notes it
@@ -51,6 +53,14 @@ class KapyCloudClient implements StreamingAnswerEngine {
   /// Told the words of each search as a streamed answer starts it.
   void Function(List<String> words)? onSearch;
 
+  /// Told the line the person sees as each lookup runs on the device.
+  void Function(String line)? onLookup;
+
+  /// What the last question's check of what to remember found: null when it
+  /// wasn't asked, or no reply said; a null [fact] when there is nothing to
+  /// keep.
+  ({String? fact})? remembered;
+
   Future<CloudUsage> fetchUsage() async {
     final body = await _send(http.Request('GET', _baseUrl.resolve('ai/usage')));
     return usage = _usageFrom(body) ?? (throw const AnswerFailed(_broken));
@@ -58,6 +68,7 @@ class KapyCloudClient implements StreamingAnswerEngine {
 
   @override
   Future<String> answer(KapyModel model, AnswerRequest request) async {
+    remembered = null;
     final (body, pictures) = await _asked(request, null);
     _stopAtNotice(body, change: request.act != null);
     _took(body, pictures);
@@ -75,19 +86,36 @@ class KapyCloudClient implements StreamingAnswerEngine {
   /// server from before streaming answers with the whole answer at once,
   /// which comes as one piece. Cancelling stops the request, and the server
   /// stops the model.
+  ///
+  /// With [AnswerRequest.lookups], the server may end a round with lookups
+  /// instead of words: they run here, and the question is asked again with
+  /// every round so far and the round's token, until the answer comes.
   @override
-  Stream<String> stream(KapyModel model, AnswerRequest request) =>
-      answerStream((add, stop) async {
-        final (response, pictures) = await _opened(request, stop.future);
+  Stream<String> stream(KapyModel model, AnswerRequest request) => answerStream(
+    (add, stop) async {
+      remembered = null;
+      final lookups = request.act == null ? request.lookups : null;
+      final rounds = <_Round>[];
+      String? token;
+      var sent = 0;
+      var written = 0;
+      while (true) {
+        final (response, pictures) = await _opened(
+          request,
+          stop.future,
+          rounds: rounds,
+          token: token,
+        );
         final type = response.headers['content-type'] ?? '';
         if (!type.startsWith('text/event-stream')) {
           final body = _decode(await _read(response));
           _stopAtNotice(body);
           _took(body, pictures);
+          _rememberIn(body);
           add(_answerIn(body));
           return;
         }
-        var written = 0;
+        ({List<LookupCall> calls, String token})? next;
         try {
           await for (final event in serverEvents(
             response.stream.timeout(timeout),
@@ -97,7 +125,9 @@ class KapyCloudClient implements StreamingAnswerEngine {
                 final text = _decode(event.data)['text'];
                 if (text is! String) continue;
                 written += text.length;
-                if (written > maxAnswerChars) throw const AnswerFailed(_broken);
+                if (written > maxAnswerChars) {
+                  throw const AnswerFailed(_broken);
+                }
                 add(text);
               case 'search':
                 if (_wordsIn(_decode(event.data)['words']) case final words?) {
@@ -106,8 +136,19 @@ class KapyCloudClient implements StreamingAnswerEngine {
               case 'ask':
                 _stopAtNotice(_decode(event.data));
                 throw const AnswerFailed(_broken);
+              case 'lookup':
+                final body = _decode(event.data);
+                _rememberIn(body);
+                next = _lookupIn(body);
+                if (next == null ||
+                    lookups == null ||
+                    rounds.length >= KapyLookups.roundsMax) {
+                  throw const AnswerFailed(_broken);
+                }
               case 'done':
-                _took(_decode(event.data), pictures);
+                final body = _decode(event.data);
+                _took(body, pictures);
+                _rememberIn(body);
                 return;
               case 'error':
                 throw const AnswerFailed(_failed);
@@ -119,8 +160,60 @@ class KapyCloudClient implements StreamingAnswerEngine {
           // The connection: dropped, or closed by Stop.
         }
         if (stop.stopped) return;
-        throw const AnswerFailed(dropped);
-      }, fallback: const AnswerFailed(_broken));
+        final round = next;
+        if (round == null || lookups == null) {
+          throw const AnswerFailed(dropped);
+        }
+        final results = await lookups.run(
+          round.calls,
+          room: min(KapyLookups.roundChars, KapyLookups.totalChars - sent),
+          shown: onLookup,
+        );
+        if (stop.stopped) return;
+        sent += results.fold(0, (sum, result) => sum + result.content.length);
+        rounds.add((calls: round.calls, results: results));
+        token = round.token;
+      }
+    },
+    fallback: const AnswerFailed(_broken),
+  );
+
+  /// A `lookup` event's calls, the ones this app knows, and its token; or
+  /// null when it holds none.
+  static ({List<LookupCall> calls, String token})? _lookupIn(
+    Map<String, Object?> body,
+  ) {
+    final token = body['roundToken'];
+    final raw = body['calls'];
+    if (token is! String || token.isEmpty || raw is! List) return null;
+    final calls = <LookupCall>[
+      for (final call in raw)
+        if (call is Map &&
+            call['id'] is String &&
+            (call['id'] as String).isNotEmpty &&
+            KapyLookups.names.contains(call['name']) &&
+            call['arguments'] is String)
+          (
+            id: call['id'] as String,
+            name: call['name'] as String,
+            arguments: call['arguments'] as String,
+          ),
+    ].take(KapyLookups.callsMax).toList();
+    return calls.isEmpty || calls.length != raw.length
+        ? null
+        : (calls: calls, token: token);
+  }
+
+  /// What [body] says the check of what to remember found, once a reply
+  /// says.
+  void _rememberIn(Map<String, Object?> body) {
+    if (body['remember'] case final Map remember) {
+      final fact = remember['fact'];
+      remembered = (
+        fact: fact is String && fact.trim().isNotEmpty ? fact.trim() : null,
+      );
+    }
+  }
 
   /// Past this an answer is not an answer, and is read no further.
   static const int maxAnswerChars = 64 * 1024;
@@ -143,6 +236,8 @@ class KapyCloudClient implements StreamingAnswerEngine {
     AnswerRequest request,
     Future<void>? abort, {
     bool stream = true,
+    List<_Round> rounds = const [],
+    String? token,
   }) async {
     credits = null;
     sawPictures = false;
@@ -151,7 +246,14 @@ class KapyCloudClient implements StreamingAnswerEngine {
     try {
       return (
         await _open(
-          _answerRequest(request, pictures: pictures, abort: abort),
+          _answerRequest(
+            request,
+            pictures: pictures,
+            abort: abort,
+            stream: stream,
+            rounds: rounds,
+            token: token,
+          ),
           stream: stream,
         ),
         pictures,
@@ -161,7 +263,14 @@ class KapyCloudClient implements StreamingAnswerEngine {
       pictures = false;
       return (
         await _open(
-          _answerRequest(request, pictures: false, abort: abort),
+          _answerRequest(
+            request,
+            pictures: false,
+            abort: abort,
+            stream: stream,
+            rounds: rounds,
+            token: token,
+          ),
           stream: stream,
         ),
         pictures,
@@ -266,72 +375,110 @@ class KapyCloudClient implements StreamingAnswerEngine {
     AnswerRequest request, {
     required bool pictures,
     Future<void>? abort,
-  }) =>
-      http.AbortableRequest(
-          'POST',
-          _baseUrl.resolve(request.act == null ? 'ai/answer' : 'ai/act'),
-          abortTrigger: abort,
-        )
-        ..headers['content-type'] = 'application/json'
-        ..body = jsonEncode({
-          if (request.act case final act?) ...{
-            'target': act.target,
-            'markdownNote': act.markdownNote,
-            if (act.actions.isNotEmpty)
-              'actions': [
-                for (final action in act.actions)
-                  {'name': action.name, 'about': action.about},
-              ],
-          },
-          'question': request.question,
-          'notes': [
-            for (final note in request.notes)
+    bool stream = false,
+    List<_Round> rounds = const [],
+    String? token,
+  }) {
+    final lookups = stream && request.act == null && !pictures
+        ? request.lookups
+        : null;
+    return http.AbortableRequest(
+        'POST',
+        _baseUrl.resolve(request.act == null ? 'ai/answer' : 'ai/act'),
+        abortTrigger: abort,
+      )
+      ..headers['content-type'] = 'application/json'
+      ..body = jsonEncode({
+        if (request.act case final act?) ...{
+          'target': act.target,
+          'markdownNote': act.markdownNote,
+          if (act.actions.isNotEmpty)
+            'actions': [
+              for (final action in act.actions)
+                {'name': action.name, 'about': action.about},
+            ],
+        },
+        'question': request.question,
+        'notes': [
+          for (final note in request.notes)
+            {
+              if (lookups != null && note.id.isNotEmpty)
+                'ref': lookups.refOf(note.id),
+              'title': note.title,
+              'text': note.text,
+              'edited': note.edited.toUtc().toIso8601String(),
+            },
+          if (request.memories.isNotEmpty)
+            {
+              'title': memoriesTitle,
+              'text': memoriesNote(request.memories),
+              'edited': request.today.toUtc().toIso8601String(),
+            },
+        ],
+        'history': [
+          for (final message in request.history)
+            {
+              'role': message.role.name,
+              'text': message.text,
+              if (message.web case final web?
+                  when web.status == KapyWebStatus.searched &&
+                      message.role == KapyRole.assistant)
+                'searched': {
+                  'words': web.words,
+                  'sources': [
+                    for (final source in web.sources)
+                      {'url': source.url, 'title': source.title},
+                  ],
+                },
+            },
+        ],
+        if (pictures && request.images.isNotEmpty)
+          'images': [
+            for (final image in request.images)
               {
-                'title': note.title,
-                'text': note.text,
-                'edited': note.edited.toUtc().toIso8601String(),
-              },
-            if (request.memories.isNotEmpty)
-              {
-                'title': memoriesTitle,
-                'text': memoriesNote(request.memories),
-                'edited': request.today.toUtc().toIso8601String(),
+                'note': image.note,
+                'kind': image.kind.name,
+                'data': base64.encode(image.jpeg),
               },
           ],
-          'history': [
-            for (final message in request.history)
-              {
-                'role': message.role.name,
-                'text': message.text,
-                if (message.web case final web?
-                    when web.status == KapyWebStatus.searched &&
-                        message.role == KapyRole.assistant)
-                  'searched': {
-                    'words': web.words,
-                    'sources': [
-                      for (final source in web.sources)
-                        {'url': source.url, 'title': source.title},
-                    ],
-                  },
-              },
-          ],
-          if (pictures && request.images.isNotEmpty)
-            'images': [
-              for (final image in request.images)
+        if (request.leftOut.isNotEmpty) 'leftOut': request.leftOut,
+        'webSearch': ?request.webSearch?.name,
+        if (request.webSearch == KapyWebSearch.on &&
+            request.searchFor.isNotEmpty) ...{
+          'searchFor': request.searchFor.take(KapyWeb.wordsMax).toList(),
+          'searchAgreed': ?request.searchAgreed,
+        },
+        if (lookups != null) ...{
+          'lookups': 1,
+          'library': lookups.overview(),
+          if (rounds.isNotEmpty) ...{
+            'rounds': [
+              for (final round in rounds)
                 {
-                  'note': image.note,
-                  'kind': image.kind.name,
-                  'data': base64.encode(image.jpeg),
+                  'calls': [
+                    for (final call in round.calls)
+                      {
+                        'id': call.id,
+                        'name': call.name,
+                        'arguments': call.arguments,
+                      },
+                  ],
+                  'results': [
+                    for (final result in round.results)
+                      {'id': result.id, 'content': result.content},
+                  ],
                 },
             ],
-          if (request.leftOut.isNotEmpty) 'leftOut': request.leftOut,
-          'webSearch': ?request.webSearch?.name,
-          if (request.webSearch == KapyWebSearch.on &&
-              request.searchFor.isNotEmpty) ...{
-            'searchFor': request.searchFor.take(KapyWeb.wordsMax).toList(),
-            'searchAgreed': ?request.searchAgreed,
+            'roundToken': token,
           },
-        });
+        },
+        if (stream &&
+            request.act == null &&
+            request.rememberCheck &&
+            remembered == null)
+          'rememberCheck': 1,
+      });
+  }
 
   Future<Map<String, Object?>> _send(http.Request request) async =>
       _decode(await _read(await _open(request, stream: false)));
@@ -372,6 +519,9 @@ class KapyCloudClient implements StreamingAnswerEngine {
         throw const AnswerSignInNeeded();
       case 402:
         throw const AnswerProNeeded();
+      case 409:
+        // A round came back after its token ran out, or a second time.
+        throw const AnswerFailed(_failed);
       case 413:
         throw const _TooLarge();
       case 426:
@@ -412,6 +562,7 @@ class KapyCloudClient implements StreamingAnswerEngine {
       remaining: remaining,
       limit: limit,
       resetsAt: resetsAt.toLocal(),
+      lookups: raw['lookups'] == 1,
     );
   }
 
@@ -430,3 +581,7 @@ class KapyCloudClient implements StreamingAnswerEngine {
 class _TooLarge implements Exception {
   const _TooLarge();
 }
+
+/// One round of lookups: the calls as the server gave them, and what the
+/// device found for each.
+typedef _Round = ({List<LookupCall> calls, List<LookupResult> results});

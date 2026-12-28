@@ -103,19 +103,49 @@ void main() {
     );
   }
 
+  testWidgets('the first thing kept without "remember" says where to see '
+      'them all, on a line of its own, until Undo', (tester) async {
+    final ai = FakeKapyAi()
+      ..memoryNotes['q1'] = const KapyMemoryNote(
+        remembered: ['You are vegetarian'],
+        firstNoticed: true,
+      );
+    await pump(tester, ai);
+    final hint = find.byKey(const ValueKey('kapy-ai-memory-hint'));
+    expect(hint, findsOneWidget);
+    expect(
+      tester.widget<Text>(hint).data,
+      'Kapy AI remembers things like this by itself. See them all, or turn '
+      'Memory off, in Settings › Kapy AI.',
+    );
+    final line = tester.getRect(
+      find.byKey(const ValueKey('kapy-ai-memory-line')),
+    );
+    expect(tester.getRect(hint).top, greaterThanOrEqualTo(line.bottom));
+    expect(
+      tester.getRect(find.byKey(const ValueKey('kapy-ai-memory-undo'))).bottom,
+      lessThanOrEqualTo(tester.getRect(hint).top + 1),
+      reason: 'Undo stays with the fact',
+    );
+    await tester.tap(find.byKey(const ValueKey('kapy-ai-memory-undo')));
+    await tester.pump();
+    expect(hint, findsNothing);
+  });
+
   testWidgets('no line where nothing was remembered', (tester) async {
     await pump(tester, FakeKapyAi());
     expect(find.byKey(const ValueKey('kapy-ai-memory-line')), findsNothing);
   });
 
-  for (final remembered in [false, true]) {
+  for (final on in [false, true]) {
     testWidgets(
-      'the first-use notice says memories go too only when there are some '
-      '(${remembered ? 'some' : 'none'})',
+      'the first-use notice says what Kapy AI remembers goes too, and that it '
+      'keeps lasting things, only while Memory is on '
+      '(${on ? 'on' : 'off'})',
       (tester) async {
         final memories = KapyMemories(MemoryStore());
         await memories.load();
-        if (remembered) memories.remember('Gunjan is my colleague');
+        memories.on = on;
         final ai = FakeKapyAi()..memoryStore = memories;
         for (final pending in const <KapyPending>[
           KapyAccountConsent(KapyAccountKind.claudeCode),
@@ -140,8 +170,12 @@ void main() {
             ),
           );
           expect(
-            find.text('What you’ve asked Kapy AI to remember goes with it.'),
-            remembered ? findsOneWidget : findsNothing,
+            find.text(
+              'What Kapy AI remembers about you goes with your question. '
+              'When you tell it something lasting about yourself, it '
+              'remembers that and shows you, with Undo.',
+            ),
+            on ? findsOneWidget : findsNothing,
           );
         }
       },

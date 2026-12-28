@@ -197,11 +197,16 @@ class CloudUsage {
     required this.remaining,
     required this.limit,
     required this.resetsAt,
+    this.lookups = false,
   });
 
   final int remaining;
   final int limit;
   final DateTime resetsAt;
+
+  /// Whether Kapy AI Cloud looks things up on the device now. Until it says
+  /// so, the app sends the latest notes when nothing matches well.
+  final bool lookups;
 }
 
 /// What a question asked of Kapy AI Cloud may do about the web, from the
@@ -1065,6 +1070,7 @@ class KapyMemoryNote {
     this.remembered = const [],
     this.forgot = const [],
     this.undone = false,
+    this.firstNoticed = false,
   });
 
   final List<String> remembered;
@@ -1074,8 +1080,21 @@ class KapyMemoryNote {
   /// answer above it still claims.
   final bool undone;
 
+  /// Whether this is the first time Kapy AI kept something on this device
+  /// without being told to remember it, so a second line says where to see
+  /// them all.
+  final bool firstNoticed;
+
   KapyMemoryNote get undo =>
       KapyMemoryNote(remembered: remembered, forgot: forgot, undone: true);
+
+  /// The second line under the first thing kept without "remember", until
+  /// Undo takes it back.
+  String? get hint => firstNoticed && !undone ? firstNoticedHint : null;
+
+  static const String firstNoticedHint =
+      'Kapy AI remembers things like this by itself. See them all, or turn '
+      'Memory off, in Settings › Kapy AI.';
 
   /// "Remembered: Gunjan is my colleague", "Forgot: I live in Pune", or
   /// "Forgot 12 things"; once undone, "Not remembered" or "Still remembered".
@@ -1331,6 +1350,10 @@ abstract class KapyAi extends ChangeNotifier {
   /// While an answer is on its way, each search Kapy AI Cloud runs for it,
   /// in order. Empty otherwise.
   List<KapySearchLine> get searching => const [];
+
+  /// What Kapy AI is looking up on this device for the answer under way,
+  /// such as "Looking for “lease”", until the answer starts.
+  String? get looking => null;
 
   /// Settings › Kapy AI › Search the web, on this device. On by default;
   /// Kapy AI Cloud still asks once before the first search.
