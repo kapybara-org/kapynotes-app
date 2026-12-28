@@ -47,11 +47,17 @@ String get _staysOpen => AppPlatform.isLinux
     : 'Kapy Notes needs to be open; it can stay in the '
           '${AppPlatform.isWindows ? 'notification area' : 'menu bar'}.';
 
-/// The apps Connected apps lists: Claude Desktop is not on Linux.
+/// The apps Connected apps lists: Claude Desktop is not on Linux, and the
+/// Mac App Store's copy offers neither Claude Code nor Codex.
 Iterable<McpClientKind> get _clientKinds => [
   for (final kind in McpClientKind.values)
-    if (kind != McpClientKind.claudeDesktop || !AppPlatform.isLinux) kind,
+    if ((kind != McpClientKind.claudeDesktop || !AppPlatform.isLinux) &&
+        (!_codingTool(kind) || !AppPlatform.isMacAppStore))
+      kind,
 ];
+
+bool _codingTool(McpClientKind kind) =>
+    kind == McpClientKind.claudeCode || kind == McpClientKind.codex;
 
 /// What settings search finds in Connected apps: the switches, each app, and
 /// Recent changes. The words people use for them lead there too:
@@ -59,22 +65,22 @@ Iterable<McpClientKind> get _clientKinds => [
 List<SettingsSearchEntry<SettingsSection>> mcpSearchEntries(
   McpService? service,
 ) {
-  const apps = [
+  final apps = [
     'Claude',
-    'Claude Code',
+    if (!AppPlatform.isMacAppStore) 'Claude Code',
     'Claude Desktop',
     'Cursor',
-    'Codex',
+    if (!AppPlatform.isMacAppStore) 'Codex',
     'VS Code',
   ];
-  const words = ['assistants', 'AI', 'MCP', 'model context protocol', ...apps];
+  final words = ['assistants', 'AI', 'MCP', 'model context protocol', ...apps];
   SettingsSearchEntry<SettingsSection> entry(
     String title, {
     String? target,
     String group = _appsHeading,
     String? description,
     String? value,
-    List<String> keywords = words,
+    List<String>? keywords,
   }) => SettingsSearchEntry(
     section: SettingsSection.connectedApps,
     sectionLabel: SettingsSection.connectedApps.label,
@@ -84,7 +90,7 @@ List<SettingsSearchEntry<SettingsSection>> mcpSearchEntries(
     group: group,
     description: description,
     value: value,
-    keywords: keywords,
+    keywords: keywords ?? words,
   );
   if (service == null) {
     return [

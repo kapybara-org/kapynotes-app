@@ -734,6 +734,44 @@ void main() {
     });
   });
 
+  group('in the Mac App Store', () {
+    testWidgets('has no row and no download, because the Store updates it', (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      AppPlatform.debugIsMacAppStoreOverride = true;
+      addTearDown(() => AppPlatform.debugIsMacAppStoreOverride = null);
+      // What a copy from our site beside it found, in the data both share.
+      final store = UpdateRowStore()..seedCheck();
+      final installer = FakeUpdateInstaller();
+      final updates = updateRowChecker(store, installer: installer);
+      await updates.checkIfDue();
+      await pumpUpdateRow(tester, store, updates);
+
+      expect(action(), findsNothing);
+      expect(find.byKey(const ValueKey('update-auto-download')), findsNothing);
+      expect(find.textContaining('1.0.1'), findsNothing);
+      expect(find.text('The App Store keeps Kapy Notes up to date.'), findsOne);
+      expect(installer.downloads, isEmpty);
+    });
+
+    testWidgets('the copy from our site still checks and downloads its own', (
+      tester,
+    ) async {
+      AppPlatform.debugIsMacAppStoreOverride = false;
+      addTearDown(() => AppPlatform.debugIsMacAppStoreOverride = null);
+      final store = UpdateRowStore()..seedCheck();
+      await pumpUpdateRow(
+        tester,
+        store,
+        updateRowChecker(store, installer: FakeUpdateInstaller()),
+      );
+
+      expect(find.byKey(const ValueKey('update-auto-download')), findsOne);
+      expect(find.textContaining('App Store'), findsNothing);
+    });
+  });
+
   group('in the Microsoft Store', () {
     testWidgets('has no row and no download, because the Store updates it', (
       tester,

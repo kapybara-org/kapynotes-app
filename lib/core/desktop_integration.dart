@@ -274,7 +274,11 @@ class DesktopIntegration extends ChangeNotifier with WindowListener {
   /// Once only, and the record of having done it is kept even when the OS
   /// refuses. Turning the switch off in Settings, or removing the item from
   /// System Settings, is the last word: this never runs again to undo either.
+  ///
+  /// Never in the Mac App Store's copy, which Apple allows to open at login
+  /// only once the person has turned it on (App Review Guideline 2.4.5).
   Future<void> _applyLoginItemDefault() async {
+    if (AppPlatform.isMacAppStore) return;
     // Nothing to record on a host with no mechanism — macOS 12 has none this
     // sandbox may use — so a later OS upgrade still gets its one chance.
     if (!_loginItemSupported || layoutPrefs.loginItemDefaultApplied) return;

@@ -1,3 +1,6 @@
+// Not in the Mac App Store build, which has no helper and offers neither tool.
+#if !KAPY_MAC_APP_STORE
+
 import FlutterMacOS
 import Foundation
 import XPC
@@ -147,3 +150,5 @@ enum ToolRunnerClient {
     }
   }
 }
+
+#endif

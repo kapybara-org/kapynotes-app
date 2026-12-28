@@ -1,0 +1,7 @@
+// The Mac App Store build: Release, archived by packaging/release.sh
+// mac-store. The Runner target's Release-AppStore settings take out the
+// updater and the helper; the Podfile links Sparkle into every other
+// configuration only.
+#include? "../../Pods/Target Support Files/Pods-Runner/Pods-Runner.release-appstore.xcconfig"
+#include "../../Flutter/ephemeral/Flutter-Generated.xcconfig"
+#include "Warnings.xcconfig"

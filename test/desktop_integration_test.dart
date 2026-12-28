@@ -723,6 +723,24 @@ void main() {
     },
   );
 
+  test('the Mac App Store copy opens at login only once turned on', () async {
+    AppPlatform.debugIsMacAppStoreOverride = true;
+    addTearDown(() => AppPlatform.debugIsMacAppStoreOverride = null);
+    final store = _MemoryStore();
+
+    final integration = DesktopIntegration(
+      layoutPrefs: LayoutPrefs(store)..load(),
+    );
+    addTearDown(integration.dispose);
+    await integration.initialize(ShortcutPrefs(_MemoryStore())..load());
+
+    expect(integration.loginItemSupported, isTrue);
+    expect(loginItem.calls, isNot(contains('setEnabled')));
+
+    await integration.setLoginItemEnabled(true);
+    expect(loginItem.calls, contains('setEnabled'));
+  });
+
   test('a host with no mechanism keeps its one chance for later', () async {
     // macOS 12 has no login-item API this sandbox may use. Spending the
     // default against it would mean an upgrade to 13 never got one.

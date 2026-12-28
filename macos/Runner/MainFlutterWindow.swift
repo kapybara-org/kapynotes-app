@@ -138,12 +138,14 @@ class MainFlutterWindow: NSWindow {
     reduceTransparencyChannel = ReduceTransparency.register(
       with: flutterViewController.engine.binaryMessenger
     )
-    updaterChannel = AppUpdater.register(
-      with: flutterViewController.engine.binaryMessenger
-    )
-    toolRunnerChannel = ToolRunnerClient.register(
-      with: flutterViewController.engine.binaryMessenger
-    )
+    #if !KAPY_MAC_APP_STORE
+      updaterChannel = AppUpdater.register(
+        with: flutterViewController.engine.binaryMessenger
+      )
+      toolRunnerChannel = ToolRunnerClient.register(
+        with: flutterViewController.engine.binaryMessenger
+      )
+    #endif
     permissionsChannel = Permissions.register(
       with: flutterViewController.engine.binaryMessenger
     )

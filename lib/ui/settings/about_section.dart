@@ -157,6 +157,9 @@ extension _AboutSection on _SettingsDialogState {
     if (AppPlatform.isMicrosoftStore) {
       return 'The Microsoft Store keeps Kapy Notes up to date.';
     }
+    if (AppPlatform.isMacAppStore) {
+      return 'The App Store keeps Kapy Notes up to date.';
+    }
     if (AppPlatform.isUpdatedByApt) {
       return "Your system's software updates keep Kapy Notes up to date, "
           'along with your other apps.';

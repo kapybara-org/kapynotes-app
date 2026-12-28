@@ -119,6 +119,8 @@ extension _KapyAiSection on _SettingsDialogState {
       _Group(
         AppPlatform.isMobile
             ? 'Accounts and apps'
+            : AppPlatform.isMacAppStore
+            ? 'Answer with an account you already use'
             : 'Answer with an app you already use',
         [
           for (final account in accounts)
@@ -151,6 +153,8 @@ extension _KapyAiSection on _SettingsDialogState {
         note: AppPlatform.isMobile
             ? 'Use an AI account you already pay for. Apps like Claude Code '
                   'connect on your Mac or PC.'
+            : AppPlatform.isMacAppStore
+            ? 'Kapy AI can answer with an AI account you already pay for.'
             : 'Kapy AI can answer through apps on $device, or with an AI '
                   'account you already pay for.',
       ),

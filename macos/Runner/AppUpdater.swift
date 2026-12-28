@@ -1,3 +1,6 @@
+// Not in the Mac App Store build, which the Store updates and which has no Sparkle.
+#if !KAPY_MAC_APP_STORE
+
 import Cocoa
 import FlutterMacOS
 import Sparkle
@@ -208,3 +211,5 @@ final class AppUpdater: NSObject, SPUUpdaterDelegate {
     send("finished", details)
   }
 }
+
+#endif

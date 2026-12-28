@@ -380,6 +380,28 @@ void main() {
     await tester.runAsync(() => service.setEnabled(false));
   });
 
+  testWidgets('the Mac App Store copy offers neither Claude Code nor Codex', (
+    tester,
+  ) async {
+    AppPlatform.debugIsMacAppStoreOverride = true;
+    addTearDown(() => AppPlatform.debugIsMacAppStoreOverride = null);
+    await pumpPane(tester);
+
+    expect(find.byKey(const ValueKey('mcp-connect-claudeCode')), findsNothing);
+    expect(find.byKey(const ValueKey('mcp-connect-codex')), findsNothing);
+    expect(find.byKey(const ValueKey('mcp-connect-cursor')), findsOneWidget);
+    expect(find.textContaining('Claude Code'), findsNothing);
+    expect(find.textContaining('Codex'), findsNothing);
+    final searched = [
+      for (final entry in mcpSearchEntries(service)) ...[
+        entry.title,
+        ...entry.keywords,
+      ],
+    ].map((word) => word.toLowerCase());
+    expect(searched, isNot(contains('claude code')));
+    expect(searched, isNot(contains('codex')));
+  });
+
   testWidgets('connecting Claude Code copies its command and masks the token', (
     tester,
   ) async {

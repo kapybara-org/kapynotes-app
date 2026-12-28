@@ -302,7 +302,7 @@ class KapyAiController extends KapyAi {
     unawaited(_refreshUsage());
     unawaited(_media.warm());
     unawaited(_sweepAttachments());
-    if (_sandboxed && AppPlatform.isMacOS) {
+    if (_sandboxed && AppPlatform.isMacOS && !AppPlatform.isMacAppStore) {
       _helperReady = await _toolHelper.available();
     }
     for (final tool in [_codex, _claudeCode]) {
@@ -628,8 +628,8 @@ class KapyAiController extends KapyAi {
 
   /// Codex and Claude Code: on a desktop, while their const is on, where
   /// the app is not sandboxed or its helper answered (a sandboxed app cannot
-  /// run them itself; the Mac App Store build has no helper, so it never
-  /// offers them).
+  /// run them itself). Never in the Mac App Store's copy, which has no
+  /// helper and never asks for one.
   ///
   /// Not on Windows either, until a canary and a check that a timeout kills
   /// the whole process tree have passed on a Windows machine. The shim code
@@ -637,6 +637,7 @@ class KapyAiController extends KapyAi {
   bool _toolPlatform(KapyAccountKind kind) =>
       AppPlatform.isDesktop &&
       !AppPlatform.isWindows &&
+      !AppPlatform.isMacAppStore &&
       (!_sandboxed || _helperReady) &&
       switch (kind) {
         KapyAccountKind.codex => codexAvailable,

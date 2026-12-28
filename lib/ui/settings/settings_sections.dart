@@ -66,11 +66,10 @@ extension SettingsSectionCopy on SettingsSection {
       'teams',
     ],
     SettingsSection.kapyAi => const ['voice & ai', 'assistant', 'chat'],
-    SettingsSection.connectedApps => const [
+    SettingsSection.connectedApps => [
       'connect an app',
       'mcp',
-      'codex',
-      'claude code',
+      if (!AppPlatform.isMacAppStore) ...['codex', 'claude code'],
     ],
     SettingsSection.shortcuts => const ['keys', 'hotkeys', 'keyboard'],
     SettingsSection.privacy => const [

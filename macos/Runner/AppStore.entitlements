@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- The Mac App Store build (packaging/release.sh mac-store): the
+	     Developer ID build's entitlements without the two exceptions that
+	     reach Sparkle's installer, because the Store updates this copy and
+	     it has no updater. -->
+	<key>com.apple.security.app-sandbox</key>
+	<true/>
+	<key>com.apple.security.network.client</key>
+	<true/>
+	<!-- Settings → MCP: a server on 127.0.0.1 only, off until the person
+	     turns it on. The sandbox refuses even a loopback listener without
+	     this. -->
+	<key>com.apple.security.network.server</key>
+	<true/>
+	<!-- Recording a voice note. The sandbox treats the microphone as its own
+	     capability, so the usage string alone is not enough on macOS. -->
+	<key>com.apple.security.device.audio-input</key>
+	<true/>
+	<key>com.apple.security.device.camera</key>
+	<true/>
+	<!-- The export save panel and the import open panel. The sandbox grants
+	     access only to what the user picks in one, which is exactly the
+	     scope this feature wants. -->
+	<key>com.apple.security.files.user-selected.read-write</key>
+	<true/>
+	<!-- Printing a note: the sandbox refuses the print window without it. -->
+	<key>com.apple.security.print</key>
+	<true/>
+	<!-- Calendars shows events, and Import reads Reminders, which the
+	     sandbox files under calendars. -->
+	<key>com.apple.security.personal-information.calendars</key>
+	<true/>
+	<!-- Import reads Notes over Apple Events. The hardened runtime refuses
+	     to send any without the first key, and the sandbox refuses them to
+	     any app but Notes without the second; Notes publishes no scripting
+	     access groups, so a scripting-targets entitlement can't name it. -->
+	<key>com.apple.security.automation.apple-events</key>
+	<true/>
+	<key>com.apple.security.temporary-exception.apple-events</key>
+	<array>
+		<string>com.apple.Notes</string>
+	</array>
+	<!-- The session and master key's keychain access group, as in
+	     DeveloperID.entitlements (see macOsKeychain in
+	     lib/sync/key_store.dart). The Mac App Store profile authorises it. -->
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	</array>
+</dict>
+</plist>

@@ -82,7 +82,9 @@ abstract class UpdateInstaller {
     http.Client? client,
   }) {
     if (AppPlatform.isFlutterTest) return null;
-    if (AppPlatform.isMacOS) return SparkleUpdateInstaller(feedUrl: macFeedUrl);
+    if (AppPlatform.isMacOS && !AppPlatform.isMacAppStore) {
+      return SparkleUpdateInstaller(feedUrl: macFeedUrl);
+    }
     if (AppPlatform.isWindows && !AppPlatform.isMicrosoftStore) {
       return WindowsUpdateInstaller(client: client);
     }

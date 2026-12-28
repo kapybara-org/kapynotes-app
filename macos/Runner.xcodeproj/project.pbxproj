@@ -114,6 +114,7 @@
 
 /* Begin PBXFileReference section */
 		025B24DC4F1F43AB96DA24BA /* Pods-Runner.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.debug.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.debug.xcconfig"; sourceTree = "<group>"; };
+		EE078CA3FB01870A459B3281 /* Pods-RunnerTests.release-appstore.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-RunnerTests.release-appstore.xcconfig"; path = "Target Support Files/Pods-RunnerTests/Pods-RunnerTests.release-appstore.xcconfig"; sourceTree = "<group>"; };
 		04D5DD9A699E0E56E35B23F9 /* Pods-RunnerTests.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-RunnerTests.release.xcconfig"; path = "Target Support Files/Pods-RunnerTests/Pods-RunnerTests.release.xcconfig"; sourceTree = "<group>"; };
 		053962277D8696A605A5EFA5 /* KapyToolRunner */ = {isa = PBXFileReference; includeInIndex = 0; path = KapyToolRunner; sourceTree = BUILT_PRODUCTS_DIR; };
 		0C8D5D7EE69E0011CD9A30EB /* Pods_Runner.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_Runner.framework; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -137,7 +138,9 @@
 		33CEB47722A0578A004F2AC0 /* Flutter-Generated.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = "Flutter-Generated.xcconfig"; path = "ephemeral/Flutter-Generated.xcconfig"; sourceTree = "<group>"; };
 		33E51913231747F40026EE4D /* DebugProfile.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = DebugProfile.entitlements; sourceTree = "<group>"; };
 		33E51914231749380026EE4D /* Release.entitlements */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.entitlements; path = Release.entitlements; sourceTree = "<group>"; };
+		BFFDA274E87E40A74CBEC775 /* AppStore.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = AppStore.xcconfig; sourceTree = "<group>"; };
 		33E5194F232828860026EE4D /* AppInfo.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = AppInfo.xcconfig; sourceTree = "<group>"; };
+		8338E7959B6EF46C7F0EAE80 /* Pods-Runner.release-appstore.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.release-appstore.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.release-appstore.xcconfig"; sourceTree = "<group>"; };
 		63187E940B45403DC459FEAE /* Pods-Runner.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.release.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.release.xcconfig"; sourceTree = "<group>"; };
 		78E0A7A72DC9AD7400C4905E /* FlutterGeneratedPluginSwiftPackage */ = {isa = PBXFileReference; lastKnownFileType = wrapper; name = FlutterGeneratedPluginSwiftPackage; path = ephemeral/Packages/FlutterGeneratedPluginSwiftPackage; sourceTree = "<group>"; };
 		7AFA3C8E1D35360C0083082E /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Release.xcconfig; sourceTree = "<group>"; };
@@ -254,6 +257,7 @@
 				33E5194F232828860026EE4D /* AppInfo.xcconfig */,
 				9740EEB21CF90195004384FC /* Debug.xcconfig */,
 				7AFA3C8E1D35360C0083082E /* Release.xcconfig */,
+				BFFDA274E87E40A74CBEC775 /* AppStore.xcconfig */,
 				333000ED22D3DE5D00554162 /* Warnings.xcconfig */,
 			);
 			path = Configs;
@@ -387,6 +391,8 @@
 				B5117A83E87A522312E4D0DB /* Pods-RunnerTests.debug.xcconfig */,
 				04D5DD9A699E0E56E35B23F9 /* Pods-RunnerTests.release.xcconfig */,
 				877151FC15D588CC10C3728A /* Pods-RunnerTests.profile.xcconfig */,
+				8338E7959B6EF46C7F0EAE80 /* Pods-Runner.release-appstore.xcconfig */,
+				EE078CA3FB01870A459B3281 /* Pods-RunnerTests.release-appstore.xcconfig */,
 			);
 			name = Pods;
 			path = Pods;
@@ -444,6 +450,7 @@
 				59DE74FB97409911300CFFFF /* [CP] Embed Pods Frameworks */,
 				4D7DE86DC975C74B7515D2CE /* [flutter_gemma] Setup LiteRT-LM macOS */,
 				8D645418B8098026D3C4DD3B /* Embed Kapy tool runner */,
+				5BCE273AF887DBA68C664E6A /* Drop the updater keys */,
 			);
 			buildRules = (
 			);
@@ -682,6 +689,25 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "# KapyToolRunner.xpc, built and signed by its own target with its own\n# entitlements, copied in before the app is signed so the app's signature\n# seals it. Removed first, so a build with KAPY_TOOL_RUNNER=NO (the Mac App\n# Store build) cannot keep one an earlier build left behind.\nset -e\nDEST=\"${TARGET_BUILD_DIR}/${WRAPPER_NAME}/Contents/XPCServices\"\nrm -rf \"${DEST}/KapyToolRunner.xpc\"\nif [ \"${KAPY_TOOL_RUNNER}\" != \"YES\" ]; then\n  rmdir \"${DEST}\" 2>/dev/null || true\n  exit 0\nfi\nmkdir -p \"${DEST}\"\nditto \"${BUILT_PRODUCTS_DIR}/KapyToolRunner.xpc\" \"${DEST}/KapyToolRunner.xpc\"\n";
+		};
+		5BCE273AF887DBA68C664E6A /* Drop the updater keys */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Drop the updater keys";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "# The Mac App Store build (KAPY_MAC_APP_STORE=YES) has no updater, so\n# none of Sparkle's SU keys may stay in its Info.plist. Every other\n# build keeps them.\nset -e\nif [ \"${KAPY_MAC_APP_STORE}\" != \"YES\" ]; then\n  exit 0\nfi\nPLIST=\"${TARGET_BUILD_DIR}/${INFOPLIST_PATH}\"\nfor KEY in $(/usr/libexec/PlistBuddy -c Print \"${PLIST}\" | sed -n 's/^    \\(SU[A-Za-z]*\\) = .*/\\1/p'); do\n  /usr/libexec/PlistBuddy -c \"Delete :${KEY}\" \"${PLIST}\"\ndone\n";
 		};
 		D2BA9B77142E9C20934FB118 /* [CP] Check Pods Manifest.lock */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -1240,6 +1266,149 @@
 			};
 			name = Profile;
 		};
+		9803052E0CA1DAFD51F978DF /* Release-AppStore */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = BFFDA274E87E40A74CBEC775 /* AppStore.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CODE_SIGN_IDENTITY = "-";
+				COPY_PHASE_STRIP = NO;
+				DEAD_CODE_STRIPPING = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 12.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+			};
+			name = "Release-AppStore";
+		};
+		23F541109F58D255864B9711 /* Release-AppStore */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 33E5194F232828860026EE4D /* AppInfo.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = Runner/AppStore.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				INFOPLIST_FILE = Runner/Info.plist;
+				KAPY_MAC_APP_STORE = YES;
+				KAPY_TOOL_RUNNER = NO;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) KAPY_MAC_APP_STORE";
+				SWIFT_VERSION = 5.0;
+			};
+			name = "Release-AppStore";
+		};
+		C097E9B579B3E7CB1C5D66F7 /* Release-AppStore */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = EE078CA3FB01870A459B3281 /* Pods-RunnerTests.release-appstore.xcconfig */;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.kapybara.kapynotes.RunnerTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Kapy Notes.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Kapy Notes";
+			};
+			name = "Release-AppStore";
+		};
+		B5614EA0AC3F0B530ED15A56 /* Release-AppStore */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = "Release-AppStore";
+		};
+		ECCCCD0806B4BD6F330FC175 /* Release-AppStore */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = NO;
+				CODE_SIGN_ENTITLEMENTS = KapyToolRunner/KapyToolRunner.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 96V66447C6;
+				ENABLE_HARDENED_RUNTIME = YES;
+				FRAMEWORK_SEARCH_PATHS = "";
+				GCC_PREPROCESSOR_DEFINITIONS = "";
+				GENERATE_INFOPLIST_FILE = NO;
+				HEADER_SEARCH_PATHS = "";
+				INFOPLIST_FILE = KapyToolRunner/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "";
+				LIBRARY_SEARCH_PATHS = "";
+				MACOSX_DEPLOYMENT_TARGET = 12.0;
+				OTHER_LDFLAGS = "";
+				OTHER_SWIFT_FLAGS = "";
+				PRODUCT_BUNDLE_IDENTIFIER = com.kapybara.kapynotes.ToolRunner;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = "Release-AppStore";
+		};
+		FC8A5F7AC518B9B1C7EB3AB1 /* Release-AppStore */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = NO;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				FRAMEWORK_SEARCH_PATHS = "";
+				GCC_PREPROCESSOR_DEFINITIONS = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				HEADER_SEARCH_PATHS = "";
+				LD_RUNPATH_SEARCH_PATHS = "";
+				LIBRARY_SEARCH_PATHS = "";
+				MACOSX_DEPLOYMENT_TARGET = 12.0;
+				OTHER_LDFLAGS = "";
+				OTHER_SWIFT_FLAGS = "";
+				PRODUCT_BUNDLE_IDENTIFIER = com.kapybara.kapynotes.ToolRunnerTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_VERSION = 5.0;
+			};
+			name = "Release-AppStore";
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -1248,6 +1417,7 @@
 			buildConfigurations = (
 				331C80DB294CF71000263BE5 /* Debug */,
 				331C80DC294CF71000263BE5 /* Release */,
+				C097E9B579B3E7CB1C5D66F7 /* Release-AppStore */,
 				331C80DD294CF71000263BE5 /* Profile */,
 			);
 			defaultConfigurationIsVisible = 0;
@@ -1258,6 +1428,7 @@
 			buildConfigurations = (
 				33CC10F92044A3C60003C045 /* Debug */,
 				33CC10FA2044A3C60003C045 /* Release */,
+				9803052E0CA1DAFD51F978DF /* Release-AppStore */,
 				338D0CE9231458BD00FA5F75 /* Profile */,
 			);
 			defaultConfigurationIsVisible = 0;
@@ -1268,6 +1439,7 @@
 			buildConfigurations = (
 				33CC10FC2044A3C60003C045 /* Debug */,
 				33CC10FD2044A3C60003C045 /* Release */,
+				23F541109F58D255864B9711 /* Release-AppStore */,
 				338D0CEA231458BD00FA5F75 /* Profile */,
 			);
 			defaultConfigurationIsVisible = 0;
@@ -1278,6 +1450,7 @@
 			buildConfigurations = (
 				33CC111C2044C6BA0003C045 /* Debug */,
 				33CC111D2044C6BA0003C045 /* Release */,
+				B5614EA0AC3F0B530ED15A56 /* Release-AppStore */,
 				338D0CEB231458BD00FA5F75 /* Profile */,
 			);
 			defaultConfigurationIsVisible = 0;
@@ -1287,6 +1460,7 @@
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				A2EA5A207D8B71B947924FD4 /* Release */,
+				ECCCCD0806B4BD6F330FC175 /* Release-AppStore */,
 				8DF47EA0812465D48B54D392 /* Debug */,
 				B8B63F6C3BB043FAA3FF785A /* Profile */,
 			);
@@ -1297,6 +1471,7 @@
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				55EAD25467EF153D62A61936 /* Release */,
+				FC8A5F7AC518B9B1C7EB3AB1 /* Release-AppStore */,
 				23FF0199369AB2DD00055A45 /* Debug */,
 				D2C36941BCF0DEC7143C3C02 /* Profile */,
 			);

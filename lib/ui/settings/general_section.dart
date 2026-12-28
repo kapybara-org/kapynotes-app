@@ -162,7 +162,7 @@ extension _GeneralSection on _SettingsDialogState {
                 'Start when you sign in to this computer',
                 value: integration.loginItemEnabled,
                 onChanged: (value) => unawaited(_setLoginItem(value)),
-                byDefault: true,
+                byDefault: !AppPlatform.isMacAppStore,
                 keywords: ['startup', 'launch at login', 'login item', 'boot'],
               ),
             if (integration?.canKeepRunningInBackground ?? true)

@@ -7,6 +7,7 @@ project 'Runner', {
   'Debug' => :debug,
   'Profile' => :release,
   'Release' => :release,
+  'Release-AppStore' => :release,
 }
 
 def flutter_root
@@ -35,7 +36,9 @@ target 'Runner' do
   # app drives it directly: Runner/AppUpdater.swift. Pinned to the minor it
   # shipped with; the Installer XPC service and the entitlements that reach
   # it are version-sensitive, so a Sparkle upgrade is a deliberate change.
-  pod 'Sparkle', '~> 2.9.6'
+  # Every configuration but Release-AppStore: the Mac App Store updates that
+  # build, which carries no updater at all.
+  pod 'Sparkle', '~> 2.9.6', :configurations => ['Debug', 'Profile', 'Release']
   target 'RunnerTests' do
     inherit! :search_paths
   end

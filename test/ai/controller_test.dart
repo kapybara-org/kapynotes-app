@@ -1697,6 +1697,27 @@ void main() {
       expect(helper.pings, 0);
       expect(ai.accounts.map((a) => a.kind), contains(KapyAccountKind.codex));
     });
+
+    test('the Mac App Store copy never asks the helper and offers neither, '
+        'even if one answered', () async {
+      AppPlatform.debugIsMacAppStoreOverride = true;
+      addTearDown(() => AppPlatform.debugIsMacAppStoreOverride = null);
+      for (final environment in [sandbox, const <String, String>{}]) {
+        final helper = FakeToolHelper();
+        final ai = await build(
+          environment: environment,
+          toolHelper: helper,
+          realTools: true,
+        );
+        ai.accounts;
+        await settle();
+        expect(helper.pings, 0, reason: '$environment');
+        expect(ai.accounts.map((a) => a.kind), [
+          KapyAccountKind.openRouter,
+        ], reason: '$environment');
+        expect(helper.requests, isEmpty, reason: '$environment');
+      }
+    });
   });
 
   group('sandboxed app', () {

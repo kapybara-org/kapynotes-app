@@ -19,6 +19,9 @@ class AppPlatform {
   static bool? debugIsMicrosoftStoreOverride;
 
   @visibleForTesting
+  static bool? debugIsMacAppStoreOverride;
+
+  @visibleForTesting
   static bool? debugIsReplaceableAppImageOverride;
 
   @visibleForTesting
@@ -116,6 +119,17 @@ class AppPlatform {
     }
   }
 
+  /// The Mac App Store's copy: a macOS build made with
+  /// `--dart-define=KAPYNOTES_MAC_APP_STORE=true` (packaging/release.sh
+  /// mac-store). The Store keeps it up to date, Apple takes its payments,
+  /// and it carries no updater and no helper for Codex or Claude Code.
+  static bool get isMacAppStore =>
+      isMacOS && (debugIsMacAppStoreOverride ?? _macAppStoreBuild);
+
+  static const bool _macAppStoreBuild = bool.fromEnvironment(
+    'KAPYNOTES_MAC_APP_STORE',
+  );
+
   /// The .deb, with Kapy Notes' apt repository among the system's sources:
   /// the system's own updates bring new versions. The package adds the
   /// source once (packaging/linux/apt/postinst); a .deb whose source was
@@ -176,11 +190,11 @@ class AppPlatform {
   }
 
   /// Where something other than the app keeps it up to date on a desktop:
-  /// Flatpak, the Microsoft Store, or the system's updates for a .deb with
-  /// Kapy Notes' apt source. The app neither checks for a release nor offers
-  /// a download there.
+  /// Flatpak, the Microsoft Store, the Mac App Store, or the system's updates
+  /// for a .deb with Kapy Notes' apt source. The app neither checks for a
+  /// release nor offers a download there.
   static bool get isUpdatedByStore =>
-      isFlatpak || isMicrosoftStore || isUpdatedByApt;
+      isFlatpak || isMicrosoftStore || isMacAppStore || isUpdatedByApt;
 
   /// An AppImage the app may put a newer release in place of: see
   /// [RunningAppImage]. Not the .deb, the tarball or the Flatpak.
@@ -189,12 +203,15 @@ class AppPlatform {
       !isFlatpak &&
       (debugIsReplaceableAppImageOverride ?? RunningAppImage.current != null);
 
-  /// Where the app updates itself: Sparkle on macOS, on Windows the app's
-  /// own download of the signed installer, except in the Microsoft Store's
-  /// copy, and on Linux the same for an AppImage it may replace. The .deb
-  /// and the tarball have no equivalent, and the stores update the phones.
+  /// Where the app updates itself: Sparkle on macOS, except in the Mac App
+  /// Store's copy, on Windows the app's own download of the signed
+  /// installer, except in the Microsoft Store's copy, and on Linux the same
+  /// for an AppImage it may replace. The .deb and the tarball have no
+  /// equivalent, and the stores update the phones.
   static bool get hasAutoUpdate =>
-      isMacOS || (isWindows && !isMicrosoftStore) || isReplaceableAppImage;
+      (isMacOS && !isMacAppStore) ||
+      (isWindows && !isMicrosoftStore) ||
+      isReplaceableAppImage;
 
   /// Widget tests render without a native window behind transparent surfaces,
   /// so they keep the opaque fallback used on non-vibrant platforms.

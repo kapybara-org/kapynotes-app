@@ -484,6 +484,35 @@ void main() {
     checker.dispose();
   });
 
+  test('the Mac App Store copy asks for nothing and offers nothing, '
+      'whatever a copy from our site beside it found', () async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+    AppPlatform.debugIsMacAppStoreOverride = true;
+    addTearDown(() => AppPlatform.debugIsMacAppStoreOverride = null);
+    final store = _MemoryStore();
+    _seedAvailable(store);
+    final asked = <Uri>[];
+    final installer = FakeUpdateInstaller();
+    final checker = _checker(
+      store,
+      client: MockClient((request) async {
+        asked.add(request.url);
+        return http.Response('{}', 200);
+      }),
+      installer: installer,
+    );
+
+    await checker.checkIfDue();
+    expect(await checker.check(), isFalse);
+    expect(await checker.download(), isFalse);
+
+    expect(asked, isEmpty);
+    expect(checker.hasUpdate, isFalse);
+    expect(checker.lastChecked, isNull);
+    expect(installer.downloads, isEmpty);
+    checker.dispose();
+  });
+
   test(
     'Linux reads a manifest of its own and keeps its download page',
     () async {
