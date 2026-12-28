@@ -1593,15 +1593,16 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
                 textWidth(context, buyLabel, label) <= room &&
                 lineHeight(context, label) <= height - inset.vertical;
             if (side) {
-              return stack(
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    half(SizedBox(height: height, child: notNow)),
-                    const SizedBox(width: 10),
-                    half(SizedBox(height: height, child: buy)),
-                  ],
-                ),
+              // The pair has no second button to keep room for, so it sits at
+              // the foot and leaves the room to the plans, the trial and Terms
+              // above.
+              return Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  half(SizedBox(height: height, child: notNow)),
+                  const SizedBox(width: 10),
+                  half(SizedBox(height: height, child: buy)),
+                ],
               );
             }
             // Too large to share a line: one above the other, buying first,
