@@ -603,12 +603,14 @@ class MeetingNotes extends ChangeNotifier {
     }
   }
 
-  /// Writes [ref], in [noteId], up again from its sound: Try again, where
-  /// it couldn't be. False when the sound isn't here any more.
+  /// Writes [ref], in [noteId], up again: Try again, where it couldn't be.
+  /// From its sound when its words couldn't be written down, which is false
+  /// when the sound isn't here any more; from its words when only the
+  /// summary, decisions and to-dos couldn't be.
   Future<bool> writeAgain(String noteId, NoteMeetingRef ref) async {
     await open();
     if (_jobs.any((job) => job.hash == ref.hash)) return true;
-    if (!await hasSound(ref)) return false;
+    if (ref.transcript == null && !await hasSound(ref)) return false;
     final note = _notes.byId(noteId);
     if (note == null) return false;
     final job = MeetingNoteJob(
@@ -836,7 +838,11 @@ class MeetingNotes extends ChangeNotifier {
           );
       _update(
         job,
-        (ref) => ref.copyWith(stage: MeetingNoteStage.done, outline: outline),
+        (ref) => ref.copyWith(
+          stage: MeetingNoteStage.done,
+          outline: outline,
+          outlineMissed: false,
+        ),
       );
       _settled(job);
       _finish(job);
@@ -855,7 +861,12 @@ class MeetingNotes extends ChangeNotifier {
       _settled(job);
       _finish(job);
     } on MeetingOutlineUnreadable {
-      _update(job, (ref) => ref.copyWith(stage: MeetingNoteStage.done));
+      // The words stay, and the note offers Try again for the rest.
+      _update(
+        job,
+        (ref) =>
+            ref.copyWith(stage: MeetingNoteStage.done, outlineMissed: true),
+      );
       _settled(job);
       _finish(job);
     }

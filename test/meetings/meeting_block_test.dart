@@ -323,6 +323,24 @@ void main() {
       );
     });
 
+    testWidgets('a summary that couldn’t be written keeps the words and '
+        'offers Try again, with or without the sound', (tester) async {
+      final ref = _ref(
+        stage: MeetingNoteStage.done,
+      ).copyWith(outline: null, outlineMissed: true);
+      final opened = await pump(tester, block(ref), soundHere: false);
+      await tester.pump();
+      expect(find.text('The summary couldn’t be written'), findsOneWidget);
+      expect(find.text('Timeline'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('meeting-try-again')));
+      expect(opened.again, ['n']);
+
+      await pump(tester, block(ref.copyWith(outlineMissed: false)));
+      await tester.pump();
+      expect(find.text('The summary couldn’t be written'), findsNothing);
+      expect(find.text('Try again'), findsNothing);
+    });
+
     testWidgets('couldn’t be written down offers Try again while its sound '
         'is here', (tester) async {
       final ref = _ref(stage: MeetingNoteStage.unwritten, words: false);

@@ -316,6 +316,26 @@ void main() {
     expect(only().outline!.summary, 'Launch moves to the 22nd.');
   });
 
+  test('an outline that can\'t be read twice keeps the words, says so, and '
+      'Try again writes it from the words, the sound gone', () async {
+    engine.reply = (_) => 'Sure! Here is a summary of the meeting.';
+    final made = writer(withFolders: true);
+    final folder = await _finishedFolder(root);
+    await record(made, folder: folder);
+    expect(only().stage, MeetingNoteStage.done);
+    expect(only().outline, isNull);
+    expect(only().outlineMissed, isTrue);
+    expect(only().transcript!.segments, hasLength(6));
+    expect(made.jobs, isEmpty);
+
+    await folder.delete(recursive: true);
+    engine.reply = (_) => _outline();
+    expect(await made.writeAgain(notes.notes.single.id, only()), isTrue);
+    await _until(() => made.jobs.isEmpty);
+    expect(only().outline!.summary, 'Launch moves to the 22nd.');
+    expect(only().outlineMissed, isFalse);
+  });
+
   test(
     'no AI: the words, the gaps and the sound, and nothing waiting',
     () async {

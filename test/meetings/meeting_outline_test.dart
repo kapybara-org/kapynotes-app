@@ -153,6 +153,70 @@ void main() {
     );
   });
 
+  // KAP-1009: Gemma, under Kapy AI's chat rules and a chat's room, answered
+  // something that never read as an outline on a real Mac.
+  test('a device model gets the outline\'s own instructions and room for '
+      'the whole answer; Kapy AI Cloud is asked as before', () async {
+    final device = ScriptedEngine([_answer()]);
+    await MeetingOutliner(
+      engine: device,
+      model: _device,
+    ).outline(about: _about, segments: _words(10), durationMs: 60000);
+    final asked = device.asked.single;
+    expect(asked.ownInstructions, contains('one JSON object'));
+    expect(instructionsFor(asked), asked.ownInstructions);
+    expect(asked.answerTokens, MeetingOutliner.deviceAnswerTokens);
+
+    final cloud = ScriptedEngine([_answer()]);
+    await MeetingOutliner(
+      engine: cloud,
+      model: KapyModel.cloud,
+    ).outline(about: _about, segments: _words(10), durationMs: 60000);
+    expect(cloud.asked.single.question, MeetingOutliner.question);
+    expect(cloud.asked.single.answerTokens, isNull);
+  });
+
+  test('an answer with a small slip, or cut off, still reads', () async {
+    final whole = _answer(
+      decisions: [
+        {'at': '0:10', 'text': 'Launch on the 22nd'},
+      ],
+      todos: [
+        {
+          'text': 'Send the screenshots, by Friday',
+          'who': 'Daniel',
+          'due': null,
+        },
+        {'text': 'Book the review with legal', 'who': 'You', 'due': null},
+      ],
+      timeline: [
+        {'at': '0:00', 'text': 'The launch date'},
+        {'at': '0:40', 'text': 'The budget'},
+      ],
+    );
+    final trailing = whole.replaceFirst(']}', '],}');
+    final cut = whole.substring(0, whole.indexOf('The budget') + 4);
+    for (final (name, raw) in [
+      ('a comma before the end', 'Here it is: $trailing'),
+      ('cut off in the timeline', cut),
+    ]) {
+      final outline = await MeetingOutliner(
+        engine: ScriptedEngine([raw]),
+        model: _device,
+      ).outline(about: _about, segments: _words(20), durationMs: 120000);
+      expect(outline.summary, 'Launch moves to Fri 22 Jan.', reason: name);
+      expect(outline.decisions, hasLength(1), reason: name);
+      expect(outline.todos, hasLength(2), reason: name);
+      expect(
+        outline.timeline.map((m) => m.t),
+        contains('The launch date'),
+        reason: name,
+      );
+    }
+    expect(readLooseJson('{"summary": "cut in the mid'), isNull);
+    expect(readLooseJson('no object at all'), isNull);
+  });
+
   test('a clock reads back to its milliseconds', () {
     expect(meetingMsOf('0:04'), 4000);
     expect(meetingMsOf('16:00'), 960000);

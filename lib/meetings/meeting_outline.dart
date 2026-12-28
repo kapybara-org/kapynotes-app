@@ -42,7 +42,9 @@ class MeetingOutliner {
 
   /// The most of the words one call reads: a device model's few thousand
   /// tokens, or within what Kapy AI Cloud takes in a question's notes.
-  int get partChars => model.kind == KapyModelKind.device ? 6000 : 40000;
+  int get partChars => _onDevice ? 4500 : 40000;
+
+  bool get _onDevice => model.kind == KapyModelKind.device;
 
   /// Throws an [AnswerFailure] when the model can't be reached, and
   /// [MeetingOutlineUnreadable] when what came back isn't an outline twice.
@@ -66,7 +68,7 @@ class MeetingOutliner {
     var summary = written.first.summary;
     if (written.length > 1) {
       summary = _cut(
-        (await _ask(_summaryQuestion, [
+        (await _ask(_summaryQuestion, _summaryInstructions, [
           ReadNote(
             id: 'meeting-parts',
             title: about.title,
@@ -126,16 +128,45 @@ class MeetingOutliner {
       edited: about.startedAt,
     );
     for (var tries = 1; ; tries++) {
-      final read = _read(await _ask(question, [note]), durationMs);
+      final read = _read(
+        await _ask(question, _instructions, [note]),
+        durationMs,
+      );
       if (read != null) return read;
       if (tries == 2) throw const MeetingOutlineUnreadable();
     }
   }
 
-  Future<String> _ask(String question, List<ReadNote> notes) => engine.answer(
+  /// Each part's answer fits in this on a device model, whose window the
+  /// part and the question share: 4,096 tokens, of which a part of
+  /// [partChars] and the question take about half.
+  static const int deviceAnswerTokens = 1400;
+
+  Future<String> _ask(
+    String question,
+    String instructions,
+    List<ReadNote> notes,
+  ) => engine.answer(
     model,
-    AnswerRequest(question: question, notes: notes, today: _now()),
+    AnswerRequest(
+      question: question,
+      notes: notes,
+      today: _now(),
+      ownInstructions: instructions,
+      answerTokens: _onDevice ? deviceAnswerTokens : null,
+    ),
   );
+
+  /// What a model that takes instructions is told for [question]: Kapy AI's
+  /// own are for chats, and a small model under them answers in prose.
+  static const String _instructions =
+      'You write up meetings from their words. Answer with one JSON object '
+      'exactly as the question describes, and nothing else: no words before '
+      'or after it and no code fence.';
+
+  static const String _summaryInstructions =
+      'You write up meetings. Answer with the summary alone, as plain '
+      'sentences.';
 
   static String _day(DateTime at) =>
       '${at.year.toString().padLeft(4, '0')}-'
@@ -168,15 +199,7 @@ class MeetingOutliner {
       'summary alone.';
 
   static _Part? _read(String raw, int durationMs) {
-    final start = raw.indexOf('{');
-    final end = raw.lastIndexOf('}');
-    if (start < 0 || end < start) return null;
-    final Object? json;
-    try {
-      json = jsonDecode(raw.substring(start, end + 1));
-    } on FormatException {
-      return null;
-    }
+    final json = readLooseJson(raw);
     if (json is! Map) return null;
     final Map<Object?, Object?> map = json;
     final summary = map['summary'];
@@ -207,6 +230,83 @@ class MeetingOutliner {
       timeline: [for (final item in list('timeline')) ?moment(item)],
     );
   }
+}
+
+/// The JSON object in [raw], coping with what a small model gets wrong: words
+/// or a code fence around it, a comma before a closing bracket, and an
+/// answer cut off before its end, which keeps every item that was whole.
+/// Null when there is no object to be had.
+Object? readLooseJson(String raw) {
+  final start = raw.indexOf('{');
+  if (start < 0) return null;
+  final text = raw.substring(start);
+  final whole = text.lastIndexOf('}');
+  if (whole >= 0) {
+    final decoded = _decode(text.substring(0, whole + 1));
+    if (decoded != null) return decoded;
+  }
+  // Cut off: back to each comma in turn, dropping the item after it, with
+  // what is still open closed.
+  var end = text.length;
+  for (var tries = 0; tries < 200 && end > 0; tries++) {
+    final closed = _closed(text.substring(0, end));
+    if (closed != null) {
+      final decoded = _decode(closed);
+      if (decoded != null) return decoded;
+    }
+    end = text.lastIndexOf(',', end - 1);
+  }
+  return null;
+}
+
+final RegExp _trailingComma = RegExp(r',(\s*[}\]])');
+
+Object? _decode(String text) {
+  try {
+    return jsonDecode(
+      text.replaceAllMapped(_trailingComma, (match) => match[1]!),
+    );
+  } on FormatException {
+    return null;
+  }
+}
+
+/// [text] with the brackets it leaves open closed, or null when it stops
+/// inside a string or after a key.
+String? _closed(String text) {
+  final open = <String>[];
+  var inString = false;
+  var escaped = false;
+  for (final char in text.split('')) {
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (char == r'\') {
+        escaped = true;
+      } else if (char == '"') {
+        inString = false;
+      }
+      continue;
+    }
+    switch (char) {
+      case '"':
+        inString = true;
+      case '{':
+        open.add('}');
+      case '[':
+        open.add(']');
+      case '}' || ']':
+        if (open.isEmpty) return null;
+        open.removeLast();
+    }
+  }
+  if (inString) return null;
+  final trimmed = text.trimRight();
+  if (trimmed.endsWith(':')) return null;
+  final body = trimmed.endsWith(',')
+      ? trimmed.substring(0, trimmed.length - 1)
+      : trimmed;
+  return body + open.reversed.join();
 }
 
 /// `m:ss` or `h:mm:ss`, as [meetingClock] writes it, in milliseconds; null
