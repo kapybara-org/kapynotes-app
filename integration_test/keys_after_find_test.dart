@@ -161,15 +161,23 @@ void main() {
     /// the letter, and closes, each key arriving once.
     /// Without [handBack], the hand-back is off from just before esc, so
     /// only the close itself can lose the keys.
-    Future<void> findAndClose(String where, {bool handBack = true}) async {
+    /// With [commandSInField] false, no ⌘S in the field: where the list doesn't fit
+    /// beside the page, ⌘S opens it over the page as well.
+    Future<void> findAndClose(
+      String where, {
+      bool handBack = true,
+      bool commandSInField = true,
+    }) async {
       reset();
       await press('k', _keyK, command: true);
       await until(open);
       expect(commandK, 1, reason: '$where: ⌘K arrives once');
       expect(quickFind, findsOneWidget, reason: '$where: ⌘K opens Quick find');
       await press('a', _keyA);
-      await press('s', _keyS, command: true);
-      expect(commandS, 1, reason: '$where: ⌘S in the field arrives once');
+      if (commandSInField) {
+        await press('s', _keyS, command: true);
+        expect(commandS, 1, reason: '$where: ⌘S in the field arrives once');
+      }
       expect(quickFind, findsOneWidget, reason: '$where: still open');
       await screenshot('keys-after-find-$where-open');
       if (!handBack) {
@@ -207,7 +215,7 @@ void main() {
     // 400 wide.
     await width(400);
     await settle();
-    await findAndClose('400');
+    await findAndClose('400', commandSInField: false);
     reset();
     await press('k', _keyK, command: true);
     await until(open);
@@ -234,7 +242,7 @@ void main() {
     await press('s', _keyS, command: true);
     expect(commandS, 1, reason: '700: ⌘S opens the list over the page');
     await screenshot('keys-after-find-700-list-over');
-    await findAndClose('700-list-over');
+    await findAndClose('700-list-over', commandSInField: false);
     reset();
     await press('s', _keyS, command: true);
     await press('k', _keyK, command: true);
@@ -322,5 +330,97 @@ void main() {
       ', esc ${open() ? 'left Quick find open' : 'closed Quick find'}, the '
       'keyboard is with ${await holder()}',
     );
+  });
+
+  // KAPY-116 on 1.39.0's build: at 900 × 600 with accessibility on, ⌘S
+  // opened the list, View › Hide Notes List shut it, and View › Focus Mode
+  // three seconds later left Focus mode off. This takes the same steps with
+  // the menu bar's own items, and says what changed Focus mode each time.
+  testWidgets('View › Focus Mode leaves Focus mode on after ⌘S and Hide '
+      'Notes List', (tester) async {
+    await windowManager.ensureInitialized();
+    await windowManager.setBounds(const Offset(80, 80) & const Size(900, 600));
+    final store = _MemoryStore();
+    store.data[Onboarding.storeKey] = Onboarding.welcomeRevision;
+    final notes = NotesStore(store);
+    final prefs = LayoutPrefs(store)..load();
+    final shortcuts = ShortcutPrefs(store)..load();
+    await notes.load();
+    notes.create(body: 'Quick find check');
+    if (prefs.sidebarVisible) prefs.toggleSidebar();
+    var focusMode = prefs.focusMode;
+    void focusChanged() {
+      if (prefs.focusMode == focusMode) return;
+      focusMode = prefs.focusMode;
+      final from = StackTrace.current.toString().split('\n').take(12);
+      // ignore: avoid_print
+      print(
+        'KEYS Focus mode ${focusMode ? 'on' : 'off'}, from\n${from.join('\n')}',
+      );
+    }
+
+    prefs.addListener(focusChanged);
+    addTearDown(() => prefs.removeListener(focusChanged));
+    await tester.pumpWidget(
+      KapyNotesApp(
+        store: store,
+        notes: notes,
+        rates: offlineRates(store),
+        prefs: prefs,
+        shortcuts: shortcuts,
+      ),
+    );
+
+    Future<void> wait(Duration time) async {
+      final end = DateTime.now().add(time);
+      while (DateTime.now().isBefore(end)) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        await tester.pump();
+      }
+    }
+
+    Future<Object?> menu(String title) async {
+      final chosen = await _keys.invokeMethod<Object?>('menu', {
+        'title': title,
+      });
+      // ignore: avoid_print
+      print('KEYS menu $title: $chosen');
+      return chosen;
+    }
+
+    await wait(const Duration(seconds: 1));
+    await _keys.invokeMethod<void>('activate', {'on': true});
+    await _keys.invokeMethod<void>('accessibility', {'on': true});
+    await wait(const Duration(seconds: 1));
+
+    await _keys.invokeMethod<void>('press', {
+      'characters': 's',
+      'keyCode': _keyS,
+      'command': true,
+    });
+    await wait(const Duration(seconds: 2));
+    expect(prefs.sidebarVisible, isTrue, reason: '⌘S opens the list');
+    expect(await menu('Hide Notes List'), isNotNull);
+    await wait(const Duration(seconds: 3));
+    expect(prefs.sidebarVisible, isFalse, reason: 'the menu shuts it');
+    await screenshot('keys-focus-menu-before');
+
+    expect(await menu('Focus Mode'), isNotNull);
+    await wait(const Duration(seconds: 3));
+    final ticked = await _keys.invokeMethod<bool>('menuTick', {
+      'title': 'Focus Mode',
+    });
+    // ignore: avoid_print
+    print(
+      'KEYS after View › Focus Mode: on ${prefs.focusMode}, ticked $ticked',
+    );
+    await screenshot('keys-focus-menu-after');
+    expect(prefs.focusMode, isTrue, reason: 'Focus mode stays on');
+    expect(ticked, isTrue, reason: 'the menu ticks it');
+
+    // And off again from the menu.
+    await menu('Focus Mode');
+    await wait(const Duration(seconds: 2));
+    expect(prefs.focusMode, isFalse);
   });
 }

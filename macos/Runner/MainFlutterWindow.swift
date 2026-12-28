@@ -791,6 +791,27 @@ final class ReminderClock {
             default: result("other")
             }
           }
+        case "menu":
+          // Chooses a menu bar item by its title, as a click on it does.
+          guard let title = args["title"] as? String,
+            let found = TestKeys.menuItem(titled: title, in: NSApp.mainMenu)
+          else {
+            result(nil)
+            return
+          }
+          let (menu, index) = found
+          let item = menu.item(at: index)!
+          let enabled = (item.target as? NSMenuItemValidation)?.validateMenuItem(item) ?? true
+          if enabled { menu.performActionForItem(at: index) }
+          result(["enabled": enabled, "ticked": item.state == .on])
+        case "menuTick":
+          guard let title = args["title"] as? String,
+            let found = TestKeys.menuItem(titled: title, in: NSApp.mainMenu)
+          else {
+            result(nil)
+            return
+          }
+          result(found.0.item(at: found.1)!.state == .on)
         case "activate":
           if on {
             NSApp.activate(ignoringOtherApps: true)
@@ -849,6 +870,15 @@ final class ReminderClock {
       send(.keyDown, flags, characters, keyCode)
       send(.keyUp, flags, characters, keyCode)
       if command { send(.flagsChanged, [], "", commandKey) }
+    }
+
+    static func menuItem(titled title: String, in menu: NSMenu?) -> (NSMenu, Int)? {
+      guard let menu else { return nil }
+      for (index, item) in menu.items.enumerated() {
+        if item.title == title { return (menu, index) }
+        if let found = menuItem(titled: title, in: item.submenu) { return found }
+      }
+      return nil
     }
 
     static func currentInputSource() -> String {
