@@ -69,6 +69,7 @@ import 'hidden_notes_gate.dart';
 import 'kapy_ai/kapy_ai_memory.dart';
 import 'kapy_ai/kapy_ai_parts.dart';
 import 'kapy_ai/kapy_ai_settings.dart';
+import 'large_text.dart';
 import 'list_picker_dialog.dart';
 import 'mcp_pane.dart';
 import 'model_download.dart';

@@ -248,6 +248,37 @@ void main() {
       expect(action, findsOneWidget);
     });
 
+    for (final (scale, under) in [(2.0, true), (1.0, false)]) {
+      testWidgets('at ${scale}x text the action sits '
+          '${under ? 'under' : 'beside'} the words, which keep that size', (
+        tester,
+      ) async {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await openWith(tester, 'denied');
+        final row = find.byKey(const ValueKey('suggestion-microphone'));
+        final copy = find.descendant(
+          of: row,
+          matching: find.byType(SettingsRowCopy),
+        );
+        final words = tester.getRect(copy);
+        final button = tester.getRect(action);
+        if (under) {
+          expect(button.top, greaterThanOrEqualTo(words.bottom));
+          expect(button.right, closeTo(words.right, 40));
+        } else {
+          expect(button.left, greaterThanOrEqualTo(words.right));
+          expect(button.top, lessThan(words.bottom));
+        }
+        final line = tester.widget<SettingsRowCopy>(copy).subtitle!;
+        final paragraph = tester.renderObject<RenderParagraph>(
+          find.descendant(of: copy, matching: find.text(line)),
+        );
+        expect(paragraph.textScaler.scale(10), closeTo(10 * scale, 0.01));
+        expect(tester.takeException(), isNull);
+      });
+    }
+
     testWidgets("General's count points to the suggestion's row, and both go "
         'once the microphone is allowed', (tester) async {
       await openWith(tester, 'denied');

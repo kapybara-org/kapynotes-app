@@ -524,6 +524,51 @@ class _SuggestionRowState extends State<_SuggestionRow> {
     final palette = context.palette;
     final suggestion = widget.suggestion;
     final dismiss = widget.onDismiss;
+    final stacked = accessibilityTextSize(context);
+    final copy = SettingsRowCopy(
+      title: suggestion.title,
+      subtitle: suggestion.line,
+      titleWeight: AppPlatform.hasPointer
+          ? AppWeight.medium
+          : AppWeight.regular,
+      attention: true,
+    );
+    final action = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SettingsRowButton(
+          key: ValueKey('suggestion-${suggestion.id}-action'),
+          label: suggestion.action,
+          prominent: suggestion.prominent,
+          padded: !AppPlatform.hasPointer,
+          onPressed: suggestion.onAction,
+        ),
+        if (dismiss != null) ...[
+          const SizedBox(width: 12),
+          SizedBox(
+            width: 20,
+            child: Opacity(
+              opacity: _hovered ? 1 : 0,
+              child: IconButton(
+                key: ValueKey('suggestion-${suggestion.id}-dismiss'),
+                tooltip: 'Not now',
+                onPressed: dismiss,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints.tightFor(
+                  width: 20,
+                  height: 20,
+                ),
+                icon: KapyIcon(
+                  KapyIcons.closeRounded,
+                  size: 11,
+                  color: palette.textTertiary,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
@@ -541,54 +586,33 @@ class _SuggestionRowState extends State<_SuggestionRow> {
             dismiss == null ? SettingsMetrics.inset : 10,
             8,
           ),
-          child: Row(
-            children: [
-              suggestion.icon,
-              const SizedBox(width: 12),
-              Expanded(
-                child: SettingsRowCopy(
-                  title: suggestion.title,
-                  subtitle: suggestion.line,
-                  titleWeight: AppPlatform.hasPointer
-                      ? AppWeight.medium
-                      : AppWeight.regular,
-                  attention: true,
-                ),
-              ),
-              const SizedBox(width: 12),
-              SettingsRowButton(
-                key: ValueKey('suggestion-${suggestion.id}-action'),
-                label: suggestion.action,
-                prominent: suggestion.prominent,
-                padded: !AppPlatform.hasPointer,
-                onPressed: suggestion.onAction,
-              ),
-              if (dismiss != null) ...[
-                const SizedBox(width: 12),
-                SizedBox(
-                  width: 20,
-                  child: Opacity(
-                    opacity: _hovered ? 1 : 0,
-                    child: IconButton(
-                      key: ValueKey('suggestion-${suggestion.id}-dismiss'),
-                      tooltip: 'Not now',
-                      onPressed: dismiss,
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints.tightFor(
-                        width: 20,
-                        height: 20,
-                      ),
-                      icon: KapyIcon(
-                        KapyIcons.closeRounded,
-                        size: 11,
-                        color: palette.textTertiary,
-                      ),
+          child: stacked
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        suggestion.icon,
+                        const SizedBox(width: 12),
+                        Expanded(child: copy),
+                      ],
                     ),
-                  ),
+                    const SizedBox(height: 10),
+                    Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: action,
+                    ),
+                  ],
+                )
+              : Row(
+                  children: [
+                    suggestion.icon,
+                    const SizedBox(width: 12),
+                    Expanded(child: copy),
+                    const SizedBox(width: 12),
+                    action,
+                  ],
                 ),
-              ],
-            ],
-          ),
         ),
       ),
     );
