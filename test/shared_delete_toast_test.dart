@@ -243,6 +243,32 @@ void main() {
     semantics.dispose();
   });
 
+  testWidgets("on a tablet, a shared note's tab menu says its Delete asks, "
+      'as the question does (KAP-1049)', (tester) async {
+    await signIn(tester);
+    await shareBothWays(tester);
+    await pumpShared(
+      tester,
+      platform: TargetPlatform.iOS,
+      size: const Size(1180, 820),
+    );
+    final row = find.widgetWithText(NoteRow, 'Trip budget');
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    final tab = find.text('Trip budget').evaluate().where(
+      (element) =>
+          element.findAncestorWidgetOfExactType<NoteRow>() == null,
+    );
+    expect(tab, isNotEmpty, reason: 'the note opens in a tab');
+    await tester.tap(
+      find.byElementPredicate(tab.contains).first,
+      buttons: kSecondaryButton,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Delete note…'), findsOneWidget, reason: 'it will ask');
+    expect(find.text('Delete note'), findsNothing);
+  });
+
   testWidgets('a pick of notes shared with you only says they left your '
       'notes', (tester) async {
     await signIn(tester);

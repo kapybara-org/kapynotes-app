@@ -9844,7 +9844,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           value: _specialMode ? 'delete' : 'archive',
           label: !_specialMode
               ? 'Archive note'
-              : widget.prefs.askBeforeDeleting
+              : _asksToDelete(note)
               ? 'Delete note…'
               : 'Delete note',
           icon: _specialMode ? trashIcon : archiveIcon,
@@ -10481,7 +10481,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           : null,
       deleteLabel: [
         theirs ? 'Remove note' : 'Delete note',
-        if (widget.prefs.askBeforeDeleting) '…',
+        if (_asksToDelete(note)) '…',
       ].join(),
       deleteCannotUndo: theirs,
     );
