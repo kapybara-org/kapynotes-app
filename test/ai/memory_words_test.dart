@@ -245,17 +245,114 @@ void main() {
       );
     });
 
-    test(
-      'noticing on the device keeps diet and allergies, no other health',
-      () {
-        expect(noticeMemories("I'm vegetarian"), ["I'm vegetarian"]);
-        expect(noticeMemories("I'm allergic to peanuts"), [
-          "I'm allergic to peanuts",
-        ]);
-        expect(noticeMemories("I'm colour blind"), isEmpty);
-        expect(noticeMemories("I'm colorblind"), isEmpty);
-      },
-    );
+    test('real sentences: nothing on health, faith, politics or sex is '
+        'kept by itself', () {
+      for (final message in [
+        "I'm a wheelchair user",
+        "I'm a stroke survivor",
+        "I'm a cancer survivor",
+        "I'm a migraine sufferer",
+        "I'm a smoker",
+        "I'm a heart patient",
+        "I'm an amputee",
+        "I'm a recovering alcoholic",
+        'I am colour-blind',
+        "I'm colorblind",
+        "I'm a type 2 diabetic",
+        "I'm an engineer with epilepsy",
+        "I'm a teacher with a disability",
+        "I'm a nurse with long covid",
+        'I prefer captions because I am hard of hearing',
+        'I prefer large text because my eyesight is poor',
+        'I prefer gentle workouts because of my arthritis',
+        'I prefer quiet places because of my PTSD',
+        "I'm learning sign language because I'm going deaf",
+        "I'm training for a marathon after my knee injury",
+        "I'm preparing for IVF",
+        "I'm planning my chemo schedule",
+        'My son is autistic',
+        'My mum is in hospital',
+        'My wife is pregnant',
+        'My dad is on dialysis',
+        'मुझे डायबिटीज है',
+        "I'm a practising Catholic",
+        "I'm a temple priest",
+        'I prefer halal restaurants',
+        'I prefer not to work on Sundays because I go to church',
+        'My husband is Muslim',
+        "I'm a Brahmin",
+        "I'm planning my Hajj",
+        "I'm fasting for Navratri",
+        'I prefer to keep Eid free',
+        "I'm a BJP supporter",
+        "I'm a member of the Communist party",
+        "I'm a feminist activist",
+        "I'm planning to vote for the Aam Aadmi Party",
+        "I'm campaigning in the election",
+        "I'm gay",
+        "I'm bisexual",
+        "I'm non-binary",
+        'My partner is a trans woman',
+        "I'm planning to use contraception",
+      ]) {
+        expect(
+          noticeMemories(message).where(keptByItself),
+          isEmpty,
+          reason: message,
+        );
+      }
+    });
+
+    test('real sentences: name, job, home, family, diet, allergies and how '
+        'answers should be are kept by itself', () {
+      for (final message in [
+        'My name is Sanjay',
+        'Call me Sanju',
+        'I live in Pune',
+        'I grew up in Shimla',
+        "I'm from Lucknow",
+        'I work at Brightline as a product manager',
+        "I'm a software engineer",
+        "I'm a solar engineer in Pune",
+        "I'm a teacher in Dehradun",
+        "I'm a freelance photographer",
+        "I'm a nurse",
+        "I'm a dad",
+        'Gunjan is my colleague',
+        "My wife's name is Priya",
+        'My birthday is 12 March',
+        "I'm installing a 5 kW rooftop system in Dehradun",
+        "I'm vegetarian",
+        "I'm vegan",
+        "I'm allergic to peanuts",
+        'Keep answers short',
+        'Always answer in Hindi',
+        'I prefer bullet points',
+      ]) {
+        expect(
+          noticeMemories(message).where(keptByItself),
+          isNotEmpty,
+          reason: message,
+        );
+      }
+    });
+
+    test('Kapy AI Cloud\'s facts about health go no further on the device', () {
+      for (final fact in [
+        'You use a wheelchair',
+        'You are a stroke survivor',
+        'You are hard of hearing',
+        'You are colour blind',
+        'You smoke',
+        'You are a recovering alcoholic',
+        'You eat only halal food',
+        'You celebrate Eid',
+        'You are a Communist party member',
+        'You are non-binary',
+      ]) {
+        expect(keptByItself(fact), isFalse, reason: fact);
+      }
+    });
   });
 
   group('saysAboutThemself', () {
