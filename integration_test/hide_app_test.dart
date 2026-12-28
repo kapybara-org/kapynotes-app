@@ -114,14 +114,19 @@ void main() {
     }
 
     var hidden = false;
+
+    /// Asks AppKit until the app is hidden or not, as [want] says, for up to
+    /// 4 seconds. A hidden app draws no frames, and a pump waits for one, so
+    /// this pumps only once the app is back.
     Future<void> untilHidden(bool want) async {
       for (var i = 0; i < 40; i++) {
         hidden = (await _keys.invokeMethod<bool>('hidden'))!;
         if (hidden == want) break;
         await Future<void>.delayed(const Duration(milliseconds: 100));
-        await tester.pump();
       }
-      await settle();
+      // ignore: avoid_print
+      print('HIDE hidden $hidden');
+      if (!hidden) await settle();
     }
 
     Future<void> press({bool control = false}) =>
