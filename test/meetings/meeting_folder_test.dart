@@ -364,6 +364,31 @@ void main() {
       expect(await recording.unfinished, isTrue);
     });
 
+    test('a recording whose note was deleted for good goes at once, but '
+        'one still being made stays, released or not', () async {
+      final recording = await MeetingFolder.create(root, DateTime.utc(2026));
+      put(recording, MeetingTrack.room, 1, _tone);
+      final finished = await recorded();
+      final other = await recorded();
+
+      expect(
+        await MeetingFolder.sweepUnowned(
+          root,
+          owned: const {},
+          released: {nameOf(finished), nameOf(recording)},
+          now: DateTime.now(),
+        ),
+        1,
+      );
+      expect(Directory(finished.path).existsSync(), isFalse);
+      expect(await recording.unfinished, isTrue);
+      expect(
+        Directory(other.path).existsSync(),
+        isTrue,
+        reason: 'not released: it keeps its half hour',
+      );
+    });
+
     test('a missing root, or a folder it didn\'t name, is left', () async {
       expect(
         await MeetingFolder.sweepUnowned(

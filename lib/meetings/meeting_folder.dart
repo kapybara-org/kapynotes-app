@@ -286,12 +286,14 @@ class MeetingFolder {
   /// another, and not before: a note in Recently deleted still holds it, and
   /// Restore brings both back. Left as they are: a recording not finished,
   /// one written to in the last [settled], which may not be in its note yet,
-  /// and anything not named as [create] names a folder. Answers how many
-  /// went.
+  /// unless it is [released] (its note was deleted for good, so it was in
+  /// one), and anything not named as [create] names a folder. Answers how
+  /// many went.
   static Future<int> sweepUnowned(
     Directory root, {
     required Set<String> owned,
     required DateTime now,
+    Set<String> released = const {},
     Duration settled = const Duration(minutes: 30),
   }) async {
     if (!await root.exists()) return 0;
@@ -308,7 +310,10 @@ class MeetingFolder {
           final modified = (await file.stat()).modified;
           if (modified.isAfter(latest)) latest = modified;
         }
-        if (now.difference(latest) < settled) continue;
+        if (!released.contains(folderName) &&
+            now.difference(latest) < settled) {
+          continue;
+        }
         await folder.delete();
         swept++;
       } on FileSystemException {
