@@ -1,0 +1,197 @@
+"""The real-calls rig's hands on GitHub's Mac (KAPY-292, KAP-1009).
+
+The app is sandboxed and can't start Zoom, click its buttons or change TCC,
+so the integration test asks this, over loopback, on 127.0.0.1:47393:
+
+  /zoom/join      gets a test meeting from zoom.us/test and opens Zoom on it
+  /zoom/yes       clicks every button named Yes in Zoom's windows
+  /zoom/leave     leaves the meeting as a person would, without quitting Zoom
+  /zoom/quit      quits Zoom
+  /zoom/ui        lists Zoom's windows and buttons, for the log
+  /say/<words>    says <words> into the microphone, BlackHole
+  /tcc/reset/<service>  takes Kapy Notes' <service> grant away mid-call
+  /shot/<name>    a screenshot into OUT
+  /log            everything above, as it went
+
+Usage: python3 driver.py OUT PORT
+"""
+
+import http.cookiejar
+import http.server
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.parse
+import urllib.request
+
+OUT = sys.argv[1]
+PORT = int(sys.argv[2])
+APP_ID = "com.kapybara.kapynotes"
+UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 "
+      "(KHTML, like Gecko) Version/17.0 Safari/605.1.15")
+LOG = []
+
+
+def log(line):
+    stamped = f"{time.strftime('%H:%M:%S')} {line}"
+    LOG.append(stamped)
+    print(stamped, flush=True)
+
+
+def run(args, timeout=60):
+    done = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+    out = (done.stdout + done.stderr).strip()
+    log(f"$ {' '.join(args)[:160]} -> {done.returncode} {out[:400]}")
+    return done.returncode, out
+
+
+def osa(script, timeout=60):
+    return run(["osascript", "-e", script], timeout=timeout)
+
+
+def test_meeting():
+    """A fresh test meeting, as zoom.us/test's Join button asks for one."""
+    jar = http.cookiejar.CookieJar()
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+    opener.addheaders = [("User-Agent", UA)]
+    page = opener.open("https://zoom.us/test", timeout=30).read().decode("utf-8", "ignore")
+    found = re.search(r"jmak\s*=\s*'([^']*)'", page)
+    data = urllib.parse.urlencode({"jmak": found.group(1)} if found else {}).encode()
+    request = urllib.request.Request(
+        "https://zoom.us/test/prejoin2", data=data,
+        headers={"X-Requested-With": "XMLHttpRequest", "Referer": "https://zoom.us/test"})
+    answer = json.loads(opener.open(request, timeout=30).read().decode())
+    url = answer["result"]["url"]
+    meeting = re.search(r"/j/(\d+)", url).group(1)
+    pwd = urllib.parse.parse_qs(urllib.parse.urlparse(url).query).get("pwd", [""])[0]
+    return meeting, pwd
+
+
+def zoom_join():
+    meeting, pwd = test_meeting()
+    log(f"test meeting {meeting}")
+    link = ("zoommtg://zoom.us/join?action=join&confno=" + meeting +
+            "&pwd=" + urllib.parse.quote(pwd) + "&uname=Kapy%20Test")
+    run(["open", link])
+    return meeting
+
+
+BUTTONS = '''
+tell application "System Events"
+  if not (exists process "zoom.us") then return "no zoom.us"
+  set found to {}
+  tell process "zoom.us"
+    repeat with w in windows
+      set found to found & ("window " & (name of w as text))
+      try
+        repeat with b in (every button of w)
+          set found to found & ("  button " & (name of b as text))
+        end repeat
+      end try
+      try
+        repeat with b in (every button of every group of w)
+          set found to found & ("  button " & (name of b as text))
+        end repeat
+      end try
+    end repeat
+  end tell
+  set AppleScript's text item delimiters to linefeed
+  return found as text
+end tell'''
+
+
+def click(names):
+    """Clicks the first button with one of [names] in any of Zoom's windows."""
+    quoted = ", ".join('"' + n + '"' for n in names)
+    return osa(f'''
+tell application "System Events"
+  if not (exists process "zoom.us") then return "no zoom.us"
+  tell process "zoom.us"
+    set frontmost to true
+    repeat with w in windows
+      repeat with b in (every button of w & every button of every group of w)
+        try
+          if (name of b as text) is in {{{quoted}}} then
+            click b
+            return "clicked " & (name of b as text) & " in " & (name of w as text)
+          end if
+        end try
+      end repeat
+    end repeat
+  end tell
+  return "none of {quoted}"
+end tell''')
+
+
+def zoom_leave():
+    osa('tell application "zoom.us" to activate')
+    time.sleep(1)
+    osa('tell application "System Events" to keystroke "w" using command down')
+    time.sleep(2)
+    code, out = click(["Leave Meeting", "Leave", "End Meeting for All"])
+    if "clicked" not in out:
+        osa('tell application "System Events" to keystroke return')
+    return out
+
+
+def tcc_reset(service):
+    run(["tccutil", "reset", service, APP_ID])
+    service_key = "kTCCService" + service
+    for db in ["/Library/Application Support/com.apple.TCC/TCC.db",
+               os.path.expanduser("~/Library/Application Support/com.apple.TCC/TCC.db")]:
+        if os.path.exists(db):
+            run(["sudo", "sqlite3", db,
+                 f"DELETE FROM access WHERE service='{service_key}' AND client='{APP_ID}';"])
+    run(["sudo", "killall", "tccd"])
+    return "reset " + service
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        parts = [urllib.parse.unquote(p) for p in self.path.strip("/").split("/")]
+        try:
+            if parts[0] == "log":
+                body = "\n".join(LOG)
+            elif parts[:2] == ["zoom", "join"]:
+                body = zoom_join()
+            elif parts[:2] == ["zoom", "yes"]:
+                body = click(["Yes", "Join with Computer Audio", "Join Audio",
+                              "Join", "Got it", "OK"])[1]
+            elif parts[:2] == ["zoom", "leave"]:
+                body = zoom_leave()
+            elif parts[:2] == ["zoom", "quit"]:
+                osa('tell application "zoom.us" to quit')
+                time.sleep(5)
+                run(["pkill", "-x", "zoom.us"])
+                body = "quit"
+            elif parts[:2] == ["zoom", "ui"]:
+                body = osa(BUTTONS)[1]
+            elif parts[0] == "say":
+                subprocess.Popen(["say", "-a", "BlackHole 2ch", parts[1]])
+                log(f"says: {parts[1]}")
+                body = "saying"
+            elif parts[:2] == ["tcc", "reset"]:
+                body = tcc_reset(parts[2])
+            elif parts[0] == "shot":
+                run(["screencapture", "-x", os.path.join(OUT, parts[1] + ".png")])
+                body = "shot"
+            else:
+                body = "rig up"
+            self.send_response(200)
+        except Exception as error:  # the test reads the failure from the log
+            log(f"{self.path} failed: {error!r}")
+            body = repr(error)
+            self.send_response(500)
+        self.end_headers()
+        self.wfile.write(str(body).encode())
+
+
+os.makedirs(OUT, exist_ok=True)
+log(f"driver on 127.0.0.1:{PORT}")
+http.server.ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()

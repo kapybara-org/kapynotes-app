@@ -1,0 +1,58 @@
+# One-off (KAPY-292, KAP-1009): real calls on GitHub's Mac, Zoom first. See
+# integration_test/zz_kapy292_zoom_test.dart and tool/ci/real_calls/.
+# Started only by a push to its own branch; ships nothing and uses no
+# secrets. Never merged; deleted with the branch.
+name: KAPY-292 real calls
+
+on:
+  push:
+    branches:
+      - kapy292/real-calls
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: '3.50.4'
+
+jobs:
+  zoom:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Select the newest Xcode
+        run: |
+          set -euo pipefail
+          xcode="$(find /Applications -maxdepth 1 -name 'Xcode_*.app' -type d | sort -V | tail -1)"
+          echo "DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
+
+      - uses: ./.github/actions/flutter
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+
+      - run: flutter pub get --enforce-lockfile
+
+      - run: bash tool/ci/gemma_natives.sh
+
+      - run: bash tool/ci/mac_microphone.sh
+
+      - name: Zoom and the driver
+        env:
+          OUT: ${{ github.workspace }}/out
+        run: bash tool/ci/real_calls/setup.sh
+
+      - name: Calls
+        env:
+          OUT: ${{ github.workspace }}/out
+        run: bash tool/ci/mac_tests.sh integration_test/zz_kapy292_zoom_test.dart 2>&1 | tee out/test.log
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: real-calls-zoom
+          path: out
+          retention-days: 3
