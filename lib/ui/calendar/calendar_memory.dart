@@ -124,10 +124,17 @@ class CalendarMemory extends ChangeNotifier {
   }
 
   /// Shows [day] on the page: in Day when [inDay], with [pick]'s Details.
-  void showDay(DateTime day, {bool inDay = false, CalendarPick? pick}) {
+  /// [clicked] is a click on the day in Week or Month, which [dayFrom]
+  /// remembers for Escape; Day opened any other way has nowhere to go back.
+  void showDay(
+    DateTime day, {
+    bool inDay = false,
+    bool clicked = false,
+    CalendarPick? pick,
+  }) {
     _day = DateTime(day.year, day.month, day.day);
-    if (inDay && _view != CalendarView.day) {
-      _dayFrom = _view;
+    if (inDay) {
+      _dayFrom = clicked && _view != CalendarView.day ? _view : null;
       _view = CalendarView.day;
     }
     _pagePick = pick;

@@ -975,6 +975,18 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     expect(memory.view, CalendarView.day, reason: 'D is no click on a day');
+
+    memory.setView(CalendarView.month);
+    memory.showDay(DateTime(2026, 12, 15), inDay: true);
+    await tester.pumpAndSettle();
+    expect(memory.view, CalendarView.day);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(
+      memory.view,
+      CalendarView.day,
+      reason: 'a meeting or a date opened from elsewhere came from no view',
+    );
   }, variant: onMac);
 
   group('the sidebar', () {
