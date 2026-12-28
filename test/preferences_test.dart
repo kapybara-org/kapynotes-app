@@ -1186,13 +1186,14 @@ void main() {
     );
   });
 
-  test('Hidden Notes uses Cmd or Ctrl H', () {
+  test('Hidden Notes uses Control Cmd H on a Mac, where Cmd H hides the app, '
+      'and Ctrl H elsewhere', () {
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
 
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
     expect(
       ShortcutPrefs.defaultFor(ShortcutAction.toggleHiddenFolder)!.keycapLabel,
-      '⌘H',
+      '⌃⌘H',
     );
 
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
@@ -1200,6 +1201,91 @@ void main() {
       ShortcutPrefs.defaultFor(ShortcutAction.toggleHiddenFolder)!.keycapLabel,
       'Ctrl+H',
     );
+  });
+
+  group('Hidden Notes on a Mac moves off Cmd H', () {
+    const commandH = ShortcutBinding(
+      logicalKey: LogicalKeyboardKey.keyH,
+      physicalKey: PhysicalKeyboardKey.keyH,
+      meta: true,
+    );
+    const controlCommandH = ShortcutBinding(
+      logicalKey: LogicalKeyboardKey.keyH,
+      physicalKey: PhysicalKeyboardKey.keyH,
+      meta: true,
+      control: true,
+    );
+    setUp(() => AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS);
+    tearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+
+    test('an install still on Cmd H is moved to Control Cmd H, and it is '
+        'written back', () {
+      final store = _MemoryStore();
+      store.data['shortcuts.v1'] = {'toggleHiddenFolder': commandH.toJson()};
+
+      ShortcutPrefs(store).load();
+
+      final reloaded = ShortcutPrefs(store)..load();
+      expect(
+        reloaded.bindingFor(ShortcutAction.toggleHiddenFolder),
+        controlCommandH,
+      );
+      expect(
+        reloaded.conflictFor(ShortcutAction.toggleHiddenFolder, commandH),
+        isNull,
+      );
+    });
+
+    test('a key the person chose for Hidden Notes stays theirs', () {
+      const chosen = ShortcutBinding(
+        logicalKey: LogicalKeyboardKey.keyH,
+        physicalKey: PhysicalKeyboardKey.keyH,
+        meta: true,
+        alt: true,
+        shift: true,
+      );
+      final store = _MemoryStore();
+      store.data['shortcuts.v1'] = {'toggleHiddenFolder': chosen.toJson()};
+
+      final prefs = ShortcutPrefs(store)..load();
+
+      expect(prefs.bindingFor(ShortcutAction.toggleHiddenFolder), chosen);
+    });
+
+    test(
+      'Cmd H stays while something else already answers to Control Cmd H',
+      () {
+        final store = _MemoryStore();
+        store.data['shortcuts.v1'] = {
+          'toggleHiddenFolder': commandH.toJson(),
+          'printNote': controlCommandH.toJson(),
+        };
+
+        final prefs = ShortcutPrefs(store)..load();
+
+        expect(prefs.bindingFor(ShortcutAction.toggleHiddenFolder), commandH);
+        expect(prefs.bindingFor(ShortcutAction.printNote), controlCommandH);
+      },
+    );
+
+    test('Windows keeps Ctrl H', () {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
+      const controlH = ShortcutBinding(
+        logicalKey: LogicalKeyboardKey.keyH,
+        physicalKey: PhysicalKeyboardKey.keyH,
+        control: true,
+      );
+      final store = _MemoryStore();
+      store.data['shortcuts.v1'] = {'toggleHiddenFolder': controlH.toJson()};
+
+      final prefs = ShortcutPrefs(store)..load();
+
+      expect(prefs.bindingFor(ShortcutAction.toggleHiddenFolder), controlH);
+      expect(
+        ShortcutPrefs.defaultFor(ShortcutAction.toggleHiddenFolder),
+        controlH,
+      );
+    });
   });
 
   test('an install still on the old archive chord is moved across', () {

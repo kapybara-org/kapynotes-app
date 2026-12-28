@@ -32,11 +32,20 @@ void main() {
     expect(calls.single.arguments, 'notes-loaded');
   });
 
-  test('other platforms write nothing', () async {
-    for (final platform in [TargetPlatform.macOS, TargetPlatform.linux]) {
-      AppPlatform.debugTargetPlatformOverride = platform;
-      StartupLog.mark('main');
-    }
+  test('a Mac debug build marks each stage too, for the login launch '
+      'probe', () async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+
+    StartupLog.mark('desktop-ready');
+    await Future<void>.delayed(Duration.zero);
+
+    expect(calls.single.method, 'mark');
+    expect(calls.single.arguments, 'desktop-ready');
+  });
+
+  test('Linux writes nothing', () async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
+    StartupLog.mark('main');
     await Future<void>.delayed(Duration.zero);
 
     expect(calls, isEmpty);

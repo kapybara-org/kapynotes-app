@@ -234,6 +234,34 @@ SecureStore hiddenNotesSecureStore() {
   return KeyringGuardedStore(platformSecureStore(), KeyringStatus.instance);
 }
 
+/// Where Hidden Notes' credential is read from by a copy that must change
+/// nothing (lib/core/copy_guard.dart): the same entry [hiddenNotesSecureStore]
+/// keeps, read without the move out of an older store that a read there can
+/// start. The wrong-guess count kept beside it stays in memory.
+SecureStore readOnlyHiddenNotesStore() => ReadOnlySecureStore(
+  AppPlatform.isLinux
+      ? KeyringGuardedStore(const PlatformSecureStore(), KeyringStatus.instance)
+      : const PlatformSecureStore(),
+);
+
+/// Reads through to another store and refuses every write and delete.
+class ReadOnlySecureStore implements SecureStore {
+  const ReadOnlySecureStore(this._inner);
+
+  final SecureStore _inner;
+
+  @override
+  Future<String?> read(String key) => _inner.read(key);
+
+  @override
+  Future<void> write(String key, String value) async =>
+      throw UnsupportedError('this store is read-only');
+
+  @override
+  Future<void> delete(String key) async =>
+      throw UnsupportedError('this store is read-only');
+}
+
 /// Moves each of [keys] now rather than on its next read, so nothing waits
 /// in an old store that backups carry.
 Future<void> moveEntries(SecureStore store, Iterable<String> keys) async {

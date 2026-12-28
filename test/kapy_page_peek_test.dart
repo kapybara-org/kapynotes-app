@@ -1,17 +1,35 @@
-import 'dart:math' as math;
-
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/data/kapy_peek_day.dart';
+import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/ui/kapy_page_peek.dart';
 import 'package:material_ui/material_ui.dart';
 
 final _kapy = find.byKey(KapyPagePeek.imageKey);
 
+class _MemoryStore extends LocalStore {
+  _MemoryStore() : super(fileName: 'kapy-page-peek-test.json');
+
+  @override
+  Future<void> load() async {}
+
+  @override
+  Future<void> flush() async {}
+
+  @override
+  void put(String key, Object? value) => data[key] = value;
+}
+
+/// The app's day, which a test moves on to see the next day's peek.
+var _today = 20000;
+
+KapyPeekDay _day() => KapyPeekDay.page(_MemoryStore(), today: () => _today);
+
 Widget _host({
+  KapyPeekDay? day,
   bool Function()? held,
   Listenable? activity,
-  math.Random? random,
   bool disableAnimations = false,
 }) => MaterialApp(
   builder: (context, child) => MediaQuery(
@@ -25,9 +43,9 @@ Widget _host({
           right: -6,
           bottom: 0,
           child: KapyPagePeek(
+            day: day ?? _day(),
             held: held,
             activity: activity,
-            random: random ?? math.Random(1),
           ),
         ),
       ],
@@ -56,8 +74,20 @@ Future<void> _slide(WidgetTester tester) async {
 }
 
 void main() {
+  setUp(() => _today = 20000);
+
   testWidgets('Kapy starts out of sight', (tester) async {
     await tester.pumpWidget(_host());
+    expect(_kapy, findsNothing);
+  });
+
+  testWidgets('a page given no day never has Kapy look in', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(body: Stack(children: [KapyPagePeek()])),
+      ),
+    );
+    await _wait(tester, KapyPagePeek.idleBeforePeek * 3);
     expect(_kapy, findsNothing);
   });
 
@@ -112,44 +142,79 @@ void main() {
     expect(_kapy, findsNothing);
   });
 
-  testWidgets('returns at a random 2 to 5 minute interval while idle', (
-    tester,
-  ) async {
-    await tester.pumpWidget(_host(random: math.Random(1)));
+  testWidgets('comes once a day: idle again that day brings nothing, and the '
+      'next day it comes once again', (tester) async {
+    final day = _day();
+    await tester.pumpWidget(_host(day: day));
     await _wait(tester, KapyPagePeek.idleBeforePeek);
     await _slide(tester);
+    expect(day.due, isFalse, reason: 'spent once it is out');
     await _wait(tester, KapyPagePeek.stay + KapyPagePeek.slide);
     await _slide(tester);
     expect(_kapy, findsNothing);
 
-    var idle = Duration.zero;
-    while (_kapy.evaluate().isEmpty && idle < KapyPagePeek.maxInterval * 2) {
-      await _wait(tester, const Duration(seconds: 1));
-      idle += const Duration(seconds: 1);
-    }
-    expect(_kapy, findsOneWidget);
-    expect(
-      idle.inSeconds,
-      inInclusiveRange(
-        KapyPagePeek.minInterval.inSeconds - 5,
-        KapyPagePeek.maxInterval.inSeconds + 5,
+    await _wait(tester, const Duration(minutes: 10));
+    expect(_kapy, findsNothing, reason: 'idle on, the same day');
+    await tester.sendKeyEvent(LogicalKeyboardKey.shiftLeft);
+    await _wait(tester, KapyPagePeek.idleBeforePeek * 3);
+    expect(_kapy, findsNothing, reason: 'idle again, the same day');
+
+    _today++;
+    await tester.sendKeyEvent(LogicalKeyboardKey.shiftLeft);
+    await _wait(tester, KapyPagePeek.idleBeforePeek);
+    expect(_kapy, findsOneWidget, reason: 'the next day');
+    await _slide(tester);
+    expect(day.due, isFalse);
+  });
+
+  testWidgets('every pane shares the one peek a day', (tester) async {
+    final day = _day();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Row(
+            children: [
+              for (var pane = 0; pane < 2; pane++)
+                Expanded(
+                  child: Stack(
+                    children: [
+                      Positioned(
+                        right: -6,
+                        bottom: 0,
+                        child: KapyPagePeek(day: day),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
       ),
     );
+    await _wait(tester, KapyPagePeek.idleBeforePeek);
     await _slide(tester);
-    expect(tester.getRect(_kapy).right, 806);
+    expect(_kapy, findsOneWidget);
+    await _wait(tester, KapyPagePeek.stay + KapyPagePeek.slide);
+    await _slide(tester);
+    await _wait(tester, KapyPagePeek.idleBeforePeek * 3);
+    expect(_kapy, findsNothing);
   });
 
   testWidgets('any key or pointer input sends it away, and the wait starts '
-      'again', (tester) async {
-    await tester.pumpWidget(_host());
+      'again: one sent away on its way in is still to come that day', (
+    tester,
+  ) async {
+    final day = _day();
+    await tester.pumpWidget(_host(day: day));
     await _wait(tester, KapyPagePeek.idleBeforePeek);
-    await _slide(tester);
+    await _wait(tester, KapyPagePeek.slide ~/ 3);
 
     await tester.sendKeyEvent(LogicalKeyboardKey.shiftLeft);
-    await _wait(tester, KapyPagePeek.slide ~/ 2);
+    await _wait(tester, KapyPagePeek.slide ~/ 4);
     expect(_kapy, findsOneWidget, reason: 'it leaves on the same slide');
     await _slide(tester);
     expect(_kapy, findsNothing);
+    expect(day.due, isTrue, reason: 'it was not out yet');
 
     await _wait(
       tester,
@@ -159,6 +224,7 @@ void main() {
     await _wait(tester, const Duration(seconds: 6));
     expect(_kapy, findsOneWidget);
     await _slide(tester);
+    expect(day.due, isFalse);
 
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
     await mouse.addPointer(location: const Offset(10, 10));
@@ -194,9 +260,11 @@ void main() {
     tester,
   ) async {
     var held = true;
-    await tester.pumpWidget(_host(held: () => held));
+    final day = _day();
+    await tester.pumpWidget(_host(day: day, held: () => held));
     await _wait(tester, KapyPagePeek.idleBeforePeek * 2);
     expect(_kapy, findsNothing);
+    expect(day.due, isTrue, reason: 'one held back is not spent');
 
     held = false;
     await _wait(tester, KapyPagePeek.retryWhenHeld);
@@ -206,14 +274,17 @@ void main() {
     await _slide(tester);
     expect(_kapy, findsNothing);
 
+    _today++;
     final context = tester.element(find.byType(Scaffold));
     showDialog<void>(
       context: context,
       builder: (_) => const AlertDialog(title: Text('Open')),
     );
     await tester.pump();
-    await _wait(tester, KapyPagePeek.maxInterval * 2);
+    await tester.sendKeyEvent(LogicalKeyboardKey.shiftLeft);
+    await _wait(tester, KapyPagePeek.idleBeforePeek * 5);
     expect(_kapy, findsNothing);
+    expect(day.due, isTrue);
 
     Navigator.of(context).pop();
     await tester.pump();
@@ -286,7 +357,7 @@ void main() {
       KapyPagePeek.idleBeforePeek - const Duration(seconds: 5),
     );
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
-    await _wait(tester, KapyPagePeek.maxInterval * 2);
+    await _wait(tester, KapyPagePeek.idleBeforePeek * 5);
     expect(_kapy, findsNothing);
 
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
@@ -299,6 +370,7 @@ void main() {
     expect(_kapy, findsOneWidget);
     await _slide(tester);
 
+    _today++;
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await _slide(tester);
@@ -326,6 +398,7 @@ void main() {
     await _wait(tester, KapyPagePeek.stay + KapyPagePeek.slide);
     await _slide(tester);
 
+    _today++;
     await tester.startGesture(const Offset(100, 100), pointer: 7);
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
     await mouse.addPointer(location: const Offset(10, 10));

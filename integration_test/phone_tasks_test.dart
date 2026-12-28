@@ -367,7 +367,22 @@ void main() {
     await tester.pumpAndSettle();
     await settleKeyboard(tester, up: false);
 
-    await openPageFilters(tester);
+    // The box keeps "sintra" after Back, and shows its matches rather than
+    // Filter while there are words in it: clear them first.
+    await openAskBox(tester);
+    expect(
+      tester
+          .widget<EditableText>(
+            find.descendant(of: askField, matching: find.byType(EditableText)),
+          )
+          .controller
+          .text,
+      'sintra',
+    );
+    await tester.enterText(askField, '');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('kapy-ask-view')));
+    await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('tasks-filter-menu-all')), findsOneWidget);
     expect(find.byKey(ValueKey('tasks-filter-menu-$lisbon')), findsOneWidget);
     await shot('m13-filter');

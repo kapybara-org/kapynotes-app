@@ -31,13 +31,30 @@ import 'window_placement.dart';
 /// anywhere, either to whatever you left on screen or straight onto a blank
 /// note; and, for those who ask for it, staying alive in the tray once the
 /// window is closed.
+/// The note the first × that puts the window away sends: where Kapy Notes
+/// went, and that reminders still come (KAP-1049).
+(String, String) get closedToTrayWords => AppPlatform.isMacOS
+    ? (
+        'Kapy Notes is still in the menu bar',
+        'Reminders still come. Click its icon to open it again.',
+      )
+    : (
+        'Kapy Notes is still in the tray',
+        'Reminders still come. Click its icon to open it again.',
+      );
+
+/// The system's id for that note, apart from every reminder's.
+const int closedToTrayNoteId = 0x4B4E5452;
+
 class DesktopIntegration extends ChangeNotifier with WindowListener {
   DesktopIntegration({
     required this.layoutPrefs,
     MenuBarPanelController? panel,
     Future<bool> Function(Uri link)? openLink,
+    bool startsOutOfSight = false,
   }) : panel = panel ?? MenuBarPanelController(),
-       _openLink = openLink ?? _launch {
+       _openLink = openLink ?? _launch,
+       _outOfSight = startsOutOfSight {
     _tray = AppTray(
       onOpen: () => unawaited(_summon()),
       onNewNote: () => unawaited(_summonForNewNote()),
@@ -101,9 +118,10 @@ class DesktopIntegration extends ChangeNotifier with WindowListener {
 
   /// Whether the person put the window out of sight since it was last on
   /// screen: minimised it, hid the app (⌘H), closed it to the tray or menu
-  /// bar, or put it away with the summon shortcut. A window only covered by
-  /// others is not out of sight, though macOS tells Flutter it is hidden.
-  bool _outOfSight = false;
+  /// bar, or put it away with the summon shortcut; or the app started there,
+  /// at login. A window only covered by others is not out of sight, though
+  /// macOS tells Flutter it is hidden.
+  bool _outOfSight;
 
   /// The macOS runner saying the person hid the app, the one way out of
   /// sight the window manager doesn't report.
@@ -120,6 +138,10 @@ class DesktopIntegration extends ChangeNotifier with WindowListener {
   /// An app with nothing on screen that is still holding the microphone is
   /// the worst thing this feature could do.
   Future<void> Function()? onBeforeClose;
+
+  /// Called once on this device, the first time × puts the window away
+  /// rather than quitting, to say where the app went (KAP-1049).
+  Future<void> Function()? onFirstClosedToTray;
 
   Future<void>? _quitting;
   Future<void>? _saving;
@@ -736,6 +758,10 @@ class DesktopIntegration extends ChangeNotifier with WindowListener {
     await onBeforeClose?.call();
     _outOfSight = true;
     await windowManager.hide();
+    if (!layoutPrefs.closedToTray) {
+      layoutPrefs.markClosedToTray();
+      await onFirstClosedToTray?.call();
+    }
   }
 
   @override
@@ -846,6 +872,7 @@ class DesktopIntegration extends ChangeNotifier with WindowListener {
     onOpenRequested = null;
     onBeforeQuit = null;
     onBeforeClose = null;
+    onFirstClosedToTray = null;
     for (final hotKey in _hotKeys.values) {
       unawaited(hotKeyManager.unregister(hotKey));
     }

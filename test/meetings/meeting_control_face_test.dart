@@ -172,6 +172,10 @@ void main() {
     await pump(tester);
     await flow(tester);
     expect(whole(tester, 'can’t write'), 'This Mac can’t write down Hindi');
+    // Only recorded here, then: never "written down" above "can't write
+    // down" (KAPY-35 rc-log811 add.6).
+    expect(whole(tester, 'on this Mac'), 'recorded on this Mac');
+    expect(find.textContaining('written down on'), findsNothing);
     expect(find.text('Record'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('meeting-change-language')));
     expect(languageSettings, 1);
