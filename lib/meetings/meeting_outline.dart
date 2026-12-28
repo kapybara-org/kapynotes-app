@@ -135,6 +135,7 @@ class MeetingOutliner {
       final read = _read(
         await _ask(question, _instructions, [note]),
         durationMs,
+        dates: !_onDevice,
       );
       if (read != null) return read;
       if (tries == 2) throw const MeetingOutlineUnreadable();
@@ -217,7 +218,10 @@ class MeetingOutliner {
       'was agreed and what happens next, in their language. Answer with the '
       'summary alone.';
 
-  static _Part? _read(String raw, int durationMs) {
+  /// Without [dates], to-dos keep no due date: a device model counted
+  /// "Friday" and "January 15th" from the meeting's date wrongly more
+  /// often than not, and the words as said stay in the to-do.
+  static _Part? _read(String raw, int durationMs, {bool dates = true}) {
     final json = readLooseJson(raw);
     if (json is! Map) return null;
     final Map<Object?, Object?> map = json;
@@ -243,7 +247,7 @@ class MeetingOutliner {
           ?MeetingTodo.fromJson({
             't': item['text'],
             'who': item['who'],
-            'due': item['due'],
+            'due': dates ? item['due'] : null,
           }),
       ],
       timeline: [for (final item in list('timeline')) ?moment(item)],

@@ -177,6 +177,29 @@ void main() {
     expect(cloud.asked.single.answerTokens, isNull);
   });
 
+  test(
+    'a device model\'s to-dos keep the words as said but no due date',
+    () async {
+      final outline = await MeetingOutliner(
+        engine: ScriptedEngine([
+          _answer(
+            todos: [
+              {
+                'text': 'Send the banners by Monday',
+                'who': 'Daniel',
+                'due': '2026-12-22',
+              },
+            ],
+          ),
+        ]),
+        model: _device,
+      ).outline(about: _about, segments: _words(10), durationMs: 60000);
+      expect(outline.todos, [
+        const MeetingTodo('Send the banners by Monday', who: 'Daniel'),
+      ]);
+    },
+  );
+
   test('an answer with a small slip, or cut off, still reads', () async {
     final whole = _answer(
       decisions: [
