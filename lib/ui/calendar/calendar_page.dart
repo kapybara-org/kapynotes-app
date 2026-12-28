@@ -1067,8 +1067,28 @@ class _HoursState extends State<_Hours> {
     super.dispose();
   }
 
+  /// Where the hours open in [height]: at 8, as every day does, unless that
+  /// leaves now out of sight on today, as in the evening or in a low window;
+  /// then at now, with a little of what came before.
+  double _opensAt(double height, double hour, double room) {
+    final morning = 8 * hour - 10;
+    final now = widget.args.now;
+    if (!height.isFinite || !widget.days.any((day) => sameDay(day, now))) {
+      return morning;
+    }
+    final shown = height - room;
+    final at = 10 + (now.hour * 60 + now.minute) * hour / 60;
+    final end = math.max(0.0, 24 * hour + 20 + room - height);
+    final from = math.min(morning, end);
+    if (at >= from && at + 8 <= from + shown) return morning;
+    return (at - math.min(hour, shown / 4) - 20).clamp(0.0, end);
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      LayoutBuilder(builder: (context, box) => _grid(context, box.maxHeight));
+
+  Widget _grid(BuildContext context, double height) {
     final palette = context.palette;
     final args = widget.args;
     final region = args.region;
@@ -1076,11 +1096,12 @@ class _HoursState extends State<_Hours> {
     final hairline = AppHairline.of(context);
     final hour = _hourOf(context);
     final grow = _gridGrowth(context);
+    final room = KapyBarRoom.of(context);
     return SingleChildScrollView(
       controller: _scroll ??= ScrollController(
-        initialScrollOffset: 8 * hour - 10,
+        initialScrollOffset: _opensAt(height, hour, room),
       ),
-      padding: EdgeInsets.only(bottom: KapyBarRoom.of(context)),
+      padding: EdgeInsets.only(bottom: room),
       child: SizedBox(
         height: 24 * hour + 20,
         child: Padding(
