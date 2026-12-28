@@ -1159,6 +1159,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       device: () => _meetingDevice,
       folders: _meetingsFolder,
       language: _meetingLanguage,
+      keepSound: () => prefs.keepSound,
     );
     control.addListener(
       () => _recordedMeeting = switch (control.face) {
@@ -1177,6 +1178,13 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     _voicePrefs?.addListener(() {
       unawaited(writer.drain());
       control.recheckLanguage();
+    });
+    // A note waiting to be written down says until when its sound is kept.
+    var keep = prefs.keepSound;
+    prefs.addListener(() {
+      if (prefs.keepSound == keep) return;
+      keep = prefs.keepSound;
+      unawaited(writer.drain());
     });
     _followMeetingLimit();
     widget.account?.addListener(_followMeetingLimit);

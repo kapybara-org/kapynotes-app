@@ -165,6 +165,7 @@ class MeetingNotes extends ChangeNotifier {
     required this.device,
     this.folders,
     this.language,
+    this.keepSound,
     this.wordsTakeAtMost = wordsTakeAtMostHere,
     DateTime Function()? now,
   }) : _store = store,
@@ -188,6 +189,11 @@ class MeetingNotes extends ChangeNotifier {
   /// Whether this computer can write meetings down in the chosen language,
   /// and its recognisers held to another.
   final MeetingLanguage? language;
+
+  /// How long this computer keeps a recording's sound, as Settings ›
+  /// Meetings says; null keeps it always. A note waiting to be written
+  /// down says until when.
+  final Duration? Function()? keepSound;
 
   /// The longest writing down a track of so many milliseconds may take
   /// before it is given up on and tried again.
@@ -612,9 +618,9 @@ class MeetingNotes extends ChangeNotifier {
       return false;
     }
     try {
-      return await Directory(
-        '${(await folders()).path}/${ref.folder}',
-      ).exists();
+      final dir = Directory('${(await folders()).path}/${ref.folder}');
+      return await dir.exists() &&
+          await MeetingFolder(dir).soundKeptDays == null;
     } catch (_) {
       return false;
     }
@@ -771,7 +777,8 @@ class MeetingNotes extends ChangeNotifier {
         await _writeOutline(job, ref);
       case MeetingNoteStage.done ||
           MeetingNoteStage.nothingSaid ||
-          MeetingNoteStage.unwritten:
+          MeetingNoteStage.unwritten ||
+          MeetingNoteStage.soundGone:
         _finish(job);
     }
   }
@@ -781,11 +788,28 @@ class MeetingNotes extends ChangeNotifier {
       (final chosen?, final language?) => language.transcriberIn(chosen),
       _ => _transcriber(),
     };
+    final folder = MeetingFolder(Directory(job.folder));
     final MeetingTracks? tracks;
+    final int? keptDays;
     try {
-      tracks = await MeetingFolder(Directory(job.folder)).finish();
+      keptDays = await folder.soundKeptDays;
+      tracks = keptDays == null ? await folder.finish() : null;
     } on FileSystemException {
       return _retry(job);
+    }
+    if (keptDays case final days?) {
+      // Its sound went as the setting says while it waited: the note says
+      // so, and offers nothing that would need it.
+      _update(
+        job,
+        (ref) => ref.copyWith(
+          stage: MeetingNoteStage.soundGone,
+          language: null,
+          soundUntil: ref.startedAt + Duration(days: days).inMilliseconds,
+        ),
+      );
+      _settled(job);
+      return _finish(job);
     }
     if (tracks == null || (tracks.call == null && tracks.room == null)) {
       _update(job, (ref) => ref.copyWith(stage: MeetingNoteStage.nothingSaid));
@@ -801,17 +825,7 @@ class MeetingNotes extends ChangeNotifier {
           readiness == TranscriberReadiness.unsupported && job.language == null
           ? (await language?.gap())?.chosen
           : null;
-      if (ref.stage != MeetingNoteStage.needsSpeech ||
-          ref.language != waitsFor) {
-        _update(
-          job,
-          (ref) => ref.copyWith(
-            stage: MeetingNoteStage.needsSpeech,
-            language: waitsFor,
-          ),
-        );
-      }
-      _settled(job);
+      _waits(job, ref, language: waitsFor);
       return;
     }
     final started = _now();
@@ -854,17 +868,38 @@ class MeetingNotes extends ChangeNotifier {
           stage: MeetingNoteStage.outline,
           transcript: transcript,
           language: null,
+          soundUntil: null,
         ),
       );
       final placed = _ref(job);
       if (placed != null) await _writeOutline(job, placed);
     } on TranscriberUnavailable catch (error) {
       if (!error.isTemporary) return _retry(job);
-      _update(job, (ref) => ref.copyWith(stage: MeetingNoteStage.needsSpeech));
-      _settled(job);
+      _waits(job, ref);
     } on Exception {
       _retry(job);
     }
+  }
+
+  /// [job]'s note waits, with its sound, for the speech model or for
+  /// [language] to be one this computer has, and says until when the sound
+  /// is kept.
+  void _waits(MeetingNoteJob job, NoteMeetingRef ref, {String? language}) {
+    final keep = keepSound?.call();
+    final until = keep == null ? null : ref.startedAt + keep.inMilliseconds;
+    if (ref.stage != MeetingNoteStage.needsSpeech ||
+        ref.language != language ||
+        ref.soundUntil != until) {
+      _update(
+        job,
+        (ref) => ref.copyWith(
+          stage: MeetingNoteStage.needsSpeech,
+          language: language,
+          soundUntil: until,
+        ),
+      );
+    }
+    _settled(job);
   }
 
   Future<void> _writeOutline(MeetingNoteJob job, NoteMeetingRef ref) async {

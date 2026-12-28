@@ -159,7 +159,7 @@ class MeetingBlock extends StatelessWidget {
     final parts = _Parts.of(ref);
     var height = 0.0;
     if (parts.status) height += m.row + m.section;
-    if (parts.waitsFor != null) height += m.row;
+    if (parts.waits) height += m.row;
     final summary = parts.summary;
     if (summary != null) {
       final painter = TextPainter(
@@ -211,13 +211,13 @@ class MeetingBlock extends StatelessWidget {
             readOnly: readOnly,
           ),
         ),
-        if (parts.waitsFor case final language?)
+        if (parts.waits)
           SizedBox(
             height: m.row,
-            child: _LanguageWays(
+            child: _Waits(
               ref: ref,
               noteId: noteId,
-              language: language,
+              language: parts.waitsFor,
               scope: scope,
               readOnly: readOnly,
             ),
@@ -343,6 +343,7 @@ class _Parts {
     required this.todos,
     required this.timeline,
     required this.stoppedQuiet,
+    required this.waits,
     required this.waitsFor,
   });
 
@@ -360,9 +361,14 @@ class _Parts {
       todos: outline?.todos ?? const [],
       timeline: said ? timeline : const [],
       stoppedQuiet: ref.stoppedQuiet,
+      waits: ref.stage == MeetingNoteStage.needsSpeech,
       waitsFor: ref.stage == MeetingNoteStage.needsSpeech ? ref.language : null,
     );
   }
+
+  /// The words wait for this recording's computer, which says until when
+  /// it keeps the sound.
+  final bool waits;
 
   /// The language this recording's computer can't write it down in, while
   /// its sound waits for another.
@@ -437,6 +443,7 @@ class _Status extends StatelessWidget {
         'What was said couldn’t be written down',
         false,
       ),
+      MeetingNoteStage.soundGone => (meetingSoundGone(ref), false),
       MeetingNoteStage.done when ref.outlineMissed => (
         'The summary couldn’t be written',
         false,
@@ -505,11 +512,55 @@ String meetingUnwrittenIn(String language, String computer) =>
     '${computer == 'this computer' ? 'This computer' : computer} '
     'can’t write down ${languageName(language)}';
 
-/// The two ways on for a recording whose words wait for a language this
-/// computer has: choosing another in Settings, or writing this one down in
-/// the language this computer has. Elsewhere, where its sound is.
-class _LanguageWays extends StatelessWidget {
-  const _LanguageWays({
+/// Until when a recording's computer keeps the sound its words wait for,
+/// as [MeetingNoteStage.soundGone] says once it hasn't: "on this computer
+/// until Mon 26 Jan", or always where its setting keeps it.
+String meetingSoundKept(
+  NoteMeetingRef ref,
+  String computer,
+  DateTime Function(DateTime instant) displayTime,
+) {
+  final until = _soundDay(ref, displayTime);
+  final on = computer == 'this computer' ? '' : ' on $computer';
+  if (until == null) return 'The sound is kept on $computer';
+  return 'The sound is kept$on until $until';
+}
+
+/// The day [ref]'s sound is kept until, "Sun 7 Feb", or null for always.
+String? _soundDay(
+  NoteMeetingRef ref,
+  DateTime Function(DateTime instant) displayTime,
+) {
+  final until = ref.soundUntil;
+  if (until == null) return null;
+  final day = displayTime(
+    DateTime.fromMillisecondsSinceEpoch(until, isUtc: true),
+  );
+  final today = displayTime(clock.now().toUtc());
+  final words =
+      '${_weekdays[day.weekday - 1]} ${day.day} ${_months[day.month - 1]}';
+  return day.year == today.year ? words : '$words ${day.year}';
+}
+
+/// Where a meeting's note says its sound went before it could be written
+/// down, after the days its computer's setting keeps a sound.
+String meetingSoundGone(NoteMeetingRef ref) {
+  final until = ref.soundUntil;
+  final days = until == null
+      ? null
+      : Duration(milliseconds: until - ref.startedAt).inDays;
+  return days == null || days <= 0
+      ? 'The sound was deleted before it could be written down'
+      : 'The sound was deleted after $days '
+            '${days == 1 ? 'day' : 'days'}, before it could be written down';
+}
+
+/// While a recording's words wait: until when its sound is kept and, for a
+/// language this computer can't write down, the two ways on: choosing
+/// another in Settings, or writing this one down in the language this
+/// computer has.
+class _Waits extends StatelessWidget {
+  const _Waits({
     required this.ref,
     required this.noteId,
     required this.language,
@@ -519,7 +570,7 @@ class _LanguageWays extends StatelessWidget {
 
   final NoteMeetingRef ref;
   final String noteId;
-  final String language;
+  final String? language;
   final MeetingNoteScope? scope;
   final bool readOnly;
 
@@ -530,16 +581,22 @@ class _LanguageWays extends StatelessWidget {
     final choose = scope?.chooseLanguage;
     final again = scope?.writeAgain;
     final gap = scope?.languageGap;
-    if (!here || readOnly || choose == null || again == null || gap == null) {
-      return Align(
-        alignment: AlignmentDirectional.centerStart,
-        child: Text(
-          'The sound is kept on ${here ? 'this computer' : ref.device}',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: _metaStyle(palette),
-        ),
-      );
+    final shown = scope?.displayTime ?? MeetingNoteScope._local;
+    final kept = Text(
+      meetingSoundKept(ref, here ? 'this computer' : ref.device, shown),
+      key: const ValueKey('meeting-sound-kept'),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: _metaStyle(palette),
+    );
+    final day = _soundDay(ref, shown);
+    if (language == null ||
+        !here ||
+        readOnly ||
+        choose == null ||
+        again == null ||
+        gap == null) {
+      return Align(alignment: AlignmentDirectional.centerStart, child: kept);
     }
     return Row(
       key: const ValueKey('meeting-language-ways'),
@@ -577,6 +634,16 @@ class _LanguageWays extends StatelessWidget {
             },
           ),
         ),
+        if (day != null)
+          Padding(
+            padding: const EdgeInsetsDirectional.only(start: 4),
+            child: Text(
+              'Sound kept until $day',
+              key: const ValueKey('meeting-sound-kept'),
+              maxLines: 1,
+              style: _metaStyle(palette),
+            ),
+          ),
       ],
     );
   }
