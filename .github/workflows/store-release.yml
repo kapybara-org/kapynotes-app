@@ -167,6 +167,11 @@ on:
         required: false
         type: boolean
         default: false
+      ios_testflight_talk:
+        description: With ios_testflight_only. Build with talking with Kapy and talk time in (KAPYNOTES_TALK=true), for trying calls on a phone; every other phone build leaves them out
+        required: false
+        type: boolean
+        default: false
       ios_hold_submit:
         description: iOS only. Prepare the version and stop before review, leaving it in Prepare for Submission for hand edits; submit later with ios_submit_only. Never swaps out a version waiting for review
         required: false
@@ -234,6 +239,7 @@ jobs:
           SUBMIT_ONLY: ${{ inputs.ios_submit_only }}
           HOLD: ${{ inputs.ios_hold_submit }}
           TESTFLIGHT: ${{ inputs.ios_testflight_only }}
+          TALK: ${{ inputs.ios_testflight_talk }}
           MANUAL: ${{ inputs.ios_manual_release }}
           RELEASE: ${{ inputs.ios_release_approved }}
           REVIEW_NOTES: ${{ inputs.ios_review_notes_file }}
@@ -252,6 +258,10 @@ jobs:
           fi
           if [ "$TESTFLIGHT" = true ] && { [ "$STORES" != ios ] || [ "$HOLD" = true ]; }; then
             echo "::error::ios_testflight_only needs stores set to ios, without ios_hold_submit"
+            exit 1
+          fi
+          if [ "$TALK" = true ] && [ "$TESTFLIGHT" != true ]; then
+            echo "::error::ios_testflight_talk needs ios_testflight_only: a store build never carries talking"
             exit 1
           fi
           if [ "$MANUAL" = true ] && { [ "$STORES" != ios ] || [ "$TESTFLIGHT" = true ]; }; then
@@ -432,6 +442,8 @@ jobs:
           XCODE_AUTH_ISSUER_ID: ${{ secrets.ASC_APPSTORE_ISSUER_ID }}
           KAPYNOTES_GOOGLE_IOS_CLIENT_ID: ${{ secrets.KAPYNOTES_GOOGLE_IOS_CLIENT_ID }}
           KAPYNOTES_MICROSOFT_CLIENT_ID: ${{ secrets.KAPYNOTES_MICROSOFT_CLIENT_ID }}
+          # Talking with Kapy only in a TestFlight build that asks for it.
+          KAPYNOTES_TALK: ${{ inputs.ios_testflight_only && inputs.ios_testflight_talk && 'true' || 'false' }}
         run: |
           set -euo pipefail
           # Absolute, because the preflight checks it with -x.

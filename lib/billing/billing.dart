@@ -10,6 +10,7 @@ import 'billing_api.dart';
 import 'entitlements.dart';
 import 'plan_terms.dart';
 import 'purchase_store.dart';
+import '../core/talk_in_build.dart';
 
 typedef WebCheckoutLauncher = Future<bool> Function(Uri url);
 
@@ -234,7 +235,9 @@ class Billing extends ChangeNotifier {
   /// so only an account that owns Pro, and that the server lets buy, is sold
   /// talk time: never a free account or a trial.
   static bool _mayBuyTalk(Entitlements? plan) =>
-      (plan?.isPro ?? false) && (plan?.talkTime?.canBuy ?? false);
+      talkInBuild &&
+      (plan?.isPro ?? false) &&
+      (plan?.talkTime?.canBuy ?? false);
 
   /// The length of talk time last bought on this device, in minutes, or null
   /// before the first.
