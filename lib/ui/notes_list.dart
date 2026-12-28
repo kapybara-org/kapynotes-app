@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../calc/engine.dart';
 import '../core/platform.dart';
 import '../core/theme.dart';
+import '../data/folders.dart' show NotebookLook;
 import '../data/layout_prefs.dart' show NotesGrouping;
 import '../data/note.dart';
 import '../data/note_attachment.dart';
@@ -25,11 +26,12 @@ import 'editor/editor_context_menu.dart';
 import 'busy_pie.dart';
 import 'hugged_text.dart';
 import 'note_hover_preview.dart' show NotePreviewQuiet;
+import 'notebook_cover.dart' show NotebookMark;
 import 'notes_grouping.dart';
 import 'sidebar.dart' show archiveIcon, hiddenIcon, trashIcon;
 import 'tag_colours.dart';
 import 'tag_ui.dart';
-import 'tasks/task_marks.dart' show metaStyle, uiStyle;
+import 'tasks/task_marks.dart' show uiStyle;
 
 /// What a note can hold besides words, in the order the media filter lists
 /// them.
@@ -130,9 +132,11 @@ class NoteGlance {
           .replaceAll(NoteAttachmentRef.placeholder, '')
           .trim();
       if (text.isNotEmpty) {
-        final fence = titled && _fence.hasMatch(text);
+        final fence = _fence.hasMatch(text);
         if (!titled) {
-          titled = true;
+          // A fence in front of the note's name opens the code it is
+          // named from.
+          titled = !fence;
         } else if (i != named && noteLineWords(text).isNotEmpty) {
           // The first line with words to show: not an empty item, a table's
           // header or its rule, nor a code block's fence. A table's row
@@ -374,19 +378,21 @@ class PhoneCardFace extends StatelessWidget {
             note.name,
             maxLines: titleLines(context),
             overflow: TextOverflow.ellipsis,
-            style: uiStyle(16, 20, FontWeight.w500, palette.textPrimary),
+            style: TextRole.row.inColor(
+              palette.textPrimary,
+              line: 20,
+              touch: true,
+            ),
           ),
           const SizedBox(height: 2),
           Text(
             glance.carded ?? '',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: uiStyle(
-              13,
-              18,
-              FontWeight.w400,
+            style: TextRole.body.inColor(
               palette.textSecondary,
               tabular: true,
+              touch: false,
             ),
           ),
           const SizedBox(height: 14),
@@ -459,7 +465,7 @@ class _MetaRow extends StatelessWidget {
     final ink = selected ? palette.textSecondary : palette.textTertiary;
     final style = DefaultTextStyle.of(
       context,
-    ).style.merge(uiStyle(12, 16, FontWeight.w400, ink, tabular: true));
+    ).style.merge(TextRole.secondary.inColor(ink, tabular: true, touch: false));
     final direction = Directionality.of(context);
     final scaler = MediaQuery.textScalerOf(context);
     final flags = [
@@ -563,6 +569,8 @@ class NoteListRowFace extends StatelessWidget {
     this.previews = false,
     this.timeHidden = false,
     this.timeMark,
+    this.cover,
+    this.inside,
   });
 
   final Note note;
@@ -628,6 +636,16 @@ class NoteListRowFace extends StatelessWidget {
   /// stands in its place under the pointer.
   final bool timeHidden;
 
+  /// The cover of the notebook the note is in, its mark in place of
+  /// [markOf] (KAP-1008). Null for a note in no notebook, and on a
+  /// notebook's own page, where every row's cover would be the same.
+  final NotebookLook? cover;
+
+  /// On a notebook's page, the notebook further in that holds the note,
+  /// named quietly after its title (KAP-1008). Null for one of the page's
+  /// own notes.
+  final String? inside;
+
   /// The height of a desktop's one-line row before the reader's text size:
   /// 30 beside a pointer and 44 under a finger, on a tablet's list
   /// (KAP-1008).
@@ -643,40 +661,12 @@ class NoteListRowFace extends StatelessWidget {
 
   /// The name's and the time's type: 13/18 and 12/16 beside a pointer, and
   /// on a tablet 15/20 and 13/18.
-  static TextStyle nameStyle(Color color, {bool open = false}) => chromeStyle(
-    size: AppPlatform.hasPointer ? 13 : 15,
-    line: AppPlatform.hasPointer ? 18 : 20,
-    weight: open ? AppWeight.medium : AppWeight.regular,
-    color: color,
-  );
+  static TextStyle nameStyle(Color color, {bool open = false}) => TextRole.body
+      .inColor(color, weight: open ? AppWeight.medium : AppWeight.regular);
 
-  static TextStyle timeStyle(Color color, {bool medium = false}) => chromeStyle(
-    size: AppPlatform.hasPointer ? 12 : 13,
-    line: AppPlatform.hasPointer ? 16 : 18,
-    weight: medium ? AppWeight.medium : AppWeight.regular,
-    color: color,
-    tabular: true,
-  );
-
-  /// A row's mark, [size] wide: the writing pie while a meeting's notes are
-  /// written into it, and otherwise [markOf].
-  static Widget markFor(
-    Note note,
-    NoteGlance glance, {
-    required double size,
-    required Color color,
-  }) => switch (glance.writing) {
-    final writing? => Tooltip(
-      key: const ValueKey('note-row-writing'),
-      message: writing,
-      excludeFromSemantics: true,
-      child: Semantics(
-        label: writing,
-        child: const BusyPie(least: 1 / 12, stepped: true),
-      ),
-    ),
-    null => KapyIcon(markOf(note, glance), size: size, color: color),
-  };
+  static TextStyle timeStyle(Color color, {bool medium = false}) => TextRole
+      .meta
+      .inColor(color, weight: medium ? AppWeight.medium : AppWeight.regular);
 
   /// What a note's mark says it is, at a desktop row's start: a drawing, a
   /// recording, or words.
@@ -685,6 +675,32 @@ class NoteListRowFace extends StatelessWidget {
       : glance.media.contains(NoteMedia.voice)
       ? KapyIcons.audioWaveOutlined
       : KapyIcons.noteOutlined;
+
+  /// A note's mark at [size]: the writing pie while a meeting's notes are
+  /// written into it; otherwise [cover], the cover of the notebook it is in,
+  /// or for a note in no notebook [markOf] in [color].
+  static Widget markFor(
+    Note note,
+    NoteGlance glance, {
+    required NotebookLook? cover,
+    required double size,
+    required Color color,
+  }) => switch ((glance.writing, cover)) {
+    (final writing?, _) => Tooltip(
+      key: const ValueKey('note-row-writing'),
+      message: writing,
+      excludeFromSemantics: true,
+      child: Semantics(
+        label: writing,
+        child: const BusyPie(least: 1 / 12, stepped: true),
+      ),
+    ),
+    (null, final cover?) => NotebookMark(
+      key: const ValueKey('note-mark-cover'),
+      look: cover,
+    ),
+    (null, null) => KapyIcon(markOf(note, glance), size: size, color: color),
+  };
 
   /// [time] with [timeMark] before it, if any.
   Widget _marked(Widget time, {required double size, required Color color}) =>
@@ -799,6 +815,13 @@ class NoteListRowFace extends StatelessWidget {
     ];
     final scale = MediaQuery.textScalerOf(context);
     final radius = BorderRadius.circular(AppRadii.control);
+    final mark = markFor(
+      note,
+      glance,
+      cover: cover,
+      size: AppPlatform.hasPointer ? markSlot : 18,
+      color: marked ? palette.textPrimary : palette.textSecondary,
+    );
     final name = HuggedText(
       note.name,
       style: nameStyle(palette.textPrimary, open: marked),
@@ -810,19 +833,39 @@ class NoteListRowFace extends StatelessWidget {
         SizedBox.square(
           key: const ValueKey('note-row-mark'),
           dimension: markSlot,
-          child: Center(
-            child: markFor(
-              note,
-              glance,
-              size: AppPlatform.hasPointer ? 16 : 18,
-              color: marked ? palette.textPrimary : palette.textSecondary,
-            ),
-          ),
+          // A notebook's cover and the 14 px writing pie are narrower than
+          // the slot, so they are centred; the icon fills the slot on a
+          // computer and needs no Center.
+          child:
+              AppPlatform.hasPointer && cover == null && glance.writing == null
+              ? mark
+              : Center(child: mark),
         ),
-        Expanded(child: name),
+        Expanded(
+          child: switch (inside) {
+            final inside? => Row(
+              spacing: gap,
+              children: [
+                Flexible(child: name),
+                Flexible(
+                  child: HuggedText(
+                    inside,
+                    key: const ValueKey('note-row-inside'),
+                    style: timeStyle(quiet),
+                  ),
+                ),
+              ],
+            ),
+            null => name,
+          },
+        ),
         if (tags.isNotEmpty) TagDots(tags: tags, spacing: 4),
         ...marks,
-        Visibility.maintain(visible: !timeHidden, child: shownTime),
+        Opacity(
+          opacity: timeHidden ? 0 : 1,
+          alwaysIncludeSemantics: true,
+          child: shownTime,
+        ),
       ],
     );
     return Container(
@@ -831,7 +874,6 @@ class NoteListRowFace extends StatelessWidget {
         horizontal: padding,
         vertical: two ? AppSpace.s8 : 0,
       ),
-      alignment: AlignmentDirectional.centerStart,
       decoration: BoxDecoration(
         color: marked
             ? desk.selected
@@ -901,12 +943,12 @@ class NoteListRowFace extends StatelessWidget {
       Text(
         date,
         maxLines: 1,
-        style: chromeStyle(
-          size: 13,
-          line: 16,
+        style: TextRole.meta.inColor(
+          palette.textTertiary,
           weight: AppWeight.axisOf(FontWeight.w400),
-          color: palette.textTertiary,
           tabular: true,
+          line: 16,
+          touch: true,
         ),
       ),
       size: 13,
@@ -996,15 +1038,16 @@ class NoteListRowFace extends StatelessWidget {
                           ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: metaStyle(
-                            14,
-                            20,
+                          style: TextRole.row.inColor(
                             note.isEmpty
                                 ? palette.textTertiary
                                 : onPage && snippet == null && glance.figure
                                 ? palette.textPrimary
                                 : palette.textSecondary,
+                            weight: AppWeight.regular,
+                            line: 20,
                             tabular: true,
+                            touch: false,
                           ),
                         ),
                       ),
@@ -1167,6 +1210,7 @@ class NotePinTile extends StatelessWidget {
     required this.hovering,
     this.ringed = false,
     this.picking,
+    this.cover,
   });
 
   final Note note;
@@ -1175,6 +1219,9 @@ class NotePinTile extends StatelessWidget {
   final bool hovering;
   final bool ringed;
   final bool? picking;
+
+  /// [NoteListRowFace.cover].
+  final NotebookLook? cover;
 
   /// Room between two tiles, across and down.
   static double get gap => AppPlatform.hasPointer ? AppSpace.s4 : AppSpace.s8;
@@ -1219,6 +1266,7 @@ class NotePinTile extends StatelessWidget {
               child: NoteListRowFace.markFor(
                 note,
                 glance,
+                cover: cover,
                 size: AppPlatform.hasPointer ? 14 : 18,
                 color: palette.textSecondary,
               ),
@@ -1494,14 +1542,23 @@ class PhoneDrawingRowFace extends StatelessWidget {
                   note.name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: uiStyle(17, 22, FontWeight.w400, palette.textPrimary),
+                  style: TextRole.title.inColor(
+                    palette.textPrimary,
+                    weight: AppWeight.regular,
+                    touch: true,
+                  ),
                 ),
                 const SizedBox(height: 2),
                 Text(
                   date,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: metaStyle(13, 16, palette.textTertiary, tabular: true),
+                  style: TextRole.body.inColor(
+                    palette.textTertiary,
+                    line: 16,
+                    tabular: true,
+                    touch: false,
+                  ),
                 ),
               ],
             ),
@@ -1570,7 +1627,7 @@ class _ViewAllLinkState extends State<ViewAllLink> {
               Text(
                 'View all',
                 style: phone
-                    ? uiStyle(13, 16, FontWeight.w400, ink)
+                    ? TextRole.body.inColor(ink, line: 16, touch: false)
                     : uiStyle(AppTypeScale.small, 16, FontWeight.w400, ink),
               ),
               SizedBox(width: phone ? 4 : 2),
@@ -1666,11 +1723,9 @@ class NotesGroupHeading extends StatefulWidget {
     CalcPalette palette, {
     bool strong = false,
     bool section = false,
-  }) => chromeStyle(
-    size: AppPlatform.hasPointer ? 12 : 13,
-    line: AppPlatform.hasPointer ? 16 : 18,
+  }) => TextRole.groupHeading.inColor(
+    strong ? palette.textSecondary : palette.textTertiary,
     weight: strong || section ? AppWeight.medium : AppWeight.regular,
-    color: strong ? palette.textSecondary : palette.textTertiary,
     tabular: true,
   );
 
@@ -2539,7 +2594,7 @@ class _NotesFilterState extends State<_NotesFilter> {
   Widget build(BuildContext context) {
     final palette = context.palette;
     if (widget.phone) {
-      final pill = uiStyle(15, 20, FontWeight.w400, palette.paperColor);
+      final pill = TextRole.body.inColor(palette.paperColor, touch: true);
       final (:text, :dot) = _label();
       return Semantics(
         button: true,
@@ -2763,11 +2818,9 @@ class _TagPill extends StatelessWidget {
                   TagDot(tagColourOf(tag.colour.v), size: 8),
                   Text(
                     tag.name.v,
-                    style: uiStyle(
-                      15,
-                      20,
-                      FontWeight.w400,
+                    style: TextRole.body.inColor(
                       on ? palette.tonalForeground : palette.textPrimary,
+                      touch: true,
                     ),
                   ),
                 ],
@@ -2911,13 +2964,7 @@ class _FilterMenu extends StatelessWidget {
                     ? null
                     : Text(
                         hiddenShortcut,
-                        style: TextStyle(
-                          fontFamily: AppFonts.ui,
-                          fontFamilyFallback: AppFonts.uiFallback,
-                          fontSize: 11,
-                          height: 14 / 11,
-                          color: palette.textTertiary,
-                        ),
+                        style: TextRole.label.style(palette, touch: false),
                       ),
               ),
             ],
@@ -3781,7 +3828,7 @@ class _FilterPopoverState extends State<_FilterPopover> {
     padding: const EdgeInsets.fromLTRB(12, 14, 12, 6),
     child: Text(
       text,
-      style: uiStyle(12, 16, FontWeight.w400, context.palette.textTertiary),
+      style: TextRole.meta.inColor(context.palette.textTertiary, touch: false),
     ),
   );
 

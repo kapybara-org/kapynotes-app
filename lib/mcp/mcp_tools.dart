@@ -136,6 +136,14 @@ class McpTools {
         'description':
             'The words indented under the task, if it has any. Read only.',
       },
+      'due': {
+        'type': 'string',
+        'description': 'The day it is due, YYYY-MM-DD, when it has one.',
+      },
+      'time': {
+        'type': 'string',
+        'description': 'Its time that day, HH:MM, when it has one.',
+      },
     },
     'required': ['id', 'note_id', 'note_title', 'text', 'done'],
   };
@@ -392,8 +400,9 @@ class McpTools {
       'description':
           'Lists checklist items across notes, or in one note. Open ones by '
           'default. query, tags, a notebook and a range of days narrow it to '
-          'the notes that match, as in list_notes. A repeating task says '
-          'how it repeats and the day it is next due.',
+          'the notes that match, as in list_notes. A task with a date says '
+          'the day it is due, and its time when it has one; a repeating '
+          'task also says how it repeats and the day it is next due.',
       'inputSchema': _object({
         'status': {
           'type': 'string',
@@ -890,6 +899,37 @@ class McpTools {
       'annotations': {..._writeHints, 'idempotentHint': true},
     },
     {
+      'name': 'set_task_due',
+      'title': 'Give a task a day or a time',
+      'description':
+          'Puts a task on a day (due) and, when you give one, at a time that '
+          'day; with remind true it reminds the person then. A day with no '
+          'time puts it in that day\'s All day: only give a time the person '
+          'asked for, or remind when they asked to be reminded. due null '
+          'takes it off the calendar. A repeating task keeps repeating from '
+          'its new day, and stops once it has none. Use an id from '
+          'list_tasks.',
+      'inputSchema': _object(
+        {
+          'task_id': {'type': 'string'},
+          'due': {
+            'type': ['string', 'null'],
+            'pattern': r'^\d{4}-\d{2}-\d{2}$',
+            'description': 'YYYY-MM-DD, or null.',
+          },
+          'time': {
+            'type': ['string', 'null'],
+            'pattern': r'^\d{2}:\d{2}$',
+            'description': 'HH:MM, 24-hour, or null for the day alone.',
+          },
+          'remind': {'type': 'boolean'},
+        },
+        ['task_id', 'due'],
+      ),
+      'outputSchema': _object({'task': _task}, ['task']),
+      'annotations': {..._writeHints, 'idempotentHint': true},
+    },
+    {
       'name': 'edit_task',
       'title': 'Change a task',
       'description':
@@ -1088,6 +1128,7 @@ class McpTools {
         'file_note' => _fileNote(args),
         'add_task' => _addTask(args),
         'set_task_done' => _setTaskDone(args),
+        'set_task_due' => await _setTaskDue(args),
         'edit_task' => _editTask(args),
         'draw' => _draw(args),
         'delete_note' => _deleteNote(args),
@@ -1124,6 +1165,7 @@ class McpTools {
     'file_note' => 'put a note in a notebook',
     'add_task' => 'add a task',
     'set_task_done' => 'tick off a task',
+    'set_task_due' => 'give a task a day',
     'edit_task' => 'change a task',
     'draw' => 'draw',
     'delete_note' => 'delete a note',
@@ -1290,9 +1332,10 @@ class McpTools {
       throw const McpRefusal('A note carries at most $noteTagsMax tags.');
     }
     if (!createMissing) tagNames.forEach(library.tagNamed);
+    final title = _required(args, 'title');
     final created = library.create(
-      title: _required(args, 'title'),
-      body: _string(args, 'body') ?? '',
+      title: title,
+      body: _withoutTitleHeading(_string(args, 'body') ?? '', title),
       id: id,
     );
     if (tagNames.isNotEmpty) {
@@ -1308,6 +1351,34 @@ class McpTools {
       undo: library.createdUndo(note),
       activity: 'Created “${_clip(note.title, 40)}”',
     );
+  }
+
+  /// [body] without the heading it opens with when that says what [title]
+  /// does, as Markdown import leaves a file's heading out once it names the
+  /// note: the title is the note's first line already.
+  static String _withoutTitleHeading(String body, String title) {
+    final lines = body.split('\n');
+    final first = lines.indexWhere((line) => line.trim().isNotEmpty);
+    final heading = first < 0 ? null : _atxHeading.firstMatch(lines[first]);
+    if (heading == null || !_sameWords(heading.group(1)!, title)) {
+      return body;
+    }
+    var next = first + 1;
+    while (next < lines.length && lines[next].trim().isEmpty) {
+      next++;
+    }
+    return lines.sublist(next).join('\n');
+  }
+
+  static final _atxHeading = RegExp(
+    r'^ {0,3}#{1,6}[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$',
+  );
+
+  static bool _sameWords(String heading, String title) {
+    String words(String text) => withoutInlineMarks(
+      text,
+    ).replaceAll(RegExp(r'\s+'), ' ').trim().toLowerCase();
+    return words(heading) == words(title);
   }
 
   McpToolResult _append(Map<String, Object?> args) {
@@ -1334,6 +1405,49 @@ class McpTools {
       error: null,
       undo: undo,
       activity: 'Added a task to “${_clip(task.note.title, 40)}”',
+    );
+  }
+
+  Future<McpToolResult> _setTaskDue(Map<String, Object?> args) async {
+    if (!args.containsKey('due')) throw const McpRefusal('due is required.');
+    final day = _day(args, 'due');
+    final time = _string(args, 'time', max: 5);
+    final clock = time == null
+        ? null
+        : RegExp(r'^(\d{2}):(\d{2})$').firstMatch(time);
+    final minute = clock == null
+        ? null
+        : int.parse(clock[1]!) * 60 + int.parse(clock[2]!);
+    if (time != null &&
+        (minute == null || minute >= 24 * 60 || int.parse(clock![2]!) > 59)) {
+      throw const McpRefusal('time is HH:MM, from 00:00 to 23:59.');
+    }
+    if (minute != null && day == null) {
+      throw const McpRefusal('A time needs a day: give due too.');
+    }
+    final remind = _bool(args, 'remind') ?? false;
+    if (remind && minute == null) {
+      throw const McpRefusal('A reminder needs a time: give time too.');
+    }
+    final (:task, :undo) = await library.setTaskWhen(
+      _required(args, 'task_id'),
+      day: day,
+      minute: minute,
+      alert: remind,
+    );
+    final name = '“${_clip(task.note.title, 40)}”';
+    return (
+      output: {'task': _taskOf(task)},
+      error: null,
+      undo: undo,
+      activity: undo == null
+          ? 'Left a task in $name where it was'
+          : day == null
+          ? 'Took a task in $name off the calendar'
+          : minute == null
+          ? 'Put a task in $name on ${firstOnLabel(day)}'
+          : 'Put a task in $name at ${_hm(minute)} on ${firstOnLabel(day)}'
+                '${remind ? ', with a reminder' : ''}',
     );
   }
 
@@ -1500,6 +1614,7 @@ class McpTools {
     final before = library.read(id);
     final oldTitle = before.title;
     final oldFirst = before.isDrawing ? before.body : before.firstLine;
+    final codeFirst = !before.isDrawing && Note.isCodeFence(oldFirst);
     final done = <String>[];
     final undos = <McpUndo>[];
     bool live() =>
@@ -1529,6 +1644,8 @@ class McpTools {
                 title: oldFirst,
                 authored: false,
               );
+            } else if (codeFirst) {
+              library.notes.untitleAboveFence(id, newFirst);
             } else {
               library.notes.retitle(id, oldFirst);
             }
@@ -2060,6 +2177,10 @@ class McpTools {
     return day;
   }
 
+  static String _hm(int minute) =>
+      '${(minute ~/ 60).toString().padLeft(2, '0')}:'
+      '${(minute % 60).toString().padLeft(2, '0')}';
+
   static String _ymd(DateTime day) =>
       '${day.year.toString().padLeft(4, '0')}-'
       '${day.month.toString().padLeft(2, '0')}-'
@@ -2211,6 +2332,7 @@ class McpTools {
 
   Map<String, Object?> _taskOf(McpTask task) {
     final repeat = library.repeatOf(task);
+    final due = library.dueOf(task);
     return {
       'id': task.id,
       'note_id': task.note.id,
@@ -2220,6 +2342,8 @@ class McpTools {
       'details': taskDetailsText(task.note.body, task.line),
       if (repeat != null) 'repeats': repeat.rule.summary,
       if (repeat != null) 'next': _ymd(repeat.next),
+      if (due != null) 'due': _ymd(due.day),
+      if (due?.time case final time?) 'time': _hm(time.minute),
     };
   }
 

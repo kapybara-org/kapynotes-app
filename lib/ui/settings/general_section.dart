@@ -46,7 +46,9 @@ extension _GeneralSection on _SettingsDialogState {
         _Suggestion(
           id: 'sign-in',
           title: 'Sign in to sync your notes',
-          line: 'Keep them on every device, encrypted.',
+          line: account.planTerms?.devicePlaces == null
+              ? 'Keep them on every device, encrypted.'
+              : 'Keep them on your other devices, encrypted.',
           icon: SettingsIcon(
             SettingsSection.account,
             size: touch ? 20 : 18,
@@ -430,7 +432,7 @@ extension _GeneralSection on _SettingsDialogState {
     final prefs = widget.layoutPrefs;
     final chosen = await showDialog<NumberSystem>(
       context: context,
-      builder: (context) => _ListPickerDialog<NumberSystem>(
+      builder: (context) => ListPickerDialog<NumberSystem>(
         title: 'Number format',
         options: NumberSystem.values,
         selected: prefs.numberSystem,
@@ -622,11 +624,9 @@ class _AdvancedSheet extends StatelessWidget {
             children: [
               Text(
                 'Advanced',
-                style: chromeStyle(
-                  size: 15,
-                  line: 20,
-                  weight: AppWeight.semibold,
-                  color: palette.textPrimary,
+                style: TextRole.title.inColor(
+                  palette.textPrimary,
+                  touch: false,
                 ),
               ),
               const SizedBox(height: 18),

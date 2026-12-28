@@ -297,7 +297,7 @@ class KapyMentionList extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         child: Text(
           empty ?? 'No notes, days or notebooks match',
-          style: kapyText(12.5, 18, palette.textTertiary),
+          style: TextRole.meta.inColor(palette.textTertiary, line: 18),
         ),
       );
     }
@@ -329,13 +329,16 @@ class KapyMentionList extends StatelessWidget {
                         offer.mention.label,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: kapyText(13, 18, palette.textPrimary),
+                        style: TextRole.body.inColor(
+                          palette.textPrimary,
+                          touch: false,
+                        ),
                       ),
                     ),
                     const SizedBox(width: 8),
                     Text(
                       offer.detail,
-                      style: kapyText(11.5, 16, palette.textTertiary),
+                      style: TextRole.meta.inColor(palette.textTertiary),
                     ),
                   ],
                 ),
@@ -386,12 +389,7 @@ class _MentionSheetState extends State<_MentionSheet> {
         children: [
           Text(
             'Add to your question',
-            style: kapyText(
-              15,
-              20,
-              palette.textPrimary,
-              weight: FontWeight.w600,
-            ),
+            style: TextRole.title.inColor(palette.textPrimary, touch: false),
           ),
           const SizedBox(height: 10),
           KapyAiSearchField(

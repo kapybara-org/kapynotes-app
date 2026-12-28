@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/meeting_control_panel.dart';
@@ -210,11 +210,12 @@ void main() {
         panel: panel,
         control: control,
         level: ValueNotifier(0),
-        writtenOnDevice: () => true,
         onEditLine: () {},
         onOpenNotes: (_) {},
         onOpenNote: (_) {},
         onMicrophoneSettings: () {},
+        increaseContrast: () => false,
+        contrastChanges: const _NoChanges(),
       ),
     );
     recorder.value = const Asked(_zoom);
@@ -262,11 +263,12 @@ void main() {
         panel: panel,
         control: control,
         level: ValueNotifier(0),
-        writtenOnDevice: () => true,
         onEditLine: () {},
         onOpenNotes: (_) {},
         onOpenNote: (_) {},
         onMicrophoneSettings: () {},
+        increaseContrast: () => false,
+        contrastChanges: const _NoChanges(),
       ),
     );
     recorder.value = const Asked(_zoom);
@@ -288,4 +290,246 @@ void main() {
       );
     }
   });
+
+  group('flowing from one face to the next', () {
+    var mark = 0;
+    Future<void> showSmall(
+      WidgetTester tester, {
+      required MeetingPlace place,
+      bool notch = false,
+    }) async {
+      native(tester);
+      answers['isSupported'] = (_) => true;
+      answers['screen'] = (_) => notch
+          ? <String, Object>{'notchWidth': 186.0, 'notchHeight': 37.0}
+          : <String, Object>{};
+      answers['show'] = (_) => tester.view.viewId;
+      make();
+      prefs.place = place;
+      await tester.pumpWidget(
+        wrapWithView: false,
+        MeetingControlView(
+          panel: panel,
+          control: control,
+          level: ValueNotifier(0),
+          onEditLine: () {},
+          onOpenNotes: (_) {},
+          onOpenNote: (_) {},
+          onMicrophoneSettings: () {},
+          increaseContrast: () => false,
+          contrastChanges: const _NoChanges(),
+        ),
+      );
+      recorder.value = Recording(
+        call: _zoom,
+        startedAt: DateTime.now(),
+        hearing: MeetingHearing.callAndRoom,
+      );
+      await tester.pumpAndSettle();
+      await tester.pump(MeetingControl.startedFor);
+      await tester.pumpAndSettle();
+      expect(control.face, isA<ControlLive>());
+      expect(panel.aroundNotch, notch && place == MeetingPlace.topEdge);
+    }
+
+    Size? window() {
+      final last =
+          calls.lastWhere((call) => call.method == 'place').arguments as Map;
+      return Size(last['width'] as double, last['height'] as double);
+    }
+
+    List<Size> placed() => [
+      for (final call
+          in calls.skip(mark).where((call) => call.method == 'place'))
+        Size(
+          (call.arguments as Map)['width'] as double,
+          (call.arguments as Map)['height'] as double,
+        ),
+    ];
+
+    Size drawn(WidgetTester tester) {
+      final size = tester.getSize(find.byType(MeetingControlFace));
+      return Size(size.width.ceilToDouble(), size.height.ceilToDouble());
+    }
+
+    /// Runs [frames] frames of a flow, checking at each that the window
+    /// holds the whole shape.
+    Future<void> frames(WidgetTester tester, int frames) async {
+      for (var frame = 0; frame < frames; frame++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        final shape = drawn(tester);
+        expect(window()!.width, greaterThanOrEqualTo(shape.width));
+        expect(window()!.height, greaterThanOrEqualTo(shape.height));
+      }
+    }
+
+    for (final (place, notch) in [
+      (MeetingPlace.topEdge, false),
+      (MeetingPlace.topEdge, true),
+      (MeetingPlace.corner, false),
+    ]) {
+      testWidgets(
+        'the window takes once the size that holds both faces, the '
+        'shape flows inside it, and the window takes the new face\'s size '
+        'when it is over (${place.name}${notch ? ', around the notch' : ''})',
+        (tester) async {
+          await showSmall(tester, place: place, notch: notch);
+          final small = drawn(tester);
+          expect(window(), small);
+
+          mark = calls.length;
+          control.toggleOpen();
+          await frames(tester, 30);
+          final open = drawn(tester);
+          expect(open.height, greaterThan(small.height));
+          expect(placed(), [open], reason: 'growing: once, at the start');
+
+          mark = calls.length;
+          control.toggleOpen();
+          await frames(tester, 10);
+          expect(placed(), isEmpty, reason: 'the larger window holds the flow');
+          expect(drawn(tester).height, lessThan(open.height));
+          await frames(tester, 20);
+          expect(placed(), [
+            small,
+          ], reason: 'and takes the new size at the end');
+          expect(drawn(tester), small);
+
+          recorder.value = const Ended(EndReason.stopped, null);
+          await tester.pumpAndSettle();
+        },
+      );
+    }
+
+    testWidgets('a second change of face before the first has ended keeps '
+        'the window holding every shape', (tester) async {
+      await showSmall(tester, place: MeetingPlace.corner);
+      final small = drawn(tester);
+      mark = calls.length;
+      control.toggleOpen();
+      await frames(tester, 6);
+      control.toggleOpen();
+      await frames(tester, 6);
+      control.toggleOpen();
+      await frames(tester, 40);
+      final open = drawn(tester);
+      expect(open.height, greaterThan(small.height));
+      expect(placed(), [open], reason: 'never shrunk under a face coming back');
+
+      mark = calls.length;
+      control.toggleOpen();
+      await frames(tester, 6);
+      control.toggleMenu();
+      await frames(tester, 6);
+      control.toggleMenu();
+      await frames(tester, 40);
+      expect(window(), drawn(tester));
+      expect(placed().length, lessThanOrEqualTo(2));
+
+      recorder.value = const Ended(EndReason.stopped, null);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('with Reduce Motion the window takes each new face\'s size '
+        'at once, and only that', (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      await showSmall(tester, place: MeetingPlace.corner);
+      final small = drawn(tester);
+      mark = calls.length;
+      control.toggleOpen();
+      await tester.pump();
+      await tester.pump();
+      final open = drawn(tester);
+      expect(placed(), [open]);
+      mark = calls.length;
+      control.toggleOpen();
+      await tester.pump();
+      await tester.pump();
+      expect(placed(), [small]);
+      await frames(tester, 30);
+      expect(placed(), [small]);
+
+      recorder.value = const Ended(EndReason.stopped, null);
+      await tester.pumpAndSettle();
+    });
+  });
+
+  for (final notch in [false, true]) {
+    testWidgets('Increase Contrast draws a clear outline round the control'
+        '${notch ? ', open at the top around the notch' : ''}', (tester) async {
+      native(tester);
+      answers['isSupported'] = (_) => true;
+      answers['screen'] = (_) => notch
+          ? <String, Object>{'notchWidth': 186.0, 'notchHeight': 37.0}
+          : <String, Object>{};
+      answers['show'] = (_) => tester.view.viewId;
+      make();
+      final contrast = ValueNotifier(false);
+      addTearDown(contrast.dispose);
+      await tester.pumpWidget(
+        wrapWithView: false,
+        MeetingControlView(
+          panel: panel,
+          control: control,
+          level: ValueNotifier(0),
+          onEditLine: () {},
+          onOpenNotes: (_) {},
+          onOpenNote: (_) {},
+          onMicrophoneSettings: () {},
+          increaseContrast: () => contrast.value,
+          contrastChanges: contrast,
+        ),
+      );
+      recorder.value = const Asked(_zoom);
+      await tester.pumpAndSettle();
+      expect(panel.aroundNotch, notch);
+      Border? edge() {
+        final shell = tester
+            .widgetList<DecoratedBox>(
+              find.descendant(
+                of: find.byType(MeetingControlFace),
+                matching: find.byType(DecoratedBox),
+              ),
+            )
+            .map((box) => box.decoration)
+            .whereType<BoxDecoration>()
+            .firstWhere((look) => look.color == const Color(0xFF0B0B0C));
+        return shell.border as Border?;
+      }
+
+      if (notch) {
+        expect(edge(), isNull);
+      } else {
+        expect(edge()!.isUniform, isTrue);
+        expect(edge()!.top.width, 0.5);
+      }
+
+      contrast.value = true;
+      await tester.pumpAndSettle();
+      final outline = edge()!;
+      const side = BorderSide(color: Color(0xFFFAFAFA), width: 1.5);
+      expect(outline.left, side);
+      expect(outline.right, side);
+      expect(outline.bottom, side);
+      expect(outline.top, notch ? BorderSide.none : side);
+      expect(tester.takeException(), isNull);
+
+      control.notNow();
+      await tester.pumpAndSettle();
+    });
+  }
+}
+
+class _NoChanges implements Listenable {
+  const _NoChanges();
+
+  @override
+  void addListener(VoidCallback listener) {}
+
+  @override
+  void removeListener(VoidCallback listener) {}
 }

@@ -6,34 +6,44 @@ import '../../core/theme.dart';
 import '../../data/task_index.dart';
 import 'reminder_notices.dart';
 import 'reminder_time.dart';
-import '../calendar/add_to_calendar.dart' show addToCalendarWords;
 
 /// A task's When row in its sheet or panel: "When", then "Today at 15:00"
-/// with a ✕ that takes the time away, or "Add a time" and a ›. A bell leads
-/// a time that reminds, crossed out while this device can't ([off]).
-/// Tapping the row opens When. Without [onTap] the row only reads, as in a
-/// note shared to view only. Under a time, Add to calendar and Show in
-/// Calendar may follow.
+/// with a ✕ that takes the time away and keeps the day (Remove time); a
+/// task on a day without an hour reads its day and "Add a time", its ✕
+/// taking the day too (Remove from calendar); one with no day offers
+/// Today, Tomorrow and Pick a day… where [onPlan] is given, else "Add a
+/// time". A bell leads a time that reminds, crossed out while this device
+/// can't ([off]). Tapping the row opens When. Without [onTap] the row only
+/// reads, as in a note shared to view only. Under a time, Show in Calendar
+/// may follow.
 class TaskTimeRow extends StatelessWidget {
   const TaskTimeRow({
     super.key,
     required this.time,
     required this.today,
+    this.day,
     this.onTap,
     this.onClear,
+    this.onPlan,
     this.off = false,
     this.phone,
     this.onShowInCalendar,
-    this.onAddToCalendar,
-    this.repeats = false,
   });
 
   final TaskTime? time;
 
+  /// The day a task without an hour sits on.
+  final DateTime? day;
+
   /// The day it is, for "Today" and "Tomorrow".
   final DateTime today;
   final VoidCallback? onTap;
+
+  /// The ✕: Remove time for a time, Remove from calendar for a day.
   final VoidCallback? onClear;
+
+  /// Puts a task with no day on one: today, tomorrow, or null to pick one.
+  final ValueChanged<DateTime?>? onPlan;
 
   /// Whether this device can't show reminders now.
   final bool off;
@@ -45,13 +55,6 @@ class TaskTimeRow extends StatelessWidget {
   /// the row's end when the whole time still fits beside it, else under it.
   final VoidCallback? onShowInCalendar;
 
-  /// Add to calendar, before Show in Calendar on a line under the row, with
-  /// the link's own context for the choice to open under.
-  final ValueChanged<BuildContext>? onAddToCalendar;
-
-  /// Whether the task repeats, so Add to calendar adds only this date.
-  final bool repeats;
-
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<RegionTime>(
     valueListenable: RegionTime.current,
@@ -62,19 +65,16 @@ class TaskTimeRow extends StatelessWidget {
     final palette = context.palette;
     final phone = this.phone ?? !AppPlatform.hasPointer;
     final time = this.time;
-    TextStyle words(Color color, {bool tabular = false}) => chromeStyle(
-      size: phone ? 15 : 13,
-      line: phone ? 20 : 18,
-      weight: AppWeight.regular,
-      color: color,
-      tabular: tabular,
-    );
+    final day = time == null ? this.day : null;
+    TextStyle words(Color color, {bool tabular = false, double? weight}) =>
+        TextRole.body.inColor(color, tabular: tabular, weight: weight);
     final circle = phone ? 28.0 : 20.0;
+    final clearLabel = time != null ? 'Remove time' : 'Remove from calendar';
     final clear = Tooltip(
-      message: 'Remove',
+      message: clearLabel,
       child: Semantics(
         button: true,
-        label: 'Remove',
+        label: clearLabel,
         child: GestureDetector(
           key: const ValueKey('task-time-clear'),
           behavior: HitTestBehavior.opaque,
@@ -101,13 +101,140 @@ class TaskTimeRow extends StatelessWidget {
         ),
       ),
     );
+    Widget chip(
+      Key key,
+      String label,
+      VoidCallback onPressed, {
+      KapyIconData? icon,
+    }) => Semantics(
+      button: true,
+      label: label,
+      excludeSemantics: true,
+      onTap: onPressed,
+      child: GestureDetector(
+        key: key,
+        behavior: HitTestBehavior.opaque,
+        onTap: onPressed,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: phone ? 44 : 28),
+          child: Center(
+            widthFactor: 1,
+            child: Container(
+              height: phone ? 32 : 24,
+              padding: EdgeInsets.symmetric(horizontal: phone ? 12 : 9),
+              decoration: BoxDecoration(
+                color: palette.controlBackground,
+                borderRadius: BorderRadius.circular(AppRadii.pill),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 4,
+                children: [
+                  if (icon != null)
+                    KapyIcon(
+                      icon,
+                      size: phone ? 14 : 12,
+                      color: palette.textSecondary,
+                    ),
+                  Text(
+                    label,
+                    style: TextRole.secondary.inColor(
+                      palette.textPrimary,
+                      weight: AppWeight.medium,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final plan = onPlan;
+    final tomorrow = DateTime(today.year, today.month, today.day + 1);
+    final List<Widget> value = switch ((time, day)) {
+      (final time?, _) => [
+        if (time.alert) ...[
+          KapyIcon(
+            off ? ReminderIcons.bellOff : ReminderIcons.bell,
+            size: phone ? 16 : 13,
+            color: off ? palette.textTertiary : palette.accent,
+          ),
+          const SizedBox(width: 6),
+        ],
+        Flexible(
+          child: Text(
+            reminderWhen(time.day, time.minute, today: today),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: words(palette.textPrimary, tabular: true),
+          ),
+        ),
+      ],
+      (null, final day?) => [
+        Flexible(
+          child: Text(
+            reminderDay(day, today: today),
+            key: const ValueKey('task-time-day'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: words(palette.textPrimary, tabular: true),
+          ),
+        ),
+        if (onTap case final open?) ...[
+          const SizedBox(width: 8),
+          chip(
+            const ValueKey('task-time-add'),
+            'Add a time',
+            open,
+            icon: CalendarRowIcons.clock,
+          ),
+        ],
+      ],
+      (null, null) when plan != null => [
+        Flexible(
+          child: Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 6,
+            children: [
+              chip(
+                const ValueKey('task-plan-today'),
+                'Today',
+                () => plan(today),
+              ),
+              chip(
+                const ValueKey('task-plan-tomorrow'),
+                'Tomorrow',
+                () => plan(tomorrow),
+              ),
+              chip(
+                const ValueKey('task-plan-pick'),
+                'Pick a day…',
+                () => plan(null),
+              ),
+            ],
+          ),
+        ),
+      ],
+      (null, null) => [
+        Flexible(
+          child: Text(
+            'Add a time',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: words(palette.textTertiary),
+          ),
+        ),
+      ],
+    };
+    final placed = time != null || day != null;
     Widget bar(Widget? trailing) => Semantics(
       button: onTap != null,
       child: InkWell(
         key: const ValueKey('task-time-row'),
         onTap: onTap,
         child: Container(
-          height: phone ? 52 : 40,
+          constraints: BoxConstraints(minHeight: phone ? 52 : 40),
           decoration: BoxDecoration(
             border: Border(
               bottom: BorderSide(
@@ -119,7 +246,7 @@ class TaskTimeRow extends StatelessWidget {
           child: Row(
             children: [
               KapyIcon(
-                KapyIcons.calendarOutlined,
+                CalendarRowIcons.clock,
                 size: phone ? 20 : 16,
                 color: palette.textSecondary,
               ),
@@ -130,45 +257,19 @@ class TaskTimeRow extends StatelessWidget {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
-                    if (time == null)
-                      Flexible(
-                        child: Text(
-                          'Add a time',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: words(palette.textTertiary),
-                        ),
-                      )
-                    else ...[
-                      if (time.alert) ...[
-                        KapyIcon(
-                          off ? ReminderIcons.bellOff : ReminderIcons.bell,
-                          size: phone ? 16 : 13,
-                          color: off ? palette.textTertiary : palette.accent,
-                        ),
-                        const SizedBox(width: 6),
-                      ],
-                      Flexible(
-                        child: Text(
-                          reminderWhen(time.day, time.minute, today: today),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: words(palette.textPrimary, tabular: true),
-                        ),
+                    ...value,
+                    if (placed && onClear != null) ...[
+                      SizedBox(width: phone ? 0 : 2),
+                      Transform.translate(
+                        offset: Offset(phone ? 8 : 2, 0),
+                        child: clear,
                       ),
-                      if (onClear != null) ...[
-                        SizedBox(width: phone ? 0 : 2),
-                        Transform.translate(
-                          offset: Offset(phone ? 8 : 2, 0),
-                          child: clear,
-                        ),
-                      ],
                     ],
                   ],
                 ),
               ),
               if (trailing != null) ...[const SizedBox(width: 12), trailing],
-              if (onTap != null && (time == null || onClear == null)) ...[
+              if (onTap != null && !placed && plan == null) ...[
                 SizedBox(width: phone ? 6 : 4),
                 KapyIcon(
                   KapyIcons.chevronRightRounded,
@@ -182,59 +283,17 @@ class TaskTimeRow extends StatelessWidget {
       ),
     );
     final show = onShowInCalendar;
-    final add = onAddToCalendar;
-    if (time == null || (show == null && add == null)) return bar(null);
-    final linkStyle = chromeStyle(
-      size: phone ? 15 : 12,
-      line: phone ? 20 : 16,
-      weight: AppWeight.regular,
-      color: palette.textSecondary,
-    );
-    Widget textLink(Key key, String words, VoidCallback onPressed) =>
-        TextButton(
-          key: key,
-          onPressed: onPressed,
-          style: TextButton.styleFrom(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            minimumSize: Size(0, phone ? 44 : 28),
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          ),
-          child: Text(words, style: linkStyle),
-        );
-    final adding = add == null
-        ? null
-        : Builder(
-            builder: (link) => textLink(
-              const ValueKey('task-add-to-calendar'),
-              addToCalendarWords(repeats: repeats),
-              () => add(link),
-            ),
-          );
-    if (show == null || adding != null) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          bar(null),
-          Wrap(
-            alignment: WrapAlignment.end,
-            spacing: phone ? 12 : 8,
-            children: [
-              ?adding,
-              if (show != null)
-                textLink(
-                  const ValueKey('task-show-in-calendar'),
-                  'Show in Calendar ›',
-                  show,
-                ),
-            ],
-          ),
-        ],
-      );
-    }
-    final link = textLink(
-      const ValueKey('task-show-in-calendar'),
-      'Show in Calendar ›',
-      show,
+    if (time == null || show == null) return bar(null);
+    final linkStyle = TextRole.secondary.inColor(palette.textSecondary);
+    final link = TextButton(
+      key: const ValueKey('task-show-in-calendar'),
+      onPressed: show,
+      style: TextButton.styleFrom(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        minimumSize: Size(0, phone ? 44 : 28),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      child: Text('Show in Calendar ›', style: linkStyle),
     );
     return LayoutBuilder(
       builder: (context, box) {
@@ -275,4 +334,11 @@ class TaskTimeRow extends StatelessWidget {
       },
     );
   }
+}
+
+/// The When row's clock, the one the Calendar's rows use.
+class CalendarRowIcons {
+  const CalendarRowIcons._();
+
+  static const clock = KapyIcons.scheduleRounded;
 }

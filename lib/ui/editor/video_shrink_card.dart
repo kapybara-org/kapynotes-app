@@ -193,22 +193,14 @@ class VideoShrinkCard extends StatelessWidget {
   Widget _title(String text) => Text(
     text,
     textAlign: TextAlign.center,
-    style: const TextStyle(
-      color: Colors.white,
-      fontSize: 16,
-      height: 21 / 16,
-    ).merge(_weight(AppWeight.semibold)),
+    style: TextRole.title.inColor(Colors.white),
   );
 
   Widget _body(String text) => Text(
     text,
     textAlign: TextAlign.center,
     textWidthBasis: TextWidthBasis.longestLine,
-    style: const TextStyle(
-      color: Color(0xB8FFFFFF),
-      fontSize: 13.5,
-      height: 19 / 13.5,
-    ),
+    style: TextRole.body.inColor(const Color(0xB8FFFFFF)),
   );
 
   Widget _button({

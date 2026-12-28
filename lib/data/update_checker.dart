@@ -77,6 +77,10 @@ class UpdateChecker extends ChangeNotifier {
   bool _checking = false;
   bool _disposed = false;
   bool _cacheLoaded = false;
+
+  /// Whether [_available] came from the manifest in this run rather than
+  /// from the cache, which an older build may have written.
+  bool _readFromManifest = false;
   Timer? _timer;
 
   bool _downloading = false;
@@ -90,8 +94,9 @@ class UpdateChecker extends ChangeNotifier {
   Timer? _restartWatchdog;
 
   /// Invoked once the Windows installer is running, which needs this process
-  /// gone before it can replace its files. The app root wires this to the
-  /// same orderly quit the tray uses, which flushes notes and stops
+  /// gone before it can replace its files, and once a new AppImage is in
+  /// place, which starts when this process has gone. The app root wires this
+  /// to the same orderly quit the tray uses, which flushes notes and stops
   /// intercepting the close first. macOS needs nothing: Sparkle asks the app
   /// to quit the ordinary way, and the app root flushes on that too.
   Future<void> Function()? onBeforeQuitForUpdate;
@@ -150,6 +155,18 @@ class UpdateChecker extends ChangeNotifier {
   }
 
   bool get hasUpdate => available != null;
+
+  /// Whether [available] has no file this computer can install itself: an
+  /// AppImage whose release carries none for its processor. Download then
+  /// opens the release page, as it does for Linux's other packages. Only
+  /// asked on Linux, so a Mac that finds no update never wakes Sparkle.
+  bool get hasNoPackage {
+    final update = available;
+    if (!AppPlatform.isLinux || update == null) return false;
+    final installer = _updater;
+    return installer != null && !installer.hasPackageFor(update);
+  }
+
   bool get isChecking => _checking;
 
   /// Whether a release is downloading right now.
@@ -303,6 +320,7 @@ class UpdateChecker extends ChangeNotifier {
       _available = _isNewerThanInstalled(latest.version, latest.build, info)
           ? latest
           : null;
+      _readFromManifest = true;
       _lastChecked = DateTime.now();
       _store.put(_key, {
         'available': _available?.toJson(),
@@ -346,6 +364,10 @@ class UpdateChecker extends ChangeNotifier {
       unawaited(installer.cleanUp(keep: available));
     }
     if (!autoDownload) return;
+    // A release read just now that has nothing for this computer is opened
+    // from its page; one from the cache may predate the AppImages, and
+    // download() reads the manifest again for it.
+    if (hasNoPackage && _readFromManifest) return;
     final retry = _retryDownloadAfter;
     if (retry != null && DateTime.now().isBefore(retry)) return;
     // Started, not awaited: a check that finds a release is finished when it
@@ -369,14 +391,23 @@ class UpdateChecker extends ChangeNotifier {
     _downloadError = null;
     notifyListeners();
     try {
-      // The Windows download needs the installer's address and signature,
-      // which a notice cached before the manifest carried them does not
-      // have. Reading it again costs a few hundred bytes.
-      if (AppPlatform.isWindows && update.windows == null) {
+      // The download needs the installer's or the AppImage's address and
+      // signature, which a notice cached before the manifest carried them
+      // does not have. Reading it again costs a few hundred bytes.
+      final unpackaged = AppPlatform.isWindows
+          ? update.windows == null
+          : AppPlatform.isLinux &&
+                update.appImages.isEmpty &&
+                !_readFromManifest;
+      if (unpackaged) {
         await check();
         final fresh = available;
         if (_disposed || fresh == null) return false;
         update = fresh;
+      }
+      // Nothing to fetch: the row offers the release page instead.
+      if (AppPlatform.isLinux && !installer.hasPackageFor(update)) {
+        return false;
       }
       final result = await installer.download(
         update,
@@ -417,7 +448,8 @@ class UpdateChecker extends ChangeNotifier {
   ///
   /// Notes are written first, whatever happens next. On Windows the
   /// installer is started and then the app quits so it can replace the
-  /// files; on macOS Sparkle quits the app itself and relaunches it.
+  /// files; an AppImage is replaced and the app quits so the new one can
+  /// start; on macOS Sparkle quits the app itself and relaunches it.
   Future<bool> installAndRestart() async {
     if (_disposed || _installing) return false;
     final installer = _updater;

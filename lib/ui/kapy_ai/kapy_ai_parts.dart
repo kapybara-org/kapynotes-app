@@ -274,7 +274,7 @@ class KapyAiButton extends StatelessWidget {
       child: Text(
         label,
         maxLines: 1,
-        style: kapyText(13, 16, foreground, weight: FontWeight.w400),
+        style: TextRole.body.inColor(foreground, line: 16, touch: false),
       ),
     );
   }

@@ -1,9 +1,7 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
-import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -13,15 +11,17 @@ void main() {
   setUpAll(loadTestFonts);
   tearDown(() => AppPlatform.debugTargetPlatformOverride = null);
 
-  for (final (platform, keycap, chord) in [
-    (TargetPlatform.windows, 'Ctrl+N', 'Ctrl+N'),
-    (TargetPlatform.macOS, '⌘N', '⌘N'),
+  for (final platform in [
+    TargetPlatform.macOS,
+    TargetPlatform.windows,
+    TargetPlatform.linux,
   ]) {
-    testWidgets('${platform.name}: the bar is the title, then View, a '
-        '+ and the toggle as icons, with New note, its chord and the count '
-        'in tooltips, from 200 to 440 px and at 2x text', (tester) async {
+    testWidgets('${platform.name}: the bar is the title, then View, from 200 '
+        "to 440 px and at 2x text: New and hiding the list are in the window's "
+        'row, in the same place whether the list shows or not', (tester) async {
       debugDefaultTargetPlatformOverride = platform;
       AppPlatform.debugTargetPlatformOverride = platform;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
       for (final scale in [1.0, 2.0]) {
         for (var width = 200.0; width <= 440; width += 40) {
           await tester.pumpWidget(
@@ -44,12 +44,6 @@ void main() {
                       onCreate: () {},
                       onHide: () {},
                       view: const _View(),
-                      newNoteShortcut: ShortcutBinding(
-                        logicalKey: LogicalKeyboardKey.keyN,
-                        physicalKey: PhysicalKeyboardKey.keyN,
-                        meta: platform == TargetPlatform.macOS,
-                        control: platform != TargetPlatform.macOS,
-                      ),
                     ),
                   ),
                 ),
@@ -57,43 +51,23 @@ void main() {
             ),
           );
           expect(tester.takeException(), isNull, reason: 'at $width px');
-          expect(find.text('37'), findsNothing);
-          expect(find.text('New note'), findsNothing);
-          expect(find.text(keycap), findsNothing);
           expect(find.byTooltip('37 notes'), findsOneWidget);
-          expect(find.byTooltip('New note  $chord'), findsOneWidget);
-          final newNote = find.byKey(const ValueKey('sidebar-new-note'));
-          final view = find.byKey(const ValueKey('view'));
-          final hide = find.byKey(const ValueKey('sidebar-hide'));
-          expect(tester.getSize(newNote), const Size(30, 30));
-          expect(tester.getRect(view).right, tester.getRect(newNote).left);
-          expect(find.byKey(const ValueKey('sidebar-ask-kapy')), findsNothing);
-          expect(tester.getRect(newNote).right, tester.getRect(hide).left);
+          expect(find.byKey(const ValueKey('sidebar-new-note')), findsNothing);
+          expect(find.byKey(const ValueKey('sidebar-hide')), findsNothing);
           expect(
-            width -
-                tester
-                    .getRect(
-                      find.descendant(
-                        of: hide,
-                        matching: find.byType(KapyIcon),
-                      ),
-                    )
-                    .right,
-            12,
-            reason:
-                "the last icon's box 12 in from the bar's edge, which puts "
-                "its glyph's ink 13 in, where the board draws it",
+            tester.getRect(find.byKey(const ValueKey('view'))).right,
+            width - 5,
           );
         }
       }
-      debugDefaultTargetPlatformOverride = null;
     });
   }
 
   testWidgets('pressing + makes a note, and Tasks says its count in the '
       "title's tooltip", (tester) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
-    AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+    // A tablet's list keeps its own +; a computer's is in the window's row.
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
     var made = 0;
     await tester.pumpWidget(
       MaterialApp(

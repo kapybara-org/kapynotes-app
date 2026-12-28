@@ -252,6 +252,174 @@ void main() {
     });
   });
 
+  group('a line drawn as code', () {
+    final nine = TaskTime(DateTime(2026, 11, 20), 9 * 60, alert: true);
+
+    /// What sync would have done by now: every record sent and taken.
+    void settle() {
+      for (final owed in index.owed.toList()) {
+        index.acknowledge(owed.id, owed.updatedAt);
+      }
+    }
+
+    test('a fence typed above a list and left open keeps every task as it '
+        'was, date and all, and closing it brings them back', () {
+      write(doc, 'Trip\n- [ ] Book tickets\n- [ ] Pack bags');
+      reconcile();
+      final t = clock.millisecondsSinceEpoch;
+      index.update(
+        entryWhoseLineReads('Book tickets').copyWith(
+          time: Stamped(nine, t),
+          repeat: Stamped(TaskRepeat.daily(nine.day), t),
+          dot: Stamped(true, t),
+        ),
+      );
+      settle();
+      final before = index.entries.toSet();
+
+      clock = clock.add(const Duration(minutes: 1));
+      write(doc, 'Trip\n```\n- [ ] Book tickets\n- [ ] Pack bags');
+      reconcile();
+      write(doc, 'Trip\n```\n- [ ] Book tickets\n- [x] Pack bags');
+      reconcile();
+      expect(taskLines(doc.text), isEmpty);
+      expect(index.entries.toSet(), before, reason: 'untouched, tick and all');
+      expect(
+        index.owed,
+        isEmpty,
+        reason: 'nothing to sync: no write, no stone',
+      );
+
+      clock = clock.add(const Duration(minutes: 1));
+      write(doc, 'Trip\n```\n- [ ] Book tickets\n- [ ] Pack bags');
+      write(
+        doc,
+        'Trip\n```\nopen trip.pdf\n- [ ] Book tickets\n- [ ] Pack bags',
+      );
+      reconcile();
+      write(
+        doc,
+        'Trip\n```\nopen trip.pdf\n```\n- [ ] Book tickets\n'
+        '- [ ] Pack bags',
+      );
+      reconcile();
+      final book = entryWhoseLineReads('Book tickets');
+      expect(book.time.v, nine);
+      expect(book.repeat.v, TaskRepeat.daily(nine.day));
+      expect(book.dot.v, isTrue);
+      expect(index.entries.toSet(), before);
+      expect(index.owed, isEmpty);
+    });
+
+    test('a list fenced in on both sides is text until the fences go', () {
+      write(doc, 'Trip\n- [ ] Book tickets');
+      reconcile();
+      index.update(
+        index.entries.single.copyWith(
+          time: Stamped(nine, clock.millisecondsSinceEpoch),
+        ),
+      );
+      settle();
+      final kept = index.entries.single;
+
+      write(doc, 'Trip\n~~~\n- [ ] Book tickets');
+      reconcile();
+      write(doc, 'Trip\n~~~\n- [ ] Book tickets\n~~~');
+      reconcile();
+      expect(taskLines(doc.text), isEmpty);
+      expect(index.entries.single, kept);
+
+      write(doc, 'Trip\n~~~\n- [ ] Book tickets');
+      reconcile();
+      write(doc, 'Trip\n- [ ] Book tickets');
+      reconcile();
+      expect(entryWhoseLineReads('Book tickets'), kept);
+      expect(index.owed, isEmpty);
+    });
+
+    test('a line rewritten into code in one edit waits there too, and finds '
+        'its line by its words when it comes out', () {
+      write(doc, 'Trip\n- [ ] Book tickets');
+      reconcile();
+      index.update(
+        index.entries.single.copyWith(
+          time: Stamped(nine, clock.millisecondsSinceEpoch),
+        ),
+      );
+      settle();
+      final kept = index.entries.single;
+
+      // Pasted over the line, fences and all: its anchor goes with it.
+      write(doc, 'Trip\n```\n- [ ] Book tickets\n```');
+      reconcile();
+      expect(index.entries.single, kept);
+      expect(index.owed, isEmpty);
+
+      write(doc, 'Trip\nBook tickets\n- [ ] Book tickets');
+      reconcile();
+      final back = entryWhoseLineReads('Book tickets');
+      expect(back.time.v, nine);
+      expect(back.addedAt, kept.addedAt);
+      expect(index.entries, hasLength(1));
+    });
+
+    test('a checklist line in code gets no record, wherever the code is', () {
+      for (final body in [
+        'Setup\n```\n- [ ] npm install\n```',
+        'Setup\n```sh\n- [ ] never closed',
+        'Setup\n- Steps\n  ```\n  ☐ in a list item\n  ```',
+        'Setup\n\n    - [ ] indented as code',
+      ]) {
+        final fresh = NoteDoc(replica: 'aaaaaaaaaaaa');
+        write(fresh, body);
+        index.reconcileNote(noteId, fresh, idFor: idFor);
+        expect(index.entries, isEmpty, reason: body);
+        expect(readTaskLines(fresh.text).inCode, hasLength(1), reason: body);
+      }
+    });
+
+    test('a record an older build made for a line in code is kept as it '
+        'came, and shows nowhere', () {
+      write(doc, 'Setup\n```\n- [ ] npm install\n```');
+      reconcile();
+      final line = readTaskLines(doc.text).inCode.single;
+      final anchor = anchorKey(doc, line);
+      final theirs = TaskEntry(
+        id: idFor(anchor),
+        noteId: noteId,
+        anchor: anchor,
+        words: Stamped(wordsDigest('npm install'), 5),
+        addedAt: 5,
+        time: Stamped(nine, 5),
+      );
+      index.applyRemote(theirs, 5);
+      reconcile();
+      reconcile();
+      expect(index.byId(theirs.id), theirs);
+      expect(index.owed, isEmpty, reason: 'never deleted, so never sent back');
+      expect(taskLines(doc.text), isEmpty);
+
+      write(doc, 'Setup\n```\n- [ ] npm install');
+      reconcile();
+      write(doc, 'Setup\n- [ ] npm install');
+      reconcile();
+      expect(entryWhoseLineReads('npm install').id, theirs.id);
+      expect(entryWhoseLineReads('npm install').time.v, nine);
+    });
+
+    test('a task that waits for a line in code goes once that line goes', () {
+      write(doc, 'Plan\n- [ ] Alpha\n```\n- [ ] Alpha\n```');
+      reconcile();
+      expect(index.entries, hasLength(1));
+      write(doc, 'Plan\n```\n- [ ] Alpha\n```');
+      reconcile();
+      expect(taskLines(doc.text), isEmpty);
+      write(doc, 'Plan\n```\n```');
+      reconcile();
+      expect(index.entries, isEmpty);
+    });
+  });
+
   group('merge', () {
     TaskEntry base({Map<String, Object?> extra = const {}}) => TaskEntry(
       id: 'id',

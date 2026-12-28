@@ -1389,12 +1389,7 @@ class _SharePickerState extends State<SharePicker> {
     final who = person?.name.trim().split(' ').first;
     final candidates = _candidates;
     final count = _picked.length;
-    final small = chromeStyle(
-      size: 12,
-      line: 16,
-      weight: AppWeight.regular,
-      color: palette.textTertiary,
-    );
+    final small = TextRole.meta.style(palette, touch: false);
     return Dialog(
       key: const ValueKey('share-picker'),
       insetPadding: const EdgeInsets.all(16),
@@ -1420,11 +1415,9 @@ class _SharePickerState extends State<SharePicker> {
                             children: [
                               Text(
                                 'Share with ${who ?? 'someone'}',
-                                style: chromeStyle(
-                                  size: 15,
-                                  line: 20,
-                                  weight: AppWeight.semibold,
-                                  color: palette.textPrimary,
+                                style: TextRole.title.style(
+                                  palette,
+                                  touch: false,
                                 ),
                               ),
                               const SizedBox(height: 1),
@@ -1897,20 +1890,10 @@ class _Field extends StatelessWidget {
       enableSuggestions: false,
       keyboardType: keyboardType,
       onSubmitted: onSubmitted == null ? null : (_) => onSubmitted(),
-      style: chromeStyle(
-        size: 13,
-        line: 18,
-        weight: AppWeight.regular,
-        color: palette.textPrimary,
-      ),
+      style: TextRole.body.style(palette, touch: false),
       decoration: InputDecoration(
         hintText: hint,
-        hintStyle: chromeStyle(
-          size: 13,
-          line: 18,
-          weight: AppWeight.regular,
-          color: palette.textTertiary,
-        ),
+        hintStyle: TextRole.body.inColor(palette.textTertiary, touch: false),
         isDense: true,
         contentPadding: EdgeInsets.fromLTRB(icon == null ? 10 : 0, 7, 10, 7),
         prefixIcon: icon == null
@@ -1936,15 +1919,7 @@ class _Field extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            label,
-            style: chromeStyle(
-              size: 12,
-              line: 16,
-              weight: AppWeight.regular,
-              color: palette.textTertiary,
-            ),
-          ),
+          Text(label, style: TextRole.meta.style(palette, touch: false)),
           const SizedBox(height: 6),
           field,
         ],
@@ -2010,24 +1985,13 @@ class _PickRow extends StatelessWidget {
                         title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: chromeStyle(
-                          size: 13,
-                          line: 18,
-                          weight: AppWeight.regular,
-                          color: palette.textPrimary,
-                        ),
+                        style: TextRole.body.style(palette, touch: false),
                       ),
                       Text(
                         subtitle,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: chromeStyle(
-                          size: 12,
-                          line: 16,
-                          weight: AppWeight.regular,
-                          color: palette.textTertiary,
-                          tabular: true,
-                        ),
+                        style: TextRole.meta.style(palette, touch: false),
                       ),
                     ],
                   ),

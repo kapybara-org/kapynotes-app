@@ -17,6 +17,7 @@ import 'package:kapy_notes/data/task_repeat.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/ui/editor/image_insertion.dart';
 import 'package:kapy_notes/ui/editor/task_details_editing.dart';
+import 'package:kapy_notes/ui/calendar/add_to_calendar.dart' show copyToCalendarLabel;
 import 'package:kapy_notes/ui/page_toolbar.dart';
 import 'package:kapy_notes/ui/window_drag_area.dart';
 import 'package:kapy_notes/ui/tasks/task_sheet.dart';
@@ -232,9 +233,13 @@ void main() {
     final field = tester.getRect(description);
     final when = tester.getRect(find.byKey(const ValueKey('task-time-row')));
     expect(when.top - field.bottom, inInclusiveRange(0, 24));
+    final repeat = tester.getRect(
+      find.byKey(const ValueKey('task-repeat-row')),
+    );
+    expect(repeat.top, when.bottom, reason: 'Repeat always follows When');
     expect(
       tester.getRect(find.byKey(const ValueKey('task-note-row'))).top,
-      when.bottom,
+      repeat.bottom,
     );
     expect(
       tester.getRect(rowOf(tasks.read().open[1].id)),
@@ -246,7 +251,7 @@ void main() {
   });
 
   testWidgets('the Task header is as tall as the bar at a larger text '
-      'size, and drags the window everywhere but Done', (tester) async {
+      'size, and drags the window everywhere but ⋯ and Done', (tester) async {
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
     tester.platformDispatcher.textScaleFactorTestValue = 1.2;
@@ -270,11 +275,18 @@ void main() {
     final details = tester.getRect(
       find.descendant(of: header, matching: find.text('Task')),
     );
+    final more = tester.getRect(
+      find.descendant(
+        of: header,
+        matching: find.byKey(const ValueKey('task-more')),
+      ),
+    );
     final close = tester.getRect(
       find.descendant(of: header, matching: find.byType(TextButton)),
     );
     expect(area.left, closeTo(details.right, .01));
-    expect(area.right, closeTo(close.left, .01));
+    expect(area.right, closeTo(more.left, .01));
+    expect(more.right, lessThanOrEqualTo(close.left));
     expect(area.height, closeTo(tester.getSize(header).height - 1, 1));
     final done = find.descendant(of: header, matching: find.text('Done'));
     expect(done.hitTestable(), findsOneWidget);
@@ -890,22 +902,22 @@ void main() {
       await settle(tester);
     });
 
-    testWidgets('Remove takes the task out at once, with Undo and no '
+    testWidgets('Delete takes the task out at once, with Undo and no '
         'question', (tester) async {
       await setUpTasks(tester, 'Errands\n☐ Book flights\n☐ Call the bank');
       await pumpScreen(tester);
       await tester.tap(nameIn(tasks.read().open.first.id, 'Book flights'));
       await tester.pumpAndSettle();
       final red = tester
-          .element(find.byKey(const ValueKey('task-remove')))
+          .element(find.byKey(const ValueKey('task-delete')))
           .palette
           .dangerText;
-      expect(tester.widget<Text>(find.text('Remove')).style?.color, red);
-      await tester.tap(find.byKey(const ValueKey('task-remove')));
+      expect(tester.widget<Text>(find.text('Delete')).style?.color, red);
+      await tester.tap(find.byKey(const ValueKey('task-delete')));
       await tester.pumpAndSettle();
       expect(find.byType(AlertDialog), findsNothing);
       expect(sheetOpen(), isFalse);
-      expect(find.text('Task removed'), findsOneWidget);
+      expect(find.text('Task deleted'), findsOneWidget);
       expect(noteBody(), 'Errands\n☐ Call the bank');
       await tester.tap(find.text('Undo'));
       await tester.pumpAndSettle();
@@ -1032,11 +1044,16 @@ void main() {
     });
   });
 
-  group('add to calendar', () {
+  group('copy to another calendar', () {
     final tuesday = DateTime(2026, 11, 17);
-    final pill = find.byKey(const ValueKey('task-add-to-calendar'));
+    final copy = find.byKey(const ValueKey('task-menu-$copyToCalendarLabel'));
 
-    testWidgets('a task with a time has Add to calendar under its When, '
+    Future<void> openMenu(WidgetTester tester) async {
+      await tester.tap(find.byKey(const ValueKey('task-more')));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a task with a time has Copy to another calendar… in its ⋯, '
         'handing its time and note to the calendar picked', (tester) async {
       final handoff = RecordingHandoff().install();
       await setUpTasks(tester, 'Errands\n☐ Send the report\n☐ Book flights');
@@ -1045,28 +1062,10 @@ void main() {
       await pumpScreen(tester);
       await tester.tap(nameIn(item.id, 'Send the report'));
       await tester.pumpAndSettle();
-      expect(pill, findsOneWidget);
-      expect(
-        find.descendant(of: pill, matching: find.text('Add to calendar')),
-        findsOneWidget,
-      );
-      expect(
-        tester.getTopLeft(pill).dy,
-        greaterThan(
-          tester.getBottomLeft(find.byKey(const ValueKey('task-time-row'))).dy -
-              1,
-        ),
-      );
-      final show = find.byKey(const ValueKey('task-show-in-calendar'));
-      if (show.evaluate().isNotEmpty) {
-        expect(tester.getCenter(pill).dy, tester.getCenter(show).dy);
-        expect(
-          tester.getTopRight(pill).dx,
-          lessThan(tester.getTopLeft(show).dx),
-        );
-      }
-
-      await tester.tap(pill);
+      expect(find.text(copyToCalendarLabel), findsNothing);
+      await openMenu(tester);
+      expect(copy, findsOneWidget);
+      await tester.tap(copy);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Apple Calendar'));
       await tester.pumpAndSettle();
@@ -1078,7 +1077,7 @@ void main() {
       await settle(tester);
     });
 
-    testWidgets('a task with no time, or done, has none', (tester) async {
+    testWidgets('a task with no day, or done, has none', (tester) async {
       RecordingHandoff().install();
       await setUpTasks(tester, 'Errands\n☐ Send the report\n☐ Book flights');
       await pumpScreen(tester);
@@ -1087,15 +1086,23 @@ void main() {
       );
       await tester.tap(nameIn(item.id, 'Book flights'));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('task-time-row')), findsOneWidget);
-      expect(pill, findsNothing);
+      await openMenu(tester);
+      expect(copy, findsNothing);
+      await tester.tapAt(Offset.zero);
+      await tester.pumpAndSettle();
 
       tasks.setTime(item, TaskTime(tuesday, 9 * 60, alert: false));
       await tester.pumpAndSettle();
-      expect(pill, findsOneWidget);
+      await openMenu(tester);
+      expect(copy, findsOneWidget);
+      await tester.tapAt(Offset.zero);
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('task-box')));
       await tester.pumpAndSettle();
-      expect(pill, findsNothing);
+      await openMenu(tester);
+      expect(copy, findsNothing);
+      await tester.tapAt(Offset.zero);
+      await tester.pumpAndSettle();
       await settle(tester);
     });
   });
@@ -1117,8 +1124,8 @@ void main() {
       return tasks.read().open.firstWhere((i) => i.id == item.id);
     }
 
-    testWidgets('the panel shows Repeat under When only for a task that '
-        'repeats, with Last done and Skip, and the row its mark', (
+    testWidgets('the panel shows Repeat under When, with Last done and Skip '
+        'for a task that repeats, and the row its mark', (
       tester,
     ) async {
       await setUpTasks(tester, 'Errands\n☐ Send the report\n☐ Book flights');
@@ -1146,12 +1153,6 @@ void main() {
         findsNothing,
       );
 
-      final once = find.byKey(const ValueKey('task-add-to-calendar'));
-      expect(
-        find.descendant(of: once, matching: find.text('Add once to calendar')),
-        findsOneWidget,
-      );
-
       await tester.tap(find.byKey(const ValueKey('task-skip')));
       await tester.pumpAndSettle();
       expect(tasks.index.byId(item.id)!.time.v!.day, DateTime(2026, 11, 24));
@@ -1166,7 +1167,14 @@ void main() {
       );
       await tester.tap(nameIn(other.id, 'Book flights'));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('task-repeat-row')), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('task-repeat-row')),
+          matching: find.text('Never'),
+        ),
+        findsOneWidget,
+        reason: 'Repeat shows for every task, Never until it is set',
+      );
       await settle(tester);
     });
 

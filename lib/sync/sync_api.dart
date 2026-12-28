@@ -891,9 +891,15 @@ const String deviceHeader = 'x-kapynotes-device';
 /// index, and only it is woken by the socket's `tasks` frame. Version 7
 /// names the key generation it holds in [keyGenerationHeader], so after a
 /// reset the server answers a device still holding the old key with
-/// [SyncKeysChangedException] rather than taking what it sends.
+/// [SyncKeysChangedException] rather than taking what it sends. Version 8 is
+/// a build that understands [deviceWaitingCode]; a server tells anything
+/// older that is waiting for a place to update instead.
 const String protocolHeader = 'x-kapynotes-protocol';
-const int protocolVersion = 7;
+const int protocolVersion = 8;
+
+/// The first protocol that names its key generation, `PROTOCOL_KEY_GENERATIONS`:
+/// a device older than it cannot sync after an encryption reset.
+const int protocolKeyGenerations = 7;
 
 /// The key generation this device's master key belongs to. Matches
 /// `KEY_GENERATION_HEADER`.
@@ -906,6 +912,17 @@ const String keyGenerationHeader = 'x-kapynotes-key-generation';
 /// not its own. It will be refused again until something is bought, so it is
 /// never retried on a timer — see `SyncService.spacesNeedingPro`.
 const String proRequiredCode = 'pro-required';
+
+/// The server's refusal of the account's own notes and tasks on a device that
+/// is waiting for one of the account's device places. Matches
+/// `DeviceWaiting`, on HTTP status 402 and as a socket error naming the
+/// space.
+///
+/// Held exactly as [proRequiredCode] is, and asked about again only when
+/// something could have changed the answer: another device signed out, an
+/// extra device bought, the server saying the spaces changed. Spaces somebody
+/// else owns keep syncing.
+const String deviceWaitingCode = 'device-waiting';
 
 /// The server's refusal of an upload, or of a move into a space, that the
 /// owning account has no room left for. Matches the attachments route's 413.

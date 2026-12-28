@@ -58,6 +58,8 @@ void main() {
         settings: f.settings,
         canEditShared: (_) => false,
         hiddenReady: () async => true,
+        taskEntry: f.book.entryAt,
+        saveTaskEntry: f.book.save,
       ),
       scratch: () async => scratch,
     );
@@ -188,6 +190,12 @@ void main() {
         await run('add_task', {'note_id': made, 'text': 'Eggs'}),
         'task',
       );
+      await run('set_task_due', {
+        'task_id': task,
+        'due': '2026-12-31',
+        'time': '18:30',
+        'remind': true,
+      });
       await run('set_task_done', {'task_id': task, 'done': true});
       await run('edit_task', {'task_id': task, 'text': 'Six eggs'});
       await run('draw', {

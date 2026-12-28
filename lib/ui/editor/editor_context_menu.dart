@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/escape_key.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../context_menu.dart';
@@ -135,12 +136,12 @@ class _EscapeClosesMenuState extends State<_EscapeClosesMenu> {
   @override
   void initState() {
     super.initState();
-    FocusManager.instance.addEarlyKeyEventHandler(_onKey);
+    EscapeKey.takeFirst(_onKey);
   }
 
   @override
   void dispose() {
-    FocusManager.instance.removeEarlyKeyEventHandler(_onKey);
+    EscapeKey.release(_onKey);
     super.dispose();
   }
 

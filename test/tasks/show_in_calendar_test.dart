@@ -135,7 +135,7 @@ void main() {
     await pump(tester);
     tasks.requestSheet(room().id);
     await tester.pumpAndSettle();
-    expect(find.text('Add a time'), findsOneWidget);
+    expect(find.text('Pick a day…'), findsOneWidget);
     expect(show(), findsNothing);
 
     tasks.setTime(room(), TaskTime(friday, 600, alert: false));

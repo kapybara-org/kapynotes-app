@@ -20,7 +20,8 @@ import 'key_store.dart';
 ///   space keys and trust, recent assistant changes and queued transcriptions;
 /// - the folders and files that hold the notes' pictures, recordings and
 ///   files, their documents, the words read out of them for search and
-///   Kapy AI, cleaned-up recordings, and the app's own temporary files;
+///   Kapy AI, cleaned-up recordings, the meetings recorded here, and the
+///   app's own temporary files;
 /// - the session, its key, the Hidden Notes PIN, the person's own OpenRouter
 ///   key, the local assistants' credentials and the Google and Outlook
 ///   accounts connected for the calendar, with this device's calendar
@@ -89,14 +90,18 @@ class AccountRemoval {
   static const Set<String> keptKeys = {
     // LayoutPrefs, less the notes and folders that were open.
     'addNotesShown.v1', 'alwaysOnTop.v1', 'appTextSize.v1', 'appearance.v1',
-    'askBeforeDeleting.v1', 'autoTitles.v1', 'cameraDevice.v1',
+    'askBeforeDeleting.v1', 'autoTitles.v1', 'cameraDevice.v1', 'checkIn.v1',
     'cameraVideo.v1', 'caret.v1', 'currency.v1', 'dailySeparators.v1',
     'defaultNote.v1', 'editorTextScale.v1', 'foldersShown.v1',
     'hiddenFolderVisible.v1', 'increaseContrast.v1',
     'keepRunningInBackground.v1', 'keyboardRoom.v1', 'lastSlashCommand.v1',
     'loginItemDefaulted.v1', 'markdownInNotes.v1', 'menuBarOpensTasks.v1',
-    'nightTheme.v1', 'notesGrouping.v1', 'numberSystem.v1', 'pageWidth.v1',
-    'paper.v1', 'phoneFoldersHeading.v1', 'phoneNoteOpen.v1',
+    'nightTheme.v1', 'notebooksGrid.v1', 'notesGrouping.v1',
+    'numberSystem.v1',
+    'pageWidth.v1',
+    'paper.v1',
+    'phoneFoldersHeading.v1',
+    'phoneNoteOpen.v1',
     'readyToTypeOnOpen.v1', 'resultsVisible.v2',
     'shareUsageCounts.v1', 'sidebar.v1', 'sidebarVisible.v2',
     'signedOutHintShown.v1', 'spellCheck.v1', 'taskNoteShown.v1',
@@ -131,8 +136,9 @@ class AccountRemoval {
 
   /// In the support folder: the pictures, recordings and files notes hold
   /// (still called `images`), each note's document, the words read out of
-  /// media, the files attached to Kapy AI questions, cleaned-up recordings
-  /// and the queue of attachments to send.
+  /// media, the files attached to Kapy AI questions, cleaned-up recordings,
+  /// the queue of attachments to send, and the meetings recorded here with
+  /// the queue of those still to be written up.
   static const List<String> supportPaths = [
     'images',
     'kapy-docs',
@@ -140,6 +146,8 @@ class AccountRemoval {
     'ai-attachments',
     'voice-clean',
     'attachments-queue.json',
+    'meetings',
+    'meeting-notes.json',
   ];
 
   /// In the temporary folder, the app's own files only: on a desktop it is

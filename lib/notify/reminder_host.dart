@@ -1,5 +1,11 @@
 import 'package:flutter/foundation.dart';
 
+import 'reminder.dart';
+
+/// What a notification's tap hands back: its payload, and the id of the
+/// button pressed, null for a plain tap.
+typedef ReminderResponse = void Function(String? payload, String? action);
+
 /// A notification the system holds for later, as the system tells it back.
 @immutable
 class HeldReminder {
@@ -20,14 +26,20 @@ abstract class ReminderHost {
   bool get holdsSchedule;
 
   /// Readies the system's side. [onTap] gets a tapped notification's
-  /// payload while the app runs; [onClockChanged] hears that the time zone
-  /// or the clock changed, or the computer woke.
+  /// payload and pressed button while the app runs; [onClockChanged] hears
+  /// that the time zone or the clock changed, or the computer woke.
   Future<void> initialize({
-    required ValueChanged<String?> onTap,
+    required ReminderResponse onTap,
     required VoidCallback onClockChanged,
   });
 
+  /// The button whose press started the app, if one did. Asked with
+  /// [launchPayload].
+  Future<String?> launchAction();
+
   /// The payload of the notification whose tap started the app, if one did.
+  /// Asked as soon as the app starts, alongside [initialize], and again
+  /// once it is done when that said none.
   Future<String?> launchPayload();
 
   /// What the system holds for later.
@@ -35,7 +47,9 @@ abstract class ReminderHost {
 
   /// Hands the system a reminder for [at], replacing one with the same [id].
   /// [exact] asks Android for an exact alarm; inexact may come up to an hour
-  /// late.
+  /// late. [kind] picks the channel it comes on, [actions] its buttons, and
+  /// [expires] when a notification still showing goes away by itself, where
+  /// the system can do that (Android).
   Future<void> schedule({
     required int id,
     required DateTime at,
@@ -43,8 +57,12 @@ abstract class ReminderHost {
     required String body,
     required String payload,
     required bool exact,
+    ReminderKind kind = ReminderKind.note,
+    List<ReminderAction> actions = const [],
+    DateTime? expires,
   });
 
+  /// Takes back what [id] names: one still to come, and one showing.
   Future<void> cancel(int id);
 
   /// Shows a reminder now.
@@ -53,6 +71,9 @@ abstract class ReminderHost {
     required String title,
     required String body,
     required String payload,
+    ReminderKind kind = ReminderKind.note,
+    List<ReminderAction> actions = const [],
+    DateTime? expires,
   });
 
   /// Whether reminders can arrive on time: false on Android without alarm

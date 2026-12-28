@@ -147,4 +147,135 @@ void main() {
     expect(background.kind, PasteKind.html);
     expect(background.output.text, direct.output.text);
   });
+
+  group('one preformatted block written in markdown (KAP-1030)', () {
+    // What Chrome on Linux put on the clipboard for a raw .md page.
+    const page =
+        '# Trip budget\n\nFlights and hotels for **March**.\n\n'
+        '- [ ] Book tickets\n- [x] Ask Priya about dates';
+    String pre(String text) =>
+        '<pre style="overflow-wrap: break-word; white-space: pre-wrap;">'
+        '${text.replaceAll('&', '&amp;').replaceAll('<', '&lt;')}</pre>';
+
+    test('stays a code block, and offers the words formatted as a plain '
+        'text field gives them', () {
+      final conversion = convertPaste(
+        ClipboardSnapshot(text: page, html: pre(page)),
+      );
+      expect(conversion.output.text, '```\n$page\n```');
+      final choice = conversion.choice!;
+      expect(identical(conversion.output, choice.code), isTrue);
+      expect(
+        choice.formatted.text,
+        convertPaste(const ClipboardSnapshot(text: page)).output.text,
+      );
+    });
+
+    test('from a page whose address is a .md file, goes in formatted', () {
+      for (final address in [
+        'https://raw.githubusercontent.com/kapy/notes/main/README.md',
+        'http://127.0.0.1:31142/trip.MD?plain=1',
+        'file:///home/sanjay/notes/trip.markdown',
+      ]) {
+        final conversion = convertPaste(
+          ClipboardSnapshot(text: page, html: pre(page), sourceUrl: address),
+        );
+        expect(conversion.kind, PasteKind.markdown, reason: address);
+        expect(
+          identical(conversion.output, conversion.choice!.formatted),
+          isTrue,
+        );
+        expect(conversion.choice!.code.text, '```\n$page\n```');
+      }
+    });
+
+    test('any other page keeps it as code', () {
+      for (final address in [
+        'https://example.com/notes',
+        'https://example.com/trip.md.html',
+        'https://example.com/?file=trip.md',
+        'not an address',
+      ]) {
+        final conversion = convertPaste(
+          ClipboardSnapshot(text: page, html: pre(page), sourceUrl: address),
+        );
+        expect(conversion.output.text, '```\n$page\n```', reason: address);
+      }
+    });
+
+    test('code that does not read as markdown has nothing to offer', () {
+      const script = 'cd ~/notes\ngit pull\nflutter test';
+      final conversion = convertPaste(
+        ClipboardSnapshot(
+          text: script,
+          html: pre(script),
+          sourceUrl: 'https://example.com/run.md',
+        ),
+      );
+      expect(conversion.output.text, '```\n$script\n```');
+      expect(conversion.choice, isNull);
+    });
+
+    test('a page with more than one block, or other words, is read as '
+        'before', () {
+      const text = 'Before we go:\n- [ ] Book tickets\n- [ ] Pack bags';
+      final conversion = convertPaste(
+        const ClipboardSnapshot(
+          text: text,
+          html:
+              '<p>Before we go:</p><pre>- [ ] Book tickets\n- [ ] Pack bags</pre>',
+        ),
+      );
+      expect(conversion.choice, isNull);
+    });
+
+    test('a highlighted block from a rendered README.md page stays code, '
+        'its # comments no headings', () {
+      // GitHub's page for a README: a .md address, but HTML that draws the
+      // file, and a shell block in it highlighted as shell.
+      const script =
+          '# Install the tools\nbrew install flutter\n\n'
+          '# Then run the tests\nflutter test';
+      final conversion = convertPaste(
+        ClipboardSnapshot(
+          text: script,
+          html:
+              '<div class="highlight highlight-source-shell">${pre(script)}'
+              '</div>',
+          sourceUrl: 'https://github.com/kapy/notes/blob/main/README.md',
+        ),
+      );
+      expect(conversion.kind, isNot(PasteKind.markdown));
+      expect(conversion.output.text, startsWith('```'));
+      expect(conversion.output.text, contains('# Install the tools'));
+    });
+
+    test('a plain block from a rendered README.md page stays code too', () {
+      // GitHub draws a fenced block with no language as <pre><code>; a
+      // browser shows a raw .md file as a bare <pre>.
+      const block = '# Notes\n\n- [ ] Book tickets';
+      final conversion = convertPaste(
+        const ClipboardSnapshot(
+          text: block,
+          html: '<pre class="notranslate"><code>$block</code></pre>',
+          sourceUrl: 'https://github.com/kapy/notes/blob/main/README.md',
+        ),
+      );
+      expect(conversion.kind, isNot(PasteKind.markdown));
+      expect(conversion.output.text, startsWith('```'));
+      expect(conversion.choice, isNotNull, reason: 'Format it is offered');
+    });
+
+    test('code copied from an editor offers the same', () {
+      final conversion = convertPaste(
+        const ClipboardSnapshot(
+          text: page,
+          html: '<div style="color:#ccc">x</div>',
+          vscode: '{"mode":"markdown"}',
+        ),
+      );
+      expect(conversion.kind, PasteKind.code);
+      expect(conversion.choice, isNotNull);
+    });
+  });
 }

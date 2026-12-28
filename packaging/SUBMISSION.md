@@ -772,7 +772,7 @@ health and news app categories.
 
 - [x] Package name `com.kapybara.kapynotes` pinned by preflight
 - [x] Version `1.0.0`, version code `1`, from `pubspec.yaml`
-- [x] `targetSdk` 36 and `compileSdk` 36, from Flutter 3.47.2
+- [x] `targetSdk` 36 and `compileSdk` 36, from Flutter 3.50.4
 - [x] `INTERNET` declared in the release manifest
 - [x] `ACTION_VIEW` / `https` query present for the attribution link
 - [x] Release build type resolves a real signing config

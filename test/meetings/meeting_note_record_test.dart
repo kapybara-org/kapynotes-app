@@ -184,12 +184,12 @@ void main() {
     await pump(tester, _meeting());
     expect(find.text('Stop and delete'), findsOneWidget);
     expect(
-      find.byTooltip('Deletes the recording and its notes'),
+      find.byTooltip('Deletes what was recorded so far. Your own notes stay'),
       findsOneWidget,
     );
     expect(
       find.bySemanticsLabel(
-        'Stop and delete. Deletes the recording and its notes',
+        'Stop and delete. Deletes what was recorded so far. Your own notes stay',
       ),
       findsOneWidget,
     );

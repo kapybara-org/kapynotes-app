@@ -1,5 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/kapy_facts.dart';
+import 'package:kapy_notes/data/note.dart';
+import 'package:kapy_notes/data/stamped.dart';
+import 'package:kapy_notes/data/task_index.dart';
+import 'package:kapy_notes/data/task_lines.dart';
 import 'package:kapy_notes/data/task_repeat.dart';
 import 'package:kapy_notes/mcp/mcp_library.dart';
 
@@ -164,6 +168,49 @@ void main() {
         '';
     expect(text, contains('Book taxi (in “Trip budget”'));
     expect(text, contains(', repeats every Friday, next 2026-12-18)'));
+  });
+
+  test('an open task says the day it is due, and its time or that it has '
+      'none', () {
+    final sunday = DateTime(2026, 12, 27);
+    TaskEntry? entry(Note note, TaskLine line) {
+      final words = note.body.substring(line.textStart, line.end).trim();
+      if (words != 'Book taxi') return null;
+      return TaskEntry(
+        id: '${note.id}:${line.textStart}',
+        noteId: note.id,
+        anchor: '1:${line.textStart}',
+        words: Stamped(words, 1),
+        addedAt: 1,
+        time: const Stamped(null, 2),
+        day: Stamped(sunday, 2),
+      );
+    }
+
+    String read(TaskEntry? Function(Note, TaskLine) taskEntry) =>
+        kapyFacts(
+          topics: kapyFactTopics('What tasks are still open?'),
+          question: 'What tasks are still open?',
+          library: McpLibrary(
+            notes: f.notes,
+            engine: () => f.engine,
+            taskEntry: taskEntry,
+          ),
+          today: today,
+          streak: 4,
+          hiddenOpen: false,
+          account: const [],
+        ) ??
+        '';
+    expect(read(entry), contains(', due 2026-12-27, no time)'));
+    expect(
+      read(
+        (note, line) => entry(note, line)?.copyWith(
+          time: Stamped(TaskTime(sunday, 14 * 60 + 30, alert: false), 3),
+        ),
+      ),
+      contains(', due 2026-12-27 at 14:30)'),
+    );
   });
 
   test('settings with their values, shortcuts, and the account', () {

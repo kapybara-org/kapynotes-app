@@ -270,6 +270,42 @@ void main() {
       expect(styleOf(tester, 'item').color!.a, greaterThan(0));
     });
 
+    testWidgets("a quote's bar stops 4 inside its rows against writing "
+        'straight above or below, a result among it, and reaches 2 past them '
+        'after a blank line', (tester) async {
+      const body = 'Quotes\nx = 2\n> close\n- after\n\n> apart\n\nend';
+      await tester.pumpWidget(harness(body));
+      await tester.pumpAndSettle();
+      final backdrop = find.byType(MarkdownBackdrop);
+      final ink = tester.widget<MarkdownBackdrop>(backdrop).colors.quoteBar;
+      final box = tester.renderObject<RenderBox>(backdrop);
+      final origin = box.localToGlobal(Offset.zero);
+      final bars = <Rect>[];
+      expect(
+        box,
+        paints..everything((method, arguments) {
+          if (method == #drawRRect &&
+              (arguments[1] as Paint).color.toARGB32() == ink.toARGB32()) {
+            bars.add((arguments[0] as RRect).outerRect.shift(origin));
+          }
+          return true;
+        }),
+      );
+      expect(bars, hasLength(2));
+      final driver = NoteDriver(tester);
+      double caretTop(String word) => driver
+          .toGlobal(
+            driver.caretRect(TextPosition(offset: body.indexOf(word))).topLeft,
+          )
+          .dy;
+      final [close, apart] = bars..sort((a, b) => a.top.compareTo(b.top));
+      expect(apart.height - close.height, closeTo(12, 0.01));
+      expect(
+        (close.top - caretTop('close')) - (apart.top - caretTop('apart')),
+        closeTo(6, 0.01),
+      );
+    });
+
     testWidgets('every item\'s words start in one column, nesting a room in', (
       tester,
     ) async {

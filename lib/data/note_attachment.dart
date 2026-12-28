@@ -1570,6 +1570,7 @@ final class NoteMeetingRef extends NoteAttachmentRef {
     this.device = '',
     this.transcript,
     this.outline,
+    this.stoppedQuiet = false,
     super.mime = NoteVoiceRef.voiceMime,
   }) : super(bytes: 0, attachmentId: null);
 
@@ -1615,6 +1616,10 @@ final class NoteMeetingRef extends NoteAttachmentRef {
   final VoiceTranscript? transcript;
 
   final MeetingOutline? outline;
+
+  /// The recording stopped by itself: nobody was heard for a long while and
+  /// nobody said they were still in the call.
+  final bool stoppedQuiet;
 
   Duration get duration => Duration(milliseconds: durationMs);
 
@@ -1663,6 +1668,7 @@ final class NoteMeetingRef extends NoteAttachmentRef {
       device: device is String ? device : '',
       transcript: VoiceTranscript.fromJson(raw['transcript']),
       outline: MeetingOutline.fromJson(raw['outline']),
+      stoppedQuiet: raw['stoppedQuiet'] == true,
     );
   }
 
@@ -1691,6 +1697,7 @@ final class NoteMeetingRef extends NoteAttachmentRef {
     outline: identical(outline, _keep)
         ? this.outline
         : outline as MeetingOutline?,
+    stoppedQuiet: stoppedQuiet,
   );
 
   @override
@@ -1712,6 +1719,7 @@ final class NoteMeetingRef extends NoteAttachmentRef {
     if (device.isNotEmpty) 'device': device,
     if (transcript != null) 'transcript': transcript!.toJson(),
     if (outline != null) 'outline': outline!.toJson(),
+    if (stoppedQuiet) 'stoppedQuiet': true,
   };
 
   /// Constant-time in the length of the words, like [NoteVoiceRef]'s.
@@ -1726,7 +1734,8 @@ final class NoteMeetingRef extends NoteAttachmentRef {
       other.gaps.length == gaps.length &&
       other.device == device &&
       other.transcript == transcript &&
-      other.outline == outline;
+      other.outline == outline &&
+      other.stoppedQuiet == stoppedQuiet;
 
   @override
   int get hashCode => Object.hash(
@@ -1739,6 +1748,7 @@ final class NoteMeetingRef extends NoteAttachmentRef {
     device,
     transcript,
     outline,
+    stoppedQuiet,
   );
 }
 

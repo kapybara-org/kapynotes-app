@@ -109,10 +109,9 @@ class AppearanceModes extends StatelessWidget {
                 ExcludeSemantics(
                   child: Text(
                     mode.label,
-                    style: TextStyle(
-                      fontSize: 12,
-                      height: 16 / 12,
-                      color: chosen ? ground.textPrimary : ground.textSecondary,
+                    style: TextRole.secondary.inColor(
+                      chosen ? ground.textPrimary : ground.textSecondary,
+                      touch: false,
                     ),
                   ),
                 ),
@@ -374,12 +373,7 @@ class ThemeSwatches extends StatelessWidget {
               selected.label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: chromeStyle(
-                size: pointer ? 13 : 15,
-                line: pointer ? 15 : 20,
-                weight: AppWeight.regular,
-                color: palette.textSecondary,
-              ),
+              style: TextRole.body.inColor(palette.textSecondary),
             ),
           ),
         ),

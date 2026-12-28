@@ -20,7 +20,7 @@ extension _ShortcutsSection on _SettingsDialogState {
                 action != ShortcutAction.newKapyChat) ||
             kapyAiAvailable) &&
         (action != ShortcutAction.openMenuBarPanel || AppPlatform.isMacOS) &&
-        (action != ShortcutAction.justTheNote || AppPlatform.isDesktop) &&
+        (action != ShortcutAction.focusMode || AppPlatform.isDesktop) &&
         (action != ShortcutAction.openCamera || AppPlatform.hasDesktopCamera) &&
         (filter.isEmpty ||
             _shortcutLabel(action).toLowerCase().contains(filter) ||
@@ -252,13 +252,14 @@ extension on ShortcutAction {
     ShortcutAction.focusSecondPane ||
     ShortcutAction.focusThirdPane => _ShortcutGroup.tabsAndPanes,
     ShortcutAction.showNotes ||
+    ShortcutAction.showNotebooks ||
     ShortcutAction.showTasks ||
     ShortcutAction.showCalendar ||
     ShortcutAction.showDrawings ||
     ShortcutAction.showShared ||
     ShortcutAction.showArchive ||
     ShortcutAction.toggleSidebar ||
-    ShortcutAction.justTheNote ||
+    ShortcutAction.focusMode ||
     ShortcutAction.toggleHiddenFolder ||
     ShortcutAction.toggleResults ||
     ShortcutAction.toggleAlwaysOnTop ||
@@ -318,13 +319,7 @@ class _Keycap extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final text = chromeStyle(
-      size: 11.5,
-      line: 14,
-      weight: AppWeight.regular,
-      color: palette.textSecondary,
-      tabular: true,
-    );
+    final text = TextRole.label.inColor(palette.textSecondary, tabular: true);
     if (recording) {
       return Container(
         height: 24,
@@ -339,11 +334,10 @@ class _Keycap extends StatelessWidget {
             Text(
               keys.isEmpty ? 'Press new keys' : keys,
               maxLines: 1,
-              style: chromeStyle(
-                size: 13,
-                line: 16,
+              style: TextRole.control.inColor(
+                palette.textPrimary,
                 weight: AppWeight.medium,
-                color: palette.textPrimary,
+                touch: false,
               ),
             ),
             const SizedBox(width: 8),
@@ -405,12 +399,7 @@ class _ShortcutFilter extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final text = chromeStyle(
-      size: 13,
-      line: 16,
-      weight: AppWeight.regular,
-      color: palette.textPrimary,
-    );
+    final text = TextRole.control.inColor(palette.textPrimary, touch: false);
     return Focus(
       canRequestFocus: false,
       skipTraversal: true,
@@ -529,12 +518,7 @@ class _ShortcutRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final swap = this.swap;
-    final note = chromeStyle(
-      size: 12,
-      line: 16,
-      weight: AppWeight.regular,
-      color: palette.textTertiary,
-    );
+    final note = TextRole.meta.inColor(palette.textTertiary, touch: false);
     final keys = Semantics(
       button: true,
       label: 'Change $label shortcut',

@@ -231,7 +231,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.longPress(row);
     await tester.pumpAndSettle();
-    for (final entry in ['Do now', 'Move to the end', 'Remove']) {
+    for (final entry in ['Do now', 'Move to the end', 'Delete']) {
       expect(find.byKey(ValueKey('task-menu-$entry')), findsOneWidget);
     }
     expect(find.byKey(const ValueKey('task-menu-Open task')), findsNothing);

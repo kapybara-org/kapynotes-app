@@ -267,6 +267,17 @@ class SyncService extends ChangeNotifier implements RemoteCaretSource {
   /// the server serves it again, so what the UI shows never flickers.
   final Set<String> _needsPro = {};
 
+  /// Those of [_needsPro] refused because this device is waiting for one of
+  /// the account's device places, not for want of Pro: held the same way,
+  /// and told apart only in what the screens say.
+  final Set<String> _heldForPlace = {};
+
+  /// Called when what holds this device back may have changed: the server
+  /// said the spaces changed (a device signed out, one more bought), or it
+  /// first refused this device for waiting. The account asks billing again,
+  /// whose answer says whether this device has a place.
+  VoidCallback? onPlacesMayHaveChanged;
+
   /// Notes whose push the server refused for a reason this build cannot
   /// answer, with the note's edit time then. Sending the same thing again
   /// would only be refused again, so each waits for its next edit.
@@ -358,13 +369,31 @@ class SyncService extends ChangeNotifier implements RemoteCaretSource {
   }
 
   /// Spaces held back until somebody in them has Pro.
-  Set<String> get spacesNeedingPro => Set.unmodifiable(_needsPro);
+  Set<String> get spacesNeedingPro =>
+      Set.unmodifiable(_needsPro.difference(_heldForPlace));
 
   /// Whether this account's own notes are held back for want of Pro.
   bool get personalNeedsPro {
     final personal = _keyring.personal;
-    return personal != null && _needsPro.contains(personal.id);
+    return personal != null &&
+        _needsPro.contains(personal.id) &&
+        !_heldForPlace.contains(personal.id);
   }
+
+  /// Whether this account's own notes are held back because this device is
+  /// waiting for one of the account's device places.
+  bool get waitingForPlace {
+    final personal = _keyring.personal;
+    return personal != null && _heldForPlace.contains(personal.id);
+  }
+
+  /// Whether any space is held back because this device is waiting.
+  bool get holdsForPlace => _heldForPlace.isNotEmpty;
+
+  /// Whether the server holds a space back with [code] until something
+  /// changes, rather than refusing what was sent.
+  static bool _holds(Object? code) =>
+      code == proRequiredCode || code == deviceWaitingCode;
 
   /// A purchase, refund, or trial transition may have changed coverage.
   void recheckCoverage() {
@@ -646,6 +675,7 @@ class SyncService extends ChangeNotifier implements RemoteCaretSource {
     leaveNote();
     _vault = null;
     _needsPro.clear();
+    _heldForPlace.clear();
     _askAboutPro = false;
     _sendTimer?.cancel();
     _sendTimer = null;
@@ -755,9 +785,9 @@ class SyncService extends ChangeNotifier implements RemoteCaretSource {
     } on SyncException catch (error) {
       // Every path that can meet one handles it per space, so this is only
       // a net: a space held back is not a failure of the pass.
-      if (error is SyncRefusedException && error.code == proRequiredCode) {
+      if (error is SyncRefusedException && _holds(error.code)) {
         final spaceId = error.body['spaceId'];
-        if (spaceId is String) _holdForPro(spaceId);
+        if (spaceId is String) _holdForPro(spaceId, error.code);
         _setStatus(SyncStatus.idle);
         return;
       }
@@ -882,14 +912,15 @@ class SyncService extends ChangeNotifier implements RemoteCaretSource {
         // What this account may see has changed, and a purchase or a refund
         // is among the things that change it.
         _askAboutPro = _needsPro.isNotEmpty;
+        onPlacesMayHaveChanged?.call();
         unawaited(syncNow());
       case 'error':
         final spaceId = message['spaceId'];
         if (spaceId is String) _subscribed.remove(spaceId);
-        if (spaceId is String && message['error'] == proRequiredCode) {
+        if (spaceId is String && _holds(message['error'])) {
           // Not a pass: asking again would be refused again. It waits for
           // something that could change the answer; see [_askAboutPro].
-          _holdForPro(spaceId);
+          _holdForPro(spaceId, message['error']! as String);
         } else if (spaceId is String) {
           debugPrint('KapyNotes: socket error: ${message['error']}');
           unawaited(syncNow());
@@ -1290,7 +1321,8 @@ class SyncService extends ChangeNotifier implements RemoteCaretSource {
   /// dirty, until something is written in it: one opened and left sends
   /// nothing, and its first letter sends it whole, with whatever it was
   /// filed under meanwhile. A note the server has, emptied, still goes.
-  bool _holdsBack(Note note) => note.isBlank && _docs.neverSent(note.id);
+  bool _holdsBack(Note note) =>
+      (note.isBlank || note.isUntouchedDayEntry) && _docs.neverSent(note.id);
 
   /// The welcome note is for somebody starting. A copy this device made
   /// before it signed in to an account that already has notes, or had them
@@ -1555,9 +1587,12 @@ class SyncService extends ChangeNotifier implements RemoteCaretSource {
           _acknowledge(record, entry, result);
         } on SyncRefusedException catch (error) {
           entry.inFlight = false;
-          if (error.code == proRequiredCode) {
+          if (_holds(error.code)) {
             final spaceId = error.body['spaceId'];
-            _holdForPro(spaceId is String ? spaceId : entry.spaceId);
+            _holdForPro(
+              spaceId is String ? spaceId : entry.spaceId,
+              error.code,
+            );
             continue;
           }
           await _refused(record, entry, error.code, error.body);
@@ -1696,10 +1731,10 @@ class SyncService extends ChangeNotifier implements RemoteCaretSource {
         _scheduleRetry();
         return;
       }
-      if (error == proRequiredCode) {
+      if (_holds(error)) {
         // The socket's ack names no space; the entry does.
         final spaceId = message['spaceId'];
-        _holdForPro(spaceId is String ? spaceId : waiting.entry.spaceId);
+        _holdForPro(spaceId is String ? spaceId : waiting.entry.spaceId, error);
         return;
       }
       await _refused(waiting.record, waiting.entry, error, message);
@@ -1805,9 +1840,9 @@ class SyncService extends ChangeNotifier implements RemoteCaretSource {
         record.opsSinceSnapshot = snapshotEvery;
         record.ownOpsSinceSnapshot = snapshotEvery;
         _scheduleSend();
-      case proRequiredCode:
+      case proRequiredCode || deviceWaitingCode:
         // The entry stays exactly as it is, to go once the space is covered.
-        _holdForPro(entry.spaceId);
+        _holdForPro(entry.spaceId, code);
       default:
         debugPrint('KapyNotes: push refused: $code');
         _stick(
@@ -1912,8 +1947,8 @@ class SyncService extends ChangeNotifier implements RemoteCaretSource {
         // One space refused is not the pass refused: the rest still come,
         // and are read to the end, which is what lets anything be sent into
         // them. This one is asked about again on the next pass.
-        if (error.code == proRequiredCode) {
-          _holdForPro(space.id);
+        if (_holds(error.code)) {
+          _holdForPro(space.id, error.code);
         } else {
           debugPrint('KapyNotes: pull refused: ${error.code}');
         }
@@ -2021,17 +2056,26 @@ class SyncService extends ChangeNotifier implements RemoteCaretSource {
     return run;
   }
 
-  /// The server refused [spaceId] for want of Pro. See [_needsPro].
-  void _holdForPro(String spaceId) {
+  /// The server refused [spaceId] for want of Pro, or with
+  /// [deviceWaitingCode] because this device has no place. See [_needsPro].
+  void _holdForPro(String spaceId, [String code = proRequiredCode]) {
     _subscribed.remove(spaceId);
     // Its log is no longer being followed, so it has to be caught up again
     // before anything new is seeded into it.
     _caughtUp.remove(spaceId);
-    if (_needsPro.add(spaceId) && !_disposed) notifyListeners();
+    final waiting = code == deviceWaitingCode;
+    final wasWaiting = _heldForPlace.isNotEmpty;
+    final placeChanged = waiting
+        ? _heldForPlace.add(spaceId)
+        : _heldForPlace.remove(spaceId);
+    final added = _needsPro.add(spaceId);
+    if ((added || placeChanged) && !_disposed) notifyListeners();
+    if (waiting && !wasWaiting) onPlacesMayHaveChanged?.call();
   }
 
   /// The server served [spaceId] again, so whatever held it has changed.
   void _servedAgain(String spaceId) {
+    _heldForPlace.remove(spaceId);
     if (_needsPro.remove(spaceId) && !_disposed) notifyListeners();
   }
 
@@ -2693,11 +2737,11 @@ class SyncService extends ChangeNotifier implements RemoteCaretSource {
         }
       } on SyncRefusedException catch (error) {
         debugPrint('KapyNotes: duty on ${space.id} refused: ${error.code}');
-        if (error.code == proRequiredCode) {
+        if (_holds(error.code)) {
           // A way out can still meet it — a trip home writes into the personal
           // space — so it is held under whichever space said so.
           final spaceId = error.body['spaceId'];
-          _holdForPro(spaceId is String ? spaceId : space.id);
+          _holdForPro(spaceId is String ? spaceId : space.id, error.code);
         } else {
           changed = true;
         }

@@ -159,4 +159,41 @@ void main() {
     expect(shown(tester), 'Strong');
     expect(cut(tester), isFalse);
   });
+
+  testWidgets('Apple Intelligence is never cut short: where it does not fit '
+      'whole, the icon and chevron stand alone, and a screen reader still '
+      'hears the name', (tester) async {
+    const apple = KapyModel(
+      kind: KapyModelKind.device,
+      id: 'apple',
+      label: 'Apple Intelligence',
+    );
+    var alone = 0;
+    for (final width in [280.0, 300.0, 320.0, 340.0, 400.0]) {
+      await pump(tester, width: width, model: apple);
+      if (name.evaluate().isEmpty) {
+        alone++;
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('kapy-ai-model-button')),
+            matching: find.byType(KapyIcon),
+          ),
+          findsNWidgets(2),
+          reason: 'the icon and the chevron at $width',
+        );
+        expect(
+          tester
+              .getSemantics(find.byKey(const ValueKey('kapy-ai-model-button')))
+              .label,
+          'Apple Intelligence',
+          reason: 'at $width',
+        );
+      } else {
+        expect(shown(tester), 'Apple Intelligence', reason: 'at $width');
+        expect(cut(tester), isFalse, reason: 'at $width');
+      }
+    }
+    expect(alone, greaterThan(0), reason: 'some width is too narrow for it');
+    expect(shown(tester), 'Apple Intelligence', reason: 'whole at 400');
+  });
 }

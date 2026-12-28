@@ -1004,28 +1004,49 @@ class EditorMetrics {
   static const double pathRow = 16;
   static double get pathGap => AppPlatform.isMobile ? 6 : 9;
 
+  /// The room above a note's headline, from the foot of the toolbar row to
+  /// the top of the title's row: [headRoomRoomy] in a window with room to
+  /// spare, [headRoomCompact] in a short or narrow one. A filed note's
+  /// folders take its upper part, [pathRow] and [pathGap] above the title,
+  /// so a headline stands at the same height in a notebook or out of one.
+  /// Every page with a headline under the row starts it here.
+  static double headRoom(Size window) =>
+      window.height < 640 || window.width < 720
+      ? headRoomCompact
+      : headRoomRoomy;
+  static const double headRoomRoomy = 36;
+  static const double headRoomCompact = 28;
+
   /// A heading against Clean's writing: on the page 22, 19 and 17, each at
-  /// the bottom of a row of 40 for the first level and 36 below it, and a
-  /// step smaller on a phone. Set with proportional leading, nearly all of
-  /// what the row adds goes above the words. Deeper levels are the writing's
-  /// own size. Every level stays well under the title.
+  /// the bottom of a row of 48 for the first level, 44 for the second and 40
+  /// below it, and a step smaller on a phone. Set with proportional leading,
+  /// nearly all of what the row adds goes above the words, so a heading has
+  /// at least twice as much room above it as below and belongs to what it
+  /// heads. Deeper levels are the writing's own size. Every level stays well
+  /// under the title.
   static double headingFontSize(int level) => switch (level) {
     <= 1 => AppPlatform.isMobile ? 20 : 22,
     2 => AppPlatform.isMobile ? 18 : 19,
     3 => 17,
     _ => WritingFont.clean.editorSize,
   };
-  static double headingRow(int level) => level <= 1 ? 40 : 36;
+  static double headingRow(int level) => switch (level) {
+    <= 1 => 48,
+    2 => 44,
+    _ => 40,
+  };
 
   /// A fenced code block on the page, Paper's CYZ-0: 24px rows of code in a
-  /// panel under a 30px header and its 6px margin, 8px clear of the writing
-  /// above, with 10px of panel under the code and 8px clear below.
+  /// panel under a 30px header and its 6px margin, 12px clear of the writing
+  /// above, with 10px of panel under the code and 12px clear below: half a
+  /// line more than a line's own leading, so the panel stands apart from the
+  /// writing and from a block beside it.
   static const double codeRow = 24;
-  static const double codeGapBefore = 8;
+  static const double codeGapBefore = 12;
   static const double codeHeader = 30;
   static const double codeHeaderMargin = 6;
   static const double codePanelBottom = 10;
-  static const double codeGapAfter = 8;
+  static const double codeGapAfter = 12;
 
   /// The rows a hidden opening fence and a hidden closing fence keep.
   static const double codeOpenRow =
@@ -1052,10 +1073,11 @@ class EditorMetrics {
   static const double codeChipReach = 6;
 
   /// Round the writing column: a filed note's folders start 48 under the
-  /// bar on the page (2KEM-0), 47 for [pathRow]'s extra line above them, and
-  /// 22 under the tasks line on a phone (2IW2-0).
+  /// bar on the page (2KEM-0), 47 for [pathRow]'s extra line above them. On
+  /// a phone the title stands 32 under the tabs, and a filed note's folders
+  /// take the top of that room, so its title stays where it is.
   static const EdgeInsets padding = EdgeInsets.fromLTRB(28, 47, 28, 20);
-  static const EdgeInsets phonePadding = EdgeInsets.fromLTRB(20, 22, 20, 14);
+  static const EdgeInsets phonePadding = EdgeInsets.fromLTRB(20, 32, 20, 14);
 
   /// The editor's text style.
   ///
@@ -1407,64 +1429,30 @@ class AppControlMetrics {
       height * MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.4);
 }
 
-/// The app's type ramp, in the same two densities as [AppControlMetrics].
-///
-/// Every size the chrome renders comes from here rather than from a literal at
-/// the call site. macOS keeps its compact 10–16px desktop rhythm. Windows gets
-/// a slightly larger optical column because type there is commonly rasterised
-/// at 96dpi: the old 10.5px subtitles lost both shape and hierarchy. The
-/// touch column is pitched to iOS Dynamic Type at its default Large setting,
-/// where 17 is body and 13 is the smallest size Apple sets anything a user is
-/// meant to actually read.
-///
-/// As with the icons, touch is the shorter ramp on purpose: desktop steps half
-/// a pixel apart collapse into one touch size, because they were never telling
-/// the reader anything at that distance.
+/// The type ramp's older names, each now a [TextRole]'s size on this
+/// device, so the app has one set of sizes. Only a calculation's result, a
+/// space's title on a phone, the brand lockup and a pane's title keep sizes
+/// of their own.
 class AppTypeScale {
   const AppTypeScale._();
 
   static bool get _touch => !AppPlatform.hasPointer;
   static bool get _windows => AppPlatform.isWindows;
 
-  /// The smallest legible annotation: the key chip in a tonal button. 10.5 is a real size on a Mac but too fine on a
-  /// typical Windows display and unreadable on a phone held at arm's length,
-  /// so each gets a larger floor suited to its viewing distance and
-  /// rasterisation.
-  static double get micro => _touch
-      ? 13
-      : _windows
-      ? 12
-      : 11;
+  /// The smallest legible annotation: the key chip in a tonal button.
+  static double get micro => TextRole.label.size;
 
-  /// A keycap's legend: ⌘F, esc. Mono, and a half point over [micro] on a
-  /// Mac, where the keycap sits beside 13pt controls and has to read as a
-  /// key rather than a speck.
-  static double get keycap => _touch
-      ? 13
-      : _windows
-      ? 12
-      : 11;
+  /// A keycap's legend: ⌘F, esc.
+  static double get keycap => TextRole.label.size;
 
   /// Metadata, list snippets, the helper line under a control.
-  static double get caption => _touch
-      ? 13
-      : _windows
-      ? 13
-      : 12;
+  static double get caption => TextRole.meta.size;
 
   /// Dense secondary copy that is still read as a sentence.
-  static double get small => _touch
-      ? 14
-      : _windows
-      ? 13
-      : 12;
+  static double get small => TextRole.secondary.size;
 
   /// Running paragraph copy inside dialogs and panes.
-  static double get body => _touch
-      ? 15
-      : _windows
-      ? 14
-      : 13;
+  static double get body => TextRole.body.size;
 
   /// A calculation's result: its pill at the end of the line, or a figure in
   /// a phone's results column.
@@ -1475,40 +1463,21 @@ class AppTypeScale {
   static double get result => _touch ? 14 : 13;
 
   /// Control labels: buttons, list rows, fields, menu items.
-  static double get control => _touch
-      ? 15
-      : _windows
-      ? 14
-      : 13;
+  static double get control => TextRole.control.size;
 
-  /// A window's, a pane's or a dialog's own title, set semibold.
-  static double get title => _touch
-      ? 17
-      : _windows
-      ? 15.5
-      : 14.5;
+  /// A window's, a pane's or a dialog's own title, set semibold:
+  /// [TextRole.title].
+  static double get title => TextRole.title.size;
 
   /// The name of the space the notes list is showing, over the list. On a
   /// phone it is the screen's large title, the same 26 as an open note's.
-  static double get spaceTitle => _touch
-      ? 26
-      : _windows
-      ? 15.5
-      : 14.5;
+  static double get spaceTitle => _touch ? 26 : TextRole.title.size;
 
   /// A row's title in a list card or a settings card.
-  static double get row => _touch
-      ? 16
-      : _windows
-      ? 14
-      : 14;
+  static double get row => TextRole.row.size;
 
-  /// A chip's words: a date, a tag, a count.
-  static double get chip => _touch
-      ? 12
-      : _windows
-      ? 11
-      : 10.5;
+  /// A chip's words: a date, a tag, a count: [TextRole.label].
+  static double get chip => TextRole.label.size;
 
   /// The brand lockup, which is set in its own face and carries its own
   /// optical size a half point off [title].
@@ -1520,6 +1489,10 @@ class AppTypeScale {
 
   /// The lockup on the empty state, the one display-sized thing in the app.
   static double get display => _touch ? 34 : 32;
+
+  /// What a task's or the Calendar's pane holds, named over it: a task's
+  /// words, a meeting's or a note's name: [TextRole.headline].
+  static double get paneTitle => TextRole.headline.size;
 }
 
 /// Geist's tracking by size: tighter as text grows, a little open at 13 and
@@ -1772,25 +1745,176 @@ TextStyle handTitle({
 );
 
 /// A surface's own title: a dialog's, a sheet's or a Settings pane's, and the
-/// only semibold line on it. 16/22 beside a pointer, on every desktop, and
-/// 17/22 on a phone, in the heading ink.
-TextStyle surfaceTitleStyle(CalcPalette palette) => chromeStyle(
-  size: AppPlatform.hasPointer ? 16 : 17,
-  line: 22,
-  weight: AppWeight.semibold,
-  color: palette.textHeading,
-);
+/// only semibold line on it: [TextRole.title].
+TextStyle surfaceTitleStyle(CalcPalette palette) =>
+    TextRole.title.style(palette);
 
-/// The heading over a group of rows: 12/16 medium beside a pointer, where
-/// the rows under it are regular, and 13/16 regular on a phone, as Refine D
-/// v2 draws Settings there; in the secondary grey either way.
-TextStyle groupHeadingStyle(CalcPalette palette, {double line = 16}) =>
-    chromeStyle(
-      size: AppPlatform.hasPointer ? 12 : 13,
-      line: line,
-      weight: AppPlatform.hasPointer ? AppWeight.medium : AppWeight.regular,
-      color: palette.textSecondary,
-    );
+/// The heading over a group of rows: [TextRole.groupHeading], medium beside
+/// a pointer, where the rows under it are regular, and regular on a phone, as
+/// Refine D v2 draws Settings there; in the secondary grey either way.
+TextStyle groupHeadingStyle(CalcPalette palette, {double? line}) =>
+    TextRole.groupHeading.style(palette, line: line);
+
+/// Every text in the interface takes one of these roles, each with its size
+/// and line beside a pointer, on Windows and for touch, its weight,
+/// and its colour. Rank comes from size first, then weight, then colour,
+/// never all three at once. Titles sit on lines about 1.3 times their size,
+/// sentences on 1.35 to 1.4, and nothing people read is under 11, Apple's
+/// floor on a Mac and a phone. The note's own writing has its own metrics
+/// ([EditorMetrics]); the handwritten titles and moments are [handTitle] and
+/// [handAccent]. handoffs/design-system/tokens.md keeps the table.
+enum TextRole {
+  /// A page's own title in the content: a notebook's page, the notebooks.
+  pageTitle,
+
+  /// The page's name in the bar over it, Calendar's day or month and Tasks'
+  /// Today, and what a task's or a meeting's pane is about.
+  headline,
+
+  /// A dialog's, a sheet's, a pane's or a Settings page's title.
+  title,
+
+  /// The heading over a section of a list: Today, Pinned, a day.
+  heading,
+
+  /// The quieter heading over a group of rows in a card: Settings' groups.
+  groupHeading,
+
+  /// A row's name in a list or a card: a note, a task, a chat, a notebook.
+  row,
+
+  /// Sentences people read: a dialog's or a notice's words, an empty page's
+  /// hint.
+  body,
+
+  /// Words read at length: Kapy AI's answers, a voice note's summary and its
+  /// transcript. A step up from [body], on a longer line.
+  reading,
+
+  /// What a control says: buttons, menu items, fields, tabs, segments.
+  control,
+
+  /// The line under a row or a control that says more, and a preview.
+  secondary,
+
+  /// Times, dates, counts and amounts beside something, in tabular figures.
+  meta,
+
+  /// The smallest words: chips, tags, badges, keycaps, the rail's labels.
+  label;
+
+  /// The value beside a pointer on a Mac or Linux, on Windows, and for
+  /// touch. Windows sets its own body text at 14, so its column is a step up
+  /// from the Mac's for what is read; a phone takes Apple's and Android's
+  /// default sizes. [touch] names the side for a place drawn only for one,
+  /// such as a phone's own sheet, whatever the device; null takes the
+  /// device's.
+  static double _pick(
+    double pointer,
+    double windows,
+    double touch,
+    bool? onTouch,
+  ) => (onTouch ?? !AppPlatform.hasPointer)
+      ? touch
+      : AppPlatform.isWindows
+      ? windows
+      : pointer;
+
+  double get size => sizeOn();
+  double get line => lineOn();
+  double get weight => weightOn();
+
+  double sizeOn({bool? touch}) => switch (this) {
+    pageTitle => 28,
+    headline => _pick(17, 17, 22, touch),
+    title => _pick(15, 16, 17, touch),
+    heading => _pick(13, 13, 17, touch),
+    groupHeading => _pick(12, 12, 13, touch),
+    row => _pick(14, 14, 16, touch),
+    body => _pick(13, 14, 15, touch),
+    reading => _pick(14, 15, 15, touch),
+    control => _pick(13, 14, 15, touch),
+    secondary => _pick(12, 13, 14, touch),
+    meta => _pick(12, 13, 13, touch),
+    label => _pick(11, 12, 13, touch),
+  };
+
+  /// The line box each sits on.
+  double lineOn({bool? touch}) => switch (this) {
+    pageTitle => 36,
+    headline => _pick(22, 22, 28, touch),
+    title => _pick(20, 22, 22, touch),
+    heading => _pick(16, 16, 22, touch),
+    groupHeading => _pick(16, 16, 18, touch),
+    row => _pick(18, 18, 21, touch),
+    body => _pick(18, 20, 20, touch),
+    reading => _pick(21, 22, 22, touch),
+    control => _pick(16, 18, 20, touch),
+    secondary => _pick(16, 18, 19, touch),
+    meta => _pick(16, 18, 18, touch),
+    label => _pick(14, 16, 18, touch),
+  };
+
+  double weightOn({bool? touch}) => switch (this) {
+    pageTitle || headline || title || heading => AppWeight.semibold,
+    groupHeading =>
+      (touch ?? !AppPlatform.hasPointer) ? AppWeight.regular : AppWeight.medium,
+    row => AppWeight.medium,
+    body ||
+    reading ||
+    control ||
+    secondary ||
+    meta ||
+    label => AppWeight.regular,
+  };
+
+  /// The ink it takes unless a place says otherwise.
+  Color colorOf(CalcPalette palette) => switch (this) {
+    pageTitle || headline || title || heading => palette.textHeading,
+    row || body || reading || control => palette.textPrimary,
+    groupHeading || secondary => palette.textSecondary,
+    meta || label => palette.textTertiary,
+  };
+
+  /// The role's style in [color], for a place whose ink is its own: a pill's,
+  /// a state's, a hover's.
+  TextStyle inColor(
+    Color color, {
+    double? weight,
+    double? line,
+    bool tabular = false,
+    double? ratio,
+    bool? touch,
+  }) => chromeStyle(
+    size: sizeOn(touch: touch),
+    line: line ?? lineOn(touch: touch),
+    weight: weight ?? weightOn(touch: touch),
+    color: color,
+    tabular: tabular || this == meta,
+    ratio: ratio,
+  );
+
+  /// The role's style, with [color], [weight] or [line] where a place needs
+  /// its own. [meta] always sets tabular figures; any other role takes them
+  /// with [tabular]. [ratio] is the pixel ratio of a window that isn't the
+  /// app's own, such as the menu bar's panel.
+  TextStyle style(
+    CalcPalette palette, {
+    Color? color,
+    double? weight,
+    double? line,
+    bool tabular = false,
+    double? ratio,
+    bool? touch,
+  }) => chromeStyle(
+    size: sizeOn(touch: touch),
+    line: line ?? lineOn(touch: touch),
+    weight: weight ?? weightOn(touch: touch),
+    color: color ?? colorOf(palette),
+    tabular: tabular || this == meta,
+    ratio: ratio,
+  );
+}
 
 /// The same ladder, applied to a style the theme already built, for
 /// [brightness] when the theme is built for one.

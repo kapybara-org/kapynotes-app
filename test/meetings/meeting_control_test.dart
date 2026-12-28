@@ -272,6 +272,56 @@ void main() {
       });
     });
 
+    test('a call in a browser has one more choice, behind More: not to be '
+        'asked about that browser again', () {
+      fakeAsync((time) {
+        make();
+        const chrome = CallApp(
+          pid: 777,
+          bundleId: 'com.google.Chrome',
+          name: 'Google Chrome',
+        );
+        recorder.value = const Asked(_zoom);
+        time.flushMicrotasks();
+        expect((control.face as ControlAsking).inBrowser, isFalse);
+        control.neverInThisBrowser();
+        expect(recorder.value, isA<Asked>(), reason: 'only for browsers');
+        expect(prefs.app(_zoom.bundleId), isNull);
+
+        recorder.value = const Asked(chrome);
+        time.flushMicrotasks();
+        expect((control.face as ControlAsking).inBrowser, isTrue);
+        control.toggleMenu();
+        expect((control.face as ControlAsking).menu, isTrue);
+        control.neverInThisBrowser();
+        time.flushMicrotasks();
+        expect(recorder.value, isA<NotRecording>());
+        expect(prefs.app(chrome.bundleId)?.on, isFalse);
+        expect(control.face, isA<ControlHidden>());
+
+        recorder.value = const Asked(_zoom);
+        time.flushMicrotasks();
+        expect((control.face as ControlAsking).menu, isFalse);
+      });
+    });
+
+    test('Not now leaves a browser on', () {
+      fakeAsync((time) {
+        make();
+        const safari = CallApp(
+          pid: 778,
+          bundleId: 'com.apple.Safari',
+          name: 'Safari',
+        );
+        prefs.sawApp(safari.bundleId, safari.name, DateTime(2026, 12, 28));
+        recorder.value = const Asked(safari);
+        time.flushMicrotasks();
+        control.notNow();
+        expect(recorder.value, isA<NotRecording>());
+        expect(prefs.app(safari.bundleId)?.on, isTrue);
+      });
+    });
+
     test('a calendar that fails leaves the question without a meeting', () {
       fakeAsync((time) {
         make(meetingNow: () async => throw const SocketException('offline'));
@@ -305,6 +355,37 @@ void main() {
         time.flushMicrotasks();
         expect(said, 1);
         expect(tried, isA<StateError>(), reason: 'it went on to record');
+      });
+    });
+
+    test('after a long quiet it asks Still in the call?, and an answer '
+        'takes it back to the recording', () {
+      fakeAsync((time) {
+        make();
+        recorder.value = _recording();
+        time.elapse(MeetingControl.startedFor);
+        expect(control.face, isA<ControlLive>());
+        time.elapse(const Duration(seconds: 3));
+        recorder.value = (recorder.value as Recording).copyWith(
+          stillThere: true,
+        );
+        final asked = control.face as ControlStillThere;
+        expect(
+          asked.recorded,
+          MeetingControl.startedFor + Duration(seconds: 3),
+        );
+        expect(asked.inCall, isTrue);
+        final stops = asked.stopsAt;
+        expect(stops, clock.now().add(recorder.stillThereFor));
+        time.elapse(const Duration(seconds: 30));
+        expect(
+          (control.face as ControlStillThere).stopsAt,
+          stops,
+          reason: 'a time, not a countdown',
+        );
+        control.keepRecording();
+        expect(control.face, isA<ControlLive>());
+        expect((recorder.value as Recording).stillThere, isFalse);
       });
     });
 

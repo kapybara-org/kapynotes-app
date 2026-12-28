@@ -164,6 +164,138 @@ void main() {
     );
   });
 
+  group('a task on a day with no hour (KAP-1031)', () {
+    final friday = DateTime(2026, 12, 11);
+
+    test('is in its day\'s All day wherever its note is, not To plan, and a '
+        'time wins over it', () {
+      final agenda = agendaOf(
+        open: [review, deck, train],
+        notes: [standup, call],
+        times: FakeCalendarTimes(
+          days: {'Book the train': friday, 'Send the deck': today},
+          tasks: {'Send the deck': (day: yesterday, minute: 600, alert: false)},
+        ),
+      );
+      final onFriday = agenda.allDayOn(friday).single;
+      expect(onFriday.words, 'Book the train');
+      expect(onFriday.time, isNull);
+      expect(onFriday.day, friday);
+      expect(onFriday.placedDay, friday);
+      expect(agenda.anytimeOn(friday), isEmpty);
+      expect(agenda.anytimeOn(yesterday), isEmpty, reason: 'not its note\'s');
+      expect(agenda.allDayOn(yesterday), isEmpty);
+      expect(agenda.toPlan(today), isEmpty);
+      expect(agenda.timedTasksOn(yesterday).single.words, 'Send the deck');
+      expect(agenda.anytimeOn(today).map((t) => t.words), [
+        'Review KAP-598',
+      ], reason: 'a time makes Send the deck timed, whatever its day says');
+      expect(agenda.allDayOn(today), isEmpty);
+    });
+
+    test('a repeating one shows ahead on each later day it falls on, in All '
+        'day, and struck on each day ticked', () {
+      final item = agendaItem(standup, 'Water the plants');
+      final daily = TaskItem(
+        entry: item.entry.copyWith(
+          day: Stamped(today, 1),
+          repeat: Stamped(
+            TaskRepeat(every: RepeatEvery.day, start: DateTime(2026, 12, 1)),
+            1,
+          ),
+          ticks: {
+            '2026-12-09': DateTime(2026, 12, 9, 9).millisecondsSinceEpoch,
+          },
+        ),
+        note: item.note,
+        words: item.words,
+        line: item.line,
+      );
+      final agenda = agendaOf(
+        open: [daily],
+        notes: [standup],
+        times: FakeCalendarTimes(days: {'Water the plants': today}),
+      );
+      final live = agenda.allDayOn(today).single;
+      expect(live.kind, AgendaTaskKind.live);
+      final ahead = agenda.allDayOn(friday).single;
+      expect(ahead.ahead, isTrue);
+      expect(ahead.day, friday);
+      expect(agenda.task(ahead.id)!.id, live.id);
+      final tick = agenda.allDayOn(yesterday).single;
+      expect(tick.tick, isTrue);
+      expect(tick.done, isTrue);
+      expect(agenda.timedTasksOn(today), isEmpty);
+      for (final day in [yesterday, today, friday]) {
+        expect(agenda.anytimeOn(day), isEmpty, reason: '$day');
+      }
+    });
+  });
+
+  group('the grid shows a task only with a day or a time of its own', () {
+    final old = agendaNote(
+      'old',
+      'Groceries\n☐ Buy oat milk\n☐ Return the library books',
+      DateTime(2026, 11, 2, 18),
+    );
+    final milk = agendaItem(old, 'Buy oat milk');
+    final books = agendaItem(old, 'Return the library books');
+
+    test('undated tasks in old notes are in To plan, and on no day\'s grid '
+        'or Anytime but their note\'s', () {
+      final agenda = agendaOf(
+        open: [milk, books, review],
+        notes: [old, standup],
+        times: FakeCalendarTimes(),
+      );
+      expect(agenda.toPlan(today).map((t) => t.words), [
+        'Buy oat milk',
+        'Return the library books',
+      ]);
+      for (
+        var day = DateTime(2026, 10, 26);
+        day.isBefore(DateTime(2027, 1, 4));
+        day = DateTime(day.year, day.month, day.day + 1)
+      ) {
+        expect(agenda.allDayOn(day), isEmpty, reason: '$day');
+        expect(agenda.timedTasksOn(day), isEmpty, reason: '$day');
+      }
+      expect(agenda.anytimeOn(DateTime(2026, 11, 2)).map((t) => t.words), [
+        'Buy oat milk',
+        'Return the library books',
+      ], reason: 'the note\'s own day keeps them in its list');
+      expect(agenda.anytimeOn(today).map((t) => t.words), ['Review KAP-598']);
+      expect(
+        agenda.toPlan(today).map((t) => t.words),
+        isNot(contains('Review KAP-598')),
+        reason: 'today\'s note keeps its own in today\'s Anytime',
+      );
+    });
+
+    test('a timed task of today\'s note taken off the calendar is in To '
+        'plan and nowhere else', () {
+      final times = FakeCalendarTimes(
+        tasks: {'Review KAP-598': (day: today, minute: 600, alert: false)},
+      );
+      CalendarAgenda build() =>
+          agendaOf(open: [review], notes: [standup], times: times);
+      expect(build().timedTasksOn(today).single.words, 'Review KAP-598');
+      expect(build().toPlan(today), isEmpty);
+
+      expect(times.setTaskDay(review, null), isTrue);
+      final agenda = build();
+      expect(agenda.toPlan(today).single.words, 'Review KAP-598');
+      for (final day in [yesterday, today, DateTime(2026, 12, 11)]) {
+        expect(agenda.tasksOn(day), isEmpty, reason: '$day');
+      }
+      expect(
+        agenda.toPlan(DateTime(2026, 12, 11)).single.words,
+        'Review KAP-598',
+        reason: 'whatever day it is',
+      );
+    });
+  });
+
   group('a repeating task', () {
     // Every day at 9:00, on 10 Dec, ticked on 8 and 9 Dec, the 8th undone.
     TaskItem daily({DateTime? endsOn}) {

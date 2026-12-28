@@ -189,7 +189,9 @@ class Account extends ChangeNotifier {
   /// notifies for much else besides, so only those three fields count.
   void _onBilling() {
     final now = _billing?.entitlements;
-    final coverage = now == null ? null : (now.plan, now.sync, now.trialEndsAt);
+    final coverage = now == null
+        ? null
+        : (now.plan, now.sync, now.trialEndsAt, now.devices?.waiting);
     if (coverage == _coverage) return;
     _coverage = coverage;
     _sync?.recheckCoverage();
@@ -271,6 +273,9 @@ class Account extends ChangeNotifier {
 
   /// The current session token, for API clients built outside this object.
   String? get token => _token;
+
+  /// This device, as the server knows it.
+  String get deviceId => _state.deviceId;
   String? get lastError => _lastError;
   SyncService? get sync => _sync;
 
@@ -1154,7 +1159,15 @@ class Account extends ChangeNotifier {
     _sync = service
       ..addListener(notifyListeners)
       ..addListener(_onSyncStatus)
-      ..onKeysChanged = (error) => unawaited(_onKeysChanged(error));
+      ..onKeysChanged = ((error) => unawaited(_onKeysChanged(error)))
+      // Whether this device has a place is billing's answer to give, so a
+      // change the server announces is billing's cue to ask again: only
+      // where devices are limited, so nothing new is asked while they aren't.
+      ..onPlacesMayHaveChanged = () {
+        if (_billing?.entitlements?.devices != null || service.holdsForPlace) {
+          unawaited(_billing?.placesMayHaveChanged());
+        }
+      };
     _tasks.attachSync(service.reconcileTasksNow);
     _sharing = Sharing(
       api: api,

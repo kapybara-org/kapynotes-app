@@ -7,6 +7,9 @@ import '../mcp/mcp_test_helpers.dart';
 
 class _Host implements KapyHost {
   final calls = <String>[];
+  final times = <TaskTime>[];
+  final days = <DateTime>[];
+  bool timesWork = false;
 
   @override
   bool hiddenOpen = false;
@@ -33,7 +36,15 @@ class _Host implements KapyHost {
   @override
   Future<bool> timeTask(String noteId, String words, TaskTime time) async {
     calls.add('time:$words');
-    return false;
+    times.add(time);
+    return timesWork;
+  }
+
+  @override
+  Future<bool> dayTask(String noteId, String words, DateTime day) async {
+    calls.add('day-only:$words');
+    days.add(day);
+    return timesWork;
   }
 }
 
@@ -53,12 +64,30 @@ void main() {
     List<KapyAction> actions, {
     Set<String>? within,
     Set<String>? only,
+    KapyAsked? asked,
   }) => takeKapyActions(
     actions,
     library: f.library,
     offered: only ?? {...offered, 'set_setting', 'open_settings'},
     host: host,
     within: within,
+    asked: asked,
+  );
+
+  KapyAsked askedAt(
+    String question,
+    DateTime now, {
+    bool time = true,
+    bool talk = false,
+  }) => (
+    question: question,
+    now: now,
+    markdownNote: true,
+    files: const <String>[],
+    media: () async => const [],
+    timeTask: time ? host.timeTask : null,
+    dayTask: time ? host.dayTask : null,
+    talk: talk,
   );
 
   KapyAction act(String name, [Map<String, Object?> input = const {}]) =>
@@ -123,6 +152,212 @@ void main() {
     expect(f.folders.tree.folderOf(f.plain), isNull);
     expect(f.prefs.appearance, isNot(AppearanceMode.dark));
     expect(f.notes.byId(old)!.title, 'Old list');
+  });
+
+  group('a task added to a note that exists, with its date (KAP-1006)', () {
+    final saturday = DateTime(2026, 12, 26, 10);
+    Map<String, Object?> task(
+      String text,
+      String words,
+      String date, [
+      String? time,
+    ]) => {
+      'note': 'Trip budget',
+      'text': text,
+      'when': {'words': words, 'date': date, 'time': time},
+    };
+
+    test('a day alone, with no reminder asked for, puts the task on that day '
+        'with no hour (KAP-1034)', () async {
+      host.timesWork = true;
+      final done = await take(
+        [act('add_task', task('Book hotel', 'on Monday', '2026-12-28'))],
+        asked: askedAt('Add book hotel to my trip budget on Monday', saturday),
+      );
+      expect(done.refused, isEmpty);
+      expect(host.days.single, DateTime(2026, 12, 28));
+      expect(host.times, isEmpty, reason: 'no hour nobody asked for');
+      expect(f.notes.byId(f.plain)!.body, contains('Book hotel'));
+      expect(f.notes.byId(f.plain)!.body, isNot(contains('28 Dec')));
+    });
+
+    test('a day alone with "remind me" is 9:00, with Remind me on', () async {
+      host.timesWork = true;
+      final done = await take([
+        act('add_task', task('Book hotel', 'on Monday', '2026-12-28')),
+      ], asked: askedAt('Remind me to book the hotel on Monday', saturday));
+      expect(done.refused, isEmpty);
+      expect(host.days, isEmpty);
+      expect(host.times.single.day, DateTime(2026, 12, 28));
+      expect(host.times.single.minute, 9 * 60);
+      expect(host.times.single.alert, isTrue);
+      expect(f.notes.byId(f.plain)!.body, contains('Book hotel'));
+      expect(f.notes.byId(f.plain)!.body, isNot(contains('28 Dec')));
+    });
+
+    test('a day and a time is that time', () async {
+      host.timesWork = true;
+      await take(
+        [
+          act(
+            'add_task',
+            task('Call the hotel', 'tomorrow at 6 pm', '2026-12-27', '18:00'),
+          ),
+        ],
+        asked: askedAt(
+          'Remind me to call the hotel tomorrow at 6 pm',
+          saturday,
+        ),
+      );
+      expect(host.times.single.day, DateTime(2026, 12, 27));
+      expect(host.times.single.minute, 18 * 60);
+    });
+
+    test('"remind me" for today once 9:00 has gone is the next whole hour, '
+        'and today alone with no reminder is today with no hour', () async {
+      host.timesWork = true;
+      await take([
+        act('add_task', task('Pack', 'today', '2026-12-26')),
+      ], asked: askedAt('Remind me to pack today', saturday));
+      expect(
+        host.times.single,
+        TaskTime(DateTime(2026, 12, 26), 11 * 60, alert: true),
+      );
+      await take([
+        act('add_task', task('Pack', 'today', '2026-12-26')),
+      ], asked: askedAt('Add pack to my trip budget today', saturday));
+      expect(host.days.single, DateTime(2026, 12, 26));
+      expect(host.times, hasLength(1));
+    });
+
+    test(
+      'a time already gone today keeps the date in the words instead',
+      () async {
+        await take(
+          [
+            act(
+              'add_task',
+              task('Pack', 'today at 8 am', '2026-12-26', '08:00'),
+            ),
+          ],
+          asked: askedAt('Add pack to my trip budget today at 8 am', saturday),
+        );
+        expect(host.times, isEmpty);
+        expect(f.notes.byId(f.plain)!.body, contains('Pack · 26 Dec 2026, '));
+      },
+    );
+
+    test('a date only the model wrote, not the person, is never set', () async {
+      await take([
+        act('add_task', task('Book hotel', 'on Friday', '2027-01-01')),
+      ], asked: askedAt('Add book hotel to my trip budget', saturday));
+      expect(host.times, isEmpty);
+      final body = f.notes.byId(f.plain)!.body;
+      expect(body, contains('Book hotel'));
+      expect(body, isNot(contains('Jan')));
+    });
+
+    test('without a way to time it, the date goes in the words', () async {
+      await take([
+        act('add_task', task('Book hotel', 'on Monday', '2026-12-28')),
+      ], asked: askedAt('Add book hotel on Monday', saturday, time: false));
+      expect(host.times, isEmpty);
+      expect(f.notes.byId(f.plain)!.body, contains('Book hotel · 28 Dec 2026'));
+    });
+
+    test('and Undo takes the task out', () async {
+      host.timesWork = true;
+      final done = await take([
+        act('add_task', task('Book hotel', 'on Monday', '2026-12-28')),
+      ], asked: askedAt('Add book hotel on Monday', saturday));
+      done.undo!.run();
+      expect(f.notes.byId(f.plain)!.body, isNot(contains('Book hotel')));
+    });
+
+    group('in a talk, which reading of the day wins', () {
+      Future<({DateTime day, int? minute})> timed(
+        String question,
+        Map<String, Object?> when, {
+        required bool talk,
+      }) async {
+        host.timesWork = true;
+        await take([
+          act('add_task', {
+            'note': 'Trip budget',
+            'text': 'Book the train',
+            'when': when,
+          }),
+        ], asked: askedAt(question, saturday, talk: talk));
+        return host.times.isEmpty
+            ? (day: host.days.last, minute: null)
+            : (day: host.times.last.day, minute: host.times.last.minute);
+      }
+
+      test('a weekday the talk settled on later is the model\'s day', () async {
+        final time = await timed(
+          'Okay, Monday it is. Add a task to book the Sintra train for that day.',
+          {'words': 'Monday', 'date': '2027-01-18', 'time': null},
+          talk: true,
+        );
+        expect(time.day, DateTime(2027, 1, 18));
+        expect(time.minute, isNull, reason: 'a day alone, no reminder asked');
+      });
+
+      test(
+        'the app\'s reading of a word the model gets wrong stays the app\'s',
+        () async {
+          final time = await timed('परसों शाम को दूध लाने की याद दिला देना।', {
+            'words': 'परसों शाम को',
+            'date': '2026-12-27',
+            'time': '18:00',
+          }, talk: true);
+          expect(time.day, DateTime(2026, 12, 28));
+          expect(time.minute, 18 * 60);
+        },
+      );
+
+      test('"two days before" an event is never "in two days"', () async {
+        final time = await timed(
+          'Remind me two days before we fly to Lisbon to print the tickets.',
+          {
+            'words': 'two days before we fly to Lisbon',
+            'date': '2027-01-13',
+            'time': null,
+          },
+          talk: true,
+        );
+        expect(time.day, DateTime(2027, 1, 13));
+      });
+
+      test(
+        'a model day on another weekday, or earlier, loses to the words',
+        () async {
+          final other = await timed('Remind me on Monday to book the train.', {
+            'words': 'on Monday',
+            'date': '2027-01-19',
+            'time': null,
+          }, talk: true);
+          expect(other.day, DateTime(2026, 12, 28));
+        },
+      );
+
+      test('typed asks stay as they are: the first Monday after today', () async {
+        final typed = await timed(
+          'Okay, Monday it is. Add a task to book the Sintra train for that day.',
+          {'words': 'Monday', 'date': '2027-01-18', 'time': null},
+          talk: false,
+        );
+        expect(typed.day, DateTime(2026, 12, 28));
+      });
+    });
+
+    test('add_task is offered with "when"', () {
+      final spec = kapyActionSpecs().firstWhere(
+        (spec) => spec.name == 'add_task',
+      );
+      expect(spec.about, contains('"when"'));
+      expect(spec.about, contains('9:00'));
+    });
   });
 
   test('anything that deletes, shares, signs out, touches the account or '

@@ -102,6 +102,20 @@ void main() {
     laptop.dispose();
   });
 
+  test('tasks held back while this device waits for a place show nothing '
+      'wrong', () async {
+    final laptop = Device(server, name: 'laptop');
+    await laptop.boot();
+    server.tasksHeldWith = deviceWaitingCode;
+
+    laptop.notes.create(body: '☐ Buy milk');
+    await laptop.pass();
+    expect(laptop.sync.status, isNot(SyncStatus.failed));
+    expect(laptop.sync.lastError, isNull);
+    expect(stored(laptop), isEmpty);
+    laptop.dispose();
+  });
+
   test('a dot on one device and a tick on the other both survive', () async {
     final laptop = Device(server, name: 'laptop');
     final phone = Device(server, name: 'phone');

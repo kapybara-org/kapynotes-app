@@ -163,8 +163,12 @@ class McpLibrary {
     DateTime Function(DateTime instant)? displayTime,
     bool Function()? markdown,
     TaskEntry? Function(Note note, TaskLine line)? taskEntry,
+    void Function(TaskEntry entry)? saveTaskEntry,
+    Future<void> Function()? catchUpTasks,
   }) : _engine = engine,
        _taskEntry = taskEntry,
+       _saveTaskEntry = saveTaskEntry,
+       _catchUpTasks = catchUpTasks,
        _markdown = markdown ?? (() => true),
        _canCreate = canCreate ?? (() => true),
        _isLocked = isLocked ?? ((_) => false),
@@ -210,14 +214,25 @@ class McpLibrary {
   /// A task line's record, or null in a build that keeps none.
   final TaskEntry? Function(Note note, TaskLine line)? _taskEntry;
 
+  /// Writes a task line's record, or null where records can't be changed.
+  final void Function(TaskEntry entry)? _saveTaskEntry;
+
+  /// Brings the records up to the notes' latest lines, so a task just
+  /// written has one.
+  final Future<void> Function()? _catchUpTasks;
+
   /// How [task] repeats and the day it's next due, or null when it doesn't.
   ({TaskRepeat rule, DateTime next})? repeatOf(McpTask task) {
     final entry = _taskEntry?.call(task.note, task.line);
     final rule = entry?.repeating;
-    final time = entry?.time.v;
-    if (rule == null || time == null) return null;
-    return (rule: rule, next: time.day);
+    final day = entry?.placedDay;
+    if (rule == null || day == null) return null;
+    return (rule: rule, next: day);
   }
+
+  /// The day [task] is due, with its time when it has an hour, or null
+  /// when it has no date of its own.
+  TaskDue? dueOf(McpTask task) => _taskEntry?.call(task.note, task.line)?.due;
 
   static const String notFound = 'No note with that id.';
   static final RegExp _glyphBox = RegExp(r'^[ \t]*[☐☑]');
@@ -551,6 +566,76 @@ class McpLibrary {
           ).any((each) => each.id == taskId && each.done == done);
         },
         run: () => setTaskDone(taskId, done: !done),
+      ),
+    );
+  }
+
+  /// Puts [taskId]'s task on [day] at [minute], with a reminder when
+  /// [alert]; on [day] with no hour when [minute] is null; or, with a null
+  /// [day], off the calendar, its repeat with it. A repeat stays with a
+  /// day. Undo puts it back where it was.
+  Future<({McpTask task, McpUndo? undo})> setTaskWhen(
+    String taskId, {
+    required DateTime? day,
+    int? minute,
+    bool alert = false,
+  }) async {
+    _taskAt(taskId);
+    final save = _saveTaskEntry;
+    if (_taskEntry == null || save == null) {
+      throw const McpRefusal('Tasks can’t be given a day here.');
+    }
+    if (minute != null && (minute < 0 || minute >= 24 * 60)) {
+      throw const McpRefusal('time is HH:MM, from 00:00 to 23:59.');
+    }
+    await _catchUpTasks?.call();
+    final task = _taskAt(taskId);
+    final entry = _taskEntry(task.note, task.line);
+    if (entry == null) {
+      throw const McpRefusal('That task changed; list the tasks again.');
+    }
+    final before = TaskPlace.of(entry);
+    final at = max(notes.now().millisecondsSinceEpoch, entry.touchedAt + 1);
+    final after = switch ((day, minute)) {
+      (null, _) => entry.timedAt(null, repeat: null, at: at),
+      (final day?, null) => entry.onDayAt(day, repeat: entry.repeat.v, at: at),
+      (final day?, final minute?) => entry.timedAt(
+        TaskTime(dateOnlyOf(day), minute, alert: alert),
+        repeat: entry.repeat.v,
+        at: at,
+      ),
+    };
+    final placed = TaskPlace.of(after);
+    if (placed == before) return (task: task, undo: null);
+    save(after);
+    TaskEntry? now() {
+      final note = notes.byId(task.note.id);
+      if (note == null || !_live(note.id) || readOnlyReason(note) != null) {
+        return null;
+      }
+      final line = tasksIn(
+        note,
+      ).where((each) => each.id == taskId).firstOrNull?.line;
+      return line == null ? null : _taskEntry(note, line);
+    }
+
+    return (
+      task: task,
+      undo: (
+        possible: () => switch (now()) {
+          final current? => TaskPlace.of(current) == placed,
+          null => false,
+        },
+        run: () {
+          final current = now();
+          if (current == null) return;
+          save(
+            current.placedBackAt(
+              before,
+              max(notes.now().millisecondsSinceEpoch, current.touchedAt + 1),
+            ),
+          );
+        },
       ),
     );
   }

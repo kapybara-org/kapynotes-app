@@ -169,6 +169,19 @@ void main() {
     expect(store.defaultModel, isNull);
   });
 
+  test('the talking speed is remembered, and one it does not offer reads '
+      'as 1x', () {
+    final local = MemoryStore();
+    final store = KapyAiStore(local);
+    expect(store.talkSpeed, 1);
+    store.talkSpeed = 1.25;
+    expect(KapyAiStore(local).talkSpeed, 1.25);
+    local.data['kapyAi.v1'] = {'talkSpeed': 9};
+    expect(KapyAiStore(local).talkSpeed, 1);
+    local.data['kapyAi.v1'] = {'talkSpeed': 'fast'};
+    expect(KapyAiStore(local).talkSpeed, 1);
+  });
+
   test('no secret field exists in the chat or settings records', () {
     final local = MemoryStore();
     KapyAiStore(local)
@@ -202,5 +215,33 @@ void main() {
     expect(back.recording, const KapyRecordingRef(noteId: 'n1', hash: 'h1'));
     expect(back.messages.single.readTo, const Duration(minutes: 12));
     expect(chatToJson(back), chatToJson(chat));
+  });
+
+  test('a talk reads back with when it began', () {
+    final began = DateTime.fromMillisecondsSinceEpoch(5000);
+    final chat = KapyChat(
+      id: 'talk',
+      title: 'Talk',
+      createdAt: began,
+      updatedAt: began,
+      model: KapyModel.cloud,
+      talk: began,
+    );
+    final back = chatFromJson(jsonDecode(jsonEncode(chatToJson(chat))))!;
+    expect(back.talk, began);
+    expect(
+      chatFromJson(
+        chatToJson(
+          KapyChat(
+            id: 'typed',
+            title: 'Typed',
+            createdAt: began,
+            updatedAt: began,
+            model: KapyModel.cloud,
+          ),
+        ),
+      )!.talk,
+      isNull,
+    );
   });
 }

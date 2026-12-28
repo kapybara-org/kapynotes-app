@@ -1,10 +1,13 @@
 import 'package:clock/clock.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/calendar/calendar_model.dart';
+import 'package:flutter/foundation.dart'
+    show FlutterMemoryAllocations, ObjectCreated, ObjectDisposed, ObjectEvent;
 import 'package:flutter/rendering.dart';
 import 'package:kapy_notes/core/meeting_control_panel.dart';
 import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/core/region_time.dart';
 import 'package:kapy_notes/meetings/meeting_audio.dart';
 import 'package:kapy_notes/meetings/meeting_control.dart';
 import 'package:kapy_notes/meetings/meeting_prefs.dart';
@@ -30,6 +33,8 @@ CalendarEvent _meeting(String title, List<String> people) => CalendarEvent(
     for (final name in people) CalendarPerson(name: name),
   ],
 );
+
+final _quietStart = DateTime(2026, 12, 26, 10);
 
 Recording _recording({bool byItself = false}) => Recording(
   call: _zoom,
@@ -95,7 +100,6 @@ void main() {
                 level: recorder.level,
                 screen: screen,
                 aroundNotch: aroundNotch,
-                writtenOnDevice: true,
                 onEditLine: () => edits++,
                 onOpenNotes: opened.add,
                 onMicrophoneSettings: () => settings++,
@@ -107,6 +111,12 @@ void main() {
       ),
     );
     await tester.pump();
+  }
+
+  /// Lets the control flow to its new face.
+  Future<void> flow(WidgetTester tester) async {
+    await tester.pump();
+    await tester.pump(MeetingControlFace.flow);
   }
 
   Future<void> end(WidgetTester tester) async {
@@ -216,6 +226,30 @@ void main() {
     });
   }
 
+  testWidgets('a call in a browser: More, then Don’t ask in it', (
+    tester,
+  ) async {
+    recorder.value = const Asked(_zoom);
+    await pump(tester);
+    expect(find.byKey(const ValueKey('meeting-asking-more')), findsNothing);
+
+    const chrome = CallApp(
+      pid: 777,
+      bundleId: 'com.google.Chrome',
+      name: 'Google Chrome',
+    );
+    recorder.value = const Asked(chrome);
+    await pump(tester);
+    await tester.tap(find.byKey(const ValueKey('meeting-asking-more')));
+    await tester.pump();
+    expect(find.text('Don’t ask in Google Chrome'), findsOneWidget);
+    expect(find.text('Turn it back on in Settings › Meetings'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('meeting-never-in-browser')));
+    await tester.pump();
+    expect(recorder.value, isA<NotRecording>());
+    expect(prefs.app(chrome.bundleId)?.on, isFalse);
+  });
+
   testWidgets('Not now goes away', (tester) async {
     recorder.value = const Asked(_zoom);
     await pump(tester);
@@ -223,6 +257,46 @@ void main() {
     await tester.pump();
     expect(recorder.value, isA<NotRecording>());
     expect(find.byType(Text), findsNothing);
+  });
+
+  testWidgets('after a long quiet: Still in the call?, and Keep recording '
+      'goes back to recording', (tester) async {
+    recorder.value = Recording(
+      call: _zoom,
+      startedAt: _quietStart,
+      hearing: MeetingHearing.callAndRoom,
+      stillThere: true,
+    );
+    await pump(tester);
+    expect(find.text('Still in the call?'), findsOneWidget);
+    final stops = clockTime((control.face as ControlStillThere).stopsAt);
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is Text && stillThereLines(stops).contains(w.data),
+      ),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('meeting-quiet-stop')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('meeting-keep-recording')));
+    await flow(tester);
+    expect((recorder.value as Recording).stillThere, isFalse);
+    expect(find.text('Still in the call?'), findsNothing);
+    await end(tester);
+  });
+
+  testWidgets('a meeting in a room is asked about as a meeting', (
+    tester,
+  ) async {
+    recorder.value = Recording(
+      call: null,
+      startedAt: _quietStart,
+      hearing: MeetingHearing.roomOnly,
+      stillThere: true,
+    );
+    await pump(tester);
+    expect(find.text('Still in the meeting?'), findsOneWidget);
+    expect(find.text('Still in the call?'), findsNothing);
+    await end(tester);
   });
 
   testWidgets('a started recording shows the line to paste', (tester) async {
@@ -280,20 +354,159 @@ void main() {
     await end(tester);
   });
 
+  testWidgets('from one face to the next the shape flows, its size moving '
+      'with it', (tester) async {
+    Size size() => tester.getSize(find.byType(MeetingControlFace));
+    recorder.value = _recording();
+    await pump(tester);
+    final open = size();
+    await tester.pump(MeetingControlFace.flow);
+    await tester.pump(MeetingControl.startedFor - MeetingControlFace.flow);
+    await tester.pump();
+    await tester.pump(MeetingControlFace.flow ~/ 8);
+    expect(find.text('Recording'), findsOneWidget, reason: 'fading out');
+    await tester.pump(MeetingControlFace.flow * 3 ~/ 8);
+    final between = size();
+    expect(between.width, lessThan(open.width));
+    await tester.pump(MeetingControlFace.flow);
+    final small = size();
+    expect(small.width, lessThan(between.width));
+    expect(small.height, 30);
+    expect(find.text('Recording'), findsNothing);
+    await end(tester);
+  });
+
+  testWidgets('the face coming in is at full strength only once the shape '
+      'nearly fits it', (tester) async {
+    double strength(String text) => tester
+        .widgetList<FadeTransition>(
+          find.ancestor(
+            of: find.text(text),
+            matching: find.byType(FadeTransition),
+          ),
+        )
+        .fold(1.0, (all, fade) => all * fade.opacity.value);
+    recorder.value = _recording();
+    await pump(tester);
+    await tester.pump(MeetingControl.startedFor);
+    await flow(tester);
+    await tester.tap(find.byKey(const ValueKey('meeting-control-small')));
+    await tester.pump();
+    await tester.pump(MeetingControlFace.flow ~/ 2);
+    expect(strength('Stop'), lessThan(0.6));
+    await tester.pump(MeetingControlFace.flow ~/ 4);
+    expect(strength('Stop'), 1);
+    await flow(tester);
+    expect(strength('Stop'), 1);
+    await end(tester);
+  });
+
+  // KAPY-35's N2: N1 in reverse. A face the shape shrinks round fades in
+  // 80 ms, before the edge reaches it; one the shape grows from keeps 160.
+  testWidgets('the face going is faded before a shrinking shape cuts it, '
+      'and fades as before when the shape grows', (tester) async {
+    double strength(String text) => tester
+        .widgetList<FadeTransition>(
+          find.ancestor(
+            of: find.text(text),
+            matching: find.byType(FadeTransition),
+          ),
+        )
+        .fold(1.0, (all, fade) => all * fade.opacity.value);
+    const frame = Duration(milliseconds: 16);
+    Future<void> frames(int count) async {
+      for (var i = 0; i < count; i++) {
+        await tester.pump(frame);
+      }
+    }
+
+    recorder.value = _recording();
+    await pump(tester);
+    await tester.pump(MeetingControl.startedFor);
+    await flow(tester);
+    await tester.tap(find.byKey(const ValueKey('meeting-control-small')));
+    await flow(tester);
+    await tester.tap(find.byKey(const ValueKey('meeting-more')));
+    await tester.pump();
+    await frames(3);
+    expect(
+      strength('Off the record'),
+      greaterThan(0.6),
+      reason: 'the shape grows from the open face: 160 ms',
+    );
+    await flow(tester);
+
+    control.toggleMenu();
+    await tester.pump();
+    await frames(3);
+    expect(
+      strength('Stop and delete'),
+      lessThan(0.5),
+      reason: 'the shape shrinks round the menu',
+    );
+    await frames(2);
+    expect(find.text('Stop and delete'), findsNothing);
+    await flow(tester);
+    expect(strength('Stop'), 1);
+    await end(tester);
+  });
+
+  testWidgets('an hour of recording leaves no animations piling up behind '
+      'the face', (tester) async {
+    var live = 0;
+    void count(ObjectEvent event) {
+      if (event.object is! CurvedAnimation) return;
+      if (event is ObjectCreated) live++;
+      if (event is ObjectDisposed) live--;
+    }
+
+    FlutterMemoryAllocations.instance.addListener(count);
+    addTearDown(() => FlutterMemoryAllocations.instance.removeListener(count));
+    recorder.value = _recording();
+    await pump(tester);
+    await tester.pump(MeetingControl.startedFor);
+    await flow(tester);
+    await tester.pump(const Duration(seconds: 5));
+    final settled = live;
+    for (var second = 0; second < 60; second++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(live, settled, reason: 'a minute of the time ticking');
+    await end(tester);
+  });
+
+  testWidgets('with Reduce Motion the faces only fade: the shape is the new '
+      'one at once', (tester) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    recorder.value = _recording();
+    await pump(tester);
+    await tester.pump(MeetingControl.startedFor);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(tester.getSize(find.byType(MeetingControlFace)).height, 30);
+    expect(find.text('Recording'), findsOneWidget, reason: 'fading out');
+    await tester.pump(MeetingControlFace.flow);
+    expect(find.text('Recording'), findsNothing);
+    await end(tester);
+  });
+
   testWidgets('small, it shows the time and opens on a click', (tester) async {
     recorder.value = _recording();
     await pump(tester);
     await tester.pump(MeetingControl.startedFor);
+    await flow(tester);
     expect(find.text('0:08'), findsOneWidget);
     expect(find.bySemanticsLabel('Recording, 0:08'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('meeting-control-small')));
-    await tester.pump();
+    await flow(tester);
     expect(find.text('Off the record'), findsOneWidget);
     expect(find.text('Stop'), findsOneWidget);
     expect(find.text('Your notes'), findsNothing);
 
     await tester.tap(find.byKey(const ValueKey('meeting-more')));
-    await tester.pump();
+    await flow(tester);
     expect(find.text('Split here'), findsOneWidget);
     expect(find.text('Copy a line for the chat'), findsOneWidget);
     expect(find.text('Stop and delete'), findsOneWidget);
@@ -414,14 +627,14 @@ void main() {
       refusing.value = const Asked(_zoom);
       await pump(tester);
       await tester.tap(find.byKey(const ValueKey('meeting-record')));
-      await tester.pump();
+      await flow(tester);
       expect(find.text('Couldn’t start recording'), findsOneWidget);
       expect(
         find.textContaining('isn’t allowed to use the microphone. Nothing was'),
         findsOneWidget,
       );
       await tester.tap(find.byKey(const ValueKey('meeting-failed-settings')));
-      await tester.pump();
+      await flow(tester);
       expect(settings, 1);
       expect(find.byType(Text), findsNothing);
     });
@@ -444,7 +657,7 @@ void main() {
     refusing.value = const Asked(_zoom);
     await pump(tester);
     await tester.tap(find.byKey(const ValueKey('meeting-record')));
-    await tester.pump();
+    await flow(tester);
     expect(
       find.text(
         'Kapy Notes couldn’t use the microphone. Nothing was recorded.',
@@ -505,7 +718,7 @@ void main() {
       expect(find.text('about 1 min'), findsOneWidget);
       expect(find.text('Weekly design sync'), findsNothing);
       await tester.tap(find.byKey(const ValueKey('meeting-writing-small')));
-      await tester.pump();
+      await flow(tester);
       expect(find.text('Writing the notes'), findsOneWidget);
       expect(find.text('Weekly design sync · about 1 min'), findsOneWidget);
       control.ready(null);
@@ -624,7 +837,7 @@ void main() {
       expect(writing.hasAction(SemanticsAction.tap), isTrue);
 
       control.ready(ready);
-      await tester.pump();
+      await flow(tester);
       final words = tester
           .getSemantics(find.text('Notes are ready'))
           .getSemanticsData();
@@ -634,7 +847,7 @@ void main() {
       expect(openedNotes, ['n1']);
 
       control.ready(ready);
-      await tester.pump();
+      await flow(tester);
       tester.semantics.tap(find.semantics.byLabel('Close'));
       await tester.pump();
       expect(control.face, isA<ControlHidden>());

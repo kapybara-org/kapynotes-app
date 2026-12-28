@@ -158,12 +158,10 @@ class MeetingLine extends StatelessWidget {
                   words,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: chromeStyle(
-                    size: phone ? 13 : 12,
+                  style: TextRole.meta.inColor(
+                    palette.textSecondary,
                     line: phone ? 16 : 16,
-                    weight: AppWeight.regular,
-                    color: palette.textSecondary,
-                    tabular: true,
+                    touch: phone,
                   ),
                 ),
               ),

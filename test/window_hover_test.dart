@@ -2,8 +2,6 @@ import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
-import 'package:kapy_notes/data/note.dart';
-import 'package:kapy_notes/ui/folders_ui.dart';
 import 'package:kapy_notes/ui/spaces_rail.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -52,33 +50,5 @@ void main() {
       find.descendant(of: drawings, matching: find.byType(AnimatedContainer)),
     );
     expect((tile.decoration! as BoxDecoration).color, palette.windowHover);
-  });
-
-  testWidgets('a hovered note in the sidebar tree takes the window hover', (
-    tester,
-  ) async {
-    final now = DateTime(2026, 11, 30);
-    await tester.pumpWidget(
-      light(
-        SizedBox(
-          width: 240,
-          child: TreeNoteFace(
-            note: Note(id: 'n', body: 'Trip', createdAt: now, updatedAt: now),
-            inset: 8,
-            selected: false,
-            hovering: true,
-          ),
-        ),
-      ),
-    );
-    final face = tester.widget<Container>(
-      find
-          .descendant(
-            of: find.byType(TreeNoteFace),
-            matching: find.byType(Container),
-          )
-          .first,
-    );
-    expect((face.decoration! as BoxDecoration).color, palette.windowHover);
   });
 }

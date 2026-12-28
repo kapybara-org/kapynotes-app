@@ -224,7 +224,7 @@ class TasksController extends ChangeNotifier {
     return RepeatTick(
       before: before,
       day: ticked.day,
-      next: ticked.last ? null : entry.time.v!.day,
+      next: ticked.last ? null : entry.placedDay!,
     );
   }
 
@@ -241,14 +241,16 @@ class TasksController extends ChangeNotifier {
     final at = _stamp();
     final before = tick.before;
     index.update(
-      entry.copyWith(
-        time: Stamped(before.time.v, at),
-        ticks: capTicks({...entry.ticks, dayKey(tick.day): -at}),
-        dot: Stamped(before.dot.v, at),
-        doNow: Stamped(before.doNow.v, at),
-        doneAt: last ? Stamped(null, at) : null,
-        touchedAt: at,
-      ),
+      entry
+          .placedBackAt(TaskPlace.of(before), at)
+          .copyWith(
+            repeat: entry.repeat,
+            ticks: capTicks({...entry.ticks, dayKey(tick.day): -at}),
+            dot: Stamped(before.dot.v, at),
+            doNow: Stamped(before.doNow.v, at),
+            doneAt: last ? Stamped(null, at) : null,
+            touchedAt: at,
+          ),
     );
     await reconcileNow();
   }
@@ -258,43 +260,47 @@ class TasksController extends ChangeNotifier {
   /// to that day while it has moved on past it. False for any other day.
   bool untickLatest(TaskItem item, DateTime day) {
     final entry = index.byId(item.id);
-    final time = entry?.time.v;
+    final own = entry?.placedDay;
     final days = entry == null ? const <DateTime>[] : takenDays(entry.ticks);
     final note = notes.byId(item.note.id);
-    if (entry == null || time == null || days.isEmpty) return false;
+    if (entry == null || own == null || days.isEmpty) return false;
     if (days.last != day || note == null || !canEdit(note)) return false;
     final at = _stamp();
-    index.update(
-      entry.copyWith(
-        ticks: {...entry.ticks, dayKey(day): -at},
-        time: time.day.isAfter(day)
-            ? Stamped(TaskTime(day, time.minute, alert: time.alert), at)
-            : null,
-        touchedAt: at,
-      ),
+    final unticked = entry.copyWith(
+      ticks: {...entry.ticks, dayKey(day): -at},
+      touchedAt: at,
     );
+    index.update(own.isAfter(day) ? _onDay(unticked, day, at) : unticked);
     return true;
   }
 
+  /// [entry] on [day], at its minute with its alert when it has an hour,
+  /// else on [day] with none.
+  static TaskEntry _onDay(TaskEntry entry, DateTime day, int at) =>
+      switch (entry.time.v) {
+        final t? => entry.copyWith(
+          time: Stamped(TaskTime(day, t.minute, alert: t.alert), at),
+        ),
+        null => entry.copyWith(
+          time: Stamped(null, at),
+          day: Stamped(dateOnlyOf(day), at),
+        ),
+      };
+
   /// Moves a repeating task to its next date without a tick, or an overdue
-  /// one to the first date that's today or later. Returns the date it moved
-  /// from and to, or null when there's none left to move to or its note
-  /// can't be changed.
-  ({TaskTime from, DateTime to})? skip(TaskItem item) {
+  /// one to the first date that's today or later, at its hour or with none
+  /// as it had. Returns where it was, for [restorePlace], and the date it
+  /// moved to, or null when there's none left to move to or its note can't
+  /// be changed.
+  ({TaskPlace from, DateTime to})? skip(TaskItem item) {
     final entry = index.byId(item.id);
     final note = notes.byId(item.note.id);
-    if (note == null || !canEdit(note)) return null;
-    final from = entry?.time.v;
-    final to = entry?.skipTo(now());
-    if (from == null || to == null) return null;
+    if (entry == null || note == null || !canEdit(note)) return null;
+    final to = entry.skipTo(now());
+    if (to == null) return null;
     final at = _stamp();
-    index.update(
-      entry!.copyWith(
-        time: Stamped(TaskTime(to, from.minute, alert: from.alert), at),
-        touchedAt: at,
-      ),
-    );
-    return (from: from, to: to);
+    index.update(_onDay(entry.copyWith(touchedAt: at), to, at));
+    return (from: TaskPlace.of(entry), to: to);
   }
 
   /// Writes [body] over [note]'s text as the one stretch that differs, so
@@ -474,8 +480,9 @@ class TasksController extends ChangeNotifier {
   }
 
   /// Adds a task at the end of [noteId]'s text, or of the note for tasks
-  /// with no note, made on first use, with [time] and [description] when
-  /// given, the description as the lines indented under it. Returns the
+  /// with no note, made on first use, with [time], or [day] with no hour,
+  /// and [description] when given, the description as the lines indented
+  /// under it. Returns the
   /// new task's id once the index holds it. Adds nothing to a note this
   /// person cannot change, and takes its line back out, or the note it made,
   /// when the index never takes the task in.
@@ -483,6 +490,7 @@ class TasksController extends ChangeNotifier {
     String words, {
     String? noteId,
     TaskTime? time,
+    DateTime? day,
     TaskRepeat? repeat,
     String description = '',
   }) async {
@@ -517,7 +525,11 @@ class TasksController extends ChangeNotifier {
       }
       return null;
     }
-    if (time != null) setWhen(added.last, time, repeat: repeat);
+    if (time != null) {
+      setWhen(added.last, time, repeat: repeat);
+    } else if (day != null) {
+      setDay(added.last, day, repeat: repeat, keepRepeat: false);
+    }
     if (description.trim().isNotEmpty) {
       await setDetails(added.last, description.trim());
     }
@@ -581,9 +593,10 @@ class TasksController extends ChangeNotifier {
     return at;
   }
 
-  /// Gives [item] a time, or takes its time away with null. A repeat stays
-  /// with a time that moves, as a drag on the Calendar moves one date, and
-  /// goes with a time taken away, since a repeat needs a date.
+  /// Gives [item] a time, or with null takes it off the calendar, its day
+  /// and all. A repeat stays with a time that moves, as a drag on the
+  /// Calendar moves one date, and goes with a date taken away, since a
+  /// repeat needs one.
   void setTime(TaskItem item, TaskTime? time) {
     final entry = index.byId(item.id);
     if (entry == null) return;
@@ -591,19 +604,72 @@ class TasksController extends ChangeNotifier {
   }
 
   /// Gives [item] a time and how it repeats, as When saves them: [repeat]
-  /// a rule, or null for one date. The rule is written only when it
-  /// changes, so a task that never repeated carries none.
+  /// a rule, or null for one date. A null [time] takes it off the calendar,
+  /// its day and its repeat too. The rule is written only when it changes,
+  /// so a task that never repeated carries none.
   void setWhen(TaskItem item, TaskTime? time, {required TaskRepeat? repeat}) {
     final at = _stamp();
-    final rule = time == null ? null : repeat;
+    _change(item, (entry) => entry.timedAt(time, repeat: repeat, at: at));
+  }
+
+  /// Puts [item] on [day] with no hour, so it shows in the day's All day,
+  /// or with null takes it off the calendar as [setTime] does. A day keeps
+  /// its repeat with [keepRepeat], unless [repeat] names another; with
+  /// [keepRepeat] false it takes [repeat], null for one date.
+  void setDay(
+    TaskItem item,
+    DateTime? day, {
+    TaskRepeat? repeat,
+    bool keepRepeat = true,
+  }) {
+    if (day == null) {
+      setWhen(item, null, repeat: null);
+      return;
+    }
+    final at = _stamp();
     _change(
       item,
-      (entry) => entry.copyWith(
-        time: Stamped(time, at),
-        repeat: entry.repeat.v == rule ? null : Stamped(rule, at),
-        touchedAt: at,
+      (entry) => entry.onDayAt(
+        day,
+        repeat: repeat ?? (keepRepeat ? entry.repeat.v : null),
+        at: at,
       ),
     );
+  }
+
+  /// Takes [item]'s hour away and keeps it on its day, with its repeat.
+  /// Changes nothing when it has no hour.
+  void removeTime(TaskItem item) {
+    final day = index.byId(item.id)?.time.v?.day;
+    if (day != null) setDay(item, day);
+  }
+
+  /// Moves [item] to [day]: at its hour with its alert when it has one,
+  /// else on the day with no hour. Its repeat stays.
+  void moveToDay(TaskItem item, DateTime day) {
+    final entry = index.byId(item.id);
+    if (entry == null) return;
+    switch (entry.time.v) {
+      case final t?:
+        setTime(item, TaskTime(dateOnlyOf(day), t.minute, alert: t.alert));
+      case null:
+        setDay(item, day);
+    }
+  }
+
+  /// Where [item] is now, its time, day and repeat, for [restorePlace] to
+  /// put back as an Undo. Null when the task is gone.
+  TaskPlace? placeOf(TaskItem item) => switch (index.byId(item.id)) {
+    final entry? => TaskPlace.of(entry),
+    null => null,
+  };
+
+  /// Puts [item] back where [place] says it was, as an Undo of [setTime],
+  /// [setWhen], [setDay], [removeTime], [moveToDay] or [skip]: timed, on a
+  /// day with no hour, or with no date, on every device.
+  void restorePlace(TaskItem item, TaskPlace place) {
+    final at = _stamp();
+    _change(item, (entry) => entry.placedBackAt(place, at));
   }
 
   /// Gives the open task [words] in the note [noteId] [time], repeating
@@ -616,6 +682,19 @@ class TasksController extends ChangeNotifier {
         .lastOrNull;
     if (item == null) return false;
     setWhen(item, time, repeat: null);
+    return true;
+  }
+
+  /// Puts the open task [words] in the note [noteId] on [day] with no hour,
+  /// repeating never: what Kapy AI does for a task it has just written with
+  /// a day alone. False when the note holds no such task.
+  Future<bool> dayTaskIn(String noteId, String words, DateTime day) async {
+    await reconcileNow();
+    final item = read().open
+        .where((item) => item.note.id == noteId && item.words == words)
+        .lastOrNull;
+    if (item == null) return false;
+    setDay(item, day, keepRepeat: false);
     return true;
   }
 

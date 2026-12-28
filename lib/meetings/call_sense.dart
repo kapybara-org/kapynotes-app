@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:clock/clock.dart';
 
 import 'meeting_audio.dart';
+import 'meeting_rules.dart' show macBrowsers;
 
 /// Apps people call in, that count on the microphone alone: a call in one
 /// may play nothing until someone speaks. By bundle id on the Mac, by
@@ -84,15 +85,23 @@ String? personName(String name, String bundleId) {
 ///
 /// An app is in a call once it has listened for [hold] and played sound
 /// for as long: a call does both, while dictation, Siri's listener and
-/// voice recorders only listen. An app in [knownCallApps] needs only the
-/// listening. The system listening never counts, nor does Kapy Notes.
-/// The call lasts until the app has let go of the microphone; one that
-/// listens again within [comeBack] is the same call, counted at once.
+/// voice recorders only listen. Sound counts only on a device it doesn't
+/// listen on: on a headset's own speaker it may be no more than the
+/// microphone running ([CallPlaying.onItsMicrophoneOnly]), so an app heard
+/// through a headset alone isn't asked about. A browser is, as a call in one
+/// on a headset is common: once it has listened for [browserHold], or for
+/// [hold] while [callOnCalendar] says a meeting with a call link is on. An
+/// app in [knownCallApps] needs only the listening. The system listening
+/// never counts, nor does Kapy Notes. The call lasts until the app has let
+/// go of the microphone; one that listens again within [comeBack] is the
+/// same call, counted at once.
 class CallSense {
   CallSense({
     this.hold = const Duration(seconds: 3),
     this.comeBack = const Duration(seconds: 5),
     this.ownBundleId = '',
+    this.browserHold = const Duration(seconds: 10),
+    this.callOnCalendar,
   });
 
   /// How long an app must listen, and play, before it counts.
@@ -104,6 +113,14 @@ class CallSense {
 
   /// Kapy Notes', whose own listening is never a call.
   final String ownBundleId;
+
+  /// How long a browser whose sound is on its microphone only must listen
+  /// before it counts, against a voice search or a dictated sentence.
+  final Duration browserHold;
+
+  /// Whether a meeting with a call link is on the person's calendar now,
+  /// read once each time such a browser starts listening.
+  final Future<bool> Function()? callOnCalendar;
 
   final _calls = StreamController<CallChange>.broadcast(sync: true);
   final _apps = <String, _App>{};
@@ -134,7 +151,10 @@ class CallSense {
       case CallEnded():
         state.listening.remove(app.pid);
         if (state.listening.isEmpty) {
-          state.listeningSince = null;
+          state
+            ..listeningSince = null
+            ..calendarAsked = false
+            ..onCalendar = false;
           state.timer?.cancel();
           if (state.shown case final shown? when state.call) {
             state
@@ -151,17 +171,27 @@ class CallSense {
             ..add(CallStarted(next))
             ..add(CallEnded(app));
         }
-      case CallPlaying(:final playing):
-        if (playing) {
+      case CallPlaying(:final playing, :final onItsMicrophoneOnly):
+        if (playing && !onItsMicrophoneOnly) {
           state.playing.add(app.pid);
           state.playingSince ??= now;
+          state.onItsMicrophone.remove(app.pid);
         } else {
           state.playing.remove(app.pid);
           if (state.playing.isEmpty) state.playingSince = null;
+          if (playing) {
+            state.onItsMicrophone.add(app.pid);
+          } else {
+            state.onItsMicrophone.remove(app.pid);
+          }
         }
     }
     _judge(key, state);
-    if (state.listening.isEmpty && state.playing.isEmpty) _apps.remove(key);
+    if (state.listening.isEmpty &&
+        state.playing.isEmpty &&
+        state.onItsMicrophone.isEmpty) {
+      _apps.remove(key);
+    }
   }
 
   void _judge(String key, _App state) {
@@ -173,10 +203,18 @@ class CallSense {
     if (_endedAt.remove(key) != null) return _count(state);
     var due = listening.add(hold);
     if (!knownCallApps.contains(key)) {
-      final playing = state.playingSince;
-      if (playing == null) return;
-      final played = playing.add(hold);
-      if (played.isAfter(due)) due = played;
+      DateTime? soonest;
+      if (state.playingSince case final playing?) {
+        final played = playing.add(hold);
+        soonest = played.isAfter(due) ? played : due;
+      }
+      if (macBrowsers.contains(key) && state.onItsMicrophone.isNotEmpty) {
+        if (!state.calendarAsked) unawaited(_readCalendar(key, state));
+        final held = listening.add(state.onCalendar ? hold : browserHold);
+        if (soonest == null || held.isBefore(soonest)) soonest = held;
+      }
+      if (soonest == null) return;
+      due = soonest;
     }
     final wait = due.difference(now);
     if (wait > Duration.zero) {
@@ -184,6 +222,25 @@ class CallSense {
       return;
     }
     _count(state);
+  }
+
+  /// Asks [callOnCalendar] once for this stretch of listening, and judges
+  /// again if a meeting with a call link is on.
+  Future<void> _readCalendar(String key, _App state) async {
+    final read = callOnCalendar;
+    state.calendarAsked = true;
+    if (read == null) return;
+    final bool linked;
+    try {
+      linked = await read();
+    } catch (_) {
+      return;
+    }
+    if (!linked || _disposed || !state.calendarAsked || _apps[key] != state) {
+      return;
+    }
+    state.onCalendar = true;
+    _judge(key, state);
   }
 
   void _count(_App state) {
@@ -210,6 +267,11 @@ class _App {
   DateTime? listeningSince;
   final playing = <int>{};
   DateTime? playingSince;
+
+  /// Processes playing, but only on a device they listen on.
+  final onItsMicrophone = <int>{};
+  bool calendarAsked = false;
+  bool onCalendar = false;
   bool call = false;
   CallApp? shown;
   Timer? timer;
