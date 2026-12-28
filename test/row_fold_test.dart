@@ -343,7 +343,8 @@ void main() {
     final right = tester.getRect(actions).right;
 
     await mouse.moveTo(tester.getCenter(date));
-    await tester.pump(DayNavigator.openDelay);
+    await mouse.down(tester.getCenter(date));
+    await mouse.up();
     await tester.pumpAndSettle();
     expect(folded, findsOneWidget);
     expect(find.byKey(const ValueKey('day-navigator')), findsOneWidget);

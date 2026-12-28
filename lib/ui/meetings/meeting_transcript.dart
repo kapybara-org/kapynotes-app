@@ -12,7 +12,12 @@ import '../../meetings/meeting_timeline.dart';
 import '../../meetings/meeting_words.dart';
 import '../compact_icon_button.dart';
 import '../side_panel.dart';
-import 'meeting_block.dart' show meetingClockTime;
+import 'meeting_block.dart'
+    show
+        meetingClockTime,
+        meetingSoundGone,
+        meetingSoundKept,
+        meetingUnwrittenIn;
 
 /// Kept together on one line, so "stay." is never left on its own.
 const String _wordsStay = 'The\u00A0words\u00A0stay.';
@@ -171,6 +176,9 @@ class _MeetingTranscriptState extends State<MeetingTranscript> {
   }
 
   Future<void> _open() async {
+    if (widget.ref.stage == MeetingNoteStage.soundGone) {
+      return setState(() => _sound = _Sound.gone);
+    }
     setState(() => _sound = _here ? _Sound.looking : _Sound.elsewhere);
     if (!_here) return;
     final tracks = await widget.sound(widget.ref);
@@ -295,10 +303,13 @@ class _MeetingTranscriptState extends State<MeetingTranscript> {
 
   String _empty(NoteMeetingRef ref) => switch (ref.stage) {
     MeetingNoteStage.words => 'Writing down what was said…',
+    MeetingNoteStage.needsSpeech when ref.language != null =>
+      '${meetingUnwrittenIn(ref.language!, _here ? 'this computer' : ref.device)}.',
     MeetingNoteStage.needsSpeech =>
       'What was said gets written down once ${_here ? 'this computer' : ref.device} is set up for it.',
     MeetingNoteStage.nothingSaid => 'Nothing anyone said was heard.',
     MeetingNoteStage.unwritten => 'What was said couldn’t be written down.',
+    MeetingNoteStage.soundGone => '${meetingSoundGone(ref)}.',
     _ => 'Nothing was written down.',
   };
 
@@ -316,13 +327,21 @@ class _MeetingTranscriptState extends State<MeetingTranscript> {
         return const SizedBox(height: 36);
       case _Sound.elsewhere:
         return Text(
-          'The sound is kept on ${widget.ref.device}.',
+          '${meetingSoundKept(widget.ref, widget.ref.device, widget.displayTime)}.',
           key: const ValueKey('meeting-sound-elsewhere'),
           style: quiet,
         );
       case _Sound.gone:
         return Text(
-          days == null
+          widget.ref.stage == MeetingNoteStage.soundGone
+              ? switch (widget.ref.soundUntil) {
+                  final until? =>
+                    'The sound was kept '
+                        '${Duration(milliseconds: until - widget.ref.startedAt).inDays}'
+                        ' days and is gone now.',
+                  null => 'The sound is gone now.',
+                }
+              : days == null
               ? 'The sound is no longer on this computer. $_wordsStay'
               : 'The sound was kept $days days and is gone now. $_wordsStay',
           key: const ValueKey('meeting-sound-gone'),

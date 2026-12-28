@@ -16,6 +16,7 @@ import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/note_format.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/ui/celebrate.dart';
+import 'package:kapy_notes/ui/editor/editor_formatting.dart';
 import 'package:kapy_notes/ui/editor/highlighting_controller.dart';
 import 'package:kapy_notes/ui/editor/markdown_backdrop.dart';
 import 'package:kapy_notes/ui/editor/markdown_syntax.dart';
@@ -1157,6 +1158,103 @@ void main() {
   });
 
   group('tasks', () {
+    testWidgets('a tick strikes its own line, never the plain lines under it', (
+      tester,
+    ) async {
+      final phone = AppPlatform.isMobile;
+      AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      await tester.pumpWidget(
+        harness(
+          'Plan\n- [ ] Send the deck\n  with the numbers\nAgenda first\n'
+          'Then the budget\n- [ ] Call Ana',
+          phone: phone,
+        ),
+      );
+      await tester.pumpAndSettle();
+      bool struck(String needle) =>
+          styleOf(tester, needle).decoration == TextDecoration.lineThrough;
+
+      await tester.tapAt(centerOf(tester, '[ ]'));
+      await tester.pumpAndSettle();
+      expect(controllerOf(tester).text, contains('- [x] Send the deck'));
+      expect(struck('Send the deck'), isTrue);
+      expect(struck('with the numbers'), isTrue, reason: 'indented under it');
+      expect(struck('Agenda first'), isFalse);
+      expect(struck('Then the budget'), isFalse);
+      expect(struck('Call Ana'), isFalse, reason: 'a task of its own');
+
+      // Unticked, nothing is struck.
+      final box = controllerOf(tester).text.indexOf('[x]');
+      await tester.tapAt(centerOfRange(tester, box, box + 3));
+      await tester.pumpAndSettle();
+      expect(controllerOf(tester).text, contains('- [ ] Send the deck'));
+      for (final line in [
+        'Send the deck',
+        'with the numbers',
+        'Agenda first',
+        'Call Ana',
+      ]) {
+        expect(struck(line), isFalse, reason: line);
+      }
+    }, variant: TargetPlatformVariant.all());
+
+    testWidgets(
+      'a finger ticks a box on a note being read, and the keyboard stays down',
+      (tester) async {
+        AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
+        addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+        for (final (body, markdown, box, ticked) in [
+          ('- [ ] bread\nAgenda', true, '[ ]', '[x]'),
+          (
+            '${uncheckedPrefix}bread\nAgenda',
+            false,
+            uncheckedPrefix.trim(),
+            checkedPrefix.trim(),
+          ),
+        ]) {
+          await tester.pumpWidget(
+            harness(body, markdown: markdown, phone: true),
+          );
+          await tester.pumpAndSettle();
+          final caret = controllerOf(tester).selection;
+
+          await tester.tapAt(centerOf(tester, box));
+          await tester.pumpAndSettle();
+          expect(controllerOf(tester).text, isNot(body), reason: body);
+          expect(tester.testTextInput.isVisible, isFalse, reason: body);
+          expect(controllerOf(tester).selection, caret, reason: body);
+
+          // And back: unticking is the same tap.
+          await tester.tapAt(centerOf(tester, ticked));
+          await tester.pumpAndSettle();
+          expect(controllerOf(tester).text, body, reason: body);
+          expect(tester.testTextInput.isVisible, isFalse, reason: body);
+        }
+
+        // A tap on the words still opens the keyboard there.
+        await tester.tapAt(centerOf(tester, 'Agenda'));
+        await tester.pumpAndSettle();
+        expect(tester.testTextInput.isVisible, isTrue);
+      },
+      variant: TargetPlatformVariant.mobile(),
+    );
+
+    testWidgets('a tick while typing keeps the keyboard up', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      await tester.pumpWidget(
+        harness('- [ ] bread\nAgenda', phone: true, autofocus: true),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.testTextInput.isVisible, isTrue);
+
+      await tester.tapAt(centerOf(tester, '[ ]'));
+      await tester.pumpAndSettle();
+      expect(controllerOf(tester).text, '- [x] bread\nAgenda');
+      expect(tester.testTextInput.isVisible, isTrue);
+    }, variant: TargetPlatformVariant.mobile());
+
     testWidgets('a tap on the box ticks it, and cheers the last one', (
       tester,
     ) async {

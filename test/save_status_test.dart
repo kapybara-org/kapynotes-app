@@ -23,6 +23,11 @@ class _FakePaths extends PathProviderPlatform with MockPlatformInterfaceMixin {
 }
 
 void main() {
+  // Saving is reported on phones and tablets; a computer says only what is
+  // wrong, which its own test below holds it to.
+  setUp(() => AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS);
+  tearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+
   final label = find.byType(SaveStatusLabel);
   Finder says(String text) =>
       find.descendant(of: label, matching: find.text(text));
@@ -177,10 +182,8 @@ void main() {
   const iPad = Size(2048, 2732);
   const androidTablet = Size(2560, 1600);
   for (final (onlyHere, platform, screen, glyph) in [
-    (false, TargetPlatform.macOS, phone, KapyIcons.cloudRounded),
     (false, TargetPlatform.iOS, phone, KapyIcons.cloudRounded),
     (false, TargetPlatform.iOS, iPad, KapyIcons.cloudRounded),
-    (true, TargetPlatform.macOS, phone, KapyIcons.laptopOutlined),
     (true, TargetPlatform.iOS, phone, KapyIcons.smartPhoneOutlined),
     (true, TargetPlatform.android, phone, KapyIcons.smartPhoneOutlined),
     (true, TargetPlatform.iOS, iPad, KapyIcons.tabletOutlined),
@@ -236,6 +239,46 @@ void main() {
         }
         await tester.pump(const Duration(seconds: 4));
         semantics.dispose();
+      },
+    );
+  }
+
+  for (final onlyHere in [false, true]) {
+    testWidgets(
+      'on a computer, ${onlyHere ? 'signed out' : 'signed in'}, saving says '
+      "nothing; only what is wrong shows: \"Couldn't save\", or what keeps "
+      'the note from syncing',
+      (tester) async {
+        AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+        final writes = ValueNotifier(StoreWrite.written);
+        final status = SaveStatus(writes);
+        addTearDown(status.dispose);
+        Future<void> pumpWith(SaveNotice? problem) => tester.pumpWidget(
+          harness((status: status, problem: problem, onlyHere: onlyHere)),
+        );
+        await pumpWith(null);
+        addTearDown(() => tester.pumpWidget(const SizedBox()));
+
+        status.edited();
+        writes.value = StoreWrite.pending;
+        await tester.pump();
+        expect(status.phase, SavePhase.saving);
+        expect(shown(tester), isNull);
+        writes.value = StoreWrite.written;
+        await tester.pump(const Duration(seconds: 1));
+        expect(status.phase, SavePhase.saved);
+        expect(shown(tester), isNull);
+
+        writes.value = StoreWrite.failed;
+        await tester.pump();
+        expect(shown(tester), "Couldn't save");
+        writes.value = StoreWrite.written;
+        await tester.pump();
+        expect(shown(tester), isNull);
+
+        await pumpWith(syncPaused);
+        expect(shown(tester), 'Sync paused');
+        await tester.pump(const Duration(seconds: 4));
       },
     );
   }

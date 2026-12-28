@@ -136,6 +136,14 @@ class MeetingFolder {
     await _save(manifest);
   }
 
+  /// How many days the sound was kept before [sweepSound] deleted it, or
+  /// null while it is here.
+  Future<int?> get soundKeptDays async =>
+      switch ((await _read())?['soundKeptDays']) {
+        final int days => days,
+        _ => null,
+      };
+
   /// Whether the pieces still wait to be joined.
   Future<bool> get unfinished async => (await _read())?['finished'] == false;
 
@@ -246,7 +254,10 @@ class MeetingFolder {
   /// says of the pieces, for the notes and the words stay. Null [keep] keeps
   /// every sound. Unfinished recordings are left for
   /// [MeetingRecorder.recover], and a folder that can't be read is left as
-  /// it is. Answers how many recordings lost their sound.
+  /// it is. A recording still waiting to be written down goes too, as the
+  /// setting says: its note says until when, and then that it went
+  /// ([MeetingFolder.soundKeptDays]). Answers how many recordings lost
+  /// their sound.
   static Future<int> sweepSound(
     Directory root,
     Duration? keep, {
@@ -269,7 +280,9 @@ class MeetingFolder {
           final file = File('${entry.path}/$name');
           if (await file.exists()) await file.delete();
         }
-        manifest['tracks'] = <String>[];
+        manifest
+          ..['tracks'] = <String>[]
+          ..['soundKeptDays'] = keep.inDays;
         await folder._save(manifest);
         swept++;
       } on FileSystemException {

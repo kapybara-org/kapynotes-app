@@ -9,6 +9,7 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/haptics.dart';
 import '../core/platform.dart';
 import '../core/theme.dart';
 import '../core/toast.dart';
@@ -194,7 +195,6 @@ class Sidebar extends StatelessWidget {
     this.openDay,
     this.changedElsewhere,
     this.pickedLater,
-    this.onPickDay,
     this.revealId,
     this.onOpenInNewTab,
     this.onOpenSelectedInNewTab,
@@ -214,7 +214,7 @@ class Sidebar extends StatelessWidget {
     this.hiddenMode = false,
     this.trashMode = false,
     this.onDelete,
-    this.asksBeforeDeleting = true,
+    this.asksBeforeDeleting = _alwaysAsks,
     this.onDeleteAll,
     this.picks,
     this.onPicked,
@@ -253,6 +253,7 @@ class Sidebar extends StatelessWidget {
     this.when = NotesWhen.anyTime,
     this.onWhenChanged,
     this.folders,
+    this.fileTo,
     this.onAddNotes,
     this.timeline,
   });
@@ -314,10 +315,6 @@ class Sidebar extends StatelessWidget {
   /// day stays picked.
   final ({DateTime day, List<Note> notes})? pickedLater;
 
-  /// Picks a day from its heading in the list, with the notes under it, as
-  /// the page's week does. Null leaves the headings labels.
-  final void Function(DateTime day, List<Note> notes)? onPickDay;
-
   /// The note whose row scrolls into view as it comes to this, as a day
   /// picked in the week names the first of its notes.
   final String? revealId;
@@ -375,9 +372,11 @@ class Sidebar extends StatelessWidget {
   /// the reader's notes.
   final ValueChanged<String>? onDelete;
 
-  /// Whether [onDelete] asks first, which its menu item says with an
-  /// ellipsis.
-  final bool asksBeforeDeleting;
+  /// Whether [onDelete] asks first for a note, which its menu item says
+  /// with an ellipsis.
+  final bool Function(Note note) asksBeforeDeleting;
+
+  static bool _alwaysAsks(Note note) => true;
 
   /// Empties the archive.
   final VoidCallback? onDeleteAll;
@@ -437,8 +436,7 @@ class Sidebar extends StatelessWidget {
   final DateTime Function() now;
 
   /// A phone's home: a large title over the list, the rest as rows that
-  /// swipe, and a pull down for Quick find. Only beside a [windowBar], which
-  /// is the phone's title.
+  /// swipe. Only beside a [windowBar], which is the phone's title.
   final bool phone;
 
   /// The tiles a phone's Folders puts over its tree: Drawings and Shared.
@@ -468,10 +466,11 @@ class Sidebar extends StatelessWidget {
   /// search well, or the title beside the rail, everywhere else.
   final Widget? waitingLine;
 
-  /// Whether a phone's list has its search well. A phone's Notes has none:
+  /// Whether a phone's list has its search well. A phone's pages have none:
   /// the ask bar over the tabs finds and asks (KAP-1000), and the filter row
-  /// opens from it. Beside the rail there is never one: the bar at the
-  /// page's foot finds and asks (KAP-1008).
+  /// opens from it; only the regular layout, which has no such bar, keeps
+  /// it. Beside the rail there is never one: the bar at the page's foot
+  /// finds and asks (KAP-1008).
   final bool searchField;
 
   /// Whether a phone's filter row is showing. The row is put away by default
@@ -547,8 +546,12 @@ class Sidebar extends StatelessWidget {
   /// notes it files.
   final SidebarFolders? folders;
 
-  /// Add notes on a phone's folder page, beside the search and on the page
-  /// while the folder is empty: the sheet of the notes in no folder.
+  /// Where a held row's Move to notebook… files the note while [folders] is
+  /// left out, as on a phone's lists, whose rows show no notebook.
+  final FolderStore? fileTo;
+
+  /// Add notes on a phone's folder page while the folder is empty: the
+  /// sheet of the notes in no folder.
   final VoidCallback? onAddNotes;
 
   @override
@@ -600,7 +603,13 @@ class Sidebar extends StatelessWidget {
                     SidebarQueryRow(query: query, onClear: onClearQuery!)
                   else
                     const SizedBox.shrink()
-                else if (!searchField)
+                else if (!searchField) ...[
+                  if (query.isNotEmpty && onClearQuery != null)
+                    SidebarQueryRow(
+                      query: query,
+                      onClear: onClearQuery!,
+                      phone: true,
+                    ),
                   if ([?waitingLine, if (!filtersOpen) ?filterChip]
                       case final under when under.isNotEmpty)
                     Padding(
@@ -609,10 +618,8 @@ class Sidebar extends StatelessWidget {
                         alignment: Alignment.centerLeft,
                         child: Wrap(spacing: 8, runSpacing: 8, children: under),
                       ),
-                    )
-                  else
-                    const SizedBox.shrink()
-                else
+                    ),
+                ] else
                   SidebarSearchField(
                     onSearch: onSearch,
                     query: query,
@@ -626,13 +633,6 @@ class Sidebar extends StatelessWidget {
                           key: const ValueKey('phone-filters'),
                           active: filtersActive,
                           onPressed: onFiltersToggled!,
-                        ),
-                      if (onAddNotes case final onAddNotes?)
-                        searchButton(
-                          const ValueKey('phone-add-notes'),
-                          'Add notes',
-                          KapyIcons.noteAddRounded,
-                          onAddNotes,
                         ),
                       if (folders?.newFolder case final newFolder?
                           when _foldersTab)
@@ -691,6 +691,9 @@ class Sidebar extends StatelessWidget {
                   _pickBar(context),
                 Expanded(
                   child: _BelowInvitations(
+                    // With no well over them, a phone's invitations start
+                    // where a notebook page's first card does.
+                    top: phone && !searchField ? 16 : 0,
                     invitations:
                         !_specialMode &&
                             sharing != null &&
@@ -728,7 +731,9 @@ class Sidebar extends StatelessWidget {
                       child: BackForwardSlide(
                         child: _foldersTab
                             ? _buildFolders(context)
-                            : notes.isEmpty
+                            // A notebook that holds only notebooks shows
+                            // their cards, and the one being named.
+                            : notes.isEmpty && notebookCards.isEmpty
                             ? _buildEmpty(context)
                             : _sweeps(switch (_timeline) {
                                 final timeline? => ListenableBuilder(
@@ -933,7 +938,7 @@ extension on Sidebar {
   String _deleteLabel(Note note) {
     if (_deletesNow(note)) return 'Delete now…';
     final label = _theirs(note) ? 'Remove note' : 'Delete note';
-    return asksBeforeDeleting ? '$label…' : label;
+    return asksBeforeDeleting(note) ? '$label…' : label;
   }
 
   /// Whether deleting [note] is for good: one of the reader's own, already
@@ -1011,9 +1016,10 @@ extension on Sidebar {
   /// What an action says it does, under the line that counts the picked
   /// notes. One that leaves some of them out says how many it acts on. One
   /// note deletes as a row does, asking only if the reader still wants to be
-  /// asked; more always ask.
+  /// asked; more always ask off a computer, and on one when any of them asks.
   String _pickedLabel(PickedAction action, List<Note> notes, int picked) {
     final some = notes.length < picked ? ' ${_count(notes.length)}' : '';
+    final severalAsk = !AppPlatform.isDesktop || notes.any(asksBeforeDeleting);
     return switch (action) {
       PickedAction.openTabs => 'Open in tabs',
       PickedAction.pin => 'Pin$some',
@@ -1028,7 +1034,7 @@ extension on Sidebar {
             ? _deleteLabel(notes.single)
             : notes.every(_theirs)
             ? 'Remove ${_count(notes.length)}…'
-            : 'Delete ${_count(notes.length)}…',
+            : 'Delete ${_count(notes.length)}${severalAsk ? '…' : ''}',
       PickedAction.deleteNow =>
         notes.length == 1
             ? _deleteLabel(notes.single)
@@ -1473,6 +1479,7 @@ extension on Sidebar {
     laterDay: clockOnly ? null : _laterDay(note),
     givenDay: clockOnly ? _givenDay(note) : null,
     folders: _files(note) && !note.isTrashed ? folders?.store : null,
+    fileTo: folders == null && _carries(note) ? fileTo : null,
     cover: covered && !phone ? _coverOf(note) : null,
     inside: inside,
     engine: engine,
@@ -2155,7 +2162,6 @@ extension on Sidebar {
                     if (day == openDay) 'selected day',
                     '${notes.length} ${notes.length == 1 ? 'note' : 'notes'}',
                   ].join(', '),
-                  onTap: _pickDayOf(day, notes),
                 ),
                 notes,
               ),
@@ -2219,7 +2225,12 @@ extension on Sidebar {
                       ? 'years'
                       : _recapKey(period)}',
                 ),
-                label: week ? 'Earlier this week' : recapSectionLabel(period),
+                label: week
+                    ? 'Earlier this week'
+                    : recapSectionLabel(
+                        period,
+                        today: AppPlatform.isDesktop ? rail.today : null,
+                      ),
                 section: true,
                 trailing: week && weekFolds
                     ? null
@@ -2339,10 +2350,7 @@ extension on Sidebar {
                     'recap-heading-day-${day.year}-${day.month}-${day.day}',
                   ),
                   axis: axis,
-                  title: PickDayHeading(
-                    onTap: _pickDayOf(day, notes),
-                    child: dayTitle(day),
-                  ),
+                  title: dayTitle(day),
                 ),
                 notes,
               ),
@@ -2570,7 +2578,6 @@ extension on Sidebar {
                 today: dayShown(now(), displayTime),
               ).$1,
               strong: day == openDay,
-              onTap: _pickDayOf(day, notes),
             ),
             notes,
           ),
@@ -2601,10 +2608,6 @@ extension on Sidebar {
               label: group.label,
               detail: group.detail,
               strong: group.day != null && group.day == openDay,
-              onTap: switch (group.day) {
-                final day? => _pickDayOf(day, group.notes),
-                null => null,
-              },
             ),
             group.notes,
           ),
@@ -2615,13 +2618,6 @@ extension on Sidebar {
 
     return _fading(context, _list(rows, revealAt: revealAt));
   }
-
-  /// What clicking [day]'s heading does: picks it, with [notes] under it.
-  VoidCallback? _pickDayOf(DateTime day, List<Note> notes) =>
-      switch (onPickDay) {
-        final pick? => () => pick(day, notes),
-        null => null,
-      };
 
   /// How far under the list's top its first heading sits: past the list's
   /// own room, and the room a first heading has over it.
@@ -2701,9 +2697,7 @@ extension on Sidebar {
   }
 
   /// [list] fading out at the foot of the list beside the rail.
-  Widget _fading(BuildContext context, Widget list) => FadingFoot(
-    child: phone ? _PullToFind(onPulled: onSearch, child: list) : list,
-  );
+  Widget _fading(BuildContext context, Widget list) => FadingFoot(child: list);
 }
 
 /// [child], a list, fading into the page's colour over its last 64 points,
@@ -3413,8 +3407,8 @@ class SidebarWindowBar extends StatelessWidget {
                           CompactIconButton(
                             key: const ValueKey('sidebar-hide'),
                             tooltip: hideShortcut == null
-                                ? 'Hide notes'
-                                : 'Hide notes  ${hideShortcut.keycapLabel}',
+                                ? hideListWords
+                                : '$hideListWords  ${hideShortcut.keycapLabel}',
                             extent: extent,
                             radius: AppRadii.control,
                             onPressed: onHide,
@@ -4004,10 +3998,17 @@ class _InvitationCard extends StatelessWidget {
 /// height, so a few invitations in a short window cannot push the list, and
 /// the footer under it, off the screen.
 class _BelowInvitations extends StatelessWidget {
-  const _BelowInvitations({required this.invitations, required this.child});
+  const _BelowInvitations({
+    required this.invitations,
+    required this.child,
+    this.top = 0,
+  });
 
   final Widget? invitations;
   final Widget child;
+
+  /// The room over [invitations].
+  final double top;
 
   @override
   Widget build(BuildContext context) {
@@ -4019,7 +4020,10 @@ class _BelowInvitations extends StatelessWidget {
           if (invitations != null)
             ConstrainedBox(
               constraints: BoxConstraints(maxHeight: constraints.maxHeight / 2),
-              child: SingleChildScrollView(child: invitations),
+              child: SingleChildScrollView(
+                padding: EdgeInsets.only(top: top),
+                child: invitations,
+              ),
             ),
           Expanded(key: const ValueKey('sidebar-note-list'), child: child),
         ],
@@ -4028,12 +4032,13 @@ class _BelowInvitations extends StatelessWidget {
   }
 }
 
-/// A phone's field at the top of its list. It opens Quick find, which does
-/// the searching; the list itself is never narrowed from here.
+/// The regular layout's field at the top of its list. It opens Quick find,
+/// which does the searching; the list itself is never narrowed from here.
 ///
 /// The one search a list keeps is the menu's way into Archive, which shows
-/// here as [query] with a ✕ that drops it. Beside the rail the bar at the
-/// page's foot finds instead, and [SidebarQueryRow] carries that query.
+/// here as [query] with a ✕ that drops it. On a phone and beside the rail
+/// the bar at the page's foot finds instead, and [SidebarQueryRow] carries
+/// that query.
 class SidebarSearchField extends StatelessWidget {
   const SidebarSearchField({
     super.key,
@@ -4165,22 +4170,83 @@ class SidebarSearchField extends StatelessWidget {
   }
 }
 
-/// The search the ⌘K menu carried into Archive, Hidden Notes or Recently
-/// deleted, under the list's title beside the rail: what the list is
-/// narrowed to, and Clear search, which drops it.
+/// The search the ⌘K menu, or a phone's ask bar, carried into Archive,
+/// Hidden Notes or Recently deleted, under the list's title beside the rail
+/// or on a [phone]: what the list is narrowed to, and Clear search, which
+/// drops it.
 class SidebarQueryRow extends StatelessWidget {
   const SidebarQueryRow({
     super.key,
     required this.query,
     required this.onClear,
+    this.phone = false,
   });
 
   final String query;
   final VoidCallback onClear;
 
+  /// On a phone's page, in line with its title and its filter chip, and
+  /// drawn as that chip is, as wide as its words: a full-width row would
+  /// read as a second search field over the ask bar (KAP-1046).
+  final bool phone;
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    if (phone) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: Container(
+            key: const ValueKey('sidebar-query'),
+            height: 32,
+            padding: const EdgeInsets.only(left: 12),
+            decoration: BoxDecoration(
+              color: palette.tonalBackground,
+              border: Border.all(color: palette.tonalKeyBackground),
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                KapyIcon(
+                  KapyIcons.searchRounded,
+                  size: 12,
+                  color: palette.tonalKeyText,
+                ),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Semantics(
+                    label: 'Search, $query',
+                    excludeSemantics: true,
+                    child: Text(
+                      query,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: uiStyle(
+                        AppTypeScale.small,
+                        16,
+                        FontWeight.w400,
+                        palette.tonalForeground,
+                      ),
+                    ),
+                  ),
+                ),
+                CompactIconButton(
+                  key: const ValueKey('sidebar-query-clear'),
+                  tooltip: 'Clear search',
+                  extent: 32,
+                  foregroundColor: palette.tonalKeyText,
+                  onPressed: onClear,
+                  icon: const KapyIcon(KapyIcons.closeRounded, size: 12),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 10, 8),
       child: Container(
@@ -4305,7 +4371,9 @@ enum NoteRowStyle { row, tile, drawingCard, phoneCard, touch, phoneFiled }
 /// sits [inset] under its top, as its first heading does, or as near as the
 /// list's ends allow. While the row is too far off to be built, the list
 /// moves near it a frame at a time, judged from the rows that are. Only a
-/// new [id] scrolls it again, never the row coming back into view.
+/// new [id] scrolls it again, never the row coming back into view, and not
+/// while the heading and the first note under it are both whole on screen
+/// already: then the list stays where it is.
 class _SeekRow extends StatefulWidget {
   const _SeekRow({
     required this.index,
@@ -4336,16 +4404,20 @@ class _SeekRowState extends State<_SeekRow> {
     if (widget.id != oldWidget.id) _seek();
   }
 
-  void _seek([int tries = 8]) {
+  void _seek([int tries = 8, bool fresh = true]) {
     if (widget.index == null || tries == 0) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final index = widget.index;
       if (!mounted || index == null) return;
       RenderSliverMultiBoxAdaptor? rows;
       ScrollPosition? position;
+      var covered = 0.0;
       void find(Element element) {
         if (element case StatefulElement(:final ScrollableState state)) {
           position ??= state.position;
+        }
+        if (element case StatefulElement(:final _HeldHeadersState state)) {
+          covered = state.covers;
         }
         if (element.renderObject case final RenderSliverMultiBoxAdaptor list
             when rows == null) {
@@ -4379,13 +4451,15 @@ class _SeekRowState extends State<_SeekRow> {
             ? null
             : RenderAbstractViewport.maybeOf(box);
         if (box == null || viewport == null) return;
-        final target = viewport.getOffsetToReveal(box, 0).offset - widget.inset;
+        final top = viewport.getOffsetToReveal(box, 0).offset;
+        if (fresh && _whole(viewport, at, top: top, covered: covered)) return;
+        final target = top - widget.inset;
         final clamped = target.clamp(at.minScrollExtent, at.maxScrollExtent);
         if ((at.pixels - clamped).abs() < 0.5) return;
         at.jumpTo(clamped);
         // A lazy list only guesses its length until its foot is laid out, so
         // one cut short at its end goes again once it knows.
-        if (clamped != target) _seek(tries - 1);
+        if (clamped != target) _seek(tries - 1, false);
         return;
       }
       final top = list.childScrollOffset(first)!;
@@ -4397,8 +4471,37 @@ class _SeekRowState extends State<_SeekRow> {
                 : bottom + (index - to - 1) * each)
             .clamp(at.minScrollExtent, at.maxScrollExtent),
       );
-      _seek(tries - 1);
+      _seek(tries - 1, false);
     });
+  }
+
+  /// Whether the heading at [top] and the first note's row under it are
+  /// both whole between the list's top, below the [covered] height a held
+  /// header takes, and its foot.
+  bool _whole(
+    RenderAbstractViewport viewport,
+    ScrollPosition at, {
+    required double top,
+    required double covered,
+  }) {
+    if (top < at.pixels + covered - 0.5) return false;
+    ({double start, double end})? first;
+    void find(Element element) {
+      if (element.widget case MetaData(metaData: NotePickTarget())) {
+        if (element.renderObject case final RenderBox row when row.hasSize) {
+          final start = viewport.getOffsetToReveal(row, 0).offset;
+          if (start >= top && (first == null || start < first!.start)) {
+            first = (start: start, end: start + row.size.height);
+          }
+        }
+        return;
+      }
+      element.visitChildren(find);
+    }
+
+    context.visitChildElements(find);
+    final end = first?.end;
+    return end != null && end <= at.pixels + at.viewportDimension + 0.5;
   }
 
   @override
@@ -4428,6 +4531,12 @@ class _HeldHeaders extends StatefulWidget {
 
 class _HeldHeadersState extends State<_HeldHeaders> {
   _Held? _shown;
+  final _header = GlobalKey();
+
+  /// How much of the list's top the held header covers: none while none is
+  /// held.
+  double get covers =>
+      _shown == null ? 0 : _header.currentContext?.size?.height ?? 0;
 
   @override
   void didUpdateWidget(_HeldHeaders oldWidget) {
@@ -4499,7 +4608,10 @@ class _HeldHeadersState extends State<_HeldHeaders> {
                 top: 0,
                 left: 0,
                 right: 0,
-                child: Builder(builder: shown.header),
+                child: KeyedSubtree(
+                  key: _header,
+                  child: Builder(builder: shown.header),
+                ),
               ),
           ],
         ),
@@ -4572,6 +4684,7 @@ class NoteRow extends StatefulWidget {
     this.engine,
     this.now = DateTime.now,
     this.folders,
+    this.fileTo,
     this.placeUnder,
     this.cover,
     this.inside,
@@ -4737,6 +4850,10 @@ class NoteRow extends StatefulWidget {
   /// Where Move to folder… files the note. Null leaves it out of the menu.
   final FolderStore? folders;
 
+  /// Where its menu's Move to notebook… files the note when the row shows
+  /// no notebook, so has no [folders].
+  final FolderStore? fileTo;
+
   /// The folder whose notes the row is listed under, so its place line
   /// names only the folders inside that one.
   final String? placeUnder;
@@ -4767,6 +4884,7 @@ class _NoteRowState extends State<NoteRow> {
   /// to see whether the finger moves: let go in place, the menu opens, as
   /// one opened under the finger would take it from the drag.
   void _held(BuildContext context, LongPressStartDetails details) {
+    Haptics.held();
     if (!widget.lifts) {
       unawaited(_showContextMenu(context, details.globalPosition));
       return;
@@ -4879,7 +4997,7 @@ class _NoteRowState extends State<NoteRow> {
     onOpenToSide: _canOpenToSide ? widget.onOpenToSide : null,
     onTogglePin: widget.onTogglePin,
     pinned: widget.pinned,
-    folders: widget.folders,
+    folders: widget.folders ?? widget.fileTo,
     onShare: widget.onShare,
     shared: widget.shared,
     onExport: widget.onExport,
@@ -6170,52 +6288,4 @@ class PhoneListTitle extends StatelessWidget {
       ],
     );
   }
-}
-
-/// Opens Quick find when the list is pulled down past its top, once per
-/// pull: iOS's bounce and Android's stretch alike.
-class _PullToFind extends StatefulWidget {
-  const _PullToFind({required this.onPulled, required this.child});
-
-  final VoidCallback onPulled;
-  final Widget child;
-
-  static const double distance = 72;
-
-  @override
-  State<_PullToFind> createState() => _PullToFindState();
-}
-
-class _PullToFindState extends State<_PullToFind> {
-  double _pull = 0;
-  bool _fired = false;
-
-  bool _onScroll(ScrollNotification notification) {
-    if (notification.depth != 0) return false;
-    switch (notification) {
-      case ScrollStartNotification():
-        _pull = 0;
-        _fired = false;
-      case OverscrollNotification(:final overscroll, dragDetails: _?)
-          when overscroll < 0:
-        _pull -= overscroll;
-      case ScrollUpdateNotification(:final metrics, dragDetails: _?):
-        if (metrics.pixels < metrics.minScrollExtent) {
-          _pull = metrics.minScrollExtent - metrics.pixels;
-        }
-      default:
-    }
-    if (!_fired && _pull >= _PullToFind.distance) {
-      _fired = true;
-      widget.onPulled();
-    }
-    return false;
-  }
-
-  @override
-  Widget build(BuildContext context) =>
-      NotificationListener<ScrollNotification>(
-        onNotification: _onScroll,
-        child: widget.child,
-      );
 }

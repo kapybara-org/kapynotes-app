@@ -10,6 +10,7 @@ import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:material_ui/material_ui.dart';
 
 import '../billing/billing.dart';
+import '../core/haptics.dart';
 import '../core/platform.dart';
 import '../core/theme.dart';
 import '../core/toast.dart';
@@ -2315,7 +2316,10 @@ class _PhoneSpacesState extends State<PhoneSpaces>
                     iconSize: between(26, 22, plusT),
                     onPressed:
                         widget.onTapPlus ?? () => _showCreateMenu(context),
-                    onLongPress: () => _showCreateMenu(context),
+                    onLongPress: () {
+                      Haptics.held();
+                      _showCreateMenu(context);
+                    },
                   ),
                 ),
               ),
@@ -2571,6 +2575,7 @@ class _PlusButton extends StatelessWidget {
     final face = InkWell(
       onTap: onPressed,
       onLongPress: onLongPress ?? onPressed,
+      enableFeedback: false,
       customBorder: const CircleBorder(),
       splashFactory: NoSplash.splashFactory,
       child: SizedBox.square(

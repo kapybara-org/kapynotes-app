@@ -8,6 +8,7 @@ import 'package:kapy_notes/calendar/calendar_model.dart';
 import 'package:kapy_notes/meetings/call_sense.dart';
 import 'package:kapy_notes/meetings/meeting_audio.dart';
 import 'package:kapy_notes/meetings/meeting_control.dart';
+import 'package:kapy_notes/meetings/meeting_language.dart';
 import 'package:kapy_notes/meetings/meeting_prefs.dart';
 import 'package:kapy_notes/meetings/meeting_recorder.dart';
 
@@ -242,7 +243,10 @@ void main() {
     late MeetingRecorder recorder;
     late MeetingControl control;
 
-    void make({Future<CalendarEvent?> Function()? meetingNow}) {
+    void make({
+      Future<CalendarEvent?> Function()? meetingNow,
+      Future<MeetingLanguageGap?> Function()? languageGap,
+    }) {
       recorder = MeetingRecorder(
         audio: FakeMeetingAudio(),
         folders: () => throw StateError('never records here'),
@@ -252,6 +256,7 @@ void main() {
         prefs: prefs,
         copy: copy,
         meetingNow: meetingNow,
+        languageGap: languageGap,
       );
     }
 
@@ -551,6 +556,49 @@ void main() {
         final live = control.face as ControlLive;
         expect(live.roomOnly, isFalse);
         expect(live.callSilent, isTrue);
+      });
+    });
+
+    // KAP-1009: a meeting in a language this computer can't write down
+    // ended with no words, and nothing said so until it was over.
+    test('a language this computer can\'t write down is said on the '
+        'question, as the recording starts and on the open control, and '
+        'goes once the setting changes; the recording goes on', () {
+      fakeAsync((time) {
+        MeetingLanguageGap? gap = (chosen: 'hi', instead: 'en');
+        var asked = 0;
+        make(
+          languageGap: () async {
+            asked++;
+            return gap;
+          },
+        );
+        recorder.value = const Asked(_zoom);
+        time.flushMicrotasks();
+        expect((control.face as ControlAsking).unwritten, 'hi');
+        recorder.value = _recording();
+        time.flushMicrotasks();
+        expect((control.face as ControlStarted).unwritten, 'hi');
+        time.elapse(MeetingControl.startedFor);
+        control.toggleOpen();
+        expect((control.face as ControlLive).unwritten, 'hi');
+        expect(recorder.value, isA<Recording>());
+        expect(asked, 2, reason: 'once for the call, once as it records');
+
+        gap = null;
+        control.recheckLanguage();
+        time.flushMicrotasks();
+        expect((control.face as ControlLive).unwritten, isNull);
+        expect(recorder.value, isA<Recording>());
+      });
+    });
+
+    test('with the language there, nothing is said', () {
+      fakeAsync((time) {
+        make(languageGap: () async => null);
+        recorder.value = const Asked(_zoom);
+        time.flushMicrotasks();
+        expect((control.face as ControlAsking).unwritten, isNull);
       });
     });
 

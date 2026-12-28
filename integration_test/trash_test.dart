@@ -109,20 +109,16 @@ void main() {
     Finder filter(NotesShow show) =>
         find.byKey(ValueKey('notes-filter-${show.name}'));
 
-    // Delete moves the note to Recently deleted, with Undo on its notice. It
-    // runs once in each look, so each notice is shot before it goes, and
-    // Undo brings the note back between them.
+    // Delete moves the note to Recently deleted at once, with Undo on its
+    // notice. It runs once in each look, so each notice is shot before it
+    // goes, and Undo brings the note back between them.
     final moved = find.text('Moved to Recently deleted');
     for (final mode in [AppearanceMode.light, AppearanceMode.dark]) {
       prefs.appearance = mode;
       await tester.pumpAndSettle();
       await click(row('Trip budget'), buttons: kSecondaryButton);
-      await click(find.byKey(ValueKey('delete-note-$trip')));
-      expect(find.text('Delete note?'), findsOneWidget);
-      await tester.tap(
-        find.byKey(const ValueKey('confirm-delete')),
-        kind: mouse,
-      );
+      await tester.tap(find.byKey(ValueKey('delete-note-$trip')), kind: mouse);
+      expect(find.text('Delete note?'), findsNothing);
       await pumpUntil(tester, () => shown(tester, moved));
       expect(row('Trip budget'), findsNothing);
       expect(notes.byId(trip)!.isTrashed, isTrue);

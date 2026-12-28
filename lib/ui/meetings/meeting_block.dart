@@ -8,6 +8,7 @@ import '../../core/region_time.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../data/note_attachment.dart';
+import '../../meetings/meeting_language.dart';
 import '../../meetings/meeting_timeline.dart';
 import '../busy_pie.dart';
 import '../tonal_button.dart';
@@ -20,6 +21,8 @@ class MeetingNoteScope extends InheritedWidget {
     required this.addTodos,
     required this.thisDevice,
     this.setUpSpeech,
+    this.chooseLanguage,
+    this.languageGap,
     this.writeAgain,
     this.hasSound,
     this.displayTime = _local,
@@ -50,9 +53,22 @@ class MeetingNoteScope extends InheritedWidget {
   /// Settings, where this computer gets what it needs to write words down.
   final VoidCallback? setUpSpeech;
 
+  /// Settings › Voice, at the language meetings are written down in.
+  final VoidCallback? chooseLanguage;
+
+  /// The language chosen, while this computer can't write meetings down in
+  /// it, and the one it can write them down in instead.
+  final Future<MeetingLanguageGap?> Function()? languageGap;
+
   /// Writes a recording that couldn't be written down up again from its
-  /// sound; false when the sound isn't on this computer any more.
-  final Future<bool> Function(String noteId, NoteMeetingRef ref)? writeAgain;
+  /// sound, in [language] when given; false when the sound isn't on this
+  /// computer any more.
+  final Future<bool> Function(
+    String noteId,
+    NoteMeetingRef ref, {
+    String? language,
+  })?
+  writeAgain;
 
   /// Whether a recording's sound is still on this computer.
   final Future<bool> Function(NoteMeetingRef ref)? hasSound;
@@ -65,6 +81,8 @@ class MeetingNoteScope extends InheritedWidget {
       openTranscript != oldWidget.openTranscript ||
       addTodos != oldWidget.addTodos ||
       setUpSpeech != oldWidget.setUpSpeech ||
+      chooseLanguage != oldWidget.chooseLanguage ||
+      languageGap != oldWidget.languageGap ||
       writeAgain != oldWidget.writeAgain ||
       hasSound != oldWidget.hasSound ||
       displayTime != oldWidget.displayTime;
@@ -141,6 +159,7 @@ class MeetingBlock extends StatelessWidget {
     final parts = _Parts.of(ref);
     var height = 0.0;
     if (parts.status) height += m.row + m.section;
+    if (parts.waits) height += m.row;
     final summary = parts.summary;
     if (summary != null) {
       final painter = TextPainter(
@@ -192,6 +211,17 @@ class MeetingBlock extends StatelessWidget {
             readOnly: readOnly,
           ),
         ),
+        if (parts.waits)
+          SizedBox(
+            height: m.row,
+            child: _Waits(
+              ref: ref,
+              noteId: noteId,
+              language: parts.waitsFor,
+              scope: scope,
+              readOnly: readOnly,
+            ),
+          ),
       ]);
     }
     final summary = parts.summary;
@@ -313,6 +343,8 @@ class _Parts {
     required this.todos,
     required this.timeline,
     required this.stoppedQuiet,
+    required this.waits,
+    required this.waitsFor,
   });
 
   factory _Parts.of(NoteMeetingRef ref) {
@@ -329,9 +361,18 @@ class _Parts {
       todos: outline?.todos ?? const [],
       timeline: said ? timeline : const [],
       stoppedQuiet: ref.stoppedQuiet,
+      waits: ref.stage == MeetingNoteStage.needsSpeech,
+      waitsFor: ref.stage == MeetingNoteStage.needsSpeech ? ref.language : null,
     );
   }
 
+  /// The words wait for this recording's computer, which says until when
+  /// it keeps the sound.
+  final bool waits;
+
+  /// The language this recording's computer can't write it down in, while
+  /// its sound waits for another.
+  final String? waitsFor;
   final bool status;
   final String? summary;
   final List<MeetingMoment> decisions;
@@ -387,6 +428,10 @@ class _Status extends StatelessWidget {
     final (words, busy) = switch (ref.stage) {
       MeetingNoteStage.words => ('Writing down what was said$where…', true),
       MeetingNoteStage.outline => ('Writing the summary…', true),
+      MeetingNoteStage.needsSpeech when ref.language != null => (
+        meetingUnwrittenIn(ref.language!, here ? 'this computer' : ref.device),
+        false,
+      ),
       MeetingNoteStage.needsSpeech => (
         here
             ? 'What was said gets written down once this computer is set up for it'
@@ -398,6 +443,7 @@ class _Status extends StatelessWidget {
         'What was said couldn’t be written down',
         false,
       ),
+      MeetingNoteStage.soundGone => (meetingSoundGone(ref), false),
       MeetingNoteStage.done when ref.outlineMissed => (
         'The summary couldn’t be written',
         false,
@@ -425,6 +471,7 @@ class _Status extends StatelessWidget {
           ),
         ),
         if (ref.stage == MeetingNoteStage.needsSpeech &&
+            ref.language == null &&
             here &&
             setUp != null &&
             !readOnly)
@@ -453,6 +500,151 @@ class _Status extends StatelessWidget {
               hasSound: _wordsAreEnough,
               onPressed: () => again(noteId, ref),
             ),
+      ],
+    );
+  }
+}
+
+/// Where a meeting's note says why its words wait: [computer] can't write
+/// down [language]. "this computer" starts the sentence capitalised; a
+/// device's own name stays as it is.
+String meetingUnwrittenIn(String language, String computer) =>
+    '${computer == 'this computer' ? 'This computer' : computer} '
+    'can’t write down ${languageName(language)}';
+
+/// Until when a recording's computer keeps the sound its words wait for,
+/// as [MeetingNoteStage.soundGone] says once it hasn't: "on this computer
+/// until Mon 26 Jan", or always where its setting keeps it.
+String meetingSoundKept(
+  NoteMeetingRef ref,
+  String computer,
+  DateTime Function(DateTime instant) displayTime,
+) {
+  final until = _soundDay(ref, displayTime);
+  final on = computer == 'this computer' ? '' : ' on $computer';
+  if (until == null) return 'The sound is kept on $computer';
+  return 'The sound is kept$on until $until';
+}
+
+/// The day [ref]'s sound is kept until, "Sun 7 Feb", or null for always.
+String? _soundDay(
+  NoteMeetingRef ref,
+  DateTime Function(DateTime instant) displayTime,
+) {
+  final until = ref.soundUntil;
+  if (until == null) return null;
+  final day = displayTime(
+    DateTime.fromMillisecondsSinceEpoch(until, isUtc: true),
+  );
+  final today = displayTime(clock.now().toUtc());
+  final words =
+      '${_weekdays[day.weekday - 1]}\u00A0${day.day}\u00A0'
+      '${_months[day.month - 1]}';
+  return day.year == today.year ? words : '$words\u00A0${day.year}';
+}
+
+/// Where a meeting's note says its sound went before it could be written
+/// down, after the days its computer's setting keeps a sound.
+String meetingSoundGone(NoteMeetingRef ref) {
+  final until = ref.soundUntil;
+  final days = until == null
+      ? null
+      : Duration(milliseconds: until - ref.startedAt).inDays;
+  return days == null || days <= 0
+      ? 'The sound was deleted before it could be written down'
+      : 'The sound was deleted after $days '
+            '${days == 1 ? 'day' : 'days'}, before it could be written down';
+}
+
+/// While a recording's words wait: until when its sound is kept and, for a
+/// language this computer can't write down, the two ways on: choosing
+/// another in Settings, or writing this one down in the language this
+/// computer has.
+class _Waits extends StatelessWidget {
+  const _Waits({
+    required this.ref,
+    required this.noteId,
+    required this.language,
+    required this.scope,
+    required this.readOnly,
+  });
+
+  final NoteMeetingRef ref;
+  final String noteId;
+  final String? language;
+  final MeetingNoteScope? scope;
+  final bool readOnly;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final here = ref.device.isEmpty || scope?.thisDevice() == ref.device;
+    final choose = scope?.chooseLanguage;
+    final again = scope?.writeAgain;
+    final gap = scope?.languageGap;
+    final shown = scope?.displayTime ?? MeetingNoteScope._local;
+    final kept = Text(
+      meetingSoundKept(ref, here ? 'this computer' : ref.device, shown),
+      key: const ValueKey('meeting-sound-kept'),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: _metaStyle(palette),
+    );
+    final day = _soundDay(ref, shown);
+    if (language == null ||
+        !here ||
+        readOnly ||
+        choose == null ||
+        again == null ||
+        gap == null) {
+      return Align(alignment: AlignmentDirectional.centerStart, child: kept);
+    }
+    return Row(
+      key: const ValueKey('meeting-language-ways'),
+      spacing: 4,
+      children: [
+        Flexible(
+          child: TextButton(
+            key: const ValueKey('meeting-choose-language'),
+            onPressed: choose,
+            style: _compact,
+            child: const Text(
+              'Change language',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ),
+        Flexible(
+          child: FutureBuilder<MeetingLanguageGap?>(
+            future: gap(),
+            builder: (context, snapshot) {
+              final instead = snapshot.data?.instead;
+              if (instead == null) return const SizedBox.shrink();
+              return TextButton(
+                key: const ValueKey('meeting-write-instead'),
+                onPressed: () =>
+                    unawaited(again(noteId, ref, language: instead)),
+                style: _compact,
+                child: Text(
+                  'Write it down in ${languageName(instead)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              );
+            },
+          ),
+        ),
+        if (day != null)
+          Padding(
+            padding: const EdgeInsetsDirectional.only(start: 4),
+            child: Text(
+              'Sound kept until $day',
+              key: const ValueKey('meeting-sound-kept'),
+              maxLines: 1,
+              style: _metaStyle(palette),
+            ),
+          ),
       ],
     );
   }

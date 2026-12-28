@@ -20,14 +20,27 @@ import '../test_fonts.dart';
 
 const _device = 'Sanjay’s MacBook Air';
 
+/// Thirty days after the meeting, when its computer deletes its sound.
+final _until = DateTime(
+  2027,
+  1,
+  8,
+  10,
+  15,
+).add(const Duration(days: 30)).millisecondsSinceEpoch;
+
 NoteMeetingRef _ref({
   MeetingNoteStage stage = MeetingNoteStage.done,
   MeetingOutline? outline,
   bool words = true,
   String device = _device,
   bool stoppedQuiet = false,
+  String? language,
+  int? soundUntil,
 }) => NoteMeetingRef(
   stoppedQuiet: stoppedQuiet,
+  language: language,
+  soundUntil: soundUntil,
   offset: 0,
   hash: 'meeting-20270108T101500-a9ee088e',
   key: Uint8List(32),
@@ -96,7 +109,9 @@ class _Opened {
   final transcripts = <(String, int?)>[];
   final todos = <List<int>>[];
   var setUp = 0;
+  var chose = 0;
   final again = <String>[];
+  final languages = <String?>[];
 }
 
 class _Backend implements VoicePlayerBackend {
@@ -148,8 +163,11 @@ void main() {
             addTodos: (noteId, ref, indices) async => opened.todos.add(indices),
             thisDevice: () => thisDevice,
             setUpSpeech: () => opened.setUp++,
-            writeAgain: (noteId, ref) async {
+            chooseLanguage: () => opened.chose++,
+            languageGap: () async => (chosen: 'hi', instead: 'en'),
+            writeAgain: (noteId, ref, {language}) async {
               opened.again.add(noteId);
+              opened.languages.add(language);
               return soundHere;
             },
             hasSound: (ref) async => soundHere,
@@ -174,6 +192,23 @@ void main() {
         _ref(stage: MeetingNoteStage.words, words: false),
         _ref(stage: MeetingNoteStage.outline),
         _ref(stage: MeetingNoteStage.needsSpeech, words: false),
+        _ref(stage: MeetingNoteStage.needsSpeech, words: false, language: 'hi'),
+        _ref(
+          stage: MeetingNoteStage.needsSpeech,
+          words: false,
+          language: 'hi',
+          soundUntil: _until,
+        ),
+        _ref(
+          stage: MeetingNoteStage.needsSpeech,
+          words: false,
+          soundUntil: _until,
+        ),
+        _ref(
+          stage: MeetingNoteStage.soundGone,
+          words: false,
+          soundUntil: _until,
+        ),
         _ref(stage: MeetingNoteStage.nothingSaid, words: false),
         _ref(stage: MeetingNoteStage.unwritten, words: false),
         _ref(outline: _outline, stoppedQuiet: true),
@@ -181,6 +216,7 @@ void main() {
       ]) {
         for (final width in [320.0, 560.0]) {
           await pump(tester, block(ref, width: width));
+          await tester.pump();
           final palette = tester.element(find.byType(MeetingBlock)).palette;
           expect(
             tester.getSize(find.byType(MeetingBlock)).height,
@@ -396,6 +432,124 @@ void main() {
       );
     });
 
+    // KAP-1009: a meeting in a language its computer can't write down said
+    // only that the computer wasn't set up, and never got its words.
+    testWidgets('waiting for a language this computer has: names it, and '
+        'offers another language or this computer\'s own', (tester) async {
+      final ref = _ref(
+        stage: MeetingNoteStage.needsSpeech,
+        words: false,
+        language: 'hi',
+      );
+      final opened = await pump(tester, block(ref));
+      await tester.pump();
+      expect(find.text('This computer can’t write down Hindi'), findsOneWidget);
+      expect(find.text('Set up'), findsNothing);
+      await tester.tap(find.text('Change language'));
+      expect(opened.chose, 1);
+      await tester.tap(find.text('Write it down in English'));
+      expect(opened.languages, ['en']);
+
+      await pump(tester, block(ref), thisDevice: 'Sanjay’s iPhone');
+      await tester.pump();
+      expect(
+        find.text('Sanjay’s MacBook Air can’t write down Hindi'),
+        findsOneWidget,
+      );
+      expect(find.text('Change language'), findsNothing);
+      expect(
+        find.text('The sound is kept on Sanjay’s MacBook Air'),
+        findsOneWidget,
+      );
+    });
+
+    // KAP-1009: a recording waits to be written down for as long as it
+    // takes, but its sound goes as Settings › Meetings says.
+    testWidgets('while it waits, says until when the sound is kept, here '
+        'and elsewhere', (tester) async {
+      await withClock(Clock.fixed(DateTime(2027, 1, 8, 11)), () async {
+        final model = _ref(
+          stage: MeetingNoteStage.needsSpeech,
+          words: false,
+          soundUntil: _until,
+        );
+        await pump(tester, block(model));
+        expect(find.text('Set up'), findsOneWidget);
+        expect(
+          find.text('The sound is kept until Sun\u00A07\u00A0Feb'),
+          findsOneWidget,
+        );
+
+        final language = _ref(
+          stage: MeetingNoteStage.needsSpeech,
+          words: false,
+          language: 'hi',
+          soundUntil: _until,
+        );
+        await pump(tester, block(language));
+        await tester.pump();
+        expect(find.text('Change language'), findsOneWidget);
+        expect(find.text('Write it down in English'), findsOneWidget);
+        expect(
+          find.text('Sound kept until Sun\u00A07\u00A0Feb'),
+          findsOneWidget,
+        );
+
+        await pump(tester, block(language), thisDevice: 'Sanjay’s iPhone');
+        await tester.pump();
+        expect(find.text('Change language'), findsNothing);
+        expect(
+          find.text(
+            'The sound is kept on Sanjay’s MacBook Air until Sun\u00A07\u00A0Feb',
+          ),
+          findsOneWidget,
+        );
+      });
+    });
+
+    testWidgets('its sound deleted before it was written down: says so, '
+        'and offers nothing that needs it', (tester) async {
+      final ref = _ref(
+        stage: MeetingNoteStage.soundGone,
+        words: false,
+        soundUntil: _until,
+      );
+      for (final device in [_device, 'Sanjay’s iPhone']) {
+        await pump(tester, block(ref), thisDevice: device);
+        await tester.pump();
+        expect(
+          find.text(
+            'The sound was deleted after 30 days, before it could be written down',
+          ),
+          findsOneWidget,
+        );
+        for (final offer in [
+          'Change language',
+          'Write it down in English',
+          'Try again',
+          'Set up',
+        ]) {
+          expect(find.text(offer), findsNothing, reason: offer);
+        }
+        expect(find.byKey(const ValueKey('meeting-sound-kept')), findsNothing);
+      }
+      expect(
+        meetingSoundGone(
+          _ref(
+            stage: MeetingNoteStage.soundGone,
+            soundUntil: DateTime(
+              2027,
+              1,
+              8,
+              10,
+              15,
+            ).add(const Duration(days: 7)).millisecondsSinceEpoch,
+          ),
+        ),
+        'The sound was deleted after 7 days, before it could be written down',
+      );
+    });
+
     testWidgets('Recording · 42 min opens what was said', (tester) async {
       final opened = await pump(
         tester,
@@ -478,6 +632,54 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('The sound is kept on Studio iMac.'), findsOneWidget);
       expect(backend.plays, 0);
+    });
+
+    testWidgets('its sound deleted before it was written down: says so, '
+        'here and elsewhere', (tester) async {
+      for (final device in [_device, 'Studio iMac']) {
+        await pump(
+          tester,
+          panel(
+            _ref(
+              stage: MeetingNoteStage.soundGone,
+              words: false,
+              soundUntil: _until,
+              device: device,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.text('The sound was kept 30 days and is gone now.'),
+          findsOneWidget,
+          reason: device,
+        );
+        expect(backend.plays, 0);
+      }
+    });
+
+    testWidgets('waiting on another computer, says until when its sound is '
+        'kept there', (tester) async {
+      await withClock(Clock.fixed(DateTime(2027, 1, 8, 11)), () async {
+        await pump(
+          tester,
+          panel(
+            _ref(
+              stage: MeetingNoteStage.needsSpeech,
+              words: false,
+              device: 'Studio iMac',
+              soundUntil: _until,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.text(
+            'The sound is kept on Studio iMac until Sun\u00A07\u00A0Feb.',
+          ),
+          findsOneWidget,
+        );
+      });
     });
 
     testWidgets('plays from a line, in meeting time', (tester) async {

@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:io' show Directory, File;
-import 'dart:ui' show AppExitResponse;
+import 'dart:ui' show AppExitResponse, PlatformDispatcher;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -40,6 +40,7 @@ import 'meetings/linux_meeting_audio.dart';
 import 'meetings/meeting_audio.dart';
 import 'meetings/meeting_control.dart';
 import 'meetings/meeting_folder.dart';
+import 'meetings/meeting_language.dart';
 import 'meetings/meeting_notes.dart';
 import 'meetings/meeting_placement.dart';
 import 'meetings/meeting_outline.dart';
@@ -364,6 +365,9 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   /// calls: only on a Mac and on Windows, the computers that record meetings
   /// so far.
   MeetingPrefs? _meetingPrefs;
+
+  /// Lets the sound go on its day while the app stays open.
+  Timer? _soundSweep;
   MeetingAudio? _meetingAudio;
   StreamSubscription<CallChange>? _meetingCalls;
   CallSense? _meetingSense;
@@ -454,6 +458,10 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   /// Just the device half, for the same reason [_deviceSummarizer] is kept:
   /// settings has to say whether this machine can do it, and why not.
   DeviceTranscriber? _deviceTranscriber;
+
+  /// Whether this computer can write meetings down in the language chosen
+  /// in Settings › Voice, with the device half held to another.
+  MeetingLanguage? _meetingLanguage;
 
   /// Online speech to text, which Settings routes voice notes to and Kapy AI
   /// writes an attached audio file out with while Settings has it on.
@@ -685,6 +693,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
         calculator: () => _engines?.engine,
         deviceId: () => widget.account?.deviceId ?? '',
         talkLanguage: () => _voicePrefs?.language,
+        firstWeekday: () => _weekStart,
       );
     }
     final ai = _kapyAi;
@@ -723,6 +732,15 @@ class _KapyNotesAppState extends State<KapyNotesApp>
         language: () => _voicePrefs?.language,
       ),
     ]);
+    final models = _localModels!;
+    _meetingLanguage = MeetingLanguage(
+      chosen: () => _voicePrefs?.language,
+      transcriberIn: (language) => DeviceTranscriber([
+        AppleTranscriber(language: () => language),
+        SherpaTranscriber(models: models, language: () => language),
+      ]),
+      own: () => PlatformDispatcher.instance.locale.languageCode,
+    );
     _cloudAccess = CloudAccess(
       prefs: _voicePrefs!,
       device: _deviceTranscriber!,
@@ -1141,6 +1159,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
         PlatformMeetingAudio() => audio.microphoneRefused,
         _ => null,
       },
+      languageGap: () async => await _meetingLanguage?.gap(),
       meetingNow: () async {
         final now = DateTime.now();
         return meetingOn(
@@ -1176,6 +1195,8 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       ai: _meetingAi,
       device: () => _meetingDevice,
       folders: _meetingsFolder,
+      language: _meetingLanguage,
+      keepSound: () => prefs.keepSound,
     );
     control.addListener(
       () => _recordedMeeting = switch (control.face) {
@@ -1191,12 +1212,23 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     widget.desktopIntegration?.summonInstead = _openReadyMeeting;
     recorder.addListener(() => _onMeetingRecorder(recorder, writer));
     _localModels?.addListener(() => unawaited(writer.drain()));
+    _voicePrefs?.addListener(() {
+      unawaited(writer.drain());
+      control.recheckLanguage();
+    });
+    // A note waiting to be written down says until when its sound is kept,
+    // and a shorter keep takes the sound it no longer keeps at once.
+    var keep = prefs.keepSound;
+    prefs.addListener(() {
+      if (prefs.keepSound == keep) return;
+      keep = prefs.keepSound;
+      unawaited(_sweepMeetingSound().then((_) => writer.drain()));
+    });
     _followMeetingLimit();
     widget.account?.addListener(_followMeetingLimit);
     setState(() {});
     await recorder.init();
     if (!mounted) return;
-    final folder = await _meetingsFolder();
     for (final tracks in await recorder.recover()) {
       unawaited(
         writer.add(
@@ -1210,10 +1242,12 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     // What a note says is still being written is picked up once the notes
     // are read.
     unawaited(Future(() => _hydration).then((_) => writer.placerReady()));
-    await MeetingFolder.sweepSound(
-      folder,
-      prefs.keepSound,
-      now: DateTime.now(),
+    await _sweepMeetingSound();
+    // A computer left running for days still lets the sound go on its day.
+    _soundSweep?.cancel();
+    _soundSweep = Timer.periodic(
+      const Duration(hours: 1),
+      (_) => unawaited(_sweepMeetingSound()),
     );
     // The launch's sweep may have run before there was a writer to ask.
     final hydration = _hydration;
@@ -1428,6 +1462,23 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     return engine == null ? null : (engine: engine, model: model);
   }
 
+  /// Deletes the sound Settings › Meetings › Keep the sound no longer keeps,
+  /// and lets a note that waited for it say so.
+  Future<void> _sweepMeetingSound() async {
+    final prefs = _meetingPrefs;
+    if (prefs == null) return;
+    try {
+      final swept = await MeetingFolder.sweepSound(
+        await _meetingsFolder(),
+        prefs.keepSound,
+        now: DateTime.now(),
+      );
+      if (swept > 0 && mounted) unawaited(_meetingNotes?.drain());
+    } catch (error) {
+      debugPrint('KapyNotes: meeting sound not swept: ${error.runtimeType}');
+    }
+  }
+
   static Future<Directory> _meetingsFolder() async =>
       Directory('${(await getApplicationSupportDirectory()).path}/meetings');
 
@@ -1441,6 +1492,14 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     final settings = microphoneSettingsUrl();
     if (settings == null) return;
     unawaited(launchUrl(settings, mode: LaunchMode.externalApplication));
+  }
+
+  void _openSpeechLanguage() {
+    final integration = widget.desktopIntegration;
+    if (integration == null) return;
+    unawaited(
+      integration.openInWindow((window) => window.openSpeechLanguage()),
+    );
   }
 
   void _openMeetingNotes(CalendarEvent meeting) {
@@ -1558,6 +1617,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
 
   @override
   void dispose() {
+    _soundSweep?.cancel();
     AppWeight.mode = ThemeMode.system;
     WidgetsBinding.instance.removeObserver(this);
     RegionTime.current.removeListener(_redrawTimes);
@@ -1929,6 +1989,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
               onEditLine: _editMeetingLine,
               onOpenNotes: _openMeetingNotes,
               onMicrophoneSettings: _openMicrophoneSettings,
+              onLanguageSettings: _openSpeechLanguage,
               onOpenNote: _openMeetingNote,
               increaseContrast: () =>
                   widget.prefs.increaseContrast ?? _systemAsksForContrast,

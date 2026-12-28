@@ -34,6 +34,7 @@ import '../../calc/keyword_help.dart';
 import '../../crdt/text_diff.dart';
 import '../../crdt/text_merge.dart';
 import '../../core/editor_font.dart';
+import '../../core/haptics.dart';
 import '../../core/note_link.dart';
 import '../../core/platform.dart';
 import '../../core/platform_spell_check.dart';
@@ -590,7 +591,9 @@ class NoteEditorState extends State<NoteEditor>
   bool _windowMovedSinceKeyboardRequest = false;
 
   /// Whether the soft keyboard was up the last time the window was measured,
-  /// which is what turns a metrics change into "the keyboard just went".
+  /// which is what turns a metrics change into "the keyboard just went". A
+  /// note opened under a keyboard already up measures it as it opens, so the
+  /// format bar goes with that keyboard too.
   bool _keyboardWasUp = false;
 
   /// How long the keyboard must stay down before the editor takes it as
@@ -710,7 +713,12 @@ class NoteEditorState extends State<NoteEditor>
   /// A right-click selects the word under it on macOS, and that selection
   /// is for the menu it opens, not for the bubble.
   bool _rightClicked = false;
-  Timer? _pasteOfferTimer;
+
+  /// The selection was last made from the keyboard, with Select All or a
+  /// held Shift and the arrows: it is mostly for copying or deleting, so it
+  /// brings no bubble. A press of the pointer makes it the pointer's again.
+  bool _keyedSelection = false;
+  Timer? _caretMenuTimer;
 
   /// How many of the editor's edit menus are on screen. A count rather than a
   /// flag: a menu shown again can mount before the one it replaces goes.
@@ -1059,6 +1067,7 @@ class NoteEditorState extends State<NoteEditor>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _keyboardWasUp = _keyboardInset > 0;
     _controller.palette = context.palette;
     final locale =
         Localizations.maybeLocaleOf(context) ??
@@ -1101,7 +1110,7 @@ class NoteEditorState extends State<NoteEditor>
     _keyboardGoneTimer?.cancel();
     _keyboardSettleTimer?.cancel();
     _selectionToolbarTimer?.cancel();
-    _pasteOfferTimer?.cancel();
+    _caretMenuTimer?.cancel();
     _keywordHoverTimer?.cancel();
     _kapyPeekIdleTimer?.cancel();
     _dismissKapyPeek();
@@ -1266,6 +1275,18 @@ class NoteEditorState extends State<NoteEditor>
     _focusNode.requestFocus();
     _recordKapyPeekActivity();
     _scheduleKeyboardRetry();
+  }
+
+  /// Puts the caret at [offset] and scrolls it to the middle of the note,
+  /// unless it shows already, as the find does a match: a note opened at the
+  /// words Quick find found, or at a task's line.
+  void showCaretAt(int offset) {
+    if (!mounted) return;
+    final at = offset.clamp(0, _controller.text.length);
+    if (!widget.readOnly) {
+      _controller.selection = TextSelection.collapsed(offset: at);
+    }
+    _reveal(at, () => mounted);
   }
 
   /// Lets go of the keyboard, and of the one a closing menu is about to hand
@@ -1802,7 +1823,7 @@ class NoteEditorState extends State<NoteEditor>
     }
     _markdownQuiet = true;
     // Typing straight after a tap is writing, not asking to paste.
-    _pasteOfferTimer?.cancel();
+    _caretMenuTimer?.cancel();
 
     // The text moved under the panel, so the rect it is pinned to no longer
     // describes the link.
@@ -3538,7 +3559,7 @@ class NoteEditorState extends State<NoteEditor>
     ContextMenuController.removeAny();
     _cardDrag = _CardDrag(line, lift);
     GestureBinding.instance.pointerRouter.addRoute(lift.pointer, _followCard);
-    unawaited(HapticFeedback.mediumImpact());
+    Haptics.pickedUp();
     overlay.insert(_cardLayer = OverlayEntry(builder: _cardDragLayer));
     _placeCard();
   }
@@ -3583,7 +3604,7 @@ class NoteEditorState extends State<NoteEditor>
           : gap;
       if (next != drag.gap) {
         drag.gap = next;
-        if (next != null) unawaited(HapticFeedback.selectionClick());
+        if (next != null) Haptics.movedOver();
       }
       _scrollForCard(y, box.size.height);
     }
@@ -3648,7 +3669,9 @@ class NoteEditorState extends State<NoteEditor>
       return;
     }
     final gap = drag.gap;
-    if (gap != null) _moveCard(drag.line, gap);
+    if (gap == null) return;
+    _moveCard(drag.line, gap);
+    Haptics.dropped();
   }
 
   void _releaseCardDrag() {
@@ -3779,6 +3802,16 @@ class NoteEditorState extends State<NoteEditor>
   /// where a title would be.
   bool get _opensWithTable =>
       markdownTableAt(_controller.markdownFor(_controller.text), 0)?.start == 0;
+
+  /// Whether the note's first line is a table's header or the start of a
+  /// block drawn behind its text, a code block's panel, a quote's bar or a
+  /// rule: the page draws it where a title would be, so the meta row stands
+  /// above it rather than in it (KAP-1042).
+  bool get _opensWithBlock {
+    final markdown = _controller.markdownFor(_controller.text);
+    return markdown.blocks.firstOrNull?.start == 0 ||
+        markdownTableAt(markdown, 0)?.start == 0;
+  }
 
   /// Whether the note opens with cards, or with an empty line over them:
   /// where its title goes, which says so until it is written.
@@ -5387,7 +5420,15 @@ class NoteEditorState extends State<NoteEditor>
         _selectionBubble.handleKeyEvent(event)) {
       return KeyEventResult.handled;
     }
-    if (event is KeyDownEvent) _rightClicked = false;
+    if (event is KeyDownEvent) {
+      _rightClicked = false;
+      final keys = HardwareKeyboard.instance;
+      if (_selectionKeys.contains(event.logicalKey) ||
+          (event.logicalKey == LogicalKeyboardKey.keyA &&
+              (keys.isMetaPressed || keys.isControlPressed))) {
+        _keyedSelection = true;
+      }
+    }
     // Link is only bound while words are selected; everywhere else its keys
     // are left for whatever else wants them.
     final selection = _controller.selection;
@@ -5652,6 +5693,7 @@ class NoteEditorState extends State<NoteEditor>
     _recordKapyPeekActivity();
     _selectionBubble.hide();
     _rightClicked = event.buttons & kSecondaryButton != 0;
+    _keyedSelection = false;
     if (_rightClicked) {
       // The table controls open the table's menu for a right-click on its
       // grid.
@@ -5663,7 +5705,7 @@ class NoteEditorState extends State<NoteEditor>
     _prefetchCorrectionsAt(event.position);
     // A new press is a new gesture — a second tap, a drag, a scroll — and
     // whatever the last tap was about to offer is no longer the question.
-    _pasteOfferTimer?.cancel();
+    _caretMenuTimer?.cancel();
     final touch =
         event.kind == PointerDeviceKind.touch && !AppPlatform.hasPointer;
     _pointerDownDetails[event.pointer] = _PointerDownDetails(
@@ -5672,6 +5714,7 @@ class NoteEditorState extends State<NoteEditor>
       wasPrimary: event.buttons & kPrimaryButton != 0,
       wasTouch: touch,
       menuWasOpen: touch && _editMenus > 0,
+      wasFocused: _focusNode.hasFocus,
       selection: _controller.selection,
       text: _controller.text,
     );
@@ -5952,7 +5995,7 @@ class NoteEditorState extends State<NoteEditor>
     if (_tableControls.claims(down.position)) return;
 
     if (_clickedBelowWriting(field, event.position)) {
-      _offerPasteAfterTap(down);
+      _offerMenuOnCaretTap(down);
       return;
     }
 
@@ -5974,15 +6017,16 @@ class NoteEditorState extends State<NoteEditor>
         task != null &&
         !task.checked &&
         _tickedRepeat(task.box)) {
-      _focusNode.requestFocus();
+      _focusAfterTick(field, down);
       _celebrateCheck(field, event.position);
       return;
     }
     if (!widget.readOnly && task != null) {
       _nextInsertedFormats = const {};
       _controller.value = toggleMarkdownTask(unmoved, task.box);
-      _focusNode.requestFocus();
+      _focusAfterTick(field, down);
       if (!task.checked) _celebrateCheck(field, event.position);
+      if (task.checked) Haptics.unticked();
       return;
     }
     final checkboxStart = _checkboxAt(field, event.position, offset);
@@ -5993,15 +6037,16 @@ class NoteEditorState extends State<NoteEditor>
         checkboxStart,
       );
       if (wasUnchecked && _tickedRepeat(checkboxStart)) {
-        _focusNode.requestFocus();
+        _focusAfterTick(field, down);
         _celebrateCheck(field, event.position);
         return;
       }
       _controller.value = toggleCheckboxAt(unmoved, checkboxStart);
-      _focusNode.requestFocus();
+      _focusAfterTick(field, down);
       // Only on the way in. Unticking something is a correction, and a
       // correction that throws confetti is mocking you.
       if (wasUnchecked) _celebrateCheck(field, event.position);
+      if (!wasUnchecked) Haptics.unticked();
       return;
     }
 
@@ -6027,57 +6072,56 @@ class NoteEditorState extends State<NoteEditor>
       _showKeywordTooltip(keyword);
       return;
     }
-    _offerPasteAfterTap(down);
+    _offerMenuOnCaretTap(down);
   }
 
-  /// Offers Paste after a plain tap on a phone, when there is something to
-  /// paste.
+  /// After a tap that ticked a box: the note keeps the focus, or takes it for
+  /// a mouse, but a finger's tick on a note being read leaves the keyboard
+  /// down and the caret where it was.
+  void _focusAfterTick(NoteFieldState field, _PointerDownDetails down) {
+    if (down.wasTouch && !_focusNode.hasFocus) {
+      field.passOverTap();
+      return;
+    }
+    _focusNode.requestFocus();
+  }
+
+  /// Brings up the edit menu for a finger's second tap on the caret, where
+  /// it already was, as iOS does and Android does from its handle.
   ///
-  /// Neither platform does on its own. Android hides its menu on every tap,
-  /// and iOS opens one only for a second tap landing exactly on the caret, so
-  /// Paste was a press-and-hold nobody finds. Only a tap that did nothing
-  /// else arrives here: one that ticked a box, opened a link's panel or
-  /// explained a calculator word has already been answered.
+  /// A plain tap only places the caret, and the menu stays away until asked
+  /// for: by this second tap, or by a press-and-hold. Only a tap that did
+  /// nothing else arrives here: one that ticked a box, opened a link's panel
+  /// or explained a calculator word has already been answered.
   ///
-  /// It waits out a double tap, which selects a word instead, and asks the
-  /// clipboard before showing anything, since a menu offering Paste with
-  /// nothing to paste is only in the way. A tap on the caret while the menu is
-  /// open puts it away, and so does a tap that ends a selection; a tap
-  /// anywhere else brings it to the new caret.
-  void _offerPasteAfterTap(_PointerDownDetails down) {
-    _pasteOfferTimer?.cancel();
-    if (widget.readOnly || !down.wasTouch) return;
+  /// It waits out a double tap, which selects a word instead. A tap while the
+  /// menu is open puts it away.
+  void _offerMenuOnCaretTap(_PointerDownDetails down) {
+    _caretMenuTimer?.cancel();
     final before = down.selection;
-    if (down.menuWasOpen && before.isValid && !before.isCollapsed) return;
-    final putAwayAt = down.menuWasOpen ? before : null;
-    _pasteOfferTimer = Timer(
-      kDoubleTapTimeout,
-      () => unawaited(_showPasteOffer(putAwayAt: putAwayAt)),
-    );
+    if (widget.readOnly ||
+        !down.wasTouch ||
+        !down.wasFocused ||
+        down.menuWasOpen ||
+        !before.isValid ||
+        !before.isCollapsed) {
+      return;
+    }
+    _caretMenuTimer = Timer(kDoubleTapTimeout, () => _showCaretMenu(before));
   }
 
-  Future<void> _showPasteOffer({TextSelection? putAwayAt}) async {
+  void _showCaretMenu(TextSelection before) {
     final field = _field;
     final caret = _controller.selection;
     if (!mounted ||
         field == null ||
         !_focusNode.hasFocus ||
-        !caret.isValid ||
         !caret.isCollapsed ||
-        (putAwayAt != null && caret.baseOffset == putAwayAt.baseOffset)) {
-      return;
-    }
-    final text = _controller.text;
-    await field.clipboardStatus.update();
-    if (!mounted ||
-        !_focusNode.hasFocus ||
-        _controller.text != text ||
-        _controller.selection != caret ||
-        field.clipboardStatus.value != ClipboardStatus.pasteable) {
+        caret.baseOffset != before.baseOffset) {
       return;
     }
     // Does nothing when the menu is already up, as it is when iOS opened its
-    // own for a tap on the caret.
+    // own for the same tap.
     field.showToolbar();
   }
 
@@ -6096,6 +6140,7 @@ class NoteEditorState extends State<NoteEditor>
   /// than ticking a single stray item.
   void _celebrateCheck(NoteFieldState field, Offset tapPosition) {
     if (!mounted) return;
+    Haptics.ticked();
     final checklist = _checklist();
     final finale = checklist.done == checklist.total && checklist.total >= 2;
     Celebrate.at(context, tapPosition);
@@ -7288,8 +7333,8 @@ class NoteEditorState extends State<NoteEditor>
   };
 
   /// Formatting appears once a selection settles, so a drag across a
-  /// paragraph never flickers it: the bubble where there is a pointer, the
-  /// platform's toolbar on a phone.
+  /// paragraph never flickers it: the bubble where there is a pointer, for a
+  /// selection the pointer made, and the platform's toolbar on a phone.
   void _scheduleSelectionToolbar(TextSelection selection) {
     _selectionToolbarTimer?.cancel();
     _selectionBubble.hide();
@@ -7303,7 +7348,7 @@ class NoteEditorState extends State<NoteEditor>
         return;
       }
       if (AppPlatform.hasPointer) {
-        if (!_rightClicked) _showSelectionBubble();
+        if (!_rightClicked && !_keyedSelection) _showSelectionBubble();
       } else {
         _field?.showToolbar();
       }
@@ -9796,7 +9841,7 @@ class NoteEditorState extends State<NoteEditor>
     }
     if (words.trim().isEmpty ||
         pictures.any((offset) => offset < end) ||
-        _opensWithTable) {
+        _opensWithBlock) {
       _titleKey = null;
       return _title = null;
     }
@@ -10008,7 +10053,7 @@ class NoteEditorState extends State<NoteEditor>
   );
 
   /// The meta row, [top] below the top of the writing: under the title, or
-  /// above a table the note opens with. Scrolled with the text it belongs to.
+  /// above a table, code block, quote or rule the note opens with. Scrolled with the text it belongs to.
   /// An untitled note's name where its title is, over the "New Note" the
   /// field leaves unpainted, as a placeholder that reads as one: the name
   /// its tab shows, or "New Note" with nothing under it. A screen reader
@@ -10717,9 +10762,10 @@ class NoteEditorState extends State<NoteEditor>
       editorScale: widget.editorTextScale,
     );
     final textScaler = MediaQuery.textScalerOf(context);
-    // A note that opens with a table has no title line for the meta row to
-    // sit under, so it gets a room of its own above the table, under the
-    // name its tab shows: its header row's words (KAP-897).
+    // A note that opens with a table, a code block, a quote or a rule has no
+    // title line for the meta row to sit under, so it gets a room of its own
+    // above it (KAP-1042); a table's under the name its tab shows, its header
+    // row's words (KAP-897).
     final tableName = _opensWithTable ? Note.tableName(_controller.text) : null;
     final tableNameRow = tableName == null
         ? 0.0
@@ -10727,7 +10773,7 @@ class NoteEditorState extends State<NoteEditor>
     final metaGap = textScaler.scale(
       EditorMetrics.metaGap * widget.editorTextScale,
     );
-    final metaAbove = _opensWithTable
+    final metaAbove = _opensWithBlock
         ? tableNameRow +
               _titleRoom(textScaler) -
               (tableName == null ? metaGap : 0)
@@ -11888,6 +11934,7 @@ class _PointerDownDetails {
     required this.wasPrimary,
     required this.wasTouch,
     required this.menuWasOpen,
+    required this.wasFocused,
     required this.selection,
     required this.text,
   });
@@ -11902,6 +11949,10 @@ class _PointerDownDetails {
   /// Whether the edit menu was showing when the press began, which is what
   /// makes a tap on the caret put it away rather than bring it back.
   final bool menuWasOpen;
+
+  /// Whether the note had the caret when the press began, so a tap there can
+  /// be a second tap on it rather than the one that put it there.
+  final bool wasFocused;
 
   /// The selection the press began with.
   final TextSelection selection;
@@ -12473,11 +12524,7 @@ class _DailySeparatorFormatter extends TextInputFormatter {
     }
 
     final separated = pendingSeparatorLine == null
-        ? DailySeparator.append(
-            value.text,
-            previousEdit,
-            displayTime: displayTime,
-          )
+        ? DailySeparator.append(value.text, editedAt, displayTime: displayTime)
         : DailySeparator.appendLine(value.text, pendingSeparatorLine);
     _pendingSeparatorLine = null;
     if (separated == value.text) return value;
@@ -12525,7 +12572,7 @@ class _DailySeparatorFormatter extends TextInputFormatter {
     final separated = pendingSeparatorLine == null
         ? DailySeparator.append(
             oldValue.text,
-            previousEdit,
+            editedAt,
             displayTime: displayTime,
           )
         : DailySeparator.appendLine(oldValue.text, pendingSeparatorLine);

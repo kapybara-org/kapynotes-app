@@ -160,6 +160,63 @@ void main() {
     expect(TagDots.widthFor(2), 16);
   });
 
+  for (final pointer in [true, false]) {
+    testWidgets(
+      pointer
+          ? 'with a pointer, resting on the dots names every tag, and a tag '
+                'with no colour is a grey dot, not a ring like the to-do pie'
+          : 'on a phone a tag with no colour stays a ring, with no tooltip',
+      (tester) async {
+        AppPlatform.debugTargetPlatformOverride = pointer
+            ? TargetPlatform.macOS
+            : TargetPlatform.iOS;
+        addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: KapyTheme.dark(),
+            home: const Center(
+              child: TagDots(
+                tags: [
+                  travel,
+                  (name: 'Ideas', colour: null),
+                  money,
+                  (name: 'Work', colour: TagColour.mustard),
+                ],
+              ),
+            ),
+          ),
+        );
+
+        final plain = tester
+            .widgetList<TagDot>(find.byType(TagDot))
+            .elementAt(1);
+        final box =
+            tester
+                    .widget<Container>(
+                      find.descendant(
+                        of: find.byWidget(plain),
+                        matching: find.byType(Container),
+                      ),
+                    )
+                    .decoration!
+                as BoxDecoration;
+        final palette = KapyTheme.dark().extension<CalcPalette>()!;
+        if (pointer) {
+          expect(box.border, isNull);
+          expect(box.color, palette.textMuted);
+          expect(
+            tester.widget<Tooltip>(find.byType(Tooltip)).message,
+            'Tagged: Travel, Ideas, Money, Work',
+          );
+        } else {
+          expect(box.border, isNotNull);
+          expect(box.color, isNull);
+          expect(find.byType(Tooltip), findsNothing);
+        }
+      },
+    );
+  }
+
   testWidgets('a phone row with three tags shows two dots 5 apart, 17 wide', (
     tester,
   ) async {

@@ -33,13 +33,19 @@ sealed class KapyAskOutcome {
 class KapyAskQuestion extends KapyAskOutcome {
   const KapyAskQuestion(
     this.text, {
-    this.noteId,
+    this.onScreen,
+    this.pick,
     this.period,
     this.attached = const [],
   });
 
   final String text;
-  final String? noteId;
+
+  /// The note open behind the box, which nothing tags.
+  final String? onScreen;
+
+  /// The note a suggestion is about, read as one picked with @ is.
+  final String? pick;
   final RecapPeriod? period;
   final List<KapyAttachment> attached;
 }
@@ -50,7 +56,7 @@ class KapyAskChats extends KapyAskOutcome {
 }
 
 /// Talk, in Ask's slot while nothing is typed: a talk with Kapy, about the
-/// box's note when it has one.
+/// note open behind the box when there is one.
 class KapyAskTalk extends KapyAskOutcome {
   const KapyAskTalk({this.noteId});
 
@@ -839,9 +845,11 @@ typedef KapyAskPeriod = ({RecapPeriod period, String label});
 /// With [kapyAi] null or off the box only searches: no suggestions, no
 /// Chats, no model or attaching, and return opens the first match. [listen]
 /// starts the mic as it opens. [viewLabel] names the page's filters, View or
-/// Filter, with none where it has none. From a note, [note] is attached, and
-/// from a recap its [period]: the box asks about it, and finds nothing until
-/// its chip is taken off. [words] are what its field opens with.
+/// Filter, with none where it has none. From a note, [note] is the note open
+/// behind it, which nothing tags: a question reads it first when it is about
+/// it, and a change goes to it. From a recap, its [period]: the box asks
+/// about it, and finds nothing until its chip is taken off. [words] are what
+/// its field opens with.
 Future<KapyAskOutcome?> showKapyAskBox(
   BuildContext context, {
   required KapyAi? kapyAi,
@@ -858,6 +866,7 @@ Future<KapyAskOutcome?> showKapyAskBox(
   Future<void> Function()? onUpgrade,
   KapyFilesToNote? onFilesToNote,
   ValueChanged<String>? onOpenNote,
+  ValueChanged<String>? onWordsLeft,
   bool talks = false,
 }) {
   final navigator = Navigator.of(context, rootNavigator: true);
@@ -882,6 +891,7 @@ Future<KapyAskOutcome?> showKapyAskBox(
         onUpgrade: onUpgrade,
         onFilesToNote: onFilesToNote,
         onOpenNote: onOpenNote,
+        onWordsLeft: onWordsLeft,
         talks: talks,
         onDone: (outcome) => Navigator.of(context).pop(outcome),
       ),
@@ -961,6 +971,7 @@ class KapyAskBox extends StatefulWidget {
     this.onUpgrade,
     this.onFilesToNote,
     this.onOpenNote,
+    this.onWordsLeft,
     this.talks = false,
   });
 
@@ -974,8 +985,8 @@ class KapyAskBox extends StatefulWidget {
   final DictationController? dictation;
   final bool listen;
 
-  /// The note the box was opened from, which questions are about until its
-  /// chip's × takes it off.
+  /// The note open behind the box, which questions read first when they are
+  /// about it.
   final KapyNamedNote? note;
 
   /// From a recap's Ask Kapy AI, the period questions are about until its
@@ -993,6 +1004,11 @@ class KapyAskBox extends StatefulWidget {
   final KapyFilesToNote? onFilesToNote;
   final ValueChanged<String>? onOpenNote;
 
+  /// What the field holds as the box goes, for [words] the next time it
+  /// opens: empty once they were used, by a question sent or a note opened,
+  /// so only words put away unused come back.
+  final ValueChanged<String>? onWordsLeft;
+
   /// Closes the box with what was chosen, or null to put it away.
   final ValueChanged<KapyAskOutcome?> onDone;
 
@@ -1007,10 +1023,8 @@ class _KapyAskBoxState extends State<KapyAskBox> {
   final _matches = KapyAskMatches();
   bool _picking = false;
   bool _done = false;
+  bool _used = false;
   bool _offline = false;
-  late KapyNamedNote? _note = widget.kapyAi?.enabled ?? false
-      ? widget.note
-      : null;
   late KapyAskPeriod? _period = widget.kapyAi?.enabled ?? false
       ? widget.period
       : null;
@@ -1023,7 +1037,10 @@ class _KapyAskBoxState extends State<KapyAskBox> {
       : label;
 
   /// Whether a chip says what the box asks about, so it finds nothing.
-  bool get _about => _note != null || _period != null;
+  bool get _about => _period != null;
+
+  /// The note open behind the box, while Kapy AI is on.
+  KapyNamedNote? get _note => _ai == null ? null : widget.note;
 
   KapyAi? get _ai => widget.kapyAi?.enabled ?? false ? widget.kapyAi : null;
 
@@ -1056,6 +1073,7 @@ class _KapyAskBoxState extends State<KapyAskBox> {
 
   @override
   void dispose() {
+    widget.onWordsLeft?.call(_used ? '' : _field.text);
     _field.dispose();
     _focus.dispose();
     _attachments.dispose();
@@ -1070,6 +1088,7 @@ class _KapyAskBoxState extends State<KapyAskBox> {
   void _close([KapyAskOutcome? outcome]) {
     if (_done) return;
     _done = true;
+    _used = outcome != null;
     _focus.unfocus();
     widget.onDone(outcome);
   }
@@ -1094,7 +1113,7 @@ class _KapyAskBoxState extends State<KapyAskBox> {
     _close(
       KapyAskQuestion(
         question,
-        noteId: _period == null ? _note?.id : null,
+        onScreen: _period == null ? _note?.id : null,
         period: _period?.period,
         attached: _attachments.take(),
       ),
@@ -1104,7 +1123,8 @@ class _KapyAskBoxState extends State<KapyAskBox> {
   void _suggest(KapyPageSuggestion suggestion) => _close(
     KapyAskQuestion(
       suggestion.text,
-      noteId: suggestion.noteId ?? _note?.id,
+      onScreen: _note?.id,
+      pick: suggestion.noteId,
       period: suggestion.period,
     ),
   );
@@ -1411,25 +1431,13 @@ class _KapyAskBoxState extends State<KapyAskBox> {
                     null => null,
                   },
                 ),
-              if (_note case final note?)
+              if (_period case final period?)
                 Align(
                   alignment: Alignment.centerLeft,
                   child: Padding(
                     padding: const EdgeInsets.only(bottom: 8),
-                    child: _NoteChip(
-                      title: note.title,
-                      onRemove: () => setState(() => _note = null),
-                    ),
-                  ),
-                )
-              else if (_period case final period?)
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: _NoteChip(
+                    child: _PeriodChip(
                       title: period.label,
-                      period: true,
                       onRemove: () => setState(() => _period = null),
                     ),
                   ),
@@ -1459,8 +1467,8 @@ class _KapyAskBoxState extends State<KapyAskBox> {
                       touch: true,
                     ),
                     decoration: InputDecoration.collapsed(
-                      hintText: _note != null
-                          ? 'Ask about this note'
+                      hintText: _period == null && _note != null
+                          ? kapyAiHintBesideNote
                           : _period != null
                           ? 'Ask about ${_spoken(_period!.label)}'
                           : ai != null && _attachments.files.isNotEmpty
@@ -1635,24 +1643,18 @@ class _FadingScrollState extends State<_FadingScroll> {
   }
 }
 
-/// The note or the recap's period the box asks about, with the × that takes
-/// it off.
-class _NoteChip extends StatelessWidget {
-  const _NoteChip({
-    required this.title,
-    required this.onRemove,
-    this.period = false,
-  });
+/// The recap's period the box asks about, with the × that takes it off.
+class _PeriodChip extends StatelessWidget {
+  const _PeriodChip({required this.title, required this.onRemove});
 
   final String title;
   final VoidCallback onRemove;
-  final bool period;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     return Container(
-      key: ValueKey(period ? 'kapy-ask-period' : 'kapy-ask-note'),
+      key: const ValueKey('kapy-ask-period'),
       height: 30,
       padding: const EdgeInsets.only(left: 10),
       decoration: BoxDecoration(
@@ -1663,7 +1665,7 @@ class _NoteChip extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           KapyIcon(
-            period ? KapyIcons.calendarDateOutlined : KapyIcons.noteOutlined,
+            KapyIcons.calendarDateOutlined,
             size: 14,
             color: palette.textSecondary,
           ),
@@ -1685,9 +1687,7 @@ class _NoteChip extends StatelessWidget {
             excludeSemantics: true,
             onTap: onRemove,
             child: GestureDetector(
-              key: ValueKey(
-                period ? 'kapy-ask-period-remove' : 'kapy-ask-note-remove',
-              ),
+              key: const ValueKey('kapy-ask-period-remove'),
               behavior: HitTestBehavior.opaque,
               onTap: onRemove,
               child: SizedBox(

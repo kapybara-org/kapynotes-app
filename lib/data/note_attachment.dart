@@ -1356,7 +1356,12 @@ enum MeetingNoteStage {
 
   /// The computer that recorded it tried to write the words down and gave
   /// up. The sound is still kept there.
-  unwritten;
+  unwritten,
+
+  /// The sound was deleted, as Settings › Meetings › Keep the sound says,
+  /// while the words still waited to be written down from it: they never
+  /// will be. [NoteMeetingRef.soundUntil] says after how long.
+  soundGone;
 
   static MeetingNoteStage? parse(Object? raw) =>
       values.where((stage) => stage.name == raw).firstOrNull;
@@ -1572,6 +1577,8 @@ final class NoteMeetingRef extends NoteAttachmentRef {
     this.outline,
     this.stoppedQuiet = false,
     this.outlineMissed = false,
+    this.language,
+    this.soundUntil,
     super.mime = NoteVoiceRef.voiceMime,
   }) : super(bytes: 0, attachmentId: null);
 
@@ -1626,6 +1633,17 @@ final class NoteMeetingRef extends NoteAttachmentRef {
   /// to-dos couldn't be read, twice: the note offers Try again for them.
   final bool outlineMissed;
 
+  /// At [MeetingNoteStage.needsSpeech], the language chosen on the
+  /// computer that recorded it, which that computer can't write meetings
+  /// down in: ISO-639-1. Its sound waits there for another language.
+  final String? language;
+
+  /// At [MeetingNoteStage.needsSpeech], when the computer that recorded it
+  /// deletes its sound, epoch milliseconds, as its setting says; null when
+  /// it keeps the sound always. At [MeetingNoteStage.soundGone], when it
+  /// was due to go.
+  final int? soundUntil;
+
   Duration get duration => Duration(milliseconds: durationMs);
 
   /// Nothing goes up: the sound stays on the computer that recorded it.
@@ -1675,6 +1693,14 @@ final class NoteMeetingRef extends NoteAttachmentRef {
       outline: MeetingOutline.fromJson(raw['outline']),
       stoppedQuiet: raw['stoppedQuiet'] == true,
       outlineMissed: raw['outlineMissed'] == true,
+      language: switch (raw['language']) {
+        final String code when code.isNotEmpty && code.length <= 16 => code,
+        _ => null,
+      },
+      soundUntil: switch (raw['soundUntil']) {
+        final int at when at >= startedAt => at,
+        _ => null,
+      },
     );
   }
 
@@ -1688,6 +1714,8 @@ final class NoteMeetingRef extends NoteAttachmentRef {
     Object? transcript = _keep,
     Object? outline = _keep,
     bool? outlineMissed,
+    Object? language = _keep,
+    Object? soundUntil = _keep,
   }) => NoteMeetingRef(
     offset: offset ?? this.offset,
     hash: hash,
@@ -1706,6 +1734,10 @@ final class NoteMeetingRef extends NoteAttachmentRef {
         : outline as MeetingOutline?,
     stoppedQuiet: stoppedQuiet,
     outlineMissed: outlineMissed ?? this.outlineMissed,
+    language: identical(language, _keep) ? this.language : language as String?,
+    soundUntil: identical(soundUntil, _keep)
+        ? this.soundUntil
+        : soundUntil as int?,
   );
 
   @override
@@ -1729,6 +1761,8 @@ final class NoteMeetingRef extends NoteAttachmentRef {
     if (outline != null) 'outline': outline!.toJson(),
     if (stoppedQuiet) 'stoppedQuiet': true,
     if (outlineMissed) 'outlineMissed': true,
+    if (language != null) 'language': language,
+    if (soundUntil != null) 'soundUntil': soundUntil,
   };
 
   /// Constant-time in the length of the words, like [NoteVoiceRef]'s.
@@ -1745,7 +1779,9 @@ final class NoteMeetingRef extends NoteAttachmentRef {
       other.transcript == transcript &&
       other.outline == outline &&
       other.stoppedQuiet == stoppedQuiet &&
-      other.outlineMissed == outlineMissed;
+      other.outlineMissed == outlineMissed &&
+      other.language == language &&
+      other.soundUntil == soundUntil;
 
   @override
   int get hashCode => Object.hash(
@@ -1760,6 +1796,8 @@ final class NoteMeetingRef extends NoteAttachmentRef {
     outline,
     stoppedQuiet,
     outlineMissed,
+    language,
+    soundUntil,
   );
 }
 

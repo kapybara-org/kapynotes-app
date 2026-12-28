@@ -50,11 +50,12 @@ String _noteCount(int count) => switch (count) {
   _ => '$count notes',
 };
 
-/// A day as a screen reader says it: "Today, Thursday, 19 November, 3 notes".
-String _spoken(DateTime day, {required bool today, required int notes}) => [
+/// A day as a screen reader says it: "Today, Thursday, 19 November, 3 notes",
+/// with no count where [notes] isn't known.
+String _spoken(DateTime day, {required bool today, required int? notes}) => [
   if (today) 'Today',
   SidebarTimestamp.fullDay(day),
-  _noteCount(notes),
+  if (notes != null) _noteCount(notes),
 ].join(', ');
 
 /// A phone's or a regular touch layout's days: a phone note's week, or a
@@ -524,6 +525,9 @@ class _DayState extends State<_Day> {
         ],
       ),
     );
+    // Today's date sits in the orange circle the calendar's week gives it,
+    // a little past its line so the day keeps its height.
+    final todaySize = MediaQuery.textScalerOf(context).scale(16) / 16 * 26;
     final column = widget.stacked
         ? Container(
             constraints: const BoxConstraints(minHeight: _Day.phoneHeight),
@@ -540,15 +544,37 @@ class _DayState extends State<_Day> {
                     filled ? palette.textPrimary : palette.textTertiary,
                   ),
                 ),
-                Text(
-                  '${day.day}',
-                  maxLines: 1,
-                  style: _chrome(
-                    16,
-                    22,
-                    FontWeight.w500,
-                    palette.textPrimary,
-                  ).copyWith(fontFeatures: _figures),
+                Stack(
+                  alignment: Alignment.center,
+                  clipBehavior: Clip.none,
+                  children: [
+                    if (widget.today)
+                      Positioned.fill(
+                        child: OverflowBox(
+                          minWidth: todaySize,
+                          maxWidth: todaySize,
+                          minHeight: todaySize,
+                          maxHeight: todaySize,
+                          child: DecoratedBox(
+                            key: const ValueKey('day-strip-today'),
+                            decoration: BoxDecoration(
+                              color: palette.accentFill,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                        ),
+                      ),
+                    Text(
+                      '${day.day}',
+                      maxLines: 1,
+                      style: _chrome(
+                        16,
+                        22,
+                        widget.today ? FontWeight.w600 : FontWeight.w500,
+                        widget.today ? palette.onAccent : palette.textPrimary,
+                      ).copyWith(fontFeatures: _figures),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 3),
                 dotRow,
@@ -674,7 +700,7 @@ class DayPicker extends StatefulWidget {
     required this.month,
     required this.today,
     required this.filled,
-    required this.counts,
+    this.counts,
     required this.firstWeekday,
     required this.onPicked,
     this.sheet = false,
@@ -684,7 +710,10 @@ class DayPicker extends StatefulWidget {
   final DateTime month;
   final DateTime today;
   final DateTime filled;
-  final Map<DateTime, int> Function(Iterable<DateTime> days) counts;
+
+  /// How many notes each day holds, which marks the days with any; null
+  /// where the picker isn't about notes, which then names no count.
+  final Map<DateTime, int> Function(Iterable<DateTime> days)? counts;
   final int firstWeekday;
   final ValueChanged<DateTime> onPicked;
 
@@ -715,7 +744,7 @@ class _DayPickerState extends State<DayPicker> {
       for (var date = 1; date <= length; date++)
         DateTime(month.year, month.month, date),
     ];
-    final counts = widget.counts(days);
+    final counts = widget.counts?.call(days);
     final cells = <DateTime?>[
       ...List.filled((month.weekday - widget.firstWeekday) % 7, null),
       ...days,
@@ -724,7 +753,7 @@ class _DayPickerState extends State<DayPicker> {
     Widget cell(DateTime? day) {
       if (day == null) return SizedBox(width: extent, height: extent);
       final filled = day == widget.filled;
-      final notes = counts[day] ?? 0;
+      final notes = counts?[day] ?? 0;
       final (weight, color) = filled
           ? (FontWeight.w500, palette.tonalForeground)
           : day == today
@@ -768,7 +797,11 @@ class _DayPickerState extends State<DayPicker> {
         ),
         child: Semantics(
           selected: filled,
-          label: _spoken(day, today: day == today, notes: notes),
+          label: _spoken(
+            day,
+            today: day == today,
+            notes: counts == null ? null : notes,
+          ),
           excludeSemantics: true,
           child: Text('${day.day}'),
         ),
@@ -926,12 +959,13 @@ Future<DateTime?> showDayPicker(
   required int firstWeekday,
   bool sheet = false,
   String title = 'Move to another day',
+  Map<DateTime, int> Function(Iterable<DateTime> days)? counts,
 }) {
   Widget picker(BuildContext context) => DayPicker(
     month: DateTime(filled.year, filled.month),
     today: today,
     filled: filled,
-    counts: (_) => const {},
+    counts: counts,
     firstWeekday: firstWeekday,
     sheet: sheet,
     onPicked: (day) => Navigator.of(context).pop(day),
@@ -1003,15 +1037,15 @@ class DayLeads extends InheritedWidget {
 /// The page's day in the toolbar row (Liquid Glass, Final M1): "‹ Fri 21
 /// Nov ›" at rest, where ‹ and › step a day.
 ///
-/// Pointed at for [openDelay], clicked or focused, it grows leftwards from
-/// its right edge into the navigator, "Nov ⌄ ‹ Thu 20 · Fri 21 · Sat 22 ›",
-/// each day with a dot for each of its notes up to three, floating over what
-/// is beside it so nothing moves; short of room back to the row's start
-/// ([RowStart]) it takes a shorter form rather than reach under the rail or
-/// the list. "Nov ⌄" opens the month. It closes
-/// [closeDelay] after the pointer leaves it, unless the month is open or the
-/// keyboard is inside it; Escape closes it and leaves the keyboard on the
-/// date. ← and → step a day while the keyboard is on it.
+/// Clicked or focused, never merely pointed at (resting the pointer on it
+/// says what a click does), it grows leftwards from its right edge into the
+/// navigator, "Nov ⌄ ‹ Thu 20 · Fri 21 · Sat 22 ›", each day with a dot for
+/// each of its notes up to three, floating over what is beside it so nothing
+/// moves; short of room back to the row's start ([RowStart]) it takes a
+/// shorter form rather than reach under the rail or the list. "Nov ⌄" opens
+/// the month. It closes [closeDelay] after the pointer leaves it, unless the
+/// month is open or the keyboard is inside it; Escape closes it and leaves
+/// the keyboard on the date. ← and → step a day while the keyboard is on it.
 class DayNavigator extends StatefulWidget {
   const DayNavigator({
     super.key,
@@ -1036,17 +1070,37 @@ class DayNavigator extends StatefulWidget {
   final DateTime? Function(Note note)? ownDay;
   final int firstWeekday;
 
-  static const Duration openDelay = Duration(milliseconds: 120);
   static const Duration closeDelay = Duration(milliseconds: 400);
 
   /// How wide it stands at rest in [rest] form at the start of the row, in
   /// its capsule, for the widest day and month at the reader's text size.
-  static double restWidth(BuildContext context, DayRest rest) {
+  static double restWidth(BuildContext context, DayRest rest) => _widthOf(
+    context,
+    rest,
+    rest.month
+        ? const ['Wed 30 Sep', 'Wed 30 May', 'Wed 30 Mar', 'Wed 30 Nov']
+        : const ['Wed 30'],
+  );
+
+  /// How wide it stands at rest in [rest] form at the start of the row for
+  /// the day it shows now, as it is drawn.
+  double shownWidth(BuildContext context, DayRest rest) {
+    final shown = picked ?? today;
+    return _widthOf(context, rest, [
+      rest.month
+          ? '${SidebarTimestamp.weekdayAndDay(shown)} '
+                '${SidebarTimestamp.shortMonth(shown)}'
+          : SidebarTimestamp.weekdayAndDay(shown),
+    ]);
+  }
+
+  static double _widthOf(
+    BuildContext context,
+    DayRest rest,
+    List<String> labels,
+  ) {
     var label = 0.0;
-    for (final text
-        in rest.month
-            ? const ['Wed 30 Sep', 'Wed 30 May', 'Wed 30 Mar', 'Wed 30 Nov']
-            : const ['Wed 30']) {
+    for (final text in labels) {
       final painter = TextPainter(
         text: TextSpan(
           text: text,
@@ -1293,21 +1347,12 @@ class _DayNavigatorState extends State<DayNavigator> {
 
   void _enter() {
     _pointed = true;
-    if (_open) {
-      _timer?.cancel();
-      return;
-    }
     _timer?.cancel();
-    _timer = Timer(DayNavigator.openDelay, () => _setOpen(true));
   }
 
   void _exit() {
     _pointed = false;
-    if (_open) {
-      _closeSoon();
-    } else {
-      _timer?.cancel();
-    }
+    if (_open) _closeSoon();
   }
 
   void _close() {
@@ -1389,6 +1434,14 @@ class _DayNavigatorState extends State<DayNavigator> {
           onPressed: () => _step(by),
         );
 
+    Widget weekTip(Widget date, {bool live = true}) => live
+        ? Tooltip(
+            message: 'Show the week',
+            excludeFromSemantics: true,
+            child: date,
+          )
+        : date;
+
     // The date at rest; [live] false is its place-holder, with no keys.
     Widget restRow({bool live = true}) => ExcludeFocusTraversal(
       child: Row(
@@ -1401,28 +1454,31 @@ class _DayNavigatorState extends State<DayNavigator> {
               KapyIcons.chevronLeftRounded,
               -1,
             ),
-          GestureDetector(
-            key: live ? const ValueKey('day-strip-date') : null,
-            behavior: HitTestBehavior.opaque,
-            onTap: () {
-              _focus.requestFocus();
-              _setOpen(true);
-            },
-            child: MouseRegion(
-              cursor: SystemMouseCursors.click,
-              child: Container(
-                height: ChromeCapsule.inner,
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                alignment: Alignment.center,
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  style: _chrome(
-                    13,
-                    16,
-                    FontWeight.w500,
-                    palette.textPrimary,
-                  ).copyWith(fontFeatures: _figures),
+          weekTip(
+            live: live,
+            GestureDetector(
+              key: live ? const ValueKey('day-strip-date') : null,
+              behavior: HitTestBehavior.opaque,
+              onTap: () {
+                _focus.requestFocus();
+                _setOpen(true);
+              },
+              child: MouseRegion(
+                cursor: SystemMouseCursors.click,
+                child: Container(
+                  height: ChromeCapsule.inner,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  alignment: Alignment.center,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    style: _chrome(
+                      13,
+                      16,
+                      FontWeight.w500,
+                      palette.textPrimary,
+                    ).copyWith(fontFeatures: _figures),
+                  ),
                 ),
               ),
             ),
@@ -1438,28 +1494,30 @@ class _DayNavigatorState extends State<DayNavigator> {
       ),
     );
 
-    Widget inlineDay() => GestureDetector(
-      key: const ValueKey('day-strip-date'),
-      behavior: HitTestBehavior.opaque,
-      onTap: () {
-        _focus.requestFocus();
-        _setOpen(true);
-      },
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: Container(
-          height: ChromeCapsule.inner,
-          padding: const EdgeInsets.only(left: 6, right: 8),
-          alignment: Alignment.center,
-          child: Text(
-            SidebarTimestamp.dayAndDate(shown),
-            maxLines: 1,
-            style: _chrome(
-              13,
-              16,
-              FontWeight.w500,
-              palette.textPrimary,
-            ).copyWith(fontFeatures: _figures),
+    Widget inlineDay() => weekTip(
+      GestureDetector(
+        key: const ValueKey('day-strip-date'),
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          _focus.requestFocus();
+          _setOpen(true);
+        },
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: Container(
+            height: ChromeCapsule.inner,
+            padding: const EdgeInsets.only(left: 6, right: 8),
+            alignment: Alignment.center,
+            child: Text(
+              SidebarTimestamp.dayAndDate(shown),
+              maxLines: 1,
+              style: _chrome(
+                13,
+                16,
+                FontWeight.w500,
+                palette.textPrimary,
+              ).copyWith(fontFeatures: _figures),
+            ),
           ),
         ),
       ),

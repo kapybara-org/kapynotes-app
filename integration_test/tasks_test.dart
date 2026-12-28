@@ -176,7 +176,10 @@ void main() {
 
     expect(find.text('Which is more important?'), findsOneWidget);
     expect(find.byKey(const ValueKey('tasks-how-it-works')), findsOneWidget);
-    expect(find.text('Based on FVP by Mark Forster'), findsOneWidget);
+    expect(
+      find.text('Based on Final Version Perfected by Mark Forster'),
+      findsOneWidget,
+    );
     expect(find.text('2 tasks wait for their day'), findsOneWidget);
     expect(find.text('Sat 21'), findsOneWidget);
     expect(

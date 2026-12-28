@@ -12,8 +12,10 @@ import 'reminder_time.dart';
 /// task on a day without an hour reads its day and "Add a time", its ✕
 /// taking the day too (Remove from calendar); one with no day offers
 /// Today, Tomorrow and Pick a day… where [onPlan] is given, else "Add a
-/// time". A bell leads a time that reminds, crossed out while this device
-/// can't ([off]). Tapping the row opens When. Without [onTap] the row only
+/// time": in one row beside When where the three fit there, else in one
+/// row of their own under it (KAP-1051). A bell leads a time that reminds,
+/// crossed out while this device can't ([off]). Tapping the row opens
+/// When. Without [onTap] the row only
 /// reads, as in a note shared to view only. Under a time, Show in Calendar
 /// may follow.
 class TaskTimeRow extends StatelessWidget {
@@ -120,7 +122,7 @@ class TaskTimeRow extends StatelessWidget {
           child: Center(
             widthFactor: 1,
             child: Container(
-              height: phone ? 32 : 24,
+              constraints: BoxConstraints(minHeight: phone ? 32 : 24),
               padding: EdgeInsets.symmetric(horizontal: phone ? 12 : 9),
               decoration: BoxDecoration(
                 color: palette.controlBackground,
@@ -165,8 +167,7 @@ class TaskTimeRow extends StatelessWidget {
         Flexible(
           child: Text(
             reminderWhen(time.day, time.minute, today: today),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.end,
             style: words(palette.textPrimary, tabular: true),
           ),
         ),
@@ -176,8 +177,7 @@ class TaskTimeRow extends StatelessWidget {
           child: Text(
             reminderDay(day, today: today),
             key: const ValueKey('task-time-day'),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.end,
             style: words(palette.textPrimary, tabular: true),
           ),
         ),
@@ -191,31 +191,7 @@ class TaskTimeRow extends StatelessWidget {
           ),
         ],
       ],
-      (null, null) when plan != null => [
-        Flexible(
-          child: Wrap(
-            alignment: WrapAlignment.end,
-            spacing: 6,
-            children: [
-              chip(
-                const ValueKey('task-plan-today'),
-                'Today',
-                () => plan(today),
-              ),
-              chip(
-                const ValueKey('task-plan-tomorrow'),
-                'Tomorrow',
-                () => plan(tomorrow),
-              ),
-              chip(
-                const ValueKey('task-plan-pick'),
-                'Pick a day…',
-                () => plan(null),
-              ),
-            ],
-          ),
-        ),
-      ],
+      (null, null) when plan != null => const [],
       (null, null) => [
         Flexible(
           child: Text(
@@ -228,60 +204,133 @@ class TaskTimeRow extends StatelessWidget {
       ],
     };
     final placed = time != null || day != null;
-    Widget bar(Widget? trailing) => Semantics(
-      button: onTap != null,
-      child: InkWell(
-        key: const ValueKey('task-time-row'),
-        onTap: onTap,
-        child: Container(
-          constraints: BoxConstraints(minHeight: phone ? 52 : 40),
-          decoration: BoxDecoration(
-            border: Border(
-              bottom: BorderSide(
-                color: palette.pageBorder,
-                width: AppHairline.of(context),
-              ),
+    final lead = phone ? 32.0 : 26.0;
+    Widget bar(Widget? trailing, {Widget? below}) {
+      final minHeight = BoxConstraints(minHeight: phone ? 52 : 40);
+      final row = Row(
+        children: [
+          KapyIcon(
+            CalendarRowIcons.clock,
+            size: phone ? 20 : 16,
+            color: palette.textSecondary,
+          ),
+          SizedBox(width: phone ? 12 : 10),
+          Text('When', style: words(palette.textSecondary)),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                ...value,
+                if (placed && onClear != null) ...[
+                  SizedBox(width: phone ? 0 : 2),
+                  Transform.translate(
+                    offset: Offset(phone ? 8 : 2, 0),
+                    child: clear,
+                  ),
+                ],
+              ],
             ),
           ),
-          child: Row(
-            children: [
-              KapyIcon(
-                CalendarRowIcons.clock,
-                size: phone ? 20 : 16,
-                color: palette.textSecondary,
+          if (trailing != null) ...[
+            if (value.isNotEmpty) const SizedBox(width: 12),
+            trailing,
+          ],
+          if (onTap != null && !placed && plan == null) ...[
+            SizedBox(width: phone ? 6 : 4),
+            KapyIcon(
+              KapyIcons.chevronRightRounded,
+              size: phone ? 16 : 13,
+              color: palette.textTertiary,
+            ),
+          ],
+        ],
+      );
+
+      return Semantics(
+        button: onTap != null,
+        child: InkWell(
+          key: const ValueKey('task-time-row'),
+          onTap: onTap,
+          child: Container(
+            constraints: minHeight,
+            decoration: BoxDecoration(
+              border: Border(
+                bottom: BorderSide(
+                  color: palette.pageBorder,
+                  width: AppHairline.of(context),
+                ),
               ),
-              SizedBox(width: phone ? 12 : 10),
-              Text('When', style: words(palette.textSecondary)),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    ...value,
-                    if (placed && onClear != null) ...[
-                      SizedBox(width: phone ? 0 : 2),
-                      Transform.translate(
-                        offset: Offset(phone ? 8 : 2, 0),
-                        child: clear,
+            ),
+            child: below == null
+                ? row
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      ConstrainedBox(constraints: minHeight, child: row),
+                      Padding(
+                        padding: EdgeInsets.only(
+                          left: lead,
+                          bottom: phone ? 12 : 10,
+                        ),
+                        child: below,
                       ),
                     ],
-                  ],
-                ),
-              ),
-              if (trailing != null) ...[const SizedBox(width: 12), trailing],
-              if (onTap != null && !placed && plan == null) ...[
-                SizedBox(width: phone ? 6 : 4),
-                KapyIcon(
-                  KapyIcons.chevronRightRounded,
-                  size: phone ? 16 : 13,
-                  color: palette.textTertiary,
-                ),
-              ],
-            ],
+                  ),
           ),
         ),
-      ),
-    );
+      );
+    }
+
+    final scaler = MediaQuery.textScalerOf(context);
+    double width(String text, TextStyle style) {
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: style),
+        textDirection: TextDirection.ltr,
+        textScaler: scaler,
+        maxLines: 1,
+      )..layout();
+      final width = painter.width;
+      painter.dispose();
+      return width.ceilToDouble();
+    }
+
+    if (time == null && day == null && plan != null) {
+      final chips = [
+        ('task-plan-today', 'Today', today),
+        ('task-plan-tomorrow', 'Tomorrow', tomorrow),
+        ('task-plan-pick', 'Pick a day…', null),
+      ];
+      final chipStyle = TextRole.secondary.inColor(
+        palette.textPrimary,
+        weight: AppWeight.medium,
+      );
+      final needs = chips.fold(
+        6.0 * (chips.length - 1),
+        (sum, each) => sum + 2 * (phone ? 12 : 9) + width(each.$2, chipStyle),
+      );
+      final beside =
+          lead + width('When', words(palette.textSecondary)) + 12 + needs;
+      Widget all({required bool wrap}) {
+        final children = [
+          for (final (key, label, day) in chips)
+            chip(ValueKey(key), label, () => plan(day)),
+        ];
+        return wrap
+            ? Wrap(spacing: 6, runSpacing: 6, children: children)
+            : Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 6,
+                children: children,
+              );
+      }
+
+      return LayoutBuilder(
+        builder: (context, box) => beside <= box.maxWidth
+            ? bar(all(wrap: false))
+            : bar(null, below: all(wrap: needs > box.maxWidth - lead)),
+      );
+    }
     final show = onShowInCalendar;
     if (time == null || show == null) return bar(null);
     final linkStyle = TextRole.secondary.inColor(palette.textSecondary);
@@ -297,19 +346,6 @@ class TaskTimeRow extends StatelessWidget {
     );
     return LayoutBuilder(
       builder: (context, box) {
-        final scaler = MediaQuery.textScalerOf(context);
-        double width(String text, TextStyle style) {
-          final painter = TextPainter(
-            text: TextSpan(text: text, style: style),
-            textDirection: TextDirection.ltr,
-            textScaler: scaler,
-            maxLines: 1,
-          )..layout();
-          final width = painter.width;
-          painter.dispose();
-          return width.ceilToDouble();
-        }
-
         final needs =
             (phone ? 32 : 26) +
             width('When', words(palette.textSecondary)) +

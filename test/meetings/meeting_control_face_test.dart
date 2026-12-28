@@ -10,6 +10,7 @@ import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/region_time.dart';
 import 'package:kapy_notes/meetings/meeting_audio.dart';
 import 'package:kapy_notes/meetings/meeting_control.dart';
+import 'package:kapy_notes/meetings/meeting_language.dart';
 import 'package:kapy_notes/meetings/meeting_prefs.dart';
 import 'package:kapy_notes/meetings/meeting_recorder.dart';
 import 'package:kapy_notes/ui/meeting_control.dart';
@@ -54,7 +55,9 @@ void main() {
   late List<String> openedNotes;
   late int edits;
   var settings = 0;
+  var languageSettings = 0;
   CalendarEvent? meetingNow;
+  MeetingLanguageGap? gap;
 
   setUp(() {
     prefs = MeetingPrefs(MemoryLocalStore())..offerChatLine = true;
@@ -67,12 +70,15 @@ void main() {
     openedNotes = [];
     edits = 0;
     settings = 0;
+    languageSettings = 0;
     meetingNow = null;
+    gap = null;
     control = MeetingControl(
       recorder: recorder,
       prefs: prefs,
       copy: (text) async => copied.add(text),
       meetingNow: () async => meetingNow,
+      languageGap: () async => gap,
     );
   });
 
@@ -103,6 +109,7 @@ void main() {
                 onEditLine: () => edits++,
                 onOpenNotes: opened.add,
                 onMicrophoneSettings: () => settings++,
+                onLanguageSettings: () => languageSettings++,
                 onOpenNote: openedNotes.add,
               ),
             ),
@@ -153,6 +160,34 @@ void main() {
     );
     expect(find.text('Not now'), findsOneWidget);
     expect(find.text('Record'), findsOneWidget);
+  });
+
+  testWidgets('a language this Mac can\'t write down: one sentence on the '
+      'question and on the recording, each with Change language, and the '
+      'recording goes on', (tester) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    gap = (chosen: 'hi', instead: 'en');
+    recorder.value = const Asked(_zoom);
+    await pump(tester);
+    await flow(tester);
+    expect(whole(tester, 'can’t write'), 'This Mac can’t write down Hindi');
+    expect(find.text('Record'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('meeting-change-language')));
+    expect(languageSettings, 1);
+
+    recorder.value = _recording();
+    await flow(tester);
+    expect(find.byKey(const ValueKey('meeting-unwritten')), findsOneWidget);
+    await tester.pump(MeetingControl.startedFor);
+    control.toggleOpen();
+    await flow(tester);
+    expect(find.text('Stop'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('meeting-change-language')));
+    expect(languageSettings, 2);
+    expect(recorder.value, isA<Recording>());
+    expect(tester.takeException(), isNull);
+    await end(tester);
   });
 
   testWidgets('without a meeting it names the app', (tester) async {

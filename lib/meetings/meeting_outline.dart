@@ -53,7 +53,8 @@ class MeetingOutliner {
     required List<TranscriptSegment> segments,
     required int durationMs,
   }) async {
-    final parts = _parts(meetingScript(segments));
+    final script = meetingScript(segments);
+    final parts = _parts(script);
     final written = <_Part>[];
     for (final (index, part) in parts.indexed) {
       written.add(
@@ -82,19 +83,198 @@ class MeetingOutliner {
         MeetingOutline.summaryMax,
       );
     }
+    var decisions = _once([
+      for (final part in written) ...part.decisions,
+    ], (moment) => moment.t);
+    var todos = _once([
+      for (final part in written) ...part.todos,
+    ], (todo) => todo.t);
+    if (_onDevice) {
+      final lines = _Line.all(script);
+      decisions = [
+        for (final decision in decisions)
+          if (await _holds(
+            lines,
+            _source(lines, decision.t, decision.ms),
+            decision.t,
+            decision: true,
+          ))
+            decision,
+      ];
+      todos = [
+        for (final todo in todos)
+          if (_source(lines, todo.t, null) case final source
+              when await _holds(lines, source, todo.t, decision: false))
+            MeetingTodo(
+              todo.t,
+              who: _owner(lines, source, todo),
+              due: todo.due,
+            ),
+      ];
+    }
     return MeetingOutline(
       engine: model.id,
       at: _now().millisecondsSinceEpoch,
       summary: summary,
-      decisions: _once([
-        for (final part in written) ...part.decisions,
-      ], (moment) => moment.t),
-      todos: _once([
-        for (final part in written) ...part.todos,
-      ], (todo) => todo.t),
+      decisions: decisions,
+      todos: todos,
       timeline: [for (final part in written) ...part.timeline],
     );
   }
+
+  /// Whether the words around [source] bear [text] out as a decision, or a
+  /// to-do, asked of the model about that item alone: a device model writing
+  /// a whole part up lists facts and ideas as either. Kept unless the answer
+  /// names one of those, when the line can't be found, and when the model
+  /// can't answer: what the outline has written stays.
+  Future<bool> _holds(
+    List<_Line> lines,
+    int? source,
+    String text, {
+    required bool decision,
+  }) async {
+    if (source == null) return true;
+    final line = lines[source];
+    final sentences = _sentences(line.text);
+    final at = _sentenceOf(sentences, text);
+    final around = sentences.sublist(
+      at > 0 ? at - 1 : 0,
+      at + 2 < sentences.length ? at + 2 : sentences.length,
+    );
+    final said = [
+      '${line.who}: ${around.join(' ')}',
+      if (source + 1 < lines.length)
+        '${lines[source + 1].who}: '
+            '${_sentences(lines[source + 1].text).take(2).join(' ')}',
+    ].join('\n');
+    final String answer;
+    try {
+      answer = await engine.answer(
+        model,
+        AnswerRequest(
+          question: decision
+              ? 'What is "$text" in these lines? A: a decision the people '
+                    'took, a choice proposed and accepted or said as the plan. '
+                    'B: a report of what happened, or a fact. C: an idea, an '
+                    'opinion or a suggestion. D: something left to decide later. '
+                    'Answer with the letter alone.'
+              : 'What is "$text" in these lines? A: something a person said '
+                    'they will do, or was asked to do. B: a report of what '
+                    'happened, or a fact. C: an idea, a wish or a suggestion '
+                    'nobody took on. Answer with the letter alone.',
+          notes: [
+            ReadNote(id: 'lines', title: 'Lines', text: said, edited: _now()),
+          ],
+          today: _now(),
+          ownInstructions:
+              'You check a meeting\'s write-up against its words. Answer with '
+              'one letter.',
+          answerTokens: 4,
+        ),
+      );
+    } on AnswerFailure {
+      return true;
+    }
+    return !RegExp(r'^\W*[BCD]\b').hasMatch(answer);
+  }
+
+  /// The line [text] came from: the one sharing most of its words, the
+  /// nearest to [ms] among equals. Null when none shares a word.
+  static int? _source(List<_Line> lines, String text, int? ms) {
+    final wanted = _words(text);
+    int? best;
+    var most = 0.0;
+    for (final (index, line) in lines.indexed) {
+      final shared =
+          _words(line.text).intersection(wanted).length +
+          (line.ms == ms ? 0.5 : 0.0);
+      if (shared > most ||
+          (shared == most &&
+              best != null &&
+              ms != null &&
+              (line.ms - ms).abs() < (lines[best].ms - ms).abs())) {
+        most = shared;
+        best = index;
+      }
+    }
+    return most >= 1 ? best : null;
+  }
+
+  static Set<String> _words(String text) => {
+    for (final word in text.toLowerCase().split(
+      RegExp(r'[^\p{L}\p{N}]+', unicode: true),
+    ))
+      if (word.length > 2) word,
+  };
+
+  /// Who [todo] is for, from the line it came from rather than the model's
+  /// word: a name only where the line, or the one before it, says it; else
+  /// whoever said "I'll" in it, or the others when the person asked them;
+  /// else nobody.
+  static String? _owner(List<_Line> lines, int? source, MeetingTodo todo) {
+    if (source == null) return null;
+    final line = lines[source];
+    final who = todo.who;
+    if (who != null && who != 'You' && who != 'The others') {
+      final names = who.split(RegExp(r'\s+(?:and|&)\s+|,\s*'));
+      final near = [line.text, if (source > 0) lines[source - 1].text];
+      if (names.every((name) => near.any((text) => _says(text, name)))) {
+        return who;
+      }
+    }
+    final sentence = _sentence(line.text, todo.t);
+    if (_firstPerson.hasMatch(sentence)) return line.you ? 'You' : 'The others';
+    if (line.you && _asking.hasMatch(sentence)) return 'The others';
+    return null;
+  }
+
+  static bool _says(String text, String name) {
+    final words = name.trim().split(RegExp(r'\s+'));
+    return words.isNotEmpty &&
+        words.every(
+          (word) => RegExp(
+            '(?<![\\p{L}\\p{N}])${RegExp.escape(word)}(?![\\p{L}\\p{N}])',
+            caseSensitive: false,
+            unicode: true,
+          ).hasMatch(text),
+        );
+  }
+
+  static List<String> _sentences(String text) => [
+    for (final sentence in text.split(RegExp(r'(?<=[.!?])\s+|(?<=[。？！])')))
+      if (sentence.trim().isNotEmpty) sentence.trim(),
+  ];
+
+  /// Which of [sentences] shares most words with [text].
+  static int _sentenceOf(List<String> sentences, String text) {
+    final wanted = _words(text);
+    var best = 0;
+    var most = -1;
+    for (final (index, sentence) in sentences.indexed) {
+      final shared = _words(sentence).intersection(wanted).length;
+      if (shared > most) {
+        most = shared;
+        best = index;
+      }
+    }
+    return best;
+  }
+
+  /// The sentence of [text] sharing most words with [todo].
+  static String _sentence(String text, String todo) {
+    final sentences = _sentences(text);
+    if (sentences.isEmpty) return text;
+    return sentences[_sentenceOf(sentences, todo)].replaceAll('\u2019', "'");
+  }
+
+  static final RegExp _firstPerson = RegExp(
+    r"\b(?:I|I'll|I'm|I'd|[Ll]et me)\b",
+  );
+  static final RegExp _asking = RegExp(
+    r"\b(?:can|could|would|will) you\b|\byou(?:'ll| will| can| could)\b"
+    r'|\bplease\b',
+    caseSensitive: false,
+  );
 
   List<String> _parts(String script) {
     final parts = <String>[];
@@ -383,6 +563,28 @@ int? meetingMsOf(Object? clock) {
 String _cut(String text, int max) {
   final line = text.trim();
   return line.length <= max ? line : line.substring(0, max).trimRight();
+}
+
+/// A line of [meetingScript]: when, whether the person asking said it, and
+/// what was said.
+class _Line {
+  const _Line(this.ms, this.you, this.text);
+
+  final int ms;
+  final bool you;
+  final String text;
+
+  String get who => you ? 'You' : 'The others';
+
+  static final RegExp _pattern = RegExp(
+    r'^\[([\d:]+)\] (You|The others): (.*)$',
+  );
+
+  static List<_Line> all(String script) => [
+    for (final line in const LineSplitter().convert(script))
+      if (_pattern.firstMatch(line) case final match?)
+        _Line(meetingMsOf(match[1]) ?? 0, match[2] == 'You', match[3]!),
+  ];
 }
 
 class _Part {

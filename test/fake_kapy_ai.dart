@@ -196,6 +196,12 @@ class FakeKapyAi extends KapyAi {
   @override
   List<KapySearchLine> get searching => searchLines;
 
+  /// What the answer on its way is looking up, as [looking] says it.
+  String? lookingLine;
+
+  @override
+  String? get looking => lookingLine;
+
   bool _webSearch = true;
 
   @override
@@ -451,7 +457,6 @@ class FakeKapyAi extends KapyAi {
   @override
   Future<void> ask(
     String question, {
-    String? noteId,
     String? onScreen,
     KapyRecordingRef? recording,
     RecapPeriod? period,
@@ -463,7 +468,7 @@ class FakeKapyAi extends KapyAi {
     calls.add(switch ((recording, period)) {
       (final recording?, _) => 'askRecording:$question:${recording.hash}',
       (_, final period?) => 'askPeriod:$question:${period.label}',
-      _ => 'ask:$question:${noteId ?? ''}',
+      _ => 'ask:$question:${onScreen ?? ''}',
     });
     if (recording != null) {
       // As the engine does: a question about a recording goes on its chat,
