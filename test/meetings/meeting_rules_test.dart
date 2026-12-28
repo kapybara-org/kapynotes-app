@@ -132,6 +132,28 @@ void main() {
       expect(meetingStartFor(_unnamed, prefs, meeting: sync), MeetingStart.ask);
     });
 
+    test('with no calendar connected, a browser counts without a meeting; '
+        'an app with no name still doesn\'t', () {
+      expect(
+        meetingStartFor(_chrome, prefs, calendarConnected: false),
+        MeetingStart.ask,
+      );
+      expect(
+        meetingStartFor(_unnamed, prefs, calendarConnected: false),
+        isNull,
+      );
+      prefs.calendarOnly = true;
+      expect(meetingStartFor(_chrome, prefs, calendarConnected: false), isNull);
+    });
+
+    test('a browser turned off never counts, calendar or not', () {
+      prefs
+        ..sawApp(_chrome.bundleId, _chrome.name, _now)
+        ..setAppOn(_chrome.bundleId, false);
+      expect(meetingStartFor(_chrome, prefs, calendarConnected: false), isNull);
+      expect(meetingStartFor(_chrome, prefs, meeting: sync), isNull);
+    });
+
     test('calendar meetings only: no meeting, no call', () {
       prefs.calendarOnly = true;
       expect(meetingStartFor(_zoom, prefs), isNull);
@@ -210,6 +232,34 @@ void main() {
         MeetingStart.ask,
       );
     });
+
+    test('with no calendar connected, a browser counts; with one, only '
+        'during a meeting', () async {
+      var connected = false;
+      final rule = meetingRule(
+        prefs,
+        readMeetings: (_, _) async => [],
+        calendarConnected: () async => connected,
+      );
+      expect(
+        await withClock(Clock.fixed(_now), () => rule(_chrome)),
+        MeetingStart.ask,
+      );
+      connected = true;
+      expect(await withClock(Clock.fixed(_now), () => rule(_chrome)), isNull);
+    });
+
+    test(
+      'a calendar that can\'t be told connected counts as connected',
+      () async {
+        final rule = meetingRule(
+          prefs,
+          readMeetings: (_, _) async => [],
+          calendarConnected: () async => throw StateError('keychain'),
+        );
+        expect(await withClock(Clock.fixed(_now), () => rule(_chrome)), isNull);
+      },
+    );
 
     test('a calendar that fails in any way is no meeting', () async {
       final rule = meetingRule(

@@ -7,6 +7,7 @@ import '../calendar/calendar_model.dart';
 import 'meeting_audio.dart';
 import 'meeting_prefs.dart';
 import 'meeting_recorder.dart';
+import 'meeting_rules.dart' show macBrowsers;
 
 /// What the live control shows: one control, at the top edge or in the top
 /// right corner, the same faces in both.
@@ -19,11 +20,19 @@ class ControlHidden extends ControlFace {
   const ControlHidden();
 }
 
-/// The question, once per call: Not now or Record.
+/// The question, once per call: Not now or Record. A call in a browser has
+/// one more choice, behind More: not to be asked about that browser again.
 class ControlAsking extends ControlFace {
-  const ControlAsking(this.call, this.meeting);
+  const ControlAsking(
+    this.call,
+    this.meeting, {
+    this.inBrowser = false,
+    this.menu = false,
+  });
   final CallApp call;
   final CalendarEvent? meeting;
+  final bool inBrowser;
+  final bool menu;
 }
 
 /// A recording just started: open for [MeetingControl.startedFor], longer while
@@ -299,7 +308,22 @@ class MeetingControl extends ChangeNotifier {
   }
 
   /// Not now: quiet until the next call.
-  void notNow() => recorder.decline();
+  void notNow() {
+    _menu = false;
+    recorder.decline();
+  }
+
+  /// More › Don't ask in this browser: its calls aren't asked about again
+  /// until it's turned back on in Settings › Meetings.
+  void neverInThisBrowser() {
+    final state = recorder.value;
+    if (state is! Asked || !macBrowsers.contains(state.call.bundleId)) return;
+    final call = state.call;
+    prefs
+      ..sawApp(call.bundleId, call.name, clock.now())
+      ..setAppOn(call.bundleId, false);
+    notNow();
+  }
 
   bool get _canRecord => switch (recorder.value) {
     Asked() || NotRecording() || Ended() => true,
@@ -548,10 +572,12 @@ class MeetingControl extends ChangeNotifier {
       case NotRecording():
         _unhover();
         _stopTicking();
+        _menu = false;
       case Asked():
         _clearWriting();
         _clearReady();
         if (last is! Asked || last.call != state.call) {
+          _menu = false;
           unawaited(_lookUp());
           unawaited(_recheckMicrophone());
         }
@@ -595,6 +621,7 @@ class MeetingControl extends ChangeNotifier {
   }
 
   void _beginRecording(Recording state, DateTime now) {
+    _menu = false;
     _clearWriting();
     _clearReady();
     _recordedBefore = Duration.zero;
@@ -657,7 +684,12 @@ class MeetingControl extends ChangeNotifier {
         splitKept: failure.splitKept,
       ),
       _ when _deleted && state is! InProgress => const ControlDeleted(),
-      Asked(:final call) => ControlAsking(call, _meeting),
+      Asked(:final call) => ControlAsking(
+        call,
+        _meeting,
+        inBrowser: macBrowsers.contains(call.bundleId),
+        menu: _menu,
+      ),
       Recording(stillThere: true, :final call) => ControlStillThere(
         recorded: _recorded,
         stopsAt: _stopsAt ?? clock.now().add(recorder.stillThereFor),

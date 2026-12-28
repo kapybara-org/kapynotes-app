@@ -1056,7 +1056,11 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     final recorder = _meetingRecorder = MeetingRecorder(
       audio: audio,
       folders: _meetingsFolder,
-      rule: meetingRule(prefs, readMeetings: _calendars.readMeetings),
+      rule: meetingRule(
+        prefs,
+        readMeetings: _calendars.readMeetings,
+        calendarConnected: _calendars.anyConnected,
+      ),
       stopWithCall: () => prefs.stopWhenCallEnds,
       callOnCalendar: () async {
         final now = DateTime.now();

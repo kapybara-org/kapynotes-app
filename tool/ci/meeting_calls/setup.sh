@@ -41,7 +41,19 @@ standin 'Stand-in Listener' com.example.kapy292.listener
 standin 'Stand-in Call A' com.example.kapy292.calla
 standin 'Stand-in Call B' com.example.kapy292.callb
 # Vivaldi's id, which the app counts as a browser; no runner has Vivaldi.
+# Its call is in a helper inside it, as Chrome's is, which the system lists
+# as no app of its own.
 standin 'Stand-in Browser' com.vivaldi.Vivaldi
+helper="$apps/Stand-in Browser.app/Contents/Frameworks/Stand-in Browser Helper.app"
+mkdir -p "$helper/Contents/MacOS"
+cp "$apps/StandIn" "$helper/Contents/MacOS/StandIn"
+cat > "$helper/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.vivaldi.Vivaldi.helper</string><key>CFBundleExecutable</key><string>StandIn</string>
+<key>CFBundleName</key><string>Stand-in Browser Helper</string><key>CFBundlePackageType</key><string>APPL</string><key>LSUIElement</key><true/></dict></plist>
+PLIST
+codesign --force -s - "$helper"
+codesign --force -s - "$apps/Stand-in Browser.app"
 
 # The grants go where the film's did on macos-15, the user's database, as
 # the app and the bundle's signature. That database exists only once

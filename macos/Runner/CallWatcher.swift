@@ -199,7 +199,7 @@ final class CallWatcher {
   private func describe(pid: pid_t, process: AudioObjectID) -> MicUser? {
     let running = NSRunningApplication(processIdentifier: pid)
     let reported = CoreAudioQuery.string(process, kAudioProcessPropertyBundleID) ?? ""
-    let location = running?.bundleURL ?? running?.executableURL
+    let location = running?.bundleURL ?? running?.executableURL ?? Self.executable(of: pid)
     if let app = location.flatMap(Self.outermostApp) {
       if app.resolvingSymlinksInPath().standardizedFileURL == ownApp { return nil }
       let bundle = Bundle(url: app)
@@ -222,17 +222,31 @@ final class CallWatcher {
       name: running?.localizedName ?? "")
   }
 
-  /// The app a WebKit process named "<app> Graphics and Media" or "<app>
-  /// Web Content" works for, if one by that name is running.
+  /// The app a WebKit process works for, if it's running: the system names
+  /// the process after it, "Safari Graphics and Media" in English, with the
+  /// app's name in front or behind in other languages.
   private static func webKitHost(_ name: String?) -> NSRunningApplication? {
     guard let name else { return nil }
-    for suffix in [" Graphics and Media", " Web Content"] where name.hasSuffix(suffix) {
-      let host = String(name.dropLast(suffix.count))
-      return NSWorkspace.shared.runningApplications.first {
-        $0.localizedName == host && $0.activationPolicy == .regular
-      }
-    }
-    return nil
+    let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
+    guard let host = webKitHostName(name, among: apps.compactMap(\.localizedName)) else { return nil }
+    return apps.first { $0.localizedName == host }
+  }
+
+  /// Of [names], the one [process] begins or ends with, the longest when
+  /// more do: "Safari Technology Preview" over "Safari".
+  static func webKitHostName(_ process: String, among names: [String]) -> String? {
+    names.filter { name in
+      !name.isEmpty && name != process && (process.hasPrefix(name) || process.hasSuffix(name))
+    }.max { $0.count < $1.count }
+  }
+
+  /// Where [pid]'s program is, for a process that isn't an app of its own:
+  /// Chrome's, Edge's and Brave's helpers, which hold the microphone for a
+  /// call in them, live inside their app.
+  private static func executable(of pid: pid_t) -> URL? {
+    var path = [CChar](repeating: 0, count: 4096)
+    guard proc_pidpath(pid, &path, UInt32(path.count)) > 0 else { return nil }
+    return URL(fileURLWithPath: String(cString: path))
   }
 
   private static func outermostApp(_ url: URL) -> URL? {

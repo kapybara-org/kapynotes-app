@@ -127,6 +127,17 @@ class CalendarSource extends ChangeNotifier {
     return _accounts;
   }
 
+  /// Whether any calendar is connected: an account, or the device's own
+  /// calendars turned on and allowed. For which calls in a browser count.
+  Future<bool> anyConnected() async {
+    await _load();
+    if (_accounts.isNotEmpty) return true;
+    final device = this.device;
+    return device != null &&
+        prefs.deviceCalendarsOn &&
+        await device.status() == PermissionState.allowed;
+  }
+
   /// Where access to the device's own calendars stands, once asked; null
   /// where there are none.
   PermissionState? get deviceAccess => _deviceAccess;
