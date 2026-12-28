@@ -285,7 +285,7 @@ Future<String?> _act(String device, String action) async {
     String? error;
     var pressed = false;
     unawaited(
-      press('lock').then((result) {
+      press('lock').catchError((Object thrown) => '$thrown').then((result) {
         error = result;
         pressed = true;
         stderr.writeln(
@@ -300,7 +300,6 @@ Future<String?> _act(String device, String action) async {
         stderr.writeln('host: locked after ${took()}');
         return null;
       }
-      if (pressed && error != null) return error;
       if (DateTime.now().difference(loadAt) >= const Duration(seconds: 30)) {
         loadAt = DateTime.now();
         final load = await Process.run('sysctl', ['-n', 'vm.loadavg']);
@@ -310,7 +309,8 @@ Future<String?> _act(String device, String action) async {
       }
       await Future<void>.delayed(const Duration(seconds: 2));
     }
-    return 'still not locked after ${took()}';
+    return 'still not locked after ${took()}'
+        '${pressed && error != null ? ': $error' : ''}';
   }
 
   // Sets the simulator's appearance, and reads it back for the run's log.
