@@ -1,0 +1,8 @@
+Kapy AI now answers from all your notes, with nothing to pick first. With Kapy AI Cloud, it looks things up before it answers.
+
+- Plan to-dos in Calendar on a day, without an hour.
+- “How was your day?”: a question once a day, if you want one.
+- Calendar’s month turns with a swipe.
+- Gentle taps as you tick, drag and swipe.
+- Deleting a note goes straight to Recently deleted, with Undo.
+- Calmer: ticking a to-do leaves the keyboard down.

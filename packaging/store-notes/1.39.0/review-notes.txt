@@ -1,0 +1,35 @@
+Everything except sync, sharing and Pro works without an account.
+
+SIGNING IN
+Our sign-in emails won't reach you, so please use the password:
+1. Open Settings (on an iPhone, the round button at the top right of Notes; on an iPad, in the side bar) > Account & sync.
+2. Tap Continue with email.
+3. Enter review@kapynotes.com and [password], then tap Sign in. No code is needed.
+4. The notes are end-to-end encrypted, so you're asked to unlock them: enter [passphrase] and tap Unlock.
+A shared space is already set up. Its other member, review-b@kapynotes.com, has the same password and passphrase.
+Block and report: Settings > Sharing (on any invitation), and a note's Share sheet (beside a member, and Report this note).
+
+NEW IN 1.39.0
+Nothing in this version asks for a new permission. The one new notification, "How was your day?", is off until it's turned on, and uses the notification permission reminders already use.
+
+KAPY AI, FROM ALL YOUR NOTES
+Kapy AI no longer needs notes picked first. In the "Search or ask Kapy" bar, ask "What did I write last week?" and press Return: it answers from the account's notes. In a note, "Ask about this note" reads that note first. Notes can still be picked with @ or Add.
+With Kapy AI Cloud (both reviewer accounts have Pro), Kapy first looks things up in the notes, to-dos and earlier chats on the device, and a line under the question says what it is doing, such as "Reading 6 notes". The lookups run on the device and only read; Hidden Notes and Recently deleted are never read. "Before the first answer" still says what is sent, and nothing is sent until you tap Go ahead. Kapy AI Cloud keeps nothing and never uses it to train AI.
+
+HOW WAS YOUR DAY?
+Off unless chosen: on the first run of a new install, on a one-time card in the notes list after updating from an earlier version, or in Settings > Notes > Each day > Ask "How was your day?". Turning it on asks iOS for notifications if they aren't allowed yet. The notification says only "How was your day?" and comes from the device, never from our server; tapping it, or Write, opens that day's "My day" note.
+
+CALENDAR AND TO-DOS
+A to-do can have a day without an hour: hold one in Calendar or Tasks and choose Move to another day…, or, on one with a time, Remove time to keep only its day. It shows in the All day row and doesn't remind. On an iPhone, with Calendar's Month open, swipe sideways or use the arrows beside the weekdays to turn the month; Today comes back.
+
+DELETING AND HAPTICS
+Deleting one note sends it to Recently deleted at once, with Undo on the notice. Settings > Notes > Ask before deleting a note brings the question back. On an iPhone, ticking a to-do, dragging, swiping a row and turning a switch give a gentle tap; Settings > General > Haptics turns them off.
+
+STILL IN THE APP FROM 1.37.0
+- Notebooks: on an iPhone, the menu button at the top left of Notes opens them; on an iPad, Notebooks is on the side rail. The "Search or ask Kapy" bar is at the foot of every page.
+- Microsoft To Do import: Settings > Privacy & data > Import notes, read-only, straight from Microsoft to the device.
+- Calendar: Use Apple Calendar asks for calendar access. Events are only read, kept in memory on the device, never sent to us or synced.
+- iOS asks to send notifications only when a time is saved with Remind me on, Remind me to take notes is turned on in Settings > Calendars, Ask "How was your day?" is turned on, or Allow notifications is tapped on a reminder's line.
+
+PRO
+Pro Lifetime is a one-time in-app purchase, not a subscription. Both reviewer accounts own it, so sync, the shared space and Kapy AI Cloud work from either, and Settings > Account & sync > Plan shows "Yours for good." under Pro Lifetime, with no button. An account on the Free plan shows a Get Pro Lifetime button in the same place, which opens the Pro page, where it's bought through the App Store. Restore purchases is at the bottom of that page.
