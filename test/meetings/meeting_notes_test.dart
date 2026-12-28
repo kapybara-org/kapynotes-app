@@ -541,6 +541,34 @@ void main() {
     expect(await made.held(), isNot(contains(nameOf(writing))));
   });
 
+  // KAPY-299: a job that waits for the speech model is not worked again
+  // until a drain, so its note leaving Recently deleted has to let go of
+  // the recording by itself.
+  test('a recording being written up stays held while its note is in '
+      'Recently deleted, and is let go once the note is gone', () async {
+    String nameOf(Directory dir) =>
+        dir.uri.pathSegments.lastWhere((s) => s.isNotEmpty);
+    final hanging = Completer<void>();
+    words.hold = hanging.future;
+    final writing = await _finishedFolder(root);
+    final made = writer();
+    unawaited(record(made, folder: writing));
+    await _until(() => made.jobs.isNotEmpty);
+    final noteId = made.jobs.single.noteId;
+    expect(await made.held(), {nameOf(writing)});
+
+    notes.trashAll([noteId]);
+    expect(notes.byId(noteId)!.isTrashed, isTrue);
+    expect(await made.held(), {
+      nameOf(writing),
+    }, reason: 'Restore brings the note back with its recording');
+
+    notes.delete(noteId);
+    expect(made.jobs, hasLength(1), reason: 'not worked again yet');
+    expect(await made.held(), isEmpty);
+    hanging.complete();
+  });
+
   test('the account\'s data removed, a writer lets go of every recording, '
       'and the next launch has none', () async {
     final first = writer(disposedAfter: false)
