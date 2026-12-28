@@ -25,6 +25,27 @@ class RunnerTests: XCTestCase {
     XCTAssertFalse(spellChecker.substitutionsPanel.isVisible)
   }
 
+  /// A WebKit process is the app whose name it begins with: Safari's in
+  /// English and in German, the longest name when two fit.
+  func testWebKitProcessWithTheAppsNameInFront() {
+    let running = ["Finder", "Graphics", "Medien", "Safari", "Safari Technology Preview"]
+    XCTAssertEqual(CallWatcher.webKitHostName("Safari Graphics and Media", among: running), "Safari")
+    XCTAssertEqual(CallWatcher.webKitHostName("Safari Grafik und Medien", among: running), "Safari")
+    XCTAssertEqual(
+      CallWatcher.webKitHostName("Safari Technology Preview Web Content", among: running),
+      "Safari Technology Preview")
+  }
+
+  /// Or the one it ends with, where a language puts the app's name behind;
+  /// and none when no running app's name is at either end.
+  func testWebKitProcessWithTheAppsNameBehind() {
+    let running = ["Finder", "Notes", "Safari"]
+    XCTAssertEqual(CallWatcher.webKitHostName("Graphiques et médias de Safari", among: running), "Safari")
+    XCTAssertNil(CallWatcher.webKitHostName("Graphics and Media", among: running))
+    XCTAssertNil(
+      CallWatcher.webKitHostName("Safari Graphics and Media", among: ["Safari Graphics and Media", "Notes"]))
+  }
+
   /// The menu bar panel stands on a private engine switch. An engine without
   /// it must get no panel, so the icon's click falls back to the menu.
   func testMenuBarPanelNeedsTheEnginesMultiViewSwitch() {

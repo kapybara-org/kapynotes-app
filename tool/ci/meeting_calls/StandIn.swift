@@ -8,6 +8,7 @@
 // never runs an output and the call's two halves are what they say. Keeps
 // nothing it hears. Runs until it is stopped.
 import AVFoundation
+import AppKit
 import AudioToolbox
 import Foundation
 
@@ -56,6 +57,14 @@ if mode == "browser-host" {
   stop.resume()
   print("stand-in browser-host, pid \(getpid()), its helper pid \(helper.processIdentifier)")
   fflush(stdout)
+  // The check proves the call watcher's fallback only while the helper is
+  // no app to the system, as Chrome's isn't.
+  DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+    let app = NSRunningApplication(processIdentifier: helper.processIdentifier)
+    let what = app == nil ? "no" : "yes, \(app?.bundleURL?.path ?? "-")"
+    print("its helper is an app to the system: \(what)")
+    fflush(stdout)
+  }
   RunLoop.main.run()
 }
 
