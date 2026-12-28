@@ -1719,7 +1719,7 @@ class _SettingsDialogState extends State<SettingsDialog>
         icon: SettingsSection.notes.icon,
         keywords: const ['answers', 'results column', 'show results', 'hide'],
         elsewhere: results.isEmpty
-            ? 'From the page’s More menu'
+            ? 'Give Toggle results keys in Shortcuts'
             : 'Press $results on the page',
       ),
       if (sections.contains(SettingsSection.voice))

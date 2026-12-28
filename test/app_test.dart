@@ -14264,6 +14264,39 @@ void main() {
       },
     );
 
+    testWidgets('the results key says the results are hidden, with Show to '
+        'bring them back (KAP-1049)', (tester) async {
+      store.data['notes.v1'] = [
+        {
+          'id': 'budget',
+          'body': 'Budget\n6 * 7',
+          'createdAt': 1000,
+          'updatedAt': 1000,
+        },
+      ];
+      await pumpApp(tester);
+      final key = shortcuts.bindingFor(ShortcutAction.toggleResults)!;
+
+      await pressShortcut(tester, key);
+      expect(prefs.resultsVisible, isFalse);
+      expect(find.text('Results hidden'), findsOneWidget);
+      await tester.tap(find.text('Show'));
+      await tester.pumpAndSettle();
+      expect(prefs.resultsVisible, isTrue);
+      expect(find.widgetWithText(ResultChip, '42'), findsOneWidget);
+
+      await pressShortcut(tester, key);
+      expect(find.text('Results hidden'), findsOneWidget);
+      await pressShortcut(tester, key);
+      await tester.pumpAndSettle();
+      expect(prefs.resultsVisible, isTrue);
+      expect(
+        find.text('Results hidden'),
+        findsNothing,
+        reason: 'shown again by the key, the toast goes',
+      );
+    });
+
     testWidgets('keeps results beside their lines on phones', (tester) async {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
       addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);

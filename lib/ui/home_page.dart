@@ -1723,6 +1723,22 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
+  /// The results key: hides or shows every result. Hidden, nothing on the
+  /// page says where they went, so a toast does, with the way back. Shown
+  /// again by the key, the toast's offer is done, and goes.
+  void _toggleResults() {
+    widget.prefs.toggleResults();
+    if (widget.prefs.resultsVisible) return Toast.withdraw(_showResults);
+    Toast.show(
+      context,
+      'Results hidden',
+      action: 'Show',
+      onAction: _showResults,
+    );
+  }
+
+  void _showResults() => widget.prefs.resultsVisible = true;
+
   /// With Kapy AI switched off, what was shared goes into a note, as the
   /// quick option Add to a note puts it.
   Future<void> _addSharedToNote(List<XFile> files, {String? words}) =>
@@ -8488,7 +8504,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             onToggleSidebar: _toggleList,
             onFocusMode: _touchLayout ? null : _toggleFocusMode,
             onToggleHiddenFolder: () => unawaited(_toggleHiddenFromShortcut()),
-            onToggleResults: widget.prefs.toggleResults,
+            onToggleResults: _toggleResults,
             onToggleAlwaysOnTop: AppPlatform.isDesktop
                 ? widget.prefs.toggleAlwaysOnTop
                 : null,
