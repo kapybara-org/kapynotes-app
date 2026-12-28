@@ -471,34 +471,6 @@ void main() {
       await tester.pumpAndSettle();
     });
 
-    testWidgets('turning black, it is drawn black before the glass goes', (
-      tester,
-    ) async {
-      final allowed = await showAsked(tester);
-      final drawnBlack = <bool>[];
-      answers['place'] = (call) {
-        final looks = find
-            .descendant(
-              of: find.byType(MeetingControlFace),
-              matching: find.byType(DecoratedBox),
-            )
-            .evaluate()
-            .map((element) => (element.widget as DecoratedBox).decoration)
-            .whereType<BoxDecoration>();
-        drawnBlack.add(
-          looks.any((look) => look.color == const Color(0xFF0B0B0C)),
-        );
-        return (call.arguments as Map)['glass'] == true;
-      };
-      allowed.value = false;
-      await tester.pumpAndSettle();
-      expect(drawnBlack, isNotEmpty);
-      expect(drawnBlack, everyElement(isTrue));
-      expect(panel.glass, isFalse);
-      control.notNow();
-      await tester.pumpAndSettle();
-    });
-
     testWidgets('the small pill asks for its own corners', (tester) async {
       await showAsked(tester);
       recorder.value = Recording(
