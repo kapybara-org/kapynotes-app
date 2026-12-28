@@ -372,7 +372,7 @@ def not_rising(own):
 
 def amount_text(amount):
     """A price as Apple gives it, without its currency: 9900, 9.99."""
-    return f"{amount:f}".rstrip("0").rstrip(".") if amount == amount.to_integral() else f"{amount:.2f}"
+    return f"{amount.normalize():f}" if amount == amount.to_integral() else f"{amount:.2f}"
 
 
 def not_rising_report(own, flat, currencies):

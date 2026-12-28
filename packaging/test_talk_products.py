@@ -1249,5 +1249,24 @@ class SecretsTest(Case):
         self.assertNotIn(long_token, log)
 
 
+class AmountTextTest(unittest.TestCase):
+    def test_a_whole_price_keeps_its_zeros_however_apple_writes_it(self):
+        # Apple's customerPrice for a whole amount may come with or without
+        # a point; either way the report shows the amount itself.
+        Decimal = talk_products.Decimal
+        for given, shown in [("9900", "9900"), ("1500", "1500"), ("120", "120"),
+                             ("10", "10"), ("9900.0", "9900"), ("100.00", "100"),
+                             ("0.99", "0.99"), ("9.9", "9.90")]:
+            self.assertEqual(talk_products.amount_text(Decimal(given)), shown, given)
+
+    def test_the_report_shows_whole_prices_whole(self):
+        Decimal = talk_products.Decimal
+        prices = ["1500", "1500", "3000", "4500", "6000", "7500", "9000", "10500", "12000", "13500"]
+        own = [{"JPN": Decimal(price)} for price in prices]
+        lines = talk_products.not_rising_report(own, ["JPN"], {"JPN": "JPY"})
+        jpn = next(line for line in lines if line.startswith("  JPY "))
+        self.assertEqual(jpn.split("  same: ")[0].split()[1:4], ["1500", "=1500", "3000"])
+
+
 if __name__ == "__main__":
     unittest.main()
