@@ -107,25 +107,26 @@ const chooseAnotherName = 'Choose another name';
 
 String notesCount(int count) => count == 1 ? '1 note' : '$count notes';
 
-/// A tag's colour as a dot, or a ring for No colour.
+/// A tag's colour as a dot, or a ring for No colour, unless [solid] asks
+/// for a grey dot there.
 class TagDot extends StatelessWidget {
-  const TagDot(this.colour, {super.key, this.size = 8});
+  const TagDot(this.colour, {super.key, this.size = 8, this.solid = false});
 
   final TagColour? colour;
   final double size;
+  final bool solid;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final ring = colour == null && !solid;
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: colour?.dot(palette),
-        border: colour == null
-            ? Border.all(color: palette.textMuted, width: 1.2)
-            : null,
+        color: colour?.dot(palette) ?? (ring ? null : palette.textMuted),
+        border: ring ? Border.all(color: palette.textMuted, width: 1.2) : null,
       ),
     );
   }
