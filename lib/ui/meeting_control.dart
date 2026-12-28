@@ -40,7 +40,6 @@ abstract final class _Ink {
   static const text = Color(0xFFFAFAFA);
   static const mute = Color(0xFFA1A1A6);
   static const button = Color(0xFF2C2C2E);
-  static const buttonOnGlass = Color(0x29FFFFFF);
   static const buttonText = Color(0xFFE5E5EA);
   static const red = meetingRed;
   static const amber = Color(0xFFF2C14E);
@@ -260,9 +259,8 @@ class MeetingControlView extends StatelessWidget {
                     ? Alignment.topRight
                     : Alignment.topCenter,
                 child: _Measured(
-                  onSize: panel.fit,
-                  child: MeetingGlass(
-                    on: panel.glass && !panel.aroundNotch,
+                  child: _FaceFit(
+                    onFit: panel.fit,
                     child: ListenableBuilder(
                       listenable: control,
                       builder: (context, _) => MeetingControlFace(
@@ -289,19 +287,19 @@ class MeetingControlView extends StatelessWidget {
   );
 }
 
-/// Whether the control stands on the system's glass (macOS 26 and later,
-/// away from the notch): its own black gives way to it, and what sits on it
-/// is a tint, never a second glass.
-class MeetingGlass extends InheritedWidget {
-  const MeetingGlass({super.key, required this.on, required super.child});
+/// Where a face says the size it is going to, and how long it flows there,
+/// if it does: the panel, which sizes its window to hold it.
+class _FaceFit extends InheritedWidget {
+  const _FaceFit({required this.onFit, required super.child});
 
-  final bool on;
+  final void Function(Size size, {Duration? flowing}) onFit;
 
-  static bool of(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<MeetingGlass>()?.on ?? false;
+  static void Function(Size size, {Duration? flowing})? of(
+    BuildContext context,
+  ) => context.getInheritedWidgetOfExactType<_FaceFit>()?.onFit;
 
   @override
-  bool updateShouldNotify(MeetingGlass oldWidget) => on != oldWidget.on;
+  bool updateShouldNotify(_FaceFit oldWidget) => oldWidget.onFit != onFit;
 }
 
 /// Decodes the question's logo as soon as the view is there, so the
@@ -336,12 +334,11 @@ class _LogoReadyState extends State<_LogoReady> {
   Widget build(BuildContext context) => widget.child;
 }
 
-/// Lays [child] out at its own size and says what that is after each
-/// layout that changed it, whichever face the child has changed to.
+/// Lays [child] out at its own size, whatever the window's is: the face
+/// says what size it goes to itself (_FaceFit).
 class _Measured extends StatelessWidget {
-  const _Measured({required this.onSize, required this.child});
+  const _Measured({required this.child});
 
-  final ValueChanged<Size> onSize;
   final Widget child;
 
   @override
@@ -350,7 +347,7 @@ class _Measured extends StatelessWidget {
     // Until a window that resizes on its own time (X11's) has taken a new
     // face's size, what doesn't fit yet is cut off rather than overflowing.
     clipBehavior: Clip.hardEdge,
-    child: _SizeReporter(onSize: onSize, child: child),
+    child: child,
   );
 }
 
@@ -1010,16 +1007,12 @@ class MeetingControlFace extends StatelessWidget {
 
 /// The control's black shape, [radius] round. Away from the notch a faint
 /// edge parts it from what is behind; with Increase Contrast, a clear
-/// outline, which around the notch leaves the screen's top edge open. On
-/// the system's glass, nothing: the glass is the shape.
+/// outline, which around the notch leaves the screen's top edge open.
 BoxDecoration _shell(
   BuildContext context, {
   required BorderRadius radius,
   required bool aroundNotch,
 }) {
-  if (!aroundNotch && MeetingGlass.of(context)) {
-    return BoxDecoration(borderRadius: radius);
-  }
   final outline = MediaQuery.highContrastOf(context)
       ? const BorderSide(color: _Ink.text, width: 1.5)
       : null;
@@ -1063,13 +1056,20 @@ class _Flowing extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final still = MediaQuery.disableAnimationsOf(context);
-    final faces = _CrossFade(
+    final fit = _FaceFit.of(context);
+    final crossFade = _CrossFade(
       duration: still ? fade : morph,
       out: still ? 1 : fade.inMicroseconds / morph.inMicroseconds,
       inEnd: still ? 1 : 0.75,
       kind: kind,
       child: child,
     );
+    final faces = fit == null
+        ? crossFade
+        : _SizeReporter(
+            onSize: (size) => fit(size, flowing: still ? null : morph),
+            child: crossFade,
+          );
     return TweenAnimationBuilder<BorderRadius?>(
       tween: BorderRadiusTween(end: radius),
       duration: still ? Duration.zero : morph,
@@ -1737,8 +1737,6 @@ class _Button extends StatelessWidget {
               ? _Ink.text
               : plain
               ? Colors.transparent
-              : MeetingGlass.of(context)
-              ? _Ink.buttonOnGlass
               : _Ink.button,
           shape: const StadiumBorder(),
           clipBehavior: Clip.antiAlias,

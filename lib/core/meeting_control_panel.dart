@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' show FlutterView, Size;
 
 import 'package:flutter/services.dart';
@@ -41,34 +42,18 @@ class MeetingControlPanel extends ChangeNotifier with WidgetsBindingObserver {
   MeetingControlPanel({
     required this.control,
     required this.prefs,
-    this.glassAllowed,
-    this.glassChanges,
     MethodChannel channel = const MethodChannel('kapynotes/meeting_control'),
   }) : _channel = channel {
     _channel.setMethodCallHandler(_onNativeCall);
     WidgetsBinding.instance.addObserver(this);
     control.addListener(_follow);
     prefs.addListener(_follow);
-    glassChanges?.addListener(_glassChanged);
     _follow();
   }
 
   final MeetingControl control;
   final MeetingPrefs prefs;
-
-  /// Whether the control may be glass: macOS 26 and later, with neither
-  /// Reduce Transparency nor more contrast. Around the notch it never is.
-  final bool Function()? glassAllowed;
-
-  /// Whatever changes [glassAllowed].
-  final Listenable? glassChanges;
   final MethodChannel _channel;
-
-  bool _glass = false;
-
-  /// Whether the native side put glass behind the control, as asked: only
-  /// then is the control drawn clear, never on the hope of it.
-  bool get glass => _glass;
 
   /// How long a first showing may take to reach the screen before it is
   /// given up; the next change of face tries again.
@@ -102,11 +87,34 @@ class MeetingControlPanel extends ChangeNotifier with WidgetsBindingObserver {
 
   bool get isShown => _shown;
 
-  /// The size the control's content measured: the panel takes it. Nothing,
-  /// while the control is hidden, isn't a size: the window keeps the last
-  /// face's until the next face measures.
-  void fit(Size size) {
-    if (size.isEmpty || _size == size) return;
+  /// The size the face is going to, and how long it flows there, if it
+  /// does: the panel takes it. While a face flows into the next, the window
+  /// takes once the size that holds both, the face's shape flows inside it,
+  /// and the window takes the new face's size when the flow is over. A
+  /// window resized at every step of the flow can't keep up on a Mac: it
+  /// showed the old size empty, then the new face at once. Nothing, while
+  /// the control is hidden, isn't a size: the window keeps the last face's
+  /// until the next face measures.
+  void fit(Size size, {Duration? flowing}) {
+    if (size.isEmpty) return;
+    _face = size;
+    _settle?.cancel();
+    final now = _size;
+    if (flowing == null || now == null || !_shown) return _resize(size);
+    final holds = Size(
+      math.max(now.width, size.width),
+      math.max(now.height, size.height),
+    );
+    if (holds != size) _settle = Timer(flowing, () => _resize(size));
+    _resize(holds);
+  }
+
+  /// What the face is going to, while the window may still hold more.
+  Size? _face;
+  Timer? _settle;
+
+  void _resize(Size size) {
+    if (_size == size) return;
     _size = size;
     if (_shown || _showing) unawaited(_placeNow());
   }
@@ -120,10 +128,6 @@ class MeetingControlPanel extends ChangeNotifier with WidgetsBindingObserver {
     } else if (visible && _shown && _place != prefs.place) {
       _place = prefs.place;
       notifyListeners();
-      unawaited(_placeNow());
-    } else if (visible && _shown && _small != _isSmall) {
-      // From the pill's corners to the card's, or back.
-      _small = _isSmall;
       unawaited(_placeNow());
     }
   }
@@ -185,51 +189,24 @@ class MeetingControlPanel extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> _hide() async {
+    _settle?.cancel();
+    if (_face case final face?) _size = face;
     _shown = false;
     _showing = false;
     notifyListeners();
     await _ask<void>('hide');
   }
 
-  bool? _small;
-
-  bool get _isSmall => switch (control.face) {
-    ControlLive(:final open, :final menu) => !open && !menu,
-    ControlWriting(:final open) => !open,
-    _ => false,
-  };
-
   Map<String, Object> _placement() {
     final size = _size ?? const Size(360, 40);
-    final small = _small = _isSmall;
     return {
       'width': size.width,
       'height': size.height,
       'place': prefs.place.name,
-      'glass': !aroundNotch && (glassAllowed?.call() ?? false),
-      'radius': small ? 15.0 : 24.0,
     };
   }
 
-  Future<void> _placeNow() async {
-    var placement = _placement();
-    if (_glass && placement['glass'] != true) {
-      // Black first, then the glass away, so no frame shows the words on
-      // a clear panel; then where the control is now, not before the wait.
-      _glass = false;
-      notifyListeners();
-      await WidgetsBinding.instance.endOfFrame;
-      placement = _placement();
-    }
-    final glass = await _ask<bool>('place', placement) ?? false;
-    if (glass == _glass || _disposed) return;
-    _glass = glass;
-    notifyListeners();
-  }
-
-  void _glassChanged() {
-    if (_shown || _showing) unawaited(_placeNow());
-  }
+  Future<void> _placeNow() => _ask<void>('place', _placement());
 
   @override
   void didChangeMetrics() {
@@ -262,9 +239,9 @@ class MeetingControlPanel extends ChangeNotifier with WidgetsBindingObserver {
   @override
   void dispose() {
     _disposed = true;
+    _settle?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _channel.setMethodCallHandler(null);
-    glassChanges?.removeListener(_glassChanged);
     control.removeListener(_follow);
     prefs.removeListener(_follow);
     super.dispose();

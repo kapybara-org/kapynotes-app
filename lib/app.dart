@@ -1123,19 +1123,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     );
     control.hasRoom = recorder.hasRoom = _meetingHasRoom;
     setState(() {
-      _meetingPanel = MeetingControlPanel(
-        control: control,
-        prefs: prefs,
-        glassAllowed: () =>
-            AppPlatform.hasLiquidGlass &&
-            !_systemTransparency.value &&
-            !(widget.prefs.increaseContrast ?? _systemAsksForContrast),
-        glassChanges: Listenable.merge([
-          _systemTransparency,
-          widget.prefs.increaseContrastListenable,
-          _systemContrast,
-        ]),
-      );
+      _meetingPanel = MeetingControlPanel(control: control, prefs: prefs);
     });
     _meetingDevice = await thisDeviceName() ?? '';
     if (!mounted) return;
