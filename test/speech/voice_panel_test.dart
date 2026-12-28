@@ -1,0 +1,378 @@
+import 'package:flutter/gestures.dart' show kMiddleMouseButton;
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/ai/kapy_ai.dart';
+import 'package:kapy_notes/app.dart';
+import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/data/layout_prefs.dart';
+import 'package:kapy_notes/data/local_store.dart';
+import 'package:kapy_notes/data/note_attachment.dart';
+import 'package:kapy_notes/data/notes_store.dart';
+import 'package:kapy_notes/data/onboarding.dart';
+import 'package:kapy_notes/data/rates.dart';
+import 'package:kapy_notes/data/shortcut_prefs.dart';
+import 'package:kapy_notes/ui/editor/note_field.dart';
+import 'package:kapy_notes/ui/editor/voice_chip.dart';
+import 'package:kapy_notes/ui/note_tabs.dart';
+import 'package:kapy_notes/ui/sidebar.dart' show NoteRow;
+import 'package:kapy_notes/ui/voice_note_dialog.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../fake_kapy_ai.dart';
+import '../support/note_driver.dart';
+import '../test_fonts.dart';
+
+/// A recording opened from its note on a computer: the panel beside the
+/// note, which follows the note while the person goes on writing in it
+/// (KAP-1065).
+
+class _Store extends LocalStore {
+  _Store() : super(fileName: 'voice-panel-test.json');
+
+  @override
+  Future<void> load() async {}
+
+  @override
+  Future<void> flush() async {}
+
+  @override
+  void put(String key, Object? value) => data[key] = value;
+}
+
+late LocalStore store;
+late NotesStore notes;
+late LayoutPrefs prefs;
+late ShortcutPrefs shortcuts;
+
+final String _hash = 'ab' * 32;
+const String _gap = NoteAttachmentRef.placeholder;
+
+VoiceSummary _summary() => VoiceSummary(
+  engine: 'test',
+  at: 1,
+  title: 'Standup',
+  points: const ['Book the train for Friday.', 'Call the landlord.'],
+);
+
+VoiceTranscript _transcript() => VoiceTranscript(
+  lang: 'en',
+  engine: 'test',
+  at: 1,
+  segments: const [
+    TranscriptSegment(s: 0, e: 2000, t: 'We ship the export fix today.'),
+    TranscriptSegment(s: 30000, e: 32000, t: 'I will book the train.'),
+  ],
+);
+
+NoteVoiceRef _recording(int offset, {bool words = true}) => NoteVoiceRef(
+  offset: offset,
+  hash: _hash,
+  key: Uint8List(32),
+  bytes: 3,
+  durationMs: 60000,
+  transcript: words ? _transcript() : null,
+  summary: words ? _summary() : null,
+);
+
+/// A note named [title] with a recording on the line under its title.
+String _noteWithRecording(String title, {bool words = true}) {
+  final note = notes.create();
+  notes.updateDocument(note.id, '$title\n$_gap\nAfter', const [], [
+    _recording(title.length + 1, words: words),
+  ]);
+  return note.id;
+}
+
+Future<void> _pump(
+  WidgetTester tester, {
+  Size size = const Size(1440, 900),
+  TargetPlatform platform = TargetPlatform.macOS,
+  bool sidebar = false,
+  KapyAi? kapyAi,
+}) async {
+  AppPlatform.debugTargetPlatformOverride = platform;
+  addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+  store.data[Onboarding.storeKey] = Onboarding.welcomeRevision;
+  store.data[Onboarding.setupKey] = true;
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await notes.load();
+  prefs.load();
+  if (prefs.sidebarVisible != sidebar) prefs.toggleSidebar();
+  shortcuts.load();
+  await tester.pumpWidget(
+    KapyNotesApp(
+      store: store,
+      notes: notes,
+      rates: RatesRepository(store),
+      prefs: prefs,
+      shortcuts: shortcuts,
+      kapyAi: kapyAi,
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+Finder get _panel => find.byType(VoiceNoteView);
+
+/// The chip of the recording in the note on screen, by what it is called.
+Future<void> _openChip(WidgetTester tester, [String name = 'Standup']) async {
+  await tester.tap(
+    find.descendant(of: find.byType(NoteVoiceChip), matching: find.text(name)),
+  );
+  await tester.pumpAndSettle();
+}
+
+/// The note's words, without the empty lines the editor keeps at its end.
+String _body(String id) => notes.byId(id)!.body.trimRight();
+
+void main() {
+  setUpAll(loadTestFonts);
+
+  late bool wasAvailable;
+  setUp(() {
+    wasAvailable = kapyAiAvailable;
+    store = _Store();
+    notes = NotesStore(store);
+    prefs = LayoutPrefs(store);
+    shortcuts = ShortcutPrefs(store);
+  });
+  tearDown(() => kapyAiAvailable = wasAvailable);
+
+  final mac = TargetPlatformVariant.only(TargetPlatform.macOS);
+
+  testWidgets('opens beside the note, which stays in view and keeps the '
+      'keyboard', (tester) async {
+    _noteWithRecording('Monday');
+    await _pump(tester);
+    await tester.showNoteKeyboard();
+    final focus = tester.widget<NoteField>(noteField).focusNode;
+    expect(focus.hasFocus, isTrue);
+
+    await _openChip(tester);
+    expect(_panel, findsOneWidget);
+    expect(tester.widget<VoiceNoteView>(_panel).asSheet, isFalse);
+    expect(find.byType(Dialog), findsNothing);
+    expect(
+      tester.getRect(_panel).left,
+      greaterThanOrEqualTo(tester.getRect(noteField).right),
+      reason: 'beside the note, not over it',
+    );
+    expect(find.byTooltip('Close'), findsOneWidget);
+    expect(find.text('Insert summary'), findsOneWidget);
+    expect(focus.hasFocus, isTrue, reason: 'typing stays in the note');
+    expect(tester.takeException(), isNull);
+  }, variant: mac);
+
+  testWidgets('Insert and Delete find the recording where typing above it '
+      'has moved it, and Insert leaves the panel open', (tester) async {
+    final id = _noteWithRecording('Monday');
+    await _pump(tester);
+    await _openChip(tester);
+
+    await tester.showNoteKeyboard();
+    final before = NoteDriver(tester).value.text;
+    tester.testTextInput.updateEditingValue(
+      TextEditingValue(
+        text: 'Typed above\n$before',
+        selection: const TextSelection.collapsed(offset: 12),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(_body(id), 'Typed above\nMonday\n$_gap\nAfter');
+
+    await tester.tap(find.text('Insert summary'));
+    await tester.pumpAndSettle();
+    expect(
+      _body(id),
+      'Typed above\nMonday\n$_gap\n'
+      '• Book the train for Friday.\n• Call the landlord.\nAfter',
+    );
+    expect(_panel, findsOneWidget, reason: 'the words are seen landing');
+
+    await tester.tap(find.byKey(const ValueKey('voice-panel-more')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete voice note'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+    expect(
+      _body(id),
+      'Typed above\nMonday\n\n'
+      '• Book the train for Friday.\n• Call the landlord.\nAfter',
+    );
+    expect(notes.byId(id)!.attachments, isEmpty);
+    expect(_panel, findsNothing);
+  }, variant: mac);
+
+  testWidgets("Insert goes into the recording's own note after a switch to "
+      'another tab, which comes back to show it', (tester) async {
+    final other = notes.create(body: 'Other note').id;
+    final id = _noteWithRecording('Monday');
+    await _pump(tester, sidebar: true);
+    expect(NoteDriver(tester).value.text, startsWith('Monday'));
+    await tester.tap(
+      find.widgetWithText(NoteRow, 'Other note'),
+      buttons: kMiddleMouseButton,
+    );
+    await tester.pumpAndSettle();
+    await _openChip(tester);
+
+    final row = tester.widget<NoteTabRow>(find.byType(NoteTabRow));
+    final tab = row.tabs.firstWhere((tab) => tab.title == 'Other note');
+    await tester.tap(find.byKey(ValueKey('note-tab-${tab.id}')));
+    await tester.pumpAndSettle();
+    expect(NoteDriver(tester).value.text.trimRight(), 'Other note');
+    expect(_panel, findsOneWidget);
+
+    await tester.tap(find.text('Insert summary'));
+    await tester.pumpAndSettle();
+    expect(_body(other), 'Other note');
+    expect(
+      _body(id),
+      'Monday\n$_gap\n• Book the train for Friday.\n• Call the landlord.\nAfter',
+    );
+    expect(NoteDriver(tester).value.text, startsWith('Monday'));
+  }, variant: mac);
+
+  testWidgets('a transcript and a summary that arrive while it is open show '
+      'there', (tester) async {
+    final id = _noteWithRecording('Monday', words: false);
+    await _pump(tester);
+    await _openChip(tester, 'Voice note');
+    expect(find.text('No transcript yet.'), findsOneWidget);
+
+    notes.updateAttachment(
+      id,
+      _hash,
+      (ref) => (ref as NoteVoiceRef).copyWith(transcript: _transcript()),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('No transcript yet.'), findsNothing);
+    expect(
+      find.descendant(
+        of: _panel,
+        matching: find.textContaining('We ship the export fix today.'),
+      ),
+      findsOneWidget,
+    );
+
+    notes.updateAttachment(
+      id,
+      _hash,
+      (ref) => (ref as NoteVoiceRef).copyWith(summary: _summary()),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: _panel, matching: find.text('Standup')),
+      findsOneWidget,
+    );
+    expect(find.text('Insert summary'), findsOneWidget);
+    expect(find.textContaining('Book the train for Friday.'), findsOneWidget);
+  }, variant: mac);
+
+  testWidgets('a recording deleted while it is open takes the panel with it', (
+    tester,
+  ) async {
+    final id = _noteWithRecording('Monday');
+    await _pump(tester);
+    final page = tester.getRect(noteField).width;
+    await _openChip(tester);
+    expect(_panel, findsOneWidget);
+    expect(tester.getRect(noteField).width, lessThan(page));
+
+    // As a sync from another device does.
+    notes.updateDocument(id, 'Monday\nAfter', const [], const []);
+    await tester.pumpAndSettle();
+    expect(_panel, findsNothing);
+    expect(
+      tester.getRect(noteField).width,
+      page,
+      reason: 'the pane goes too, and the note has its width back',
+    );
+    expect(tester.takeException(), isNull);
+  }, variant: mac);
+
+  testWidgets('the same chip again closes it, and so does Escape from the '
+      'note, after the search it has open', (tester) async {
+    _noteWithRecording('Monday');
+    await _pump(tester);
+    await _openChip(tester);
+    await _openChip(tester);
+    expect(_panel, findsNothing);
+
+    await _openChip(tester);
+    await tester.tap(find.text('Transcript'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Search transcript'));
+    await tester.pumpAndSettle();
+    expect(find.text('Find in transcript'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text('Find in transcript'), findsNothing);
+    expect(_panel, findsOneWidget, reason: 'one press, one thing');
+
+    await tester.showNoteKeyboard();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(_panel, findsNothing);
+  }, variant: mac);
+
+  testWidgets("it takes Kapy AI's place, gives it back on ✕, and gives way "
+      'to it for good', (tester) async {
+    kapyAiAvailable = true;
+    final ai = FakeKapyAi();
+    _noteWithRecording('Monday');
+    await _pump(tester, kapyAi: ai);
+    final kapy = find.byKey(const ValueKey('kapy-ai-panel'));
+    await tester.tap(find.byKey(const ValueKey('page-kapy-ai')));
+    await tester.pumpAndSettle();
+    expect(kapy, findsOneWidget);
+
+    await _openChip(tester);
+    expect(_panel, findsOneWidget);
+    expect(kapy, findsNothing);
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+    expect(_panel, findsNothing);
+    expect(kapy, findsOneWidget, reason: 'what it replaced comes back');
+
+    await _openChip(tester);
+    await tester.tap(find.byKey(const ValueKey('page-kapy-ai')));
+    await tester.pumpAndSettle();
+    expect(_panel, findsNothing);
+    expect(kapy, findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('page-kapy-ai')));
+    await tester.pumpAndSettle();
+    expect(kapy, findsNothing);
+    expect(_panel, findsNothing, reason: 'Kapy AI took its place for good');
+  }, variant: mac);
+
+  testWidgets('in a narrow window it lies over the whole page, with Back to '
+      'note as the way back', (tester) async {
+    _noteWithRecording('Monday');
+    await _pump(tester, size: const Size(700, 800));
+    await _openChip(tester);
+    expect(_panel, findsOneWidget);
+    expect(find.byTooltip('Back to note'), findsOneWidget);
+    expect(find.byTooltip('Close'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.byTooltip('Back to note'));
+    await tester.pumpAndSettle();
+    expect(_panel, findsNothing);
+  }, variant: mac);
+
+  testWidgets('a phone keeps its sheet', (tester) async {
+    _noteWithRecording('Monday');
+    await _pump(
+      tester,
+      size: const Size(390, 844),
+      platform: TargetPlatform.iOS,
+    );
+    await _openChip(tester);
+    expect(_panel, findsOneWidget);
+    expect(tester.widget<VoiceNoteView>(_panel).asSheet, isTrue);
+    expect(find.byTooltip('Back to note'), findsNothing);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+}
