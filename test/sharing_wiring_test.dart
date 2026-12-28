@@ -1051,6 +1051,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(sharedDot, findsOneWidget);
 
+    // On Shared itself, whose invitations are right below, ☰ has no dot;
+    // back on Notes it has (KAP-1049).
+    await tester.tap(find.byKey(const ValueKey('sidebar-place-shared')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('shared-page')), findsOneWidget);
+    expect(find.byKey(const ValueKey('sidebar-menu')), findsOneWidget);
+    expect(menuDot, findsNothing);
+    await tester.tap(find.byKey(const ValueKey('bar-notes')));
+    await tester.pumpAndSettle();
+    expect(menuDot, findsOneWidget);
+
     await tester.runAsync(() async {
       await account.sharing!.declineInvite(token);
       await account.sharing!.refresh();

@@ -12057,7 +12057,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               // ☰ where the page took Notes' place, from the sidebar, and ←
               // only one level in, back to where it was opened from.
               onMenu: page && root ? _sidebarMenu : null,
-              menuDot: _invitationsWaiting > 0,
+              menuDot: _invitationsWaiting > 0 && !_sharedPage,
             ),
       notes: notes,
       pinnedNoteIds: widget.notes.pinnedNoteIds,
