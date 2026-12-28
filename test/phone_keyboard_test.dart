@@ -220,7 +220,11 @@ void main() {
         await _tap(tester, find.byKey(const ValueKey('command-scope-notes')));
         expect(_typing(tester, field), isTrue);
 
-        await _tapAt(tester, const Offset(350, 1000 - 300 - 24));
+        final menu = tester.getRect(find.byKey(const ValueKey('command-menu')));
+        await _tapAt(
+          tester,
+          Offset(menu.center.dx, math.min(menu.bottom, 1000 - 300) - 24),
+        );
         expect(_typing(tester, field), isFalse);
         expect(find.byKey(const ValueKey('command-menu')), findsOneWidget);
       });
