@@ -451,7 +451,6 @@ class FakeKapyAi extends KapyAi {
   @override
   Future<void> ask(
     String question, {
-    String? noteId,
     String? onScreen,
     KapyRecordingRef? recording,
     RecapPeriod? period,
@@ -463,7 +462,7 @@ class FakeKapyAi extends KapyAi {
     calls.add(switch ((recording, period)) {
       (final recording?, _) => 'askRecording:$question:${recording.hash}',
       (_, final period?) => 'askPeriod:$question:${period.label}',
-      _ => 'ask:$question:${noteId ?? ''}',
+      _ => 'ask:$question:${onScreen ?? ''}',
     });
     if (recording != null) {
       // As the engine does: a question about a recording goes on its chat,

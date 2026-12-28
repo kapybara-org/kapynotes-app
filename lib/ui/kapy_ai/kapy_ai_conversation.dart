@@ -1484,8 +1484,9 @@ class _VersionsState extends State<_Versions> {
 /// the 31 matching notes from November" where its words narrowed them. An
 /// answer that searched nothing read the note it was asked about. One that
 /// also read the person's recent notes says so: "Read your 8 latest notes",
-/// "Read 2 matching notes and your 6 latest".
-class _NotesRead extends StatelessWidget {
+/// "Read 2 matching notes and your 6 latest". Past [_readShown] notes, as a
+/// month's can be, the rest wait under Show all.
+class _NotesRead extends StatefulWidget {
   const _NotesRead({
     required this.message,
     required this.media,
@@ -1505,12 +1506,29 @@ class _NotesRead extends StatelessWidget {
   final DateTime now;
 
   @override
+  State<_NotesRead> createState() => _NotesReadState();
+}
+
+/// The notes an answer's card lists before Show all.
+const int _readShown = 6;
+
+class _NotesReadState extends State<_NotesRead> {
+  bool _all = false;
+
+  @override
   Widget build(BuildContext context) {
+    final message = widget.message;
+    final media = widget.media;
+    final noteOf = widget.noteOf;
+    final now = widget.now;
     final palette = context.palette;
     final read = message.read.length;
     final matching = message.matching < read ? read : message.matching;
-    final period = this.period;
-    final total = this.total;
+    final period = widget.period;
+    final total = widget.total;
+    final shown = _all || read <= _readShown + 1
+        ? message.read
+        : message.read.take(_readShown);
     final narrowed = period == null || (total != null && matching < total);
     final kind = narrowed ? 'matching note' : 'note';
     final from = period == null ? '' : ' from ${period.label}';
@@ -1547,7 +1565,7 @@ class _NotesRead extends StatelessWidget {
                 ),
               ),
             ),
-            for (final note in message.read) ...[
+            for (final note in shown) ...[
               Padding(
                 padding: const EdgeInsets.only(top: 2),
                 child: _NoteRow(
@@ -1555,7 +1573,7 @@ class _NotesRead extends StatelessWidget {
                   // chat synced from, is named as gone rather than opened.
                   note: noteOf(note.noteId),
                   day: kapyDay(note.edited, now),
-                  onTap: () => onOpenNote(note.noteId),
+                  onTap: () => widget.onOpenNote(note.noteId),
                   noteId: note.noteId,
                 ),
               ),
@@ -1574,6 +1592,37 @@ class _NotesRead extends StatelessWidget {
                   ),
                 ),
             ],
+            if (shown.length < read)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Material(
+                  type: MaterialType.transparency,
+                  borderRadius: BorderRadius.circular(AppRadii.control),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    key: const ValueKey('kapy-ai-read-all'),
+                    hoverColor: palette.kapyMenu,
+                    onTap: () => setState(() => _all = true),
+                    child: SizedBox(
+                      height: 30,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        child: Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: Text(
+                            'Show all $read',
+                            style: TextRole.body.inColor(
+                              palette.accent,
+                              line: 16,
+                              touch: false,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             if (message.leftOut.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.fromLTRB(8, 6, 8, 2),
@@ -2031,17 +2080,18 @@ class KapyAiNotice extends StatelessWidget {
             : [
                 'Kapy AI sends your question and the notes that match it, '
                     'with their pictures, videos and files, through Kapy '
-                    'cloud, where an AI service answers it. If no note '
-                    'matches well, or you ask what you’ve been up to, it also '
-                    'sends the words you typed in your latest notes and a '
-                    'short list of the past week’s note titles and open '
-                    'tasks. Kapy keeps nothing, and it is never used to '
-                    'train AI.',
+                    'cloud, where an AI service answers it. A question about '
+                    'a week or a month sends that time’s notes, and the '
+                    'titles of any that don’t fit. If no note matches well, '
+                    'or you ask what you’ve been up to, it also sends the '
+                    'words you typed in your latest notes and a short list '
+                    'of the past week’s note titles and open tasks. Kapy '
+                    'keeps nothing, and it is never used to train AI.',
                 ?remembered,
                 'Questions with pictures or videos can take more than 1 '
                     'credit.',
-                'Kapy AI can change the note you’re in when you ask it to. '
-                    'You can undo each change.',
+                'Kapy AI can change the note you’re in, or one you name, '
+                    'when you ask it to. You can undo each change.',
                 'Hidden notes are used only while Hidden Notes is open.',
               ],
         [
@@ -2074,8 +2124,8 @@ class KapyAiNotice extends StatelessWidget {
                   'Settings › Kapy AI.',
           },
           ?remembered,
-          'Kapy AI can change the note you’re in when you ask it to. You can '
-              'undo each change.',
+          'Kapy AI can change the note you’re in, or one you name, when you '
+              'ask it to. You can undo each change.',
         ],
         [goAhead, pickAnother],
       ),

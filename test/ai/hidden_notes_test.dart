@@ -180,10 +180,10 @@ void main() {
   });
 
   test(
-    'Kapy AI Cloud: a hidden "This note" chip sends nothing of it',
+    'Kapy AI Cloud: a question about a hidden open note sends nothing of it',
     () async {
       final ai = await build(pro: true);
-      await ai.ask('Summarise this note', noteId: 'hidden');
+      await ai.ask('Summarise this note', onScreen: 'hidden');
       final call = web.singleWhere((r) => r.url.path == '/ai/answer');
       expect(call.body, isNot(contains(_secret)));
       expect((jsonDecode(call.body) as Map)['notes'], isEmpty);

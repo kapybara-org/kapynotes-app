@@ -200,7 +200,7 @@ void main() {
   });
 
   group('panel', () {
-    testWidgets('asks with the note the chip names, and ↵ sends', (
+    testWidgets('asks with the note on screen, untagged, and ↵ sends', (
       tester,
     ) async {
       final ai = FakeKapyAi();
@@ -208,7 +208,8 @@ void main() {
       addTearDown(controller.dispose);
       await tester.pumpWidget(_harness(_panel(ai, controller)));
 
-      expect(find.text('This note · Trip budget'), findsOneWidget);
+      expect(find.byKey(const ValueKey('kapy-ai-chip')), findsNothing);
+      expect(find.textContaining('This note'), findsNothing);
       expect(find.textContaining('opens and closes Kapy AI'), findsNothing);
       expect(find.text('Summarise this note'), findsOneWidget);
 
@@ -221,6 +222,7 @@ void main() {
       await tester.pump();
 
       expect(ai.calls, ['ask:What did I budget?:n1']);
+      expect(ai.askedMentions.single, isEmpty);
     });
 
     testWidgets('a screen reader hears each answer once as it lands, and '
@@ -682,17 +684,19 @@ void main() {
       expect(copied, 'What is left to pack?\nTwo things.');
     }, variant: TargetPlatformVariant.desktop());
 
-    testWidgets('the chip’s ✕ asks across every note', (tester) async {
+    testWidgets('setting the note on screen aside asks with none, until '
+        'another is opened', (tester) async {
       final ai = FakeKapyAi();
       final controller = KapyAiPanelController()..open(noteId: 'n1');
       addTearDown(controller.dispose);
       await tester.pumpWidget(_harness(_panel(ai, controller)));
 
-      await tester.tap(find.byKey(const ValueKey('kapy-ai-chip-remove')));
-      await tester.pump();
-
-      expect(find.byKey(const ValueKey('kapy-ai-chip')), findsNothing);
-      expect(controller.noteId, isNull);
+      controller.setAside();
+      expect(controller.onScreen, isNull);
+      controller.follow('n1');
+      expect(controller.onScreen, isNull);
+      controller.follow('n2');
+      expect(controller.onScreen, 'n2');
     });
 
     testWidgets('a note this device cannot open gets no chip', (tester) async {

@@ -40,35 +40,40 @@ import 'kapy_ai_picker.dart';
 import 'kapy_ai_quick.dart';
 import 'kapy_ai_talk.dart';
 
-/// Whether the panel is open, and what its chip carries: the note of "This
-/// note", or a period.
+/// Whether the panel is open, which note is open beside it, and the period
+/// a chat about one carries in its chip.
 ///
 /// Kept apart from [KapyAi] because it is about this window rather than the
 /// chats: closing the panel keeps the chat, and opening it from a note only
-/// changes which note the next question starts from.
+/// changes which note is open beside the next question.
 class KapyAiPanelController extends ChangeNotifier {
   bool _open = false;
   String? _onScreen;
-  String? _letGo;
+  String? _setAside;
   RecapPeriod? _period;
   String? _draft;
 
   bool get isOpen => _open;
 
-  /// The note the next question searches first: the note on screen, unless
-  /// its chip was taken off or the chat is about a period. Null for all
-  /// notes.
-  String? get noteId =>
-      _period != null || _onScreen == _letGo ? null : _onScreen;
+  /// The note open beside the panel. Nothing tags it: a question reads it
+  /// first when it is about it, and a change goes to it ([KapyAi.ask]).
+  /// None while it is set aside ([setAside]).
+  String? get onScreen => _onScreen == _setAside ? null : _onScreen;
 
-  /// The note on screen, chip or no chip.
-  String? get onScreen => _onScreen;
+  /// Leaves the note on screen out of the next questions, until another is
+  /// opened: what was shared into Kapy AI is what they are about, whatever
+  /// note happens to be open behind.
+  void setAside() {
+    if (_onScreen == null || _setAside == _onScreen) return;
+    _setAside = _onScreen;
+    notifyListeners();
+  }
 
   /// The period the next question is about, which it reads instead of every
   /// note, or null for all notes.
   RecapPeriod? get period => _period;
 
-  /// Opens from [noteId]'s page, about [period], or from nowhere in
+  /// Opens beside [noteId]'s page, about [period], or from nowhere in
   /// particular. A [draft] waits in the composer, for a question asked while
   /// Kapy AI was still answering. With [chats] it opens on the chats, as
   /// Chats above a phone's ask bar does.
@@ -80,7 +85,7 @@ class KapyAiPanelController extends ChangeNotifier {
   }) {
     _open = true;
     _onScreen = noteId;
-    _letGo = null;
+    _setAside = null;
     _period = period;
     _draft = draft ?? _draft;
     _chats = chats;
@@ -97,13 +102,11 @@ class KapyAiPanelController extends ChangeNotifier {
   }
 
   /// Follows the note on screen, null when none is: a tab, a day or a note
-  /// opened from anywhere moves "This note" to it, and a note whose chip was
-  /// taken off gets it back once another is opened. [quietly] while the
-  /// panel is being built.
+  /// opened from anywhere. [quietly] while the panel is being built.
   void follow(String? noteId, {bool quietly = false}) {
     if (noteId == _onScreen) return;
     _onScreen = noteId;
-    _letGo = null;
+    _setAside = null;
     if (!quietly) notifyListeners();
   }
 
@@ -156,16 +159,15 @@ class KapyAiPanelController extends ChangeNotifier {
 
   final List<KapyMention> _mentions = [];
 
-  /// What the next question reads besides "This note": the notes, days and
-  /// folders picked with @, Add or a drag. A chat about a period reads only
-  /// its period, so they wait until it is left.
+  /// What the next question reads: the notes, days and folders picked with
+  /// @, Add or a drag. A chat about a period reads only its period, so they
+  /// wait until it is left.
   List<KapyMention> get mentions => List.unmodifiable(_mentions);
 
   /// Adds [mention] to the next question, once, and up to
-  /// [KapyMention.perQuestion]. The note that is "This note" is already read.
+  /// [KapyMention.perQuestion].
   void mention(KapyMention mention) {
     if (_mentions.contains(mention) ||
-        (mention.kind == KapyMentionKind.note && mention.id == noteId) ||
         _mentions.length >= KapyMention.perQuestion) {
       return;
     }
@@ -185,26 +187,8 @@ class KapyAiPanelController extends ChangeNotifier {
     return taken;
   }
 
-  /// The chip's ✕: the next question searches all notes.
-  void detachNote() {
-    if (noteId == null) return;
-    _letGo = _onScreen;
-    notifyListeners();
-  }
-
-  /// A chat opened from the chats, or a new one: the note on screen gets its
-  /// chip back, as ✕ was about the chat it was taken off in.
-  void restoreNote() {
-    if (_letGo == null) return;
-    _letGo = null;
-    notifyListeners();
-  }
-
   /// The period chip's ✕: the next question starts a chat about all notes.
-  void detachPeriod() {
-    _letGo = _onScreen;
-    scopeTo(null);
-  }
+  void detachPeriod() => scopeTo(null);
 }
 
 /// The panel's width beside the page: a pane of 372 inside its inset from
@@ -375,7 +359,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
     // is that period's: a question there is about it.
     final controller = widget.controller;
     if (chat != null &&
-        controller.noteId == null &&
+        controller.onScreen == null &&
         controller.period == null) {
       controller.scopeTo(chat.scope, quietly: true);
     }
@@ -448,20 +432,11 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
     if (controller.mentions.length >= KapyMention.perQuestion) {
       return const [];
     }
-    final noteId = controller.noteId;
-    return kapyMentionOffers(
-      query,
-      place,
-      taken: {
-        ...controller.mentions,
-        if (noteId != null && query.trim().isEmpty)
-          KapyMention(kind: KapyMentionKind.note, id: noteId, label: ''),
-      },
-    );
+    return kapyMentionOffers(query, place, taken: {...controller.mentions});
   }
 
   /// A pick from @ takes the place of what was typed, so the question still
-  /// reads as a sentence, and sits beside "This note".
+  /// reads as a sentence.
   void _pickMention(KapyMention mention) {
     widget.controller.mention(mention);
     final at = _at;
@@ -552,7 +527,6 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
     unawaited(
       _ai.ask(
         question,
-        noteId: period == null ? widget.controller.noteId : null,
         onScreen: period == null ? widget.controller.onScreen : null,
         period: period,
         mentions: period == null ? widget.controller.takeMentions() : const [],
@@ -583,7 +557,6 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
 
   void _newChat() {
     _ai.newChat();
-    widget.controller.restoreNote();
     setState(() {
       _chats = false;
       _picking = false;
@@ -766,10 +739,9 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                                           ? KapyAiChats(
                                               kapyAi: _ai,
                                               now: widget.now(),
-                                              onOpened: () {
-                                                widget.controller.restoreNote();
-                                                setState(() => _chats = false);
-                                              },
+                                              onOpened: () => setState(
+                                                () => _chats = false,
+                                              ),
                                             )
                                           : _body(),
                                     ),
@@ -988,20 +960,6 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
             ),
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
-          child: Text(
-            'About ${widget.noteOf(noteId)?.title}',
-            key: const ValueKey('kapy-ai-about'),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextRole.body.inColor(
-              palette.textTertiary,
-              line: 16,
-              touch: false,
-            ),
-          ),
-        ),
         Expanded(
           child: chat == null || chat.messages.isEmpty
               ? const SizedBox.shrink()
@@ -1112,7 +1070,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                               touch: true,
                             ),
                             decoration: InputDecoration.collapsed(
-                              hintText: 'Ask, or ask for a change',
+                              hintText: kapyAiHintBesideNote,
                               hintStyle: TextRole.body.inColor(
                                 palette.textTertiary,
                                 touch: true,
@@ -1525,8 +1483,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
   }
 
   /// Puts [question] in the field, in place of anything typed, to change
-  /// and ask again, with what it picked: the note it was asked beside,
-  /// unless that is still This note, and its @ picks.
+  /// and ask again, with what it picked with @, Add or a drag.
   void _edit(
     String question,
     List<KapyMention> mentions,
@@ -1534,9 +1491,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
   ) {
     final controller = widget.controller;
     controller.takeMentions();
-    for (final mention in mentions) {
-      if (mention.id != _noteId) controller.mention(mention);
-    }
+    mentions.forEach(controller.mention);
     controller.attachments.restore(_ai, attached);
     _field.value = TextEditingValue(
       text: question,
@@ -1545,13 +1500,18 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
     _fieldFocus.requestFocus();
   }
 
-  /// The chip's note, while this device can still open it.
+  /// The note open beside the panel, while this device can still open it
+  /// and the chat is about no period.
   String? get _noteId {
-    final id = widget.controller.noteId;
-    return id != null && widget.noteOf(id) != null ? id : null;
+    final id = widget.controller.onScreen;
+    return id != null &&
+            widget.controller.period == null &&
+            widget.noteOf(id) != null
+        ? id
+        : null;
   }
 
-  /// The picks beside "This note", each with its ✕.
+  /// The picks, each with its ✕.
   List<Widget> _pickedChips() => [
     for (final mention in widget.controller.mentions)
       _ScopeChip(
@@ -1578,7 +1538,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
           widget.noteOf(details.data.noteId) != null,
       onAcceptWithDetails: (details) {
         final id = details.data.noteId;
-        if (id == widget.controller.noteId || !NoteDraggable.landing) return;
+        if (!NoteDraggable.landing) return;
         widget.controller.mention(
           KapyMention(
             kind: KapyMentionKind.note,
@@ -1697,7 +1657,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
         (typed || draft.files.isNotEmpty) && !draft.adding && !_ai.answering;
     final line = typed && _ai.answering ? 'Kapy AI is still answering' : null;
     final hint = switch (period) {
-      null when noteId != null => 'Ask, or ask for a change',
+      null when noteId != null => kapyAiHintBesideNote,
       null => 'Ask Kapy AI…',
       _ when _ai.current?.scope == period => 'Ask a follow-up…',
       _ => 'Ask about ${kapyPeriodName(period, widget.now())}…',
@@ -1743,25 +1703,11 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                                 onRemove: widget.controller.detachPeriod,
                               ),
                               const SizedBox(height: 8),
-                            ] else if (noteId != null ||
-                                mentions.isNotEmpty) ...[
+                            ] else if (mentions.isNotEmpty) ...[
                               Wrap(
                                 spacing: 6,
                                 runSpacing: 6,
-                                children: [
-                                  if (noteId != null)
-                                    _ScopeChip(
-                                      key: const ValueKey('kapy-ai-chip'),
-                                      removeKey: const ValueKey(
-                                        'kapy-ai-chip-remove',
-                                      ),
-                                      icon: KapyIcons.noteOutlined,
-                                      label:
-                                          'This note · ${widget.noteOf(noteId)!.title}',
-                                      onRemove: widget.controller.detachNote,
-                                    ),
-                                  ..._pickedChips(),
-                                ],
+                                children: _pickedChips(),
                               ),
                               const SizedBox(height: 8),
                             ],
@@ -1989,8 +1935,8 @@ const double _sendRoom = 28 + 8;
 /// The composer row's room for the mic and the space after it.
 const double _micRoom = 28 + 8;
 
-/// What the next question reads, "This note · Trip budget" or "17–23 Nov",
-/// and its ✕, which searches all notes instead.
+/// What the next question reads, a note picked with @ or "17–23 Nov", and
+/// its ✕.
 class _ScopeChip extends StatelessWidget {
   const _ScopeChip({
     required super.key,

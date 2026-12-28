@@ -555,7 +555,7 @@ void main() {
   group('what a question picks with @', () {
     Future<({KapyAiController ai, Map<String, Object?> body})> ask(
       List<KapyMention> mentions, {
-      String? noteId = 'trip',
+      String? onScreen = 'trip',
     }) async {
       store.data['kapyAi.v1'] = {'cloudLatestConsent': true};
       final ai = await build(
@@ -568,7 +568,7 @@ void main() {
           for (var i = 0; i < 13; i++) noteJson('n$i', 'Note $i'),
         ],
       );
-      await ai.ask('Compare these', noteId: noteId, mentions: mentions);
+      await ai.ask('Compare these', onScreen: onScreen, mentions: mentions);
       final call = sent.lastWhere((r) => r.url.path.endsWith('/ai/answer'));
       return (ai: ai, body: jsonDecode(call.body) as Map<String, Object?>);
     }
@@ -578,8 +578,8 @@ void main() {
         (note as Map<String, Object?>)['title'],
     ];
 
-    test('reads This note and each pick, says what it read only in part, '
-        'and the question keeps its picks', () async {
+    test('reads the open note it points at and each pick, says what it read '
+        'only in part, and the question keeps its picks alone', () async {
       const est = KapyMention(
         kind: KapyMentionKind.note,
         id: 'est',
@@ -589,14 +589,7 @@ void main() {
       expect(titles(body), ['Trip budget', 'Estimates']);
       expect(body['leftOut'], ['Read the first part of “Estimates”.']);
       final [question, answer] = ai.current!.messages;
-      expect(question.mentions, [
-        const KapyMention(
-          kind: KapyMentionKind.note,
-          id: 'trip',
-          label: 'Trip budget',
-        ),
-        est,
-      ]);
+      expect(question.mentions, [est]);
       expect(answer.leftOut, ['Read the first part of “Estimates”.']);
     });
 
@@ -611,7 +604,7 @@ void main() {
       final question = ai.current!.messages.lastWhere(
         (message) => message.role == KapyRole.user,
       );
-      expect(question.mentions.map((mention) => mention.id), ['trip', 'est']);
+      expect(question.mentions.map((mention) => mention.id), ['est']);
       expect(ai.current!.messages.last.text, 'device answer');
       expect(
         ai.current!.messages.last.read.map((note) => note.noteId),
@@ -636,10 +629,7 @@ void main() {
         [for (final message in messages) message.role],
         [KapyRole.user, KapyRole.assistant, KapyRole.assistant],
       );
-      expect(messages.first.mentions.map((mention) => mention.id), [
-        'trip',
-        'est',
-      ]);
+      expect(messages.first.mentions.map((mention) => mention.id), ['est']);
       expect(messages.last.leftOut, ['Read the first part of “Estimates”.']);
     });
 
@@ -651,7 +641,7 @@ void main() {
           label: 'Today',
           noteIds: ['menu', 'lisbon'],
         ),
-      ], noteId: null);
+      ], onScreen: null);
       expect(titles(body), ['Dinner menu', 'Lisbon trip']);
       expect(body['leftOut'], isNull);
     });
@@ -1036,7 +1026,7 @@ void main() {
     );
   });
 
-  group('the "This note" chip', () {
+  group('a question about the open note', () {
     final notes = [
       noteJson('phase', '3 phase requirements\n2 x 63amp TPN MCB'),
       noteJson('pricing', 'Pricing\nWhat do you think about three tiers'),
@@ -1044,11 +1034,11 @@ void main() {
     ];
 
     Future<({KapyAiController ai, Map<String, Object?> body})> ask({
-      String? noteId,
+      String? onScreen,
     }) async {
       store.data['kapyAi.v1'] = {'cloudLatestConsent': true};
       final ai = await build(billing: await billingOn(pro: true), notes: notes);
-      await ai.ask('what do you think about these', noteId: noteId);
+      await ai.ask('what do you think about these', onScreen: onScreen);
       final call = sent.lastWhere((r) => r.url.path.endsWith('/ai/answer'));
       return (ai: ai, body: jsonDecode(call.body) as Map<String, Object?>);
     }
@@ -1058,7 +1048,7 @@ void main() {
     ];
 
     test('reads that note alone, and asks about it by name', () async {
-      final (:ai, :body) = await ask(noteId: 'phase');
+      final (:ai, :body) = await ask(onScreen: 'phase');
       expect(titles(body), ['3 phase requirements']);
       expect(
         body['question'],

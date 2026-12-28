@@ -132,6 +132,37 @@ void main() {
       }
     });
 
+    test('a word that is also a thing asks for a change only when it is '
+        'used to ask', () {
+      for (final question in [
+        "What's Dr. Rao's phone number?",
+        'Dr. Rao ka number?',
+        'Mera Aadhaar number kya hai?',
+        'Rahul ka number kya tha',
+        'Kal ke tasks kya hain?',
+        'Which file has the lease?',
+        'Lease wali file kahan hai?',
+        'The gym record?',
+        'aaj ka reminder kya hai',
+        'मेरा आधार नंबर क्या है?',
+      ]) {
+        expect(asksForChange(question), isFalse, reason: question);
+      }
+      for (final question in [
+        'Number the lines',
+        'number this list?',
+        'Can you number the steps?',
+        'Please tag it work',
+        'ise number kar do',
+        'Kya tum ise number kar sakte ho?',
+        'Tasks for tomorrow: call the bank',
+        'File this under Work.',
+        'Save it as a new note?',
+      ]) {
+        expect(asksForChange(question), isTrue, reason: question);
+      }
+    });
+
     test('a Hinglish request that opens like an English question still '
         'asks', () {
       for (final question in [
