@@ -88,9 +88,6 @@ void main() {
 
     for (final menu in ['File', 'View', 'Note', 'Window']) {
       expect(await deviceAction('menu:$menu'), isNull, reason: menu);
-      await tester.pump(const Duration(milliseconds: 300));
-      await deviceShot('mac-menu-${menu.toLowerCase()}', screen: true);
-      expect(await deviceAction('menu-close'), isNull, reason: menu);
       await tester.pumpAndSettle();
     }
   }, skip: !Platform.isMacOS || !hostReadsScreens);

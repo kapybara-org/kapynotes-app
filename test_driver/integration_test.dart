@@ -11,8 +11,7 @@
 // also read off that device's own screen into
 // build/screenshots/<name>-device.png. With `macos` or `windows` there,
 // under `flutter drive -d macos` or `-d windows`, it is the app's own window
-// that is read, or with `screen: true` on a Mac the whole screen, menu bar
-// and open menus included.
+// that is read.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -37,9 +36,8 @@ Future<void> main() async {
         case 'kapynotes.deviceShot':
           final name = '${event.extensionData?.data['name']}';
           final island = event.extensionData?.data['island'] == true;
-          final screen = event.extensionData?.data['screen'] == true;
           final error = _name.hasMatch(name)
-              ? await _readScreen(device, name, island: island, screen: screen)
+              ? await _readScreen(device, name, island: island)
               : 'not a screenshot name: $name';
           await service.callServiceExtension(
             'ext.kapynotes.deviceShot',
@@ -140,36 +138,38 @@ on run {menuName}
 end run
 ''';
 
-/// The osascript holding a menu open, until `menu-close`.
-Process? _menuOpener;
-
 /// Does what [action] names to the Mac's menu bar, for a test that pictures
-/// it: `menu:<title>` prints the menu's items as `MAC_MENU <title>: …` lines
-/// and opens it, and `menu-close` closes it with esc. Returns why it could
-/// not, or null. It needs the host's permission to control the computer.
+/// it. `menu:<title>` prints the menu's items as `MAC_MENU <title>: …` lines,
+/// opens it, reads the whole screen with it open into
+/// build/screenshots/mac-menu-<title>-device.png and closes it with esc, all
+/// here, since the app may not answer while a menu is open. Returns why it
+/// could not, or null. It needs the host's permission to control the computer.
 Future<String?> _actOnMac(String action) async {
-  if (action.startsWith('menu:')) {
-    final title = action.substring(5);
-    final listed = await Process.run('osascript', ['-e', _listMenu, title]);
-    if (listed.exitCode != 0) return '$title: ${listed.stderr}'.trim();
-    for (final line in '${listed.stdout}'.trim().split(RegExp(r'[\r\n]+'))) {
-      stdout.writeln('MAC_MENU $title: $line');
-    }
-    _menuOpener = await Process.start('osascript', ['-e', _openMenu, title]);
-    await Future<void>.delayed(const Duration(seconds: 2));
-    return null;
+  if (!action.startsWith('menu:')) return 'no $action on a Mac';
+  final title = action.substring(5);
+  final listed = await Process.run('osascript', ['-e', _listMenu, title]);
+  if (listed.exitCode != 0) return '$title: ${listed.stderr}'.trim();
+  for (final line in '${listed.stdout}'.trim().split(RegExp(r'[\r\n]+'))) {
+    stdout.writeln('MAC_MENU $title: $line');
   }
-  if (action == 'menu-close') {
-    final closed = await Process.run('osascript', [
+  final file = File(
+    'build/screenshots/mac-menu-${title.toLowerCase()}-device.png',
+  );
+  await file.parent.create(recursive: true);
+  final opener = await Process.start('osascript', ['-e', _openMenu, title]);
+  try {
+    await Future<void>.delayed(const Duration(seconds: 2));
+    final read = await Process.run('screencapture', ['-x', '-m', file.path]);
+    if (read.exitCode != 0) return '$title: ${read.stderr}'.trim();
+    return null;
+  } finally {
+    await Process.run('osascript', [
       '-e',
       'tell application "System Events" to key code 53',
     ]);
     await Future<void>.delayed(const Duration(milliseconds: 500));
-    _menuOpener?.kill();
-    _menuOpener = null;
-    return closed.exitCode == 0 ? null : '${closed.stderr}'.trim();
+    opener.kill();
   }
-  return 'no $action on a Mac';
 }
 
 /// The app, by its Android package and its iOS bundle identifier alike.
@@ -1273,14 +1273,9 @@ Future<String?> _readScreen(
   String device,
   String name, {
   bool island = false,
-  bool screen = false,
 }) async {
   final file = File('build/screenshots/$name-device.png');
   await file.parent.create(recursive: true);
-  if (device == 'macos' && screen) {
-    final read = await Process.run('screencapture', ['-x', '-m', file.path]);
-    return read.exitCode == 0 ? null : '${read.stderr}'.trim();
-  }
   if (device == 'macos') return _readMacWindow(file);
   if (device == 'windows') return _readWindowsWindow(file);
   if (_isSimulator(device)) {
