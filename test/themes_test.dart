@@ -161,7 +161,7 @@ void main() {
       for (final (p, side, raised, hover, selected, control, line) in [
         (
           light.desk,
-          0xFFF7F7F7,
+          0xFFF4F4F4,
           0xFFFFFFFF,
           0xFFEFEFEF,
           0xFFE8E8E8,
@@ -170,7 +170,7 @@ void main() {
         ),
         (
           dark.desk,
-          0xFF131313,
+          0xFF0D0D0D,
           0xFF242424,
           0xFF202020,
           0xFF2A2A2A,
