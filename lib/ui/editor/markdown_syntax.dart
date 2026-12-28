@@ -2889,7 +2889,10 @@ class _Collector {
       if (task == 'checked') {
         final words = _ownWords(
           node,
-          column: box.start.offset - _lineStartOf(box.start.offset),
+          column: _columnAt(
+            _lineStartOf(box.start.offset),
+            until: box.start.offset,
+          ),
         );
         if (words != null) {
           _style(words.start, words.end, MarkdownStyle.doneTask);
@@ -3136,7 +3139,19 @@ class _Collector {
       if (char != 0x20 && char != 0x09 && char != 0x3E) break;
       at++;
     }
-    return at - start;
+    return _columnAt(start, until: at);
+  }
+
+  /// The column [until] sits at in the line starting at [start], a tab
+  /// reaching the next stop of four as it does in CommonMark.
+  int _columnAt(int start, {required int until}) {
+    var column = 0;
+    for (var at = start; at < until; at++) {
+      column = source.codeUnitAt(at) == 0x09
+          ? (column ~/ 4 + 1) * 4
+          : column + 1;
+    }
+    return column;
   }
 
   static int _level(md.Element heading) =>
