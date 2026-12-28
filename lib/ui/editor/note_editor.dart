@@ -5931,14 +5931,14 @@ class NoteEditorState extends State<NoteEditor>
         task != null &&
         !task.checked &&
         _tickedRepeat(task.box)) {
-      _focusNode.requestFocus();
+      _focusAfterTick(field, down);
       _celebrateCheck(field, event.position);
       return;
     }
     if (!widget.readOnly && task != null) {
       _nextInsertedFormats = const {};
       _controller.value = toggleMarkdownTask(unmoved, task.box);
-      _focusNode.requestFocus();
+      _focusAfterTick(field, down);
       if (!task.checked) _celebrateCheck(field, event.position);
       return;
     }
@@ -5950,12 +5950,12 @@ class NoteEditorState extends State<NoteEditor>
         checkboxStart,
       );
       if (wasUnchecked && _tickedRepeat(checkboxStart)) {
-        _focusNode.requestFocus();
+        _focusAfterTick(field, down);
         _celebrateCheck(field, event.position);
         return;
       }
       _controller.value = toggleCheckboxAt(unmoved, checkboxStart);
-      _focusNode.requestFocus();
+      _focusAfterTick(field, down);
       // Only on the way in. Unticking something is a correction, and a
       // correction that throws confetti is mocking you.
       if (wasUnchecked) _celebrateCheck(field, event.position);
@@ -5985,6 +5985,17 @@ class NoteEditorState extends State<NoteEditor>
       return;
     }
     _offerPasteAfterTap(down);
+  }
+
+  /// After a tap that ticked a box: the note keeps the focus, or takes it for
+  /// a mouse, but a finger's tick on a note being read leaves the keyboard
+  /// down and the caret where it was.
+  void _focusAfterTick(NoteFieldState field, _PointerDownDetails down) {
+    if (down.wasTouch && !_focusNode.hasFocus) {
+      field.passOverTap();
+      return;
+    }
+    _focusNode.requestFocus();
   }
 
   /// Offers Paste after a plain tap on a phone, when there is something to

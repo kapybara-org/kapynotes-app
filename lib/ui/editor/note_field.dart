@@ -1680,6 +1680,23 @@ class NoteFieldState extends State<NoteField>
     return true;
   }
 
+  /// A finger's tap the note has already answered, such as a box it ticked:
+  /// the field's own tap, which lands later in the same pointer event, then
+  /// moves no caret and raises no keyboard.
+  void passOverTap() {
+    _tapPassedOver = true;
+    scheduleMicrotask(() => _tapPassedOver = false);
+  }
+
+  bool _tapPassedOver = false;
+
+  /// Whether the tap ending now was passed over, which it is only once.
+  bool takePassedOverTap() {
+    final passed = _tapPassedOver;
+    _tapPassedOver = false;
+    return passed;
+  }
+
   /// Shows the keyboard, focusing the field first if it hasn't focus.
   void requestKeyboard() {
     if (!widget.focusNode.hasFocus) {
