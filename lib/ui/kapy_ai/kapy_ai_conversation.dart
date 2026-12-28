@@ -20,6 +20,7 @@ import '../../sync/device_name.dart';
 import '../billing/trial_offer.dart';
 import '../context_menu.dart';
 import '../editor/editor_context_menu.dart' show kapySelectionMenu;
+import '../large_text.dart';
 import '../kapy_cursor_peek.dart';
 import '../../recaps/recap_period.dart';
 import '../mobile_data_sheet.dart';
@@ -117,7 +118,14 @@ class KapyAiEmpty extends StatelessWidget {
                 style: handAccent(palette),
               ),
             ),
-            if (notice case final notice?)
+            // Larger text makes the notice tall, and it is the way on, so
+            // then it stays and the column scrolls.
+            if (notice case final notice? when textEnlarged(context))
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: notice,
+              )
+            else if (notice case final notice?)
               _Drop(
                 order: 1,
                 child: Padding(

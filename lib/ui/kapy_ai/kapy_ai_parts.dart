@@ -5,6 +5,7 @@ import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../sync/device_name.dart';
 import '../compact_icon_button.dart';
+import '../large_text.dart';
 
 /// The pieces every part of Kapy AI is drawn with: the few colours the
 /// palette does not already name in both themes, its type, its buttons and
@@ -247,13 +248,18 @@ class KapyAiButton extends StatelessWidget {
             palette.dangerText,
           )
         : (Colors.transparent, palette.textSubheading);
+    // Larger text: the words wrap and the button grows to hold them.
+    final grows = textEnlarged(context);
     return TextButton(
       onPressed: onPressed,
       style:
           TextButton.styleFrom(
             minimumSize: const Size(0, 28),
-            fixedSize: const Size.fromHeight(28),
-            padding: const EdgeInsets.symmetric(horizontal: 11),
+            fixedSize: grows ? null : const Size.fromHeight(28),
+            padding: EdgeInsets.symmetric(
+              horizontal: 11,
+              vertical: grows ? 4 : 0,
+            ),
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             foregroundColor: foreground,
             disabledForegroundColor: palette.textTertiary,
@@ -273,7 +279,7 @@ class KapyAiButton extends StatelessWidget {
           ),
       child: Text(
         label,
-        maxLines: 1,
+        maxLines: grows ? null : 1,
         style: TextRole.body.inColor(foreground, line: 16, touch: false),
       ),
     );

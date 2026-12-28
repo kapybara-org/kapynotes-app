@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -9,6 +10,7 @@ import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../core/toast.dart';
 import '../clear_of_window_buttons.dart';
+import '../large_text.dart';
 import '../safety_dialogs.dart' show unawaitedLaunch;
 import '../store_rating_scope.dart';
 import '../touch_sheet.dart';
@@ -452,70 +454,7 @@ class _ProSheetState extends State<ProSheet> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Pro Lifetime',
-                      style: TextStyle(
-                        fontSize: AppTypeScale.title,
-                        fontWeight: AppWeight.font(AppWeight.regular),
-                        fontVariations: AppWeight.wght(AppWeight.regular),
-                        letterSpacing: -0.15,
-                        color: palette.textPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'One-time purchase',
-                      style: TextStyle(
-                        fontSize: AppTypeScale.caption,
-                        color: palette.textSecondary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 16),
-              if (price != null)
-                Text(
-                  price,
-                  key: const ValueKey('pro-price'),
-                  textAlign: TextAlign.end,
-                  style: TextStyle(
-                    fontSize: AppPlatform.hasPointer ? 25 : 28,
-                    fontWeight: AppWeight.font(AppWeight.regular),
-                    fontVariations: AppWeight.wght(AppWeight.regular),
-                    letterSpacing: -0.6,
-                    color: palette.textPrimary,
-                  ),
-                )
-              else if (web)
-                Text(
-                  'Price shown\nat checkout',
-                  key: const ValueKey('pro-price'),
-                  textAlign: TextAlign.end,
-                  style: TextStyle(
-                    fontSize: AppTypeScale.caption,
-                    height: 1.3,
-                    color: palette.textSecondary,
-                  ),
-                )
-              else
-                Text(
-                  billing.offersFailed ? 'Unavailable' : 'Checking…',
-                  textAlign: TextAlign.end,
-                  style: TextStyle(
-                    fontSize: AppTypeScale.caption,
-                    color: palette.textTertiary,
-                  ),
-                ),
-            ],
-          ),
+          _OfferHeading(price: price, web: web, failed: billing.offersFailed),
           const SizedBox(height: 18),
           FilledButton(
             key: const ValueKey('pro-buy'),
@@ -527,30 +466,15 @@ class _ProSheetState extends State<ProSheet> {
                 : web || offer != null
                 ? () => _buy(Sku.proLifetime)
                 : null,
-            child: Text(label),
+            // A label on more than one line is centred, as one line is.
+            child: WholeWordText(
+              label,
+              textAlign: textEnlarged(context) ? TextAlign.center : null,
+            ),
           ),
           if (!web && offer == null && billing.offersFailed) ...[
             const SizedBox(height: 8),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Flexible(
-                  child: Text(
-                    'No answer from $storeName.',
-                    style: TextStyle(
-                      fontSize: AppTypeScale.caption,
-                      color: palette.textSecondary,
-                    ),
-                  ),
-                ),
-                TextButton(
-                  key: const ValueKey('pro-offers-retry'),
-                  style: _quietButtonStyle(context),
-                  onPressed: billing.loadOffers,
-                  child: const Text('Try again'),
-                ),
-              ],
-            ),
+            _NoAnswer(onRetry: billing.loadOffers),
           ] else ...[
             const SizedBox(height: 10),
             Text(
@@ -742,6 +666,185 @@ ButtonStyle _quietButtonStyle(BuildContext context) => TextButton.styleFrom(
   ),
 );
 
+/// Pro Lifetime and its price, side by side, the price at the end. When the
+/// text is too large for the two to share a line without breaking a word,
+/// the price goes under the name, and a price wider than the card itself
+/// shrinks to fit it rather than lose its end.
+class _OfferHeading extends StatelessWidget {
+  const _OfferHeading({
+    required this.price,
+    required this.web,
+    required this.failed,
+  });
+
+  final String? price;
+  final bool web;
+  final bool failed;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final titleStyle = TextStyle(
+      fontSize: AppTypeScale.title,
+      fontWeight: AppWeight.font(AppWeight.regular),
+      fontVariations: AppWeight.wght(AppWeight.regular),
+      letterSpacing: -0.15,
+      color: palette.textPrimary,
+    );
+    final subtitleStyle = TextStyle(
+      fontSize: AppTypeScale.caption,
+      color: palette.textSecondary,
+    );
+    final priceStyle = TextStyle(
+      fontSize: AppPlatform.hasPointer ? 25 : 28,
+      fontWeight: AppWeight.font(AppWeight.regular),
+      fontVariations: AppWeight.wght(AppWeight.regular),
+      letterSpacing: -0.6,
+      color: palette.textPrimary,
+    );
+    final checkoutStyle = TextStyle(
+      fontSize: AppTypeScale.caption,
+      height: 1.3,
+      color: palette.textSecondary,
+    );
+    final waitingStyle = TextStyle(
+      fontSize: AppTypeScale.caption,
+      color: palette.textTertiary,
+    );
+    final priceScaler = displayTextScaler(context);
+    final name = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Pro Lifetime', style: titleStyle),
+        const SizedBox(height: 4),
+        Text('One-time purchase', style: subtitleStyle),
+      ],
+    );
+    Widget amount(TextAlign align) => switch (price) {
+      final price? => Text(
+        price,
+        key: const ValueKey('pro-price'),
+        textAlign: align,
+        textScaler: priceScaler,
+        style: priceStyle,
+      ),
+      null when web => Text(
+        'Price shown\nat checkout',
+        key: const ValueKey('pro-price'),
+        textAlign: align,
+        style: checkoutStyle,
+      ),
+      null => Text(
+        failed ? 'Unavailable' : 'Checking…',
+        textAlign: align,
+        style: waitingStyle,
+      ),
+    };
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final amountWidth = switch (price) {
+          final price? => textWidth(
+            context,
+            price,
+            priceStyle,
+            scaler: priceScaler,
+          ),
+          null when web => math.max(
+            textWidth(context, 'Price shown', checkoutStyle),
+            textWidth(context, 'at checkout', checkoutStyle),
+          ),
+          null => textWidth(
+            context,
+            failed ? 'Unavailable' : 'Checking…',
+            waitingStyle,
+          ),
+        };
+        // Larger text: beside the price only while the name keeps to one
+        // line; at the normal size, while no word of it breaks.
+        final words = !textEnlarged(context);
+        final nameWidth = math.max(
+          textWidth(context, 'Pro Lifetime', titleStyle, words: words),
+          textWidth(context, 'One-time purchase', subtitleStyle, words: words),
+        );
+        if (nameWidth + 16 + amountWidth <= constraints.maxWidth) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(child: name),
+              const SizedBox(width: 16),
+              amount(TextAlign.end),
+            ],
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            name,
+            const SizedBox(height: 8),
+            if (amountWidth > constraints.maxWidth)
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: AlignmentDirectional.centerStart,
+                child: amount(TextAlign.start),
+              )
+            else
+              amount(TextAlign.start),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// The store gave no prices, and a way to ask again: on one line while
+/// both fit it, the way to ask again under the words when they don't.
+class _NoAnswer extends StatelessWidget {
+  const _NoAnswer({required this.onRetry});
+
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final words = 'No answer from $storeName.';
+    final style = TextStyle(
+      fontSize: AppTypeScale.caption,
+      color: palette.textSecondary,
+    );
+    final retry = TextButton(
+      key: const ValueKey('pro-offers-retry'),
+      style: _quietButtonStyle(context),
+      onPressed: onRetry,
+      child: const Text('Try again'),
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final buttonStyle = _quietButtonStyle(context).textStyle?.resolve({});
+        final fits =
+            textWidth(context, words, style, words: true) +
+                textWidth(context, 'Try again', buttonStyle) +
+                18 <=
+            constraints.maxWidth;
+        if (!fits) {
+          return Column(
+            children: [
+              Text(words, textAlign: TextAlign.center, style: style),
+              retry,
+            ],
+          );
+        }
+        return Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Flexible(child: Text(words, style: style)),
+            retry,
+          ],
+        );
+      },
+    );
+  }
+}
+
 class _Header extends StatelessWidget {
   const _Header({required this.asSheet, required this.onClose});
 
@@ -849,6 +952,7 @@ class _Hero extends StatelessWidget {
         Text(
           isPro ? 'Pro is yours.' : 'Write without limits.',
           textAlign: TextAlign.center,
+          textScaler: displayTextScaler(context),
           style: TextStyle(
             fontSize: AppPlatform.hasPointer ? 28 : 32,
             fontWeight: AppWeight.font(AppWeight.regular),
@@ -1201,31 +1305,7 @@ class _Benefits extends StatelessWidget {
             endIndent: 16,
             color: palette.separator,
           ),
-          const Padding(
-            padding: EdgeInsets.all(16),
-            child: IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(
-                    child: _Allowance(
-                      value: '1 GB',
-                      label: 'Encrypted storage',
-                      comparison: '10× the free plan',
-                    ),
-                  ),
-                  VerticalDivider(width: 25, thickness: 1),
-                  Expanded(
-                    child: _Allowance(
-                      value: '2 hours',
-                      label: 'Monthly transcription',
-                      comparison: '8× the free plan',
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
+          const Padding(padding: EdgeInsets.all(16), child: _Allowances()),
         ],
       ),
     );
@@ -1248,52 +1328,112 @@ class _BenefitRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final accent = Theme.of(context).colorScheme.primary;
+    final titleStyle = TextStyle(
+      fontSize: AppTypeScale.body,
+      fontWeight: AppWeight.font(AppWeight.regular),
+      fontVariations: AppWeight.wght(AppWeight.regular),
+      letterSpacing: -0.1,
+      color: palette.textPrimary,
+    );
+    final detailStyle = TextStyle(
+      fontSize: AppTypeScale.caption,
+      height: 1.4,
+      color: palette.textSecondary,
+    );
+    final mark = Container(
+      width: 32,
+      height: 32,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: 0.08),
+        shape: BoxShape.circle,
+      ),
+      child: KapyIcon(icon, size: 18, color: accent),
+    );
+    final words = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title, style: titleStyle),
+        const SizedBox(height: 4),
+        Text(detail, style: detailStyle),
+      ],
+    );
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 32,
-            height: 32,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: accent.withValues(alpha: 0.08),
-              shape: BoxShape.circle,
-            ),
-            child: KapyIcon(icon, size: 18, color: accent),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
+      // The mark goes above the words once a word would not fit beside it.
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final widest = math.max(
+            textWidth(context, title, titleStyle, words: true),
+            textWidth(context, detail, detailStyle, words: true),
+          );
+          if (widest + 44 > constraints.maxWidth) {
+            return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: AppTypeScale.body,
-                    fontWeight: AppWeight.font(AppWeight.regular),
-                    fontVariations: AppWeight.wght(AppWeight.regular),
-                    letterSpacing: -0.1,
-                    color: palette.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  detail,
-                  style: TextStyle(
-                    fontSize: AppTypeScale.caption,
-                    height: 1.4,
-                    color: palette.textSecondary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
+              children: [mark, const SizedBox(height: 10), words],
+            );
+          }
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              mark,
+              const SizedBox(width: 12),
+              Expanded(child: words),
+            ],
+          );
+        },
       ),
     );
   }
+}
+
+/// Storage and transcription, side by side, or one above the other once a
+/// word of either would not fit its half.
+class _Allowances extends StatelessWidget {
+  const _Allowances();
+
+  static const _both = [
+    _Allowance(
+      value: '1 GB',
+      label: 'Encrypted storage',
+      comparison: '10× the free plan',
+    ),
+    _Allowance(
+      value: '2 hours',
+      label: 'Monthly transcription',
+      comparison: '8× the free plan',
+    ),
+  ];
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final half = (constraints.maxWidth - 25) / 2;
+      final widest = [
+        for (final allowance in _both) allowance.widestWord(context),
+      ].reduce(math.max);
+      if (widest <= half) {
+        return IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: _both.first),
+              const VerticalDivider(width: 25, thickness: 1),
+              Expanded(child: _both.last),
+            ],
+          ),
+        );
+      }
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _both.first,
+          const Divider(height: 25, thickness: 1),
+          _both.last,
+        ],
+      );
+    },
+  );
 }
 
 class _Allowance extends StatelessWidget {
@@ -1307,6 +1447,38 @@ class _Allowance extends StatelessWidget {
   final String label;
   final String comparison;
 
+  TextStyle _valueStyle(CalcPalette palette) => TextStyle(
+    fontSize: AppPlatform.hasPointer ? 22 : 24,
+    fontWeight: AppWeight.font(AppWeight.regular),
+    fontVariations: AppWeight.wght(AppWeight.regular),
+    letterSpacing: -0.5,
+    color: palette.textPrimary,
+  );
+
+  TextStyle _lineStyle(Color color) =>
+      TextStyle(fontSize: AppTypeScale.caption, height: 1.25, color: color);
+
+  /// The least width this can take without breaking a word.
+  double widestWord(BuildContext context) {
+    final palette = context.palette;
+    return [
+      textWidth(
+        context,
+        value,
+        _valueStyle(palette),
+        words: true,
+        scaler: displayTextScaler(context),
+      ),
+      textWidth(context, label, _lineStyle(palette.textPrimary), words: true),
+      textWidth(
+        context,
+        comparison,
+        _lineStyle(palette.textTertiary),
+        words: true,
+      ),
+    ].reduce(math.max);
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
@@ -1315,32 +1487,13 @@ class _Allowance extends StatelessWidget {
       children: [
         Text(
           value,
-          style: TextStyle(
-            fontSize: AppPlatform.hasPointer ? 22 : 24,
-            fontWeight: AppWeight.font(AppWeight.regular),
-            fontVariations: AppWeight.wght(AppWeight.regular),
-            letterSpacing: -0.5,
-            color: palette.textPrimary,
-          ),
+          textScaler: displayTextScaler(context),
+          style: _valueStyle(palette),
         ),
         const SizedBox(height: 4),
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: AppTypeScale.caption,
-            height: 1.25,
-            color: palette.textPrimary,
-          ),
-        ),
+        Text(label, style: _lineStyle(palette.textPrimary)),
         const SizedBox(height: 4),
-        Text(
-          comparison,
-          style: TextStyle(
-            fontSize: AppTypeScale.caption,
-            height: 1.25,
-            color: palette.textTertiary,
-          ),
-        ),
+        Text(comparison, style: _lineStyle(palette.textTertiary)),
       ],
     );
   }
@@ -1404,59 +1557,105 @@ class _Pack extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.palette;
     final price = offer?.price;
+    return _PackRow(
+      title: title,
+      detail: detail,
+      label: price ?? 'Unavailable',
+      button: OutlinedButton(
+        key: ValueKey('pro-pack-${sku.id}'),
+        style: _packButtonStyle(context),
+        onPressed: enabled && price != null ? onBuy : null,
+        child: busy
+            ? const SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : Text(price ?? 'Unavailable'),
+      ),
+    );
+  }
+}
+
+ButtonStyle _packButtonStyle(BuildContext context) => OutlinedButton.styleFrom(
+  minimumSize: Size(0, AppPlatform.hasPointer ? 36 : 44),
+  padding: const EdgeInsets.symmetric(horizontal: 12),
+  textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
+    fontSize: AppTypeScale.control,
+    fontWeight: AppWeight.font(AppWeight.regular),
+    fontVariations: AppWeight.wght(AppWeight.regular),
+  ),
+);
+
+/// A pack in "Add to Pro": what it is, with its button at the end, or under
+/// the words once the button would leave a word no room.
+class _PackRow extends StatelessWidget {
+  const _PackRow({
+    required this.title,
+    required this.detail,
+    required this.label,
+    required this.button,
+  });
+
+  final String title;
+  final String detail;
+
+  /// The words on [button], to measure it by.
+  final String label;
+  final Widget button;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final titleStyle = TextStyle(
+      fontSize: AppTypeScale.body,
+      fontWeight: AppWeight.font(AppWeight.regular),
+      fontVariations: AppWeight.wght(AppWeight.regular),
+      color: palette.textPrimary,
+    );
+    final detailStyle = TextStyle(
+      fontSize: AppTypeScale.caption,
+      height: 1.4,
+      color: palette.textSecondary,
+    );
+    final words = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        WholeWordText(title, style: titleStyle),
+        const SizedBox(height: 3),
+        WholeWordText(detail, style: detailStyle),
+      ],
+    );
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 12),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final widest = math.max(
+            textWidth(context, title, titleStyle, words: true),
+            textWidth(context, detail, detailStyle, words: true),
+          );
+          final buttonWidth =
+              textWidth(
+                context,
+                label,
+                _packButtonStyle(context).textStyle?.resolve({}),
+              ) +
+              26;
+          if (widest + 12 + buttonWidth > constraints.maxWidth) {
+            return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: AppTypeScale.body,
-                    fontWeight: AppWeight.font(AppWeight.regular),
-                    fontVariations: AppWeight.wght(AppWeight.regular),
-                    color: palette.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  detail,
-                  style: TextStyle(
-                    fontSize: AppTypeScale.caption,
-                    height: 1.4,
-                    color: palette.textSecondary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 12),
-          OutlinedButton(
-            key: ValueKey('pro-pack-${sku.id}'),
-            style: OutlinedButton.styleFrom(
-              minimumSize: Size(0, AppPlatform.hasPointer ? 36 : 44),
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
-                fontSize: AppTypeScale.control,
-                fontWeight: AppWeight.font(AppWeight.regular),
-                fontVariations: AppWeight.wght(AppWeight.regular),
-              ),
-            ),
-            onPressed: enabled && price != null ? onBuy : null,
-            child: busy
-                ? const SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : Text(price ?? 'Unavailable'),
-          ),
-        ],
+              children: [words, const SizedBox(height: 10), button],
+            );
+          }
+          return Row(
+            children: [
+              Expanded(child: words),
+              const SizedBox(width: 12),
+              button,
+            ],
+          );
+        },
       ),
     );
   }
@@ -1471,52 +1670,15 @@ class _TalkTimePack extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.palette;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 12),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Talk time',
-                  style: TextStyle(
-                    fontSize: AppTypeScale.body,
-                    fontWeight: AppWeight.font(AppWeight.regular),
-                    fontVariations: AppWeight.wght(AppWeight.regular),
-                    color: palette.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  talkTimeAddOnDetail,
-                  style: TextStyle(
-                    fontSize: AppTypeScale.caption,
-                    height: 1.4,
-                    color: palette.textSecondary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 12),
-          OutlinedButton(
-            key: const ValueKey('pro-pack-talk'),
-            style: OutlinedButton.styleFrom(
-              minimumSize: Size(0, AppPlatform.hasPointer ? 36 : 44),
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
-                fontSize: AppTypeScale.control,
-                fontWeight: AppWeight.font(AppWeight.regular),
-                fontVariations: AppWeight.wght(AppWeight.regular),
-              ),
-            ),
-            onPressed: enabled ? onChoose : null,
-            child: const Text('Choose'),
-          ),
-        ],
+    return _PackRow(
+      title: 'Talk time',
+      detail: talkTimeAddOnDetail,
+      label: 'Choose',
+      button: OutlinedButton(
+        key: const ValueKey('pro-pack-talk'),
+        style: _packButtonStyle(context),
+        onPressed: enabled ? onChoose : null,
+        child: const Text('Choose'),
       ),
     );
   }

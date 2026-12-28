@@ -19,6 +19,7 @@ import '../../core/popup_keyboard.dart';
 import '../../core/theme.dart';
 import '../../recaps/recap_period.dart';
 import '../compact_icon_button.dart';
+import '../large_text.dart';
 import '../context_menu.dart';
 import '../dictation_button.dart';
 import '../editor/change_wash.dart';
@@ -928,10 +929,13 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
   Widget _compact(String noteId) {
     final palette = context.palette;
     final chat = _ai.current;
+    // Larger text: the bar grows, and its title wraps rather than stopping
+    // at "…".
+    final grows = textEnlarged(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SizedBox(
+        AtLeastHeight(
           height: 48,
           child: Padding(
             padding: const EdgeInsets.only(left: 20, right: 8),
@@ -944,12 +948,17 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                 ),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: Text(
-                    'Kapy AI',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: surfaceTitleStyle(palette),
-                  ),
+                  child: grows
+                      ? WholeWordText(
+                          'Kapy AI',
+                          style: surfaceTitleStyle(palette),
+                        )
+                      : Text(
+                          'Kapy AI',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: surfaceTitleStyle(palette),
+                        ),
                 ),
                 InkWell(
                   key: const ValueKey('kapy-ai-close'),
@@ -1331,8 +1340,11 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
     // the note, in place of the ×.
     final back = docked && SidePanelDock.fills(context);
     const button = (extent: 28.0, radius: 6.0);
-    return SizedBox(
-      height: docked ? 52 : 56,
+    final height = docked ? 52.0 : 56.0;
+    // Larger text: the bar grows to hold its title.
+    final grows = textEnlarged(context);
+    return AtLeastHeight(
+      height: height,
       child: Padding(
         padding: EdgeInsets.only(left: back ? 10 : 16, right: docked ? 10 : 4),
         child: Row(
@@ -1359,13 +1371,28 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
               const SizedBox(width: 8),
             ],
             Expanded(
-              child: Text(
-                _chats ? 'Chats' : 'Kapy AI',
-                maxLines: 1,
-                style: docked
-                    ? handTitle(size: 17, line: 22, color: palette.textPrimary)
-                    : surfaceTitleStyle(palette),
-              ),
+              child: grows
+                  ? WholeWordText(
+                      _chats ? 'Chats' : 'Kapy AI',
+                      style: docked
+                          ? handTitle(
+                              size: 17,
+                              line: 22,
+                              color: palette.textPrimary,
+                            )
+                          : surfaceTitleStyle(palette),
+                    )
+                  : Text(
+                      _chats ? 'Chats' : 'Kapy AI',
+                      maxLines: 1,
+                      style: docked
+                          ? handTitle(
+                              size: 17,
+                              line: 22,
+                              color: palette.textPrimary,
+                            )
+                          : surfaceTitleStyle(palette),
+                    ),
             ),
             KapyAiIconButton(
               key: const ValueKey('kapy-ai-chats'),

@@ -1,11 +1,13 @@
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/platform.dart';
 import '../core/theme.dart';
+import 'large_text.dart';
 
 /// The parts every settings pane is built from.
 ///
@@ -386,16 +388,27 @@ class SettingsRowCopy extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final subtitle = this.subtitle;
-    final name = Text(
-      title,
-      maxLines: 2,
-      overflow: TextOverflow.ellipsis,
-      style: chromeStyle(
-        size: SettingsMetrics.titleSize,
-        line: SettingsMetrics.titleLine,
-        weight: titleWeight,
-        color: titleColor ?? palette.textPrimary,
-      ),
+    // Larger text needs more lines; "…" would cut what the row says.
+    final whole = textEnlarged(context);
+    final nameStyle = chromeStyle(
+      size: SettingsMetrics.titleSize,
+      line: SettingsMetrics.titleLine,
+      weight: titleWeight,
+      color: titleColor ?? palette.textPrimary,
+    );
+    final name = whole
+        ? WholeWordText(title, style: nameStyle)
+        : Text(
+            title,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: nameStyle,
+          );
+    final subtitleStyle = chromeStyle(
+      size: SettingsMetrics.subtitleSize,
+      line: SettingsMetrics.subtitleLine,
+      weight: AppWeight.regular,
+      color: subtitleColor ?? palette.textTertiary,
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -413,17 +426,15 @@ class SettingsRowCopy extends StatelessWidget {
           name,
         if (subtitle != null) ...[
           const SizedBox(height: 1),
-          Text(
-            subtitle,
-            maxLines: maxSubtitleLines,
-            overflow: TextOverflow.ellipsis,
-            style: chromeStyle(
-              size: SettingsMetrics.subtitleSize,
-              line: SettingsMetrics.subtitleLine,
-              weight: AppWeight.regular,
-              color: subtitleColor ?? palette.textTertiary,
+          if (whole)
+            WholeWordText(subtitle, style: subtitleStyle)
+          else
+            Text(
+              subtitle,
+              maxLines: maxSubtitleLines,
+              overflow: TextOverflow.ellipsis,
+              style: subtitleStyle,
             ),
-          ),
         ],
       ],
     );
@@ -490,10 +501,12 @@ class SettingsRow extends StatelessWidget {
   /// default, so its button also says the setting was changed.
   final VoidCallback? onReset;
 
-  /// A [wide] control goes under the words in a row narrower than 420. Other
-  /// rows measure nothing, so a dialog can still ask them their size.
+  /// A [wide] control goes under the words in a row narrower than 420, and
+  /// every control does at the accessibility text sizes. Other rows measure
+  /// nothing, so a dialog can still ask them their size.
   @override
   Widget build(BuildContext context) {
+    if (accessibilityTextSize(context)) return _row(context, under: true);
     if (!wide) return _row(context, under: false);
     return LayoutBuilder(
       builder: (context, constraints) =>
@@ -526,6 +539,12 @@ class SettingsRow extends StatelessWidget {
     final below = this.below;
     final leading = this.leading;
     final stacked = below != null || (under && control != null);
+    final copy = SettingsRowCopy(
+      title: title,
+      subtitle: subtitle,
+      titleColor: destructive ? danger : null,
+      attention: attention,
+    );
     final row = Container(
       constraints: BoxConstraints(
         minHeight: subtitle != null
@@ -540,23 +559,33 @@ class SettingsRow extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.center,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              if (leading != null) ...[leading, const SizedBox(width: 12)],
-              Expanded(
-                child: SettingsRowCopy(
-                  title: title,
-                  subtitle: subtitle,
-                  titleColor: destructive ? danger : null,
-                  attention: attention,
+          if (!under && control != null && textEnlarged(context))
+            _BesideOrUnder(
+              gap: SettingsMetrics.gap,
+              children: [
+                Row(
+                  children: [
+                    if (leading != null) ...[
+                      leading,
+                      const SizedBox(width: 12),
+                    ],
+                    Expanded(child: copy),
+                  ],
                 ),
-              ),
-              if (!under && control != null) ...[
-                SizedBox(width: SettingsMetrics.gap),
                 control,
               ],
-            ],
-          ),
+            )
+          else
+            Row(
+              children: [
+                if (leading != null) ...[leading, const SizedBox(width: 12)],
+                Expanded(child: copy),
+                if (!under && control != null) ...[
+                  SizedBox(width: SettingsMetrics.gap),
+                  control,
+                ],
+              ],
+            ),
           if (under && control != null) ...[
             const SizedBox(height: 10),
             Align(alignment: Alignment.centerRight, child: control),
@@ -576,6 +605,157 @@ class SettingsRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A row's words and its control, side by side while no word of the words
+/// has to break for the control's sake, and the control under the words,
+/// at the end, once one would.
+class _BesideOrUnder extends MultiChildRenderObjectWidget {
+  const _BesideOrUnder({required this.gap, required super.children});
+
+  final double gap;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderBesideOrUnder(gap: gap, direction: Directionality.of(context));
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderBesideOrUnder renderObject,
+  ) => renderObject
+    ..gap = gap
+    ..direction = Directionality.of(context);
+}
+
+class _BesideOrUnderData extends ContainerBoxParentData<RenderBox> {}
+
+class _RenderBesideOrUnder extends RenderBox
+    with
+        ContainerRenderObjectMixin<RenderBox, _BesideOrUnderData>,
+        RenderBoxContainerDefaultsMixin<RenderBox, _BesideOrUnderData> {
+  _RenderBesideOrUnder({required double gap, required TextDirection direction})
+    : _gap = gap,
+      _direction = direction;
+
+  /// Between the words and the control beside them.
+  double get gap => _gap;
+  double _gap;
+  set gap(double value) {
+    if (value == _gap) return;
+    _gap = value;
+    markNeedsLayout();
+  }
+
+  TextDirection get direction => _direction;
+  TextDirection _direction;
+  set direction(TextDirection value) {
+    if (value == _direction) return;
+    _direction = value;
+    markNeedsLayout();
+  }
+
+  /// Between the words and the control under them.
+  static const _under = 10.0;
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _BesideOrUnderData) {
+      child.parentData = _BesideOrUnderData();
+    }
+  }
+
+  RenderBox get _words => firstChild!;
+  RenderBox get _control => lastChild!;
+
+  /// The control's width at the end of a row, where nothing bounds it, as
+  /// a [Row] gives it: laid out, since a control built with a
+  /// [LayoutBuilder] can't be asked its intrinsic size.
+  double _controlWidth({required bool dry}) => dry
+      ? _control.getMaxIntrinsicWidth(double.infinity)
+      : (_control..layout(const BoxConstraints(), parentUsesSize: true))
+            .size
+            .width;
+
+  bool _beside(double width, {required bool dry}) =>
+      _words.getMinIntrinsicWidth(double.infinity) +
+          gap +
+          _controlWidth(dry: dry) <=
+      width;
+
+  @override
+  double computeMinIntrinsicWidth(double height) => math.max(
+    _words.getMinIntrinsicWidth(height),
+    _control.getMinIntrinsicWidth(height),
+  );
+
+  @override
+  double computeMaxIntrinsicWidth(double height) =>
+      _words.getMaxIntrinsicWidth(height) +
+      gap +
+      _control.getMaxIntrinsicWidth(height);
+
+  @override
+  double computeMinIntrinsicHeight(double width) =>
+      _layout(BoxConstraints(maxWidth: width), dry: true).height;
+
+  @override
+  double computeMaxIntrinsicHeight(double width) =>
+      computeMinIntrinsicHeight(width);
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) =>
+      _layout(constraints, dry: true);
+
+  @override
+  void performLayout() => size = _layout(constraints, dry: false);
+
+  Size _layout(BoxConstraints constraints, {required bool dry}) {
+    final width = constraints.maxWidth;
+    Size measure(RenderBox child, BoxConstraints c) => dry
+        ? child.getDryLayout(c)
+        : (child..layout(c, parentUsesSize: true)).size;
+    void place(RenderBox child, Offset at) {
+      if (!dry) (child.parentData! as _BesideOrUnderData).offset = at;
+    }
+
+    final rtl = direction == TextDirection.rtl;
+    if (_beside(width, dry: dry)) {
+      final control = dry
+          ? _control.getDryLayout(const BoxConstraints())
+          : _control.size;
+      final wordsWidth = math.max(0.0, width - gap - control.width);
+      final words = measure(_words, BoxConstraints.tightFor(width: wordsWidth));
+      final height = math.max(words.height, control.height);
+      place(
+        _words,
+        Offset(rtl ? width - wordsWidth : 0, (height - words.height) / 2),
+      );
+      place(
+        _control,
+        Offset(rtl ? 0 : width - control.width, (height - control.height) / 2),
+      );
+      return constraints.constrain(Size(width, height));
+    }
+    final words = measure(_words, BoxConstraints.tightFor(width: width));
+    final control = measure(_control, BoxConstraints(maxWidth: width));
+    place(_words, Offset.zero);
+    place(
+      _control,
+      Offset(rtl ? 0 : width - control.width, words.height + _under),
+    );
+    return constraints.constrain(
+      Size(width, words.height + _under + control.height),
+    );
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) =>
+      defaultPaint(context, offset);
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
+      defaultHitTestChildren(result, position: position);
 }
 
 /// A shortcut as quiet words at the end of its own row: ⌘S.
@@ -701,6 +881,12 @@ class SettingsRowButton extends StatelessWidget {
             destructive ? palette.dangerText : palette.textPrimary,
           );
     final android = AppPlatform.isAndroid;
+    final labelStyle = chromeStyle(
+      size: SettingsMetrics.buttonLabelSize,
+      line: touch ? 20 : 16,
+      weight: prominent || touch ? AppWeight.medium : AppWeight.regular,
+      color: foreground,
+    );
     return TextButton(
       onPressed: onPressed,
       style: TextButton.styleFrom(
@@ -720,17 +906,14 @@ class SettingsRowButton extends StatelessWidget {
           borderRadius: BorderRadius.circular(touch ? AppRadii.pill : 6),
         ),
       ),
-      child: Text(
-        label,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: chromeStyle(
-          size: SettingsMetrics.buttonLabelSize,
-          line: touch ? 20 : 16,
-          weight: prominent || touch ? AppWeight.medium : AppWeight.regular,
-          color: foreground,
-        ),
-      ),
+      child: textEnlarged(context)
+          ? WholeWordText(label, style: labelStyle)
+          : Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: labelStyle,
+            ),
     );
   }
 }
@@ -782,6 +965,8 @@ class _SettingsMenuButtonState extends State<SettingsMenuButton> {
       tabular: !widget.chevron,
     );
     final hint = widget.hint;
+    // Larger text: the choice wraps, and the button grows to hold it.
+    final whole = textEnlarged(context);
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 300),
       child: MouseRegion(
@@ -795,7 +980,10 @@ class _SettingsMenuButtonState extends State<SettingsMenuButton> {
             borderRadius: BorderRadius.circular(6),
             hoverColor: Colors.transparent,
             child: Container(
-              height: SettingsMetrics.controlHeight,
+              height: whole ? null : SettingsMetrics.controlHeight,
+              constraints: whole
+                  ? BoxConstraints(minHeight: SettingsMetrics.controlHeight)
+                  : null,
               padding: EdgeInsets.only(left: 8, right: widget.chevron ? 4 : 8),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -817,12 +1005,14 @@ class _SettingsMenuButtonState extends State<SettingsMenuButton> {
                     const SizedBox(width: 6),
                   ],
                   Flexible(
-                    child: Text(
-                      widget.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: label,
-                    ),
+                    child: whole
+                        ? WholeWordText(widget.label, style: label)
+                        : Text(
+                            widget.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: label,
+                          ),
                   ),
                   if (widget.chevron) ...[
                     const SizedBox(width: 4),
@@ -861,8 +1051,8 @@ class SettingsValue extends StatelessWidget {
             constraints: const BoxConstraints(maxWidth: 240),
             child: Text(
               label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+              maxLines: textEnlarged(context) ? null : 1,
+              overflow: textEnlarged(context) ? null : TextOverflow.ellipsis,
               style: chromeStyle(
                 size: SettingsMetrics.titleSize,
                 line: SettingsMetrics.titleLine,
