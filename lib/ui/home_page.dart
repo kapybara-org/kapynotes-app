@@ -3899,9 +3899,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// came with a note opened from it, or is today.
   DateTime? _dayChosen;
 
-  /// The note a desktop's list opens its folded month and year for: one
-  /// opened from search, a link, a task or Pinned. A note opened
-  /// any other way leaves them folded, the card holding its day outlined.
+  /// The note a tablet's list opens its folded month and year for: one
+  /// opened from search, a link, a task or Pinned. A note opened any other
+  /// way, and any note on a computer, leaves them folded, the card holding
+  /// its day outlined (KAP-1049).
   String? _listReveal;
 
   /// The note of [_pickedDay] the list scrolls to once the day is picked.
@@ -4113,6 +4114,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     // Back comes back to that list as it was left.
     if (_onPhone) _typeAsked = id;
     if (_touchLayout && _shownNote(id) != null) return _openFromPage(id);
+    // A computer's list keeps its filter, Pinned and When for a note the
+    // space on screen already holds (KAP-1049).
+    if (AppPlatform.isDesktop &&
+        !_tasksMode &&
+        !_calendarMode &&
+        !_specialMode &&
+        _shownNote(id) != null) {
+      return _select(id);
+    }
     _showSpace(
       sharing != null && sidebarTabOf(note, sharing) == SidebarTab.shared
           ? LibrarySpace.shared
@@ -6104,7 +6114,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       tasks: _taskBoard,
       firstWeekday: firstWeekday(context),
       folds: _recapFolds,
-      reveal: _touchLayout ? _selectedId : _listReveal,
+      reveal: _touchLayout
+          ? _selectedId
+          : AppPlatform.isDesktop
+          ? null
+          : _listReveal,
       recaps: recaps != null && _kapyAiOn
           ? (maker: recaps, hooks: _recapHooks)
           : null,
