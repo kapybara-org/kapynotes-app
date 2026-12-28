@@ -248,7 +248,9 @@ void main() {
 
     expect(find.text('Sign in to buy on the web'), findsOneWidget);
     expect(
-      find.textContaining('Sign in to use Pro on every device'),
+      find.textContaining(
+        'Sign in to use Pro on your other devices too. Payment',
+      ),
       findsOneWidget,
     );
     expect(

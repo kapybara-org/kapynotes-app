@@ -376,8 +376,8 @@ class _ProSheetState extends State<ProSheet> {
           web
               ? switch (_billing.devicesPromised) {
                   null =>
-                    'Sign in to use Pro on every device. Payment opens in '
-                        'your browser.',
+                    'Sign in to use Pro on your other devices too. Payment '
+                        'opens in your browser.',
                   final devices =>
                     'Sign in to use Pro on up to $devices devices. Payment '
                         'opens in your browser.',
