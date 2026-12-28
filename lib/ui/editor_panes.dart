@@ -14,6 +14,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/theme.dart';
 import '../data/editor_workspace.dart';
 import '../data/folders.dart' show NotebookLook;
+import 'focus_ring.dart';
 import 'note_picks.dart';
 import 'empty_state.dart';
 import 'notebook_cover.dart' show NotebookMark;
@@ -853,7 +854,7 @@ class EmptyPane extends StatefulWidget {
 }
 
 class _EmptyPaneState extends State<EmptyPane> {
-  final FocusNode _focusNode = FocusNode(debugLabel: 'empty-pane');
+  final FocusNode _focusNode = NoRingFocusNode(debugLabel: 'empty-pane');
 
   @override
   void initState() {

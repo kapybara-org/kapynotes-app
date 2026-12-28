@@ -21,6 +21,7 @@ import 'compact_icon_button.dart';
 import 'editor_panes.dart'
     show NoteDragData, NoteDraggable, NoteDragFeedback, NoteDropLabel;
 import 'editor/editor_context_menu.dart' show kapyTextFieldMenu;
+import 'focus_ring.dart';
 import 'folders_ui.dart' show folderRefusalText;
 import 'notebook_cover.dart';
 import 'note_tabs.dart' show clickOpensTabBehind;
@@ -187,7 +188,7 @@ typedef _TreeRow = ({
 class NotebookTreeState extends State<NotebookTree> {
   final _find = TextEditingController();
   final _findFocus = FocusNode(debugLabel: 'Find a notebook');
-  final _treeFocus = FocusNode(debugLabel: 'Notebooks');
+  final _treeFocus = NoRingFocusNode(debugLabel: 'Notebooks');
   final _scroll = ScrollController();
   final _rowKeys = <String, GlobalKey>{};
   String? _hovered;
@@ -274,7 +275,14 @@ class NotebookTreeState extends State<NotebookTree> {
     super.dispose();
   }
 
-  void _focusChanged() => setState(() {});
+  /// The tree shows its chosen row while it holds the keys and somebody
+  /// using them brought it there, as the ring would round a button.
+  void _focusChanged() => setState(() {
+    if (!_treeFocus.hasFocus || !FocusRing.byKey) return;
+    _keyboard = true;
+    final walk = _walk(_rows(widget.store.tree));
+    if (!walk.contains(_focused)) _focused = walk.firstOrNull;
+  });
 
   @override
   void didUpdateWidget(NotebookTree oldWidget) {
