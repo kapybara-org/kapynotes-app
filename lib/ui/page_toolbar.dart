@@ -60,12 +60,16 @@ TextStyle _chrome(double size, double line, FontWeight weight, Color color) =>
     );
 
 /// What decides how much of a page's top the toolbar takes: whether it has
-/// [tabs], and what its row holds before them ([PageToolbar.tabsOwnRow]),
+/// [tabs], with [otherTabs] open beside the one shown, how many [tools] its
+/// right end holds besides the calendar and More, and what its row holds
+/// before them ([PageToolbar.tabsOwnRow]),
 /// or with a path in their place, whether a day stands at its end
 /// ([PageToolbar.pathOwnRow]); and how far in from the page's left the
 /// toolbar starts, past a Mac's window buttons ([lead]).
 typedef ToolbarLayout = ({
   bool tabs,
+  bool otherTabs,
+  int tools,
   bool listVisible,
   bool underList,
   bool offersNew,
@@ -437,6 +441,8 @@ class PageToolbar extends StatelessWidget {
                     underList: toolbar.underList,
                     offersNew: toolbar.offersNew,
                     leadsDay: leadsDay,
+                    others: toolbar.otherTabs,
+                    tools: toolbar.tools,
                   )
                 : pathOwnRow(
                     context,
@@ -446,6 +452,7 @@ class PageToolbar extends StatelessWidget {
                     offersNew: toolbar.offersNew,
                     dated: toolbar.dated,
                     leadsDay: leadsDay,
+                    tools: toolbar.tools,
                   ))
             ? tabsRowHeight(context)
             : 0);
@@ -457,8 +464,9 @@ class PageToolbar extends StatelessWidget {
   /// as on an iPad held upright with the list open, or a narrow window.
   /// The way back to the list then leads the tabs in theirs. A day that
   /// can lead the row ([leadsDay]) and finds a form that fits there keeps
-  /// them in the row; on a computer, one that finds none sends them to
-  /// theirs, and leads the toolbar's row alone.
+  /// them in the row, with the count of the [others] where they are open
+  /// and the right end's [tools]; on a computer, one that finds none sends
+  /// them to theirs, and leads the toolbar's row alone.
   static bool tabsOwnRow(
     BuildContext context, {
     required double width,
@@ -466,6 +474,8 @@ class PageToolbar extends StatelessWidget {
     required bool underList,
     required bool offersNew,
     bool leadsDay = false,
+    bool others = true,
+    int tools = 2,
   }) => leadsDay && AppPlatform.isDesktop
       ? _dayLeadsRow(
               context,
@@ -478,6 +488,8 @@ class PageToolbar extends StatelessWidget {
                 offersNew: offersNew,
               ),
               tabs: true,
+              others: others,
+              tools: tools,
             ) ==
             null
       : _shared(
@@ -513,6 +525,7 @@ class PageToolbar extends StatelessWidget {
     required bool offersNew,
     required bool dated,
     bool leadsDay = false,
+    int tools = 2,
   }) => leadsDay && AppPlatform.isDesktop
       ? _dayLeadsRow(
               context,
@@ -525,6 +538,7 @@ class PageToolbar extends StatelessWidget {
                 offersNew: offersNew,
               ),
               tabs: false,
+              tools: tools,
             ) ==
             null
       : _shared(
@@ -663,10 +677,14 @@ class PageToolbar extends StatelessWidget {
     );
   }
 
-  /// The calendar and More in their capsule: the least the right end keeps
-  /// once the day has moved to the row's start.
-  static double get _rightEndBare =>
-      2 * ChromeCapsule.side + 2 * CapsuleButton.width + 2;
+  /// The right end once the day has moved to the row's start: the calendar
+  /// and the page's [tools], each a compact button, a divider, then More,
+  /// in their capsule.
+  static double _rightEndBeside(int tools) =>
+      2 * ChromeCapsule.side +
+      (tools + 1) * (ChromeCapsule.inner + 2) +
+      5 +
+      CapsuleButton.width;
 
   /// The page's day at the row's start, after the way to the list and New
   /// (Sanjay, 27 Dec): the first of its forms ([DayRest]) that, with the gap
@@ -682,14 +700,17 @@ class PageToolbar extends StatelessWidget {
   }
 
   /// The day's form leading a row [width] wide on a computer, where it
-  /// leaves the tabs their least, or a path or crumb its least, and the
-  /// right end its least. A tablet keeps its day at the right end.
+  /// leaves the tabs their least, with the count of the [others] where they
+  /// are open, or a path or crumb its least, and the right end with its
+  /// [tools]. A tablet keeps its day at the right end.
   static DayRest? _dayLeadsRow(
     BuildContext context,
     double width, {
     required bool listVisible,
     required bool offersNew,
     required bool tabs,
+    bool others = true,
+    int tools = 2,
   }) => !AppPlatform.isDesktop
       ? null
       : _dayLeads(
@@ -700,9 +721,9 @@ class PageToolbar extends StatelessWidget {
                 listVisible: listVisible,
                 offersNew: offersNew,
               ) -
-              _rightEndBare -
+              _rightEndBeside(tools) -
               (tabs
-                  ? NoteTabRow.leastWidth(folded: false, others: true)
+                  ? NoteTabRow.leastWidth(folded: false, others: others)
                   : MediaQuery.textScalerOf(context).scale(_leastCrumb)),
         );
 
@@ -733,10 +754,7 @@ class PageToolbar extends StatelessWidget {
                 offersNew: offersNew,
               ) +
               16 -
-              2 * ChromeCapsule.side -
-              (tools + 1) * (ChromeCapsule.inner + 2) -
-              5 -
-              CapsuleButton.width,
+              _rightEndBeside(tools),
         );
 
   @override
@@ -862,6 +880,7 @@ class PageToolbar extends StatelessWidget {
       builder: (context, constraints) {
         // The width once the list has settled, which decides what fits.
         final settledWidth = math.max(0.0, constraints.maxWidth + settledBy);
+        final tools = [calculations, assistant].nonNulls.length;
         // The day leads its own row, unless it stands at the right end of
         // the page's part of a row over the list's pane.
         final shares = ownRow && date != null
@@ -871,6 +890,8 @@ class PageToolbar extends StatelessWidget {
                 listVisible: listVisible,
                 offersNew: create != null,
                 tabs: tabs != null,
+                others: openTabs > 1,
+                tools: tools,
               )
             : null;
         // Where it has no room beside the tabs or the path, they take the
@@ -881,7 +902,7 @@ class PageToolbar extends StatelessWidget {
                 constraints.maxWidth,
                 listVisible: listVisible,
                 offersNew: create != null,
-                tools: [calculations, assistant].nonNulls.length,
+                tools: tools,
               )
             : null;
         final leads = shares ?? above;
@@ -900,6 +921,8 @@ class PageToolbar extends StatelessWidget {
                 underList: underList,
                 offersNew: this.create != null,
                 leadsDay: ownRow && date != null,
+                others: openTabs > 1,
+                tools: tools,
               )
             : crumb == null &&
                   pathOwnRow(
@@ -910,6 +933,7 @@ class PageToolbar extends StatelessWidget {
                     offersNew: this.create != null,
                     dated: date != null,
                     leadsDay: ownRow && date != null,
+                    tools: tools,
                   );
         final rowHeight = AppControlMetrics.scaleBar(context, height);
         final width = math.max(
