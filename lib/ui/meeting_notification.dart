@@ -391,23 +391,40 @@ class MeetingNotification {
         await notifications.allowed();
   }
 
+  /// [body] with, under it, that a meeting can't be written down here in
+  /// [language], when it can't: the control's own line for it.
+  static String _withUnwritten(String body, String? language) => [
+    if (body.isNotEmpty) body,
+    if (language != null) unwrittenWords(language),
+  ].join('\n');
+
   /// What [face] shows as a notification; null for nothing.
   DesktopNotice? noticeFor(ControlFace face) => switch (face) {
     ControlHidden() => null,
-    ControlAsking(:final call, :final meeting) => DesktopNotice(
-      title: askingTitle(call.name, meeting),
-      body: askingLines(meeting).first,
-      actions: const [('not-now', 'Not now'), ('record', 'Record')],
-      urgency: NoticeUrgency.critical,
-    ),
-    ControlStarted(byItself: true, :final meeting, :final line) =>
+    ControlAsking(:final call, :final meeting, :final unwritten) =>
+      DesktopNotice(
+        title: askingTitle(call.name, meeting),
+        body: _withUnwritten(askingLines(meeting).first, unwritten),
+        actions: const [('not-now', 'Not now'), ('record', 'Record')],
+        urgency: NoticeUrgency.critical,
+      ),
+    ControlStarted(
+      byItself: true,
+      :final meeting,
+      :final line,
+      :final unwritten,
+    ) =>
       DesktopNotice(
         title: meeting?.title.trim().isNotEmpty ?? false
             ? 'Recording ${meeting!.title.trim()}'
             : 'Recording',
-        body: line == null
-            ? 'Started by itself: this meeting is set to record'
-            : 'Started by itself: this meeting is set to record · Line copied',
+        body: _withUnwritten(
+          line == null
+              ? 'Started by itself: this meeting is set to record'
+              : 'Started by itself: this meeting is set to record · '
+                    'Line copied',
+          unwritten,
+        ),
         actions: const [
           ('dont-record', 'Don’t record'),
           ('off-the-record', 'Off the record'),
@@ -416,9 +433,9 @@ class MeetingNotification {
         urgency: NoticeUrgency.critical,
         resident: true,
       ),
-    ControlStarted(:final line) => DesktopNotice(
+    ControlStarted(:final line, :final unwritten) => DesktopNotice(
       title: 'Recording',
-      body: line == null ? '' : 'Line copied',
+      body: _withUnwritten(line == null ? '' : 'Line copied', unwritten),
       actions: const [('off-the-record', 'Off the record'), ('stop', 'Stop')],
       urgency: NoticeUrgency.critical,
       resident: true,
@@ -439,6 +456,7 @@ class MeetingNotification {
           'Only your microphone is recorded'
         else if (live.callSilent)
           'Not hearing the call yet',
+        if (live.unwritten case final language?) unwrittenWords(language),
       ].join('\n'),
       actions: live.offTheRecord
           ? const [('resume', 'Resume'), ('stop', 'Stop')]

@@ -249,6 +249,34 @@ void main() {
   });
 
   group('the question', () {
+    test(
+      'where this computer can\u2019t write down the meeting\u2019s language, '
+      'the question and the recording say so in the control\u2019s words',
+      () {
+        fakeAsync((time) {
+          make(time);
+          const asking = ControlAsking(_zoom, null, unwritten: 'fr');
+          expect(
+            notification.noticeFor(asking)!.body,
+            'written down on this computer\nThis computer can\u2019t write down '
+            'French',
+          );
+          const started = ControlStarted(
+            byItself: false,
+            line: null,
+            meeting: null,
+            recorded: Duration.zero,
+            unwritten: 'fr',
+          );
+          expect(
+            notification.noticeFor(started)!.body,
+            'This computer can\u2019t write down French',
+          );
+          dispose(time);
+        });
+      },
+    );
+
     test('a meeting with people asks in one line, the longest the control '
         'has: a notification wraps', () {
       fakeAsync((time) {
