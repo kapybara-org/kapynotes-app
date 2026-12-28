@@ -61,6 +61,7 @@ import 'package:kapy_notes/ui/notes_list.dart'
     show NoteListRowFace, PhoneCardFace;
 import 'package:kapy_notes/ui/sidebar.dart' show NoteRow, Sidebar;
 import 'package:kapy_notes/ui/spaces_rail.dart' show SpacesRail;
+import 'package:kapy_notes/ui/empty_state.dart' show showListWords;
 import 'package:package_info_plus/package_info_plus.dart';
 
 import 'app_test.dart' show MemoryStore, openDayMonth, openNoteBody, pickDay;
@@ -906,7 +907,7 @@ Future<void> tapSettings(WidgetTester tester) async {
   final sidebar = find.byKey(const ValueKey('sidebar-settings'));
   final showNotes = find.byWidgetPredicate(
     (widget) =>
-        widget is Tooltip && (widget.message ?? '').startsWith('Show notes'),
+        widget is Tooltip && (widget.message ?? '').startsWith(showListWords),
   );
   if (showNotes.evaluate().isNotEmpty) {
     await tester.tap(showNotes);
@@ -1210,7 +1211,7 @@ void main() {
         ),
       );
 
-      await mouse.moveTo(const Offset(700, 20));
+      await mouse.moveTo(const Offset(700, 4));
       await tester.pump(EdgeReveal.leaveAfter);
       await tester.pumpAndSettle();
       await expectLater(
@@ -1583,7 +1584,7 @@ void main() {
       find.byWidgetPredicate(
         (widget) =>
             widget is Tooltip &&
-            (widget.message ?? '').startsWith('Show notes'),
+            (widget.message ?? '').startsWith(showListWords),
       ),
     );
     await tester.pumpAndSettle();

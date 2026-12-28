@@ -83,7 +83,12 @@ void main() {
         final tops = [for (final key in order) _top(tester, key)];
         expect(tops, orderedEquals([...tops]..sort()), reason: '$order');
         expect(_key('day-heading-2026-11-17'), findsNothing);
-        expect(find.text('November 2026'), findsOneWidget);
+        expect(
+          find.text('Earlier in November'),
+          findsOneWidget,
+          reason: 'under Today, this month is its earlier days (KAP-1049)',
+        );
+        expect(find.text('November 2026'), findsNothing);
         expect(find.text('Earlier this year'), findsOneWidget);
         expect(find.text('Earlier years'), findsOneWidget);
         expect(find.byType(RecapRailLine), findsNothing);
@@ -309,8 +314,8 @@ void main() {
     });
 
     testWidgets('on a desktop the open note leaves its month folded, the card '
-        'outlined as holding the open day, and a note found by search is '
-        'revealed, its cards opened around it (E3)', (tester) async {
+        'outlined as holding the open day, and a note found by search leaves '
+        'its month folded too, outlined (E3, KAP-1049)', (tester) async {
       final app = TimelineApp()..sample();
       await app.pump(tester, phone: false, opened: 'oct-4');
       final semantics = tester.ensureSemantics();
@@ -352,20 +357,25 @@ void main() {
       await tester.pumpAndSettle();
       final september = _key('recap-card-month-2026-9-1');
       await _reach(tester, september);
-      expect(tester.getSemantics(september).label, endsWith(', open'));
-      await _reach(
-        tester,
-        find.descendant(
-          of: find.byType(Sidebar),
-          matching: find.text('September 14'),
-        ),
+      expect(
+        tester.getSemantics(september).label,
+        allOf(contains('has the open day'), endsWith(', folded')),
       );
-      expect(_key('day-heading-2026-9-14'), findsOneWidget);
+      expect(
+        tester.widget<PeriodFoldRow>(september).openDay,
+        DateTime(2026, 9, 14),
+      );
+      expect(
+        tester.widget<PeriodFoldRow>(october).openDay,
+        isNull,
+        reason: 'the outline moves with the open note',
+      );
+      expect(_key('day-heading-2026-9-14'), findsNothing);
       semantics.dispose();
     });
 
-    testWidgets('on a desktop a note found by search again, after another '
-        'was opened from the list, has its folded month opened again', (
+    testWidgets('on a desktop a note found by search again, after its month '
+        'was opened and folded by hand, leaves it folded (KAP-1049)', (
       tester,
     ) async {
       final app = TimelineApp()..sample();
@@ -398,7 +408,11 @@ void main() {
       final september = _key('recap-card-month-2026-9-1');
       await search('September 14');
       await _reach(tester, september);
-      expect(tester.getSemantics(september).label, endsWith(', open'));
+      expect(tester.widget<PeriodFoldRow>(september).open, isFalse);
+      await tester.tap(september);
+      await tester.pumpAndSettle();
+      await _reach(tester, september);
+      expect(tester.widget<PeriodFoldRow>(september).open, isTrue);
       await tester.tap(september);
       await tester.pumpAndSettle();
       await _reach(tester, september);
@@ -429,8 +443,54 @@ void main() {
 
       await search('September 14');
       await _reach(tester, september);
-      expect(tester.widget<PeriodFoldRow>(september).open, isTrue);
+      expect(tester.widget<PeriodFoldRow>(september).open, isFalse);
+      expect(
+        tester.widget<PeriodFoldRow>(september).openDay,
+        DateTime(2026, 9, 14),
+      );
       semantics.dispose();
+    });
+
+    testWidgets('on a desktop a note found by search in the space on screen '
+        'keeps the list\'s When (KAP-1049)', (tester) async {
+      final app = TimelineApp()..sample();
+      await app.pump(tester, phone: false, opened: 'oct-4');
+      for (final key in [
+        'notes-view',
+        'notes-filter-when',
+        'notes-filter-when-thisWeek',
+      ]) {
+        await tester.tap(_key(key));
+        await tester.pumpAndSettle();
+      }
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(_key('notes-filter-chip'), findsOneWidget);
+
+      final binding = (ShortcutPrefs(
+        app.store,
+      )..load()).bindingFor(ShortcutAction.findNotes)!;
+      final modifiers = [
+        if (binding.meta) LogicalKeyboardKey.metaLeft,
+        if (binding.control) LogicalKeyboardKey.controlLeft,
+        if (binding.alt) LogicalKeyboardKey.altLeft,
+        if (binding.shift) LogicalKeyboardKey.shiftLeft,
+      ];
+      for (final key in modifiers) {
+        await tester.sendKeyDownEvent(key);
+      }
+      await tester.sendKeyEvent(binding.logicalKey);
+      for (final key in modifiers.reversed) {
+        await tester.sendKeyUpEvent(key);
+      }
+      await tester.pumpAndSettle();
+      await tester.enterText(_key('command-menu-field'), 'September 14');
+      await tester.pumpAndSettle();
+      await tester.tap(_key('command-menu-row-September 14'));
+      await tester.pumpAndSettle();
+
+      expect(_key('notes-filter-chip'), findsOneWidget);
+      expect(_key('recap-card-month-2026-9-1'), findsNothing);
     });
 
     testWidgets('on a desktop a long day is built as it scrolls in, not all '

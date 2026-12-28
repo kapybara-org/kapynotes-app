@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
 import '../../ai/kapy_ai.dart';
 import '../../billing/billing.dart';
@@ -121,6 +122,7 @@ class _FirstRunStepsState extends State<FirstRunSteps> {
     super.initState();
     final onboarding = Onboarding(widget.store);
     if (widget.held || !onboarding.setupDue) return;
+    if (AppPlatform.isDesktop) unawaited(_seeWhatsNew());
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       await showOnboarding(
@@ -140,6 +142,17 @@ class _FirstRunStepsState extends State<FirstRunSteps> {
       );
       onboarding.markSetupDone();
     });
+  }
+
+  /// A first launch has nothing to compare, so the version it installed has
+  /// no news to tell: What's new waits for the next one.
+  Future<void> _seeWhatsNew() async {
+    try {
+      final info = await PackageInfo.fromPlatform();
+      widget.prefs.dismissWhatsNew(info.version);
+    } catch (error) {
+      debugPrint('KapyNotes: could not read the installed version: $error');
+    }
   }
 
   @override
@@ -428,7 +441,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
   void _next() {
     final steps = _steps;
     final at = steps.indexOf(_step);
-    if (at + 1 >= steps.length) return widget.onFinish();
+    if (at + 1 >= steps.length) return _finish();
     _go(steps[at + 1], forward: true);
   }
 
@@ -451,7 +464,16 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
   bool get _hasBack => _way != null || _steps.indexOf(_step) > 0;
 
   /// Esc leaves the steps, except along Sign in, where it goes back.
-  void _escape() => _way != null ? _back() : widget.onFinish();
+  void _escape() => _way != null ? _back() : _finish();
+
+  /// Leaves the steps. On a computer, leaving before the day's question was
+  /// reached is a no to it too, so the notes list doesn't offer it later.
+  void _finish() {
+    if (AppPlatform.isDesktop && _steps.contains(OnboardingStep.checkIn)) {
+      widget.prefs.checkIn.markOffered();
+    }
+    widget.onFinish();
+  }
 
   void _haveAccount() => setState(() => _way = _Way.choice);
 
@@ -491,7 +513,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
-        _hasBack ? _back() : widget.onFinish();
+        _hasBack ? _back() : _finish();
       },
       child: CallbackShortcuts(
         bindings: {const SingleActivator(LogicalKeyboardKey.escape): _escape},
@@ -796,7 +818,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
                 alignment: Alignment.centerRight,
                 child: TextButton(
                   key: const ValueKey('onboarding-skip'),
-                  onPressed: widget.onFinish,
+                  onPressed: _finish,
                   style: TextButton.styleFrom(
                     foregroundColor: p.textSecondary,
                     textStyle: chromeStyle(
@@ -901,6 +923,11 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     OnboardingStep.done when widget.replay => (
       'You’re all set',
       'You can change any of this in Settings.',
+    ),
+    // Welcome and the note itself already say the sums on a computer.
+    OnboardingStep.done when AppPlatform.isDesktop => (
+      'You’re all set',
+      'Your first note shows what Kapy Notes can do.',
     ),
     OnboardingStep.done => (
       'You’re all set',
@@ -1597,7 +1624,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
           },
         );
       case OnboardingStep.done:
-        return stack(primary('Start writing', widget.onFinish));
+        return stack(primary('Start writing', _finish));
     }
   }
 }

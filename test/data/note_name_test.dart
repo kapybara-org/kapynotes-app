@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
+import 'package:kapy_notes/data/note_drawing.dart';
 import 'package:kapy_notes/ui/notes_list.dart';
 
 Note _note(String body) => Note(
@@ -183,6 +184,79 @@ void main() {
       final note = _note('```\nflutter pub get\nflutter run\n```');
       expect(note.matches('pub get'), isTrue);
       expect(note.matchSnippet('flutter'), 'flutter run');
+    });
+  });
+
+  // KAP-1049: a note that opens with a quote, a to-do or a divider shows its
+  // words, not the marks, wherever its name is read.
+  group('a note that opens with a quote, a to-do or a divider', () {
+    test('is named by its words, without the quote or the box', () {
+      for (final (body, name) in [
+        ('> Be kind, always\nfrom Gran', 'Be kind, always'),
+        ('>> Nested quote', 'Nested quote'),
+        ('  >Quoted close', 'Quoted close'),
+        ('☐ Buy milk\nbread', 'Buy milk'),
+        ('☑ Call the bank', 'Call the bank'),
+        ('- [ ] Book tickets', 'Book tickets'),
+        ('* [x] Pay rent', 'Pay rent'),
+        ('> ☐ Quoted task', 'Quoted task'),
+        ('> # Heading in a quote:', 'Heading in a quote'),
+      ]) {
+        final note = _note(body);
+        expect(note.name, name, reason: body);
+        expect(note.nameLine, isNull, reason: body);
+        expect(note.body, body, reason: 'nothing rewritten');
+        expect(note.title, isNot(name), reason: 'the title stays as written');
+      }
+    });
+
+    test('leaves marks that make nothing alone', () {
+      expect(_note('>').name, '>');
+      expect(_note('☐').name, '☐');
+      expect(_note('-[ ] no space').name, '-[ ] no space');
+      expect(_note('A > B\nmore').name, 'A > B');
+      expect(_note('Plan: ☐ later').name, 'Plan: ☐ later');
+    });
+
+    test('opening with a divider, is named by the words under it', () {
+      for (final rule in ['---', '***', '___', '- - -', '  ----']) {
+        final note = _note('$rule\nShopping\nmilk');
+        expect(note.name, 'Shopping', reason: rule);
+        expect(note.nameLine, 1, reason: rule);
+        expect(note.title, rule.trim(), reason: 'the title stays as written');
+        expect(NoteGlance.of(note, null).line, 'milk', reason: rule);
+      }
+      expect(_note('---\n\n> ☐ Quoted task').name, 'Quoted task');
+      expect(_note('---\n---\nAfter two').name, 'After two');
+    });
+
+    test('holding only a divider, is named as an unnamed note is', () {
+      for (final body in ['---', '***\n', '---\n\n---']) {
+        expect(_note(body).name, Note.untitled, reason: body);
+      }
+      final drawing = Note(
+        id: 'drawing-1',
+        body: '---',
+        createdAt: DateTime(2026, 12, 16),
+        updatedAt: DateTime(2026, 12, 16),
+        drawing: NoteDrawing.empty,
+      );
+      expect(drawing.name, Note.untitledDrawing);
+    });
+
+    test('is cut as a title is', () {
+      final long = 'word ' * 30;
+      final name = _note('> $long').name;
+      expect(name, endsWith('…'));
+      expect(name, isNot(startsWith('>')));
+      expect(name.length, lessThanOrEqualTo(Note.titleLimit + 1));
+    });
+
+    test('is found by its words, and its line is not said again', () {
+      final note = _note('> Be kind, always\nfrom Gran');
+      expect(note.matches('be kind'), isTrue);
+      expect(note.matchSnippet('kind'), isNull);
+      expect(_note('☐ Buy milk\nmilk run').matchSnippet('milk'), 'milk run');
     });
   });
 }

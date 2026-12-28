@@ -261,7 +261,7 @@ const double _doNowBesideWidth = 420;
 
 /// "Which is more important?": your pick so far against the next task on the
 /// list, with "or" between them. ← or a click keeps the left, → or a click
-/// takes the right, and Stop choosing (↵ or esc) starts your pick so far.
+/// takes the right, and Stop choosing (↵) starts your pick so far.
 class TaskPairCard extends StatefulWidget {
   const TaskPairCard({
     super.key,

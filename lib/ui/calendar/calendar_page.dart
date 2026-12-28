@@ -188,6 +188,8 @@ class _CalendarKeysState extends State<CalendarKeys> {
         memory.showToday();
       case LogicalKeyboardKey.escape when memory.pagePick != null:
         memory.pickOnPage(null);
+      case LogicalKeyboardKey.escape when memory.dayFrom != null:
+        memory.setView(memory.dayFrom!);
       default:
         return KeyEventResult.ignored;
     }
@@ -2343,7 +2345,11 @@ class _WeekView extends StatelessWidget {
                       child: Center(
                         child: CalendarTap(
                           key: ValueKey('calendar-week-day-${day.day}'),
-                          onTap: () => args.memory.showDay(day, inDay: true),
+                          onTap: () => args.memory.showDay(
+                            day,
+                            inDay: true,
+                            clicked: true,
+                          ),
                           label: longDate(day),
                           radius: AppRadii.control,
                           child: Padding(
@@ -2649,7 +2655,11 @@ class _MonthView extends StatelessWidget {
                         inMonth: day.month == month,
                         today: sameDay(day, args.now),
                         lines: _lines(day),
-                        onTap: () => args.memory.showDay(day, inDay: true),
+                        onTap: () => args.memory.showDay(
+                          day,
+                          inDay: true,
+                          clicked: true,
+                        ),
                         taskOf: (task) => (
                           open: () => args.open(day, TaskPick(task.id)),
                           menu: switch (args.actions.taskMenu) {

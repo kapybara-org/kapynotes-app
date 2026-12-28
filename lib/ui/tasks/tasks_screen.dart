@@ -541,16 +541,16 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
     return true;
   }
 
-  /// esc in Focus mode, where the pair is part of the page: stops going
-  /// through old tasks, which changes no task. False when that isn't showing.
+  /// esc: stops going through old tasks, which changes no task. False when
+  /// that isn't showing.
   bool stopReview() {
     if (!_reviewing) return false;
     _stopReview();
     return true;
   }
 
-  /// ↵ or esc: stop choosing and start your pick so far, while Stop choosing
-  /// shows; or stop going through old tasks.
+  /// ↵: stop choosing and start your pick so far, while Stop choosing shows;
+  /// or stop going through old tasks.
   bool startEarly() {
     if (_reviewing) {
       _stopReview();

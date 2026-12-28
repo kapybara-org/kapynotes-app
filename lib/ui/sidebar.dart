@@ -2225,7 +2225,12 @@ extension on Sidebar {
                       ? 'years'
                       : _recapKey(period)}',
                 ),
-                label: week ? 'Earlier this week' : recapSectionLabel(period),
+                label: week
+                    ? 'Earlier this week'
+                    : recapSectionLabel(
+                        period,
+                        today: AppPlatform.isDesktop ? rail.today : null,
+                      ),
                 section: true,
                 trailing: week && weekFolds
                     ? null
@@ -3402,8 +3407,8 @@ class SidebarWindowBar extends StatelessWidget {
                           CompactIconButton(
                             key: const ValueKey('sidebar-hide'),
                             tooltip: hideShortcut == null
-                                ? 'Hide notes'
-                                : 'Hide notes  ${hideShortcut.keycapLabel}',
+                                ? hideListWords
+                                : '$hideListWords  ${hideShortcut.keycapLabel}',
                             extent: extent,
                             radius: AppRadii.control,
                             onPressed: onHide,

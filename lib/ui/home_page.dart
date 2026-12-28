@@ -2747,7 +2747,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   );
 
   /// Puts away everything but the note, or brings back all of it as it was,
-  /// the notes list included. The first two times it says how to come back.
+  /// the notes list included. The first two times it says how to come back,
+  /// unless the tip already said what Focus mode is: one of the two, never
+  /// both (KAP-1049).
   void _toggleFocusMode() {
     if (!AppPlatform.isDesktop || _touchLayout) return;
     final on = !widget.prefs.focusMode;
@@ -2755,7 +2757,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _placeWindowButtons();
     _focusSelectedEditorHere();
     if (!on) return Toast.withdraw(_endFocusMode);
-    if (widget.prefs.focusModeHints >= 2 || !mounted) return;
+    if (widget.prefs.focusModeHints >= 2 || _focusTip.shown || !mounted) {
+      return;
+    }
     widget.prefs.countFocusModeHint();
     Toast.show(
       context,
@@ -3956,9 +3960,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// came with a note opened from it, or is today.
   DateTime? _dayChosen;
 
-  /// The note a desktop's list opens its folded month and year for: one
-  /// opened from search, a link, a task or Pinned. A note opened
-  /// any other way leaves them folded, the card holding its day outlined.
+  /// The note a tablet's list opens its folded month and year for: one
+  /// opened from search, a link, a task or Pinned. A note opened any other
+  /// way, and any note on a computer, leaves them folded, the card holding
+  /// its day outlined (KAP-1049).
   String? _listReveal;
 
   /// The note of [_pickedDay] the list scrolls to once the day is picked.
@@ -4171,6 +4176,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     // Back comes back to that list as it was left.
     if (_onPhone) _typeAsked = id;
     if (_touchLayout && _shownNote(id) != null) return _openFromPage(id);
+    // A computer's list keeps its filter, Pinned and When for a note the
+    // space on screen already holds (KAP-1049).
+    if (AppPlatform.isDesktop &&
+        !_tasksMode &&
+        !_calendarMode &&
+        !_specialMode &&
+        _shownNote(id) != null) {
+      return _select(id);
+    }
     _showSpace(
       sharing != null && sidebarTabOf(note, sharing) == SidebarTab.shared
           ? LibrarySpace.shared
@@ -5863,8 +5877,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   String get _rowListLabel => _focusMode
       ? 'Show everything'
       : WindowChrome.rowAcross && _listShown
-      ? 'Hide notes'
-      : 'Show notes';
+      ? hideListWords
+      : showListWords;
   String? get _rowListShortcut => _focusMode
       ? widget.shortcuts.hintFor(ShortcutAction.focusMode)?.keycapLabel
       : _sidebarShortcut;
@@ -6183,7 +6197,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       tasks: _taskBoard,
       firstWeekday: firstWeekday(context),
       folds: _recapFolds,
-      reveal: _touchLayout ? _selectedId : _listReveal,
+      reveal: _touchLayout
+          ? _selectedId
+          : AppPlatform.isDesktop
+          ? null
+          : _listReveal,
       recaps: recaps != null && _kapyAiOn
           ? (maker: recaps, hooks: _recapHooks)
           : null,
@@ -8771,7 +8789,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             onStopReview: _tasksMode
                 ? () => _tasksPage.currentState?.stopReview() ?? false
                 : null,
-            inFocusMode: _focusMode,
             onSearch: _openCommandMenu,
             onFindInNote: _tasksMode || _calendarMode
                 ? null
@@ -8872,7 +8889,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       child: RevealEdges(
         rail: _focusMode && !_listOverlaid ? _railReveal : null,
         row: _rowHides && !_listOverlaid ? _rowReveal : null,
-        rowHeight: AppControlMetrics.scaleBar(context, PageToolbar.height),
         rowExtent: PageToolbar.extentOf(
           context,
           width: MediaQuery.sizeOf(context).width,
@@ -9984,7 +10000,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           if (widget.prefs.resultsVisible)
             MacMenuItem(
               'calculations',
-              macMenuTitle(calculations?.label ?? 'Hide calculations'),
+              macMenuTitle(calculations?.label ?? 'Hide results'),
               onChoose: calculations == null
                   ? null
                   : () => _toggleCalculations(note!.id),
@@ -10202,7 +10218,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
-  /// Hide calculations or Show calculations, for a note that has one while
+  /// Hide results or Show results, for a note that has one while
   /// its page shows answers at all: a phone always does, a desktop unless
   /// they are off for the whole app.
   KapyMenuAction? _calculationsAction(Note? note, {required bool phone}) {
@@ -10214,7 +10230,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final hidden = widget.notes.calculationsHidden(note.id);
     return KapyMenuAction(
       value: 'calculations',
-      label: hidden ? 'Show calculations' : 'Hide calculations',
+      label: switch ((hidden, AppPlatform.isDesktop)) {
+        (true, true) => 'Show results',
+        (false, true) => 'Hide results',
+        (true, false) => 'Show calculations',
+        (false, false) => 'Hide calculations',
+      },
       icon: KapyIcons.calculatorOutlined,
     );
   }
@@ -13504,7 +13525,6 @@ class _DesktopShortcuts extends StatelessWidget {
     this.onTakeNext,
     this.onStartEarly,
     this.onStopReview,
-    required this.inFocusMode,
     required this.onSearch,
     required this.onFindInNote,
     required this.onNewTask,
@@ -13560,8 +13580,7 @@ class _DesktopShortcuts extends StatelessWidget {
     final action = switch (event.logicalKey) {
       LogicalKeyboardKey.arrowLeft => onKeepChoice,
       LogicalKeyboardKey.arrowRight => onTakeNext,
-      LogicalKeyboardKey.escape when inFocusMode => onStopReview,
-      LogicalKeyboardKey.escape ||
+      LogicalKeyboardKey.escape => onStopReview,
       LogicalKeyboardKey.enter ||
       LogicalKeyboardKey.numpadEnter => onStartEarly,
       _ => null,
@@ -13585,20 +13604,16 @@ class _DesktopShortcuts extends StatelessWidget {
   /// Done on Do now, while Tasks is open: ⌘↵, or Ctrl+Enter.
   final VoidCallback? onCompleteTask;
 
-  /// The pair on Tasks: ← keeps your choice, → takes the next task, and esc
+  /// The pair on Tasks: ← keeps your choice, → takes the next task, and ↵
   /// starts with your choice so far.
   final bool Function()? onKeepChoice;
   final bool Function()? onTakeNext;
   final bool Function()? onStartEarly;
 
-  /// esc on Tasks in Focus mode: stops going through old tasks, which the
-  /// person opened, and nothing else.
+  /// esc on Tasks: stops going through old tasks, which the person opened,
+  /// and nothing else. It never stops choosing, which would start a task,
+  /// and goes on to [EscapeLast] once nothing open takes it.
   final bool Function()? onStopReview;
-
-  /// Whether the window is in Focus mode, where the pair is part of the page:
-  /// esc never stops choosing, and goes on to [EscapeLast] once nothing open
-  /// takes it.
-  final bool inFocusMode;
   final VoidCallback onSearch;
 
   /// Null where no note is in front of the reader, such as on Tasks.

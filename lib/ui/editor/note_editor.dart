@@ -709,6 +709,11 @@ class NoteEditorState extends State<NoteEditor>
   /// A right-click selects the word under it on macOS, and that selection
   /// is for the menu it opens, not for the bubble.
   bool _rightClicked = false;
+
+  /// The selection was last made from the keyboard, with Select All or a
+  /// held Shift and the arrows: it is mostly for copying or deleting, so it
+  /// brings no bubble. A press of the pointer makes it the pointer's again.
+  bool _keyedSelection = false;
   Timer? _caretMenuTimer;
 
   /// How many of the editor's edit menus are on screen. A count rather than a
@@ -5369,7 +5374,15 @@ class NoteEditorState extends State<NoteEditor>
         _selectionBubble.handleKeyEvent(event)) {
       return KeyEventResult.handled;
     }
-    if (event is KeyDownEvent) _rightClicked = false;
+    if (event is KeyDownEvent) {
+      _rightClicked = false;
+      final keys = HardwareKeyboard.instance;
+      if (_selectionKeys.contains(event.logicalKey) ||
+          (event.logicalKey == LogicalKeyboardKey.keyA &&
+              (keys.isMetaPressed || keys.isControlPressed))) {
+        _keyedSelection = true;
+      }
+    }
     // Link is only bound while words are selected; everywhere else its keys
     // are left for whatever else wants them.
     final selection = _controller.selection;
@@ -5634,6 +5647,7 @@ class NoteEditorState extends State<NoteEditor>
     _recordKapyPeekActivity();
     _selectionBubble.hide();
     _rightClicked = event.buttons & kSecondaryButton != 0;
+    _keyedSelection = false;
     if (_rightClicked) {
       // The table controls open the table's menu for a right-click on its
       // grid.
@@ -7273,8 +7287,8 @@ class NoteEditorState extends State<NoteEditor>
   };
 
   /// Formatting appears once a selection settles, so a drag across a
-  /// paragraph never flickers it: the bubble where there is a pointer, the
-  /// platform's toolbar on a phone.
+  /// paragraph never flickers it: the bubble where there is a pointer, for a
+  /// selection the pointer made, and the platform's toolbar on a phone.
   void _scheduleSelectionToolbar(TextSelection selection) {
     _selectionToolbarTimer?.cancel();
     _selectionBubble.hide();
@@ -7288,7 +7302,7 @@ class NoteEditorState extends State<NoteEditor>
         return;
       }
       if (AppPlatform.hasPointer) {
-        if (!_rightClicked) _showSelectionBubble();
+        if (!_rightClicked && !_keyedSelection) _showSelectionBubble();
       } else {
         _field?.showToolbar();
       }

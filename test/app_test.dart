@@ -418,7 +418,7 @@ Future<void> showNotesList(WidgetTester tester) async {
     await tester.pumpAndSettle();
     return;
   }
-  final open = notesToggleWithLabel('Show notes');
+  final open = notesToggleWithLabel(showListWords);
   if (open.evaluate().isEmpty) return;
   await tester.tap(open.first);
   await tester.pumpAndSettle();
@@ -3780,8 +3780,8 @@ void main() {
     expect(find.text('Unpin note'), findsOneWidget);
   });
 
-  testWidgets('typing says "Saving…", then "Saved", then nothing, on the '
-      'note\'s date line, in a narrow window and a wide one alike', (
+  testWidgets('on a computer typing says nothing of saving, on the note\'s '
+      'date line or in the bar, in a narrow window and a wide one alike', (
     tester,
   ) async {
     final inBar = find.byKey(const ValueKey('page-saved'));
@@ -3797,40 +3797,19 @@ void main() {
       sidebarVisible: false,
     );
     expect(tester.getSize(find.byType(PageToolbar)).width, lessThan(560));
-    expect(inBar, findsNothing);
-    expect(onDateLine, findsNothing);
 
-    await tester.enterNote('alpha beta', field);
-    await tester.pump();
-    expect(inBar, findsNothing);
-    expect(
-      find.descendant(of: onDateLine, matching: find.text('Saving…')),
-      findsOneWidget,
-    );
-    await tester.pump(const Duration(milliseconds: 1100));
-    expect(
-      find.descendant(of: onDateLine, matching: find.text('Saved')),
-      findsOneWidget,
-    );
-    await tester.pump(const Duration(milliseconds: 2400));
-    expect(onDateLine, findsNothing);
-
-    tester.view.physicalSize = const Size(1100, 760);
-    await tester.pumpAndSettle();
-    await tester.enterNote('alpha beta gamma', field);
-    await tester.pump();
-    expect(inBar, findsNothing);
-    expect(
-      find.descendant(of: onDateLine, matching: find.text('Saving…')),
-      findsOneWidget,
-    );
-    await tester.pump(const Duration(milliseconds: 1100));
-    expect(
-      find.descendant(of: onDateLine, matching: find.text('Saved')),
-      findsOneWidget,
-    );
-    await tester.pump(const Duration(milliseconds: 2400));
-    expect(onDateLine, findsNothing);
+    for (final words in ['alpha beta', 'alpha beta gamma']) {
+      await tester.enterNote(words, field);
+      await tester.pump();
+      expect(find.text('Saving…'), findsNothing);
+      await tester.pump(const Duration(milliseconds: 1100));
+      expect(find.text('Saved'), findsNothing);
+      expect(inBar, findsNothing);
+      expect(onDateLine, findsNothing);
+      await tester.pump(const Duration(milliseconds: 2400));
+      tester.view.physicalSize = const Size(1100, 760);
+      await tester.pumpAndSettle();
+    }
   });
 
   testWidgets('a first run opens on a page, with the notes list closed', (
@@ -3846,11 +3825,11 @@ void main() {
     // way, the hide button in its header included, and geometry says nothing
     // here. The toolbar does: it offers to show the notes rather than to hide
     // them.
-    expect(notesToggleWithLabel('Show notes'), findsOneWidget);
+    expect(notesToggleWithLabel(showListWords), findsOneWidget);
     expect(
       find.descendant(
         of: find.byType(PageToolbar),
-        matching: notesToggleWithLabel('Hide notes'),
+        matching: notesToggleWithLabel(hideListWords),
       ),
       findsNothing,
     );
@@ -3866,7 +3845,7 @@ void main() {
 
       await pumpApp(tester, size: const Size(620, 620), sidebarVisible: false);
 
-      await tester.tap(notesToggleWithLabel('Show notes'));
+      await tester.tap(notesToggleWithLabel(showListWords));
       await tester.pumpAndSettle();
       expect(find.byType(Sidebar), findsOneWidget);
       expect(barrier, findsOneWidget);
@@ -4240,7 +4219,7 @@ void main() {
 
     expect(prefs.sidebarVisible, isFalse);
     expect(find.byKey(const ValueKey('sidebar-divider')), findsNothing);
-    expect(notesToggleWithLabel('Show notes'), findsOneWidget);
+    expect(notesToggleWithLabel(showListWords), findsOneWidget);
   });
 
   // KAP-889: Sanjay's note on a fresh profile set to English (US). A plain
@@ -7914,7 +7893,7 @@ void main() {
       // in view to fold it (KAP-960).
       expect(headings(tester), [
         'Today',
-        'November 2026',
+        'Earlier in November',
         'Yesterday',
         'Tue 17',
         'October 2026',
@@ -8279,7 +8258,7 @@ void main() {
         findsOneWidget,
       );
       final show = find.byKey(const ValueKey('empty-show-list'));
-      expect(find.text('Show notes'), findsOneWidget);
+      expect(find.text(showListWords), findsOneWidget);
       await tap(tester, show);
       expect(prefs.sidebarVisible, isTrue);
       expect(show, findsNothing);
@@ -9648,7 +9627,7 @@ void main() {
         // keep open (KAP-960).
         expect(headings(tester), [
           'Today',
-          'November 2026',
+          platform == null ? 'Earlier in November' : 'November 2026',
           'Yesterday',
           'Tue 17',
           'October 2026',
@@ -11464,6 +11443,34 @@ void main() {
       expect(find.byKey(const ValueKey('command-menu')), findsOneWidget);
     });
 
+    testWidgets("esc on Which is more important? changes no task; ↵ still "
+        'starts your pick so far', (tester) async {
+      await tester.runAsync(TaskFolds.open);
+      await pumpWithPair(tester);
+      await tester.tap(find.byKey(const ValueKey('rail-tasks')));
+      await tester.pumpAndSettle();
+      final gotIt = find.byKey(const ValueKey('tasks-got-it'));
+      if (gotIt.evaluate().isNotEmpty) {
+        await tester.tap(gotIt);
+        await tester.pumpAndSettle();
+      }
+      final pair = find.byKey(const ValueKey('tasks-pair'));
+      final doNow = find.byKey(const ValueKey('tasks-do-now'));
+      expect(pair, findsOneWidget);
+      final bodies = [for (final note in notes.allNotes) note.body];
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(pair, findsOneWidget);
+      expect(doNow, findsNothing);
+      expect([for (final note in notes.allNotes) note.body], bodies);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(doNow, findsOneWidget, reason: '↵ is Stop choosing\'s key');
+      await tester.pump(const Duration(seconds: 1));
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
     testWidgets('once How Tasks works is put away, the pair still says what '
         'picking does', (tester) async {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
@@ -11965,6 +11972,13 @@ void main() {
         expect(find.text('Most important so far'), findsOneWidget);
 
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('tasks-do-now')),
+          findsNothing,
+          reason: 'Esc never starts a task (KAP-1049)',
+        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
         await tester.pumpAndSettle();
         expect(find.byKey(const ValueKey('tasks-do-now')), findsOneWidget);
       });
@@ -13271,7 +13285,7 @@ void main() {
         await tester.tap(find.widgetWithText(NoteRow, 'Budget'));
         await tester.pumpAndSettle();
         expect(find.byType(ResultChip), findsWidgets);
-        expect(find.byTooltip('Hide calculations'), findsOneWidget);
+        expect(find.byTooltip('Hide results'), findsOneWidget);
         expect(
           find.descendant(
             of: calculations,
@@ -13292,7 +13306,7 @@ void main() {
         expect(find.text('10,776'), findsNothing);
         expect(openNoteBody(tester), budget);
         expect(notes.byId(note.id)!.body, budget);
-        expect(find.byTooltip('Show calculations'), findsOneWidget);
+        expect(find.byTooltip('Show results'), findsOneWidget);
         expect(
           tester.widget<CompactIconButton>(calculations).foregroundColor,
           isNotNull,
@@ -13304,7 +13318,7 @@ void main() {
         expect(
           find.descendant(
             of: find.byKey(const ValueKey('page-more-calculations')),
-            matching: find.text('Show calculations'),
+            matching: find.text('Show results'),
           ),
           findsOneWidget,
         );
@@ -13342,7 +13356,7 @@ void main() {
         openNoteField(tester).controller.text = 'Budget\nJust words\n2 + 2';
         await tester.pumpAndSettle();
 
-        expect(find.byTooltip('Show calculations'), findsOneWidget);
+        expect(find.byTooltip('Show results'), findsOneWidget);
         expect(find.byType(ResultChip), findsNothing);
       },
       variant: TargetPlatformVariant.desktop(),
@@ -19699,7 +19713,7 @@ void main() {
       );
       expectNewDrawing();
 
-      await tester.tap(notesToggleWithLabel('Hide notes'));
+      await tester.tap(notesToggleWithLabel(hideListWords));
       await tester.pumpAndSettle();
       await pressShortcut(
         tester,
@@ -19707,7 +19721,7 @@ void main() {
       );
       expectNewDrawing();
 
-      await tester.tap(notesToggleWithLabel('Show notes'));
+      await tester.tap(notesToggleWithLabel(showListWords));
       await tester.pumpAndSettle();
       expect(spaceTitle(tester), 'Drawings');
       expect(notes.byId(opened.last), isNotNull);
@@ -20518,7 +20532,7 @@ void main() {
       // Shown, as far as a window with room for it is concerned.
       expect(prefs.sidebarVisible, isTrue);
       expect(find.byType(Sidebar), findsNothing);
-      expect(notesToggleWithLabel('Show notes'), findsOneWidget);
+      expect(notesToggleWithLabel(showListWords), findsOneWidget);
       // The page stands flush against the rail, as D10 draws the window with
       // the list hidden.
       expect(
@@ -20537,7 +20551,7 @@ void main() {
       final page = tester.getRect(find.byType(PagePane));
 
       Future<void> open() async {
-        await tester.tap(notesToggleWithLabel('Show notes'));
+        await tester.tap(notesToggleWithLabel(showListWords));
         await tester.pumpAndSettle();
         expect(find.byType(Sidebar), findsOneWidget);
         expect(barrier, findsOneWidget);
@@ -20625,7 +20639,7 @@ void main() {
       notes.create(body: 'Narrow note');
       final notice = find.byKey(const ValueKey('toast-surface'));
       await pumpApp(tester, size: const Size(700, 720));
-      await tester.tap(notesToggleWithLabel('Show notes'));
+      await tester.tap(notesToggleWithLabel(showListWords));
       await tester.pumpAndSettle();
       expect(barrier, findsOneWidget);
       Toast.show(tester.element(find.byType(Sidebar)), 'Note pinned');
@@ -20655,7 +20669,7 @@ void main() {
       await tester.pumpAndSettle();
       final low = tester.getRect(notice).bottom;
 
-      await tester.tap(notesToggleWithLabel('Show notes'));
+      await tester.tap(notesToggleWithLabel(showListWords));
       await tester.pumpAndSettle();
       expect(tester.getCenter(notice).dx, 300);
       expect(tester.getRect(notice).bottom, low);
@@ -20682,7 +20696,7 @@ void main() {
       await tester.pumpAndSettle();
       final low = tester.getRect(notice).bottom;
 
-      await tester.tap(notesToggleWithLabel('Show notes'));
+      await tester.tap(notesToggleWithLabel(showListWords));
       for (var frame = 1; frame <= 12; frame++) {
         await tester.pump(const Duration(milliseconds: 16));
         expect(tester.getRect(notice).bottom, low, reason: 'frame $frame');
@@ -20769,11 +20783,11 @@ void main() {
         // The first thing of ours past the buttons is the edge of the
         // capsule holding the way to the list, at trafficLightsWidth, and
         // the button stands inside it.
-        final toggle = tester.getRect(notesToggleWithLabel('Show notes'));
+        final toggle = tester.getRect(notesToggleWithLabel(showListWords));
         final capsule = tester.getRect(
           find
               .ancestor(
-                of: notesToggleWithLabel('Show notes'),
+                of: notesToggleWithLabel(showListWords),
                 matching: find.byType(ChromeCapsule),
               )
               .first,
@@ -20811,7 +20825,7 @@ void main() {
         // The list's own bar leaves New and hiding it to the row.
         expect(find.byKey(const ValueKey('sidebar-new-note')), findsNothing);
         expect(find.byKey(const ValueKey('sidebar-hide')), findsNothing);
-        expect(notesToggleWithLabel('Hide notes'), findsOneWidget);
+        expect(notesToggleWithLabel(hideListWords), findsOneWidget);
         final shown = (tester.getRect(list), tester.getRect(create));
         // Their capsule's edge is the first thing past the buttons, at
         // trafficLightsWidth, with both inside it.
@@ -20826,7 +20840,7 @@ void main() {
         prefs.toggleSidebar();
         await tester.pumpAndSettle();
 
-        expect(notesToggleWithLabel('Show notes'), findsOneWidget);
+        expect(notesToggleWithLabel(showListWords), findsOneWidget);
         expect((tester.getRect(list), tester.getRect(create)), shown);
       },
       skip: !WindowChrome.overlaysContent,

@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart'
+    show KeyDownEvent, KeyEvent, LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -210,10 +212,14 @@ class TasksSidebar extends StatelessWidget {
   }
 }
 
-/// "Based on FVP by Mark Forster": hovering or focusing it opens "How Tasks
-/// works", so the steps stay in reach once its first card is put away.
+/// "Based on Final Version Perfected by Mark Forster": a click, or Enter or
+/// Space with the keyboard on it, opens "How Tasks works", so the steps stay
+/// in reach once its first card is put away. Another click, Esc, or a click
+/// anywhere else puts it away. A pointer passing over it opens nothing.
 class _MethodLine extends StatefulWidget {
   const _MethodLine();
+
+  static const credit = 'Based on Final Version Perfected by Mark Forster';
 
   @override
   State<_MethodLine> createState() => _MethodLineState();
@@ -222,36 +228,45 @@ class _MethodLine extends StatefulWidget {
 class _MethodLineState extends State<_MethodLine> {
   final _portal = OverlayPortalController();
   final _link = LayerLink();
-  bool _overLine = false;
-  bool _overCard = false;
-  bool _focused = false;
-  Timer? _hide;
+  final _region = Object();
+  final _focus = FocusNode(debugLabel: 'tasks-method-line');
+  bool _hovering = false;
 
   @override
   void dispose() {
-    _hide?.cancel();
+    _focus.dispose();
     super.dispose();
   }
 
-  void _update() {
-    _hide?.cancel();
-    if (_overLine || _overCard || _focused) {
-      if (!_portal.isShowing) _portal.show();
-      setState(() {});
-      return;
+  void _toggle() => setState(_portal.toggle);
+
+  /// A click takes the keyboard too, so Esc puts the card away.
+  void _clicked() {
+    _focus.requestFocus();
+    _toggle();
+  }
+
+  void _close() {
+    if (_portal.isShowing) setState(_portal.hide);
+  }
+
+  /// Esc puts the card away, and only while it is out: a closed card leaves
+  /// the key to Tasks, as its stop-choosing.
+  KeyEventResult _escape(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent ||
+        event.logicalKey != LogicalKeyboardKey.escape ||
+        !_portal.isShowing) {
+      return KeyEventResult.ignored;
     }
-    _hide = Timer(const Duration(milliseconds: 150), () {
-      if (mounted && _portal.isShowing) {
-        _portal.hide();
-        setState(() {});
-      }
-    });
+    _close();
+    return KeyEventResult.handled;
   }
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final open = _portal.isShowing;
+    final lit = open || _hovering;
     return OverlayPortal(
       controller: _portal,
       overlayChildBuilder: (context) => CompositedTransformFollower(
@@ -261,60 +276,69 @@ class _MethodLineState extends State<_MethodLine> {
         offset: const Offset(-12, -4),
         child: Align(
           alignment: Alignment.bottomLeft,
-          child: MouseRegion(
-            onEnter: (_) {
-              _overCard = true;
-              _update();
-            },
-            onExit: (_) {
-              _overCard = false;
-              _update();
-            },
+          child: TapRegion(
+            groupId: _region,
             child: const HowTasksWorksCard(floating: true),
           ),
         ),
       ),
       child: CompositedTransformTarget(
         link: _link,
-        child: Focus(
-          onFocusChange: (focused) {
-            _focused = focused;
-            _update();
-          },
-          child: MouseRegion(
-            key: const ValueKey('tasks-method-line'),
-            onEnter: (_) {
-              _overLine = true;
-              _update();
-            },
-            onExit: (_) {
-              _overLine = false;
-              _update();
-            },
-            child: Container(
-              padding: const EdgeInsets.all(16),
-              alignment: Alignment.centerLeft,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // At the largest text it wraps rather than run past the
-                  // sidebar's edge.
-                  Flexible(
-                    child: Text(
-                      'Based on FVP by Mark Forster',
-                      style: TextRole.meta.inColor(
-                        open ? palette.textSecondary : palette.textTertiary,
-                        touch: false,
-                      ),
+        child: TapRegion(
+          groupId: _region,
+          onTapOutside: (_) => _close(),
+          child: Focus(
+            canRequestFocus: false,
+            skipTraversal: true,
+            onKeyEvent: _escape,
+            child: Semantics(
+              button: true,
+              expanded: open,
+              child: FocusableActionDetector(
+                key: const ValueKey('tasks-method-line'),
+                focusNode: _focus,
+                mouseCursor: SystemMouseCursors.click,
+                onShowHoverHighlight: (hovering) =>
+                    setState(() => _hovering = hovering),
+                actions: {
+                  ActivateIntent: CallbackAction<ActivateIntent>(
+                    onInvoke: (_) => _toggle(),
+                  ),
+                },
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: _clicked,
+                  child: Container(
+                    padding: const EdgeInsets.all(16),
+                    alignment: Alignment.centerLeft,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        // At the largest text it wraps rather than run past
+                        // the sidebar's edge.
+                        Flexible(
+                          child: Text(
+                            _MethodLine.credit,
+                            style: TextRole.meta.inColor(
+                              lit
+                                  ? palette.textSecondary
+                                  : palette.textTertiary,
+                              touch: false,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        KapyIcon(
+                          KapyIcons.infoOutlined,
+                          size: 14,
+                          color: lit
+                              ? palette.textSecondary
+                              : palette.textTertiary,
+                        ),
+                      ],
                     ),
                   ),
-                  const SizedBox(width: 6),
-                  KapyIcon(
-                    KapyIcons.infoOutlined,
-                    size: 14,
-                    color: open ? palette.textSecondary : palette.textTertiary,
-                  ),
-                ],
+                ),
               ),
             ),
           ),

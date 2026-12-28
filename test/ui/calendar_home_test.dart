@@ -464,11 +464,11 @@ void main() {
     ) async {
       await narrowDouble(tester);
       await openMore(tester);
-      expect(find.text('Hide calculations'), findsOneWidget);
+      expect(find.text('Hide results'), findsOneWidget);
       await tester.tap(key('page-more-calculations'));
       await tester.pumpAndSettle();
       await openMore(tester);
-      expect(find.text('Show calculations'), findsOneWidget);
+      expect(find.text('Show results'), findsOneWidget);
     }, variant: onMac);
 
     testWidgets('Kapy AI opens from More', (tester) async {

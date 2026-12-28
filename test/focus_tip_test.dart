@@ -138,7 +138,7 @@ void main() {
   testWidgets(
     'hiding the list brings it to the page\'s foot, above the search bar and '
     'clear of the title, with the keys; its button turns Focus mode on, and '
-    'the toast comes up in the same place',
+    'no toast says it again',
     (tester) async {
       await pump(tester);
       await hideList(tester);
@@ -161,9 +161,28 @@ void main() {
       await tester.pumpAndSettle();
       expect(prefs.focusMode, isTrue);
       expect(tip, findsNothing);
+      // The tip said what Focus mode is, so no toast says it again, then or
+      // later: one of the two, never both (KAP-1049).
+      expect(find.byKey(const ValueKey('toast-surface')), findsNothing);
+      await press(tester, ShortcutAction.focusMode);
+      await press(tester, ShortcutAction.focusMode);
+      expect(prefs.focusMode, isTrue);
+      expect(find.byKey(const ValueKey('toast-surface')), findsNothing);
+    },
+    variant: TargetPlatformVariant.desktop(),
+  );
+
+  testWidgets(
+    'Focus mode turned on by its keys, with no tip shown, brings the toast '
+    'centred on the page and as far above its foot as toasts stand with no '
+    'bar',
+    (tester) async {
+      await pump(tester);
+      await press(tester, ShortcutAction.focusMode);
+      expect(prefs.focusMode, isTrue);
+      expect(tip, findsNothing);
       // The rail and the bar have gone with the rest, so the page is the
-      // whole window now: the toast comes up in the same slot, centred on
-      // the page and as far above its foot as toasts stand with no bar.
+      // whole window now (KAPY-330 L3).
       final toast = tester.getRect(find.byKey(const ValueKey('toast-surface')));
       expect((toast.center.dx - 1100 / 2).abs(), lessThan(1));
       expect(toast.bottom, closeTo(760 - 24, 1));

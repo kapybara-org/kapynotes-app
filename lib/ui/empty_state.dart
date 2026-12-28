@@ -10,6 +10,13 @@ import 'notes_list.dart'
     show DrawingCardFace, NoteGlance, NoteListRowFace, listCardEdge;
 import 'tasks/task_marks.dart' show metaStyle, uiStyle;
 
+/// What the button that brings the notes list back says. On a computer it is
+/// the list, since Hidden Notes is a place of its own (KAP-1049).
+String get showListWords => AppPlatform.isDesktop ? 'Show list' : 'Show notes';
+
+/// What the button that puts the notes list away says, as [showListWords].
+String get hideListWords => AppPlatform.isDesktop ? 'Hide list' : 'Hide notes';
+
 /// A drawing the empty Drawings page offers, with when it was last drawn on.
 typedef RecentDrawing = ({Note note, String date});
 
@@ -106,7 +113,7 @@ class EmptyState extends StatelessWidget {
            : EmptyAction(
                key: const ValueKey('empty-show-list'),
                icon: KapyIcons.menuOpenRounded,
-               label: 'Show notes',
+               label: showListWords,
                onPressed: onShowList,
              ),
        between = onOpen == null || notes.isEmpty

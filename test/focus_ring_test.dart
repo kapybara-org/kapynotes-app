@@ -24,6 +24,7 @@ import 'package:kapy_notes/ui/focus_ring.dart';
 import 'package:kapy_notes/ui/note_tabs.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
 import 'package:kapy_notes/ui/spaces_rail.dart';
+import 'package:kapy_notes/ui/empty_state.dart' show showListWords;
 import 'package:material_ui/material_ui.dart';
 
 import 'kapy_icon_finder.dart';
@@ -683,7 +684,7 @@ void main() {
   testWidgets('with the notes list open over the note in a narrow window, Tab '
       'keeps to what is in sight', (tester) async {
     await _pump(tester, size: const Size(600, 640));
-    await tester.tap(find.bySemanticsLabel(RegExp('^Show notes')).first);
+    await tester.tap(find.bySemanticsLabel(RegExp('^$showListWords')).first);
     await tester.pumpAndSettle();
     final stops = await _round(tester);
     final note = tester.getRect(find.byType(NoteEditor));
