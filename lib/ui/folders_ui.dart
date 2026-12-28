@@ -1063,9 +1063,9 @@ List<List<KapyMenuAction>> folderActions({bool newInside = true}) => [
     ),
   ],
   [
-    const KapyMenuAction(
+    KapyMenuAction(
       value: 'delete',
-      label: 'Delete notebook…',
+      label: AppPlatform.isDesktop ? 'Delete notebook' : 'Delete notebook…',
       icon: KapyIcons.deleteOutlined,
       destructive: true,
     ),

@@ -246,7 +246,7 @@ void main() {
         findsOneWidget,
       );
       expect(
-        within('notebook-delete-${work.id}', find.text('Delete…')),
+        within('notebook-delete-${work.id}', find.text('Delete')),
         findsOneWidget,
       );
       expect(folderWord, findsNothing);

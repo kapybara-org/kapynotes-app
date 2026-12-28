@@ -155,7 +155,7 @@ List<List<KapyMenuAction>> desktopNotebookActions({
   [
     const KapyMenuAction(
       value: 'delete',
-      label: 'Delete…',
+      label: 'Delete',
       icon: KapyIcons.deleteOutlined,
       destructive: true,
     ),

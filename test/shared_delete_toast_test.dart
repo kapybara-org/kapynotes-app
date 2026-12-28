@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/app.dart';
@@ -181,6 +182,15 @@ void main() {
     await shareBothWays(tester);
     await pumpShared(tester);
     expect(prefs.askBeforeDeleting, isFalse);
+
+    await tester.tap(
+      find.widgetWithText(NoteRow, 'Trip budget'),
+      buttons: kSecondaryButton,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Delete note…'), findsOneWidget, reason: 'it will ask');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
 
     await deletePicked(tester, ['Trip budget']);
     expect(find.text('Delete note?'), findsOneWidget);

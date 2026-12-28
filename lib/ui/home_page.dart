@@ -4726,6 +4726,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _forget([id]);
   }
 
+  /// Whether deleting [note] asks first, as [_deleteNote] does when no
+  /// step of Kapy AI's asked for it, so its menu item ends in an ellipsis.
+  bool _asksToDelete(Note note) =>
+      widget.prefs.askBeforeDeleting ||
+      (AppPlatform.isDesktop && _sharedWithOthers(note));
+
   /// Whether [note] is in a space shared with other people, theirs or this
   /// account's: deleting it asks first, whatever Settings says.
   bool _sharedWithOthers(Note note) =>
@@ -8799,7 +8805,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       hiddenMode: _hiddenMode,
                       trashMode: _trashMode,
                       onDelete: _deleteNote,
-                      asksBeforeDeleting: widget.prefs.askBeforeDeleting,
+                      asksBeforeDeleting: _asksToDelete,
                       onDeleteAll: !_trashMode
                           ? () => unawaited(_deleteAllArchived())
                           : _emptiable.isEmpty
@@ -9617,9 +9623,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       if (!mayEdit && note != null && _sharedBy(note) != null)
         KapyMenuAction(
           value: 'delete',
-          label: widget.prefs.askBeforeDeleting
-              ? 'Remove note…'
-              : 'Remove note',
+          label: _asksToDelete(note) ? 'Remove note…' : 'Remove note',
           icon: deleteIcon,
           destructive: true,
         ),
@@ -9981,16 +9985,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             KapyMenuAction(
               value: 'delete',
               label: theirs
-                  ? [
-                      'Remove note',
-                      if (widget.prefs.askBeforeDeleting) '…',
-                    ].join()
+                  ? ['Remove note', if (_asksToDelete(note)) '…'].join()
                   : trashed
                   ? 'Delete now…'
-                  : [
-                      'Delete note',
-                      if (widget.prefs.askBeforeDeleting) '…',
-                    ].join(),
+                  : ['Delete note', if (_asksToDelete(note)) '…'].join(),
               icon: trashed || theirs ? deleteIcon : trashIcon,
               destructive: true,
             ),
@@ -11971,7 +11969,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       hiddenMode: _hiddenMode,
       trashMode: _trashMode,
       onDelete: _deleteNote,
-      asksBeforeDeleting: widget.prefs.askBeforeDeleting,
+      asksBeforeDeleting: _asksToDelete,
       onDeleteAll: !_trashMode
           ? () => unawaited(_deleteAllArchived())
           : _emptiable.isEmpty

@@ -213,7 +213,7 @@ class Sidebar extends StatelessWidget {
     this.hiddenMode = false,
     this.trashMode = false,
     this.onDelete,
-    this.asksBeforeDeleting = true,
+    this.asksBeforeDeleting = _alwaysAsks,
     this.onDeleteAll,
     this.picks,
     this.onPicked,
@@ -370,9 +370,11 @@ class Sidebar extends StatelessWidget {
   /// the reader's notes.
   final ValueChanged<String>? onDelete;
 
-  /// Whether [onDelete] asks first, which its menu item says with an
-  /// ellipsis.
-  final bool asksBeforeDeleting;
+  /// Whether [onDelete] asks first for a note, which its menu item says
+  /// with an ellipsis.
+  final bool Function(Note note) asksBeforeDeleting;
+
+  static bool _alwaysAsks(Note note) => true;
 
   /// Empties the archive.
   final VoidCallback? onDeleteAll;
@@ -928,7 +930,7 @@ extension on Sidebar {
   String _deleteLabel(Note note) {
     if (_deletesNow(note)) return 'Delete now…';
     final label = _theirs(note) ? 'Remove note' : 'Delete note';
-    return asksBeforeDeleting ? '$label…' : label;
+    return asksBeforeDeleting(note) ? '$label…' : label;
   }
 
   /// Whether deleting [note] is for good: one of the reader's own, already
@@ -1023,7 +1025,8 @@ extension on Sidebar {
             ? _deleteLabel(notes.single)
             : notes.every(_theirs)
             ? 'Remove ${_count(notes.length)}…'
-            : 'Delete ${_count(notes.length)}${asksBeforeDeleting ? '…' : ''}',
+            : 'Delete ${_count(notes.length)}'
+                  '${notes.any(asksBeforeDeleting) ? '…' : ''}',
       PickedAction.deleteNow =>
         notes.length == 1
             ? _deleteLabel(notes.single)

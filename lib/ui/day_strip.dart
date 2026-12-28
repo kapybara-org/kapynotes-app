@@ -1004,14 +1004,14 @@ class DayLeads extends InheritedWidget {
 /// Nov ›" at rest, where ‹ and › step a day.
 ///
 /// Clicked or focused, never merely pointed at (resting the pointer on it
-/// says what a click does), it grows leftwards from its right edge into the navigator, "Nov ⌄ ‹ Thu 20 · Fri 21 · Sat 22 ›",
-/// each day with a dot for each of its notes up to three, floating over what
-/// is beside it so nothing moves; short of room back to the row's start
-/// ([RowStart]) it takes a shorter form rather than reach under the rail or
-/// the list. "Nov ⌄" opens the month. It closes
-/// [closeDelay] after the pointer leaves it, unless the month is open or the
-/// keyboard is inside it; Escape closes it and leaves the keyboard on the
-/// date. ← and → step a day while the keyboard is on it.
+/// says what a click does), it grows leftwards from its right edge into the
+/// navigator, "Nov ⌄ ‹ Thu 20 · Fri 21 · Sat 22 ›", each day with a dot for
+/// each of its notes up to three, floating over what is beside it so nothing
+/// moves; short of room back to the row's start ([RowStart]) it takes a
+/// shorter form rather than reach under the rail or the list. "Nov ⌄" opens
+/// the month. It closes [closeDelay] after the pointer leaves it, unless the
+/// month is open or the keyboard is inside it; Escape closes it and leaves
+/// the keyboard on the date. ← and → step a day while the keyboard is on it.
 class DayNavigator extends StatefulWidget {
   const DayNavigator({
     super.key,
