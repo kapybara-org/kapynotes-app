@@ -1449,45 +1449,45 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
         };
         Widget half(Widget child) =>
             phone ? Expanded(child: child) : SizedBox(width: 155, child: child);
-        return stack(
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              half(
-                SizedBox(
-                  height: height,
-                  child: FilledButton(
-                    key: const ValueKey('onboarding-not-now'),
-                    onPressed: _next,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: p.controlBackground,
-                      foregroundColor: p.textPrimary,
-                      shape: shape,
-                      textStyle: label.copyWith(color: p.textPrimary),
-                    ),
-                    child: const Text('Not now'),
+        // The pair has no second button to keep room for, so it sits at the
+        // foot and leaves the room to the plans, the trial and Terms above.
+        return Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            half(
+              SizedBox(
+                height: height,
+                child: FilledButton(
+                  key: const ValueKey('onboarding-not-now'),
+                  onPressed: _next,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: p.controlBackground,
+                    foregroundColor: p.textPrimary,
+                    shape: shape,
+                    textStyle: label.copyWith(color: p.textPrimary),
                   ),
+                  child: const Text('Not now'),
                 ),
               ),
-              const SizedBox(width: 10),
-              half(
-                SizedBox(
-                  height: height,
-                  child: FilledButton(
-                    key: const ValueKey('onboarding-buy'),
-                    onPressed: busy || !ready ? null : _buyPro,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: p.accentFill,
-                      foregroundColor: p.onAccent,
-                      shape: shape,
-                      textStyle: label,
-                    ),
-                    child: Text(buyLabel),
+            ),
+            const SizedBox(width: 10),
+            half(
+              SizedBox(
+                height: height,
+                child: FilledButton(
+                  key: const ValueKey('onboarding-buy'),
+                  onPressed: busy || !ready ? null : _buyPro,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: p.accentFill,
+                    foregroundColor: p.onAccent,
+                    shape: shape,
+                    textStyle: label,
                   ),
+                  child: Text(buyLabel),
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         );
       case OnboardingStep.done:
         return stack(primary('Start writing', widget.onFinish));

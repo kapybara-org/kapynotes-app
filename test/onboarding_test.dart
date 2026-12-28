@@ -699,9 +699,11 @@ void main() {
         await same('the day’s question', _primary);
         await _notAskedEachDay(tester);
         expect(find.text('Write without limits'), findsOneWidget);
+        // Pro's pair has no second button under it, so it sits at the foot,
+        // where Welcome's Sign in does, and leaves its room to the step.
         expect(
           tester.getRect(find.byKey(const ValueKey('onboarding-buy'))).top,
-          where.top,
+          where.bottom + 10,
           reason: 'Pro, $platform',
         );
         expect(steps, hasLength(4));
@@ -860,6 +862,42 @@ void main() {
     const offer = 'New accounts get 14 days of Pro free, no card needed.';
     final offerLine = find.byKey(const ValueKey('onboarding-trial-offer'));
     final proSignIn = find.byKey(const ValueKey('onboarding-pro-sign-in'));
+
+    testWidgets("in a phone's layout, Pro's buttons leave the trial line and "
+        'Terms and Privacy in sight above them (KAP-1049)', (tester) async {
+      for (final size in const [Size(400, 760), Size(600, 760)]) {
+        final store = MemoryStore();
+        final terms = enforcedTerms(store);
+        await _launch(
+          tester,
+          store,
+          size: size,
+          account: (notes) => signedOutAccount(
+            store,
+            notes,
+            terms: terms,
+            billingApi: FakeBillingApi(),
+          ),
+        );
+        await toPro(tester);
+        final buttons = tester.getRect(
+          find.byKey(const ValueKey('onboarding-buy')),
+        );
+        for (final line in [
+          find.text('Paid once. Not a subscription.'),
+          offerLine,
+          find.text('Terms'),
+          find.text('Privacy'),
+        ]) {
+          expect(
+            tester.getRect(line).bottom,
+            lessThanOrEqualTo(buttons.top),
+            reason: '$size: $line',
+          );
+        }
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
 
     testWidgets('signed out, Pro says a new account gets days of Pro free, '
         'and Sign in from it comes back to Pro, which says Pro is on', (
