@@ -8,7 +8,7 @@ concurrency:
   group: meeting-windows-check
   cancel-in-progress: true
 env:
-  FLUTTER_VERSION: '3.47.2'
+  FLUTTER_VERSION: '3.50.4'
 jobs:
   check:
     runs-on: windows-latest
@@ -39,7 +39,7 @@ jobs:
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
       - run: flutter pub get
-      - run: flutter test test/meetings --timeout=60s
+      - run: flutter test test/meetings test/notes_store_test.dart test/data/note_search_test.dart test/sync/account_removal_test.dart --timeout=90s
 
   film:
     runs-on: windows-latest
