@@ -474,10 +474,11 @@ class CalendarDay extends StatelessWidget {
 /// the page's grid starts its days at.
 const int _dayStarts = 8;
 
-/// A day planned in place, opened as the page's grid opens: today at the
-/// hour now is in, with a little of the one before it ([before]), another
-/// day at its first hour of the morning; or at the top, where that hour
-/// already shows there and the day can't scroll it up. It keeps to that
+/// A day planned in place, opened as the page's grid opens: today at its
+/// head where now and the hour after show from there, else at the hour now
+/// is in, with a little of the one before it ([before]); another day at
+/// its first hour of the morning, or at the top where that hour already
+/// shows there and the day can't scroll it up. It keeps to that
 /// hour while what's on the day loads, until the person scrolls; from then
 /// on it's left where they put it.
 class _Opening extends StatefulWidget {
@@ -522,7 +523,18 @@ class _OpeningState extends State<_Opening> {
     final at = _boxOf(_hour);
     if (at == null) return;
     final position = _scroll.position;
-    final top = RenderAbstractViewport.of(at).getOffsetToReveal(at, 0).offset;
+    final viewport = RenderAbstractViewport.of(at);
+    final top = viewport.getOffsetToReveal(at, 0).offset;
+    // Today opens at its head, its own items in view, where now and the
+    // hour after it already show from there.
+    if (widget.before) {
+      final next = _boxOf(_hour + 1) ?? at;
+      final end = viewport.getOffsetToReveal(next, 0).offset + next.size.height;
+      if (end <= position.viewportDimension) {
+        _jump(position.minScrollExtent);
+        return;
+      }
+    }
     var offset = top;
     if (widget.before && _hour > 0) {
       final room = _boxOf(_hour - 1)?.size.height ?? 0;
@@ -534,8 +546,11 @@ class _OpeningState extends State<_Opening> {
         top + at.size.height <= position.viewportDimension) {
       offset = position.minScrollExtent;
     }
-    offset = offset.clamp(position.minScrollExtent, position.maxScrollExtent);
-    if ((offset - position.pixels).abs() < 0.5) return;
+    _jump(offset.clamp(position.minScrollExtent, position.maxScrollExtent));
+  }
+
+  void _jump(double offset) {
+    if ((offset - _scroll.position.pixels).abs() < 0.5) return;
     _placing = true;
     _scroll.jumpTo(offset);
     _placing = false;
