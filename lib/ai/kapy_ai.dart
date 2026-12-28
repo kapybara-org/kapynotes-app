@@ -1468,6 +1468,24 @@ abstract class KapyAi extends ChangeNotifier {
     KapyMessage answer,
   ) => (noteId: null, refused: null);
 
+  /// Asks to change the draft [draftId] of [chat] in the person's [words],
+  /// such as "shorter" or "add a column": a question like any other on that
+  /// chat, counted as any is, that sends the draft's latest version with
+  /// it. The draft its answer writes is the next version of the same draft.
+  Future<void> askAboutDraft(
+    KapyChat chat,
+    String draftId,
+    String words,
+  ) async {}
+
+  /// Keeps [text], the person's own version of the draft [draftId] of
+  /// [chat], as its next version: a question saying it was changed by hand
+  /// and an answer holding the whole draft, which sync as any others. No
+  /// model is asked and nothing is counted. False when [chat] holds no such
+  /// draft, while an answer is being written, or when [text] is empty or
+  /// the latest version as it is.
+  bool saveDraftEdit(KapyChat chat, String draftId, String text) => false;
+
   /// Cancel / Not now: drops the pending state and keeps the question.
   void dismissPending();
 

@@ -46,6 +46,7 @@ import 'kapy_ai_store.dart';
 import 'kapy_attachment.dart';
 import 'kapy_chat_book.dart';
 import 'kapy_memory.dart';
+import 'kapy_pages.dart';
 import 'local_tools.dart';
 import 'media_native.dart';
 import 'lookups.dart';
@@ -261,6 +262,10 @@ class KapyAiController extends KapyAi {
   /// The latest answer being written again, after it, as another version
   /// of it, until one is written.
   String? _again;
+
+  /// This session's questions that ask to change a draft, by question id:
+  /// the draft's id, so Try again sends it again too.
+  final _draftAsks = <String, String>{};
 
   /// This session's Undo for each answer that changed the notes, and the
   /// suggestions held for the person's Apply, by answer id.
@@ -859,6 +864,23 @@ class KapyAiController extends KapyAi {
     RecapPeriod? period,
     List<KapyMention> mentions = const [],
     List<KapyAttachment> attached = const [],
+  }) => _ask(
+    question,
+    onScreen: onScreen,
+    recording: recording,
+    period: period,
+    mentions: mentions,
+    attached: attached,
+  );
+
+  Future<void> _ask(
+    String question, {
+    String? onScreen,
+    KapyRecordingRef? recording,
+    RecapPeriod? period,
+    List<KapyMention> mentions = const [],
+    List<KapyAttachment> attached = const [],
+    String? draft,
   }) async {
     final text = question.trim();
     final files = attached.take(KapyAttachment.perQuestion).toList();
@@ -879,6 +901,7 @@ class KapyAiController extends KapyAi {
           : const [],
       attached: files,
     );
+    if (draft != null) _draftAsks[asked.id] = draft;
     final chat = recording != null
         ? (current?.recording == recording ? current : null)
         : (current?.scope == period ? current : null);
@@ -912,7 +935,8 @@ class KapyAiController extends KapyAi {
     _again = null;
     final said =
         (recording != null && parseTranslationRequest(asked.text) != null) ||
-            files.isNotEmpty
+            files.isNotEmpty ||
+            draft != null
         ? null
         : _rememberFrom(asked);
     if (said != null) {
@@ -1255,6 +1279,63 @@ class KapyAiController extends KapyAi {
     }
   }
 
+  @override
+  Future<void> askAboutDraft(
+    KapyChat chat,
+    String draftId,
+    String words,
+  ) async {
+    final open = _chat(chat.id);
+    if (open == null ||
+        _answering ||
+        words.trim().isEmpty ||
+        latestDraft(open.messages, draftId) == null) {
+      return;
+    }
+    if (_currentId != open.id) openChat(open.id);
+    await _ask(
+      words,
+      recording: open.recording,
+      period: open.scope,
+      draft: draftId,
+    );
+  }
+
+  @override
+  bool saveDraftEdit(KapyChat chat, String draftId, String text) {
+    final open = _chat(chat.id);
+    final draft = open == null ? null : latestDraft(open.messages, draftId);
+    if (open == null ||
+        draft == null ||
+        _answering ||
+        text.trim().isEmpty ||
+        text.trim() == draft.text.trim()) {
+      return false;
+    }
+    final at = _now();
+    _replace(
+      _edit(
+        open,
+        messages: [
+          ...open.messages,
+          KapyMessage(
+            id: NotesStore.newId(),
+            role: KapyRole.user,
+            text: draftEditedQuestion(draft.title),
+            at: at,
+          ),
+          KapyMessage(
+            id: NotesStore.newId(),
+            role: KapyRole.assistant,
+            text: editedDraft(draft, text, calculator: _calculator?.call()),
+            at: at,
+          ),
+        ],
+      ),
+    );
+    return true;
+  }
+
   /// [linkSources] and [readWhole] by answer id, until a note changes.
   final _linkSources = <String, String>{};
   final _readWhole = <String, bool>{};
@@ -1458,7 +1539,7 @@ class KapyAiController extends KapyAi {
     // no plan, account or consent. When it can't, a translation is long
     // work that a device's model does poorly, so it is made in the cloud:
     // Kapy AI Cloud, or the person's own account.
-    final translation = recording == null
+    final translation = recording == null || _draftAsks[question.id] != null
         ? null
         : parseTranslationRequest(question.text);
     final pair = translation == null || _declinedOnDevice == question.id
@@ -1574,6 +1655,41 @@ class KapyAiController extends KapyAi {
     KapyModel using,
   ) async {
     final memories = _memoriesFor(question.text);
+    final hidden = {
+      for (final note in _notes.allNotes)
+        if ((note.isHidden && !_hiddenOpen) || note.isTrashed) note.id,
+    };
+    final before = chat.messages.sublist(0, chat.messages.indexOf(question));
+    final cut = before.indexWhere(
+      (message) => message.read.any((ref) => hidden.contains(ref.noteId)),
+    );
+    final readable = cut < 0 ? before : before.sublist(0, cut);
+    final earlier = _latestVersions(readable);
+    final onDevice = using.kind == KapyModelKind.device;
+    final history = AnswerRequest.historyOf(
+      earlier,
+      onDevice ? AnswerRequest.maxDeviceHistory : AnswerRequest.maxHistory,
+    );
+    final whole = {
+      for (final message
+          in history.reversed
+              .where((message) => message.role == KapyRole.assistant)
+              .take(2))
+        message.id,
+    };
+    final draftId = _draftAsks[question.id];
+    final draft = draftId == null ? null : latestDraft(readable, draftId);
+    if (draftId != null && draft == null) {
+      throw const AnswerFailed(_draftUnread, retry: false);
+    }
+    if (draft != null &&
+        onDevice &&
+        draft.text.length > _budgetFor(using).chars ~/ 2) {
+      throw const AnswerFailed(_draftTooLong, retry: false);
+    }
+    final picks = onDevice
+        ? const <KapyMessage>[]
+        : earlierPicks(earlier, history, question.text);
     final everything = _readsEverything(using);
     final lately = everything && asksAboutLately(question.text);
     final span = voice == null && chat.scope == null
@@ -1599,6 +1715,18 @@ class KapyAiController extends KapyAi {
       if (meeting != null) {
         budget = budget.less(notes: 1, chars: meeting.text.length);
       }
+      if (draft != null) {
+        budget = budget.less(
+          notes: 1,
+          chars: min(draft.text.length, draftNoteChars),
+        );
+      }
+      if (picks.isNotEmpty) {
+        budget = budget.less(
+          notes: 1,
+          chars: earlierNote(picks, AnswerHandles.words).length,
+        );
+      }
       return budget;
     }
 
@@ -1623,6 +1751,7 @@ class KapyAiController extends KapyAi {
     // A change quotes the note's own words back, so it reads them as they are
     // written, without the results beside them.
     final changes =
+        draftId == null &&
         _library != null &&
         voice == null &&
         period == null &&
@@ -1646,7 +1775,9 @@ class KapyAiController extends KapyAi {
     Retrieval search({bool latest = false}) => heard == null
         ? retrieve(
             store: _notes,
-            question: question.text,
+            question: draft == null
+                ? question.text
+                : '${draft.title}\n${question.text}',
             // Files asked about are what the question is about, unless it
             // asks to put them in a note.
             onScreen: period == null && (files.isEmpty || changes)
@@ -1774,15 +1905,6 @@ class KapyAiController extends KapyAi {
         heldNote != null && media.notes.any((note) => note.id == heldNote.id)
         ? heldNote
         : null;
-    final hidden = {
-      for (final note in _notes.allNotes)
-        if ((note.isHidden && !_hiddenOpen) || note.isTrashed) note.id,
-    };
-    final before = chat.messages.sublist(0, chat.messages.indexOf(question));
-    final cut = before.indexWhere(
-      (message) => message.read.any((ref) => hidden.contains(ref.noteId)),
-    );
-    final earlier = _latestVersions(cut < 0 ? before : before.sublist(0, cut));
     var looked = media.read;
     final unpicked =
         retrieval.leftOver +
@@ -1869,6 +1991,12 @@ class KapyAiController extends KapyAi {
                 ? kapyAttachedAsk(files.length)
                 : question.text,
           );
+    String forModel(String text) => AnswerHandles.forModel(
+      text,
+      handles: given,
+      notes: sent,
+      kindOf: _kindOf,
+    );
     AnswerRequest request() => AnswerRequest(
       question: period != null
           ? kapyPeriodQuestion(period, asked)
@@ -1888,23 +2016,36 @@ class KapyAiController extends KapyAi {
             text: meeting.text,
             edited: _now(),
           ),
+        if (draft != null)
+          ReadNote(
+            id: '',
+            title: '$draftNotePrefix${draft.title}',
+            text: () {
+              final text = forModel(draft.text);
+              return text.length <= draftNoteChars
+                  ? text
+                  : text.substring(0, draftNoteChars);
+            }(),
+            edited: _now(),
+          ),
+        if (picks.isNotEmpty)
+          ReadNote(
+            id: '',
+            title: earlierTitle,
+            text: earlierNote(picks, forModel),
+            edited: _now(),
+          ),
       ],
       images: media.images,
       leftOut: unread,
       history: [
-        for (final message in AnswerRequest.historyOf(
-          earlier,
-          using.kind == KapyModelKind.device
-              ? AnswerRequest.maxDeviceHistory
-              : AnswerRequest.maxHistory,
-        ))
+        for (final message in history)
           _clipped(
             message,
-            AnswerHandles.forModel(
-              message.text,
-              handles: given,
-              notes: sent,
-              kindOf: _kindOf,
+            draftsForModel(
+              forModel(message.text),
+              whole:
+                  message.role == KapyRole.user || whole.contains(message.id),
             ),
           ),
       ],
@@ -1916,6 +2057,7 @@ class KapyAiController extends KapyAi {
       searchAgreed: agreed?.agreed,
       lookups: lookups,
       handles: given,
+      changesDraft: draft != null,
       rememberCheck:
           using.kind == KapyModelKind.cloud &&
           act == null &&
@@ -2041,7 +2183,14 @@ class KapyAiController extends KapyAi {
             KapyMessage(
               id: id,
               role: KapyRole.assistant,
-              text: said,
+              text: act == null
+                  ? keptDrafts(
+                      said,
+                      earlier: now.messages,
+                      changing: draft?.id,
+                      calculator: _calculator?.call(),
+                    )
+                  : said,
               at: _now(),
               read: notesRead,
               // An app from before [KapyMessage.looked] then says "Read the
@@ -2312,6 +2461,18 @@ class KapyAiController extends KapyAi {
   static const _deviceKeepsNoFiles =
       'Kapy AI on this device can’t put attached files in a note. Pick Kapy '
       'AI Cloud to make a note from them.';
+
+  /// Said for a question to change a draft too long for this device's
+  /// model to read and write again whole.
+  static const _draftTooLong =
+      'This draft is too long to change with Kapy AI on this device. Pick '
+      'Kapy AI Cloud to change it.';
+
+  /// Said for a question to change a draft that came from a note Kapy AI
+  /// may not read now.
+  static const _draftUnread =
+      'Kapy AI can’t read this draft now, since it came from a note in '
+      'Hidden Notes or Recently deleted.';
 
   /// Said under a change that was asked to look something up while
   /// searching the web is held back.

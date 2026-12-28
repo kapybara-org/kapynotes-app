@@ -411,8 +411,8 @@ class KapyLookups {
       final messages = chat.messages;
       final pick = <int>{};
       for (final (index, message) in messages.indexed) {
-        final text = '${chat.title}\n${message.text}'.toLowerCase();
-        if (terms.isEmpty || terms.any(text.contains)) {
+        if (terms.isEmpty ||
+            chatMatches('${chat.title}\n${message.text}', terms) > 0) {
           pick.add(index);
           if (message.role == KapyRole.user && index + 1 < messages.length) {
             pick.add(index + 1);
@@ -503,4 +503,12 @@ class KapyLookups {
       '${day.year.toString().padLeft(4, '0')}-'
       '${day.month.toString().padLeft(2, '0')}-'
       '${day.day.toString().padLeft(2, '0')}';
+}
+
+/// How many of [terms], a question's [questionTerms], [text] holds: how the
+/// chats' lookup matches a message, and a question its own chat's earlier
+/// messages.
+int chatMatches(String text, List<String> terms) {
+  final words = text.toLowerCase();
+  return terms.where(words.contains).length;
 }

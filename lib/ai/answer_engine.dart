@@ -47,6 +47,7 @@ class AnswerRequest {
     this.lookups,
     this.rememberCheck = false,
     this.handles,
+    this.changesDraft = false,
   });
 
   final String question;
@@ -104,6 +105,11 @@ class AnswerRequest {
   /// notes' pictures and files are marked with, and each note's ref. Null
   /// for this device's model and for a change, which get neither.
   final AnswerHandles? handles;
+
+  /// Whether the question asks to change a draft the chat made, sent as a
+  /// note of its own titled "Page: " and its title. A model told no
+  /// [richRules] is told how to write it again.
+  final bool changesDraft;
 
   static const int maxHistory = 16;
 
@@ -307,6 +313,7 @@ String answerInstructions(
   bool pictures = false,
   bool memories = false,
   bool rich = false,
+  bool draft = false,
 }) =>
     'You are Kapy AI, in the Kapy Notes app. Answer the person\'s question '
     'from their notes together with your own general knowledge: explain, '
@@ -330,6 +337,7 @@ String answerInstructions(
     'that the notes do not say. '
     '${pictures ? '$_picturesRule ' : ''}'
     '${memories ? '$_memoriesRule ' : ''}'
+    '${draft && !rich ? '$_draftRule ' : ''}'
     'Today is ${modelDay(today)}.'
     '${rich ? '\n\n$richRules' : ''}';
 
@@ -364,12 +372,21 @@ String instructionsFor(AnswerRequest request, {bool pictures = false}) {
       pictures: pictures,
       memories: memories,
       rich: request.handles != null,
+      draft: request.changesDraft,
     );
   }
   return '${actInstructions(markdownNote: act.markdownNote, target: act.target != null, today: request.today, actions: act.actions)}'
       '${pictures ? ' $_picturesRule' : ''}'
       '${memories ? ' $_memoriesRule' : ''}';
 }
+
+/// How a model told no [richRules] writes a draft again, the server's rule
+/// for it with the one form of a page it needs.
+const _draftRule =
+    'The question asks to change the page given in the notes under a title '
+    'starting "Page: ". Write the whole page again, changed as asked and '
+    'otherwise as it was: a line ":::page " followed by the same title, then '
+    'the page in Markdown, then a line holding only ":::".';
 
 const _memoriesRule =
     'Between <memories> and </memories> are things the person asked you to '

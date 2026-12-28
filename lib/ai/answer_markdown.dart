@@ -746,7 +746,7 @@ final _directiveEnd = RegExp(r'^\s{0,3}:::\s*$');
 final _directiveMark = RegExp(r'^\s{0,3}:{1,3}([ \t]*[a-z]*([ \t].*)?)?$');
 
 /// The id the app gives a page, after its title: `{#k7f2}`, `{#k7f2 edited}`.
-final _pageId = RegExp(r'\s*\{#([a-z0-9]{1,16})( edited)?\}\s*$');
+final answerPageId = RegExp(r'\s*\{#([a-z0-9]{1,16})( edited)?\}\s*$');
 
 /// A picture alone on its line, and any picture at all.
 final _pictureLine = RegExp(r'^\s*!\[([^\]]*)\]\(\s*kapy:([^)\s]+)\s*\)\s*$');
@@ -762,6 +762,32 @@ final _calcLine = RegExp(r'^\s*(?:[-*+•]\s+)?(.+?)\s*[:=]\s*(.*?)\s*$');
 
 /// A diagram's arrow, `->` or `→`.
 final _arrow = RegExp(r'\s*(?:-+>|→)\s*');
+
+/// Where each `:::page`, `:::chart`, `:::calc` and `:::diagram` block of
+/// [lines] sits that no other block holds, as [answerBlocks] reads them:
+/// its kind, the line that opens it, and the line of its own `:::`, or the
+/// last line when it never came ([closed] false). Fenced code is passed
+/// over.
+List<({String kind, int start, int end, bool closed})> answerDirectives(
+  List<String> lines,
+) {
+  final out = <({String kind, int start, int end, bool closed})>[];
+  for (var i = 0; i < lines.length; i++) {
+    if (_directive.firstMatch(lines[i]) case final open?) {
+      final (_, end, closed) = _directiveBody(lines, i);
+      out.add((kind: open[1]!, start: i, end: end, closed: closed));
+      i = end;
+      continue;
+    }
+    if (_fence.firstMatch(lines[i]) case final fence?) {
+      while (++i < lines.length) {
+        final close = _fence.firstMatch(lines[i]);
+        if (close != null && close[1] == fence[1] && close[2]!.isEmpty) break;
+      }
+    }
+  }
+  return out;
+}
 
 /// How many blocks [lines] leave open.
 int _openDirectives(List<String> lines) {
@@ -828,7 +854,7 @@ List<AnswerBlock> _page(
   var title = rest;
   String? id;
   var edited = false;
-  if (_pageId.firstMatch(title) case final mark?) {
+  if (answerPageId.firstMatch(title) case final mark?) {
     id = mark[1];
     edited = mark[2] != null;
     title = title.substring(0, mark.start);
