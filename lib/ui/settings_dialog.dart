@@ -18,6 +18,7 @@ import '../core/appearance.dart';
 import '../core/desktop_integration.dart';
 import '../core/device_memory.dart';
 import '../core/editor_font.dart';
+import '../core/haptics.dart';
 import '../core/linux_desktop.dart';
 import '../core/permissions.dart';
 import '../core/platform.dart';

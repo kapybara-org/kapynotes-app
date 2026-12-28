@@ -22,6 +22,7 @@ import 'package:kapy_notes/ui/sidebar.dart' show PhonePinnedCards;
 import 'package:material_ui/material_ui.dart';
 
 import 'app_test.dart' show MemoryStore, showInFilter;
+import 'support/haptics.dart';
 import 'test_fonts.dart';
 
 final _now = DateTime(2025, 11, 19, 9, 41);
@@ -237,6 +238,15 @@ void main() {
       await _tap(tester, _item('open', trips));
       expect(_page(trips), findsOneWidget);
       expect(_panel, findsNothing);
+    });
+
+    testWidgets('a hold that opens the menu is felt once', (tester) async {
+      await _pump(tester);
+      await _open(tester);
+      final felt = listenForHaptics();
+      await _hold(tester, _row(trips));
+      expect(_item('open', trips), findsOneWidget);
+      expect(felt, [Felt.medium]);
     });
 
     testWidgets("··· on a notebook's page offers the same without Open, and "
@@ -1559,6 +1569,25 @@ void main() {
       expect(prefs.openFolders, contains(work.id));
     });
 
+    testWidgets('the hold is felt once, each new place as a selection tick, '
+        'and letting go as a light tap', (tester) async {
+      await _pump(tester);
+      await _open(tester);
+      final felt = listenForHaptics();
+      final gesture = await _lift(tester, _row(trips));
+      expect(felt.first, Felt.medium);
+      await gesture.moveTo(tester.getCenter(_row(work)));
+      await tester.pump();
+      expect(felt.skip(1), isNotEmpty, reason: 'Work took it');
+      expect(felt.skip(1), everyElement(Felt.selection));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(folders.tree.byId(trips.id)!.parentId, work.id);
+      expect(felt.last, Felt.light);
+      expect(felt.where((each) => each == Felt.medium), hasLength(1));
+      expect(felt.where((each) => each == Felt.light), hasLength(1));
+    });
+
     testWidgets('Undo on its toast puts it back where it was, in its old '
         'place among its neighbours', (tester) async {
       await _pump(tester);
@@ -1675,6 +1704,41 @@ void main() {
       await tester.pumpAndSettle();
       expect(_panel, findsNothing);
       expect(find.byKey(const ValueKey('note-lift-card')), findsNothing);
+    });
+
+    testWidgets('a carried note is felt at the hold, over each notebook, and '
+        'on landing; let go nowhere, it lands without a tap', (tester) async {
+      await _pump(tester);
+      final felt = listenForHaptics();
+      var gesture = await _lift(
+        tester,
+        find.text('Groceries').first,
+        by: const Offset(14, 0),
+      );
+      expect(felt, [Felt.medium]);
+      await gesture.moveTo(tester.getCenter(_menu.first));
+      await tester.pump(SidebarMenuButton.spring);
+      await tester.pumpAndSettle();
+      await gesture.moveTo(tester.getCenter(_row(trips)));
+      await tester.pump();
+      expect(felt, [Felt.medium, Felt.selection]);
+      await gesture.up();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+      expect(folders.tree.folderOf('groceries'), trips.id);
+      expect(felt, [Felt.medium, Felt.selection, Felt.light]);
+
+      felt.clear();
+      gesture = await _lift(
+        tester,
+        find.text('Groceries').first,
+        by: const Offset(14, 0),
+      );
+      await gesture.moveTo(const Offset(200, 500));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(felt, [Felt.medium]);
     });
 
     testWidgets('moved off ☰ before the spring, nothing opens; let go '

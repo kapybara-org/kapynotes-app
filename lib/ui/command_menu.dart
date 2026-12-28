@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../calendar/calendar_model.dart';
+import '../core/haptics.dart';
 import '../core/phone_keyboard.dart';
 import '../core/platform.dart';
 import '../core/region_time.dart';
@@ -1683,6 +1684,7 @@ class _CommandMenuState extends State<CommandMenu> {
   /// closes, so a mistaken tap can be undone where it was made.
   void _tick(TaskItem item) {
     final done = !_done.contains(item.id);
+    done ? Haptics.ticked() : Haptics.unticked();
     setState(() => done ? _done.add(item.id) : _done.remove(item.id));
     unawaited(widget.onSetTaskDone!(item, done: done));
   }

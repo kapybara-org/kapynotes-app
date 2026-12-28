@@ -5,6 +5,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/haptics.dart';
 import 'note_field.dart';
 
 /// What a pointer does to a [NoteField]'s selection: what
@@ -255,7 +256,7 @@ class NoteGestures {
         from: at,
         cause: SelectionChangedCause.longPress,
       );
-      if (!_longPressWithoutFocus) Feedback.forLongPress(field.context);
+      if (!_longPressWithoutFocus) Haptics.held();
     }
     _showMagnifier(at);
     _dragStartScroll = _scroll;

@@ -7,6 +7,7 @@ import '../calendar/calendar_model.dart';
 import '../calendar/calendar_oauth.dart';
 import '../calendar/calendar_prefs.dart';
 import '../calendar/calendar_source.dart';
+import '../core/haptics.dart';
 import '../core/keyring.dart';
 import '../core/permissions.dart';
 import '../core/platform.dart';
@@ -844,7 +845,10 @@ class _HeadRow extends StatelessWidget {
       child: onTap == null
           ? row
           : InkWell(
-              onTap: onTap,
+              onTap: () {
+                onTap();
+                Haptics.switched();
+              },
               hoverColor: context.palette.hoverWash,
               child: row,
             ),

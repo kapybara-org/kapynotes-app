@@ -12,6 +12,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../audio/audio_decode.dart';
 import '../billing/billing.dart';
+import '../core/haptics.dart';
 import '../core/platform.dart';
 import '../data/local_store.dart';
 import '../calc/engine.dart';
@@ -1842,6 +1843,7 @@ class KapyAiController extends KapyAi {
       );
     } else {
       text = await engine.answer(using, request());
+      Haptics.answerStarted();
     }
     final cloud = using.kind == KapyModelKind.cloud;
     final searched = cloud && kapyAiResearch ? _cloud.web : null;
@@ -1983,6 +1985,7 @@ class KapyAiController extends KapyAi {
     Stream<String> pieces,
   ) {
     final said = StringBuffer();
+    var begun = false;
     final done = Completer<(String, KapyEnd?, Object?)>();
     _streamed = (chatId: chatId, text: '');
     late final StreamSubscription<String> listening;
@@ -2011,6 +2014,10 @@ class KapyAiController extends KapyAi {
           _searching = [
             for (final line in _searching) (words: line.words, done: true),
           ];
+        }
+        if (!begun && piece.trim().isNotEmpty) {
+          begun = true;
+          Haptics.answerStarted();
         }
         said.write(piece);
         _streamed = (chatId: chatId, text: said.toString().trimLeft());

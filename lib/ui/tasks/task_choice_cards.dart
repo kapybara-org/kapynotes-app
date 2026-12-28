@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/haptics.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../data/blob_store.dart';
@@ -764,7 +765,10 @@ class _TaskCardMenuState extends State<TaskCardMenu> {
       onLongPressStart:
           onMenu == null || (AppPlatform.hasPointer && !widget.phone)
           ? null
-          : (details) => onMenu(details.globalPosition),
+          : (details) {
+              Haptics.held();
+              onMenu(details.globalPosition);
+            },
       child: child,
     );
     if (onMenu == null || widget.phone) return child;

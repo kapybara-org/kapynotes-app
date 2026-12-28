@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../billing/entitlements.dart' show DevicePlaces;
+import '../../core/haptics.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../core/toast.dart';
@@ -135,7 +136,10 @@ class _LinkPromptState extends State<_LinkPrompt> {
         borderRadius: BorderRadius.circular(AppRadii.control),
         onTap: _busy
             ? null
-            : () => setState(() => _copySettings = !_copySettings),
+            : () {
+                setState(() => _copySettings = !_copySettings);
+                Haptics.switched();
+              },
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 8),
           child: ExcludeSemantics(

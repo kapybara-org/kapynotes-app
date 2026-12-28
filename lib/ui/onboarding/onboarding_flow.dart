@@ -8,6 +8,7 @@ import '../../billing/billing.dart';
 import '../../billing/entitlements.dart';
 import '../../billing/plan_terms.dart';
 import '../../billing/purchase_store.dart';
+import '../../core/haptics.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../core/toast.dart';
@@ -929,7 +930,10 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           key: const ValueKey('onboarding-kapy-ai'),
-          onTap: () => ai.enabled = !ai.enabled,
+          onTap: () {
+            ai.enabled = !ai.enabled;
+            Haptics.switched();
+          },
           child: Semantics(
             toggled: ai.enabled,
             label: 'Kapy AI',

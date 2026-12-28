@@ -47,6 +47,7 @@ import '../speech/transcription_queue.dart';
 import '../core/app_zoom.dart';
 import '../core/desktop_integration.dart';
 import '../core/escape_key.dart';
+import '../core/haptics.dart';
 import '../core/mobile_data.dart';
 import '../core/platform.dart';
 import '../core/quick_capture.dart';
@@ -6721,7 +6722,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     setDone: (task, done) {
       if (!_canEditNote(task.note)) return;
       final tasks = _taskController;
-      if (tasks == null || task.ahead) return;
+      if (tasks == null || task.ahead || task.tick && done) return;
+      done ? Haptics.ticked() : Haptics.unticked();
       if (task.tick) {
         if (!done) tasks.untickLatest(task.item, task.placedDay!);
         return;
