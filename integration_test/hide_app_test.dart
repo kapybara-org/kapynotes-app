@@ -81,7 +81,8 @@ void main() {
     await notes.load();
     final private = notes.create(body: 'Private note');
     notes.hide(private.id);
-    notes.create(body: 'Hide check\nThe caret stays here');
+    const written = 'Hide check\nThe caret stays here';
+    final check = notes.create(body: written);
     if (!prefs.sidebarVisible) prefs.toggleSidebar();
     expect(
       shortcuts.bindingFor(ShortcutAction.toggleHiddenFolder)!.keycapLabel,
@@ -197,11 +198,10 @@ void main() {
     await screenshot('hide-app-hidden-notes');
     expect(space(), 'Hidden', reason: '⌃⌘H opens Hidden Notes');
     expect(await _keys.invokeMethod<bool>('hidden'), isFalse);
-    expect(
-      notes.notes.any((note) => note.body == body),
-      isTrue,
-      reason: '⌃⌘H typed nothing',
-    );
+    final stored = notes.notes.firstWhere((note) => note.id == check.id).body;
+    // ignore: avoid_print
+    print('HIDE after ⌃⌘H the note holds "${stored.replaceAll('\n', r'\n')}"');
+    expect(stored, written, reason: '⌃⌘H typed and deleted nothing');
 
     // Out of sight with ⌘H, Hidden Notes locks, as it does when the app is
     // hidden from its menu or another app comes in front.

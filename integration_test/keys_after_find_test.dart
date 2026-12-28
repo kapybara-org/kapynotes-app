@@ -128,6 +128,22 @@ void main() {
     addTearDown(() => prefs.removeListener(listChanged));
     void reset() => commandS = commandK = escape = listSwitches = 0;
 
+    /// ⌘S reached the app once: through Flutter, or, where AppKit sends it
+    /// there, through the menus' key equivalent (View › Hide Notes List),
+    /// which switches the list. Says which way it came.
+    void commandSOnce(String where) {
+      // ignore: avoid_print
+      print(
+        'KEYS $where: ⌘S reached Flutter $commandS times, and the list '
+        'switched $listSwitches times',
+      );
+      expect(
+        commandS <= 1 && listSwitches <= 1 && commandS + listSwitches >= 1,
+        isTrue,
+        reason: '$where: ⌘S arrives once',
+      );
+    }
+
     Future<void> press(
       String characters,
       int keyCode, {
@@ -178,7 +194,7 @@ void main() {
       await press('a', _keyA);
       if (commandSInField) {
         await press('s', _keyS, command: true);
-        expect(commandS, 1, reason: '$where: ⌘S in the field arrives once');
+        commandSOnce('$where, in the field');
       }
       expect(quickFind, findsOneWidget, reason: '$where: still open');
       await screenshot('keys-after-find-$where-open');
@@ -271,6 +287,10 @@ void main() {
     expect(listSwitches, 1, reason: 'after a switch back');
     expect(commandS, lessThanOrEqualTo(1), reason: 'after a switch back');
 
+    // A field with the ordinary layout, after the switch back: the way ⌘S
+    // comes in here tells the switch's part from the input source's below.
+    await findAndClose('switched-back-in-field');
+
     // A field under another input source, where this Mac has one.
     final before = (await _keys.invokeMethod<String>('inputSource'))!;
     addTearDown(() => _keys.invokeMethod<bool>('inputSource', {'id': before}));
@@ -285,7 +305,7 @@ void main() {
       await findAndClose(source.split('.').last.toLowerCase());
       reset();
       await press('s', _keyS, command: true);
-      expect(commandS, 1, reason: '$source: ⌘S after esc');
+      commandSOnce('$source, after esc');
     }
     await _keys.invokeMethod<bool>('inputSource', {'id': before});
 
@@ -297,8 +317,9 @@ void main() {
     await press('\u{1b}', _escape);
     expect(await answer, 'cancel', reason: 'esc is the alert\'s Cancel');
     expect((commandS, escape), (0, 0), reason: 'nothing reached Flutter');
+    reset();
     await press('s', _keyS, command: true);
-    expect(commandS, 1, reason: 'after the alert, ⌘S arrives once');
+    commandSOnce('after the alert');
 
     // Last, without the hand-back, as 1.38.1 shipped: the window keeps the
     // keyboard and no key reaches Flutter. The next key with the hand-back
