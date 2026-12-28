@@ -383,6 +383,20 @@ void main() {
     expect(server.requests, isEmpty);
   });
 
+  test('a release has a package for this computer only when it carries an '
+      'AppImage for its processor', () {
+    final updates = installer(_Server(_newAppImage).client);
+
+    expect(updates.hasPackageFor(_update()), isTrue);
+    expect(updates.hasPackageFor(_update(architecture: 'aarch64')), isFalse);
+    expect(
+      updates.hasPackageFor(
+        const AvailableUpdate(version: '1.38.0', build: 40, notesUrl: ''),
+      ),
+      isFalse,
+    );
+  });
+
   test('a download an earlier run finished is found, and tidying deletes '
       'only its own files', () async {
     await installer(_Server(_newAppImage).client).download(_update());

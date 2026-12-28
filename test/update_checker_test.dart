@@ -868,6 +868,52 @@ void main() {
       checker.dispose();
     });
 
+    test('an AppImage whose release has nothing for its processor fetches '
+        'nothing and reports no error, reading the manifest once', () async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
+      for (final appImage in <Object?>[
+        null,
+        {
+          'aarch64': {
+            'url': 'https://dl.example.test/KapyNotes-1.0.1-aarch64.AppImage',
+            'length': 4096,
+            'dsaSignature': 'c2lnbmF0dXJl',
+          },
+        },
+      ]) {
+        var requests = 0;
+        final installer = FakeUpdateInstaller()..hasPackage = false;
+        final checker = _checker(
+          _MemoryStore(),
+          client: MockClient((_) async {
+            requests++;
+            return http.Response(
+              jsonEncode({
+                ...jsonDecode(_manifest()) as Map,
+                'downloadUrl': 'https://kapynotes.com/download',
+                'appImage': ?appImage,
+              }),
+              200,
+            );
+          }),
+          installer: installer,
+        );
+
+        await checker.checkIfDue();
+        await pumpEventQueue();
+
+        expect(requests, 1, reason: '$appImage');
+        expect(installer.downloads, isEmpty);
+        expect(checker.hasUpdate, isTrue);
+        expect(checker.hasNoPackage, isTrue);
+        expect(await checker.download(), isFalse);
+        expect(installer.downloads, isEmpty);
+        expect(checker.downloadError, isNull);
+        expect(requests, 1);
+        checker.dispose();
+      }
+    });
+
     test('Windows reads the manifest again for a notice cached without '
         'its installer', () async {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
