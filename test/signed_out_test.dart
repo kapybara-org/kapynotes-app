@@ -421,8 +421,10 @@ void main() {
       expect(app.notes.notes, hasLength(count));
     }
 
-    testWidgets('shows once, on the third note made signed out, with Sign '
-        'in, and never again, even after a relaunch', (tester) async {
+    testWidgets('shows once, on the third note made signed out, back on the '
+        'list, with Sign in, and never again, even after a relaunch', (
+      tester,
+    ) async {
       final app = await pumpPhone(tester, withNote: false);
       fill(app, 1);
       await makeNote(tester);
@@ -432,6 +434,15 @@ void main() {
 
       await makeNote(tester);
       expect(app.notes.notes, hasLength(3));
+      expect(
+        find.text(hint),
+        findsNothing,
+        reason: 'never over the page of the note being written',
+      );
+      expect(app.prefs.signedOutHintShown, isFalse);
+      fill(app, 3);
+      await backHome(tester);
+      expect(find.byKey(const ValueKey('note-back')), findsNothing);
       expect(find.text(hint), findsOneWidget);
       expect(find.text('Sign in'), findsOneWidget);
       expect(app.prefs.signedOutHintShown, isTrue);
@@ -446,6 +457,8 @@ void main() {
       final app = await pumpPhone(tester, withNote: false);
       fill(app, 2);
       await makeNote(tester);
+      fill(app, 3);
+      await backHome(tester);
       expect(find.text(hint), findsOneWidget);
       Toast.debugTimeUp();
       await tester.pumpAndSettle();
@@ -454,6 +467,8 @@ void main() {
       for (var made = 0; made < 3; made++) {
         fill(app, app.notes.notes.length);
         await makeNote(tester);
+        fill(app, app.notes.notes.length);
+        await backHome(tester);
         expect(find.text(hint), findsNothing);
       }
     });
@@ -468,6 +483,9 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('phone-new')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('phone-new-note')));
+      await tester.pump(const Duration(milliseconds: 400));
+      fill(app, 3);
+      await tester.tap(find.byKey(const ValueKey('note-back')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.text(hint), findsOneWidget);
