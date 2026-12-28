@@ -106,10 +106,11 @@ end tell'''
 PROMPTS = ("UserNotificationCenter", "CoreServicesUIAgent")
 
 
-def click(names, processes=PROMPTS + ("zoom.us",)):
+def click(names, processes=PROMPTS + ("zoom.us",), lone=False):
     """Clicks the first button with one of [names] in any window of
     [processes]: macOS's own permission prompts first, then Zoom's."""
     quoted = ", ".join('"' + n + '"' for n in names)
+    lone = "yes" if lone else "no"
     for process in processes:
         code, out = osa(f'''
 tell application "System Events"
@@ -132,13 +133,34 @@ tell application "System Events"
       end try
       repeat with b in found
         try
-          if (name of b as text) is in {{{quoted}}} then
+          set label to ""
+          try
+            set label to (name of b as text)
+          end try
+          if label is "missing value" or label is "" then
+            try
+              set label to (title of b as text)
+            end try
+          end if
+          if label is "missing value" or label is "" then
+            try
+              set label to (description of b as text)
+            end try
+          end if
+          if label is in {{{quoted}}} then
             set frontmost to true
             click b
-            return "clicked " & (name of b as text) & " in " & (name of w as text)
+            return "clicked " & label & " in " & (name of w as text)
           end if
         end try
       end repeat
+      -- Zoom's "The installation was successful" sheet: a window with no
+      -- name and one unnamed button, Done.
+      if "{lone}" is "yes" and (name of w as text) is "" and (count of found) is 1 then
+        set frontmost to true
+        click (item 1 of found)
+        return "clicked the lone button in an unnamed window"
+      end if
     end repeat
   end tell
   return "none here"
@@ -198,15 +220,19 @@ end tell''')[1]
 
 
 def zoom_leave():
-    zoom_return(2)
+    click(["Done", "Yes"], lone=True)
     run(["screencapture", "-x", os.path.join(OUT, "leave-before.png")])
     out = menu_click(["Leave Meeting", "Leave meeting", "End Meeting", "End meeting"])
     time.sleep(2)
     if "clicked" not in out:
+        osa('tell application "zoom.us" to activate')
         osa('tell application "System Events" to keystroke "w" using command down')
         time.sleep(2)
-    # The confirmation's default button is Leave.
-    osa('tell application "System Events" to keystroke return')
+    confirmed = click(["Leave Meeting", "Leave meeting", "Leave"])[1]
+    out += "; " + confirmed
+    if "clicked" not in confirmed:
+        # The confirmation's default button is Leave.
+        zoom_return()
     time.sleep(2)
     run(["screencapture", "-x", os.path.join(OUT, "leave-after.png")])
     return out
@@ -237,9 +263,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 body = zoom_join()
             elif parts[:2] == ["zoom", "yes"]:
                 body = click(["Allow", "Yes", "Join with Computer Audio",
-                              "Join Audio", "Join", "Got it", "OK", "Done"])[1]
-                if "UserNotificationCenter" not in body:
-                    body += "; " + zoom_return()
+                              "Join Audio", "Join", "Got it", "OK", "Done"],
+                             lone=True)[1]
             elif parts[:2] == ["zoom", "leave"]:
                 body = zoom_leave()
             elif parts[:2] == ["zoom", "quit"]:
