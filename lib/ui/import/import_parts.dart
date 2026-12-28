@@ -13,6 +13,7 @@ import '../../import/task_lists.dart' show importedTaskMinute;
 import '../../sync/device_name.dart' show thisDeviceWord, thisPhoneWord;
 import '../reminders/reminder_time.dart' show minuteTime;
 import '../settings_rows.dart' show SettingsSwitch;
+import '../large_text.dart';
 import '../sharing_sheet.dart';
 import '../store_rating_scope.dart';
 
@@ -85,10 +86,12 @@ class ImportFrame extends StatelessWidget {
     final list = view.list;
     final width = list == null ? 560.0 : 720.0;
     const corners = BorderRadius.all(Radius.circular(AppRadii.surface));
-    final header = SizedBox(
+    // Larger text: the header grows to hold its title.
+    final grows = textEnlarged(context);
+    final header = AtLeastHeight(
       height: 42,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(22, 13, 16, 0),
+        padding: EdgeInsets.fromLTRB(22, 13, 16, grows ? 6 : 0),
         child: Row(
           children: [
             Expanded(
@@ -299,48 +302,82 @@ class ImportFrame extends StatelessWidget {
       leading = const SizedBox.shrink();
     }
     final app = view.app;
-    final nav = SizedBox(
-      height: 48,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: Row(
-          children: [
-            SizedBox(
-              width: 72,
-              child: Align(alignment: Alignment.centerLeft, child: leading),
+    final titleStyle = chromeStyle(
+      size: 17,
+      line: 22,
+      weight: AppWeight.semibold,
+      color: palette.textPrimary,
+    );
+    final grows = textEnlarged(context);
+    Widget title({required bool whole}) => Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        if (app != null) ...[
+          ImportAppMark(app: app, size: 20),
+          const SizedBox(width: 8),
+        ],
+        Flexible(
+          child: Semantics(
+            header: true,
+            child: Text(
+              view.title,
+              maxLines: whole ? null : 1,
+              overflow: whole ? null : TextOverflow.ellipsis,
+              textAlign: whole ? TextAlign.center : null,
+              style: titleStyle,
             ),
-            Expanded(
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  if (app != null) ...[
-                    ImportAppMark(app: app, size: 20),
-                    const SizedBox(width: 8),
-                  ],
-                  Flexible(
-                    child: Semantics(
-                      header: true,
-                      child: Text(
-                        view.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: chromeStyle(
-                          size: 17,
-                          line: 22,
-                          weight: AppWeight.semibold,
-                          color: palette.textPrimary,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 72),
-          ],
+          ),
         ),
+      ],
+    );
+    Widget bar({required bool whole}) => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 72,
+            child: Align(alignment: Alignment.centerLeft, child: leading),
+          ),
+          Expanded(child: title(whole: whole)),
+          const SizedBox(width: 72),
+        ],
       ),
     );
+    final Widget nav;
+    if (!grows) {
+      nav = SizedBox(height: 48, child: bar(whole: false));
+    } else {
+      // Larger text: the bar grows with its words, and once the way back
+      // or the title no longer fits beside the other, the title goes under
+      // it.
+      nav = LayoutBuilder(
+        builder: (context, constraints) {
+          final back = view.back != null;
+          final label = back ? 'Apps' : view.close ?? 'Cancel';
+          final leadingWidth = onClose == null && !back
+              ? 0.0
+              : textWidth(context, label, accent) + (back ? 22 : 0);
+          final room = constraints.maxWidth - 32 - 144 - (app == null ? 0 : 28);
+          if (leadingWidth <= 72 &&
+              textWidth(context, view.title, titleStyle, words: true) <= room) {
+            return ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: bar(whole: true),
+            );
+          }
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Align(alignment: Alignment.centerLeft, child: leading),
+                title(whole: true),
+              ],
+            ),
+          );
+        },
+      );
+    }
     return SharingSheetFrame(
       child: SizedBox(
         height: media.size.height * 0.92 - media.viewInsets.bottom,

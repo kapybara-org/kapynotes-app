@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/platform.dart';
 import '../core/theme.dart';
 import '../data/note_attachment.dart';
+import 'large_text.dart';
 import 'sharing_sheet.dart';
 import 'store_rating_scope.dart';
 import 'tonal_button.dart';
@@ -48,6 +49,8 @@ class _StorageFullDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) => AlertDialog(
     key: const ValueKey('storage-full'),
+    // Large text can make the words taller than the window: they scroll.
+    scrollable: true,
     title: Text(title),
     content: ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 380),
@@ -124,42 +127,59 @@ class _StorageFullSheet extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: TextButton(
-                  key: const ValueKey('storage-full-ok'),
-                  onPressed: () => Navigator.of(context).pop(false),
-                  style: TextButton.styleFrom(
-                    minimumSize: const Size.fromHeight(44),
-                    foregroundColor: palette.textPrimary,
-                    textStyle: label(palette.textPrimary),
-                    shape: shape.copyWith(
-                      side: BorderSide(
-                        color: palette.separator,
-                        width: AppHairline.of(context),
-                      ),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final ok = TextButton(
+                key: const ValueKey('storage-full-ok'),
+                onPressed: () => Navigator.of(context).pop(false),
+                style: TextButton.styleFrom(
+                  minimumSize: const Size.fromHeight(44),
+                  foregroundColor: palette.textPrimary,
+                  textStyle: label(palette.textPrimary),
+                  shape: shape.copyWith(
+                    side: BorderSide(
+                      color: palette.separator,
+                      width: AppHairline.of(context),
                     ),
                   ),
-                  child: const Text('OK'),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: TextButton(
-                  key: const ValueKey('storage-full-see'),
-                  onPressed: () => Navigator.of(context).pop(true),
-                  style: TextButton.styleFrom(
-                    minimumSize: const Size.fromHeight(44),
-                    backgroundColor: palette.tonalBackground,
-                    foregroundColor: palette.tonalForeground,
-                    textStyle: label(palette.tonalForeground),
-                    shape: shape,
-                  ),
-                  child: const Text('See storage'),
+                child: const Text('OK'),
+              );
+              final see = TextButton(
+                key: const ValueKey('storage-full-see'),
+                onPressed: () => Navigator.of(context).pop(true),
+                style: TextButton.styleFrom(
+                  minimumSize: const Size.fromHeight(44),
+                  backgroundColor: palette.tonalBackground,
+                  foregroundColor: palette.tonalForeground,
+                  textStyle: label(palette.tonalForeground),
+                  shape: shape,
                 ),
-              ),
-            ],
+                child: const Text('See storage'),
+              );
+              final inset = textButtonPadding(context).horizontal;
+              final room = (constraints.maxWidth - 8) / 2 - inset;
+              if (textWidth(
+                    context,
+                    'See storage',
+                    label(palette.textPrimary),
+                  ) <=
+                  room) {
+                return Row(
+                  children: [
+                    Expanded(child: ok),
+                    const SizedBox(width: 8),
+                    Expanded(child: see),
+                  ],
+                );
+              }
+              // Too large to share a line: the action first, then OK.
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 8,
+                children: [see, ok],
+              );
+            },
           ),
         ],
       ),

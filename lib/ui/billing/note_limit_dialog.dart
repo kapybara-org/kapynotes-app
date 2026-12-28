@@ -40,6 +40,8 @@ Future<bool> showNoteLimitDialog(
     context: context,
     builder: (context) => AlertDialog(
       key: const ValueKey('note-limit-dialog'),
+      // Large text can make the words taller than the window: they scroll.
+      scrollable: true,
       title: Text(title),
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 380),
