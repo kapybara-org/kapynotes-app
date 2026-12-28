@@ -32,7 +32,7 @@ name: Mac open check
 on:
   push:
     branches:
-      - kapy116/mac-focus-probe
+      - kapy116/mac-focus-probe2
 
 permissions:
   actions: read
@@ -401,7 +401,9 @@ jobs:
           }
           setup() {
             se 'set position of window 1 to {0, 31}'; sleep 1; se 'set size of window 1 to {900, 600}'; sleep 2
-            echo "   window: $(frame) | list $(lst) | Focus mode $(focusq)"
+            if ax exact Skip >/dev/null; then echo "   the welcome screen is up; pressing Skip"; ax press Skip >/dev/null; sleep 4; fi
+            ax exact "Get started" >/dev/null && echo "   STILL ON THE WELCOME SCREEN"
+            echo "   window: $(frame) | list $(lst) | Focus mode $(focusq) | $(ax find 'Search or ask' | head -1)"
           }
           echo "== state 1: fresh start, nothing touched"
           front; setup; screencapture -x "$O/30-s1-start.png"
