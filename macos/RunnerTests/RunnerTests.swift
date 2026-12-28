@@ -29,10 +29,10 @@ class RunnerTests: XCTestCase {
   /// English and in German, the longest name when two fit.
   func testWebKitProcessWithTheAppsNameInFront() {
     let running = ["Finder", "Graphics", "Medien", "Safari", "Safari Technology Preview"]
-    XCTAssertEqual(CallWatcher.webKitHostName("Safari Graphics and Media", among: running), "Safari")
-    XCTAssertEqual(CallWatcher.webKitHostName("Safari Grafik und Medien", among: running), "Safari")
+    XCTAssertEqual(WebKitProcess.hostName("Safari Graphics and Media", among: running), "Safari")
+    XCTAssertEqual(WebKitProcess.hostName("Safari Grafik und Medien", among: running), "Safari")
     XCTAssertEqual(
-      CallWatcher.webKitHostName("Safari Technology Preview Web Content", among: running),
+      WebKitProcess.hostName("Safari Technology Preview Web Content", among: running),
       "Safari Technology Preview")
   }
 
@@ -40,10 +40,10 @@ class RunnerTests: XCTestCase {
   /// and none when no running app's name is at either end.
   func testWebKitProcessWithTheAppsNameBehind() {
     let running = ["Finder", "Notes", "Safari"]
-    XCTAssertEqual(CallWatcher.webKitHostName("Graphiques et médias de Safari", among: running), "Safari")
-    XCTAssertNil(CallWatcher.webKitHostName("Graphics and Media", among: running))
+    XCTAssertEqual(WebKitProcess.hostName("Graphiques et médias de Safari", among: running), "Safari")
+    XCTAssertNil(WebKitProcess.hostName("Graphics and Media", among: running))
     XCTAssertNil(
-      CallWatcher.webKitHostName("Safari Graphics and Media", among: ["Safari Graphics and Media", "Notes"]))
+      WebKitProcess.hostName("Safari Graphics and Media", among: ["Safari Graphics and Media", "Notes"]))
   }
 
   /// The menu bar panel stands on a private engine switch. An engine without
