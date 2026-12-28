@@ -3634,6 +3634,34 @@ void main() {
       expect(field(tester).controller.selection.baseOffset, 5);
     });
 
+    testWidgets('coming back from minimised leaves the keyboard with what '
+        'had it, here the notes list, and the note does not take it', (
+      tester,
+    ) async {
+      yesterdaysNote();
+      final integration = DesktopIntegration(layoutPrefs: prefs);
+      await pumpApp(tester, desktopIntegration: integration);
+      await tester.tap(find.widgetWithText(NoteRow, 'Earlier thought'));
+      await tester.pumpAndSettle();
+      final had = FocusManager.instance.primaryFocus;
+      expect(had, isNotNull);
+      expect(had, isNot(isA<FocusScopeNode>()));
+      expect(field(tester).focusNode.hasFocus, isFalse);
+
+      integration.onWindowMinimize();
+      lifecycle(tester, [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]);
+      integration.onWindowFocus();
+      await tester.pumpAndSettle();
+
+      expect(FocusManager.instance.primaryFocus, same(had));
+      expect(field(tester).focusNode.hasFocus, isFalse);
+    });
+
     testWidgets('coming back from minimised gives the note the keyboard when '
         'nothing had it, with its caret where it was and nothing added', (
       tester,
