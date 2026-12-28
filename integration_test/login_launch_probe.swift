@@ -7,7 +7,8 @@
 // on as a new install has it. First as Finder does, which must bring the
 // window up: that shows this can see it. Then as macOS does at login, its
 // open event saying so (keyAELaunchedAsLogInItem): the window must never be
-// on screen, not even for a frame, and 20 seconds later the app must still be
+// on screen, not even for a frame, and after twice as long as the first
+// launch took to show its window, 20 seconds at least, the app must still be
 // running with its menu bar icon. It prints what it saw as LOGIN_LAUNCH lines
 // and exits 1 when either launch fails.
 import AppKit
@@ -136,7 +137,8 @@ if let first = ordinarySeen.firstWindow {
 quitAll()
 
 emptyData()
-let (login, loginSeen) = watch(atLogin: true, seconds: 20)
+let loginSeconds = max(20, 2 * Double(ordinarySeen.firstWindow ?? 0) / 1000)
+let (login, loginSeen) = watch(atLogin: true, seconds: loginSeconds)
 if let error = login.error {
   say("FAIL the login launch didn't start: \(error)")
   exit(1)
@@ -146,7 +148,7 @@ if let first = loginSeen.firstWindow, let last = loginSeen.lastWindow {
   say("FAIL login launch: the window was on screen from \(first) to \(last) ms\(still)")
   failed = true
 } else {
-  say("login launch: the window never came on screen in 20 s")
+  say("login launch: the window never came on screen in \(Int(loginSeconds)) s")
 }
 if login.app?.isTerminated ?? true {
   say("FAIL login launch: the app isn't running")
