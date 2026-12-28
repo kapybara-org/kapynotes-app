@@ -578,10 +578,19 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       _ when _step == OnboardingStep.done && _returning => 280.0,
       _ => 330.0,
     };
-    // At the accessibility text sizes the words need the screen: Pro's
-    // picture is left out, so the step opens on what it offers.
-    final dropsVisual =
-        _step == OnboardingStep.pro && accessibilityTextSize(context);
+    // The words need the screen at the accessibility text sizes, and in a
+    // window too short to show the heading under the picture: the picture
+    // is left out, so the step opens on what it says.
+    bool dropsVisual(double height) {
+      if (accessibilityTextSize(context)) return true;
+      const buttons = 50.0 * 2 + 10 + 12;
+      final heading = lineHeight(
+        context,
+        chromeStyle(size: 28, line: 34, weight: 600, color: p.textPrimary),
+      );
+      return height - (visualHeight + 4) - buttons < heading + 32;
+    }
+
     return Material(
       color: p.sidebarBackground,
       child: SafeArea(
@@ -591,63 +600,65 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
             Expanded(
               child: _switcher(
                 reduce,
-                Column(
-                  children: [
-                    if (!dropsVisual)
-                      Flexible(
-                        flex: 0,
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-                          child: ConstrainedBox(
-                            constraints: BoxConstraints(
-                              maxHeight: visualHeight,
-                            ),
-                            // Make it yours' phone is drawn large enough to
-                            // read, and runs off the panel's foot.
-                            child: Container(
-                              height: visualHeight,
-                              clipBehavior: Clip.antiAlias,
-                              decoration: BoxDecoration(
-                                color: onboardingPanel(p, dark),
-                                borderRadius: BorderRadius.circular(24),
+                LayoutBuilder(
+                  builder: (context, constraints) => Column(
+                    children: [
+                      if (!dropsVisual(constraints.maxHeight))
+                        Flexible(
+                          flex: 0,
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxHeight: visualHeight,
                               ),
-                              alignment: Alignment.center,
-                              padding: _art == OnboardingArt.appearance
-                                  ? const EdgeInsets.fromLTRB(16, 20, 16, 0)
-                                  : const EdgeInsets.all(16),
-                              child: _art == OnboardingArt.appearance
-                                  ? OverflowBox(
-                                      alignment: Alignment.topCenter,
-                                      maxHeight: double.infinity,
-                                      child: OnboardingVisual(
-                                        art: _art,
-                                        phone: true,
+                              // Make it yours' phone is drawn large enough to
+                              // read, and runs off the panel's foot.
+                              child: Container(
+                                height: visualHeight,
+                                clipBehavior: Clip.antiAlias,
+                                decoration: BoxDecoration(
+                                  color: onboardingPanel(p, dark),
+                                  borderRadius: BorderRadius.circular(24),
+                                ),
+                                alignment: Alignment.center,
+                                padding: _art == OnboardingArt.appearance
+                                    ? const EdgeInsets.fromLTRB(16, 20, 16, 0)
+                                    : const EdgeInsets.all(16),
+                                child: _art == OnboardingArt.appearance
+                                    ? OverflowBox(
+                                        alignment: Alignment.topCenter,
+                                        maxHeight: double.infinity,
+                                        child: OnboardingVisual(
+                                          art: _art,
+                                          phone: true,
+                                        ),
+                                      )
+                                    : FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        child: OnboardingVisual(
+                                          art: _art,
+                                          phone: true,
+                                        ),
                                       ),
-                                    )
-                                  : FittedBox(
-                                      fit: BoxFit.scaleDown,
-                                      child: OnboardingVisual(
-                                        art: _art,
-                                        phone: true,
-                                      ),
-                                    ),
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    Expanded(
-                      child: Center(
-                        child: SingleChildScrollView(
-                          padding: const EdgeInsets.fromLTRB(24, 20, 24, 12),
-                          child: _words(context, phone: true),
+                      Expanded(
+                        child: Center(
+                          child: SingleChildScrollView(
+                            padding: const EdgeInsets.fromLTRB(24, 20, 24, 12),
+                            child: _words(context, phone: true),
+                          ),
                         ),
                       ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                      child: _actions(context, phone: true),
-                    ),
-                  ],
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                        child: _actions(context, phone: true),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -904,11 +915,16 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
           ]),
           builder: (context, _) => Column(
             children: [
-              AppearanceModes(
-                theme: widget.prefs.theme,
-                selected: widget.prefs.appearance,
-                onSelected: (mode) => widget.prefs.appearance = mode,
-                phone: phone,
+              // On the narrowest phone the three looks are drawn a little
+              // smaller, rather than run past its edge.
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: AppearanceModes(
+                  theme: widget.prefs.theme,
+                  selected: widget.prefs.appearance,
+                  onSelected: (mode) => widget.prefs.appearance = mode,
+                  phone: phone,
+                ),
               ),
               SizedBox(height: phone ? 22 : 20),
               ThemeSwatches(
@@ -1349,34 +1365,39 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       borderRadius: BorderRadius.circular(phone ? 14 : AppRadii.control),
     );
     final label = TextRole.row.inColor(p.onAccent, line: 20, touch: phone);
+    // Larger text: buttons grow to hold their words, which wrap centred.
+    final align = textEnlarged(context) ? TextAlign.center : null;
     Widget primary(String text, VoidCallback? onPressed) => SizedBox(
-      height: height,
       width: phone ? double.infinity : null,
-      child: FilledButton(
-        key: const ValueKey('onboarding-primary'),
-        onPressed: onPressed,
-        style: FilledButton.styleFrom(
-          backgroundColor: p.accentFill,
-          foregroundColor: p.onAccent,
-          shape: shape,
-          padding: const EdgeInsets.symmetric(horizontal: 22),
-          textStyle: label,
+      child: AtLeastHeight(
+        height: height,
+        child: FilledButton(
+          key: const ValueKey('onboarding-primary'),
+          onPressed: onPressed,
+          style: FilledButton.styleFrom(
+            backgroundColor: p.accentFill,
+            foregroundColor: p.onAccent,
+            shape: shape,
+            padding: const EdgeInsets.symmetric(horizontal: 22),
+            textStyle: label,
+          ),
+          child: Text(text, textAlign: align),
         ),
-        child: Text(text),
       ),
     );
-    Widget quiet(String text, VoidCallback? onPressed, {Key? key}) => SizedBox(
-      height: phone ? 44 : 32,
-      child: TextButton(
-        key: key,
-        onPressed: onPressed,
-        style: TextButton.styleFrom(
-          foregroundColor: p.textSecondary,
-          textStyle: label.copyWith(color: p.textSecondary),
-        ),
-        child: Text(text),
-      ),
-    );
+    Widget quiet(String text, VoidCallback? onPressed, {Key? key}) =>
+        AtLeastHeight(
+          height: phone ? 44 : 32,
+          child: TextButton(
+            key: key,
+            onPressed: onPressed,
+            style: TextButton.styleFrom(
+              foregroundColor: p.textSecondary,
+              textStyle: label.copyWith(color: p.textSecondary),
+            ),
+            child: Text(text, textAlign: align),
+          ),
+        );
     final across = phone
         ? CrossAxisAlignment.stretch
         : CrossAxisAlignment.center;
@@ -1391,18 +1412,20 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
           first
         else
           SizedBox(width: phone ? null : 320, child: first),
-        SizedBox(
-          height: (phone ? 10 : 8) + height,
-          child: second == null
-              ? null
-              : Column(
-                  crossAxisAlignment: across,
-                  children: [
-                    SizedBox(height: gap ?? (phone ? 4 : 6)),
-                    second,
-                  ],
-                ),
-        ),
+        if (second == null)
+          SizedBox(height: (phone ? 10 : 8) + height)
+        else
+          AtLeastHeight(
+            height: (phone ? 10 : 8) + height,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: across,
+              children: [
+                SizedBox(height: gap ?? (phone ? 4 : 6)),
+                second,
+              ],
+            ),
+          ),
       ],
     );
 
@@ -1414,19 +1437,21 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
         return stack(
           primary('Get started', _next),
           SizedBox(
-            height: height,
             width: phone ? null : 320,
-            child: FilledButton(
-              key: const ValueKey('onboarding-sign-in'),
-              onPressed: _haveAccount,
-              style: FilledButton.styleFrom(
-                backgroundColor: p.controlBackground,
-                foregroundColor: p.textPrimary,
-                shape: shape,
-                padding: const EdgeInsets.symmetric(horizontal: 22),
-                textStyle: label.copyWith(color: p.textPrimary),
+            child: AtLeastHeight(
+              height: height,
+              child: FilledButton(
+                key: const ValueKey('onboarding-sign-in'),
+                onPressed: _haveAccount,
+                style: FilledButton.styleFrom(
+                  backgroundColor: p.controlBackground,
+                  foregroundColor: p.textPrimary,
+                  shape: shape,
+                  padding: const EdgeInsets.symmetric(horizontal: 22),
+                  textStyle: label.copyWith(color: p.textPrimary),
+                ),
+                child: Text('Sign in', textAlign: align),
               ),
-              child: const Text('Sign in'),
             ),
           ),
           phone ? 10 : 8,

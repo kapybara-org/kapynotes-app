@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/appearance.dart';
 import '../core/platform.dart';
 import '../core/theme.dart';
+import 'large_text.dart';
 
 /// Onboarding's appearance step: Auto, half light and half dark, then Light
 /// and Dark, each a window in the chosen theme's own colours with its name
@@ -366,6 +367,21 @@ class ThemeSwatches extends StatelessWidget {
       );
     }
 
+    final name = TextRole.body.inColor(palette.textSecondary);
+    // Larger text: the theme's name goes above the swatches, whole.
+    if (textEnlarged(context)) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(selected.label, textAlign: TextAlign.center, style: name),
+          const SizedBox(height: 4),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [for (final theme in AppTheme.values) swatch(theme)],
+          ),
+        ],
+      );
+    }
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -376,7 +392,7 @@ class ThemeSwatches extends StatelessWidget {
               selected.label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextRole.body.inColor(palette.textSecondary),
+              style: name,
             ),
           ),
         ),

@@ -1147,6 +1147,7 @@ class SettingsSegmented<T> extends StatelessWidget {
   /// options, and the chosen one tinted with a check before its name.
   Widget _android(BuildContext context) {
     final palette = context.palette;
+    final grows = textEnlarged(context);
     final outline = palette.textTertiary.withValues(alpha: 0.7);
     final tint = Color.alphaBlend(
       palette.accent.withValues(alpha: 0.22),
@@ -1180,9 +1181,13 @@ class SettingsSegmented<T> extends StatelessWidget {
             onTap: enabled && !chosen ? () => onSelected(option) : null,
             borderRadius: radius,
             child: Container(
-              height: 40,
+              height: grows ? null : 40,
+              constraints: grows ? const BoxConstraints(minHeight: 40) : null,
               alignment: Alignment.center,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
+              padding: EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: grows ? 4 : 0,
+              ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -1195,12 +1200,18 @@ class SettingsSegmented<T> extends StatelessWidget {
                     const SizedBox(width: 8),
                   ],
                   Flexible(
-                    child: Text(
-                      labelFor(option),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: style,
-                    ),
+                    child: grows
+                        ? WholeWordText(
+                            labelFor(option),
+                            style: style,
+                            textAlign: TextAlign.center,
+                          )
+                        : Text(
+                            labelFor(option),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: style,
+                          ),
                   ),
                 ],
               ),
@@ -1251,6 +1262,8 @@ class SettingsSegmented<T> extends StatelessWidget {
     if (AppPlatform.isAndroid) return _android(context);
     final palette = context.palette;
     final pointer = AppPlatform.hasPointer;
+    // Larger text: each choice as tall as its words, which wrap.
+    final grows = textEnlarged(context);
     final light = palette.brightness == Brightness.light;
     final raised = light
         ? palette.cardBackground
@@ -1285,9 +1298,15 @@ class SettingsSegmented<T> extends StatelessWidget {
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 140),
             curve: Curves.easeOutCubic,
-            height: pointer ? 20 : 28,
+            height: grows ? null : (pointer ? 20 : 28),
+            constraints: grows
+                ? BoxConstraints(minHeight: pointer ? 20 : 28)
+                : null,
             alignment: Alignment.center,
-            padding: const EdgeInsets.symmetric(horizontal: 10),
+            padding: EdgeInsets.symmetric(
+              horizontal: 10,
+              vertical: grows ? 3 : 0,
+            ),
             decoration: BoxDecoration(
               color: chosen ? raised : null,
               borderRadius: BorderRadius.circular(pointer ? 5 : 7),
@@ -1305,12 +1324,18 @@ class SettingsSegmented<T> extends StatelessWidget {
                     ]
                   : null,
             ),
-            child: Text(
-              labelFor(option),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: style,
-            ),
+            child: grows
+                ? WholeWordText(
+                    labelFor(option),
+                    style: style,
+                    textAlign: TextAlign.center,
+                  )
+                : Text(
+                    labelFor(option),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: style,
+                  ),
           ),
         ),
       );
@@ -1331,8 +1356,11 @@ class SettingsSegmented<T> extends StatelessWidget {
         child: LayoutBuilder(
           builder: (context, constraints) {
             final fill = !pointer && constraints.hasBoundedWidth;
-            return Row(
+            final row = Row(
               mainAxisSize: fill ? MainAxisSize.max : MainAxisSize.min,
+              crossAxisAlignment: grows
+                  ? CrossAxisAlignment.stretch
+                  : CrossAxisAlignment.center,
               children: [
                 for (final option in options) ...[
                   if (option != options.first) const SizedBox(width: 2),
@@ -1343,6 +1371,7 @@ class SettingsSegmented<T> extends StatelessWidget {
                 ],
               ],
             );
+            return grows ? IntrinsicHeight(child: row) : row;
           },
         ),
       ),

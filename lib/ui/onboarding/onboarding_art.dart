@@ -77,14 +77,18 @@ class _OnboardingVisualState extends State<OnboardingVisual>
   }
 
   @override
+  // A picture: its words are drawn at its own sizes, and the person's text
+  // size, which would push them over each other, is left to the page's.
   Widget build(BuildContext context) => RepaintBoundary(
-    child: AnimatedBuilder(
-      animation: _clock,
-      builder: (context, _) {
-        final reduce = _reduce ?? false;
-        final art = _draw(context, reduce ? _length : _clock.value * _length);
-        return reduce ? Opacity(opacity: _clock.value, child: art) : art;
-      },
+    child: MediaQuery.withNoTextScaling(
+      child: AnimatedBuilder(
+        animation: _clock,
+        builder: (context, _) {
+          final reduce = _reduce ?? false;
+          final art = _draw(context, reduce ? _length : _clock.value * _length);
+          return reduce ? Opacity(opacity: _clock.value, child: art) : art;
+        },
+      ),
     ),
   );
 
