@@ -254,6 +254,16 @@ void main() {
         ]);
         expect(noticeMemories("I'm colour blind"), isEmpty);
         expect(noticeMemories("I'm colorblind"), isEmpty);
+        for (final health in [
+          "I'm a wheelchair user",
+          "I'm a stroke survivor",
+          "I'm a migraine sufferer",
+          "I'm a smoker",
+          "I'm a blood donor",
+        ]) {
+          expect(noticeMemories(health), isEmpty, reason: health);
+        }
+        expect(noticeMemories("I'm a solar engineer in Pune"), isNotEmpty);
       },
     );
   });

@@ -268,7 +268,9 @@ final _lasting = [
   RegExp(r"^i(?:'m| am) (?:from|based in)\s+\S", caseSensitive: false),
   RegExp(r"^i(?:'m| am) (?:" + _projects + r")\s+\S", caseSensitive: false),
   RegExp(
-    r"^i(?:'m| am) (?:a|an) (?:[\p{L}-]+ ){0,2}(?:[\p{L}-]+(?:er|ist|ian|or|ant|ect|eer)"
+    r"^i(?:'m| am) (?:a|an) (?!.*\b(?:survivor|sufferer|patient|wheelchair|user|"
+    r"smoker|drinker|addict|carrier|donor|amputee|deaf|blind|disabled)\b)"
+    r"(?:[\p{L}-]+ ){0,2}(?:[\p{L}-]+(?:er|ist|ian|or|ant|ect|eer)"
     r"|student|nurse|doctor|chef|founder|parent|mother|father|mom|mum|dad)"
     r"(?: (?:in|at|for|from|with) .+)?$",
     caseSensitive: false,
