@@ -66,6 +66,7 @@ class FakeApple:
     """App Store Connect as far as talk_products uses it, kept as plain state."""
 
     TERRITORIES = ["DEU", "GBR", "IND", "JPN", "USA"]
+    CURRENCIES = {"DEU": "EUR", "GBR": "GBP", "IND": "INR", "JPN": "JPY", "USA": "USD"}
 
     def __init__(self):
         self.iaps = {"100": {"productId": f"{talk_products.BUNDLE}.storage_5gb", "name": "Storage 5 GB",
@@ -120,7 +121,8 @@ class FakeApple:
             return {"data": [{"type": "inAppPurchases", "id": key, "attributes": self.listed(key, value)}
                              for key, value in self.iaps.items()], "links": {}}
         if method == "GET" and path == "/v1/territories":
-            return {"data": [{"type": "territories", "id": code} for code in self.TERRITORIES], "links": {}}
+            return {"data": [{"type": "territories", "id": code, "attributes": {"currency": self.CURRENCIES[code]}}
+                             for code in self.TERRITORIES], "links": {}}
         found = re.fullmatch(r"/v2/inAppPurchases/(\w+)/pricePoints", path)
         if method == "GET" and found:
             [territory] = query.get("filter[territory]")
@@ -724,6 +726,41 @@ class AppleTest(Case):
         self.assertEqual(code, 0, log)
         self.assertIn("costs the same as or less than a shorter one in 2 of 4 territories: GBR, JPN "
                       "(India is set by hand and left out)", log)
+        self.assertIn("  1 where a longer length costs the same as a shorter one, and no less; 1 where one "
+                      "costs less (= same as the length before it, < less)", log)
+        lines = log.splitlines()
+        header = next(line for line in lines if line.strip().startswith("5 h"))
+        self.assertEqual(" ".join(header.split()), " ".join(f"{hours} h" for hours in range(5, 55, 5)))
+        gbr = next(line for line in lines if line.startswith("  GBP "))
+        self.assertEqual(gbr.split("  same: ")[0].split()[1:4], ["799", "=799", "2399"])
+        self.assertTrue(gbr.endswith("  same: GBR"), gbr)
+        jpn = next(line for line in lines if line.startswith("  JPY "))
+        self.assertEqual(jpn.split("  less: ")[0].split()[1:5], ["1498", "2998", "<2997", "5998"])
+        self.assertTrue(jpn.endswith("  less: JPN"), jpn)
+        self.assertNotIn("  INR ", log)
+        self.assertNotIn("  EUR ", log)
+
+    def test_territories_with_the_same_currency_and_prices_share_a_line(self):
+        self.apple.TERRITORIES = ["AUT", "DEU", "FRA", "IND", "MNE", "USA"]
+        self.apple.CURRENCIES = {**FakeApple.CURRENCIES, "AUT": "EUR", "FRA": "EUR", "MNE": "EUR"}
+        rates = {"AUT": 100, "FRA": 100, "MNE": 100}
+        base = self.apple.own_price
+        self.apple.own_price = lambda territory, cents: (
+            self.apple.own[(territory, cents)] if (territory, cents) in self.apple.own
+            else cents * rates[territory] // 100 if territory in rates else base(territory, cents))
+        for territory in ("AUT", "FRA", "MNE"):
+            self.apple.own[(territory, 9999)] = 8999
+        self.apple.own[("MNE", 1999)] = 899
+        code, log = self.run_script("apple", "--dry-run")
+        self.assertEqual(code, 0, log)
+        self.assertIn("in 3 of 5 territories: AUT, FRA, MNE", log)
+        self.assertIn("  2 where a longer length costs the same as a shorter one, and no less; 1 where one "
+                      "costs less", log)
+        eur = [line for line in log.splitlines() if line.startswith("  EUR ")]
+        self.assertEqual(len(eur), 2, eur)
+        self.assertTrue(any(line.endswith("  same: AUT, FRA") and "=8999" in line for line in eur), eur)
+        self.assertTrue(any(line.endswith("  less and same: MNE") and " <899 " in line and "=8999" in line
+                            for line in eur), eur)
 
     def test_a_product_of_another_type_stops_the_run(self):
         self.apple.iaps["200"] = {"productId": "com.kapybara.kapynotes.talk_300", "name": "Talk time 5 h",

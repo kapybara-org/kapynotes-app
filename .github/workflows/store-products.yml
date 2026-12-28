@@ -11,7 +11,8 @@ name: Store products
 #                      point before writing anything, prints Apple's own India
 #                      price beside ours, and lists the territories where at
 #                      Apple's own prices a longer length costs no more than a
-#                      shorter one. The App Review screenshot is added by hand.
+#                      shorter one, with their ten prices (= same, < less). The
+#                      App Review screenshot is added by hand.
 #             google   packaging/talk_products.py google: a one-time product
 #                      per length with the purchase option "buy", US and India
 #                      at our prices, every other region at Play's conversion.

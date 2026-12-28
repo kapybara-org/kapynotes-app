@@ -32,7 +32,10 @@
 #         too. Before anything is written it finds both points for every
 #         length and stops if Apple has no such point. It prints Apple's own
 #         India price beside ours, and, for all ten, the territories where at
-#         Apple's own prices a longer length costs no more than a shorter one.
+#         Apple's own prices a longer length costs no more than a shorter one,
+#         with their ten prices: one line per currency and set of prices, a
+#         price marked = where it is the same as the shorter length's and <
+#         where it is less, and how many territories have each.
 #         The App Review screenshot is left to App Store Connect.
 # google  for each length: a one-time product with one purchase option, "buy"
 #         (a buy option, legacy compatible, no multi-quantity), the en-US
@@ -367,6 +370,45 @@ def not_rising(own):
                          for earlier, later in zip(own, own[1:])))
 
 
+def amount_text(amount):
+    """A price as Apple gives it, without its currency: 9900, 9.99."""
+    return f"{amount:f}".rstrip("0").rstrip(".") if amount == amount.to_integral() else f"{amount:.2f}"
+
+
+def not_rising_report(own, flat, currencies):
+    """The lines that show, for each territory in [flat], its ten prices at
+    Apple's own conversion: one line for territories with the same currency
+    and the same prices. A price is marked = where it is the same as the
+    shorter length's, < where it is less."""
+    groups = {}
+    for territory in flat:
+        prices = tuple(prices.get(territory) for prices in own)
+        groups.setdefault((currencies.get(territory) or "?", prices), []).append(territory)
+    rows, kinds = [], {"same": 0, "less": 0}
+    for (currency, prices), members in sorted(groups.items(), key=lambda group: (group[0][0], group[1])):
+        cells, less, same = [], False, False
+        for index, price in enumerate(prices):
+            earlier = prices[index - 1] if index else None
+            mark = ""
+            if price is not None and earlier is not None and price < earlier:
+                mark, less = "<", True
+            elif price is not None and earlier is not None and price == earlier:
+                mark, same = "=", True
+            cells.append(mark + ("-" if price is None else amount_text(price)))
+        kind = "less" if less else "same"
+        kinds[kind] += len(members)
+        rows.append((currency, cells, f"{kind}{' and same' if less and same else ''}", members))
+    widths = [max(len(item.length), *(len(cells[index]) for _, cells, _, _ in rows))
+              for index, item in enumerate(PRODUCTS)]
+    lines = [f"  {kinds['same']} where a longer length costs the same as a shorter one, and no less; "
+             f"{kinds['less']} where one costs less (= same as the length before it, < less)",
+             "  " + "     " + "  ".join(f"{item.length:>{width}}" for item, width in zip(PRODUCTS, widths))]
+    for currency, cells, kind, members in rows:
+        lines.append(f"  {currency:<4} " + "  ".join(f"{cell:>{width}}" for cell, width in zip(cells, widths))
+                     + f"  {kind}: {', '.join(members)}")
+    return lines
+
+
 def apple_product(run, item, iap):
     if iap is None:
         return run.write(f'create the consumable "{item.reference}" with its review note', lambda: asc(
@@ -523,7 +565,9 @@ def apple(selected, dry_run):
     check_copy()
     iaps = {iap["attributes"]["productId"]: iap
             for iap in asc_all(f"/v1/apps/{APP}/inAppPurchasesV2?limit=200")}
-    territories = sorted(territory["id"] for territory in asc_all("/v1/territories?limit=200"))
+    listed = asc_all("/v1/territories?limit=200")
+    territories = sorted(territory["id"] for territory in listed)
+    currencies = {territory["id"]: (territory.get("attributes") or {}).get("currency") for territory in listed}
     say(f"App Store Connect app {APP}: {len(iaps)} in-app purchases, {len(territories)} territories")
     if not iaps:
         raise SystemExit("The app has no in-app purchase to read Apple's price grid through; stopping")
@@ -547,6 +591,8 @@ def apple(selected, dry_run):
         say(f"At Apple's own prices a longer length costs the same as or less than a shorter one in "
             f"{len(flat)} of {len(set().union(*own) - {'IND'})} territories"
             + (f": {', '.join(flat)}" if flat else "") + " (India is set by hand and left out)")
+        for line in not_rising_report(own, flat, currencies) if flat else []:
+            say(line)
 
     run, settled = Run(dry_run), 0
     for item in selected:
