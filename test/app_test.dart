@@ -18606,9 +18606,8 @@ void main() {
       expect(find.byType(NoteEditor), findsOneWidget);
     });
 
-    testWidgets('the ask bar and a pull down both open the ask box', (
-      tester,
-    ) async {
+    testWidgets('the ask bar opens the ask box, and a pull down opens nothing '
+        '(KAP-1049)', (tester) async {
       notes.create(body: 'Groceries');
       await pumpApp(tester, size: const Size(393, 852));
       await showNotesList(tester);
@@ -18627,7 +18626,7 @@ void main() {
         1000,
       );
       await tester.pumpAndSettle();
-      expect(box, findsOneWidget);
+      expect(box, findsNothing);
     });
 
     testWidgets('Drawings is rows under Recent, each led by its thumbnail', (
