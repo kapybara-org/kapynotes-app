@@ -5,9 +5,9 @@ import '../calendar/meeting_notes.dart';
 import 'meeting_audio.dart';
 import 'meeting_prefs.dart';
 
-/// Browsers on a Mac, by bundle id. A call in one counts only while a
-/// meeting on the person's calendar is on: a browser uses the microphone
-/// for many things that aren't calls.
+/// Browsers on a Mac, by bundle id. With a calendar connected, a call in
+/// one counts only while a meeting on it is on: a browser uses the
+/// microphone for many things that aren't calls.
 const Set<String> macBrowsers = {
   'com.apple.Safari',
   'com.apple.SafariTechnologyPreview',
@@ -87,23 +87,26 @@ CalendarEvent? meetingOn(Iterable<CalendarEvent> events, DateTime now) {
 }
 
 /// What to do about [call], as the person's choices in [prefs] say, with
-/// [meeting] the meeting on their calendar that is on, if any. Null lets
-/// the call be.
+/// [meeting] the meeting on their calendar that is on, if any, and
+/// [calendarConnected] whether they have a calendar connected at all. Null
+/// lets the call be.
 ///
-/// An app turned off never counts. A browser, or an app the system can't
-/// name, counts only during a meeting, as does every app when the person
-/// chose calendar meetings only. The meeting's own choice wins over theirs.
+/// An app turned off never counts. An app the system can't name counts
+/// only during a meeting, as does every app when the person chose calendar
+/// meetings only, and a browser while a calendar is connected. The
+/// meeting's own choice wins over theirs.
 MeetingStart? meetingStartFor(
   CallApp call,
   MeetingPrefs prefs, {
   CalendarEvent? meeting,
+  bool calendarConnected = true,
 }) {
   final id = call.bundleId;
   if (id.isNotEmpty && prefs.app(id)?.on == false) return null;
   final needsMeeting =
       id.isEmpty ||
-      macBrowsers.contains(id) ||
-      windowsBrowsers.contains(id) ||
+      ((macBrowsers.contains(id) || windowsBrowsers.contains(id)) &&
+          calendarConnected) ||
       prefs.calendarOnly;
   if (needsMeeting && meeting == null) return null;
   final own = meeting == null
@@ -114,12 +117,14 @@ MeetingStart? meetingStartFor(
 
 /// The rule a [MeetingRecorder] follows: notes [call]'s app in [prefs] as
 /// one that used the microphone, reads what is on the calendar now with
-/// [readMeetings], and says what [meetingStartFor] says. A calendar that
-/// can't be read counts as no meeting.
+/// [readMeetings] and whether one is connected with [calendarConnected],
+/// and says what [meetingStartFor] says. A calendar that can't be read
+/// counts as no meeting; one that can't be told connected counts as one.
 Future<MeetingStart?> Function(CallApp call) meetingRule(
   MeetingPrefs prefs, {
   required Future<List<CalendarEvent>> Function(DateTime from, DateTime to)
   readMeetings,
+  Future<bool> Function()? calendarConnected,
 }) => (call) async {
   final now = clock.now();
   prefs.sawApp(call.bundleId, call.name, now);
@@ -133,5 +138,18 @@ Future<MeetingStart?> Function(CallApp call) meetingRule(
   } catch (_) {
     meeting = null;
   }
-  return meetingStartFor(call, prefs, meeting: meeting);
+  var connected = true;
+  if (meeting == null && calendarConnected != null) {
+    try {
+      connected = await calendarConnected();
+    } catch (_) {
+      connected = true;
+    }
+  }
+  return meetingStartFor(
+    call,
+    prefs,
+    meeting: meeting,
+    calendarConnected: connected,
+  );
 };

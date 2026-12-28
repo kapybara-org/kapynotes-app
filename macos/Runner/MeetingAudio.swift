@@ -84,6 +84,10 @@ enum MeetingAudio {
         message = ["type": "callSilent", "silent": silent]
       case .level(let level):
         message = ["type": "level", "value": Double(level)]
+      case .voicesWatched:
+        message = ["type": "voicesWatched"]
+      case .voice(let onCall):
+        message = ["type": "voice", "track": onCall ? "call" : "room"]
       case .diskFull:
         message = ["type": "diskFull"]
       case .failed(let code):
@@ -137,10 +141,10 @@ private final class MeetingCalls: NSObject, FlutterStreamHandler {
         message = ["type": "started", "pid": Int(user.pid), "bundleId": user.bundleId, "name": user.name]
       case .ended(let user):
         message = ["type": "ended", "pid": Int(user.pid), "bundleId": user.bundleId, "name": user.name]
-      case .playing(let user, let playing):
+      case .playing(let user, let playing, let onItsMicrophoneOnly):
         message = [
           "type": "playing", "pid": Int(user.pid), "bundleId": user.bundleId, "name": user.name,
-          "playing": playing,
+          "playing": playing, "onItsMicrophoneOnly": onItsMicrophoneOnly,
         ]
       }
       DispatchQueue.main.async { self?.sink?(message) }

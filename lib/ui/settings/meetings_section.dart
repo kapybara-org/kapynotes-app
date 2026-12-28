@@ -6,10 +6,7 @@ extension _MeetingsSection on _SettingsDialogState {
   List<_Group> _meetingsGroups() {
     final prefs = widget.meetingPrefs;
     if (prefs == null) return const [];
-    final voice = widget.voicePrefs;
-    final writes = voice != null && !_transcribesOnline(voice)
-        ? 'On $kapyThisDevice'
-        : 'Online';
+    final writes = 'On $kapyThisDevice';
     final keep = _keepSoundLabel(prefs.keepSound);
     final place = prefs.place;
     return [
@@ -66,8 +63,9 @@ extension _MeetingsSection on _SettingsDialogState {
         ],
         note:
             'An app shows up here the first time Kapy Notes notices a call in '
-            'it. Calls in a browser count only when a meeting on your calendar '
-            'is on.',
+            'it. With a calendar connected, calls in a browser count only '
+            'during a meeting on your calendar. Turn an app off and its calls '
+            'aren’t asked about.',
       ),
       _Group(
         'While recording',
@@ -113,8 +111,10 @@ extension _MeetingsSection on _SettingsDialogState {
         _Setting(
           'meeting-write-down',
           'Write it down',
-          subtitle: 'Same as voice notes',
-          about: 'Meetings are written down the way voice notes are',
+          subtitle: 'In the language you speak, set in Voice notes',
+          about:
+              'Meetings are always written down on $kapyThisDevice, in the '
+              'language set in Voice notes',
           keywords: const ['transcribe', 'transcript', 'speech to text'],
           value: writes,
           control: SettingsValue(writes),
@@ -443,15 +443,17 @@ class _MeetingPlaceChoice extends StatelessWidget {
       child: InkWell(
         key: ValueKey('meeting-place-${place.name}'),
         onTap: onTap,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(12),
         child: ExcludeSemantics(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              // The ring shares the picture's centre: its 2 and the 3 inside
+              // it round the picture's 7.
               Container(
                 padding: const EdgeInsets.all(3),
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(12),
                   border: Border.all(
                     color: selected ? palette.accentFill : Colors.transparent,
                     width: 2,

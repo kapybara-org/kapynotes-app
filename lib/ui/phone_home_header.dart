@@ -4,31 +4,27 @@ import '../billing/billing.dart';
 import '../core/theme.dart';
 import '../data/writing_streak.dart';
 import '../sync/auth_api.dart';
+import 'notebooks_sidebar.dart' show SidebarMenuButton;
 import 'spaces_rail.dart' show AccountAvatar, StreakMark;
 
-/// Which of a phone's headers is on screen: Notes' tab on its Notes or its
-/// Folders heading, or Tasks' tab.
-enum PhoneHeading { notes, folders, tasks }
+/// Which of a phone's headers is on screen: Notes' tab or Tasks'.
+enum PhoneHeading { notes, tasks }
 
-/// The header of a phone's Notes and Tasks tabs: Notes' two headings, Notes
-/// with its count and Folders, the one on screen bright, or Tasks' one title
-/// with its count; then the writing streak and the avatar that opens
-/// Settings.
+/// The header of a phone's Notes and Tasks tabs: ☰, which opens the
+/// notebooks sidebar and carries Shared's dot, then the tab's one title with
+/// its count, then the writing streak and the avatar that opens Settings.
 ///
-/// Notes keeps its count beside it, dimmed with it, while Folders is on
-/// screen, so the headings sit close and neither moves when you swipe
-/// between them. The streak is only its day count, never a word. Where the
-/// row has no room, the notes count goes; the titles shrink only past that, at
-/// the largest text on the narrowest phone.
+/// The streak is only its day count, never a word. Where the row has no
+/// room, the count goes; the title shrinks only past that, at the largest
+/// text on the narrowest phone.
 class PhoneHomeHeader extends StatelessWidget {
   const PhoneHomeHeader({
     super.key,
     required this.heading,
     required this.notesCount,
     this.tasksCount = 0,
-    required this.onNotes,
-    this.onFolders,
-    this.foldersDot = false,
+    this.onMenu,
+    this.menuDot = false,
     this.streak,
     this.user,
     this.billing,
@@ -42,15 +38,13 @@ class PhoneHomeHeader extends StatelessWidget {
   /// How many notes Notes holds, and how many open tasks Tasks holds.
   final int notesCount;
   final int tasksCount;
-  final VoidCallback onNotes;
 
-  /// Null leaves Folders out, for the regular layout, whose rail holds it.
-  final VoidCallback? onFolders;
+  /// ☰, which opens the sidebar; null leaves it out, for the regular
+  /// layout, whose rail holds the notebooks.
+  final VoidCallback? onMenu;
 
-  /// Whether something waits in Shared, which Folders holds: a clay dot
-  /// after Folders while Notes is on screen. On Folders, Shared's tile
-  /// carries it.
-  final bool foldersDot;
+  /// Whether something waits in Shared, which the sidebar holds: a dot on ☰.
+  final bool menuDot;
 
   /// The writing streak, shown while it runs.
   final WritingStreak? streak;
@@ -65,57 +59,19 @@ class PhoneHomeHeader extends StatelessWidget {
   final String? signedOut;
   final VoidCallback onSettings;
 
-  /// The regular layout's list header: only the title of the page on
-  /// screen, since its rail holds the others, the streak and S.
+  /// The regular layout's list header: only the title, since its rail holds
+  /// the streak and S.
   final bool single;
-
-  static const double _titleGap = 16;
 
   /// Any colour, for words only measured.
   static const _measured = Color(0x00000000);
   static const double _countGap = 6;
 
-  List<
-    ({
-      PhoneHeading heading,
-      String label,
-      int? count,
-      bool selected,
-      VoidCallback? onPressed,
-    })
-  >
-  get _titles => switch (heading) {
-    PhoneHeading.tasks => [
-      (
-        heading: PhoneHeading.tasks,
-        label: 'Tasks',
-        count: tasksCount,
-        selected: true,
-        onPressed: null,
-      ),
-    ],
-    _ => [
-      if (!single || heading == PhoneHeading.notes)
-        (
-          heading: PhoneHeading.notes,
-          label: 'Notes',
-          count: notesCount,
-          selected: heading == PhoneHeading.notes,
-          onPressed: onNotes,
-        ),
-      if (onFolders != null && (!single || heading == PhoneHeading.folders))
-        (
-          heading: PhoneHeading.folders,
-          label: 'Notebooks',
-          count: null,
-          selected: heading == PhoneHeading.folders,
-          onPressed: onFolders,
-        ),
-    ],
-  };
+  String get _label => heading == PhoneHeading.tasks ? 'Tasks' : 'Notes';
+  int get _count => heading == PhoneHeading.tasks ? tasksCount : notesCount;
 
-  /// How wide the row is with the counts or without, at [scaler].
-  double _rowWidth(TextScaler scaler, {required bool counts}) {
+  /// How wide the row is with the count or without, at [scaler].
+  double _rowWidth(TextScaler scaler, {required bool count}) {
     double measure(String text, TextStyle style) {
       final painter = TextPainter(
         text: TextSpan(text: text, style: style),
@@ -128,19 +84,14 @@ class PhoneHomeHeader extends StatelessWidget {
       return width;
     }
 
-    final titles = _titles;
     var width =
-        PhoneTitleBar.inset +
+        (onMenu == null ? PhoneTitleBar.inset : 6 + PhoneTitleBar.menuTarget) +
         (PhoneTitleBar.inset - PhoneTitleBar._reach) +
-        _titleGap * (titles.length - 1) +
-        _titleGap +
-        PhoneTitleBar.avatarTarget;
-    for (final title in titles) {
-      width += measure(title.label, _Title.labelStyle(_measured));
-      final count = title.count;
-      if (counts && count != null) {
-        width += _countGap + measure('$count', _Title.countStyle(_measured));
-      }
+        16 +
+        PhoneTitleBar.avatarTarget +
+        measure(_label, _Title.labelStyle(_measured));
+    if (count) {
+      width += _countGap + measure('$_count', _Title.countStyle(_measured));
     }
     final streak = this.streak;
     if (streak != null && streak.days > 0) {
@@ -160,6 +111,7 @@ class PhoneHomeHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final streak = this.streak;
     final hasStreak = !single && streak != null && streak.days > 0;
+    final onMenu = this.onMenu;
     return LayoutBuilder(
       builder: (context, constraints) {
         var counts = true;
@@ -167,36 +119,23 @@ class PhoneHomeHeader extends StatelessWidget {
           final scaler = MediaQuery.textScalerOf(
             context,
           ).clamp(maxScaleFactor: PhoneTitleBar.maxTextScale);
-          if (_rowWidth(scaler, counts: true) > constraints.maxWidth) {
+          if (_rowWidth(scaler, count: true) > constraints.maxWidth) {
             counts = false;
           }
         }
         return PhoneTitleBar(
-          // The titles shrink together only past the count, at the largest
-          // text on the narrowest phone.
+          leading: onMenu == null
+              ? null
+              : SidebarMenuButton(onPressed: onMenu, dot: menuDot),
+          // The title shrinks only past the count, at the largest text on
+          // the narrowest phone.
           title: FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
-            child: Row(
-              spacing: _titleGap,
-              // On one line however tall each is: a count beside Notes
-              // makes its title taller at large text.
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              children: [
-                for (final title in _titles)
-                  _Title(
-                    key: ValueKey('home-title-${title.heading.name}'),
-                    label: title.label,
-                    count: counts ? title.count : null,
-                    selected: title.selected,
-                    dot:
-                        title.heading == PhoneHeading.folders &&
-                        foldersDot &&
-                        !title.selected,
-                    onPressed: title.onPressed,
-                  ),
-              ],
+            child: _Title(
+              key: ValueKey('home-title-${heading.name}'),
+              label: _label,
+              count: counts ? _count : null,
             ),
           ),
           trailing: [
@@ -256,6 +195,9 @@ class PhoneTitleBar extends StatelessWidget {
   /// S's tap target, the same on every tab.
   static const double avatarTarget = 32 + 2 * _reach;
 
+  /// ☰'s tap target, before the title.
+  static const double menuTarget = 44;
+
   @override
   Widget build(BuildContext context) {
     final leading = this.leading;
@@ -282,120 +224,61 @@ class PhoneTitleBar extends StatelessWidget {
   }
 }
 
-/// One of the header's titles. The one on screen is bright; the other waits
-/// a grey quieter. Notes' count follows it as quiet plain figures (2MND-0),
-/// dimmed with it while Folders is on screen, and Folders carries Shared's
-/// dot while Notes is.
+/// The header's title, with its count after it as quiet plain figures
+/// (2MND-0).
 class _Title extends StatelessWidget {
-  const _Title({
-    super.key,
-    required this.label,
-    required this.count,
-    required this.selected,
-    required this.onPressed,
-    this.dot = false,
-  });
+  const _Title({super.key, required this.label, required this.count});
 
   final String label;
   final int? count;
-  final bool selected;
-  final bool dot;
-
-  /// Null where the title is the only one, with nothing to turn to.
-  final VoidCallback? onPressed;
 
   static TextStyle labelStyle(Color color) =>
       handTitle(size: 30, line: 36, color: color);
 
-  static TextStyle countStyle(Color color) => chromeStyle(
-    size: 13,
-    line: 16,
-    weight: AppWeight.regular,
-    color: color,
-    tabular: true,
-  );
+  static TextStyle countStyle(Color color) =>
+      TextRole.meta.inColor(color, line: 16, touch: true);
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final count = this.count;
-    final onPressed = this.onPressed;
     final words = Row(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.baseline,
       textBaseline: TextBaseline.alphabetic,
       spacing: PhoneHomeHeader._countGap,
       children: [
-        Stack(
-          clipBehavior: Clip.none,
-          children: [
-            Text(
-              label,
-              maxLines: 1,
-              softWrap: false,
-              style: labelStyle(
-                selected ? palette.textHeading : palette.textQuiet,
-              ),
-            ),
-            if (dot)
-              Positioned(
-                top: 6,
-                right: -10,
-                child: Container(
-                  key: const ValueKey('home-title-folders-dot'),
-                  width: 7,
-                  height: 7,
-                  decoration: const BoxDecoration(
-                    color: waitingMarker,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-              ),
-          ],
+        Text(
+          label,
+          maxLines: 1,
+          softWrap: false,
+          style: labelStyle(palette.textHeading),
         ),
         if (count != null)
-          Opacity(
-            opacity: selected ? 1 : 0.55,
-            child: Text(
-              '$count',
-              key: ValueKey('phone-title-count-$label'),
-              maxLines: 1,
-              softWrap: false,
-              style: countStyle(palette.textQuiet),
-            ),
+          Text(
+            '$count',
+            key: ValueKey('phone-title-count-$label'),
+            maxLines: 1,
+            softWrap: false,
+            style: countStyle(palette.textQuiet),
           ),
       ],
     );
-    final spoken = [
-      label,
-      if (count != null) '$count',
-      if (dot) 'new in Shared',
-    ].join(', ');
-    // 44 tall to tap, the words a quarter of the way down the room that
-    // leaves them, where 2MF7-0 sets them.
-    final title = ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 44),
-      child: Align(
-        alignment: const Alignment(-1, -0.5),
-        widthFactor: 1,
-        heightFactor: 1,
-        child: words,
-      ),
-    );
+    // 44 tall, the words a quarter of the way down the room that leaves
+    // them, where 2MF7-0 sets them.
     return Semantics(
-      header: onPressed == null,
-      button: onPressed != null,
-      selected: selected,
-      label: spoken,
+      header: true,
+      label: [label, if (count != null) '$count'].join(', '),
       excludeSemantics: true,
-      onTap: onPressed,
-      child: onPressed == null
-          ? title
-          : GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: onPressed,
-              child: title,
-            ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 44),
+        child: Align(
+          alignment: const Alignment(-1, -0.5),
+          widthFactor: 1,
+          heightFactor: 1,
+          child: words,
+        ),
+      ),
     );
   }
 }

@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:kapy_notes/billing/billing.dart';
+import 'package:kapy_notes/billing/entitlements.dart';
 import 'package:kapy_notes/data/blob_store.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/note.dart';
@@ -347,6 +348,53 @@ void main() {
     await settle(server);
 
     expect(sync.personalNeedsPro, isFalse);
+    expect(d.notes.notes.single.isDirty, isFalse);
+    d.dispose();
+  });
+
+  test('a place that comes free with nothing said on the socket brings the '
+      'notes back once billing says so', () async {
+    Entitlements answer({required bool waiting}) => Entitlements.fromJson({
+      ...entitlementsFor(pro: true).toJson(),
+      'devices': {
+        'places': 3,
+        'extraPlaces': 0,
+        'used': 3,
+        'waiting': waiting,
+        'canAdd': true,
+      },
+    });
+    final d = Device(server);
+    final billingApi = FakeBillingApi()..answer = () => answer(waiting: true);
+    d.account.billing = Billing(
+      session: d.account,
+      userId: () => d.account.user?.id,
+      token: () => d.account.token,
+      api: (_) => billingApi,
+      store: FakePurchaseStore(),
+    );
+    await d.boot();
+    await d.account.signIn(email: 'a@b.co', password: 'x');
+    await d.account.createPassphrase('a good passphrase');
+    final sync = d.account.sync!;
+    d.notes.create(body: 'Written while waiting');
+    server.holdCode = deviceWaitingCode;
+    server.needsPro.add(server.personal('user-1').id);
+    await sync.syncNow();
+    await settle(server);
+    await d.account.billing!.refresh();
+    await settle(server);
+    expect(sync.waitingForPlace, isTrue);
+    expect(d.notes.notes.single.isDirty, isTrue);
+
+    // Bought in the store here, or freed while the socket was down: only
+    // billing's answer says so.
+    server.needsPro.clear();
+    billingApi.answer = () => answer(waiting: false);
+    await d.account.billing!.refresh();
+    await settle(server);
+
+    expect(sync.waitingForPlace, isFalse);
     expect(d.notes.notes.single.isDirty, isFalse);
     d.dispose();
   });

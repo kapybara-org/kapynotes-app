@@ -21,7 +21,7 @@ import 'compact_icon_button.dart';
 import 'editor/editor_context_menu.dart';
 import 'floating_glass.dart';
 import 'keycap.dart';
-import 'kapy_ai/kapy_ask_bar.dart' show KapyAskMatches;
+import 'kapy_ai/kapy_ask_bar.dart' show KapyAskMatches, KapyPageBar;
 import 'notes_list.dart' show NoteGlance, NotesShow;
 import 'settings_dialog.dart' show SettingsIndex, SettingsSection;
 import 'settings_search.dart';
@@ -116,9 +116,9 @@ class FilterTagChoice extends CommandChoice {
   final String tagId;
 }
 
-/// Just the note, turned on or off.
-class JustTheNoteChoice extends CommandChoice {
-  const JustTheNoteChoice();
+/// Focus mode, turned on or off.
+class FocusModeChoice extends CommandChoice {
+  const FocusModeChoice();
 }
 
 class OpenSettingsChoice extends CommandChoice {
@@ -190,12 +190,13 @@ Future<CommandChoice?> showCommandMenu(
   Note? tagNote,
   Note? fileNote,
   ({Note note, String action})? timeNote,
-  bool? justTheNote,
+  bool? focusMode,
   List<TagMark> Function(String noteId)? marksOf,
   bool phone = false,
   bool drawings = false,
   TextEditingController? field,
   Future<void> Function(TaskItem item, {required bool done})? onSetTaskDone,
+  Rect? from,
 }) {
   final palette = context.palette;
   Widget build(BuildContext context) {
@@ -218,11 +219,12 @@ Future<CommandChoice?> showCommandMenu(
       tagNote: tagNote,
       fileNote: fileNote,
       timeNote: timeNote,
-      justTheNote: justTheNote,
+      focusMode: focusMode,
       phone: phone,
       drawings: drawings,
       field: field,
       onSetTaskDone: onSetTaskDone,
+      from: from,
       onChosen: (choice) => Navigator.of(context).pop(choice),
     );
     return marksOf == null ? menu : TagMarks(marksOf: marksOf, child: menu);
@@ -255,9 +257,13 @@ Future<CommandChoice?> showCommandMenu(
           FractionallySizedBox(heightFactor: 1, child: build(context)),
     );
   }
+  // It grows out of the bar at the page's foot, over the page left in view:
+  // no scrim (Liquid Glass check, item 2).
+  // The whole window, as [from] is measured in it.
   return showDialog<CommandChoice>(
     context: context,
-    barrierColor: context.palette.scrim,
+    barrierColor: Colors.transparent,
+    useSafeArea: false,
     routeSettings: const TypingPopupSettings(),
     builder: build,
   );
@@ -285,17 +291,23 @@ class CommandMenu extends StatefulWidget {
     this.tagNote,
     this.fileNote,
     this.timeNote,
-    this.justTheNote,
+    this.focusMode,
     this.phone = false,
     this.drawings = false,
     this.field,
     this.onSetTaskDone,
     this.box,
+    this.from,
   });
+
+  /// Where the bar at the page's foot that it grows out of stands on screen:
+  /// the field takes the bar's place, with the results rising above it. Null
+  /// where the page has no bar, which leaves it at the window's foot.
+  final Rect? from;
 
   /// Whether only the note shows, for the action that turns it on or off.
   /// Null where there is nothing around the note to put away.
-  final bool? justTheNote;
+  final bool? focusMode;
 
   /// Inside the ask bar's box (KAP-1000): the results alone, under the box's
   /// own [field], in one card that lists from the bottom, with Ask Kapy last,
@@ -444,13 +456,15 @@ class _Line {
   );
 }
 
-/// What someone might type for Just the note: its name, and the words for
-/// what it does.
-const _justTheNoteWords = [
+/// What someone might type for Focus mode: its name, what it was called in
+/// 1.37.0, and the words for what it does or other apps call it.
+const _focusModeWords = [
+  'focus mode',
   'just the note',
-  'focus',
   'hide everything',
   'distraction free',
+  'full screen',
+  'zen mode',
   'show everything',
 ];
 
@@ -856,6 +870,22 @@ class _CommandMenuState extends State<CommandMenu> {
     ];
   }
 
+  /// How well [name] fits the words being typed ([lowered], whole, and
+  /// [terms], each): 3 where it is those words, 2 where it starts with
+  /// them, 1 where every word starts a word of it, else 0. A trailing …
+  /// is not part of a name.
+  static int _nameFit(String name, String lowered, List<String> terms) {
+    final named = name.toLowerCase().replaceAll('…', '').trim();
+    if (lowered.isEmpty) return 0;
+    if (named == lowered) return 3;
+    if (named.startsWith(lowered)) return 2;
+    final words = named.split(RegExp(r'[^\p{L}\p{N}]+', unicode: true));
+    return terms.isNotEmpty &&
+            terms.every((term) => words.any((word) => word.startsWith(term)))
+        ? 1
+        : 0;
+  }
+
   /// The notes list's search as it always matched: every word, in any order,
   /// quoted phrases kept together, across My notes and Shared, and Hidden
   /// while it is unlocked. Up to [CommandMenu.perKind] of each kind, then what
@@ -868,10 +898,19 @@ class _CommandMenuState extends State<CommandMenu> {
       ...notes.search(text),
       if (widget.hiddenUnlocked) ...notes.searchHidden(text),
     ];
-    final written = found.where((note) => !note.isDrawing);
-    final listed = _listsAsNote;
-    final drawings = found.where((note) => note.isDrawing);
     final terms = noteSearchTerms(text);
+    final lowered = text.trim().toLowerCase();
+    int fit(String name) => _nameFit(name, lowered, terms);
+    // A name being typed comes first, pinned still first among its like;
+    // past that, the list's own order.
+    List<Note> byName(Iterable<Note> notes) => [
+      for (final level in const [3, 2, 1, 0])
+        for (final note in notes)
+          if (fit(note.name) == level) note,
+    ];
+    final written = byName(found.where((note) => !note.isDrawing));
+    final listed = _listsAsNote;
+    final drawings = byName(found.where((note) => note.isDrawing));
     final tasks = [
       for (final task in widget.tasks?.open ?? const <TaskItem>[])
         if (terms.every(task.words.toLowerCase().contains)) task,
@@ -904,59 +943,96 @@ class _CommandMenuState extends State<CommandMenu> {
       ))
         if (entry.elsewhere == null) entry,
     ].take(CommandMenu.perKind);
-    final lowered = text.toLowerCase();
     final tagNote = widget.tagNote;
     final fileNote = widget.fileNote;
     final timeNote = widget.timeNote;
     final named = lowered.length >= 2;
-    final actions = [
+    // Each with the names it is found by, its title among them.
+    final offered = <({_Line line, List<String> names})>[
       if (tags != null &&
           tagNote != null &&
           named &&
           'tag note'.startsWith(lowered))
-        _Line.row(
-          icon: KapyIcons.tagRounded,
-          title: 'Tag note…',
-          trailing: tagNote.name,
-          action: () => setState(
-            () => _picker = TagPickerController(
-              shelf: tags,
-              noteIds: [tagNote.id],
+        (
+          line: _Line.row(
+            icon: KapyIcons.tagRounded,
+            title: 'Tag note…',
+            trailing: tagNote.name,
+            action: () => setState(
+              () => _picker = TagPickerController(
+                shelf: tags,
+                noteIds: [tagNote.id],
+              ),
             ),
           ),
+          names: const ['tag note'],
         ),
       if (fileNote != null &&
           named &&
           ('move to notebook'.startsWith(lowered) ||
               'move to folder'.startsWith(lowered)))
-        _Line.row(
-          icon: KapyIcons.folderMoveOutlined,
-          title: 'Move to notebook…',
-          trailing: fileNote.name,
-          choice: MoveToFolderChoice(fileNote),
+        (
+          line: _Line.row(
+            icon: KapyIcons.folderMoveOutlined,
+            title: 'Move to notebook…',
+            trailing: fileNote.name,
+            choice: MoveToFolderChoice(fileNote),
+          ),
+          names: const ['move to notebook', 'move to folder'],
         ),
-      if (widget.justTheNote case final on?
-          when named && _justTheNoteWords.any((w) => w.startsWith(lowered)))
-        _Line.row(
-          icon: KapyIcons.fullScreenRounded,
-          title: 'Just the note',
-          trailing: on ? 'On' : null,
-          keycap: _keycap(ShortcutAction.justTheNote),
-          choice: const JustTheNoteChoice(),
+      if (widget.focusMode case final on?
+          when named && _focusModeWords.any((w) => w.startsWith(lowered)))
+        (
+          line: _Line.row(
+            icon: KapyIcons.fullScreenRounded,
+            title: 'Focus mode',
+            trailing: on ? 'On' : null,
+            keycap: _keycap(ShortcutAction.focusMode),
+            choice: const FocusModeChoice(),
+          ),
+          names: _focusModeWords,
         ),
       if (timeNote != null &&
           named &&
           timeNote.action.toLowerCase().startsWith(lowered))
-        _Line.row(
-          icon: ReminderIcons.bell,
-          title: timeNote.action,
-          trailing: timeNote.note.name,
-          choice: NoteTimeChoice(timeNote.note),
+        (
+          line: _Line.row(
+            icon: ReminderIcons.bell,
+            title: timeNote.action,
+            trailing: timeNote.note.name,
+            choice: NoteTimeChoice(timeNote.note),
+          ),
+          names: [timeNote.action],
         ),
     ];
+    final actions = [for (final action in offered) action.line];
+    // Actions and settings lead only where their name fits the words
+    // better than everything of the person's own that was found; at a tie
+    // the person's own things win.
+    final shown = <int>[
+      if (_shows(_Scope.meetings))
+        for (final meeting in meetings.take(CommandMenu.perKind))
+          fit(meeting.event.title),
+      if (_shows(_Scope.notes))
+        for (final note in written.take(CommandMenu.perKind)) fit(note.name),
+      if (tree != null)
+        for (final folder in folders.take(CommandMenu.perKind))
+          fit(folder.name),
+      if (_shows(_Scope.tasks))
+        for (final task in tasks) fit(task.words),
+      if (_shows(_Scope.drawings))
+        for (final note in drawings.take(CommandMenu.perKind)) fit(note.name),
+    ];
+    final ownFit = shown.fold(-1, math.max);
+    final actionsFirst =
+        actions.isNotEmpty &&
+        [
+              for (final action in offered)
+                for (final name in action.names) fit(name),
+            ].reduce(math.max) >
+            ownFit;
     final settingsFirst =
-        settings.isNotEmpty &&
-        settings.first.title.toLowerCase().contains(lowered);
+        settings.isNotEmpty && fit(settings.first.title) > ownFit;
     final settingsLines = [
       if (settings.isNotEmpty) ...[
         const _Line.heading('Settings'),
@@ -973,11 +1049,11 @@ class _CommandMenuState extends State<CommandMenu> {
         (_shows(_Scope.meetings) && meetings.isNotEmpty) ||
         (_shows(_Scope.tasks) && tasks.isNotEmpty) ||
         (_shows(_Scope.drawings) && drawings.isNotEmpty);
+    final actionLines = [
+      if (actions.isNotEmpty) ...[const _Line.heading('Actions'), ...actions],
+    ];
     return [
-      if (all && actions.isNotEmpty) ...[
-        const _Line.heading('Actions'),
-        ...actions,
-      ],
+      if (all && actionsFirst) ...actionLines,
       if (all && settingsFirst) ...settingsLines,
       if (_shows(_Scope.meetings) && meetings.isNotEmpty) ...[
         const _Line.heading('Meetings'),
@@ -1012,6 +1088,7 @@ class _CommandMenuState extends State<CommandMenu> {
         const _Line.heading('Drawings'),
         for (final note in drawings.take(CommandMenu.perKind)) _noteRow(note),
       ],
+      if (all && !actionsFirst) ...actionLines,
       if (all && !settingsFirst) ...settingsLines,
       if (!anything)
         _Line.heading(switch (_scope) {
@@ -1101,6 +1178,37 @@ class _CommandMenuState extends State<CommandMenu> {
     if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
+  /// Whether it lists from the bottom up over the bar: on a computer or a
+  /// tablet, where the field is in the bar's place under the results.
+  bool get _fromBelow => !widget.phone && widget.box == null;
+
+  /// The narrowest it grows, so a result's title and its date both show.
+  static const double _leastWidth = 480;
+
+  /// The least it keeps between its top and a keyboard: the field and the
+  /// scopes.
+  static const double _leastHeight = 96;
+
+  /// The lines in the order they are drawn from the top over the bar: the
+  /// sections last first, each under its heading with its best row at the
+  /// bottom, so the best result of all sits just above the field.
+  List<int> _fromBelowOrder() {
+    final sections = <List<int>>[];
+    for (var index = 0; index < _lines.length; index++) {
+      if (_lines[index].heading != null || sections.isEmpty) sections.add([]);
+      sections.last.add(index);
+    }
+    return [
+      for (final section in sections.reversed) ...[
+        if (_lines[section.first].heading != null) section.first,
+        ...section
+            .skip(_lines[section.first].heading != null ? 1 : 0)
+            .toList()
+            .reversed,
+      ],
+    ];
+  }
+
   void _move(int by) {
     final rows = _rows;
     if (rows.isEmpty) return;
@@ -1139,10 +1247,12 @@ class _CommandMenuState extends State<CommandMenu> {
     if (event is KeyUpEvent) return KeyEventResult.ignored;
     final picker = _picker;
     switch (event.logicalKey) {
+      // Over the bar the best result sits nearest the field, at the
+      // bottom, so ↑ goes on to the next.
       case LogicalKeyboardKey.arrowDown:
-        picker == null ? _move(1) : picker.move(1);
+        picker == null ? _move(_fromBelow ? -1 : 1) : picker.move(1);
       case LogicalKeyboardKey.arrowUp:
-        picker == null ? _move(-1) : picker.move(-1);
+        picker == null ? _move(_fromBelow ? 1 : -1) : picker.move(-1);
       case LogicalKeyboardKey.enter || LogicalKeyboardKey.numpadEnter
           when event is KeyDownEvent:
         picker == null ? _choose(_highlight) : picker.activate();
@@ -1189,56 +1299,108 @@ class _CommandMenuState extends State<CommandMenu> {
       if (host == null) return page;
       return Stack(children: [page, host((index) => _settings = index)]);
     }
-    final menu = Align(
-      alignment: Alignment.topCenter,
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(16, top, 16, 16),
-        // Final M2: 620 wide on the glass a panel read at length takes.
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 620),
-          child: FloatingGlass(
-            key: const ValueKey('command-menu'),
-            role: GlassRole.read,
-            look: GlassLook.of(context),
-            radius: AppRadii.menu,
-            child: Material(
-              type: MaterialType.transparency,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _searchField(palette),
-                  // What a Drawings field searched alone, now that the bar
-                  // at the page's foot is the one way in (KAP-1008).
-                  if (_picker == null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 2, bottom: 2),
-                      child: _scopePills(palette),
-                    ),
-                  if (_picker case final picker?)
-                    _tagList(picker, palette)
-                  else
-                    Flexible(
-                      child: SingleChildScrollView(
-                        controller: _scroll,
-                        padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            for (var index = 0; index < _lines.length; index++)
-                              _line(index, terms, palette),
-                          ],
+    // The window it opens over, which [from] is measured in.
+    final menu = LayoutBuilder(
+      builder: (context, constraints) {
+        final window = constraints.biggest;
+        final from = widget.from;
+        const margin = KapyPageBar.margin;
+        final room = window.width - 2 * margin;
+        // As wide as the bar, and no narrower than a result needs; 620 where
+        // there is no bar (Final M2).
+        final width = math.min(
+          room,
+          from == null ? 620.0 : math.max(from.width, _leastWidth),
+        );
+        final left = from == null
+            ? (window.width - width) / 2
+            : (from.center.dx - width / 2).clamp(
+                margin,
+                window.width - margin - width,
+              );
+        // Never under an on-screen keyboard or the home indicator: the
+        // results shrink above them instead.
+        final media = MediaQuery.of(context);
+        final floor =
+            math.max(media.viewInsets.bottom, media.padding.bottom) + margin;
+        final bottom = math.min(
+          from == null ? floor : math.max(window.height - from.bottom, floor),
+          math.max(0.0, window.height - top - _leastHeight),
+        );
+        final picker = _picker;
+        return Stack(
+          children: [
+            Positioned(
+              left: left,
+              width: width,
+              top: top,
+              bottom: bottom,
+              child: Align(
+                alignment: Alignment.bottomCenter,
+                child: FloatingGlass(
+                  key: const ValueKey('command-menu'),
+                  role: GlassRole.read,
+                  look: GlassLook.of(context),
+                  radius: AppRadii.menu,
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        // The field first for a screen reader, though it is drawn
+                        // last, in the bar's place; then the scopes; then the
+                        // results, best first.
+                        if (picker == null)
+                          Semantics(
+                            sortKey: const OrdinalSortKey(1),
+                            child: Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: _scopePills(palette),
+                            ),
+                          ),
+                        if (picker != null)
+                          _tagList(picker, palette)
+                        else
+                          Flexible(
+                            child: Semantics(
+                              sortKey: const OrdinalSortKey(2),
+                              child: SingleChildScrollView(
+                                controller: _scroll,
+                                reverse: true,
+                                padding: const EdgeInsets.fromLTRB(8, 2, 8, 2),
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    for (final index in _fromBelowOrder())
+                                      Semantics(
+                                        sortKey: OrdinalSortKey(
+                                          index.toDouble(),
+                                        ),
+                                        child: _line(index, terms, palette),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        Semantics(
+                          sortKey: const OrdinalSortKey(0),
+                          child: _searchField(
+                            palette,
+                            height: from?.height ?? KapyPageBar.height,
+                          ),
                         ),
-                      ),
+                      ],
                     ),
-                  if (AppPlatform.hasPointer && _picker == null)
-                    _footer(palette, ask: _asks && _asking),
-                ],
+                  ),
+                ),
               ),
             ),
-          ),
-        ),
-      ),
+          ],
+        );
+      },
     );
     final host = widget.settingsIndex;
     if (host == null) return menu;
@@ -1307,12 +1469,7 @@ class _CommandMenuState extends State<CommandMenu> {
   Widget _phoneField(CalcPalette palette) {
     final picker = _picker;
     final android = AppPlatform.isAndroid;
-    final style = chromeStyle(
-      size: 15,
-      line: 20,
-      weight: AppWeight.regular,
-      color: palette.textPrimary,
-    );
+    final style = TextRole.body.inColor(palette.textPrimary, touch: true);
     void close() => unawaited(Navigator.of(context).maybePop());
     return Padding(
       padding: EdgeInsets.fromLTRB(android ? 4 : 20, 12, 20, 5),
@@ -1395,11 +1552,9 @@ class _CommandMenuState extends State<CommandMenu> {
               ),
               child: Text(
                 'Cancel',
-                style: chromeStyle(
-                  size: 15,
-                  line: 20,
-                  weight: AppWeight.regular,
-                  color: palette.textSecondary,
+                style: TextRole.body.inColor(
+                  palette.textSecondary,
+                  touch: true,
                 ),
               ),
             ),
@@ -1450,13 +1605,11 @@ class _CommandMenuState extends State<CommandMenu> {
                           heightFactor: 1,
                           child: Text(
                             scope.label,
-                            style: chromeStyle(
-                              size: 13,
-                              line: 18,
-                              weight: AppWeight.regular,
-                              color: scope == _scope
+                            style: TextRole.body.inColor(
+                              scope == _scope
                                   ? palette.textPrimary
                                   : palette.textSecondary,
+                              touch: false,
                             ),
                           ),
                         ),
@@ -1526,25 +1679,17 @@ class _CommandMenuState extends State<CommandMenu> {
     unawaited(widget.onSetTaskDone!(item, done: done));
   }
 
-  Widget _searchField(CalcPalette palette) {
+  Widget _searchField(CalcPalette palette, {required double height}) {
     final picker = _picker;
-    final style = chromeStyle(
-      size: 16,
-      line: 20,
+    final style = TextRole.row.inColor(
+      palette.textPrimary,
       weight: AppWeight.regular,
-      color: palette.textPrimary,
+      line: 20,
+      touch: true,
     );
     return Container(
-      height: 52,
+      height: height,
       padding: const EdgeInsets.symmetric(horizontal: 16),
-      decoration: BoxDecoration(
-        border: Border(
-          bottom: BorderSide(
-            color: palette.menuRule,
-            width: AppHairline.of(context),
-          ),
-        ),
-      ),
       child: Row(
         spacing: 10,
         children: [
@@ -1563,11 +1708,9 @@ class _CommandMenuState extends State<CommandMenu> {
               ),
               child: Text(
                 'Tag note · ${widget.tagNote!.name}',
-                style: chromeStyle(
-                  size: 12,
-                  line: 16,
-                  weight: AppWeight.regular,
-                  color: palette.textPrimary,
+                style: TextRole.secondary.inColor(
+                  palette.textPrimary,
+                  touch: false,
                 ),
               ),
             ),
@@ -1618,7 +1761,7 @@ class _CommandMenuState extends State<CommandMenu> {
               ),
             ),
           ),
-          if (AppPlatform.hasPointer) const Keycap('esc', plain: true),
+          if (AppPlatform.hasPointer) _keys(palette),
         ],
       ),
     );
@@ -1636,12 +1779,7 @@ class _CommandMenuState extends State<CommandMenu> {
           heading,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: chromeStyle(
-            size: phone ? 13 : 12,
-            line: phone ? 18 : 16,
-            weight: AppWeight.regular,
-            color: palette.textTertiary,
-          ),
+          style: TextRole.meta.inColor(palette.textTertiary, touch: phone),
         ),
       );
     }
@@ -1754,18 +1892,20 @@ class _CommandMenuState extends State<CommandMenu> {
                                 OpenTaskChoice() when phone => terms,
                                 _ => const [],
                               },
-                              chromeStyle(
-                                size: phone ? 16 : 14,
-                                line: phone ? 22 : 18,
-                                weight: AppWeight.regular,
-                                color: line.muted || done
-                                    ? palette.textSecondary
-                                    : palette.textPrimary,
-                              ).copyWith(
-                                decoration: done
-                                    ? TextDecoration.lineThrough
-                                    : null,
-                              ),
+                              TextRole.row
+                                  .inColor(
+                                    line.muted || done
+                                        ? palette.textSecondary
+                                        : palette.textPrimary,
+                                    weight: AppWeight.regular,
+                                    line: phone ? 22 : 18,
+                                    touch: phone,
+                                  )
+                                  .copyWith(
+                                    decoration: done
+                                        ? TextDecoration.lineThrough
+                                        : null,
+                                  ),
                               palette,
                               weight: phone
                                   ? AppWeight.semibold
@@ -1786,11 +1926,9 @@ class _CommandMenuState extends State<CommandMenu> {
                               widget.taskLabel(task),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: chromeStyle(
-                                size: 13,
-                                line: 18,
-                                weight: AppWeight.regular,
-                                color: palette.textSecondary,
+                              style: TextRole.body.inColor(
+                                palette.textSecondary,
+                                touch: false,
                               ),
                             ),
                           ),
@@ -1830,12 +1968,10 @@ class _CommandMenuState extends State<CommandMenu> {
                     if (trailing != null)
                       Text(
                         trailing,
-                        style: chromeStyle(
-                          size: phone ? 13 : 12,
+                        style: TextRole.meta.inColor(
+                          palette.textTertiary,
                           line: 16,
-                          weight: AppWeight.regular,
-                          color: palette.textTertiary,
-                          tabular: true,
+                          touch: phone,
                         ),
                       ),
                   ],
@@ -1933,23 +2069,19 @@ class _CommandMenuState extends State<CommandMenu> {
                           label,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: chromeStyle(
-                            size: 14,
-                            line: 18,
+                          style: TextRole.row.inColor(
+                            palette.textPrimary,
                             weight: AppWeight.regular,
-                            color: palette.textPrimary,
+                            touch: false,
                           ),
                         ),
                       ),
                       if (count != null)
                         Text(
                           count,
-                          style: chromeStyle(
-                            size: 12,
-                            line: 16,
-                            weight: AppWeight.regular,
-                            color: palette.textTertiary,
-                            tabular: true,
+                          style: TextRole.meta.inColor(
+                            palette.textTertiary,
+                            touch: false,
                           ),
                         ),
                       SizedBox(
@@ -1978,11 +2110,9 @@ class _CommandMenuState extends State<CommandMenu> {
                     padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
                     child: Text(
                       'Shared note: your tags and their colours show only to you.',
-                      style: chromeStyle(
-                        size: 12,
-                        line: 16,
-                        weight: AppWeight.regular,
-                        color: palette.textTertiary,
+                      style: TextRole.meta.inColor(
+                        palette.textTertiary,
+                        touch: false,
                       ),
                     ),
                   ),
@@ -2014,11 +2144,9 @@ class _CommandMenuState extends State<CommandMenu> {
                     child: Text(
                       problem,
                       key: const ValueKey('tag-picker-problem'),
-                      style: chromeStyle(
-                        size: 12,
-                        line: 16,
-                        weight: AppWeight.regular,
-                        color: palette.dangerText,
+                      style: TextRole.secondary.inColor(
+                        palette.dangerText,
+                        touch: false,
                       ),
                     ),
                   ),
@@ -2030,48 +2158,37 @@ class _CommandMenuState extends State<CommandMenu> {
     );
   }
 
-  Widget _footer(CalcPalette palette, {required bool ask}) {
+  /// The keys, at the field's end: ↑↓ Move, ↵ Open (or what Return does
+  /// to the highlighted row), tab Ask Kapy while there is a question, esc.
+  Widget _keys(CalcPalette palette) {
     Widget hint(String key, String label) => Row(
       mainAxisSize: MainAxisSize.min,
-      spacing: 6,
+      spacing: 4,
       children: [
         Keycap(key, plain: true),
         Text(
           label,
-          style: chromeStyle(
-            size: 12,
-            line: 16,
-            weight: AppWeight.regular,
-            color: palette.textTertiary,
-          ),
+          style: TextRole.meta.inColor(palette.textTertiary, touch: false),
         ),
       ],
     );
-    return Container(
-      height: 40,
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      decoration: BoxDecoration(
-        border: Border(
-          top: BorderSide(
-            color: palette.menuRule,
-            width: AppHairline.of(context),
-          ),
-        ),
-      ),
-      child: Row(
-        spacing: 14,
-        children: [
+    final picking = _picker != null;
+    return Row(
+      key: const ValueKey('command-menu-keys'),
+      mainAxisSize: MainAxisSize.min,
+      spacing: 12,
+      children: [
+        if (!picking) ...[
           hint('↑↓', 'Move'),
           hint('↵', switch (_lines.elementAtOrNull(_highlight)?.choice) {
             RevealSettingChoice() => 'Open in Settings',
             FilterTagChoice() => 'Filter notes',
             _ => 'Open',
           }),
-          if (ask) hint('tab', 'Ask Kapy'),
-          const Spacer(),
-          hint('esc', 'Close'),
+          if (_asks && _asking) hint('tab', 'Ask Kapy'),
         ],
-      ),
+        const Keycap('esc', plain: true),
+      ],
     );
   }
 }

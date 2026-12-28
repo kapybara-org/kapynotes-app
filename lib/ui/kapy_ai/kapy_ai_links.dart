@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../ai/meeting_brief.dart';
 import '../../core/theme.dart';
-import 'kapy_ai_parts.dart';
 
 /// Where a meeting answer's links lead, wired by the window: a meeting to
 /// its Details, a note to Notes, a task to Tasks; and the meeting's note.
@@ -77,7 +76,7 @@ class KapyMeetingFooter extends StatelessWidget {
         Text(
           meetingReadLine(notes: notesRead, tasks: tasks),
           key: const ValueKey('kapy-ai-meeting-read'),
-          style: kapyText(12, 16, palette.textTertiary),
+          style: TextRole.meta.inColor(palette.textTertiary, touch: false),
         ),
         if (scope != null && meeting != null)
           OutlinedButton.icon(
@@ -90,7 +89,7 @@ class KapyMeetingFooter extends StatelessWidget {
             ),
             label: Text(
               scope.hasMeetingNote(meeting) ? 'Open note' : 'Meeting note',
-              style: kapyText(13, 18, palette.textPrimary),
+              style: TextRole.body.inColor(palette.textPrimary, touch: false),
             ),
           ),
       ],

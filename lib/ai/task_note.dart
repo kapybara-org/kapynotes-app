@@ -3,6 +3,7 @@ import '../data/note_attachment.dart';
 import '../data/note_format.dart';
 import '../data/task_index.dart';
 import '../mcp/mcp_library.dart';
+import '../ui/editor/markdown_syntax.dart' show markdownCodeBlocks;
 import 'ask_dates.dart';
 import 'note_actions.dart';
 
@@ -32,6 +33,11 @@ const String taskNoteAbout =
 typedef TimeTask =
     Future<bool> Function(String noteId, String words, TaskTime time);
 
+/// Puts the open task [words] in the note [noteId] on a day with no hour;
+/// false when it couldn't.
+typedef DayTask =
+    Future<bool> Function(String noteId, String words, DateTime day);
+
 /// The minute a task gets when the person named a day and no time: 9:00,
 /// or for today once 9:00 has gone, the next whole hour.
 const int taskNoteMorning = 9 * 60;
@@ -44,6 +50,46 @@ int taskNoteMinute(DateTime day, DateTime now) {
   final minute = now.hour * 60 + now.minute;
   if (!today || minute < taskNoteMorning) return taskNoteMorning;
   return now.hour == 23 ? 23 * 60 + 59 : (now.hour + 1) * 60;
+}
+
+/// When a task asked for at [asked] goes (KAP-1034). A day alone, when the
+/// person didn't ask to be reminded ([reminds]), puts it on that day with
+/// no hour where [canDay]: `onDay`. Otherwise, with [canTime], at its
+/// minute or [taskNoteMinute] when none was said, and `timed` unless that
+/// has already gone, which is `gone`. A task neither timed nor on its day
+/// keeps [at] in its words.
+({AskWhen? at, bool gone, bool timed, bool onDay}) taskTiming(
+  AskWhen? asked,
+  DateTime now, {
+  required bool canTime,
+  required bool canDay,
+  required bool reminds,
+}) {
+  if (asked != null && asked.minute == null && !reminds && canDay) {
+    return (at: asked, gone: false, timed: false, onDay: true);
+  }
+  final at = asked == null || !canTime || asked.minute != null
+      ? asked
+      : AskWhen(
+          asked.day,
+          minute: taskNoteMinute(asked.day, now),
+          nextYear: asked.nextYear,
+        );
+  final minute = at?.minute;
+  final gone =
+      canTime &&
+      minute != null &&
+      !DateTime(
+        at!.day.year,
+        at.day.month,
+        at.day.day,
+      ).add(Duration(minutes: minute)).isAfter(now);
+  return (
+    at: at,
+    gone: gone,
+    timed: at != null && canTime && !gone,
+    onDay: false,
+  );
 }
 
 /// The most details a note from [taskNoteAction] lists.
@@ -67,6 +113,7 @@ class KapyTaskMade {
     this.when,
     this.dateDropped = false,
     this.reminds = false,
+    this.onDay = false,
     this.timePassed = false,
   });
 
@@ -82,6 +129,9 @@ class KapyTaskMade {
 
   /// Whether the task has [when] as its time, with Remind me on.
   final bool reminds;
+
+  /// Whether the task sits on [when]'s day with no hour, in its All day.
+  final bool onDay;
 
   /// Whether the time the person said had already gone when they asked, so
   /// the task has no reminder and its words keep the date.
@@ -99,6 +149,7 @@ class KapyTaskMade {
     },
     if (dateDropped) 'dateDropped': true,
     if (reminds) 'reminds': true,
+    if (onDay) 'onDay': true,
     if (timePassed) 'timePassed': true,
   };
 
@@ -123,6 +174,7 @@ class KapyTaskMade {
             ),
       dateDropped: raw['dateDropped'] == true,
       reminds: raw['reminds'] == true,
+      onDay: raw['onDay'] == true,
       timePassed: raw['timePassed'] == true,
     );
   }
@@ -134,10 +186,12 @@ class KapyTaskMade {
       other.when == when &&
       other.dateDropped == dateDropped &&
       other.reminds == reminds &&
+      other.onDay == onDay &&
       other.timePassed == timePassed;
 
   @override
-  int get hashCode => Object.hash(text, when, dateDropped, reminds, timePassed);
+  int get hashCode =>
+      Object.hash(text, when, dateDropped, reminds, onDay, timePassed);
 }
 
 /// What [makeTaskNote] made: the note, its task, and how to take both back.
@@ -147,6 +201,18 @@ typedef TaskNoteMade = ({Note note, KapyTaskMade? task, McpUndo undo});
 /// reminded, so a picture or a forwarded chat that says "remind me" never
 /// makes one on its own.
 bool asksForTask(String question) => _taskWords.hasMatch(question);
+
+/// Whether [question], the person's own words, asks to be reminded, which
+/// gives a task on a day alone a time to remind at (KAP-1034).
+bool asksToBeReminded(String question) => _remindWords.hasMatch(question);
+
+final _remindWords = RegExp(
+  '(?<![\\p{L}\\p{M}\\p{N}])(?:remind|reminds|reminder|reminders|reminding|'
+  'alert me|notify me|ping me|nudge me|wake me|yaad dila|yad dila|'
+  'याद दिला|रिमाइंड|रिमाइंडर)',
+  caseSensitive: false,
+  unicode: true,
+);
 
 final _taskWords = RegExp(
   '(?<![\\p{L}\\p{M}\\p{N}])(?:remind|reminds|reminder|reminders|remember|'
@@ -220,15 +286,17 @@ List<String> _detailLines(Object? raw, {required List<String> files}) {
   return lines;
 }
 
-/// The day and minute [raw], the action's "when", names: read by the app's
+/// The day and minute [raw], an action's "when", names: read by the app's
 /// own rules from the person's words, which must be in [question], so a
 /// date written in a picture or a page never sets one. Null for none, and
-/// `dropped` when the words named a date that has passed.
-({AskWhen? when, bool dropped}) _whenOf(
+/// `dropped` when the words named a date that has passed. In a [talk], a
+/// weekday may be the later one the talk settled on (see [readAskWhen]).
+({AskWhen? when, bool dropped}) taskWhenOf(
   Object? raw,
   String question,
-  DateTime now,
-) {
+  DateTime now, {
+  bool talk = false,
+}) {
   const none = (when: null, dropped: false);
   if (raw is! Map) return none;
   final words = raw['words'];
@@ -250,6 +318,7 @@ List<String> _detailLines(Object? raw, {required List<String> files}) {
     modelMinute: time == null
         ? null
         : int.parse(time[1]!) * 60 + int.parse(time[2]!),
+    talk: talk,
   );
   final today = DateTime(now.year, now.month, now.day);
   return (
@@ -261,16 +330,30 @@ List<String> _detailLines(Object? raw, {required List<String> files}) {
 /// A task's box at the start of a line, Markdown's or the app's own.
 final _box = RegExp(r'^([ \t]*)(?:[-*+] \[[ xX]\]|[☐☑]) ', multiLine: true);
 
+/// [text] with every task's box made a bullet, but in code, which stays as
+/// it was written.
+String _withoutBoxes(String text) {
+  final code = markdownCodeBlocks(text);
+  return text.replaceAllMapped(
+    _box,
+    (box) =>
+        code.any((block) => block.start <= box.end && block.end > box.start)
+        ? box[0]!
+        : '${box[1]}- ',
+  );
+}
+
 /// Makes the note [input], a [taskNoteAction]'s input, asks for: titled,
 /// with [media] at its top, then the task when [question] asks for one,
 /// then the details, then any "body" written as a new note's is, its tasks
 /// only list lines unless [question] asks for tasks. [now] is when the
 /// person asked; [markdownNote] whether new notes are written in Markdown,
-/// which decides the task's box. With [timeTask] the task gets its day as
-/// its time, at [taskNoteMinute] when no time was said, with Remind me on;
+/// which decides the task's box. A day alone, when [question] doesn't ask
+/// to be reminded, puts the task on that day with no hour through
+/// [dayTask]. Otherwise, with [timeTask], the task gets its day as its
+/// time, at [taskNoteMinute] when no time was said, with Remind me on;
 /// without it, or when the time said has already gone, the date goes in the
-/// task's words. Refused with a sentence the person
-/// can read.
+/// task's words. Refused with a sentence the person can read.
 Future<TaskNoteMade> makeTaskNote(
   McpLibrary library,
   Map<String, Object?> input, {
@@ -280,6 +363,8 @@ Future<TaskNoteMade> makeTaskNote(
   required bool markdownNote,
   List<String> files = const [],
   TimeTask? timeTask,
+  DayTask? dayTask,
+  bool talk = false,
 }) async {
   final words = asksForTask(question)
       ? _line(
@@ -290,25 +375,14 @@ Future<TaskNoteMade> makeTaskNote(
   final taskWords = words == null || words.isEmpty ? null : words;
   final read = taskWords == null
       ? (when: null, dropped: false)
-      : _whenOf(input['when'], question, now);
-  final asked = read.when;
-  final at = asked == null || timeTask == null || asked.minute != null
-      ? asked
-      : AskWhen(
-          asked.day,
-          minute: taskNoteMinute(asked.day, now),
-          nextYear: asked.nextYear,
-        );
-  final minute = at?.minute;
-  final gone =
-      timeTask != null &&
-      minute != null &&
-      !DateTime(
-        at!.day.year,
-        at.day.month,
-        at.day.day,
-      ).add(Duration(minutes: minute)).isAfter(now);
-  final timed = at != null && timeTask != null && !gone;
+      : taskWhenOf(input['when'], question, now, talk: talk);
+  final (:at, :gone, :timed, :onDay) = taskTiming(
+    read.when,
+    now,
+    canTime: timeTask != null,
+    canDay: dayTask != null,
+    reminds: asksToBeReminded(question),
+  );
   final title =
       _line(input['title'], taskNoteTitleMax) ??
       noteTitleOf(taskWords ?? question);
@@ -316,7 +390,9 @@ Future<TaskNoteMade> makeTaskNote(
   final task = taskWords == null
       ? null
       : KapyTaskMade(
-          text: at == null || timed ? taskWords : '$taskWords · ${at.label}',
+          text: at == null || timed || onDay
+              ? taskWords
+              : '$taskWords · ${at.label}',
           when: at,
           dateDropped: read.dropped,
           timePassed: gone,
@@ -328,9 +404,7 @@ Future<TaskNoteMade> makeTaskNote(
   final written = switch (input['body']) {
     final String text => noteTextOf(
       keepLinks(
-        asksForTask(question)
-            ? text
-            : text.replaceAllMapped(_box, (box) => '${box[1]}- '),
+        asksForTask(question) ? text : _withoutBoxes(text),
         linksIn(question),
       ),
       markdownNote: markdownNote,
@@ -364,21 +438,23 @@ Future<TaskNoteMade> makeTaskNote(
   );
   final reminds =
       timed &&
-      await timeTask(
+      await timeTask!(
         note.id,
         taskWords!,
-        TaskTime(at.day, at.minute!, alert: true),
+        TaskTime(at!.day, at.minute!, alert: true),
       );
+  final placed = onDay && await dayTask!(note.id, taskWords!, at!.day);
   return (
     note: note,
-    task: task == null || !reminds
+    task: task == null || !(reminds || placed)
         ? task
         : KapyTaskMade(
             text: task.text,
             when: task.when,
             dateDropped: task.dateDropped,
             timePassed: task.timePassed,
-            reminds: true,
+            reminds: reminds,
+            onDay: placed,
           ),
     undo: library.createdUndo(note),
   );

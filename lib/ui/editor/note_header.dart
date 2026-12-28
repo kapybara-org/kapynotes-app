@@ -205,12 +205,7 @@ class NoteMetaRow extends StatelessWidget {
   Widget _build(BuildContext context, SaveState? save) {
     final palette = context.palette;
     final mobile = AppPlatform.isMobile;
-    final quiet = chromeStyle(
-      size: mobile ? 13 : 12,
-      line: mobile ? 16 : 14,
-      weight: AppWeight.regular,
-      color: palette.textTertiary,
-    );
+    final quiet = TextRole.meta.style(palette, line: mobile ? 16 : 14);
     final strong = quiet.copyWith(
       fontWeight: AppWeight.font(AppWeight.regular),
       fontVariations: AppWeight.wght(AppWeight.regular),
@@ -414,9 +409,12 @@ class NoteMetaRow extends StatelessWidget {
         ),
       );
     }
+    final scaler = MediaQuery.textScalerOf(context);
     return _MetaLine(
       width: width,
-      row: EditorMetrics.metaRow,
+      // As tall as its words at the reader's text size, as the editor's room
+      // for it is, so larger text never cuts the line in half.
+      row: scaler.scale(EditorMetrics.metaRow),
       reserveLast:
           save != null &&
           (save.problem != null || save.status.phase == SavePhase.failed),
@@ -426,7 +424,9 @@ class NoteMetaRow extends StatelessWidget {
             _MetaSlot(
               dot: true,
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
+                // As wide as the spaces round the date's own dot, at any
+                // text size.
+                padding: EdgeInsets.symmetric(horizontal: scaler.scale(4)),
                 child: Text('·', style: quiet),
               ),
             ),
@@ -435,7 +435,7 @@ class NoteMetaRow extends StatelessWidget {
               : item,
         ],
         if (when case final time?) ...[
-          const _MetaSlot(dot: true, child: SizedBox(width: 8)),
+          _MetaSlot(dot: true, child: SizedBox(width: scaler.scale(8))),
           _MetaSlot(wraps: true, child: time),
         ],
         if (tags case final tags?)

@@ -249,7 +249,9 @@ abstract final class LiveTextLines {
       maxLines: wide ? 3 : 2,
       overflow: TextOverflow.ellipsis,
       style: TextStyle(
-        fontSize: wide ? 15 : 12.5,
+        fontSize: wide
+            ? TextRole.body.sizeOn(touch: true)
+            : TextRole.secondary.size,
         height: 1.35,
         color: translated == null
             ? palette.textTertiary
@@ -277,8 +279,7 @@ abstract final class LiveTextLines {
   }
 }
 
-TextStyle _small(CalcPalette palette) =>
-    TextStyle(fontSize: 12.5, height: 1.3, color: palette.textSecondary);
+TextStyle _small(CalcPalette palette) => TextRole.secondary.style(palette);
 
 class _Pressable extends StatelessWidget {
   const _Pressable({

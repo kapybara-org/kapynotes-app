@@ -230,8 +230,8 @@ class TaskCardMeta extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: phone
-                ? taskText(13, 18, ink.secondary)
-                : taskText(12, 16, ink.secondary),
+                ? TextRole.body.inColor(ink.secondary, touch: false)
+                : TextRole.secondary.inColor(ink.secondary, touch: false),
           ),
         ),
         if (item.entry.enteredAt != 0) ...[
@@ -358,8 +358,8 @@ class _TaskPairCardState extends State<TaskPairCard> {
       phone: phone,
     );
     final quiet = phone
-        ? taskText(13, 18, ink.quiet)
-        : taskText(12, 16, ink.quiet);
+        ? TextRole.body.inColor(ink.quiet, touch: false)
+        : TextRole.secondary.inColor(ink.quiet, touch: false);
     Widget count(String label, {required bool pie}) => Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -376,11 +376,9 @@ class _TaskPairCardState extends State<TaskPairCard> {
         ],
         Text(
           label,
-          style: taskText(
-            12,
-            16,
-            ink.quiet,
-          ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+          style: TextRole.secondary
+              .inColor(ink.quiet, touch: false)
+              .copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
         ),
       ],
     );
@@ -390,7 +388,9 @@ class _TaskPairCardState extends State<TaskPairCard> {
       header: true,
       child: Text(
         'Which is more important?',
-        style: phone ? taskText(15, 20, ink.text) : taskText(15, 22, ink.text),
+        style: phone
+            ? TextRole.body.inColor(ink.text, touch: true)
+            : TextRole.body.inColor(ink.text, line: 22, touch: true),
       ),
     );
     final progress = Stack(
@@ -431,7 +431,7 @@ class _TaskPairCardState extends State<TaskPairCard> {
       child: Text(
         'or',
         textAlign: TextAlign.center,
-        style: taskText(12, 16, ink.quiet),
+        style: TextRole.secondary.inColor(ink.quiet, touch: false),
       ),
     );
     final foot = Text(
@@ -485,15 +485,20 @@ class _TaskPairCardState extends State<TaskPairCard> {
                         '${done.words} is done.',
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: taskText(13, 18, ink.secondary),
+                        style: TextRole.body.inColor(
+                          ink.secondary,
+                          touch: false,
+                        ),
                       ),
                     ),
                     const SizedBox(width: 8),
                     Text(
                       SidebarTimestamp.clock(done.doneAt!),
-                      style: taskText(12, 16, ink.quiet).copyWith(
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
+                      style: TextRole.secondary
+                          .inColor(ink.quiet, touch: false)
+                          .copyWith(
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
                     ),
                   ],
                 ),
@@ -512,8 +517,11 @@ class _TaskPairCardState extends State<TaskPairCard> {
                                 'now.',
                       key: const ValueKey('tasks-pair-explain'),
                       style: phone
-                          ? taskText(13, 18, ink.secondary)
-                          : taskText(12, 16, ink.secondary),
+                          ? TextRole.body.inColor(ink.secondary, touch: false)
+                          : TextRole.secondary.inColor(
+                              ink.secondary,
+                              touch: false,
+                            ),
                     ),
                 ],
               ),
@@ -591,7 +599,11 @@ class _PairOptionState extends State<_PairOption> {
       children: [
         Text(
           'Pick',
-          style: taskText(12, 16, lit ? ink.text : ink.secondary, 500),
+          style: TextRole.secondary.inColor(
+            lit ? ink.text : ink.secondary,
+            weight: AppWeight.medium,
+            touch: false,
+          ),
         ),
         if (!phone)
           if (key != null) ...[
@@ -644,10 +656,9 @@ class _PairOptionState extends State<_PairOption> {
                 children: [
                   Text(
                     widget.heading,
-                    style: taskText(
-                      12,
-                      16,
+                    style: TextRole.secondary.inColor(
                       phone ? ink.secondary : ink.quietOnLift,
+                      touch: false,
                     ),
                   ),
                   Text(
@@ -655,8 +666,13 @@ class _PairOptionState extends State<_PairOption> {
                     maxLines: phone ? 3 : 2,
                     overflow: TextOverflow.ellipsis,
                     style: phone
-                        ? taskText(16, 22, ink.text, 500)
-                        : taskText(14, 20, ink.text),
+                        ? TextRole.row.inColor(ink.text, line: 22, touch: true)
+                        : TextRole.row.inColor(
+                            ink.text,
+                            weight: AppWeight.regular,
+                            line: 20,
+                            touch: false,
+                          ),
                   ),
                   Padding(
                     padding: const EdgeInsets.only(top: 2),
@@ -892,8 +908,11 @@ class _StopButtonState extends State<_StopButton> {
                             child: Text(
                               'Stop choosing',
                               style: phone
-                                  ? taskText(13, 18, color)
-                                  : taskText(12, 16, color),
+                                  ? TextRole.body.inColor(color, touch: false)
+                                  : TextRole.secondary.inColor(
+                                      color,
+                                      touch: false,
+                                    ),
                             ),
                           ),
                           if (!phone &&
@@ -1057,8 +1076,12 @@ class TaskDoNowCard extends StatelessWidget {
           child: Text(
             'Not finished',
             style: phone
-                ? taskText(15, 20, ink.text, 500)
-                : taskText(13, 18, ink.secondary),
+                ? TextRole.body.inColor(
+                    ink.text,
+                    weight: AppWeight.medium,
+                    touch: true,
+                  )
+                : TextRole.body.inColor(ink.secondary, touch: false),
           ),
         ),
       ],
@@ -1086,8 +1109,12 @@ class TaskDoNowCard extends StatelessWidget {
                 child: Text(
                   'Done',
                   style: phone
-                      ? taskText(15, 20, ink.doneInk, 500)
-                      : taskText(13, 18, ink.text),
+                      ? TextRole.body.inColor(
+                          ink.doneInk,
+                          weight: AppWeight.medium,
+                          touch: true,
+                        )
+                      : TextRole.body.inColor(ink.text, touch: false),
                 ),
               ),
               if (!phone && doneShortcut != null) ...[
@@ -1107,8 +1134,8 @@ class TaskDoNowCard extends StatelessWidget {
           child: Text(
             'Do now',
             style: phone
-                ? taskText(13, 18, ink.sage)
-                : taskText(12, 16, ink.sage),
+                ? TextRole.body.inColor(ink.sage, touch: false)
+                : TextRole.secondary.inColor(ink.sage, touch: false),
           ),
         ),
         SizedBox(height: phone ? 4 : 6),
@@ -1121,8 +1148,12 @@ class TaskDoNowCard extends StatelessWidget {
             child: Text(
               item.words,
               style: phone
-                  ? taskText(17, 22, ink.text)
-                  : taskText(15, 20, ink.text),
+                  ? TextRole.title.inColor(
+                      ink.text,
+                      weight: AppWeight.regular,
+                      touch: true,
+                    )
+                  : TextRole.body.inColor(ink.text, touch: true),
             ),
           ),
         ),
@@ -1140,8 +1171,8 @@ class TaskDoNowCard extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: phone
-                      ? taskText(13, 16, ink.quiet)
-                      : taskText(12, 16, ink.quiet),
+                      ? TextRole.body.inColor(ink.quiet, line: 16, touch: false)
+                      : TextRole.secondary.inColor(ink.quiet, touch: false),
                 ),
               ),
             ],
@@ -1165,8 +1196,11 @@ class TaskDoNowCard extends StatelessWidget {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: phone
-                        ? taskText(13, 18, ink.secondary)
-                        : taskText(12, 16, ink.secondary),
+                        ? TextRole.body.inColor(ink.secondary, touch: false)
+                        : TextRole.secondary.inColor(
+                            ink.secondary,
+                            touch: false,
+                          ),
                   ),
                 ),
               ],
@@ -1275,7 +1309,12 @@ class TaskEveningCard extends StatelessWidget {
                   header: true,
                   child: Text(
                     'Done for today.',
-                    style: taskText(15, 22, ink.text, 520),
+                    style: TextRole.body.inColor(
+                      ink.text,
+                      weight: 520,
+                      line: 22,
+                      touch: true,
+                    ),
                   ),
                 ),
               ),
@@ -1284,7 +1323,7 @@ class TaskEveningCard extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             '$finished finished. $rest',
-            style: taskText(13, 18, ink.secondary),
+            style: TextRole.body.inColor(ink.secondary, touch: false),
           ),
           const SizedBox(height: 10),
           ...left,
@@ -1303,8 +1342,16 @@ class TaskEveningCard extends StatelessWidget {
                 Text(
                   'Keep going',
                   style: phone
-                      ? taskText(15, 20, ink.text, 500)
-                      : taskText(13, 18, ink.text, 460),
+                      ? TextRole.body.inColor(
+                          ink.text,
+                          weight: AppWeight.medium,
+                          touch: true,
+                        )
+                      : TextRole.body.inColor(
+                          ink.text,
+                          weight: 460,
+                          touch: false,
+                        ),
                 ),
               ],
             ),
@@ -1349,7 +1396,14 @@ class TaskFinishedLine extends StatelessWidget {
             children: [
               KapyIcon(KapyIcons.checkRounded, size: 16, color: ink.quiet),
               const SizedBox(width: 10),
-              Text(title, style: taskText(13, 18, ink.secondary, 460)),
+              Text(
+                title,
+                style: TextRole.body.inColor(
+                  ink.secondary,
+                  weight: 460,
+                  touch: false,
+                ),
+              ),
               const Spacer(),
               KapyIcon(
                 KapyIcons.chevronRightRounded,
@@ -1412,14 +1466,16 @@ class TaskReviewCard extends StatelessWidget {
     final ink = TaskInk.of(context);
     final keys = keysWork && !phone && AppPlatform.hasPointer;
     final quiet = phone
-        ? taskText(13, 18, ink.quiet)
-        : taskText(12, 16, ink.quiet);
+        ? TextRole.body.inColor(ink.quiet, touch: false)
+        : TextRole.secondary.inColor(ink.quiet, touch: false);
     final added = DateTime.fromMillisecondsSinceEpoch(item.entry.addedAt);
     final title = Semantics(
       header: true,
       child: Text(
         'Still want this?',
-        style: phone ? taskText(15, 20, ink.text) : taskText(15, 22, ink.text),
+        style: phone
+            ? TextRole.body.inColor(ink.text, touch: true)
+            : TextRole.body.inColor(ink.text, line: 22, touch: true),
       ),
     );
     final count = Row(
@@ -1437,11 +1493,9 @@ class TaskReviewCard extends StatelessWidget {
         Text(
           '$place of $total',
           key: const ValueKey('tasks-review-count'),
-          style: taskText(
-            12,
-            16,
-            ink.quiet,
-          ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+          style: TextRole.secondary
+              .inColor(ink.quiet, touch: false)
+              .copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
         ),
       ],
     );
@@ -1461,15 +1515,23 @@ class TaskReviewCard extends StatelessWidget {
         children: [
           Text(
             'Added ${SidebarTimestamp.shortDay(added, now: now)}',
-            style: taskText(12, 16, phone ? ink.secondary : ink.quietOnLift),
+            style: TextRole.secondary.inColor(
+              phone ? ink.secondary : ink.quietOnLift,
+              touch: false,
+            ),
           ),
           Text(
             item.words,
             maxLines: phone ? 3 : 2,
             overflow: TextOverflow.ellipsis,
             style: phone
-                ? taskText(16, 22, ink.text, 500)
-                : taskText(14, 20, ink.text),
+                ? TextRole.row.inColor(ink.text, line: 22, touch: true)
+                : TextRole.row.inColor(
+                    ink.text,
+                    weight: AppWeight.regular,
+                    line: 20,
+                    touch: false,
+                  ),
           ),
           Padding(
             padding: const EdgeInsets.only(top: 2),
@@ -1632,8 +1694,12 @@ class _ReviewAnswerState extends State<_ReviewAnswer> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: phone
-                            ? taskText(15, 20, ink.text, 500)
-                            : taskText(13, 18, ink.text),
+                            ? TextRole.body.inColor(
+                                ink.text,
+                                weight: AppWeight.medium,
+                                touch: true,
+                              )
+                            : TextRole.body.inColor(ink.text, touch: false),
                       ),
                     ),
                     if (key != null) ...[
@@ -1702,8 +1768,8 @@ class _ReviewLinkState extends State<_ReviewLink> {
                 Text(
                   widget.label,
                   style: phone
-                      ? taskText(13, 18, color)
-                      : taskText(12, 16, color),
+                      ? TextRole.body.inColor(color, touch: false)
+                      : TextRole.secondary.inColor(color, touch: false),
                 ),
                 if (key != null) ...[const SizedBox(width: 8), TaskKey(key)],
               ],

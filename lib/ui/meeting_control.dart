@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../calendar/calendar_model.dart';
 import '../core/meeting_control_panel.dart';
 import '../core/platform.dart';
+import '../core/region_time.dart';
 import '../core/theme.dart';
 import '../meetings/call_sense.dart';
 import '../meetings/meeting_audio.dart';
@@ -43,7 +44,6 @@ abstract final class _Ink {
   static const red = meetingRed;
   static const amber = Color(0xFFF2C14E);
   static const danger = Color(0xFFFF8F92);
-  static const line = Color(0xFF1C1C1E);
   static const rule = Color(0xFF3A3A3C);
   static const edge = Color(0x26FFFFFF);
 }
@@ -137,6 +137,19 @@ List<String> meetingPeople(CalendarEvent? meeting) {
   return [?named, if (count > 1) '$count people'];
 }
 
+/// What the control asks after a long quiet: about the call, or about a
+/// meeting in a room when no call app is part of the recording.
+String stillThereTitle({required bool inCall}) =>
+    inCall ? 'Still in the call?' : 'Still in the meeting?';
+
+/// The line under it, the longest that fits: when the recording stops,
+/// [stops] on the region's clock, and why when there's room.
+List<String> stillThereLines(String stops) => [
+  'Nobody has been heard for 10 minutes. Recording stops at $stops.',
+  'Nobody heard for 10 minutes · stops at $stops',
+  'Recording stops at $stops',
+];
+
 /// The question's title: the meeting on, or the app holding the
 /// microphone. Linux's notification asks with the same words.
 String askingTitle(String app, CalendarEvent? meeting) =>
@@ -146,19 +159,17 @@ String askingTitle(String app, CalendarEvent? meeting) =>
     ? 'A call'
     : 'A call in $app';
 
-/// The question's lines under its title: who is in the meeting, and where
-/// its words are written down.
-List<String> askingLines(
-  CalendarEvent? meeting, {
-  required bool writtenOnDevice,
-}) {
-  final where = writtenOnDevice ? 'written down on $kapyThisDevice' : '';
+/// More › on the question about a call in a browser: never ask about [app].
+String neverInBrowserTitle(String app) =>
+    app.isEmpty ? 'Don’t ask in this browser' : 'Don’t ask in $app';
+
+/// The question's lines under its title: who is in the meeting, and that
+/// its words are written down on this computer, as a meeting's always are,
+/// whatever voice notes are set to.
+List<String> askingLines(CalendarEvent? meeting) {
+  final where = 'written down on $kapyThisDevice';
   final people = meetingPeople(meeting);
-  return [
-    for (final one in people)
-      [one, where].where((part) => part.isNotEmpty).join(' · '),
-    if (people.isEmpty) where,
-  ];
+  return [for (final one in people) '$one · $where', if (people.isEmpty) where];
 }
 
 /// Why a recording couldn't start, and what was kept.
@@ -188,17 +199,17 @@ class MeetingControlView extends StatelessWidget {
     required this.panel,
     required this.control,
     required this.level,
-    required this.writtenOnDevice,
     required this.onEditLine,
     required this.onOpenNotes,
     required this.onMicrophoneSettings,
     required this.onOpenNote,
+    required this.increaseContrast,
+    required this.contrastChanges,
   });
 
   final MeetingControlPanel panel;
   final MeetingControl control;
   final ValueListenable<double> level;
-  final bool Function() writtenOnDevice;
   final VoidCallback onEditLine;
   final ValueChanged<CalendarEvent> onOpenNotes;
 
@@ -208,9 +219,16 @@ class MeetingControlView extends StatelessWidget {
   /// Brings the window forward with a note in it.
   final ValueChanged<String> onOpenNote;
 
+  /// Whether the app is set to more contrast: Increase Contrast's clear
+  /// outline goes round the control too.
+  final bool Function() increaseContrast;
+
+  /// Whatever changes [increaseContrast].
+  final Listenable contrastChanges;
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: panel,
+    listenable: Listenable.merge([panel, contrastChanges]),
     builder: (context, _) {
       final view = panel.view;
       if (view == null) return const ViewCollection(views: []);
@@ -219,6 +237,12 @@ class MeetingControlView extends StatelessWidget {
         child: MaterialApp(
           debugShowCheckedModeBanner: false,
           theme: KapyTheme.dark(),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(highContrast: increaseContrast()),
+            child: child!,
+          ),
           home: Material(
             type: MaterialType.transparency,
             child: _LogoReady(
@@ -227,20 +251,21 @@ class MeetingControlView extends StatelessWidget {
                     ? Alignment.topRight
                     : Alignment.topCenter,
                 child: _Measured(
-                  onSize: panel.fit,
-                  child: ListenableBuilder(
-                    listenable: control,
-                    builder: (context, _) => MeetingControlFace(
-                      face: control.face,
-                      control: control,
-                      level: level,
-                      screen: panel.screen,
-                      aroundNotch: panel.aroundNotch,
-                      writtenOnDevice: writtenOnDevice(),
-                      onEditLine: onEditLine,
-                      onOpenNotes: onOpenNotes,
-                      onMicrophoneSettings: onMicrophoneSettings,
-                      onOpenNote: onOpenNote,
+                  child: _FaceFit(
+                    onFit: panel.fit,
+                    child: ListenableBuilder(
+                      listenable: control,
+                      builder: (context, _) => MeetingControlFace(
+                        face: control.face,
+                        control: control,
+                        level: level,
+                        screen: panel.screen,
+                        aroundNotch: panel.aroundNotch,
+                        onEditLine: onEditLine,
+                        onOpenNotes: onOpenNotes,
+                        onMicrophoneSettings: onMicrophoneSettings,
+                        onOpenNote: onOpenNote,
+                      ),
                     ),
                   ),
                 ),
@@ -251,6 +276,21 @@ class MeetingControlView extends StatelessWidget {
       );
     },
   );
+}
+
+/// Where a face says the size it is going to, and how long it flows there,
+/// if it does: the panel, which sizes its window to hold it.
+class _FaceFit extends InheritedWidget {
+  const _FaceFit({required this.onFit, required super.child});
+
+  final void Function(Size size, {Duration? flowing}) onFit;
+
+  static void Function(Size size, {Duration? flowing})? of(
+    BuildContext context,
+  ) => context.getInheritedWidgetOfExactType<_FaceFit>()?.onFit;
+
+  @override
+  bool updateShouldNotify(_FaceFit oldWidget) => oldWidget.onFit != onFit;
 }
 
 /// Decodes the question's logo as soon as the view is there, so the
@@ -285,12 +325,11 @@ class _LogoReadyState extends State<_LogoReady> {
   Widget build(BuildContext context) => widget.child;
 }
 
-/// Lays [child] out at its own size and says what that is after each
-/// layout that changed it, whichever face the child has changed to.
+/// Lays [child] out at its own size, whatever the window's is: the face
+/// says what size it goes to itself (_FaceFit).
 class _Measured extends StatelessWidget {
-  const _Measured({required this.onSize, required this.child});
+  const _Measured({required this.child});
 
-  final ValueChanged<Size> onSize;
   final Widget child;
 
   @override
@@ -299,7 +338,7 @@ class _Measured extends StatelessWidget {
     // Until a window that resizes on its own time (X11's) has taken a new
     // face's size, what doesn't fit yet is cut off rather than overflowing.
     clipBehavior: Clip.hardEdge,
-    child: _SizeReporter(onSize: onSize, child: child),
+    child: child,
   );
 }
 
@@ -350,7 +389,6 @@ class MeetingControlFace extends StatelessWidget {
     required this.level,
     required this.screen,
     required this.aroundNotch,
-    required this.writtenOnDevice,
     required this.onEditLine,
     required this.onOpenNotes,
     required this.onMicrophoneSettings,
@@ -362,7 +400,6 @@ class MeetingControlFace extends StatelessWidget {
   final ValueListenable<double> level;
   final ControlScreen screen;
   final bool aroundNotch;
-  final bool writtenOnDevice;
   final VoidCallback onEditLine;
   final ValueChanged<CalendarEvent> onOpenNotes;
 
@@ -374,9 +411,43 @@ class MeetingControlFace extends StatelessWidget {
 
   static const double width = 520;
 
+  /// How long the control takes to flow from one face to the next.
+  static const Duration flow = Duration(milliseconds: 320);
+
   @override
-  Widget build(BuildContext context) => switch (face) {
-    ControlHidden() => const SizedBox.shrink(),
+  Widget build(BuildContext context) {
+    final face = this.face;
+    if (face is ControlHidden) return const SizedBox.shrink();
+    final small =
+        face is ControlLive && !face.open && !face.menu ||
+        face is ControlWriting && !face.open;
+    final menu = switch (face) {
+      ControlLive(:final menu) || ControlAsking(:final menu) => menu,
+      _ => false,
+    };
+    return _Flowing(
+      aroundNotch: aroundNotch,
+      radius: switch ((small, aroundNotch)) {
+        (true, true) => const BorderRadius.vertical(
+          bottom: Radius.circular(14),
+        ),
+        (true, false) => BorderRadius.circular(15),
+        (false, true) => const BorderRadius.vertical(
+          bottom: Radius.circular(_Panel.notchRadius),
+        ),
+        (false, false) => BorderRadius.circular(_Panel.radius),
+      },
+      kind:
+          '${face.runtimeType} ${small
+              ? 'small'
+              : menu
+              ? 'menu'
+              : 'open'}',
+      child: _face(context),
+    );
+  }
+
+  Widget _face(BuildContext context) => switch (face) {
     ControlLive(open: false, menu: false) && final ControlLive live => _small(
       live,
     ),
@@ -385,6 +456,10 @@ class MeetingControlFace extends StatelessWidget {
     _ => _Panel(
       aroundNotch: aroundNotch,
       notchHeight: screen.notchHeight ?? 0,
+      menu: switch (face) {
+        ControlLive(:final menu) || ControlAsking(:final menu) => menu,
+        _ => false,
+      },
       child: _body(context),
     ),
   };
@@ -397,6 +472,7 @@ class MeetingControlFace extends StatelessWidget {
         : 'Recording, ${controlTime(live.time)}',
     child: GestureDetector(
       key: const ValueKey('meeting-control-small'),
+      behavior: HitTestBehavior.opaque,
       onTap: control.toggleOpen,
       child: ExcludeSemantics(
         child: Material(
@@ -410,9 +486,13 @@ class MeetingControlFace extends StatelessWidget {
   );
 
   Widget _body(BuildContext context) => switch (face) {
-    ControlAsking(:final call, :final meeting) => _asking(
+    ControlAsking(menu: true, :final call) => _askingMenu(
+      callAppName(call) ?? '',
+    ),
+    ControlAsking(:final call, :final meeting, :final inBrowser) => _asking(
       callAppName(call) ?? '',
       meeting,
+      inBrowser: inBrowser,
     ),
     ControlStarted(byItself: true, :final meeting, :final line) => _byItself(
       meeting,
@@ -421,6 +501,7 @@ class MeetingControlFace extends StatelessWidget {
     ControlStarted(:final recorded, :final line) => _started(recorded, line),
     ControlLive(menu: true) => _menu(),
     final ControlLive live => _open(live),
+    final ControlStillThere still => _stillThere(still),
     ControlDeleted() => _deleted(),
     ControlFailed(:final error, :final splitKept) => _failed(error, splitKept),
     final ControlWriting writing => _writing(writing),
@@ -439,6 +520,7 @@ class MeetingControlFace extends StatelessWidget {
           : '${writingTitle(writing)}, ${writingLeft(left)}',
       child: GestureDetector(
         key: const ValueKey('meeting-writing-small'),
+        behavior: HitTestBehavior.opaque,
         onTap: control.toggleOpen,
         child: ExcludeSemantics(
           child: Material(
@@ -528,8 +610,8 @@ class MeetingControlFace extends StatelessWidget {
     );
   }
 
-  Widget _asking(String app, CalendarEvent? meeting) {
-    final subs = askingLines(meeting, writtenOnDevice: writtenOnDevice);
+  Widget _asking(String app, CalendarEvent? meeting, {bool inBrowser = false}) {
+    final subs = askingLines(meeting);
     final title = askingTitle(app, meeting);
     return Row(
       children: [
@@ -539,6 +621,16 @@ class MeetingControlFace extends StatelessWidget {
           child: _FittedWords(title: title, subs: subs),
         ),
         const SizedBox(width: 12),
+        if (inBrowser) ...[
+          _Button(
+            '',
+            key: const ValueKey('meeting-asking-more'),
+            icon: KapyIcons.moreHorizontalRounded,
+            semantics: 'More',
+            onPressed: control.toggleMenu,
+          ),
+          const SizedBox(width: 8),
+        ],
         _Button(
           'Not now',
           key: const ValueKey('meeting-not-now'),
@@ -555,6 +647,50 @@ class MeetingControlFace extends StatelessWidget {
       ],
     );
   }
+
+  Widget _askingMenu(String app) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      _MenuItem(
+        key: const ValueKey('meeting-never-in-browser'),
+        icon: KapyIcons.globeOffOutlined,
+        title: neverInBrowserTitle(app),
+        sub: 'Turn it back on in Settings › Meetings',
+        onTap: control.neverInThisBrowser,
+      ),
+    ],
+  );
+
+  Widget _stillThere(ControlStillThere still) => Row(
+    children: [
+      const AppLogo(size: _logoSize),
+      const SizedBox(width: 12),
+      Expanded(
+        child: Semantics(
+          liveRegion: true,
+          child: _FittedWords(
+            title: stillThereTitle(inCall: still.inCall),
+            subs: stillThereLines(clockTime(still.stopsAt)),
+          ),
+        ),
+      ),
+      const SizedBox(width: 12),
+      _Button(
+        'Stop',
+        key: const ValueKey('meeting-quiet-stop'),
+        onPressed: () => unawaited(control.stop()),
+      ),
+      const SizedBox(width: 8),
+      _Button(
+        'Keep recording',
+        key: const ValueKey('meeting-keep-recording'),
+        dot: _Ink.red,
+        primary: true,
+        onPressed: control.keepRecording,
+      ),
+    ],
+  );
 
   Widget _byItself(CalendarEvent? meeting, String? line) {
     final title = meeting?.title.trim().isNotEmpty ?? false
@@ -600,23 +736,16 @@ class MeetingControlFace extends StatelessWidget {
         ],
       ),
       if (line != null) ...[
-        const SizedBox(height: 14),
-        Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: _Ink.line,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const KapyIcon(MeetingIcons.message, size: 16, color: _Ink.mute),
-              const SizedBox(width: 10),
-              Expanded(child: Text(line, style: _style(13, line: 19))),
-            ],
-          ),
+        const SizedBox(height: 16),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const KapyIcon(MeetingIcons.message, size: 16, color: _Ink.mute),
+            const SizedBox(width: 10),
+            Expanded(child: Text(line, style: _style(13, line: 19))),
+          ],
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 16),
         Row(
           children: [
             Text(
@@ -758,7 +887,7 @@ class MeetingControlFace extends StatelessWidget {
         key: const ValueKey('meeting-stop-and-delete'),
         icon: KapyIcons.deleteOutlined,
         title: 'Stop and delete',
-        sub: 'Deletes the recording and its notes',
+        sub: 'Deletes what was recorded so far. Your own notes stay',
         danger: true,
         onTap: () => unawaited(control.stopAndDelete()),
       ),
@@ -865,35 +994,318 @@ class MeetingControlFace extends StatelessWidget {
   }
 }
 
+/// The control's black shape, [radius] round. Away from the notch a faint
+/// edge parts it from what is behind; with Increase Contrast, a clear
+/// outline, which around the notch leaves the screen's top edge open.
+BoxDecoration _shell(
+  BuildContext context, {
+  required BorderRadius radius,
+  required bool aroundNotch,
+}) {
+  final outline = MediaQuery.highContrastOf(context)
+      ? const BorderSide(color: _Ink.text, width: 1.5)
+      : null;
+  return BoxDecoration(
+    color: _Ink.pill,
+    borderRadius: radius,
+    border: switch ((outline, aroundNotch)) {
+      (final side?, true) => Border(left: side, right: side, bottom: side),
+      (final side?, false) => Border.fromBorderSide(side),
+      (null, true) => null,
+      (null, false) => Border.all(color: _Ink.edge, width: 0.5),
+    },
+  );
+}
+
+/// The control's shape, flowing from one face's to the next: its size and
+/// corners move together while the faces cross-fade inside it, the one
+/// coming in reaching full strength only once the shape nearly fits it, so
+/// no word is cut at full strength. With Reduce Motion, the faces only
+/// fade.
+class _Flowing extends StatelessWidget {
+  const _Flowing({
+    required this.aroundNotch,
+    required this.radius,
+    required this.kind,
+    required this.child,
+  });
+
+  final bool aroundNotch;
+  final BorderRadius radius;
+
+  /// Which face [child] is: a new kind fades in, the same kind changes in
+  /// place.
+  final String kind;
+  final Widget child;
+
+  static const Duration morph = MeetingControlFace.flow;
+  static const Duration fade = Duration(milliseconds: 160);
+
+  /// How long the face going takes to fade when the shape shrinks, whose
+  /// edge would otherwise cut it near full strength.
+  static const Duration shrinkFade = Duration(milliseconds: 80);
+  static const Curve curve = Curves.easeOutCubic;
+
+  @override
+  Widget build(BuildContext context) {
+    final still = MediaQuery.disableAnimationsOf(context);
+    final fit = _FaceFit.of(context);
+    final crossFade = _CrossFade(
+      duration: still ? fade : morph,
+      out: still ? 1 : fade.inMicroseconds / morph.inMicroseconds,
+      shrinkOut: still ? 1 : shrinkFade.inMicroseconds / morph.inMicroseconds,
+      inEnd: still ? 1 : 0.75,
+      kind: kind,
+      child: child,
+    );
+    final faces = fit == null
+        ? crossFade
+        : _SizeReporter(
+            onSize: (size) => fit(size, flowing: still ? null : morph),
+            child: crossFade,
+          );
+    return TweenAnimationBuilder<BorderRadius?>(
+      tween: BorderRadiusTween(end: radius),
+      duration: still ? Duration.zero : morph,
+      curve: curve,
+      builder: (context, now, child) => DecoratedBox(
+        decoration: _shell(
+          context,
+          radius: now ?? radius,
+          aroundNotch: aroundNotch,
+        ),
+        child: ClipRRect(borderRadius: now ?? radius, child: child),
+      ),
+      child: still
+          ? faces
+          : AnimatedSize(
+              duration: morph,
+              curve: curve,
+              alignment: Alignment.topCenter,
+              child: faces,
+            ),
+    );
+  }
+}
+
+/// The face coming in fading over the one going, for [duration] even with
+/// Reduce Motion, which turns motion into fades. The face coming in is there
+/// to be pressed and read at once, and sets the size; the one going is only
+/// seen.
+class _CrossFade extends StatefulWidget {
+  const _CrossFade({
+    required this.duration,
+    required this.out,
+    required this.shrinkOut,
+    required this.inEnd,
+    required this.kind,
+    required this.child,
+  });
+
+  final Duration duration;
+
+  /// How far through [duration] the face going is gone, and the one coming
+  /// in at full strength, 0 to 1.
+  final double out;
+  final double inEnd;
+
+  /// How far through [duration] the face going is gone when the face coming
+  /// in is smaller in either direction, so the shape's edge never cuts it
+  /// near full strength.
+  final double shrinkOut;
+
+  /// Which face [child] is: a new kind fades in, the same kind changes in
+  /// place.
+  final String kind;
+  final Widget child;
+
+  @override
+  State<_CrossFade> createState() => _CrossFadeState();
+}
+
+class _CrossFadeState extends State<_CrossFade>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _fade = AnimationController(
+    vsync: this,
+    duration: widget.duration,
+    value: 1,
+    animationBehavior: AnimationBehavior.preserve,
+  )..addListener(_faded);
+  late CurvedAnimation _out;
+  late CurvedAnimation _in;
+  late Animation<double> _going;
+  Widget? _gone;
+  String? _goneKind;
+
+  /// Each face's size, by kind, as last laid out.
+  final Map<String, Size> _sizes = {};
+
+  /// Whether the face coming in is smaller than the one going.
+  bool _shrinking = false;
+
+  double get _outEnd => _shrinking ? widget.shrinkOut : widget.out;
+
+  /// Made once for each [_CrossFade.out] and [_CrossFade.inEnd], and when
+  /// the shape turns out to shrink, never on a build: each one listens to
+  /// [_fade] until it is disposed.
+  void _curves() {
+    _out = CurvedAnimation(parent: _fade, curve: Interval(0, _outEnd));
+    _in = CurvedAnimation(
+      parent: _fade,
+      curve: widget.inEnd < 1
+          ? Interval(0, widget.inEnd, curve: Curves.easeIn)
+          : Curves.linear,
+    );
+    _going = ReverseAnimation(_out);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _curves();
+  }
+
+  @override
+  void didUpdateWidget(_CrossFade oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _fade.duration = widget.duration;
+    final changed = oldWidget.kind != widget.kind;
+    if (oldWidget.out != widget.out ||
+        oldWidget.shrinkOut != widget.shrinkOut ||
+        oldWidget.inEnd != widget.inEnd ||
+        (changed && _shrinking)) {
+      _shrinking = _shrinking && !changed;
+      _remakeCurves();
+    }
+    if (!changed) return;
+    _gone = oldWidget.child;
+    _goneKind = oldWidget.kind;
+    _fade.forward(from: 0);
+  }
+
+  void _remakeCurves() {
+    _out.dispose();
+    _in.dispose();
+    _curves();
+  }
+
+  /// Keeps [kind]'s size, and once the face coming in is laid out, fades
+  /// the one going sooner if the shape is to shrink round it.
+  void _measured(String kind, Size size) {
+    _sizes[kind] = size;
+    final going = _goneKind == null ? null : _sizes[_goneKind];
+    if (!mounted || _shrinking || kind != widget.kind || going == null) return;
+    if (size.width >= going.width && size.height >= going.height) return;
+    setState(() {
+      _shrinking = true;
+      _remakeCurves();
+    });
+  }
+
+  /// The face going is let go as soon as it has faded out.
+  void _faded() {
+    if (_gone != null && _fade.value >= _outEnd) {
+      setState(() {
+        _gone = null;
+        _goneKind = null;
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _out.dispose();
+    _in.dispose();
+    _fade.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final gone = _gone;
+    final kind = widget.kind;
+    return Stack(
+      alignment: Alignment.topCenter,
+      children: [
+        if (gone != null)
+          Positioned(
+            key: ValueKey(_goneKind),
+            top: 0,
+            child: IgnorePointer(
+              child: ExcludeSemantics(
+                child: FadeTransition(opacity: _going, child: gone),
+              ),
+            ),
+          ),
+        KeyedSubtree(
+          key: ValueKey(widget.kind),
+          child: _SizeReporter(
+            onSize: (size) => _measured(kind, size),
+            child: FadeTransition(
+              opacity: _in,
+              alwaysIncludeSemantics: true,
+              child: widget.child,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _Panel extends StatelessWidget {
   const _Panel({
     required this.aroundNotch,
     required this.notchHeight,
+    this.menu = false,
     required this.child,
   });
 
   final bool aroundNotch;
   final double notchHeight;
+
+  /// Holding a menu, whose rows' highlights sit [menuInset] in from its
+  /// edges, their corners sharing its corners' centre.
+  final bool menu;
   final Widget child;
+
+  static const double radius = 24;
+  static const double notchRadius = 26;
+  static const double menuInset = 8;
 
   @override
   Widget build(BuildContext context) => Container(
     width: MeetingControlFace.width,
-    padding: EdgeInsets.fromLTRB(
-      20,
-      aroundNotch ? notchHeight + 4 : 18,
-      20,
-      20,
+    padding: menu
+        ? EdgeInsets.fromLTRB(
+            menuInset,
+            aroundNotch ? notchHeight + 4 : menuInset,
+            menuInset,
+            menuInset,
+          )
+        : EdgeInsets.fromLTRB(20, aroundNotch ? notchHeight + 4 : 18, 20, 20),
+    child: Material(
+      type: MaterialType.transparency,
+      child: _MenuCorner(
+        radius: (aroundNotch ? notchRadius : radius) - menuInset,
+        child: child,
+      ),
     ),
-    decoration: BoxDecoration(
-      color: _Ink.pill,
-      borderRadius: aroundNotch
-          ? const BorderRadius.vertical(bottom: Radius.circular(26))
-          : BorderRadius.circular(24),
-      border: aroundNotch ? null : Border.all(color: _Ink.edge, width: 0.5),
-    ),
-    child: Material(type: MaterialType.transparency, child: child),
   );
+}
+
+/// The radius a menu row's highlight takes inside a [_Panel].
+class _MenuCorner extends InheritedWidget {
+  const _MenuCorner({required this.radius, required super.child});
+
+  final double radius;
+
+  static double of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_MenuCorner>()?.radius ??
+      _Panel.radius - _Panel.menuInset;
+
+  @override
+  bool updateShouldNotify(_MenuCorner oldWidget) => radius != oldWidget.radius;
 }
 
 /// Recording around the notch: the dot and the time to its left, the level
@@ -914,12 +1326,8 @@ class _NotchWings extends StatelessWidget {
     final off = live.offTheRecord;
     final wing = off ? 124.0 : 76.0;
     final height = screen.notchHeight ?? 37;
-    return Container(
+    return SizedBox(
       height: height,
-      decoration: const BoxDecoration(
-        color: _Ink.pill,
-        borderRadius: BorderRadius.vertical(bottom: Radius.circular(14)),
-      ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -956,11 +1364,6 @@ class _SmallPill extends StatelessWidget {
     return Container(
       height: 30,
       padding: const EdgeInsets.only(left: 12, right: 14),
-      decoration: BoxDecoration(
-        color: _Ink.pill,
-        borderRadius: BorderRadius.circular(15),
-        border: Border.all(color: _Ink.edge, width: 0.5),
-      ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -1046,12 +1449,8 @@ class _SmallParts extends StatelessWidget {
   Widget build(BuildContext context) {
     final trail = this.trail;
     if (aroundNotch) {
-      return Container(
+      return SizedBox(
         height: screen.notchHeight ?? 37,
-        decoration: const BoxDecoration(
-          color: _Ink.pill,
-          borderRadius: BorderRadius.vertical(bottom: Radius.circular(14)),
-        ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -1075,11 +1474,6 @@ class _SmallParts extends StatelessWidget {
     return Container(
       height: 30,
       padding: const EdgeInsets.only(left: 12, right: 14),
-      decoration: BoxDecoration(
-        color: _Ink.pill,
-        borderRadius: BorderRadius.circular(15),
-        border: Border.all(color: _Ink.edge, width: 0.5),
-      ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -1441,10 +1835,12 @@ class _MenuItem extends StatelessWidget {
       child: ExcludeSemantics(
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(_MenuCorner.of(context)),
           child: Container(
             height: 44,
-            padding: const EdgeInsets.only(left: 6),
+            padding: const EdgeInsets.symmetric(
+              horizontal: 20 - _Panel.menuInset,
+            ),
             child: Row(
               children: [
                 KapyIcon(

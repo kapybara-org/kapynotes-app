@@ -109,6 +109,44 @@ void main() {
       source.dispose();
     });
 
+    test('for the menu bar: one on since before the span still counts, one '
+        'that has ended does not, and only the calendars it accepts are '
+        'read', () async {
+      google.byCalendar['sam@rivera.studio']!.add(
+        event(
+          workCal,
+          'workshop',
+          today.add(const Duration(hours: 6)),
+          length: const Duration(hours: 6),
+        ),
+      );
+      final source = make()..prefs.deviceCalendarsOn = true;
+      final starting = await source.readMeetings(
+        now,
+        now.add(const Duration(hours: 24)),
+      );
+      expect(starting.map((e) => e.eventId), isNot(contains('workshop')));
+      expect(apple.eventReads, 1);
+      final menuBar = await source.readMeetings(
+        now,
+        now.add(const Duration(hours: 24)),
+        running: true,
+        only: (calendar) => calendar.id != homeCal.id,
+      );
+      expect(menuBar.map((e) => e.eventId), ['workshop', 'review', 'standup']);
+      expect(
+        apple.eventReads,
+        1,
+        reason: 'a calendar left out is never read, not read and dropped',
+      );
+      expect(
+        google.windows.last,
+        CalendarWindow(now, now.add(const Duration(hours: 24))),
+        reason: 'the span read is the same',
+      );
+      source.dispose();
+    });
+
     test(
       'keeps nothing: the views still hold nothing until they read',
       () async {

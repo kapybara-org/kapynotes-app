@@ -1,10 +1,13 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
 
+import 'app_zoom.dart';
 import 'platform.dart';
 import '../ui/compact_icon_button.dart';
 import '../ui/floating_surface.dart';
+import '../ui/regular_width.dart';
 import '../ui/store_rating_scope.dart';
 import 'theme.dart';
 
@@ -35,6 +38,72 @@ class Toast {
 
   static final ValueNotifier<bool> _hidden = ValueNotifier(false);
 
+  /// Whether a toast is on screen, for what stands in a toast's place
+  /// ([ToastPlace]) to wait for it and give way to it.
+  static ValueListenable<bool> get up => _up;
+  static final ValueNotifier<bool> _up = ValueNotifier(false);
+
+  /// Where the toast keeps: above the highest of what it keeps clear of,
+  /// such as a phone's bar or the format bar, or in the room a sheet opens
+  /// for it at its foot, by that room's bottom; and on a desktop, from left
+  /// to right, the page between what it keeps beside: right of one on the
+  /// window's left, as the notes list is, and left of one on its right, as
+  /// Kapy AI's panel and a folder's Add notes are. The list slid shut keeps
+  /// it nowhere. What it keeps clear of inside what it keeps beside, as the
+  /// list's Notes and Folders switch, it keeps above only where it centres
+  /// on the window over it.
+  static ({double clear, double? room, double left, double right}) _place(
+    MediaQueryData media,
+  ) {
+    final width = media.size.width;
+    var clear = 0.0;
+    var inside = 0.0;
+    var left = 0.0;
+    var right = width;
+    for (final clearance in _clearances) {
+      final box = clearance.context.findRenderObject();
+      if (box is! RenderBox || !box.hasSize || !box.attached) continue;
+      final rect = box.localToGlobal(Offset.zero) & box.size;
+      if (clearance.widget.room) {
+        return (clear: 0, room: rect.bottom, left: 0, right: width);
+      }
+      if (clearance.widget.over) {
+        return (
+          clear: media.size.height - rect.top + 8,
+          room: null,
+          left: rect.left,
+          right: rect.right,
+        );
+      }
+      if (!clearance.widget.beside) {
+        final above = media.size.height - rect.top + 16;
+        final outer = clearance.context
+            .findAncestorStateOfType<_ToastClearanceState>();
+        if (outer == null || !outer.widget.beside) {
+          clear = math.max(clear, above);
+        } else if (outer.context.findRenderObject() case final RenderBox list
+            when list.hasSize && list.size.width > 0) {
+          inside = math.max(inside, above);
+        }
+      } else if (AppPlatform.hasPointer && rect.width > 0) {
+        if (rect.center.dx < width / 2) {
+          left = math.max(left, rect.right);
+        } else {
+          right = math.min(right, rect.left);
+        }
+      }
+    }
+    if (right - left < _minRoomBeside) {
+      return (
+        clear: math.max(clear, inside),
+        room: null,
+        left: 0,
+        right: width,
+      );
+    }
+    return (clear: clear, room: null, left: left, right: right);
+  }
+
   /// Hides the toast showing, its time paused, while [hidden]: a row's menu
   /// does while it is open, so the menu never sits under the toast nor uses
   /// up its Undo. A new toast shows, so a menu's own notice replaces it.
@@ -50,8 +119,16 @@ class Toast {
   /// Builds the toast on screen again once the frame has laid out what it
   /// keeps clear of, which has just come or gone: a clearance changes
   /// mid-build or as it goes, too soon to rebuild anything then.
-  static void _clearancesChanged() => WidgetsBinding.instance
-      .addPostFrameCallback((_) => _current?.markNeedsBuild());
+  static void _clearancesChanged() =>
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _current?.markNeedsBuild();
+        for (final place in _places) {
+          place._moved();
+        }
+      });
+
+  /// Every [ToastPlace] on screen, which moves when a toast would.
+  static final Set<_ToastPlaceState> _places = {};
 
   /// Widget tests usually call `pumpAndSettle` before inspecting a toast. A
   /// production lifetime animation would make that helper advance all the way
@@ -244,6 +321,7 @@ class Toast {
         onDisposed: () {
           if (!identical(_current, entry)) return;
           _current = null;
+          _up.value = false;
           _whenGone = null;
           // Its overlay went without [_dismiss], so its room goes once the
           // frame is done, for the next toast to open its own.
@@ -255,6 +333,7 @@ class Toast {
     );
     _current = entry;
     _currentAction = action?.$2;
+    _up.value = true;
     overlay.insert(entry);
     return generation;
   }
@@ -296,6 +375,7 @@ class Toast {
     // invisible, endlessly animating spinner.
     entry?.remove();
     _current = null;
+    _up.value = false;
     _currentAction = null;
     _room.value = 0;
     _gone();
@@ -469,59 +549,6 @@ class _ToastBodyState extends State<_ToastBody> with TickerProviderStateMixin {
     super.dispose();
   }
 
-  /// Where the toast keeps: above the highest of what it keeps clear of,
-  /// such as a phone's bar or the format bar, or in the room a sheet opens
-  /// for it at its foot, by that room's bottom; and on a desktop, from left
-  /// to right, the page between what it keeps beside: right of one on the
-  /// window's left, as the notes list is, and left of one on its right, as
-  /// Kapy AI's panel and a folder's Add notes are. The list slid shut keeps
-  /// it nowhere. What it keeps clear of inside what it keeps beside, as the
-  /// list's Notes and Folders switch, it keeps above only where it centres
-  /// on the window over it.
-  ({double clear, double? room, double left, double right}) _clear(
-    MediaQueryData media,
-  ) {
-    final width = media.size.width;
-    var clear = 0.0;
-    var inside = 0.0;
-    var left = 0.0;
-    var right = width;
-    for (final clearance in Toast._clearances) {
-      final box = clearance.context.findRenderObject();
-      if (box is! RenderBox || !box.hasSize || !box.attached) continue;
-      final rect = box.localToGlobal(Offset.zero) & box.size;
-      if (clearance.widget.room) {
-        return (clear: 0, room: rect.bottom, left: 0, right: width);
-      }
-      if (!clearance.widget.beside) {
-        final above = media.size.height - rect.top + 16;
-        final outer = clearance.context
-            .findAncestorStateOfType<_ToastClearanceState>();
-        if (outer == null || !outer.widget.beside) {
-          clear = math.max(clear, above);
-        } else if (outer.context.findRenderObject() case final RenderBox list
-            when list.hasSize && list.size.width > 0) {
-          inside = math.max(inside, above);
-        }
-      } else if (AppPlatform.hasPointer && rect.width > 0) {
-        if (rect.center.dx < width / 2) {
-          left = math.max(left, rect.right);
-        } else {
-          right = math.min(right, rect.left);
-        }
-      }
-    }
-    if (right - left < Toast._minRoomBeside) {
-      return (
-        clear: math.max(clear, inside),
-        room: null,
-        left: 0,
-        right: width,
-      );
-    }
-    return (clear: clear, room: null, left: left, right: right);
-  }
-
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
@@ -545,7 +572,7 @@ class _ToastBodyState extends State<_ToastBody> with TickerProviderStateMixin {
     );
 
     final media = MediaQuery.of(context);
-    final place = _clear(media);
+    final place = Toast._place(media);
     final (:clear, :room, :left, :right) = place;
     // What it keeps clear of was laid out a frame ago, so once this frame is,
     // a toast whose clearance moved under it, as a format bar does with the
@@ -555,7 +582,7 @@ class _ToastBodyState extends State<_ToastBody> with TickerProviderStateMixin {
       if (!mounted) return;
       final card = _card.currentContext?.size?.height;
       if (card != null) Toast._room.value = card + 16;
-      if (_clear(MediaQuery.of(context)) != place) setState(() {});
+      if (Toast._place(MediaQuery.of(context)) != place) setState(() {});
     });
     final textStyle = Theme.of(context).textTheme.bodyMedium?.copyWith(
       fontSize: AppTypeScale.body,
@@ -822,6 +849,60 @@ class _ToastBodyState extends State<_ToastBody> with TickerProviderStateMixin {
       : CustomSingleChildLayout(delegate: _InRoom(bottom), child: toast);
 }
 
+/// Sets [child] where a toast shows, centred on the page above what toasts
+/// keep clear of, for a card that stands in a toast's place inside the page
+/// rather than over it, so the keyboard reaches it: Focus mode's tip. A
+/// direct child of the window's [Stack].
+class ToastPlace extends StatefulWidget {
+  const ToastPlace({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<ToastPlace> createState() => _ToastPlaceState();
+}
+
+class _ToastPlaceState extends State<ToastPlace> {
+  @override
+  void initState() {
+    super.initState();
+    Toast._places.add(this);
+  }
+
+  @override
+  void dispose() {
+    Toast._places.remove(this);
+    super.dispose();
+  }
+
+  void _moved() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    final place = Toast._place(media);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && Toast._place(MediaQuery.of(context)) != place) {
+        setState(() {});
+      }
+    });
+    final room = place.room;
+    final foot =
+        (AppPlatform.hasPointer ? 24.0 : 16.0) +
+        math.max(media.padding.bottom, media.viewInsets.bottom);
+    return Positioned(
+      bottom: room == null
+          ? math.max(place.clear, foot)
+          : media.size.height - room + 8,
+      left: place.left + 16,
+      right: media.size.width - place.right + 16,
+      child: Center(child: widget.child),
+    );
+  }
+}
+
 /// The thin bar along a toast's foot that shows the time left, draining
 /// toward the ×. A toast leaves it out while the person has motion turned
 /// down, as one that stays for a screen reader has no time to show.
@@ -890,7 +971,8 @@ class _InRoom extends SingleChildLayoutDelegate {
 
 /// Keeps toasts above [child], such as a phone's bar and its + or the format
 /// bar over the keyboard, the highest of them on screen, while its
-/// route is the one on top, or on a desktop has a menu or a popover over it
+/// route is the one on top, or on a desktop or a tablet has a menu or a
+/// popover over it
 /// (see [ToastMenuRoute]), and the page around its navigator too when a
 /// [ToastClearanceScope] marks one. A sheet over it takes the toast back down
 /// to the bottom edge.
@@ -906,24 +988,36 @@ class _InRoom extends SingleChildLayoutDelegate {
 /// keeps above a [ToastClearance] inside [child], as the list's Notes and
 /// Folders switch. A menu or a popover over them leaves it where it is.
 ///
+/// [ToastClearance.over] keeps toasts on the panel [child] foots, above
+/// it and no wider, as a phone's notebooks sidebar does while it is open.
+///
 /// It lets go as its route starts to leave, so a toast still showing goes
 /// straight to its next place rather than follow a closing sheet.
 class ToastClearance extends StatefulWidget {
   const ToastClearance({super.key, required Widget this.child})
     : room = false,
-      beside = false;
+      beside = false,
+      over = false;
 
   const ToastClearance.room({super.key})
     : room = true,
       beside = false,
+      over = false,
       child = null;
 
   const ToastClearance.beside({super.key, required Widget this.child})
     : room = false,
-      beside = true;
+      beside = true,
+      over = false;
+
+  const ToastClearance.over({super.key, required Widget this.child})
+    : room = false,
+      beside = false,
+      over = true;
 
   final bool room;
   final bool beside;
+  final bool over;
   final Widget? child;
 
   @override
@@ -1022,17 +1116,26 @@ class ToastClearanceScope extends StatelessWidget {
   );
 }
 
-/// A menu, or a popover such as the tag list, which leaves a desktop's
-/// toasts where they are: what they keep clear of or beside keeps them
+/// A menu, or a popover such as the tag list, which leaves a desktop's or a
+/// tablet's toasts where they are: what they keep clear of or beside keeps them
 /// while one is on top. They look again after the frame whenever what is
 /// over one changes, so a dialog that a shortcut opens over it still takes
 /// them to the middle of the window, and they come back once it closes.
 mixin ToastMenuRoute<T> on PopupRoute<T> {
   static final _open = <ToastMenuRoute<Object?>>{};
 
-  /// Whether, on a desktop, a menu or a popover is the route on top.
-  static bool get _showing =>
-      AppPlatform.hasPointer && _open.any((menu) => menu.isCurrent);
+  /// Whether, on a desktop or a tablet, a menu or a popover is the route on
+  /// top.
+  static bool get _showing => _keeps && _open.any((menu) => menu.isCurrent);
+
+  /// A phone's toasts go down to the bottom edge under a menu; a computer's
+  /// and a tablet's stay above the search bar (KAP-1008).
+  static bool get _keeps {
+    if (AppPlatform.hasPointer) return true;
+    final view = WidgetsBinding.instance.platformDispatcher.views.firstOrNull;
+    return view != null &&
+        !phoneWindowOf(zoomedSizeOf(view), view.displayFeatures);
+  }
 
   static void _lookAgain() => WidgetsBinding.instance.addPostFrameCallback((_) {
     for (final clearance in _ToastClearanceState._all.toList()) {

@@ -10,6 +10,10 @@ namespace {
 constexpr char kKapyTarget[] = "application/x-kapynotes-fragment";
 constexpr char kHtmlTarget[] = "text/html";
 constexpr char kVsCodeTarget[] = "vscode-editor-data";
+// The page Chrome and other Chromium browsers copied from, as macOS and
+// Windows give it: for a pasted page's relative links, and to tell a raw
+// .md file from code.
+constexpr char kSourceUrlTarget[] = "chromium/x-source-url";
 
 enum Target : guint {
   kText = 1,
@@ -247,6 +251,9 @@ FlMethodResponse* read_clipboard() {
   }
   if (offers(targets, count, kHtmlTarget)) {
     read_string(clipboard, result, kHtmlTarget, "html");
+  }
+  if (offers(targets, count, kSourceUrlTarget)) {
+    read_string(clipboard, result, kSourceUrlTarget, "sourceUrl");
   }
   if (offers(targets, count, kKapyTarget)) {
     read_string(clipboard, result, kKapyTarget, "kapy");

@@ -131,6 +131,10 @@ class KapyIcons {
     0xE0EA,
     HugeIcons.strokeRoundedCalendarMinus02,
   );
+  static const calendarOffOutlined = KapyIconData(
+    0xE1D0,
+    HugeIcons.strokeRoundedCalendarRemove02,
+  );
   static const cameraOutlined = KapyIconData(
     0xE00D,
     HugeIcons.strokeRoundedCamera01,
@@ -280,6 +284,19 @@ class KapyIcons {
     0xE0E9,
     HugeIcons.strokeRoundedNotebook01,
   );
+
+  /// Notebooks on a computer's or tablet's rail: a closed book.
+  static const notebooksRail = KapyIconData(
+    0xE110,
+    HugeIcons.strokeRoundedBook02,
+  );
+
+  /// New notebook beside New note over the tree: a book with a plus, so the
+  /// two never read the same.
+  static const notebookAdd = KapyIconData(
+    0xE111,
+    HugeIcons.strokeRoundedBookPlus,
+  );
   static const flashAutoRounded = KapyIconData(
     0xE026,
     HugeIcons.strokeRoundedFlash,
@@ -364,6 +381,12 @@ class KapyIcons {
     0xE03A,
     HugeIcons.strokeRoundedMail01,
   );
+
+  /// ☰, which opens a phone's sidebar of notebooks.
+  static const menuRounded = KapyIconData(
+    0xE10C,
+    HugeIcons.strokeRoundedMenu01,
+  );
   static const menuOpenRounded = KapyIconData(
     0xE03B,
     HugeIcons.strokeRoundedSidebarLeft,
@@ -443,6 +466,10 @@ class KapyIcons {
   );
   static const playRounded = KapyIconData(0xE04A, HugeIcons.strokeRoundedPlay);
   static const pinOutlined = KapyIconData(0xE04C, HugeIcons.strokeRoundedPin);
+  static const pinOffOutlined = KapyIconData(
+    0xE10D,
+    HugeIcons.strokeRoundedPinOff,
+  );
   static const radioCheckedRounded = KapyIconData(
     0xE04E,
     HugeIcons.strokeRoundedRadioButton,
@@ -630,6 +657,10 @@ class KapyIcons {
     HugeIcons.strokeRoundedSunset,
   );
   static const sunOutlined = KapyIconData(0xE0ED, HugeIcons.strokeRoundedSun03);
+  static const sunriseOutlined = KapyIconData(
+    0xE1D1,
+    HugeIcons.strokeRoundedSunrise,
+  );
   static const moonOutlined = KapyIconData(
     0xE0EE,
     HugeIcons.strokeRoundedMoon02,
@@ -673,6 +704,25 @@ class KapyIcons {
   static const messageAddOutlined = KapyIconData(
     0xE0F7,
     HugeIcons.strokeRoundedMessageAdd01,
+  );
+
+  /// A chat kept, as the first talk says its words are.
+  static const chatOutlined = KapyIconData(
+    0xE10C,
+    HugeIcons.strokeRoundedBubbleChat,
+  );
+
+  /// Talking with Kapy, as a phone call is: wherever a talk starts or is
+  /// told of.
+  static const callOutlined = KapyIconData(
+    0xE10D,
+    HugeIcons.strokeRoundedCall02,
+  );
+
+  /// Hanging up: the red button that ends a talk.
+  static const callEndOutlined = KapyIconData(
+    0xE10E,
+    HugeIcons.strokeRoundedCallEnd01,
   );
   static const chatEditOutlined = KapyIconData(
     0xE0DE,
@@ -787,6 +837,13 @@ class KapyIcons {
   static const linkDeviceOutlined = KapyIconData(
     0xE109,
     HugeIcons.strokeRoundedLaptopPhoneSync,
+  );
+
+  /// Something on its way: a price being asked for, a payment being waited
+  /// on.
+  static const loadingRounded = KapyIconData(
+    0xE10C,
+    HugeIcons.strokeRoundedLoading03,
   );
 
   /// Kapy AI and the web: asking before the first search, what it searched

@@ -217,7 +217,7 @@ extension _VoiceSection on _SettingsDialogState {
             ],
           ),
           actions: [
-            TextButton(
+            QuietTextButton(
               onPressed: () => Navigator.of(context).pop(),
               child: const Text('Not now'),
             ),
@@ -1120,10 +1120,7 @@ class _ModelProgress extends StatelessWidget {
                   '${fileSize(state.totalBytes)}',
           },
           key: const ValueKey('voice-local-model-progress-line'),
-          style: TextStyle(
-            fontSize: AppPlatform.isWindows ? AppTypeScale.caption : 10.5,
-            color: palette.textSecondary,
-          ),
+          style: TextRole.meta.inColor(palette.textSecondary),
         ),
       ],
     );

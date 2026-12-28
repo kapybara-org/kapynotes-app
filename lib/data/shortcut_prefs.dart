@@ -14,6 +14,7 @@ enum ShortcutAction {
   newTask,
   newDrawing,
   showNotes,
+  showNotebooks,
   showTasks,
   showCalendar,
   showDrawings,
@@ -31,7 +32,7 @@ enum ShortcutAction {
   focusSecondPane,
   focusThirdPane,
   toggleSidebar,
-  justTheNote,
+  focusMode,
   toggleHiddenFolder,
   toggleResults,
   toggleAlwaysOnTop,
@@ -72,6 +73,7 @@ extension ShortcutActionCopy on ShortcutAction {
     ShortcutAction.newTask => 'New task',
     ShortcutAction.newDrawing => 'New drawing',
     ShortcutAction.showNotes => 'Go to Notes',
+    ShortcutAction.showNotebooks => 'Go to Notebooks',
     ShortcutAction.showTasks => 'Go to Tasks',
     ShortcutAction.showCalendar => 'Go to Calendar',
     ShortcutAction.showDrawings => 'Go to Drawings',
@@ -89,7 +91,7 @@ extension ShortcutActionCopy on ShortcutAction {
     ShortcutAction.focusSecondPane => 'Focus pane 2',
     ShortcutAction.focusThirdPane => 'Focus pane 3',
     ShortcutAction.toggleSidebar => 'Toggle notes list',
-    ShortcutAction.justTheNote => 'Just the note',
+    ShortcutAction.focusMode => 'Focus mode',
     ShortcutAction.toggleHiddenFolder => 'Show Hidden Notes',
     ShortcutAction.toggleResults => 'Toggle results',
     ShortcutAction.toggleAlwaysOnTop => 'Keep window on top',
@@ -131,6 +133,7 @@ extension ShortcutActionCopy on ShortcutAction {
     ShortcutAction.newTask => 'Add a task from anywhere',
     ShortcutAction.newDrawing => 'Start a blank drawing from anywhere',
     ShortcutAction.showNotes => 'Open your notes',
+    ShortcutAction.showNotebooks => 'Open your notebooks',
     ShortcutAction.showTasks => 'Open Tasks',
     ShortcutAction.showCalendar => 'Open Calendar',
     ShortcutAction.showDrawings => 'Open Drawings',
@@ -153,7 +156,7 @@ extension ShortcutActionCopy on ShortcutAction {
     ShortcutAction.focusSecondPane => 'Move the keyboard to the second pane',
     ShortcutAction.focusThirdPane => 'Move the keyboard to the third pane',
     ShortcutAction.toggleSidebar => 'Show or hide the notes list on the left',
-    ShortcutAction.justTheNote =>
+    ShortcutAction.focusMode =>
       'Hide everything around the note, or bring it all back',
     ShortcutAction.toggleHiddenFolder =>
       'Open Notes with the Hidden filter on, asking for the PIN or '
@@ -442,14 +445,16 @@ class ShortcutPrefs extends ChangeNotifier {
   }
 
   /// What [saved] holds for [action]. Close tab was Close pane until there
-  /// were tabs, and Next tab and Previous tab were Next note and Previous
-  /// note until they stepped through the tabs, on the same keys.
+  /// were tabs, Next tab and Previous tab were Next note and Previous note
+  /// until they stepped through the tabs, and Focus mode was Just the note
+  /// in 1.37.0, on the same keys.
   static Object? _saved(Map<Object?, Object?> saved, ShortcutAction action) =>
       saved[action.name] ??
       switch (action) {
         ShortcutAction.closeTab => saved['closePane'],
         ShortcutAction.nextTab => saved['nextNote'],
         ShortcutAction.previousTab => saved['previousNote'],
+        ShortcutAction.focusMode => saved['justTheNote'],
         _ => null,
       };
 
@@ -805,6 +810,10 @@ class ShortcutPrefs extends ChangeNotifier {
         LogicalKeyboardKey.digit6,
         PhysicalKeyboardKey.digit6,
       ),
+      ShortcutAction.showNotebooks => _section(
+        LogicalKeyboardKey.digit7,
+        PhysicalKeyboardKey.digit7,
+      ),
       // Control on both platforms, and the one pair of defaults that does not
       // follow [useMeta]. Cmd+Tab is the macOS application switcher: the window
       // server takes it before any app is told a key moved, so a Cmd default
@@ -904,7 +913,7 @@ class ShortcutPrefs extends ChangeNotifier {
       ),
       // Shift on the notes list's own key: the list, then everything around
       // the note. Every note saves itself, so no Save As is displaced.
-      ShortcutAction.justTheNote => ShortcutBinding(
+      ShortcutAction.focusMode => ShortcutBinding(
         logicalKey: LogicalKeyboardKey.keyS,
         physicalKey: PhysicalKeyboardKey.keyS,
         meta: useMeta,

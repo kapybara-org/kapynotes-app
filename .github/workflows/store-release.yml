@@ -88,6 +88,13 @@
 # What to Test. A beta takes its own version, such as 1.36.0, and its build
 # numbers come from the same sequence as releases: the calendar betas take 100
 # and up, 1.35.x stays below 100, and 1.36.0 itself goes above the last beta.
+# With ios_submit_only as well, nothing is built or uploaded: the run gives a
+# build already in App Store Connect to that group, on Linux, and still reads
+# or writes no App Store version.
+#
+# Every notes file must hold only characters the stores take
+# (packaging/store_text.py): App Store Connect refused 1.37.0's What to Test
+# for a ☰ only after the build was uploaded, so verify checks before building.
 #
 # The sign-in and calendar client IDs come from the repository secrets
 # KAPYNOTES_GOOGLE_IOS_CLIENT_ID and KAPYNOTES_MICROSOFT_CLIENT_ID (iOS) and
@@ -205,7 +212,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  FLUTTER_VERSION: '3.47.4'
+  FLUTTER_VERSION: '3.50.4'
   VERSION: ${{ inputs.version }}
   BUILD: ${{ inputs.build_number }}
   IOS_NOTES: ${{ inputs.ios_notes_file }}
@@ -243,8 +250,8 @@ jobs:
             echo "::error::ios_hold_submit needs stores set to ios"
             exit 1
           fi
-          if [ "$TESTFLIGHT" = true ] && { [ "$STORES" != ios ] || [ "$SUBMIT_ONLY" = true ] || [ "$HOLD" = true ]; }; then
-            echo "::error::ios_testflight_only needs stores set to ios, without ios_submit_only or ios_hold_submit"
+          if [ "$TESTFLIGHT" = true ] && { [ "$STORES" != ios ] || [ "$HOLD" = true ]; }; then
+            echo "::error::ios_testflight_only needs stores set to ios, without ios_hold_submit"
             exit 1
           fi
           if [ "$MANUAL" = true ] && { [ "$STORES" != ios ] || [ "$TESTFLIGHT" = true ]; }; then
@@ -300,6 +307,7 @@ jobs:
               echo "::error::$label is $chars characters; it must be 1 to $limit"
               exit 1
             fi
+            python3 packaging/store_text.py "$label" "$real" || exit 1
             echo "$label: $path, $chars characters"
           }
           if [ "$TESTFLIGHT" = true ]; then
@@ -318,6 +326,8 @@ jobs:
           python3 packaging/test_ios_entitlements.py
           python3 packaging/test_changelog_build.py
           python3 packaging/test_asc_submit.py
+          python3 packaging/test_store_text.py
+          python3 packaging/test_store_release_workflow.py
 
       # Android names the update Play offers by finding Play's version code
       # among the changelog's builds (KAP-310). If the site lists this version
@@ -462,7 +472,8 @@ jobs:
           "$RUNNER_TEMP/asc/bin/pip" install --quiet --require-hashes --only-binary=:all: \
             -r packaging/asc-requirements.txt
 
-      # On ios_submit_only, prepare's own check that the build is VALID stands in.
+      # On ios_submit_only, prepare's or testflight's own check that the build is
+      # VALID stands in.
       - name: Wait for the build to process
         if: ${{ !inputs.ios_submit_only }}
         env: &asc

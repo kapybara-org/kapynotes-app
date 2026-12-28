@@ -8,6 +8,9 @@ import 'package:kapy_notes/data/blob_store.dart';
 import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/data/note_days.dart';
+import 'package:kapy_notes/data/stamped.dart';
+import 'package:kapy_notes/data/task_index.dart';
+import 'package:kapy_notes/data/task_lines.dart';
 import 'package:kapy_notes/data/task_repeat.dart';
 import 'package:kapy_notes/mcp/mcp_library.dart';
 import 'package:kapy_notes/mcp/mcp_tools.dart';
@@ -544,6 +547,52 @@ void main() {
       expect(bag.containsKey('next'), isFalse);
     });
 
+    test('list_tasks says the day a task is due, with its time only when '
+        'it has an hour, and a repeat on a day alone says when it is next '
+        'due', () async {
+      final sunday = DateTime(2026, 12, 27);
+      TaskEntry? entry(Note note, TaskLine line) {
+        final words = note.body.substring(line.textStart, line.end).trim();
+        final base = TaskEntry(
+          id: '${note.id}:${line.textStart}',
+          noteId: note.id,
+          anchor: '1:${line.textStart}',
+          words: Stamped(words, 1),
+          addedAt: 1,
+        );
+        return switch (words) {
+          'Book taxi' => base.copyWith(
+            time: const Stamped(null, 2),
+            day: Stamped(sunday, 2),
+            repeat: Stamped(TaskRepeat.weekly(sunday), 2),
+          ),
+          'Pack bag' => base.copyWith(
+            time: Stamped(TaskTime(sunday, 9 * 60 + 5, alert: true), 2),
+          ),
+          _ => base,
+        };
+      }
+
+      final dated = McpTools(
+        McpLibrary(notes: f.notes, engine: () => f.engine, taskEntry: entry),
+      );
+      final result = await dated.call('list_tasks', {
+        'status': 'all',
+        'note_id': f.plain,
+      }, level: McpLevel.change);
+      final tasks = [
+        for (final task in result.output!['tasks']! as List)
+          task as Map<String, Object?>,
+      ];
+      final taxi = tasks.firstWhere((task) => task['text'] == 'Book taxi');
+      expect(taxi['due'], '2026-12-27');
+      expect(taxi.containsKey('time'), isFalse);
+      expect(taxi['next'], '2026-12-27');
+      final bag = tasks.firstWhere((task) => task['text'] == 'Pack bag');
+      expect(bag['due'], '2026-12-27');
+      expect(bag['time'], '09:05');
+    });
+
     test('ticking off a repeating task names its next date in the change '
         'card', () async {
       final friday = DateTime(2030, 1, 4);
@@ -728,5 +777,194 @@ void main() {
     expect(f.notes.byId(f.plain)!.isTrashed, isFalse);
     final read = await call('read_note', {'id': f.plain}, level: McpLevel.read);
     expect(read.error, isNull);
+  });
+
+  group('set_task_due gives a task a day or a time (KAP-1034)', () {
+    late McpTaskBook book;
+    late McpLibrary dated;
+    late McpTools dueTools;
+    late String taxi;
+
+    setUp(() async {
+      book = McpTaskBook();
+      dated = McpLibrary(
+        notes: f.notes,
+        engine: () => f.engine,
+        isLocked: (note) => f.locked.contains(note.id),
+        canEditShared: (note) => editable.contains(note.id),
+        taskEntry: book.entryAt,
+        saveTaskEntry: book.save,
+      );
+      dueTools = McpTools(dated);
+      final task = dated
+          .tasksIn(f.notes.byId(f.plain)!)
+          .firstWhere((task) => task.text == 'Book taxi');
+      taxi = task.id;
+      book.entryAt(task.note, task.line);
+    });
+
+    Future<McpToolResult> due(
+      Map<String, Object?> args, {
+      McpLevel level = McpLevel.change,
+    }) =>
+        dueTools.call('set_task_due', {'task_id': taxi, ...args}, level: level);
+
+    TaskEntry entry() =>
+        book.entries.values.singleWhere((each) => each.words.v == 'Book taxi');
+
+    test('sets a day alone, changes it to a time with a reminder and takes '
+        'it off the calendar, each with its own Undo', () async {
+      final day = await due({'due': '2027-01-08'});
+      expect(day.error, isNull);
+      expect((day.output!['task']! as Map)['due'], '2027-01-08');
+      expect((day.output!['task']! as Map).containsKey('time'), isFalse);
+      expect(day.activity, 'Put a task in “Trip budget” on Fri 8 Jan');
+      expect(entry().onDay, DateTime(2027, 1, 8));
+      expect(entry().time.v, isNull);
+
+      final timed = await due({
+        'due': '2027-01-08',
+        'time': '18:30',
+        'remind': true,
+      });
+      expect((timed.output!['task']! as Map)['time'], '18:30');
+      expect(
+        timed.activity,
+        'Put a task in “Trip budget” at 18:30 on Fri 8 Jan, with a reminder',
+      );
+      expect(
+        entry().time.v,
+        TaskTime(DateTime(2027, 1, 8), 18 * 60 + 30, alert: true),
+      );
+      expect(day.undo!.possible(), isFalse, reason: 'it has moved since');
+
+      final cleared = await due({'due': null});
+      expect((cleared.output!['task']! as Map).containsKey('due'), isFalse);
+      expect(cleared.activity, 'Took a task in “Trip budget” off the calendar');
+      expect(entry().placedDay, isNull);
+
+      expect(cleared.undo!.possible(), isTrue);
+      cleared.undo!.run();
+      expect(
+        entry().time.v,
+        TaskTime(DateTime(2027, 1, 8), 18 * 60 + 30, alert: true),
+      );
+      expect(cleared.undo!.possible(), isFalse);
+      timed.undo!.run();
+      expect(entry().time.v, isNull);
+      expect(entry().onDay, DateTime(2027, 1, 8));
+      day.undo!.run();
+      expect(entry().placedDay, isNull);
+    });
+
+    test('a time without a reminder rings nothing', () async {
+      await due({'due': '2027-01-08', 'time': '07:05'});
+      expect(
+        entry().time.v,
+        TaskTime(DateTime(2027, 1, 8), 7 * 60 + 5, alert: false),
+      );
+      expect(entry().time.v!.alert, isFalse);
+    });
+
+    test(
+      'a repeat moves with its new day, and goes when it has none',
+      () async {
+        final friday = DateTime(2027, 1, 1);
+        final rule = TaskRepeat.weekly(friday);
+        book.save(
+          entry().copyWith(
+            time: Stamped(TaskTime(friday, 9 * 60, alert: false), 2),
+            repeat: Stamped(rule, 2),
+            touchedAt: 2,
+          ),
+        );
+        await due({'due': '2027-01-08'});
+        expect(entry().onDay, DateTime(2027, 1, 8));
+        expect(entry().repeat.v, rule);
+        final cleared = await due({'due': null});
+        expect(entry().repeat.v, isNull);
+        cleared.undo!.run();
+        expect(entry().repeat.v, rule);
+        expect(entry().onDay, DateTime(2027, 1, 8));
+      },
+    );
+
+    test('the same day again changes nothing and offers no Undo', () async {
+      await due({'due': '2027-01-08'});
+      final again = await due({'due': '2027-01-08'});
+      expect(again.error, isNull);
+      expect(again.undo, isNull);
+      expect(again.activity, 'Left a task in “Trip budget” where it was');
+    });
+
+    test('Undo is refused once the note can no longer be changed', () async {
+      final day = await due({'due': '2027-01-08'});
+      f.notes.archive(f.plain);
+      expect(day.undo!.possible(), isFalse);
+    });
+
+    test('is refused what it can’t do, and changes nothing', () async {
+      Future<String?> refusal(Map<String, Object?> args) async {
+        final result = await due(args);
+        expect(result.output, isNull, reason: '$args');
+        return result.error;
+      }
+
+      expect(await refusal({}), 'due is required.');
+      expect(
+        await refusal({'due': null, 'time': '09:00'}),
+        'A time needs a day: give due too.',
+      );
+      expect(
+        await refusal({'due': '2027-01-08', 'remind': true}),
+        'A reminder needs a time: give time too.',
+      );
+      for (final time in ['24:00', '09:60', '9:30', 'noon']) {
+        expect(
+          await refusal({'due': '2027-01-08', 'time': time}),
+          'time is HH:MM, from 00:00 to 23:59.',
+          reason: time,
+        );
+      }
+      expect(entry().placedDay, isNull);
+      expect(
+        (await due({'due': '2027-01-08'}, level: McpLevel.read)).error,
+        contains('can only read'),
+      );
+      expect(entry().placedDay, isNull);
+    });
+
+    test('is refused for an archived, view-only or Free-locked note, and where '
+        'tasks keep no records', () async {
+      Future<String?> on(String noteId) async {
+        final id = dated.tasksIn(f.notes.byId(noteId)!).first.id;
+        return (await dueTools.call('set_task_due', {
+          'task_id': id,
+          'due': '2027-01-08',
+        }, level: McpLevel.change)).error;
+      }
+
+      expect(await on(f.archived), 'Archived notes are read-only.');
+      expect(
+        await on(f.shared),
+        'This note is shared with the person to view only.',
+      );
+      f.locked.add(f.plain);
+      expect(await on(f.plain), 'Read-only on Free.');
+      f.locked.remove(f.plain);
+      expect(
+        book.entries.values.where((each) => each.placedDay != null),
+        isEmpty,
+      );
+
+      final bare = McpTools(McpLibrary(notes: f.notes, engine: () => f.engine));
+      expect(
+        (await bare.call('set_task_due', {
+          'task_id': taxi,
+          'due': '2027-01-08',
+        }, level: McpLevel.change)).error,
+        'Tasks can’t be given a day here.',
+      );
+    });
   });
 }

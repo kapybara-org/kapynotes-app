@@ -85,6 +85,7 @@ class ChatMeta {
         recordingField: recording.toJson(),
       recapField: ?chat.recap,
       if (chat.scope case final scope?) scopeField: scope.toJson(),
+      if (chat.talk case final talk?) talkField: talk.millisecondsSinceEpoch,
     },
   );
 
@@ -110,6 +111,14 @@ class ChatMeta {
   static const String scopeField = 'scope';
 
   RecapPeriod? get scope => RecapPeriod.fromJson(extra[scopeField]);
+
+  /// A talk keeps when it began here too, as [KapyChat.talk].
+  static const String talkField = 'talk';
+
+  DateTime? get talk => switch (extra[talkField]) {
+    final int ms => DateTime.fromMillisecondsSinceEpoch(ms),
+    _ => null,
+  };
 
   Map<String, Object?>? get recap => switch (extra[recapField]) {
     final Map raw => raw.cast<String, Object?>(),

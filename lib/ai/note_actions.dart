@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import '../data/note.dart';
 import '../data/note_format.dart';
+import '../data/task_lines.dart';
 import '../mcp/mcp_library.dart';
 import '../paste/markdown_text.dart';
 import '../paste/note_text.dart';
@@ -731,7 +732,7 @@ ActOutcome applyActReply(
       lines: lines,
       counts: planned == null
           ? (added: 0, changed: 0, removed: 0, tasks: 0)
-          : _counts(planned.note.body, planned.regions),
+          : _counts(planned.note.body, planned.regions, written!.note.body),
       undo: (
         possible: () =>
             undos.isNotEmpty && undos.every((undo) => undo.possible()),
@@ -798,12 +799,13 @@ final _bareMark = RegExp(r'^[ \t]*(?:[-*+](?: \[[ xX]\])?|\d+[.)])[ \t]*$');
 
 final _box = RegExp(r'^[ \t]*(?:[☐☑]|[-*+] \[[ xX]\])?[ \t]*');
 
-ActCounts _counts(String body, List<McpRegion> regions) {
+/// [body]'s lines that [regions] change, add and take out, and how many
+/// more tasks [after], the note they make, holds: a line drawn as code is
+/// no task, whatever it starts with.
+ActCounts _counts(String body, List<McpRegion> regions, String after) {
   var added = 0;
   var changed = 0;
   var removed = 0;
-  var tasks = 0;
-  final task = RegExp(r'^[ \t]*(?:[☐☑]|[-*+] \[[ xX]\]) ', multiLine: true);
   List<String> lines(String text) =>
       text.split('\n').where((line) => line.trim().isNotEmpty).toList();
   for (final region in regions) {
@@ -814,9 +816,13 @@ ActCounts _counts(String body, List<McpRegion> regions) {
     changed += kept;
     added += after.length - kept;
     removed += before.length - kept;
-    tasks += task.allMatches(region.text).length - task.allMatches(old).length;
   }
-  return (added: added, changed: changed, removed: removed, tasks: tasks);
+  return (
+    added: added,
+    changed: changed,
+    removed: removed,
+    tasks: taskLines(after).length - taskLines(body).length,
+  );
 }
 
 /// How every answer mixes the person's notes with what the model knows,

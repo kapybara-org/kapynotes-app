@@ -13,6 +13,7 @@ enum OnboardingArt {
   appearance,
   import,
   kapyAi,
+  checkIn,
   pro,
   done,
   welcomeBack,
@@ -39,6 +40,7 @@ class OnboardingVisual extends StatefulWidget {
     OnboardingArt.appearance => 300,
     OnboardingArt.import => 1400,
     OnboardingArt.kapyAi => 1200,
+    OnboardingArt.checkIn => 1100,
     OnboardingArt.pro || OnboardingArt.done || OnboardingArt.welcomeBack => 300,
   };
 
@@ -90,6 +92,7 @@ class _OnboardingVisualState extends State<OnboardingVisual>
       OnboardingArt.appearance => _rise(_at(t, 0, 300), _MiniWindow(p)),
       OnboardingArt.import => _import(p, t),
       OnboardingArt.kapyAi => _kapyAi(p, t),
+      OnboardingArt.checkIn => _checkIn(p, t),
       OnboardingArt.done => Opacity(
         opacity: _at(t, 0, 300),
         child: _NoteCard(p, width: 320, invitation: true),
@@ -331,6 +334,93 @@ class _OnboardingVisualState extends State<OnboardingVisual>
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  /// The day's question as a notification says it, then the entry it opens
+  /// being written in.
+  Widget _checkIn(CalcPalette p, double t) {
+    const written = 'Long walk after work. The deck went out, finally.';
+    final words = written.split(' ');
+    final typed = ((t - 640) / 45).floor().clamp(0, words.length);
+    final shown = words.take(typed).join(' ');
+    final hidden = words.skip(typed).join(' ');
+    return SizedBox(
+      width: 300,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _rise(
+            _at(t, 0, 320),
+            _Card(
+              p,
+              padding: const EdgeInsets.fromLTRB(12, 12, 14, 12),
+              child: Row(
+                children: [
+                  const AppLogo(size: 32, excludeFromSemantics: true),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'Kapy Notes',
+                                style: _text(12, 16, p.textSecondary),
+                              ),
+                            ),
+                            Text('now', style: _text(12, 16, p.textTertiary)),
+                          ],
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'How was your day?',
+                          style: _text(14, 19, p.textPrimary, weight: 500),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            by: -12,
+          ),
+          const SizedBox(height: 14),
+          _rise(
+            _at(t, 380, 300),
+            _Card(
+              p,
+              padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'My day',
+                    style: handTitle(size: 17, line: 22, color: p.textPrimary),
+                  ),
+                  const SizedBox(height: 10),
+                  // Laid out whole from the first frame, the unwritten words
+                  // clear, so the writing never reflows the card.
+                  Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(text: shown),
+                        TextSpan(
+                          text: shown.isEmpty ? hidden : ' $hidden',
+                          style: const TextStyle(color: Colors.transparent),
+                        ),
+                      ],
+                    ),
+                    style: _text(13, 19, p.textPrimary),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

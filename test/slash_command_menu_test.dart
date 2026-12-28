@@ -1,6 +1,7 @@
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/core/escape_key.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/editor/slash_command_menu.dart';
@@ -94,6 +95,7 @@ List<String> _footer(WidgetTester tester) => [
 void main() {
   setUpAll(loadTestFonts);
   setUp(() {
+    EscapeKey.install();
     _menu = SlashCommandMenuController();
     _chosen.clear();
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
@@ -633,6 +635,24 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
     expect(_chosen.single.type, SlashCommandType.camera);
+    semantics.dispose();
+  });
+
+  testWidgets('one Escape closes the + menu while a highlighted icon names '
+      'itself in its tooltip', (tester) async {
+    window(tester);
+    await tester.pumpWidget(_app());
+    final semantics = tester.ensureSemantics();
+    await _open(tester, search: true, last: SlashCommandType.video);
+    expect(_highlighted(tester, _media), isTrue);
+    expect(
+      find.descendant(of: find.byType(Overlay), matching: find.text('Media')),
+      findsWidgets,
+    );
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(_menu.isVisible, isFalse);
     semantics.dispose();
   });
 

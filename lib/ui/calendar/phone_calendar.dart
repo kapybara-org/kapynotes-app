@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -38,6 +39,8 @@ class PhoneCalendar extends StatefulWidget {
     required this.actions,
     required this.now,
     this.account,
+    this.onMenu,
+    this.menuDot = false,
   });
 
   /// Which day is shown, kept by the window.
@@ -49,6 +52,11 @@ class PhoneCalendar extends StatefulWidget {
 
   /// The account's avatar, which opens Settings, at the title's end.
   final Widget? account;
+
+  /// ☰ before the title, which opens the notebooks sidebar, with Shared's
+  /// dot on it; null for none.
+  final VoidCallback? onMenu;
+  final bool menuDot;
 
   @override
   State<PhoneCalendar> createState() => _PhoneCalendarState();
@@ -131,6 +139,8 @@ class _PhoneCalendarState extends State<PhoneCalendar> {
             PhoneListTitle(
               title: 'Calendar',
               handwritten: true,
+              onMenu: widget.onMenu,
+              menuDot: widget.menuDot,
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -282,9 +292,16 @@ class _PhoneCalendarState extends State<PhoneCalendar> {
                       ),
                     CalendarTap(
                       key: ValueKey('phone-calendar-plan-${task.id}'),
-                      onTap: () => unawaited(
-                        widget.actions.when(sheet, WhenForTask(task)),
-                      ),
+                      onTap: switch (widget.actions.taskSheet) {
+                        final open? => () => open(sheet, task),
+                        null => () => unawaited(
+                          widget.actions.when(sheet, WhenForTask(task)),
+                        ),
+                      },
+                      onMenu: switch (widget.actions.taskMenu) {
+                        final menu? => (at) => menu(sheet, task, at),
+                        null => null,
+                      },
                       label: task.words,
                       radius: 0,
                       child: Padding(
@@ -311,11 +328,10 @@ class _PhoneCalendarState extends State<PhoneCalendar> {
                                     task.note.name,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: chromeStyle(
-                                      size: 13,
+                                    style: TextRole.meta.inColor(
+                                      palette.textTertiary,
                                       line: 17,
-                                      weight: AppWeight.regular,
-                                      color: palette.textTertiary,
+                                      touch: true,
                                     ),
                                   ),
                                 ],
@@ -354,43 +370,51 @@ Future<void> showCalendarDetails(
   required CalendarActions actions,
   required DateTime Function() now,
   Listenable? changes,
-}) => showCalendarSheet<void>(
-  context,
-  key: const ValueKey('phone-calendar-details'),
-  builder: (sheet) {
-    void leave(VoidCallback go) {
-      Navigator.of(sheet).pop();
-      go();
-    }
+}) async {
+  // A task opens in the Tasks page's own sheet.
+  if (pick case TaskPick(:final taskId)) {
+    final task = agenda.task(taskId);
+    if (task != null) actions.taskSheet?.call(context, task);
+    return;
+  }
+  return showCalendarSheet<void>(
+    context,
+    key: const ValueKey('phone-calendar-details'),
+    builder: (sheet) {
+      void leave(VoidCallback go) {
+        Navigator.of(sheet).pop();
+        go();
+      }
 
-    return ListenableBuilder(
-      listenable: Listenable.merge([?changes, ?source]),
-      builder: (sheet, _) => CalendarNow(
-        now: now,
-        builder: (sheet, now) => CalendarDetails(
-          pick: pick,
-          agenda: agenda,
-          events: events,
-          source: source,
+      return ListenableBuilder(
+        listenable: Listenable.merge([?changes, ?source]),
+        builder: (sheet, _) => CalendarNow(
           now: now,
-          sheet: true,
-          actions: CalendarActions(
-            openNote: (id) => leave(() => actions.openNote(id)),
-            openTask: (id) => leave(() => actions.openTask(id)),
-            openInCalendar: actions.openInCalendar,
-            setDone: actions.setDone,
-            connect: actions.connect,
-            meetingNote: (event) =>
-                leave(() => actions.meetingNote?.call(event)),
-            meetingNoteOf: actions.meetingNoteOf,
-            earlierNoteOf: actions.earlierNoteOf,
-            when: actions.when,
+          builder: (sheet, now) => CalendarDetails(
+            pick: pick,
+            agenda: agenda,
+            events: events,
+            source: source,
+            now: now,
+            sheet: true,
+            actions: CalendarActions(
+              openNote: (id) => leave(() => actions.openNote(id)),
+              openTask: (id) => leave(() => actions.openTask(id)),
+              openInCalendar: actions.openInCalendar,
+              setDone: actions.setDone,
+              connect: actions.connect,
+              meetingNote: (event) =>
+                  leave(() => actions.meetingNote?.call(event)),
+              meetingNoteOf: actions.meetingNoteOf,
+              earlierNoteOf: actions.earlierNoteOf,
+              when: actions.when,
+            ),
           ),
         ),
-      ),
-    );
-  },
-);
+      );
+    },
+  );
+}
 
 Future<T?> showCalendarSheet<T>(
   BuildContext context, {
@@ -472,11 +496,11 @@ class _MonthButton extends StatelessWidget {
                 children: [
                   Text(
                     month,
-                    style: chromeStyle(
-                      size: 14,
-                      line: 18,
+                    style: TextRole.secondary.inColor(
+                      palette.textPrimary,
                       weight: AppWeight.medium,
-                      color: palette.textPrimary,
+                      line: 18,
+                      touch: true,
                     ),
                   ),
                   KapyIcon(
@@ -519,31 +543,51 @@ class _DayCell extends StatelessWidget {
   final String? weekday;
   final bool faded;
 
+  static TextStyle _numberStyle(
+    Color color, {
+    double weight = AppWeight.semibold,
+  }) => chromeStyle(
+    size: 16,
+    line: 21,
+    weight: weight,
+    color: color,
+    tabular: true,
+  );
+
+  static TextStyle _weekdayStyle(Color color) =>
+      TextRole.label.inColor(color, touch: false);
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final weekday = this.weekday;
-    final number = Container(
-      width: 32,
-      height: 32,
-      alignment: Alignment.center,
-      decoration: today
-          ? BoxDecoration(color: palette.accentFill, shape: BoxShape.circle)
-          : null,
-      child: Text(
-        '${day.day}',
-        style: chromeStyle(
-          size: 16,
-          line: 21,
-          weight: today || picked ? AppWeight.semibold : AppWeight.medium,
-          color: today
-              ? palette.onAccent
-              : faded
-              ? palette.textTertiary
-              : palette.textPrimary,
-          tabular: true,
-        ),
-      ),
+    final scaler = MediaQuery.textScalerOf(context);
+    final number = LayoutBuilder(
+      builder: (context, box) {
+        final size = math.min(
+          box.maxWidth,
+          math.max(32.0, scaler.scale(16) / 16 * 21 + 11),
+        );
+        return Container(
+          width: size,
+          height: size,
+          alignment: Alignment.center,
+          decoration: today
+              ? BoxDecoration(color: palette.accentFill, shape: BoxShape.circle)
+              : null,
+          child: Text(
+            '${day.day}',
+            style: _numberStyle(
+              today
+                  ? palette.onAccent
+                  : faded
+                  ? palette.textTertiary
+                  : palette.textPrimary,
+              weight: today || picked ? AppWeight.semibold : AppWeight.medium,
+            ),
+          ),
+        );
+      },
     );
     return Semantics(
       button: true,
@@ -571,15 +615,7 @@ class _DayCell extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (weekday != null) ...[
-                Text(
-                  weekday,
-                  style: chromeStyle(
-                    size: 11,
-                    line: 14,
-                    weight: AppWeight.regular,
-                    color: palette.textTertiary,
-                  ),
-                ),
+                Text(weekday, style: _weekdayStyle(palette.textTertiary)),
                 const SizedBox(height: 4),
               ],
               number,
@@ -647,23 +683,53 @@ class _WeekStrip extends StatelessWidget {
       },
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-        child: Row(
-          children: [
+        child: _FittedDays(
+          weekdays: [
             for (var i = 0; i < 7; i++)
-              if (DateTime(week.year, week.month, week.day + i) case final day)
-                Expanded(
-                  child: _DayCell(
-                    day: day,
-                    weekday: shortWeekday(day),
-                    today: sameDay(day, today),
-                    picked: sameDay(day, picked),
-                    dots: List.filled(marks(day), null),
-                    onTap: () => onPick(day),
-                  ),
-                ),
+              shortWeekday(DateTime(week.year, week.month, week.day + i)),
           ],
+          child: Row(
+            children: [
+              for (var i = 0; i < 7; i++)
+                if (DateTime(week.year, week.month, week.day + i)
+                    case final day)
+                  Expanded(
+                    child: _DayCell(
+                      day: day,
+                      weekday: shortWeekday(day),
+                      today: sameDay(day, today),
+                      picked: sameDay(day, picked),
+                      dots: List.filled(marks(day), null),
+                      onTap: () => onPick(day),
+                    ),
+                  ),
+            ],
+          ),
         ),
       ),
+    ),
+  );
+}
+
+/// Seven days side by side at the reader's text size, or smaller where it
+/// would cut the widest number, or the widest of [weekdays], in a column.
+class _FittedDays extends StatelessWidget {
+  const _FittedDays({required this.weekdays, required this.child});
+
+  final List<String> weekdays;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) => MediaQuery(
+      data: MediaQuery.of(context).copyWith(
+        textScaler: calendarFitted(context, box.maxWidth / 7 - 6 - 4, [
+          ('00', _DayCell._numberStyle(const Color(0xFF000000))),
+          for (final weekday in weekdays)
+            (weekday, _DayCell._weekdayStyle(const Color(0xFF000000))),
+        ]),
+      ),
+      child: child,
     ),
   );
 }
@@ -695,44 +761,45 @@ class _Month extends StatelessWidget {
     return Padding(
       key: const ValueKey('phone-calendar-month-grid'),
       padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              for (final weekday in region.weekdays)
-                Expanded(
-                  child: Center(
-                    child: Text(
-                      shortWeekday(DateTime(2024, 1, weekday))[0],
-                      style: chromeStyle(
-                        size: 11,
-                        line: 14,
-                        weight: AppWeight.regular,
-                        color: palette.textTertiary,
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          for (var row = 0; row < days.length ~/ 7; row++)
+      child: _FittedDays(
+        weekdays: [
+          for (final weekday in region.weekdays)
+            shortWeekday(DateTime(2024, 1, weekday))[0],
+        ],
+        child: Column(
+          children: [
             Row(
               children: [
-                for (final day in days.sublist(row * 7, row * 7 + 7))
+                for (final weekday in region.weekdays)
                   Expanded(
-                    child: _DayCell(
-                      day: day,
-                      today: sameDay(day, today),
-                      picked: sameDay(day, picked),
-                      faded: day.month != month.month,
-                      dots: marks(day),
-                      onTap: () => onPick(day),
+                    child: Center(
+                      child: Text(
+                        shortWeekday(DateTime(2024, 1, weekday))[0],
+                        style: _DayCell._weekdayStyle(palette.textTertiary),
+                      ),
                     ),
                   ),
               ],
             ),
-        ],
+            const SizedBox(height: 4),
+            for (var row = 0; row < days.length ~/ 7; row++)
+              Row(
+                children: [
+                  for (final day in days.sublist(row * 7, row * 7 + 7))
+                    Expanded(
+                      child: _DayCell(
+                        day: day,
+                        today: sameDay(day, today),
+                        picked: sameDay(day, picked),
+                        faded: day.month != month.month,
+                        dots: marks(day),
+                        onTap: () => onPick(day),
+                      ),
+                    ),
+                ],
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -762,32 +829,28 @@ class _ToPlanRow extends StatelessWidget {
           onTap: onTap,
           label: 'To plan, $count',
           radius: 0,
-          child: SizedBox(
-            height: 48,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 14, 0),
+              padding: const EdgeInsets.fromLTRB(16, 4, 14, 4),
               child: Row(
                 spacing: 8,
                 children: [
                   Expanded(
                     child: Text(
                       'To plan',
-                      style: chromeStyle(
-                        size: 15,
-                        line: 20,
-                        weight: AppWeight.regular,
-                        color: palette.textPrimary,
+                      style: TextRole.body.inColor(
+                        palette.textPrimary,
+                        touch: true,
                       ),
                     ),
                   ),
                   Text(
                     '$count',
-                    style: chromeStyle(
-                      size: 13,
+                    style: TextRole.meta.inColor(
+                      palette.textTertiary,
                       line: 17,
-                      weight: AppWeight.regular,
-                      color: palette.textTertiary,
-                      tabular: true,
+                      touch: true,
                     ),
                   ),
                   KapyIcon(

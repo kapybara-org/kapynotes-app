@@ -45,6 +45,6 @@ void skipTask(BuildContext context, TasksController tasks, TaskItem item) {
     overlay,
     'Skipped to ${firstOnLabel(skipped.to)}',
     action: 'Undo',
-    onAction: () => tasks.setTime(item, skipped.from),
+    onAction: () => tasks.restorePlace(item, skipped.from),
   );
 }

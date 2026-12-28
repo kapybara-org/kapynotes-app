@@ -53,8 +53,9 @@ abstract class BillingApi {
   /// account. Called once, on signing in.
   Future<AdoptedPurchases> adopt();
 
-  /// Creates an identified RevenueCat checkout for this signed-in account.
-  Future<Uri> webCheckout();
+  /// Creates an identified RevenueCat checkout for this signed-in account,
+  /// opened on [sku].
+  Future<Uri> webCheckout({Sku sku = Sku.proLifetime});
 }
 
 class HttpBillingApi implements BillingApi {
@@ -81,8 +82,14 @@ class HttpBillingApi implements BillingApi {
       AdoptedPurchases.fromJson(await _json('POST', 'billing/adopt'));
 
   @override
-  Future<Uri> webCheckout() async {
-    final raw = (await _json('POST', 'billing/web-checkout'))['url'];
+  Future<Uri> webCheckout({Sku sku = Sku.proLifetime}) async {
+    // No body is Pro Lifetime to every server, including the ones from
+    // before a checkout could sell anything else.
+    final raw = (await _json(
+      'POST',
+      'billing/web-checkout',
+      body: sku == Sku.proLifetime ? null : {'sku': sku.id},
+    ))['url'];
     final url = raw is String ? Uri.tryParse(raw) : null;
     if (url == null || url.scheme != 'https' || url.host.isEmpty) {
       throw const SyncTransientException(
@@ -95,7 +102,11 @@ class HttpBillingApi implements BillingApi {
 
   /// The same request shape and error ladder as the speech client, so a
   /// billing failure reads like every other server failure in the app.
-  Future<Map<String, Object?>> _json(String method, String path) async {
+  Future<Map<String, Object?>> _json(
+    String method,
+    String path, {
+    Map<String, Object?>? body,
+  }) async {
     final token = await _token();
     if (token == null) throw const SyncAuthException('not signed in');
 
@@ -103,6 +114,11 @@ class HttpBillingApi implements BillingApi {
       ..headers['authorization'] = 'Bearer $token'
       ..headers['accept'] = 'application/json'
       ..headers[protocolHeader] = '$protocolVersion';
+    if (body != null) {
+      request
+        ..headers['content-type'] = 'application/json'
+        ..body = jsonEncode(body);
+    }
 
     final http.Response response;
     try {

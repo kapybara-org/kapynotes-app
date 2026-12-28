@@ -54,6 +54,18 @@ void main() {
     },
   );
 
+  test('lines of code are never offered as tasks', () {
+    expect(
+      _labels('Run this:\n```sh\n- install\n- build\n- ship\n```'),
+      isEmpty,
+    );
+    expect(_labels('Run this:\n~~~\n- install\n- build'), isEmpty);
+    expect(
+      _labels('Run this:\n```\n- install\n```\nThen:\n- call Ana\n- book'),
+      ['Save as tasks'],
+    );
+  });
+
   test("the note's own lines are not offered to that note again", () {
     const note = 'Packing\n- [ ] Rain jacket\n☐ adapter\n1. sunscreen';
     const left = 'Still to pack:\n- rain jacket\n- adapter\n- sunscreen';

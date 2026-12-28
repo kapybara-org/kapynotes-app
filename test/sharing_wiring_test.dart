@@ -10,7 +10,6 @@ import 'package:kapy_notes/core/toast.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/editor_workspace.dart';
 import 'package:kapy_notes/data/local_store.dart';
-import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/note_days.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/onboarding.dart';
@@ -28,7 +27,6 @@ import 'package:kapy_notes/sync/sync_state.dart';
 import 'package:kapy_notes/ui/editor/note_field.dart';
 import 'package:kapy_notes/ui/member_avatars.dart' show AvatarStack;
 import 'package:kapy_notes/ui/chrome_capsule.dart' show ChromeCapsule;
-import 'package:kapy_notes/ui/day_strip.dart' show DayNavigator;
 import 'package:kapy_notes/ui/note_tabs.dart' show NoteTabRow;
 import 'package:kapy_notes/ui/notes_list.dart' show NoteListRowFace, NotesShow;
 import 'package:kapy_notes/ui/phone_home_header.dart';
@@ -183,7 +181,7 @@ void main() {
   }
 
   /// Beside a window the rail switches between My notes and Shared; on a
-  /// phone the bar's Notes opens Home, and Folders' Shared tile opens Shared.
+  /// phone the bar's Notes opens Home, and the sidebar's Shared opens Shared.
   Future<void> openTab(
     WidgetTester tester,
     SidebarTab tab, {
@@ -191,10 +189,7 @@ void main() {
   }) async {
     final keys = switch ((phone, tab)) {
       (true, SidebarTab.mine) => ['bar-notes', 'home-title-notes'],
-      (true, SidebarTab.shared) => [
-        'home-title-folders',
-        'folders-shared-tile',
-      ],
+      (true, SidebarTab.shared) => ['sidebar-menu', 'sidebar-place-shared'],
       (false, SidebarTab.mine) => ['rail-notes'],
       (false, SidebarTab.shared) => ['rail-shared'],
     };
@@ -204,9 +199,9 @@ void main() {
     }
   }
 
-  final sharedTile = find.byKey(const ValueKey('folders-shared-tile'));
-  final foldersDot = find.byKey(const ValueKey('home-title-folders-dot'));
-  final barNotesDot = find.byKey(const ValueKey('bar-notes-dot'));
+  final homeTitle = find.byKey(const ValueKey('home-title-notes'));
+  final menuDot = find.byKey(const ValueKey('sidebar-menu-dot'));
+  final sharedDot = find.byKey(const ValueKey('sidebar-shared-dot'));
   bool lit(WidgetTester tester, String key) =>
       'bar-${tester.widget<PhoneSpaces>(find.byType(PhoneSpaces)).tab.name}' ==
       key;
@@ -518,10 +513,10 @@ void main() {
     await pumpApp(tester, phone: false);
 
     final avatars = find.byKey(const ValueKey('toolbar-members'));
-    // Whatever follows the avatars: the date, or the note's actions.
+    // Whatever follows the avatars: the note's actions, the date leading the
+    // row (Sanjay, 27 Dec).
     double nextLeft() =>
         [
-              find.byType(DayNavigator),
               find.ancestor(
                 of: find.byKey(const ValueKey('page-more')),
                 matching: find.byType(ChromeCapsule),
@@ -933,6 +928,8 @@ void main() {
       }
       expect(find.text('Groceries'), findsNothing);
       expect(find.text('Ideas'), findsNothing);
+      await tester.runAsync(() => account.sync!.syncNow());
+      await tester.pump(const Duration(seconds: 2));
     });
   }
 
@@ -953,7 +950,7 @@ void main() {
   });
 
   testWidgets('on a phone, a shared note opened from outside the list, by '
-      "the ask bar's search, opens on Notes' Folders heading, and Back from "
+      "the ask bar's search, opens on Notes, and Back from "
       'its page is Shared', (tester) async {
     await signIn(tester);
     await shareWithPriya(tester);
@@ -982,74 +979,33 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
   });
 
-  testWidgets("on a phone, Shared's tile names a note nobody named by its "
-      'first words', (tester) async {
-    await signIn(tester);
-    await shareWithPriya(tester, body: '${Note.untitled}\nTrip budget');
-    await pumpApp(tester, phone: true);
-    await showList(tester, phone: true);
-    await tester.tap(find.byKey(const ValueKey('home-title-folders')));
-    await tester.pumpAndSettle();
-    expect(
-      find.descendant(
-        of: sharedTile,
-        matching: find.text('Trip budget · Today'),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: sharedTile,
-        matching: find.textContaining(Note.untitled),
-      ),
-      findsNothing,
-    );
-    await tester.pump(const Duration(seconds: 2));
-  });
-
-  testWidgets('on a phone, Shared opens from its tile on Folders with '
-      "the bar's Notes still chosen, and Back goes to Folders, then Home", (
+  testWidgets('on a phone, Shared opens from the sidebar with the bar\'s '
+      'Notes still chosen and the sidebar closed, and Back goes to Notes', (
     tester,
   ) async {
     await signIn(tester);
     await shareWithPriya(tester);
     await pumpApp(tester, phone: true);
     await showList(tester, phone: true);
-    await tester.tap(find.byKey(const ValueKey('home-title-folders')));
+    await tester.tap(find.byKey(const ValueKey('sidebar-menu')));
     await tester.pumpAndSettle();
-    expect(
-      find.descendant(of: sharedTile, matching: find.text('1')),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: sharedTile,
-        matching: find.text('Trip budget · Today'),
-      ),
-      findsOneWidget,
-    );
-
-    await tester.tap(sharedTile);
+    await tester.tap(find.byKey(const ValueKey('sidebar-place-shared')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('shared-page')), findsOneWidget);
-    expect(sharedTile, findsNothing);
+    expect(find.byKey(const ValueKey('sidebar-panel')), findsNothing);
     expect(lit(tester, 'bar-notes'), isTrue);
 
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('shared-page')), findsNothing);
-    expect(sharedTile, findsOneWidget);
-    expect(lit(tester, 'bar-notes'), isTrue);
-
-    await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('home-title-notes')), findsOneWidget);
+    expect(homeTitle, findsOneWidget);
     expect(lit(tester, 'bar-notes'), isTrue);
     expect(listed(tester, 'Bank details'), isTrue);
   });
 
-  testWidgets("on a phone, Notes in the bar leaves Shared for Folders' "
-      'tree, and again for Home', (tester) async {
+  testWidgets('on a phone, Notes in the bar leaves Shared for Notes', (
+    tester,
+  ) async {
     await signIn(tester);
     await shareWithPriya(tester);
     await pumpApp(tester, phone: true);
@@ -1058,68 +1014,50 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('bar-notes')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('shared-page')), findsNothing);
-    expect(sharedTile, findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('home-title-notes')));
-    await tester.pumpAndSettle();
-    expect(sharedTile, findsNothing);
+    expect(homeTitle, findsOneWidget);
     expect(listed(tester, 'Bank details'), isTrue);
   });
 
-  testWidgets("on a phone, Shared's red dot waits on the next thing to tap, "
-      "the Folders heading on Notes and the bar's Notes elsewhere, and goes "
-      'once nothing waits', (tester) async {
+  testWidgets("on a phone, Shared's red dot sits on ☰ on every tab and on "
+      "the sidebar's Shared, and goes once nothing waits", (tester) async {
     final semantics = tester.ensureSemantics();
     await signIn(tester);
     await shareWithPriya(tester);
     await pumpApp(tester, phone: true);
     await showList(tester, phone: true);
-    expect(foldersDot, findsNothing, reason: 'nothing waits');
-    expect(barNotesDot, findsNothing, reason: 'nothing waits');
-    expect(find.bySemanticsLabel('Notebooks'), findsOneWidget);
+    final menu = find.byKey(const ValueKey('sidebar-menu'));
+    expect(menuDot, findsNothing, reason: 'nothing waits');
+    expect(tester.getSemantics(menu).label.trim(), 'Notebooks');
 
     final token = await priyaInvites(tester);
     await tester.pumpAndSettle();
-    expect(foldersDot, findsOneWidget);
-    expect(barNotesDot, findsNothing, reason: 'one dot at a time');
+    expect(menuDot, findsOneWidget);
     expect(
-      (tester.widget<Container>(foldersDot).decoration! as BoxDecoration).color,
+      (tester.widget<Container>(menuDot).decoration! as BoxDecoration).color,
       waitingMarker,
     );
-    expect(tester.getSize(foldersDot), const Size.square(7));
-    expect(find.bySemanticsLabel('Notebooks, new in Shared'), findsOneWidget);
+    expect(tester.getSemantics(menu).label.trim(), 'Notebooks, new in Shared');
 
     final calendar = find.byKey(const ValueKey('bar-calendar'));
     if (calendar.evaluate().isNotEmpty) {
       await tester.tap(calendar);
       await tester.pumpAndSettle();
-      expect(barNotesDot, findsOneWidget);
-      expect(foldersDot, findsNothing, reason: 'one dot at a time');
-      expect(
-        (tester.widget<Container>(barNotesDot).decoration! as BoxDecoration)
-            .color,
-        waitingMarker,
-      );
-      expect(tester.getSize(barNotesDot), const Size.square(6));
+      expect(menuDot, findsOneWidget, reason: "Calendar's ☰ has it too");
       await tester.tap(find.byKey(const ValueKey('bar-notes')));
       await tester.pumpAndSettle();
-      expect(foldersDot, findsOneWidget);
-      expect(barNotesDot, findsNothing);
     }
 
-    await tester.tap(find.byKey(const ValueKey('home-title-folders')));
+    await tester.tap(find.byKey(const ValueKey('sidebar-menu')));
     await tester.pumpAndSettle();
-    expect(foldersDot, findsNothing, reason: "Shared's tile has it now");
-    expect(barNotesDot, findsNothing);
-    final badge = find.byKey(const ValueKey('folders-shared-invitations'));
-    expect(find.descendant(of: badge, matching: find.text('1')), findsOne);
+    expect(sharedDot, findsOneWidget);
 
     await tester.runAsync(() async {
       await account.sharing!.declineInvite(token);
       await account.sharing!.refresh();
     });
     await tester.pumpAndSettle();
-    expect(foldersDot, findsNothing);
-    expect(badge, findsNothing);
+    expect(sharedDot, findsNothing);
+    expect(menuDot, findsNothing);
     semantics.dispose();
     await tester.pump(const Duration(seconds: 2));
   });
@@ -1231,7 +1169,7 @@ void main() {
   });
 
   testWidgets('on an iPhone, a swipe in from the left edge takes Shared '
-      'back to Folders', (tester) async {
+      'back to Notes', (tester) async {
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
     await signIn(tester);
@@ -1247,11 +1185,11 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('shared-page')), findsNothing);
-    expect(sharedTile, findsOneWidget);
+    expect(homeTitle, findsOneWidget);
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   testWidgets('on a phone, Shared is a page whose arrow goes back to '
-      'Folders', (tester) async {
+      'Notes', (tester) async {
     await signIn(tester);
     await shareWithPriya(tester);
     await pumpApp(tester, phone: true);
@@ -1265,7 +1203,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('page-back')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('shared-page')), findsNothing);
-    expect(sharedTile, findsOneWidget);
+    expect(homeTitle, findsOneWidget);
     expect(lit(tester, 'bar-notes'), isTrue);
   });
 

@@ -100,6 +100,10 @@ abstract interface class KapyHost {
   /// Gives the open task [words] in the note [noteId] [time], as When does.
   /// False when there's no such task, or no tasks here to time.
   Future<bool> timeTask(String noteId, String words, TaskTime time);
+
+  /// Puts the open task [words] in the note [noteId] on [day] with no hour.
+  /// False when there's no such task, or no tasks here to place.
+  Future<bool> dayTask(String noteId, String words, DateTime day);
 }
 
 /// An action as Kapy AI offers it to a model: its name, and what it does
@@ -176,7 +180,15 @@ List<KapyActionSpec> kapyActionSpecs({
     ),
     (
       name: 'add_task',
-      about: 'Adds a task at the end of a note. {$_note, "text": string}',
+      about:
+          'Adds a task at the end of a note, with its date and time when the '
+          'person gives one. {$_note, "text": the task in a few words with no '
+          'date in it, "when": {"words": the person\'s own words for the date '
+          'and time, copied exactly from their question, "date": '
+          '"YYYY-MM-DD", "time": "HH:MM" or null} or null}. A day alone is '
+          'enough: when they give no clock time, set "time" to null and never '
+          'ask for one. The app puts the task on that day, or at 9:00 when '
+          'they ask to be reminded.',
     ),
     (name: taskNoteAction, about: taskNoteAbout),
     (
@@ -324,7 +336,8 @@ class KapyActionsDone {
 
 /// What [takeKapyActions] needs to make a note from what the person sent:
 /// their own words, the moment they asked, whether new notes are Markdown,
-/// and the files they attached, by name and as a note holds them.
+/// and the files they attached, by name and as a note holds them. [talk]
+/// when they said it out loud, in a talk with Kapy AI.
 typedef KapyAsked = ({
   String question,
   DateTime now,
@@ -332,6 +345,8 @@ typedef KapyAsked = ({
   List<String> files,
   Future<List<NoteAttachmentRef>> Function() media,
   TimeTask? timeTask,
+  DayTask? dayTask,
+  bool talk,
 });
 
 /// Takes [actions] for Kapy AI, in order, through the same tools connected
@@ -374,6 +389,8 @@ Future<KapyActionsDone> takeKapyActions(
           files: asked.files,
           markdownNote: asked.markdownNote,
           timeTask: asked.timeTask,
+          dayTask: asked.dayTask,
+          talk: asked.talk,
         );
         made = (note: note.note, task: note.task);
         undos.add(note.undo);
@@ -385,6 +402,7 @@ Future<KapyActionsDone> takeKapyActions(
         library: library,
         host: host,
         within: within,
+        asked: asked,
       )) {
         case _Done(:final line, :final undo):
           done.add(line);
@@ -403,6 +421,44 @@ Future<KapyActionsDone> takeKapyActions(
     made: made,
     undo: McpLibrary.both(undos),
   );
+}
+
+/// Adds the task [words] to [note], and gives it the day and time [when]
+/// names in the person's own words, as [makeTaskNote] does: a day alone
+/// puts it on that day with no hour, or at 9:00 with Remind me on when they
+/// asked to be reminded. Without [asked] or a way to place it, or once that
+/// time has gone, the date goes in the task's words.
+Future<_Taken> _addTask(
+  Note note,
+  String words,
+  Object? when, {
+  required Future<_Taken> Function(String, Map<String, Object?>) run,
+  required KapyAsked? asked,
+}) async {
+  final read = asked == null
+      ? null
+      : taskWhenOf(when, asked.question, asked.now, talk: asked.talk).when;
+  final timeTask = asked?.timeTask;
+  final dayTask = asked?.dayTask;
+  final (:at, gone: _, :timed, :onDay) = read == null
+      ? (at: null, gone: false, timed: false, onDay: false)
+      : taskTiming(
+          read,
+          asked!.now,
+          canTime: timeTask != null,
+          canDay: dayTask != null,
+          reminds: asksToBeReminded(asked.question),
+        );
+  final added = await run('add_task', {
+    'note_id': note.id,
+    'text': at == null || timed || onDay ? words : '$words · ${at.label}',
+  });
+  if (timed) {
+    await timeTask!(note.id, words, TaskTime(at!.day, at.minute!, alert: true));
+  } else if (onDay) {
+    await dayTask!(note.id, words, at!.day);
+  }
+  return added;
 }
 
 sealed class _Taken {
@@ -428,6 +484,7 @@ Future<_Taken> _take(
   required McpLibrary library,
   required KapyHost? host,
   required Set<String>? within,
+  required KapyAsked? asked,
 }) async {
   final input = action.input;
   Note note({bool deleted = false}) =>
@@ -508,10 +565,13 @@ Future<_Taken> _take(
         ],
       });
     case 'add_task':
-      return run('add_task', {
-        'note_id': note().id,
-        'text': _text(input, 'text'),
-      });
+      return _addTask(
+        note(),
+        _text(input, 'text'),
+        input['when'],
+        run: run,
+        asked: asked,
+      );
     case 'tick_task':
       return run('set_task_done', {
         'task_id': _taskNamed(library, input, within: within).id,

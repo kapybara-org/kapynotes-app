@@ -4,6 +4,8 @@ import 'package:file_selector/file_selector.dart' show XFile;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../billing/billing.dart';
+import '../../billing/entitlements.dart';
 import '../../core/keyring.dart';
 import '../../core/platform.dart';
 import '../../core/text_file_export.dart';
@@ -18,6 +20,7 @@ import '../../sync/key_bundle.dart';
 import '../../sync/link_api.dart' show cleanLinkName;
 import '../../sync/recovery_key.dart';
 import '../../sync/sync_service.dart';
+import '../billing/pro_sheet.dart' show buyAndSay;
 import '../billing/trial_offer.dart';
 import '../editor/editor_context_menu.dart';
 import '../link/link_join.dart' show showJoinLink;
@@ -26,6 +29,7 @@ import '../pro_crown.dart';
 import '../profile_avatar.dart';
 import '../settings_rows.dart';
 import '../spaces_rail.dart' show SignedOutFace;
+import 'device_places.dart';
 import 'encryption_pane.dart';
 import 'provider_buttons.dart';
 import 'recovery_key_dialog.dart';
@@ -83,11 +87,10 @@ class SyncPane extends StatelessWidget {
           title: "You're not signed in",
           line:
               account.signedOutReason ??
-              (wasSignedIn
-                  ? 'New changes are only on this device. Sign in again to '
-                        'keep them on every device.'
-                  : 'Notes are only on this device. Sign in to keep them on '
-                        'every device, encrypted.'),
+              signedOutLine(
+                wasSignedIn: wasSignedIn,
+                limited: account.planTerms?.devicePlaces != null,
+              ),
         ),
         AccountState.needsProfile => _ProfileSetup(account: account),
         AccountState.needsPassphrase => _PassphraseForm(
@@ -114,6 +117,17 @@ class SyncPane extends StatelessWidget {
 }
 
 /// "this Mac", "this PC", "this iPhone": the device a sentence is shown on.
+/// What Account & sync says while nobody is signed in. Once the server
+/// limits devices it promises "your other devices", not every one.
+String signedOutLine({required bool wasSignedIn, required bool limited}) {
+  final where = limited ? 'your other devices' : 'every device';
+  return wasSignedIn
+      ? 'New changes are only on this device. Sign in again to keep them on '
+            '$where.'
+      : 'Notes are only on this device. Sign in to keep them on $where, '
+            'encrypted.';
+}
+
 String get _thisDevice =>
     'this ${AppPlatform.isWindows ? 'PC' : thisDeviceWord}';
 
@@ -174,11 +188,9 @@ class _Hero extends StatelessWidget {
               child: Text(
                 line,
                 textAlign: TextAlign.center,
-                style: chromeStyle(
-                  size: 13,
-                  line: 18,
-                  weight: AppWeight.regular,
-                  color: palette.textTertiary,
+                style: TextRole.body.inColor(
+                  palette.textTertiary,
+                  touch: false,
                 ),
               ),
             ),
@@ -1663,12 +1675,38 @@ class _ReadyState extends State<_Ready> {
   List<SyncDevice>? _devices;
 
   Account get account => widget.account;
+  Billing? _billing;
+
+  /// The places last heard, so the list is read again when they change.
+  DevicePlaces? _places;
 
   @override
   void initState() {
     super.initState();
+    _billing = account.billing?..addListener(_onBilling);
+    _places = _billing?.devicePlaces;
     unawaited(_loadDevices());
   }
+
+  @override
+  void dispose() {
+    _billing?.removeListener(_onBilling);
+    super.dispose();
+  }
+
+  /// A device signed out elsewhere, one more bought, a refund: which devices
+  /// hold a place is read again.
+  void _onBilling() {
+    if (!mounted) return;
+    final places = _billing?.devicePlaces;
+    if (places != _places) {
+      _places = places;
+      unawaited(_loadDevices());
+    }
+    setState(() {});
+  }
+
+  bool get _waiting => _billing?.deviceWaiting ?? false;
 
   Future<void> _loadDevices() async {
     final devices = await account.devices();
@@ -1711,6 +1749,11 @@ class _ReadyState extends State<_Ready> {
         // keeps the one shown, less the device just signed out.
         final fresh = await account.devices();
         if (mounted && fresh != null) setState(() => _devices = fresh);
+        // A place it held goes to the device that waited longest, perhaps
+        // this one.
+        if (_billing case final billing? when billing.devicePlaces != null) {
+          unawaited(billing.placesMayHaveChanged());
+        }
       case SignOutElsewhere.sessionEnded:
         progress.error("This device's session has ended. Sign in again.");
       case SignOutElsewhere.failed:
@@ -1719,6 +1762,8 @@ class _ReadyState extends State<_Ready> {
   }
 
   bool get _paused => account.sync?.personalNeedsPro ?? false;
+
+  static const _notYet = 'Not syncing yet';
 
   /// Where sync stands, said after "Sync": Just now, Syncing…, Offline.
   String get _syncStatus => switch (account.sync?.status) {
@@ -1735,7 +1780,9 @@ class _ReadyState extends State<_Ready> {
   };
 
   /// The same, for the chip under the name.
-  String get _chip => _paused
+  String get _chip => _waiting
+      ? _notYet
+      : _paused
       ? 'Sync paused'
       : switch (account.sync?.status) {
           SyncStatus.syncing ||
@@ -1804,6 +1851,28 @@ class _ReadyState extends State<_Ready> {
     final pointer = AppPlatform.hasPointer;
     final devices = _devices;
     final gap = SizedBox(height: SettingsMetrics.groupGap);
+    final billing = _billing;
+    final waiting = _waiting;
+    // A computer gives the choice in this pane, where signing in happened,
+    // until Not now puts it away for the card.
+    if (billing != null &&
+        waiting &&
+        AppPlatform.isDesktop &&
+        !deviceChoiceSetAside(account)) {
+      return DeviceChoice(
+        key: const ValueKey('pane-device-choice'),
+        account: account,
+        billing: billing,
+        dismissLabel: 'Not now',
+        onDismiss: () => setState(() => setDeviceChoiceAside(account)),
+      );
+    }
+    final quiet = _paused || waiting;
+    final syncValue = waiting
+        ? _notYet
+        : _paused
+        ? 'Paused'
+        : _syncStatus;
     final syncNow = SettingsRowButton(
       key: const ValueKey('sync-now'),
       label: 'Sync now',
@@ -1832,6 +1901,7 @@ class _ReadyState extends State<_Ready> {
           ),
         if (!KeyringStatus.instance.available)
           const SettingsNote(KeyringNotice.syncing),
+        if (billing != null && waiting) ...[gap, WaitingCard(billing: billing)],
         for (final group in widget.middle) ...[gap, group],
         gap,
         const SettingsLabel('Sync'),
@@ -1841,8 +1911,8 @@ class _ReadyState extends State<_Ready> {
               SettingsRow(
                 key: const ValueKey('sync-status'),
                 title: 'Sync',
-                subtitle: _paused ? 'Paused' : _syncStatus,
-                trailing: _paused ? null : syncNow,
+                subtitle: syncValue,
+                trailing: quiet ? null : syncNow,
               )
             else
               SettingsRow(
@@ -1853,12 +1923,9 @@ class _ReadyState extends State<_Ready> {
                   children: [
                     ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 260),
-                      child: SettingsValue(
-                        _paused ? 'Paused' : _syncStatus,
-                        chevron: false,
-                      ),
+                      child: SettingsValue(syncValue, chevron: false),
                     ),
-                    if (!_paused) ...[const SizedBox(width: 10), syncNow],
+                    if (!quiet) ...[const SizedBox(width: 10), syncNow],
                   ],
                 ),
               ),
@@ -1872,6 +1939,7 @@ class _ReadyState extends State<_Ready> {
             devices: devices ?? const [],
             onLink: widget.onLinkDevice,
             onSignOut: (device) => unawaited(_signOutDevice(device)),
+            billing: billing,
           ),
         ],
         if (widget.onSecurity case final open?) ...[
@@ -2073,12 +2141,7 @@ class _RemoveNotesField extends StatelessWidget {
                   Expanded(
                     child: Text(
                       'Also remove my notes from it',
-                      style: chromeStyle(
-                        size: touch ? 15 : 13,
-                        line: touch ? 21 : 19,
-                        weight: AppWeight.regular,
-                        color: palette.textPrimary,
-                      ),
+                      style: TextRole.body.style(palette),
                     ),
                   ),
                 ],
@@ -2093,12 +2156,7 @@ class _RemoveNotesField extends StatelessWidget {
               'hasn’t synced yet is lost. If it has an older version of Kapy '
               'Notes, it’s only signed out and keeps its notes.',
               key: const ValueKey('device-remove-notes-note'),
-              style: chromeStyle(
-                size: touch ? 13 : 12,
-                line: touch ? 18 : 16,
-                weight: AppWeight.regular,
-                color: palette.textSecondary,
-              ),
+              style: TextRole.meta.inColor(palette.textSecondary),
             ),
           ],
         ],
@@ -2117,9 +2175,15 @@ class DevicesGroup extends StatelessWidget {
     this.now,
     this.onLink,
     this.onSignOut,
+    this.billing,
   });
 
   final List<SyncDevice> devices;
+
+  /// The account's places, for the count, Add a device and the note under
+  /// the group. Null, or with nothing limiting devices, the group is as it
+  /// was before the limit.
+  final Billing? billing;
 
   /// Link a device, the group's first row. Null leaves it out.
   final VoidCallback? onLink;
@@ -2138,31 +2202,104 @@ class DevicesGroup extends StatelessWidget {
   final DateTime? now;
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      const SettingsLabel('Devices'),
-      SettingsGroup(
-        children: [
-          if (onLink case final link?)
-            SettingsRow(
-              key: const ValueKey('devices-link'),
-              leading: const RowMark(KapyIcons.linkDeviceOutlined),
-              title: 'Link a device',
-              trailing: const SettingsValue(''),
-              onTap: link,
-            ),
-          for (final (index, device) in devices.indexed)
-            _row(context, index, device),
-        ],
-      ),
-    ],
-  );
+  Widget build(BuildContext context) {
+    final billing = this.billing;
+    final words = billing == null ? null : devicePlaceWords(billing);
+    final places = words?.places;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SettingsLabel(
+          'Devices',
+          action: places?.places == null
+              ? null
+              : PlacesCount(used: places!.used, places: places.places),
+        ),
+        SettingsGroup(
+          children: [
+            if (onLink case final link?)
+              SettingsRow(
+                key: const ValueKey('devices-link'),
+                leading: const RowMark(KapyIcons.linkDeviceOutlined),
+                title: 'Link a device',
+                trailing: const SettingsValue(''),
+                onTap: link,
+              ),
+            for (final (index, device) in devices.indexed)
+              _row(context, index, device, waiting: places?.waiting ?? false),
+            if (billing != null &&
+                places != null &&
+                places.places != null &&
+                !places.waiting &&
+                billing.canAddDevice)
+              if (billing.devicePrice case final price?)
+                _addRow(context, billing, places.places!, price),
+          ],
+        ),
+        if (words != null) SettingsNote(words.footer),
+      ],
+    );
+  }
 
-  Widget _row(BuildContext context, int index, SyncDevice device) {
+  /// Room for one more device, bought ahead: the store's price as the button
+  /// on a phone, and on a computer "Add for US$10", which opens checkout in
+  /// the browser.
+  Widget _addRow(
+    BuildContext context,
+    Billing billing,
+    int places,
+    String price,
+  ) {
+    final palette = context.palette;
+    final touch = !AppPlatform.hasPointer;
+    final onAdd = billing.activity == BillingActivity.idle
+        ? () => unawaited(
+            buyAndSay(context, billing, Sku.device1, inSheet: false),
+          )
+        : null;
+    final busy = billing.activeSku == Sku.device1;
+    return SettingsRow(
+      key: const ValueKey('devices-add'),
+      leading: SizedBox(
+        width: touch ? 30 : 26,
+        child: KapyIcon(
+          KapyIcons.addRounded,
+          size: touch ? 18 : 16,
+          color: palette.accentText,
+        ),
+      ),
+      title: 'Add a device',
+      subtitle: busy && touch
+          ? 'Waiting…'
+          : AppPlatform.isDesktop
+          ? 'For a ${ordinal(places + 1)} device, paid once in your browser'
+          : 'For a ${ordinal(places + 1)} device, paid once',
+      trailing: Semantics(
+        label: 'Add a device, $price',
+        excludeSemantics: true,
+        button: true,
+        child: SettingsRowButton(
+          key: const ValueKey('devices-add-buy'),
+          label: AppPlatform.isDesktop ? 'Add for $price' : price,
+          onPressed: onAdd,
+          padded: touch,
+        ),
+      ),
+    );
+  }
+
+  Widget _row(
+    BuildContext context,
+    int index,
+    SyncDevice device, {
+    bool waiting = false,
+  }) {
     final seen = SettingsValue(
       device.current
-          ? 'This ${AppPlatform.isWindows ? 'PC' : thisDeviceWord}'
+          ? [
+              'This ${AppPlatform.isWindows ? 'PC' : thisDeviceWord}',
+              if (waiting) 'Not syncing yet',
+            ].join(' · ')
           : seenAgo(device.lastSeenAt, now: now),
       chevron: false,
     );
@@ -2174,12 +2311,17 @@ class DevicesGroup extends StatelessWidget {
     final touch = !AppPlatform.hasPointer;
     final under =
         offered && (touch || MediaQuery.textScalerOf(context).scale(10) > 15);
+    // This device, waiting, says so under its name on a phone: the words
+    // are too long for the end of the row.
+    final waitingUnder = device.current && waiting && touch;
     return SettingsRow(
       key: ValueKey('device-$index'),
-      leading: RowMark(_markFor(device.platform)),
+      leading: RowMark(markFor(device.platform)),
       title: nameOf(device),
-      subtitle: under ? seen.label : null,
-      trailing: !offered
+      subtitle: under || waitingUnder ? seen.label : null,
+      trailing: waitingUnder
+          ? null
+          : !offered
           ? seen
           : Row(
               mainAxisSize: MainAxisSize.min,
@@ -2196,7 +2338,8 @@ class DevicesGroup extends StatelessWidget {
     );
   }
 
-  static KapyIconData _markFor(String? platform) => switch (platform) {
+  /// A device's mark: a laptop for a Mac, a phone, else a computer.
+  static KapyIconData markFor(String? platform) => switch (platform) {
     'macos' => KapyIcons.laptopOutlined,
     'ios' || 'android' => KapyIcons.smartPhoneOutlined,
     _ => KapyIcons.computerOutlined,

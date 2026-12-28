@@ -603,4 +603,234 @@ void main() {
       },
     );
   });
+  group('a day with no hour', () {
+    final friday = DateTime(2026, 11, 20);
+    final saturday = DateTime(2026, 11, 21);
+    final four = TaskTime(friday, 16 * 60, alert: true);
+
+    Future<TaskItem> taskIn(String body) async {
+      final note = notes.create(body: body);
+      await tasks.reconcileNow();
+      later();
+      return tasks.read().open.singleWhere((i) => i.note.id == note.id);
+    }
+
+    TaskEntry entryOf(TaskItem item) => tasks.index.byId(item.id)!;
+
+    test('setDay puts it on the day with no hour, and null takes it off '
+        'the calendar; Undo puts back each', () async {
+      final item = await taskIn('Home\n☐ Water the plants');
+      final none = tasks.placeOf(item)!;
+      tasks.setDay(item, DateTime(2026, 11, 20, 15, 30));
+      expect(entryOf(item).onDay, friday);
+      expect(entryOf(item).time.v, isNull);
+      expect(entryOf(item).due, (day: friday, time: null));
+      expect(none, const TaskPlace());
+
+      later();
+      final onFriday = tasks.placeOf(item)!;
+      expect(onFriday.day, friday);
+      tasks.setDay(item, null);
+      expect(entryOf(item).placedDay, isNull);
+      expect(entryOf(item).day.v, isNull);
+
+      later();
+      tasks.restorePlace(item, onFriday);
+      expect(entryOf(item).onDay, friday);
+      later();
+      tasks.restorePlace(item, none);
+      expect(entryOf(item).placedDay, isNull);
+    });
+
+    test('removeTime keeps it on its day with its repeat, and Undo gives '
+        'the hour back with its alert', () async {
+      final item = await taskIn('Team\n☐ Send the report');
+      tasks.setWhen(item, four, repeat: TaskRepeat.weekly(friday));
+      later();
+      final timed = tasks.placeOf(item)!;
+      tasks.removeTime(item);
+      expect(entryOf(item).time.v, isNull);
+      expect(entryOf(item).onDay, friday);
+      expect(entryOf(item).repeating, TaskRepeat.weekly(friday));
+      final dayOnly = entryOf(item);
+      tasks.removeTime(item);
+      expect(entryOf(item), dayOnly);
+
+      later();
+      tasks.restorePlace(item, timed);
+      expect(entryOf(item).time.v, four);
+      expect(entryOf(item).onDay, isNull);
+      expect(entryOf(item).repeating, TaskRepeat.weekly(friday));
+    });
+
+    test('moveToDay keeps the hour and alert of a timed task, and a task '
+        'with only a day stays without one', () async {
+      final timed = await taskIn('Team\n☐ Send the report');
+      tasks.setTime(timed, four);
+      later();
+      final was = tasks.placeOf(timed)!;
+      tasks.moveToDay(timed, saturday);
+      expect(entryOf(timed).time.v, TaskTime(saturday, 16 * 60, alert: true));
+      later();
+      tasks.restorePlace(timed, was);
+      expect(entryOf(timed).time.v, four);
+
+      final dayOnly = await taskIn('Home\n☐ Water the plants');
+      tasks.setDay(dayOnly, friday);
+      later();
+      final before = tasks.placeOf(dayOnly)!;
+      tasks.moveToDay(dayOnly, saturday);
+      expect(entryOf(dayOnly).onDay, saturday);
+      expect(entryOf(dayOnly).time.v, isNull);
+      later();
+      tasks.restorePlace(dayOnly, before);
+      expect(entryOf(dayOnly).onDay, friday);
+    });
+
+    test('setTime gives a task on a day an hour and clears the day; null '
+        'takes it off the calendar, repeat and all', () async {
+      final item = await taskIn('Home\n☐ Water the plants');
+      tasks.setDay(item, friday, repeat: TaskRepeat.daily(friday));
+      expect(entryOf(item).repeating, TaskRepeat.daily(friday));
+      later();
+      final onDay = tasks.placeOf(item)!;
+      tasks.setTime(item, four);
+      expect(entryOf(item).time.v, four);
+      expect(entryOf(item).day.v, isNull);
+      expect(entryOf(item).repeating, TaskRepeat.daily(friday));
+      later();
+      tasks.restorePlace(item, onDay);
+      expect(entryOf(item).onDay, friday);
+      expect(entryOf(item).time.v, isNull);
+
+      later();
+      tasks.setTime(item, null);
+      expect(entryOf(item).placedDay, isNull);
+      expect(entryOf(item).day.v, isNull);
+      expect(entryOf(item).repeat.v, isNull);
+    });
+
+    test('Undo of a task with no date whose old day no longer counts '
+        'leaves it with no date, even merged with the record from '
+        'before', () async {
+      final item = await taskIn('Home\n☐ Water the plants');
+      final at = clock.millisecondsSinceEpoch;
+      tasks.index.update(
+        entryOf(
+          item,
+        ).copyWith(time: Stamped(null, at), day: Stamped(friday, at - 1)),
+      );
+      final stale = entryOf(item);
+      final before = tasks.placeOf(item)!;
+      expect(before, const TaskPlace());
+      later();
+      tasks.setDay(item, saturday);
+      later();
+      tasks.restorePlace(item, before);
+      expect(entryOf(item).placedDay, isNull);
+      expect(entryOf(item).merge(stale).placedDay, isNull);
+      expect(stale.merge(entryOf(item)).placedDay, isNull);
+    });
+
+    test('Undo of a time given to a task that never had a day writes no '
+        'day', () async {
+      final item = await taskIn('Home\n☐ Water the plants');
+      final before = tasks.placeOf(item)!;
+      tasks.setTime(item, four);
+      later();
+      tasks.restorePlace(item, before);
+      expect(entryOf(item).placedDay, isNull);
+      expect(entryOf(item).toPayload().keys, isNot(contains('day')));
+    });
+
+    test('setDay with keepRepeat off takes the repeat given, none for one '
+        'day', () async {
+      final item = await taskIn('Home\n☐ Water the plants');
+      tasks.setDay(item, friday, repeat: TaskRepeat.daily(friday));
+      later();
+      tasks.setDay(item, saturday, keepRepeat: false);
+      expect(entryOf(item).onDay, saturday);
+      expect(entryOf(item).repeat.v, isNull);
+    });
+
+    test('a task added with a day and no time sits on that day', () async {
+      final id = await tasks.add('Pay rent', day: friday);
+      expect(tasks.index.byId(id!)!.onDay, friday);
+      expect(tasks.index.byId(id)!.time.v, isNull);
+    });
+
+    group('repeating', () {
+      Future<TaskItem> daily(String body, {DateTime? on}) async {
+        final item = await taskIn(body);
+        final day = on ?? friday;
+        tasks.setDay(item, day, repeat: TaskRepeat.daily(day));
+        later();
+        return tasks.read().open.singleWhere((i) => i.id == item.id);
+      }
+
+      test(
+        'a tick moves the day on with no hour, and Undo puts it back',
+        () async {
+          final item = await daily('Home\n☐ Water the plants');
+          final tick = await tasks.tickRepeat(item);
+          expect(tick!.day, friday);
+          expect(tick.next, saturday);
+          expect(entryOf(item).onDay, saturday);
+          expect(entryOf(item).time.v, isNull);
+          expect(entryOf(item).ticks.keys, ['2026-11-20']);
+
+          later();
+          await tasks.undoTick(item, tick);
+          expect(entryOf(item).onDay, friday);
+          expect(entryOf(item).time.v, isNull);
+          expect(entryOf(item).ticks['2026-11-20'], isNegative);
+        },
+      );
+
+      test(
+        'skip moves the day on with no hour, and Undo puts it back',
+        () async {
+          final item = await daily('Home\n☐ Water the plants');
+          final skipped = tasks.skip(item)!;
+          expect(skipped.to, saturday);
+          expect(entryOf(item).onDay, saturday);
+          expect(entryOf(item).ticks, isEmpty);
+          later();
+          tasks.restorePlace(item, skipped.from);
+          expect(entryOf(item).onDay, friday);
+          expect(entryOf(item).repeating, TaskRepeat.daily(friday));
+        },
+      );
+
+      test('the latest tick can be taken back, which puts it back on that '
+          'day with no hour', () async {
+        final item = await daily('Home\n☐ Water the plants');
+        await tasks.tickRepeat(item);
+        later();
+        expect(tasks.untickLatest(item, DateTime(2026, 11, 19)), isFalse);
+        expect(tasks.untickLatest(item, friday), isTrue);
+        expect(entryOf(item).onDay, friday);
+        expect(entryOf(item).time.v, isNull);
+        expect(entryOf(item).ticks['2026-11-20'], isNegative);
+      });
+
+      test(
+        'a tick written in the note moves the day on and empties its box',
+        () async {
+          final item = await daily('Home\n☐ Water the plants');
+          notes.updateDocument(
+            item.note.id,
+            'Home\n☑ Water the plants',
+            const [],
+          );
+          await tasks.reconcileNow();
+          await Future<void>.delayed(Duration.zero);
+          await tasks.reconcileNow();
+          expect(notes.byId(item.note.id)!.body, 'Home\n☐ Water the plants');
+          expect(entryOf(item).onDay, saturday);
+          expect(entryOf(item).ticks.keys, ['2026-11-20']);
+        },
+      );
+    });
+  });
 }

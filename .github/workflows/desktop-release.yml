@@ -71,7 +71,7 @@ permissions:
   contents: read
 
 env:
-  FLUTTER_VERSION: '3.47.2'
+  FLUTTER_VERSION: '3.50.4'
 
 jobs:
   # Cheap gate. A mismatched tag fails here, before the 10x-billed macOS runner
@@ -165,6 +165,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+
+      # A download unpacks Flutter's zip with unzip, which Git Bash on
+      # GitHub's Windows images lacks, as on a Flutter version this job has
+      # not cached yet.
+      - shell: bash
+        run: command -v unzip >/dev/null || choco install unzip -y --no-progress
 
       - uses: subosito/flutter-action@v2
         with:
@@ -718,6 +724,8 @@ jobs:
   # the installer, then announced in latest-linux.json, which
   # only Linux builds read: no released build has been shown to ignore a
   # Linux entry in latest.json or the appcasts, so none is ever put there.
+  # The AppImages are signed here, behind the release approval, rather than in
+  # the linux job, which runs without one and so never sees the key.
   linux-publish:
     needs: [verify, linux, publish]
     if: ${{ !inputs.beta }}
@@ -731,6 +739,67 @@ jobs:
           pattern: linux-*
           path: dist
           merge-multiple: true
+
+      # Only the public keys, to check the signatures against before anything
+      # is published, and the script that builds the apt repository.
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            windows/runner/resources/dsa_pub.pem
+            packaging/linux/apt_repo.sh
+            packaging/linux/apt/
+          sparse-checkout-cone-mode: false
+          path: repo
+
+      # An AppImage replaces itself only with one whose DSA signature verifies
+      # against the key compiled into the app. It is the Windows installer's
+      # key and the same pipeline, so every Linux build already trusts it and
+      # no new secret is needed; the app also checks that the file is an
+      # AppImage for its own processor, so a signed file of another kind is
+      # refused. Each signature is verified against the public key the app
+      # carries, so a secret that no longer matches it fails here and not on
+      # people's computers.
+      - name: Sign the AppImages
+        env:
+          DSA_PRIVATE_KEY: ${{ secrets.WINSPARKLE_DSA_PRIVATE_KEY }}
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [ -z "${DSA_PRIVATE_KEY:-}" ]; then
+            echo "::error::WINSPARKLE_DSA_PRIVATE_KEY is not set — the AppImages would ship with no signature any Linux build can verify"
+            exit 1
+          fi
+          key="$RUNNER_TEMP/dsa_priv.pem"
+          trap 'rm -f "$key"' EXIT
+          (umask 077 && printf '%s' "$DSA_PRIVATE_KEY" > "$key")
+          for arch in x86_64 aarch64; do
+            file="dist/KapyNotes-$VERSION-$arch.AppImage"
+            openssl dgst -sha1 -binary < "$file" \
+              | openssl dgst -sha1 -sign "$key" > "$RUNNER_TEMP/$arch.sig"
+            openssl dgst -sha1 -binary < "$file" \
+              | openssl dgst -sha1 -verify repo/windows/runner/resources/dsa_pub.pem \
+                  -signature "$RUNNER_TEMP/$arch.sig" >/dev/null || {
+              echo "::error::the AppImage signature for $arch does not verify against dsa_pub.pem"
+              exit 1
+            }
+            openssl enc -base64 -A < "$RUNNER_TEMP/$arch.sig" > "$RUNNER_TEMP/$arch.AppImage.sig"
+          done
+
+      # The repository every .deb adds (packaging/linux/apt/postinst), so the
+      # system's updates bring this version. Its InRelease is signed with the
+      # apt key and checked against the public half the .deb ships.
+      - name: Build the apt repository
+        env:
+          APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [ -z "${APT_SIGNING_KEY:-}" ]; then
+            echo "::error::APT_SIGNING_KEY is not set — the .debs' apt repository could not be signed"
+            exit 1
+          fi
+          command -v apt-ftparchive >/dev/null || sudo apt-get install -y -qq apt-utils
+          repo/packaging/linux/apt_repo.sh dist "$VERSION" "$RUNNER_TEMP/apt"
 
       - name: Upload to R2
         env:
@@ -761,6 +830,69 @@ jobs:
               --cache-control='public, max-age=31536000, immutable'
           done
 
+      # After the .debs its indexes point at. The by-hash copies first, with
+      # the packages' one-year cache since a name there is its content, then
+      # the plain indexes, and InRelease last: until it changes, apt reads the
+      # previous release's indexes, which are all still there.
+      - name: Publish the apt repository
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          cp repo/packaging/linux/apt/kapynotes-archive-keyring.asc "$RUNNER_TEMP/apt/"
+          cd "$RUNNER_TEMP/apt"
+          put() {
+            npx --yes wrangler@4 r2 object put "kapynotes/$1" --file="$1" --remote \
+              --content-type="$2" --cache-control="$3"
+          }
+          for file in dists/stable/main/binary-*/by-hash/SHA256/*; do
+            put "$file" application/octet-stream 'public, max-age=31536000, immutable'
+          done
+          for file in dists/stable/main/binary-*/Packages dists/stable/main/binary-*/Packages.gz; do
+            put "$file" application/octet-stream 'public, max-age=300'
+          done
+          put kapynotes-archive-keyring.asc application/pgp-keys 'public, max-age=300'
+          put dists/stable/InRelease text/plain 'public, max-age=300'
+
+      # What a .deb's system update does, from the published repository in
+      # clean containers, before the feed moves. The edge may serve the
+      # previous InRelease for up to five minutes, so it waits for this one.
+      # The key is copied in as a normal file, as a person's would be: the
+      # package's postinst replaces it, which a read-only mount refuses.
+      - name: Check the apt repository
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          set -euo pipefail
+          key="$GITHUB_WORKSPACE/repo/packaging/linux/apt/kapynotes-archive-keyring.asc"
+          for image in ubuntu:24.04 debian:13; do
+            docker run --rm -v "$key:/tmp/kapynotes-archive-keyring.asc:ro" \
+              -e VERSION="$VERSION" -e DEBIAN_FRONTEND=noninteractive "$image" sh -euc '
+                apt-get update -qq && apt-get install -y -qq ca-certificates >/dev/null
+                install -m 0644 /tmp/kapynotes-archive-keyring.asc /usr/share/keyrings/kapynotes-archive-keyring.asc
+                printf "%s\n" "Types: deb" "URIs: https://dl.kapynotes.com" "Suites: stable" \
+                  "Components: main" "Architectures: amd64" \
+                  "Signed-By: /usr/share/keyrings/kapynotes-archive-keyring.asc" \
+                  > /etc/apt/sources.list.d/kapynotes.sources
+                candidate=
+                for try in $(seq 1 14); do
+                  if apt-get update -qq --error-on=any; then
+                    candidate="$(apt-cache policy kapynotes | sed -n "s/^ *Candidate: //p")"
+                    [ "$candidate" = "$VERSION" ] && break
+                    echo "the repository offers ${candidate:-nothing}, waiting for $VERSION"
+                  else
+                    echo "apt update failed, trying again"
+                  fi
+                  sleep 30
+                done
+                [ "$candidate" = "$VERSION" ] || { echo "the repository never offered $VERSION"; exit 1; }
+                apt-get install -y -qq kapynotes >/tmp/install.log 2>&1 || { cat /tmp/install.log; exit 1; }
+                [ "$(dpkg-query -W -f="\${Version}" kapynotes)" = "$VERSION" ]
+                echo "$(. /etc/os-release && echo "$PRETTY_NAME"): apt installs kapynotes $VERSION"
+              '
+          done
+
       # Before the feed, because the feed sends people to this page. --clobber
       # lets a re-run of this job finish what a failed one started.
       - name: Attach to the GitHub release
@@ -783,16 +915,35 @@ jobs:
           BUILD: ${{ needs.verify.outputs.build }}
         run: |
           set -euo pipefail
+          downloads="https://dl.kapynotes.com/downloads"
+          appimage() {
+            local file="KapyNotes-$VERSION-$1.AppImage"
+            printf '{"url": "%s", "length": %s, "dsaSignature": "%s"}' \
+              "$downloads/$file" "$(stat -c %s "dist/$file")" "$(cat "$RUNNER_TEMP/$1.AppImage.sig")"
+          }
+          # Every key released builds read is unchanged; appImage is new, and
+          # is what an AppImage downloads and checks before replacing itself.
           cat > latest-linux.json <<JSON
           {
             "version": "$VERSION",
             "build": $BUILD,
             "notesUrl": "https://kapynotes.com/changelog/$VERSION",
             "publishedAt": "$(date -u '+%Y-%m-%dT%H:%M:%SZ')",
-            "downloadUrl": "https://github.com/$GITHUB_REPOSITORY/releases/tag/$GITHUB_REF_NAME"
+            "downloadUrl": "https://github.com/$GITHUB_REPOSITORY/releases/tag/$GITHUB_REF_NAME",
+            "appImage": {
+              "x86_64": $(appimage x86_64),
+              "aarch64": $(appimage aarch64)
+            }
           }
           JSON
-          python3 -c 'import json; m=json.load(open("latest-linux.json")); assert m["version"] and isinstance(m["build"], int) and m["downloadUrl"].startswith("https://"), m'
+          python3 -c '
+          import json
+          m = json.load(open("latest-linux.json"))
+          assert m["version"] and isinstance(m["build"], int) and m["downloadUrl"].startswith("https://"), m
+          for arch in ("x86_64", "aarch64"):
+              a = m["appImage"][arch]
+              assert a["url"].startswith("https://") and a["length"] > 0 and a["dsaSignature"], m
+          '
           npx --yes wrangler@4 r2 object put "kapynotes/latest-linux.json" \
             --file=latest-linux.json --remote \
             --content-type=application/json \

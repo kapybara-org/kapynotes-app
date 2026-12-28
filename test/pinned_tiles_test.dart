@@ -253,7 +253,7 @@ void main() {
       'note in today', (tester) async {
     await home(tester, pinned: many);
     await viewAllPinned(tester);
-    await tester.tap(find.byKey(const ValueKey('sidebar-new-note')));
+    await tester.tap(find.byKey(const ValueKey('page-new')));
     await tester.pumpAndSettle();
     expectHome(tester);
     final made = tester.widget<Sidebar>(find.byType(Sidebar)).selectedId;

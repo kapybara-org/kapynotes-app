@@ -69,7 +69,8 @@ class _BillingApi implements BillingApi {
   );
 
   @override
-  Future<Uri> webCheckout() async => Uri.parse('https://kapynotes.com/buy');
+  Future<Uri> webCheckout({Sku sku = Sku.proLifetime}) async =>
+      Uri.parse('https://kapynotes.com/buy');
 }
 
 /// A device that can transcribe whatever it is asked to.

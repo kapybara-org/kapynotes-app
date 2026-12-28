@@ -7,13 +7,13 @@ import 'package:kapy_notes/calendar/calendar_oauth.dart';
 import 'package:kapy_notes/core/permissions.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/note.dart';
-import 'package:kapy_notes/ui/calendar/calendar_when.dart';
 import 'package:kapy_notes/ui/calendar/phone_calendar.dart';
 import 'package:kapy_notes/ui/calendars_pane.dart' show CalendarScope;
 import 'package:material_ui/material_ui.dart';
 
 import '../calendar/agenda_fixtures.dart';
 import '../calendar/calendar_fakes.dart';
+import '../support/whole_words.dart';
 import '../test_fonts.dart';
 import 'calendar_harness.dart';
 
@@ -76,6 +76,7 @@ void main() {
       expect(find.text('Anytime'), findsOneWidget);
       final order = [
         find.text("Ana's birthday"),
+        find.text('Review KAP-598'),
         find.text('Standup'),
         find.text('Pricing review with Arjun'),
         find.text('Send the deck'),
@@ -127,6 +128,27 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(strip(tester), [7, 8, 9, 10, 11, 12, 13]);
+    }, variant: onPhones);
+
+    testWidgets("at the largest text, the week, the day's meetings, the "
+        'month and the way between them keep their words whole', (
+      tester,
+    ) async {
+      // A phone's largest text, with Kapy Notes' own Large on top.
+      tester.platformDispatcher.textScaleFactorTestValue = 3.1 * 1.2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final source = await boardSource(tester);
+      await pumpPhoneCalendar(tester, source: source);
+      expect(find.text('in 20 min'), findsOneWidget);
+      expect(find.text('Anytime'), findsOneWidget);
+      expect(cutWords(tester), isEmpty);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(key('phone-calendar-month'));
+      await tester.pumpAndSettle();
+      expect(key('phone-calendar-month-grid'), findsOneWidget);
+      expect(cutWords(tester), isEmpty);
+      expect(tester.takeException(), isNull);
     }, variant: onPhones);
 
     testWidgets('the month opens from its name over the day, and closes once '
@@ -251,20 +273,22 @@ void main() {
       expect(key('calendar-details-join'), findsNothing);
     }, variant: onPhones);
 
-    testWidgets("a task's Details leave the sheet for Tasks", (tester) async {
+    testWidgets("a task opens the Tasks page's own sheet, and a long press "
+        'its menu', (tester) async {
       final source = await boardSource(tester);
       final (memory: _, :log) = await pumpPhoneCalendar(tester, source: source);
       await tester.tap(find.text('Send the deck'));
       await tester.pumpAndSettle();
-      expect(key('phone-calendar-details'), findsOneWidget);
-      await tester.tap(key('calendar-details-open-in-tasks'));
-      await tester.pumpAndSettle();
-      expect(log.tasks, hasLength(1));
+      expect(log.sheets, ['Send the deck']);
       expect(key('phone-calendar-details'), findsNothing);
+      await tester.longPress(find.text('Send the deck'));
+      await tester.pumpAndSettle();
+      expect(log.menus, ['Send the deck']);
+      expect(log.sheets, hasLength(1), reason: 'a long press opens no sheet');
     }, variant: onPhones);
 
     testWidgets('To plan is one row at the foot, its sheet listing the tasks '
-        'to plan, each asking When', (tester) async {
+        'to plan, each opening its own sheet', (tester) async {
       final source = await boardSource(tester);
       final (memory: _, :log) = await pumpPhoneCalendar(tester, source: source);
       final row = key('phone-calendar-to-plan-row');
@@ -291,8 +315,11 @@ void main() {
       );
       await tester.tap(find.text('Book the train'));
       await tester.pumpAndSettle();
-      expect(log.whens, hasLength(1));
-      expect((log.whens.single as WhenForTask).task.words, 'Book the train');
+      expect(log.whens, isEmpty);
+      expect(log.sheets, ['Book the train']);
+      await tester.longPress(find.text('Book the train'));
+      await tester.pumpAndSettle();
+      expect(log.menus, ['Book the train']);
     }, variant: onPhones);
     testWidgets('in To plan, a note nobody named goes by its first words', (
       tester,

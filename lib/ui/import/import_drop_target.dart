@@ -89,12 +89,7 @@ class _DropHint extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             child: Text(
               'Drop to import',
-              style: chromeStyle(
-                size: 13,
-                line: 16,
-                weight: AppWeight.regular,
-                color: palette.textPrimary,
-              ),
+              style: TextRole.control.style(palette, touch: false),
             ),
           ),
         ),

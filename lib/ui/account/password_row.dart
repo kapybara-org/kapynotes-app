@@ -8,6 +8,7 @@ import '../../core/toast.dart';
 import '../../sync/account.dart';
 import '../editor/editor_context_menu.dart';
 import '../settings_rows.dart';
+import '../tonal_button.dart';
 import 'encryption_pane.dart' show keyCodeProblemText, maskedEmail;
 
 /// Creates a password, or changes it, without signing this device out.
@@ -206,7 +207,7 @@ class _PasswordDialogState extends State<_PasswordDialog> {
           ),
         ),
         actions: [
-          TextButton(
+          QuietTextButton(
             onPressed: _busy ? null : () => Navigator.of(context).pop(),
             child: const Text('Cancel'),
           ),

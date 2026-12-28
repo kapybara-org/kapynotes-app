@@ -21,8 +21,6 @@ import 'add_to_calendar.dart';
 import 'calendar_parts.dart';
 import 'calendar_when.dart';
 import 'calendar_memory.dart';
-import '../../data/task_repeat.dart';
-import '../tasks/task_marks.dart';
 
 /// Details (F07): one card for a meeting, a task, a note or a reminder, with
 /// one main action each, under a way back to the day. The same in the panel
@@ -63,16 +61,40 @@ class CalendarDetails extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final region = CalendarRegion.of(context);
+    // A task is the Tasks page's own editor, which draws its own way back.
+    if (pick case TaskPick(:final taskId)) {
+      final task = agenda.task(taskId);
+      final pane = actions.taskPane;
+      final back = this.back;
+      final onBack = this.onBack;
+      return KeyedSubtree(
+        key: const ValueKey('calendar-details'),
+        child: task == null || pane == null || back == null || onBack == null
+            ? const SizedBox.shrink()
+            : CallbackShortcuts(
+                bindings: {
+                  const SingleActivator(LogicalKeyboardKey.escape): onBack,
+                },
+                child: FocusScope(
+                  autofocus: true,
+                  child: Align(
+                    alignment: Alignment.topLeft,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: width),
+                      child: pane(task, (label: back, onBack: onBack)),
+                    ),
+                  ),
+                ),
+              ),
+      );
+    }
     final body = switch (pick) {
       MeetingPick(:final event) => _meeting(
         context,
         events.where((e) => e.answersTo(event.key)).firstOrNull ?? event,
         region,
       ),
-      TaskPick(:final taskId) => switch (agenda.task(taskId)) {
-        final task? => _task(context, task, region),
-        null => null,
-      },
+      TaskPick() => null,
       NotePick(:final noteId) => switch (agenda.note(noteId)) {
         final note? => _note(context, note, region),
         null => null,
@@ -118,8 +140,8 @@ class CalendarDetails extends StatelessWidget {
                         Text(
                           back,
                           style: chromeStyle(
-                            size: 13,
-                            line: 17,
+                            size: AppTypeScale.body,
+                            line: AppTypeScale.body + 4,
                             weight: AppWeight.regular,
                             color: palette.textSecondary,
                           ),
@@ -223,51 +245,6 @@ class CalendarDetails extends StatelessWidget {
           ),
         if (meetingPrefs != null && !event.allDay)
           _RecordChoice(event: event, prefs: meetingPrefs, large: sheet),
-      ],
-    );
-  }
-
-  Widget _task(BuildContext context, AgendaTask task, CalendarRegion region) {
-    final note = task.note;
-    return _Card(
-      sheet: sheet,
-      lead: CalendarTick(task: task, onChanged: actions.setDone),
-      title: task.words,
-      rows: [
-        _TimeRow(
-          time: task.time,
-          repeat: task.repeat,
-          region: region,
-          now: now,
-          onPressed: (anchor) =>
-              actions.when(context, WhenForTask(task), anchor: anchor),
-        ),
-        _Row(
-          icon: KapyIcons.noteOutlined,
-          text: 'In ${note.name}',
-          detail: relativeDay(agenda.note(note.id)?.day ?? note.updatedAt, now),
-        ),
-      ],
-      buttons: [
-        CalendarButton(
-          key: const ValueKey('calendar-details-open-in-tasks'),
-          label: 'Open in Tasks',
-          main: true,
-          large: sheet,
-          onPressed: () => actions.openTask(task.id),
-        ),
-        if (task.time case final time? when !task.done)
-          _AddButton(
-            large: sheet,
-            label: addToCalendarWords(repeats: task.repeat != null),
-            draft: CalendarDraft(
-              title: task.words,
-              day: time.day,
-              minute: time.minute,
-              noteName: note.name,
-              sourceId: task.item.id,
-            ),
-          ),
       ],
     );
   }
@@ -409,8 +386,8 @@ class _Card extends StatelessWidget {
                     child: Text(
                       title,
                       style: chromeStyle(
-                        size: sheet ? 17 : 15,
-                        line: sheet ? 22 : 20,
+                        size: AppTypeScale.paneTitle,
+                        line: AppTypeScale.paneTitle + 5,
                         weight: AppWeight.semibold,
                         color: palette.textPrimary,
                       ),
@@ -422,8 +399,8 @@ class _Card extends StatelessWidget {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: chromeStyle(
-                        size: sheet ? 13 : 12,
-                        line: sheet ? 17 : 16,
+                        size: AppTypeScale.body,
+                        line: AppTypeScale.body + 5,
                         weight: AppWeight.regular,
                         color: palette.textSecondary,
                         tabular: true,
@@ -434,9 +411,23 @@ class _Card extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: 16),
-        for (final row in rows) ...[row, const SizedBox(height: 12)],
-        const SizedBox(height: 6),
+        const SizedBox(height: 12),
+        for (final row in rows)
+          Container(
+            constraints: const BoxConstraints(minHeight: 40),
+            alignment: Alignment.centerLeft,
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            decoration: BoxDecoration(
+              border: Border(
+                bottom: BorderSide(
+                  color: palette.separator,
+                  width: AppHairline.of(context),
+                ),
+              ),
+            ),
+            child: row,
+          ),
+        const SizedBox(height: 14),
         if (sheet)
           Row(
             spacing: 8,
@@ -585,8 +576,8 @@ class _Row extends StatelessWidget {
               Text(
                 text,
                 style: chromeStyle(
-                  size: 13,
-                  line: 17,
+                  size: AppTypeScale.body,
+                  line: AppTypeScale.body + 5,
                   weight: AppWeight.regular,
                   color: palette.textPrimary,
                 ),
@@ -595,8 +586,8 @@ class _Row extends StatelessWidget {
                 Text(
                   detail,
                   style: chromeStyle(
-                    size: 12,
-                    line: 16,
+                    size: AppTypeScale.caption,
+                    line: AppTypeScale.caption + 4,
                     weight: AppWeight.regular,
                     color: palette.textTertiary,
                   ),
@@ -614,16 +605,12 @@ class _Row extends StatelessWidget {
 class _TimeRow extends StatelessWidget {
   const _TimeRow({
     required this.time,
-    this.repeat,
     required this.region,
     required this.now,
     required this.onPressed,
   });
 
   final CalendarTime? time;
-
-  /// How a task repeats: its mark follows the time.
-  final TaskRepeat? repeat;
   final CalendarRegion region;
   final DateTime now;
   final void Function(Rect? anchor) onPressed;
@@ -691,15 +678,13 @@ class _TimeRow extends StatelessWidget {
                   Text(
                     time == null ? 'Add a time' : timeWords(time, region, now),
                     style: chromeStyle(
-                      size: 12,
-                      line: 16,
+                      size: AppTypeScale.caption,
+                      line: AppTypeScale.caption + 4,
                       weight: AppWeight.medium,
                       color: time == null ? palette.textSecondary : ink,
                       tabular: true,
                     ),
                   ),
-                  if (repeat case final rule? when time != null)
-                    RepeatMark(rule: rule, color: ink),
                 ],
               ),
             ),

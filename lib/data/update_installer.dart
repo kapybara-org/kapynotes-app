@@ -1,6 +1,8 @@
 import 'package:http/http.dart' as http;
 
+import '../core/app_image.dart';
 import '../core/platform.dart';
+import 'appimage_update_installer.dart';
 import 'sparkle_update_installer.dart';
 import 'update_manifest.dart';
 import 'windows_update_installer.dart';
@@ -35,14 +37,20 @@ class UpdateInstallerException implements Exception {
 /// it; this does the fetching. Sparkle on macOS, because a sandboxed app
 /// cannot replace its own bundle and Sparkle's installer service can. On
 /// Windows the app downloads and checks the installer itself, since
-/// WinSparkle can only download with its own window on screen.
+/// WinSparkle can only download with its own window on screen, and an
+/// AppImage does the same with the AppImage that replaces it.
 abstract class UpdateInstaller {
   /// Whether [install] ends the process by itself.
   ///
   /// Sparkle does: it asks the app to quit, the same way the menu's Quit
   /// does, and starts the new version once it has. The Windows installer
-  /// needs the app to leave on its own, or it waits on files still in use.
+  /// needs the app to leave on its own, or it waits on files still in use,
+  /// and a new AppImage, which only runs once, waits for the old to leave.
   bool get quitsTheApp;
+
+  /// Whether [update] carries a file this computer can install. An AppImage
+  /// release with none for its processor is installed by hand instead.
+  bool hasPackageFor(AvailableUpdate update);
 
   /// Fetches [update] and prepares it, completing once [install] can run.
   ///
@@ -77,6 +85,12 @@ abstract class UpdateInstaller {
     if (AppPlatform.isMacOS) return SparkleUpdateInstaller(feedUrl: macFeedUrl);
     if (AppPlatform.isWindows && !AppPlatform.isMicrosoftStore) {
       return WindowsUpdateInstaller(client: client);
+    }
+    if (AppPlatform.isLinux && !AppPlatform.isFlatpak) {
+      final appImage = RunningAppImage.current;
+      if (appImage != null) {
+        return AppImageUpdateInstaller(appImage: appImage, client: client);
+      }
     }
     return null;
   }

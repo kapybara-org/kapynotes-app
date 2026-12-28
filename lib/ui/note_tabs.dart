@@ -8,12 +8,15 @@ import 'package:flutter/services.dart'
     show HardwareKeyboard, KeyDownEvent, KeyEvent, LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 
+import '../core/escape_key.dart';
 import '../core/platform.dart';
 import '../core/theme.dart';
+import '../data/folders.dart' show NotebookLook;
 import 'chrome_capsule.dart';
 import 'context_menu.dart';
 import 'glass_motion.dart';
 import 'editor_panes.dart' show NoteDragData, NoteDragFeedback;
+import 'notebook_cover.dart' show NotebookMark;
 
 /// Whether the click under way asks for a tab behind the one in front:
 /// ⌘-click on a Mac and Ctrl-click elsewhere, as a browser opens a link.
@@ -46,6 +49,7 @@ class NoteTab {
     required this.id,
     required this.title,
     required this.icon,
+    this.cover,
     this.pinned,
     this.listedUnder,
     this.noteId,
@@ -57,6 +61,10 @@ class NoteTab {
 
   /// The rail's icon for where the note lives: Notes, Drawings or Shared.
   final KapyIconData icon;
+
+  /// The cover of the notebook the tab shows, or its note is in, shown in
+  /// [icon]'s place (KAP-1008).
+  final NotebookLook? cover;
 
   /// Whether one of a day's tabs is pinned, which puts a pin in its icon's
   /// place. Null for a tab that isn't one of a day's, which has no pin.
@@ -190,12 +198,12 @@ class NoteTabRow extends StatefulWidget {
   /// The keys that do what + does, as a keycap prints them.
   final String? newShortcut;
 
-  static TextStyle _labelStyle(Color color, {bool open = false}) => chromeStyle(
-    size: 12,
-    line: 16,
-    weight: open ? AppWeight.medium : AppWeight.regular,
-    color: color,
-  );
+  static TextStyle _labelStyle(Color color, {bool open = false}) =>
+      TextRole.secondary.inColor(
+        color,
+        weight: open ? AppWeight.medium : AppWeight.regular,
+        touch: false,
+      );
 
   /// The muted " · Fri 4" or " · Pinned" after the title of a tab whose
   /// note the list shows elsewhere than under the day.
@@ -204,12 +212,11 @@ class NoteTabRow extends StatefulWidget {
     null => null,
   };
 
-  static TextStyle _moreStyle(Color color) => chromeStyle(
-    size: 12,
-    line: 16,
+  static TextStyle _moreStyle(Color color) => TextRole.secondary.inColor(
+    color,
     weight: AppWeight.medium,
-    color: color,
     tabular: true,
+    touch: false,
   );
 
   @override
@@ -956,13 +963,7 @@ class _TabChipState extends State<_TabChip> {
                 ),
                 child: Row(
                   children: [
-                    KapyIcon(
-                      widget.tab.pinned == true
-                          ? KapyIcons.pinOutlined
-                          : widget.tab.icon,
-                      size: 14,
-                      color: palette.textSecondary,
-                    ),
+                    _TabMark(widget.tab, color: palette.textSecondary),
                     const SizedBox(width: 6),
                     SizedBox(
                       width: widget.labelWidth,
@@ -1125,11 +1126,8 @@ class _TabChipState extends State<_TabChip> {
                         padding: const EdgeInsets.only(left: 10, right: 4),
                         child: Row(
                           children: [
-                            KapyIcon(
-                              widget.tab.pinned == true
-                                  ? KapyIcons.pinOutlined
-                                  : widget.tab.icon,
-                              size: 14,
+                            _TabMark(
+                              widget.tab,
                               color: active
                                   ? palette.textPrimary
                                   : hovered
@@ -1450,10 +1448,11 @@ class _FoldedTabRow extends StatelessWidget {
     final palette = context.palette;
     return Row(
       children: [
-        KapyIcon(
-          tab.icon,
+        _TabMark(
+          tab,
           size: AppControlMetrics.iconControl,
           color: palette.textSecondary,
+          pin: false,
         ),
         const SizedBox(width: 10),
         Expanded(
@@ -1535,7 +1534,7 @@ class _TabDraggable extends Draggable<_TabDrag> {
 /// nowhere, and the pointer moves and the release that follow do nothing.
 class _EscapableDrag implements Drag {
   _EscapableDrag(this._drag) {
-    FocusManager.instance.addEarlyKeyEventHandler(_onKey);
+    EscapeKey.takeFirst(_onKey);
   }
 
   final Drag _drag;
@@ -1559,7 +1558,7 @@ class _EscapableDrag implements Drag {
   void end(DragEndDetails details) {
     if (_over) return;
     _over = true;
-    FocusManager.instance.removeEarlyKeyEventHandler(_onKey);
+    EscapeKey.release(_onKey);
     _drag.end(details);
   }
 
@@ -1567,7 +1566,7 @@ class _EscapableDrag implements Drag {
   void cancel() {
     if (_over) return;
     _over = true;
-    FocusManager.instance.removeEarlyKeyEventHandler(_onKey);
+    EscapeKey.release(_onKey);
     _drag.cancel();
   }
 }
@@ -1714,11 +1713,10 @@ class _FoldedTabs extends StatelessWidget {
                           open.title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: chromeStyle(
-                            size: 13,
-                            line: 16,
+                          style: TextRole.control.style(
+                            palette,
                             weight: AppWeight.medium,
-                            color: palette.textPrimary,
+                            touch: false,
                           ),
                         ),
                       ),
@@ -1735,12 +1733,11 @@ class _FoldedTabs extends StatelessWidget {
                       ),
                       child: Text(
                         '$count',
-                        style: chromeStyle(
-                          size: 11,
-                          line: 14,
+                        style: TextRole.label.inColor(
+                          palette.textSecondary,
                           weight: AppWeight.medium,
-                          color: palette.textSecondary,
                           tabular: true,
+                          touch: false,
                         ),
                       ),
                     ),
@@ -1807,4 +1804,36 @@ class _Magnified extends StatelessWidget {
       return Transform.scale(scale: 1 + 0.12 * near * lens.live, child: child);
     },
   );
+}
+
+/// A tab's mark: a pin on a day's pinned tab, else its notebook's cover, or
+/// the rail's icon for where its note lives.
+class _TabMark extends StatelessWidget {
+  const _TabMark(
+    this.tab, {
+    required this.color,
+    this.size = 14,
+    this.pin = true,
+  });
+
+  final NoteTab tab;
+  final Color color;
+  final double size;
+  final bool pin;
+
+  @override
+  Widget build(BuildContext context) => switch (tab.cover) {
+    _ when pin && tab.pinned == true => KapyIcon(
+      KapyIcons.pinOutlined,
+      size: size,
+      color: color,
+    ),
+    final cover? => SizedBox.square(
+      dimension: size,
+      child: Center(
+        child: NotebookMark(key: const ValueKey('tab-cover'), look: cover),
+      ),
+    ),
+    null => KapyIcon(tab.icon, size: size, color: color),
+  };
 }

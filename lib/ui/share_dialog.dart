@@ -1438,12 +1438,7 @@ class _SheetScaffold extends StatelessWidget {
           minimumSize: Size(0, phone ? 44 : 28),
           padding: const EdgeInsets.symmetric(horizontal: 8),
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          textStyle: chromeStyle(
-            size: phone ? 15 : 13,
-            line: phone ? 20 : 18,
-            weight: AppWeight.regular,
-            color: color,
-          ),
+          textStyle: TextRole.body.inColor(color),
         );
         return Column(
           mainAxisSize: MainAxisSize.min,
@@ -1572,12 +1567,7 @@ class _Header extends StatelessWidget {
                       title,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: chromeStyle(
-                        size: phone ? 17 : 15,
-                        line: phone ? 22 : 20,
-                        weight: AppWeight.semibold,
-                        color: palette.textPrimary,
-                      ),
+                      style: TextRole.title.style(palette),
                     ),
                   ),
                   const SizedBox(height: 1),
@@ -1587,11 +1577,9 @@ class _Header extends StatelessWidget {
                     maxLines: 1,
                     softWrap: false,
                     overflow: TextOverflow.ellipsis,
-                    style: chromeStyle(
-                      size: phone ? 13 : 12,
+                    style: TextRole.meta.inColor(
+                      palette.textSecondary,
                       line: 16,
-                      weight: AppWeight.regular,
-                      color: palette.textSecondary,
                     ),
                   ),
                 ],
@@ -1915,25 +1903,15 @@ class _PersonRow extends StatelessWidget {
                     label ?? name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: chromeStyle(
-                      size: phone ? 15 : 13,
-                      line: phone ? 20 : 18,
-                      weight: AppWeight.regular,
-                      color: palette.textPrimary,
-                    ),
+                    style: TextRole.body.style(palette),
                   ),
                   const SizedBox(height: 1),
                   Text(
                     detail,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: chromeStyle(
-                      size: phone ? 13 : 12,
-                      line: 16,
-                      weight: AppWeight.regular,
-                      color: live
-                          ? palette.textSecondary
-                          : palette.textTertiary,
+                    style: TextRole.meta.inColor(
+                      live ? palette.textSecondary : palette.textTertiary,
                     ),
                   ),
                 ],
@@ -1993,15 +1971,9 @@ class _RoleText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final phone = _OnPhone.of(context);
     return Text(
       text,
-      style: chromeStyle(
-        size: phone ? 15 : 13,
-        line: phone ? 20 : 18,
-        weight: AppWeight.regular,
-        color: context.palette.textTertiary,
-      ),
+      style: TextRole.body.inColor(context.palette.textTertiary),
     );
   }
 }
@@ -2192,15 +2164,7 @@ class _AccessButton extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              label,
-              style: chromeStyle(
-                size: phone ? 15 : 13,
-                line: phone ? 20 : 18,
-                weight: AppWeight.regular,
-                color: palette.textSecondary,
-              ),
-            ),
+            Text(label, style: TextRole.body.inColor(palette.textSecondary)),
             if (chevron) ...[
               const SizedBox(width: 4),
               KapyIcon(
@@ -2239,12 +2203,7 @@ class _EmailField extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final phone = _OnPhone.of(context);
-    final text = chromeStyle(
-      size: phone ? 15 : 13,
-      line: phone ? 20 : 18,
-      weight: AppWeight.regular,
-      color: palette.textPrimary,
-    );
+    final text = TextRole.body.style(palette);
     OutlineInputBorder border([BorderSide side = BorderSide.none]) =>
         OutlineInputBorder(
           borderRadius: BorderRadius.circular(phone ? 9 : 6),
@@ -2342,12 +2301,7 @@ class _AccessSegments extends StatelessWidget {
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(phone ? 7 : 5),
                   ),
-                  textStyle: chromeStyle(
-                    size: phone ? 14 : 13,
-                    line: 18,
-                    weight: AppWeight.regular,
-                    color: palette.textPrimary,
-                  ),
+                  textStyle: TextRole.body.style(palette),
                 ),
                 child: Text(label),
               ),
@@ -2734,25 +2688,12 @@ class _LinkRow extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        'Invite link',
-                        style: chromeStyle(
-                          size: phone ? 15 : 13,
-                          line: phone ? 20 : 18,
-                          weight: AppWeight.regular,
-                          color: palette.textPrimary,
-                        ),
-                      ),
+                      Text('Invite link', style: TextRole.body.style(palette)),
                       const SizedBox(height: 1),
                       Text(
                         detail,
                         key: const ValueKey('share-link-detail'),
-                        style: chromeStyle(
-                          size: phone ? 13 : 12,
-                          line: 16,
-                          weight: AppWeight.regular,
-                          color: palette.textTertiary,
-                        ),
+                        style: TextRole.meta.style(palette),
                       ),
                     ],
                   ),
@@ -2796,12 +2737,7 @@ class _LinkRow extends StatelessWidget {
                   child: Text(
                     opensMore!,
                     key: const ValueKey('share-link-scope'),
-                    style: chromeStyle(
-                      size: phone ? 13 : 12,
-                      line: phone ? 18 : 16,
-                      weight: AppWeight.regular,
-                      color: palette.textSecondary,
-                    ),
+                    style: TextRole.meta.inColor(palette.textSecondary),
                   ),
                 ),
               ],
@@ -2995,18 +2931,9 @@ class _Label extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final phone = _OnPhone.of(context);
     return Padding(
       padding: const EdgeInsets.only(top: 16, bottom: 4),
-      child: Text(
-        text,
-        style: chromeStyle(
-          size: phone ? 13 : 12,
-          line: phone ? 18 : 16,
-          weight: AppWeight.regular,
-          color: context.palette.textTertiary,
-        ),
-      ),
+      child: Text(text, style: TextRole.meta.style(context.palette)),
     );
   }
 }
