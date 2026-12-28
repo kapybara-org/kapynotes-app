@@ -14217,6 +14217,8 @@ void main() {
           'updatedAt': 1000,
         },
       ];
+      // Ready to type, which a tablet is only when switched on (KAP-1049).
+      store.data['readyToTypeOnOpen.v1'] = true;
 
       await pumpApp(tester, size: const Size(1100, 760));
 

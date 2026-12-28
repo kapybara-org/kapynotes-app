@@ -5119,9 +5119,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       note.id != _untouchedWelcomeId;
 
   /// Whether a note opened takes the cursor where it was left: Settings'
-  /// switch, off by default on a phone.
+  /// switch, off by default on a phone or tablet.
   bool get _readyToTypeOnOpen =>
-      widget.prefs.readyToTypeOnOpenFor(phone: _onPhone);
+      widget.prefs.readyToTypeOnOpenFor(touch: AppPlatform.isMobile);
 
   /// Whether the app is on a phone, in any of its layouts.
   bool get _onPhone {

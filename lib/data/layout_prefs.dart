@@ -369,10 +369,10 @@ class LayoutPrefs extends ChangeNotifier {
   /// on unless turned off.
   bool get readyToTypeOnOpen => _readyToTypeOnOpen ?? true;
 
-  /// [readyToTypeOnOpen] on a [phone] or not: a phone's note opens to be
-  /// read, with the keyboard down, unless turned on.
-  bool readyToTypeOnOpenFor({required bool phone}) =>
-      _readyToTypeOnOpen ?? !phone;
+  /// [readyToTypeOnOpen] on a [touch] screen or not: a phone's or tablet's
+  /// note opens to be read, with the keyboard down, unless turned on.
+  bool readyToTypeOnOpenFor({required bool touch}) =>
+      _readyToTypeOnOpen ?? !touch;
   bool get dailySeparatorsEnabled => _dailySeparatorsEnabled;
   bool get spellCheckEnabled => _spellCheckEnabled;
 

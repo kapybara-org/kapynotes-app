@@ -53,11 +53,11 @@ void main() {
     SettingsSection section, {
     Brightness brightness = Brightness.dark,
     TagStore? tags,
+    Size? window,
   }) async {
     final phone = !AppPlatform.hasPointer;
-    tester.view.physicalSize = phone
-        ? const Size(393, 1600)
-        : const Size(1100, 1400);
+    tester.view.physicalSize =
+        window ?? (phone ? const Size(393, 1600) : const Size(1100, 1400));
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final store = _Store();
@@ -540,27 +540,38 @@ void main() {
     });
   });
 
-  testWidgets('on a phone, Open notes ready to type starts off and turns '
-      'on (KAPY-192)', (tester) async {
-    await on(TargetPlatform.iOS, () async {
-      final prefs = await open(tester, SettingsSection.general);
-      final toggle = find.byKey(const ValueKey('ready-to-type-on-open-toggle'));
-      await tester.ensureVisible(toggle);
-      await tester.pumpAndSettle();
-      expect(
-        find.descendant(
-          of: toggle,
-          matching: find.text('Open notes ready to type'),
-        ),
-        findsOneWidget,
-      );
-      expect(prefs.readyToTypeOnOpenFor(phone: true), isFalse);
+  for (final (name, window) in [
+    ('phone', Size(393, 1600)),
+    ('tablet', Size(1100, 1400)),
+  ]) {
+    testWidgets('on a $name, Open notes ready to type starts off and turns '
+        'on (KAPY-192, KAP-1049)', (tester) async {
+      await on(TargetPlatform.iOS, () async {
+        final prefs = await open(
+          tester,
+          SettingsSection.general,
+          window: window,
+        );
+        final toggle = find.byKey(
+          const ValueKey('ready-to-type-on-open-toggle'),
+        );
+        await tester.ensureVisible(toggle);
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: toggle,
+            matching: find.text('Open notes ready to type'),
+          ),
+          findsOneWidget,
+        );
+        expect(prefs.readyToTypeOnOpenFor(touch: true), isFalse);
 
-      await tester.tap(toggle);
-      await tester.pumpAndSettle();
-      expect(prefs.readyToTypeOnOpenFor(phone: true), isTrue);
+        await tester.tap(toggle);
+        await tester.pumpAndSettle();
+        expect(prefs.readyToTypeOnOpenFor(touch: true), isTrue);
+      });
     });
-  });
+  }
 
   testWidgets('Notes keeps only its own settings: opening, dates, numbers, '
       'backup and Hidden Notes live elsewhere', (tester) async {
