@@ -311,12 +311,14 @@ class Note {
   /// to say. A picture cannot, and neither can a recording nobody has
   /// transcribed yet, so those wait as [untitled] until there is something to
   /// go on.
-  String get title {
-    final fallback = isDrawing ? untitledDrawing : untitled;
-    final spoken = _firstNonEmptyLine() ?? _spokenTitle();
-    if (spoken == null) return fallback;
+  String get title => _titleFrom(_firstNonEmptyLine() ?? _spokenTitle());
 
-    var text = tableRowWords(spoken) ?? spoken.trimLeft();
+  /// [line] as [title] reads it, or [untitled] for no line.
+  String _titleFrom(String? line) {
+    final fallback = isDrawing ? untitledDrawing : untitled;
+    if (line == null) return fallback;
+
+    var text = tableRowWords(line) ?? line.trimLeft();
     text = text.replaceFirst(RegExp(r'^#{1,6}\s*'), '');
     text = text.trimRight();
     if (text.endsWith(':')) {
@@ -334,16 +336,27 @@ class Note {
   /// then it is the first line of words under it, so that notes nobody named
   /// don't all read "New Note". With nothing under it yet, it is [untitled].
   ///
+  /// A first line that opens with a quote's `>` or a to-do's box shows its
+  /// words without them, and a divider has no words: a note named by one is
+  /// named by the first words under it, or as one with none (KAP-1049).
+  ///
   /// It is only what shows: the note's first line, its [title] and what it
   /// syncs stay as they are.
   String get name => switch (_named) {
     (_, final words) => _cutTitle(words),
-    null => title,
+    null => _titleFrom(
+      switch (_firstNonEmptyLine()) {
+            final line? when !_isDivider(line) => _withoutNameMarks(line),
+            _ => null,
+          } ??
+          _spokenTitle(),
+    ),
   };
 
-  /// The index of the line [name] is taken from, for a note whose first line
-  /// is still [untitled]: the first one under it with words on it. Null for
-  /// any other note, and one with no words under its title.
+  /// The index of the line [name] is taken from when that is not [titleLine]:
+  /// for a note whose first line is still [untitled] or a divider, the first
+  /// one under it with words on it. Null for any other note, and one with no
+  /// words under its title.
   int? get nameLine => _named?.$1;
 
   (int, String)? get _named => _nameIn(body);
@@ -371,15 +384,32 @@ class Note {
 
   static (int, String)? _nameIn(String body) {
     final lines = body.split('\n');
-    if (lines.first != untitled) return null;
-    for (var i = 1; i < lines.length; i++) {
+    final under = lines.first == untitled
+        ? 0
+        : switch (titleLineIn(body)) {
+            final i? when _isDivider(lines[i]) => i,
+            _ => null,
+          };
+    if (under == null) return null;
+    for (var i = under + 1; i < lines.length; i++) {
       final words = noteLineWords(
-        lines[i].replaceAll(NoteAttachmentRef.placeholder, ''),
+        _withoutNameMarks(
+          lines[i].replaceAll(NoteAttachmentRef.placeholder, ''),
+        ),
       );
       if (words.isNotEmpty) return (i, words);
     }
     return null;
   }
+
+  static bool _isDivider(String line) => _thematicBreak.hasMatch(
+    line.replaceAll(NoteAttachmentRef.placeholder, '').trim(),
+  );
+
+  /// [line] without the quote's `>` and the to-do's box [name] leaves out
+  /// in front of its words.
+  static String _withoutNameMarks(String line) =>
+      line.replaceFirst(_quoteMarks, '').replaceFirst(_toDoMark, '');
 
   /// [text] cut to what a title holds, as [title] cuts its line.
   static String _cutTitle(String text) {
@@ -486,9 +516,12 @@ class Note {
           ? noteSnippetWords(candidate.display)
           : candidate.display;
       final normalized = _normalizeNoteSearch(words);
-      if (candidate.written &&
-          normalized.replaceFirst(_titleTail, '') == shown) {
-        continue;
+      if (candidate.written) {
+        final bare = _withoutNameMarks(candidate.display);
+        final named = bare == candidate.display
+            ? normalized
+            : _normalizeNoteSearch(noteSnippetWords(bare));
+        if (named.replaceFirst(_titleTail, '') == shown) continue;
       }
       final matched = terms.where(normalized.contains).length;
       if (matched == 0) continue;
@@ -810,6 +843,10 @@ final RegExp _lineMarks = RegExp(
 );
 
 final RegExp _codeFence = RegExp(r'^(?:```|~~~)');
+
+final RegExp _quoteMarks = RegExp(r'^[ \t]*(?:>[ \t]?)+[ \t]*(?=\S)');
+
+final RegExp _toDoMark = RegExp(r'^[ \t]*(?:[☐☑]|[-*+] \[[ xX]\])[ \t]+(?=\S)');
 
 final RegExp _thematicBreak = RegExp(r'^([-*_])(?:\s*\1){2,}$');
 
