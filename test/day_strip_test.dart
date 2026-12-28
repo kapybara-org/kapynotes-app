@@ -154,17 +154,22 @@ void main() {
   });
 
   testWidgets(
-    'a pointer resting on it opens the week around the day, leftwards '
-    'so the row never moves, and it closes a moment after the pointer leaves',
+    'a pointer resting on it opens nothing and says what a click does; a '
+    'click opens the week around the day, leftwards so the row never moves',
     (tester) async {
       final opened = <bool>[];
       await pumpNavigator(tester, opened: opened);
       final rest = tester.getRect(find.byType(DayNavigator));
 
       final mouse = await hover(tester, date);
-      await tester.pump(const Duration(milliseconds: 60));
-      expect(open, findsNothing, reason: 'passing over it opens nothing');
-      await tester.pump(DayNavigator.openDelay);
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(open, findsNothing, reason: 'resting on it opens nothing');
+      expect(opened, isEmpty);
+      expect(find.text('Show the week'), findsOneWidget);
+
+      await mouse.down(tester.getCenter(date));
+      await mouse.up();
       await tester.pumpAndSettle();
       expect(opened, [true]);
       expect(open, findsOneWidget);
@@ -188,13 +193,20 @@ void main() {
       );
 
       await mouse.moveTo(Offset.zero);
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(open, findsOneWidget, reason: 'a slip off it keeps it open');
       await tester.pump(DayNavigator.closeDelay);
+      await tester.pumpAndSettle();
+      expect(open, findsOneWidget, reason: 'clicked open, it stays open');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(open, findsNothing);
       expect(opened, [true, false]);
+
+      await mouse.moveTo(tester.getCenter(date));
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(open, findsNothing, reason: 'resting on it again opens nothing');
     },
+    variant: TargetPlatformVariant.desktop(),
   );
 
   testWidgets('open, a day picks with its notes, and ‹ › step one day', (
