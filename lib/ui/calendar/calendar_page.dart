@@ -834,7 +834,6 @@ class _WithPane extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final pick = args.memory.pagePick;
-    if (pick == null) return child;
     if (args.narrow) {
       return _PageTaken(
         args,
@@ -843,6 +842,7 @@ class _WithPane extends StatelessWidget {
         under: child,
       );
     }
+    if (pick == null) return child;
     final palette = context.palette;
     final hairline = AppHairline.of(context);
     final pane = _Pane(args, pick: pick, day: args.memory.pickDay);
@@ -943,27 +943,36 @@ class _PageTaken extends StatelessWidget {
   });
 
   final _ViewArgs args;
-  final CalendarPick pick;
+
+  /// What the pane shows; with none, the view shows, where it was left.
+  final CalendarPick? pick;
   final DateTime day;
   final Widget under;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final pick = this.pick;
+    final taken = pick != null;
     return Stack(
       fit: StackFit.expand,
       children: [
         Offstage(
-          child: ExcludeFocus(child: TickerMode(enabled: false, child: under)),
-        ),
-        KapyBarGround(
-          color: palette.sidebarBackground,
-          child: ColoredBox(
-            key: const ValueKey('calendar-pane'),
-            color: palette.sidebarBackground,
-            child: _Pane(args, pick: pick, day: day),
+          offstage: taken,
+          child: ExcludeFocus(
+            excluding: taken,
+            child: TickerMode(enabled: !taken, child: under),
           ),
         ),
+        if (pick != null)
+          KapyBarGround(
+            color: palette.sidebarBackground,
+            child: ColoredBox(
+              key: const ValueKey('calendar-pane'),
+              color: palette.sidebarBackground,
+              child: _Pane(args, pick: pick, day: day),
+            ),
+          ),
       ],
     );
   }
@@ -1845,9 +1854,12 @@ class _DayView extends StatelessWidget {
     final day = args.from;
     final pick = args.memory.pagePick;
     if (args.narrow) {
-      final list = _DayColumnList(args: args, day: day);
-      if (pick == null) return list;
-      return _PageTaken(args, pick: pick, day: day, under: list);
+      return _PageTaken(
+        args,
+        pick: pick,
+        day: day,
+        under: _DayColumnList(args: args, day: day),
+      );
     }
     return LayoutBuilder(
       builder: (context, box) {
@@ -1920,34 +1932,61 @@ class _DayColumnList extends StatelessWidget {
   final DateTime day;
 
   @override
-  Widget build(BuildContext context) => CalendarDay(
-    key: ValueKey('calendar-day-list-${day.toIso8601String()}'),
-    day: day,
-    now: args.now,
-    events: args.eventsOn(day),
-    source: args.source,
-    agenda: args.agenda,
-    actions: args.actions,
-    intro: null,
-    style: CalendarDayStyle.page,
-    bottom: math.max(24, KapyBarRoom.of(context)),
-    onPick: (pick) {
-      if (pick != null) args.open(day, pick);
-    },
-    plan: CalendarDayPlan(
-      drop: (context, drag, minute) =>
-          switch ((drag, minute, args.actions.taskOnDay)) {
-            (TaskDrag(:final task), null, final onDay?) => onDay(
-              context,
-              task,
-              day,
+  Widget build(BuildContext context) {
+    final foot = math.max(24.0, KapyBarRoom.of(context));
+    final hint = _PlanHint.on(args, day);
+    final list = CalendarDay(
+      key: ValueKey('calendar-day-list-${day.toIso8601String()}'),
+      day: day,
+      now: args.now,
+      events: args.eventsOn(day),
+      source: args.source,
+      agenda: args.agenda,
+      actions: args.actions,
+      intro: null,
+      style: CalendarDayStyle.page,
+      bottom: hint ? 16 : foot,
+      onPick: (pick) {
+        if (pick != null) args.open(day, pick);
+      },
+      plan: CalendarDayPlan(
+        drop: (context, drag, minute) =>
+            switch ((drag, minute, args.actions.taskOnDay)) {
+              (TaskDrag(:final task), null, final onDay?) => onDay(
+                context,
+                task,
+                day,
+              ),
+              _ => args.drop(drag, day, minute: minute),
+            },
+        add: (context, minute, anchor) =>
+            args.actions.when(context, WhenForNew(day, minute), anchor: anchor),
+      ),
+    );
+    if (!hint) return list;
+    // Under the hours, where the list opens part way down the day.
+    final palette = context.palette;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(child: list),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            border: Border(
+              top: BorderSide(
+                color: palette.pageBorder,
+                width: AppHairline.of(context),
+              ),
             ),
-            _ => args.drop(drag, day, minute: minute),
-          },
-      add: (context, minute, anchor) =>
-          args.actions.when(context, WhenForNew(day, minute), anchor: anchor),
-    ),
-  );
+          ),
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(20, 14, 20, foot),
+            child: const _PlanHint(),
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 /// Day's divider: a hairline with a handle that drags, and that the arrow
@@ -2025,6 +2064,47 @@ class _StepIntent extends Intent {
   final int by;
 }
 
+/// A day with no task or note on it, as Day's list says so: what to drag
+/// onto it, and from where.
+class _PlanHint extends StatelessWidget {
+  const _PlanHint();
+
+  /// Whether [day] has no task and no note to list, as [_DayLists] lists
+  /// them.
+  static bool on(_ViewArgs args, DateTime day) =>
+      args.agenda.allDayOn(day).isEmpty &&
+      (!sameDay(day, args.now) || args.agenda.anytimeOn(day).isEmpty) &&
+      args.agenda.timedTasksOn(day).isEmpty &&
+      args.agenda.timedNotesOn(day).isEmpty &&
+      args.agenda.notesOn(day).every((note) => note.time != null);
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Column(
+      key: const ValueKey('calendar-day-empty'),
+      mainAxisSize: MainAxisSize.min,
+      spacing: 6,
+      children: [
+        Text(
+          'Nothing on this day',
+          textAlign: TextAlign.center,
+          style: TextRole.control.inColor(
+            palette.textSecondary,
+            line: 17,
+            touch: false,
+          ),
+        ),
+        Text(
+          'Drag a task from To plan onto an hour.',
+          textAlign: TextAlign.center,
+          style: TextRole.meta.inColor(palette.textTertiary, touch: false),
+        ),
+      ],
+    );
+  }
+}
+
 /// Day's right half: the day's tasks, ticked in place, and its notes, each
 /// with a line of what's inside.
 class _DayLists extends StatelessWidget {
@@ -2051,31 +2131,9 @@ class _DayLists extends StatelessWidget {
         if (note.time == null) note,
     ];
     if (tasks.isEmpty && notes.isEmpty) {
-      return Padding(
-        padding: const EdgeInsets.only(top: 40),
-        child: Center(
-          child: Column(
-            key: const ValueKey('calendar-day-empty'),
-            spacing: 6,
-            children: [
-              Text(
-                'Nothing on this day',
-                style: TextRole.control.inColor(
-                  palette.textSecondary,
-                  line: 17,
-                  touch: false,
-                ),
-              ),
-              Text(
-                'Drag a task from To plan onto an hour.',
-                style: TextRole.meta.inColor(
-                  palette.textTertiary,
-                  touch: false,
-                ),
-              ),
-            ],
-          ),
-        ),
+      return const Padding(
+        padding: EdgeInsets.only(top: 40),
+        child: Center(child: _PlanHint()),
       );
     }
     final hairline = AppHairline.of(context);

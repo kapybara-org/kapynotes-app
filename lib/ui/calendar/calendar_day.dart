@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:material_ui/material_ui.dart';
 
 import '../../calendar/calendar_agenda.dart';
@@ -363,19 +364,23 @@ class CalendarDay extends StatelessWidget {
         }
         if (!nowShown) group.add(nowLine());
         rows.add(
-          _DropOn(
-            key: ValueKey('calendar-day-hour-drop-$hour'),
-            onDrop: (context, drag) => plan.drop(context, drag, hour * 60),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: group,
+          _Anchor(
+            hour: hour,
+            child: _DropOn(
+              key: ValueKey('calendar-day-hour-drop-$hour'),
+              onDrop: (context, drag) => plan.drop(context, drag, hour * 60),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: group,
+              ),
             ),
           ),
         );
       }
     }
 
-    return SingleChildScrollView(
+    Widget scroll([ScrollController? controller]) => SingleChildScrollView(
+      controller: controller,
       padding: EdgeInsets.only(bottom: bottom),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -438,6 +443,12 @@ class CalendarDay extends StatelessWidget {
         ],
       ),
     );
+    if (plan == null) return scroll();
+    return _Opening(
+      hour: today ? now.hour : _dayStarts,
+      before: today,
+      builder: scroll,
+    );
   }
 
   /// All day's lines, taking a drop where the day is planned in place.
@@ -457,6 +468,122 @@ class CalendarDay extends StatelessWidget {
       child: column,
     );
   }
+}
+
+/// Where a day planned in place opens on a day other than today: the hour
+/// the page's grid starts its days at.
+const int _dayStarts = 8;
+
+/// A day planned in place, opened as the page's grid opens: today at the
+/// hour now is in, with a little of the one before it ([before]), another
+/// day at its first hour of the morning. It keeps to that hour while what's
+/// on the day loads, until the person scrolls; from then on it's left where
+/// they put it.
+class _Opening extends StatefulWidget {
+  const _Opening({
+    required this.hour,
+    required this.before,
+    required this.builder,
+  });
+
+  final int hour;
+  final bool before;
+
+  /// The day's list, scrolled by the controller given, its hours [_Anchor]s.
+  final Widget Function(ScrollController controller) builder;
+
+  @override
+  State<_Opening> createState() => _OpeningState();
+}
+
+class _OpeningState extends State<_Opening> {
+  final _scroll = ScrollController();
+  final _hours = <int, BuildContext>{};
+  bool _held = true;
+  bool _placing = false;
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  RenderBox? _boxOf(int hour) {
+    final box = _hours[hour]?.findRenderObject();
+    return box is RenderBox && box.attached && box.hasSize ? box : null;
+  }
+
+  void _place() {
+    if (!mounted || !_held || !_scroll.hasClients) return;
+    final at = _boxOf(widget.hour);
+    if (at == null) return;
+    final position = _scroll.position;
+    var offset = RenderAbstractViewport.of(at).getOffsetToReveal(at, 0).offset;
+    if (widget.before && widget.hour > 0) {
+      final room = _boxOf(widget.hour - 1)?.size.height ?? 0;
+      offset -= math.min(room, position.viewportDimension / 4);
+    }
+    offset = offset.clamp(position.minScrollExtent, position.maxScrollExtent);
+    if ((offset - position.pixels).abs() < 0.5) return;
+    _placing = true;
+    _scroll.jumpTo(offset);
+    _placing = false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_held) WidgetsBinding.instance.addPostFrameCallback((_) => _place());
+    return NotificationListener<ScrollUpdateNotification>(
+      onNotification: (update) {
+        if (update.depth == 0 && !_placing) _held = false;
+        return false;
+      },
+      child: widget.builder(_scroll),
+    );
+  }
+}
+
+/// One hour of a day planned in place, found by the [_Opening] around it.
+class _Anchor extends StatefulWidget {
+  const _Anchor({required this.hour, required this.child});
+
+  final int hour;
+  final Widget child;
+
+  @override
+  State<_Anchor> createState() => _AnchorState();
+}
+
+class _AnchorState extends State<_Anchor> {
+  _OpeningState? _opening;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _opening = context.findAncestorStateOfType<_OpeningState>();
+    _opening?._hours[widget.hour] = context;
+  }
+
+  @override
+  void didUpdateWidget(_Anchor old) {
+    super.didUpdateWidget(old);
+    if (old.hour == widget.hour) return;
+    if (_opening?._hours[old.hour] == context) {
+      _opening?._hours.remove(old.hour);
+    }
+    _opening?._hours[widget.hour] = context;
+  }
+
+  @override
+  void dispose() {
+    if (_opening?._hours[widget.hour] == context) {
+      _opening?._hours.remove(widget.hour);
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 /// What the page gives a day it plans in place (KAP-1051), as its hours'
