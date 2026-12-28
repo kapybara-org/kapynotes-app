@@ -247,6 +247,7 @@ void main() {
     final audio = await launch(tester);
     await until(tester, () => audio.watching);
     final control = home(tester).meetingControl!;
+    final typed = notes.create(body: 'Agenda\nWhat I typed in the call\n');
     expect(recording().keys, [
       'recordMeeting',
       'offTheRecord',
@@ -284,12 +285,28 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(control.recorder.value, isA<InProgress>(), reason: 'kept');
 
+    final own = [for (final note in notes.notes) note.id];
+    expect(own, contains(typed.id));
     await choose('stopAndDeleteRecording');
     await tester.pump(const Duration(milliseconds: 300));
+    expect(
+      find.text(
+        'Recording stops, and what was recorded so far is deleted. No notes '
+        'are written from it, and your own notes stay.',
+      ),
+      findsOneWidget,
+    );
     await tester.tap(find.byKey(const ValueKey('confirm-delete')));
     await until(tester, () => control.recorder.value is! InProgress);
     await until(tester, () => enabled().length == 1);
-    expect(meetingNotes(), isEmpty);
+    await tester.pump(const Duration(seconds: 1));
+    expect(meetingNotes(), isEmpty, reason: 'no notes are written from it');
+    expect(
+      [for (final note in notes.notes) note.id],
+      own,
+      reason: 'your own notes stay',
+    );
+    expect(notes.byId(typed.id)!.body, typed.body);
     expect(
       Directory('${root.path}/meetings').existsSync()
           ? Directory('${root.path}/meetings').listSync()

@@ -10074,7 +10074,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   Future<void> _stopAndDeleteFromMenuBar(MeetingControl control) async {
     final sure = await _confirmDelete(
       title: 'Stop and delete this recording?',
-      body: 'Recording stops, and what was recorded is deleted with its notes.',
+      body:
+          'Recording stops, and what was recorded so far is deleted. No notes '
+          'are written from it, and your own notes stay.',
       action: 'Stop and delete',
     );
     if (sure && mounted) await control.stopAndDelete();

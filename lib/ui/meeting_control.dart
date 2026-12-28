@@ -887,7 +887,7 @@ class MeetingControlFace extends StatelessWidget {
         key: const ValueKey('meeting-stop-and-delete'),
         icon: KapyIcons.deleteOutlined,
         title: 'Stop and delete',
-        sub: 'Deletes the recording and its notes',
+        sub: 'Deletes what was recorded so far. Your own notes stay',
         danger: true,
         onTap: () => unawaited(control.stopAndDelete()),
       ),
