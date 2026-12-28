@@ -202,11 +202,14 @@ final class CallWatcher {
     let location = running?.bundleURL ?? running?.executableURL ?? Self.executable(of: pid)
     if let app = location.flatMap(Self.outermostApp) {
       if app.resolvingSymlinksInPath().standardizedFileURL == ownApp { return nil }
+      // The sandbox may not let the app's Info.plist be read; the app
+      // running there says who it is.
       let bundle = Bundle(url: app)
       let name = FileManager.default.displayName(atPath: app.path)
       return MicUser(
         pid: pid,
-        bundleId: bundle?.bundleIdentifier ?? running?.bundleIdentifier ?? reported,
+        bundleId: bundle?.bundleIdentifier ?? Self.runningApp(at: app)?.bundleIdentifier
+          ?? running?.bundleIdentifier ?? reported,
         name: name.hasSuffix(".app") ? String(name.dropLast(4)) : name)
     }
     if (running?.bundleIdentifier ?? reported).hasPrefix("com.apple.WebKit."),
@@ -228,16 +231,8 @@ final class CallWatcher {
   private static func webKitHost(_ name: String?) -> NSRunningApplication? {
     guard let name else { return nil }
     let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
-    guard let host = webKitHostName(name, among: apps.compactMap(\.localizedName)) else { return nil }
+    guard let host = WebKitProcess.hostName(name, among: apps.compactMap(\.localizedName)) else { return nil }
     return apps.first { $0.localizedName == host }
-  }
-
-  /// Of [names], the one [process] begins or ends with, the longest when
-  /// more do: "Safari Technology Preview" over "Safari".
-  static func webKitHostName(_ process: String, among names: [String]) -> String? {
-    names.filter { name in
-      !name.isEmpty && name != process && (process.hasPrefix(name) || process.hasSuffix(name))
-    }.max { $0.count < $1.count }
   }
 
   /// Where [pid]'s program is, for a process that isn't an app of its own:
@@ -249,6 +244,14 @@ final class CallWatcher {
     return URL(fileURLWithPath: String(cString: path))
   }
 
+  /// The app running from [app], if one is.
+  private static func runningApp(at app: URL) -> NSRunningApplication? {
+    let path = app.resolvingSymlinksInPath().path
+    return NSWorkspace.shared.runningApplications.first {
+      $0.bundleURL?.resolvingSymlinksInPath().path == path
+    }
+  }
+
   private static func outermostApp(_ url: URL) -> URL? {
     var path = URL(fileURLWithPath: "/")
     for component in url.standardizedFileURL.pathComponents.dropFirst() {
@@ -256,5 +259,18 @@ final class CallWatcher {
       if component.hasSuffix(".app") { return path }
     }
     return nil
+  }
+}
+
+/// Which running app a WebKit process works for, by the name the system
+/// gives it: "Safari Graphics and Media" in English, with the app's name in
+/// front or behind in other languages.
+enum WebKitProcess {
+  /// Of [names], the one [process] begins or ends with, the longest when
+  /// more do: "Safari Technology Preview" over "Safari".
+  static func hostName(_ process: String, among names: [String]) -> String? {
+    names.filter { name in
+      !name.isEmpty && name != process && (process.hasPrefix(name) || process.hasSuffix(name))
+    }.max { $0.count < $1.count }
   }
 }
