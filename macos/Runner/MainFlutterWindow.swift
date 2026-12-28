@@ -23,6 +23,7 @@ class MainFlutterWindow: NSWindow {
   private var reduceTransparencyChannel: FlutterMethodChannel?
   private var updaterChannel: FlutterMethodChannel?
   private var toolRunnerChannel: FlutterMethodChannel?
+  private var storeReviewChannel: FlutterMethodChannel?
   private var permissionsChannel: FlutterMethodChannel?
   private var appleCalendar: AppleCalendar?
   private var screenCaptureChannel: FlutterMethodChannel?
@@ -143,6 +144,10 @@ class MainFlutterWindow: NSWindow {
         with: flutterViewController.engine.binaryMessenger
       )
       toolRunnerChannel = ToolRunnerClient.register(
+        with: flutterViewController.engine.binaryMessenger
+      )
+    #else
+      storeReviewChannel = StoreReview.register(
         with: flutterViewController.engine.binaryMessenger
       )
     #endif

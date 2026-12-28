@@ -401,8 +401,9 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       widget.storeUpdates ??
       (AppPlatform.isMobile ? StoreUpdates(widget.store) : null);
 
-  /// The store's own rating request, after a good moment, on a phone only.
-  late final StoreRating? _storeRating = AppPlatform.isMobile
+  /// The store's own rating request, after a good moment, where a store
+  /// installed this copy.
+  late final StoreRating? _storeRating = StoreRating.asksHere
       ? StoreRating(widget.store, calm: _calmForRating)
       : null;
 

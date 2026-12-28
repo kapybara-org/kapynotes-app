@@ -514,7 +514,7 @@ void main() {
       });
     });
 
-    test('on a computer', () {
+    test("on a computer, apart from the Mac App Store's copy", () {
       for (final platform in [
         TargetPlatform.macOS,
         TargetPlatform.windows,
@@ -528,6 +528,17 @@ void main() {
           expect(phone.requests, isEmpty, reason: '$platform');
         });
       }
+    });
+  });
+
+  test("asks in the Mac App Store's copy, which the App Store installed", () {
+    AppPlatform.debugIsMacAppStoreOverride = true;
+    addTearDown(() => AppPlatform.debugIsMacAppStoreOverride = null);
+    _onPhone(platform: TargetPlatform.macOS, (async, phone) {
+      phone.settled(async);
+      phone.rating.recapOpened();
+      _waitOut(async);
+      expect(phone.requests, hasLength(1));
     });
   });
 

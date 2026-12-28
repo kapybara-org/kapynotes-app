@@ -10,10 +10,10 @@ import 'local_store.dart';
 import 'onboarding.dart';
 import 'store_updates.dart';
 
-/// Asks for a rating on the App Store or Google Play, through the store's
-/// own request, right after something has gone well: a voice note's
-/// summary from the third on, a day with a note once there have been five,
-/// or a recap opened.
+/// Asks for a rating on the App Store (on an iPhone, an iPad or the Mac App
+/// Store's copy) or Google Play, through the store's own request, right
+/// after something has gone well: a voice note's summary from the third on,
+/// a day with a note once there have been five, or a recap opened.
 ///
 /// Both stores set the rules this keeps to. Everyone gets the same request,
 /// with nothing asked first: Apple allows only its own prompt (App Review
@@ -47,6 +47,11 @@ class StoreRating {
        _request = request ?? _storeRequest;
 
   static const String storeKey = 'storeRating.v1';
+
+  /// Where a store installed this copy and can take a rating: a phone, a
+  /// tablet and the Mac App Store's copy. The desktop builds from our site
+  /// have no store to ask on.
+  static bool get asksHere => AppPlatform.isMobile || AppPlatform.isMacAppStore;
 
   /// Summaries finished before the third, which is the first good moment.
   static const int summariesFirst = 3;
@@ -152,7 +157,7 @@ class StoreRating {
   }
 
   void _moment() {
-    if (_disposed || !AppPlatform.isMobile || !_mayAsk(clock.now())) return;
+    if (_disposed || !asksHere || !_mayAsk(clock.now())) return;
     _momentUntil = clock.now().add(momentLasts);
     _looking ??= Timer.periodic(lookEvery, (_) => _look());
   }

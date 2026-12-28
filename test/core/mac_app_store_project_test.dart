@@ -93,6 +93,21 @@ void main() {
   });
 
   group('the Mac App Store copy', () {
+    test('asks for a rating through the App Store, in its build alone', () {
+      final window = _read('macos/Runner/MainFlutterWindow.swift');
+      final guarded = RegExp(
+        r'#if !KAPY_MAC_APP_STORE\s.*?#else\s+'
+        r'storeReviewChannel = StoreReview\.register\(.*?#endif',
+        dotAll: true,
+      );
+      expect(guarded.hasMatch(window), isTrue);
+      final swift = _read('macos/Runner/StoreReview.swift');
+      expect(swift, contains('#if KAPY_MAC_APP_STORE\n'));
+      expect(swift.trimRight(), endsWith('#endif'));
+      expect(swift, contains('"kapynotes/store_update"'));
+      expect(_project, contains('/* StoreReview.swift in Sources */,'));
+    });
+
     test('has a configuration in every list, built as a release', () {
       final lists = RegExp(
         r'Build configuration list for [^*]+\*/ = \{.*?buildConfigurations = \((.*?)\);',
