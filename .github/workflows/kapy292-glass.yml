@@ -1,12 +1,12 @@
-# One-off (KAPY-292, KAP-1009): the live meeting control on GitHub's
-# xcode-27 runner (macOS 26 or later), black as it was and on the system's
-# glass, side by side, over a light and a dark desktop; with Increase
-# Contrast's outline; and the writing pie in the notes list. Pictures only,
+# One-off (KAPY-292, KAP-1009): the live meeting control's flow from one
+# face to the next on GitHub's xcode-27 runner, in black, filmed as the
+# corner card and as the pill over a light and a dark desktop, with a click
+# on the window's see-through part during a flow. Pictures and films only,
 # for people to look at: see integration_test/meeting_glass_shots_test.dart
 # and tool/ci/meeting_glass/shots.sh.
 # Started only by a push to its own branch; ships nothing and uses no
 # secrets. Deleted with the branch.
-name: KAPY-292 meeting glass shots
+name: KAPY-292 meeting flow shots
 
 on:
   push:
@@ -62,6 +62,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: meeting-glass-shots
+          name: meeting-flow-shots
           path: out
           retention-days: 3

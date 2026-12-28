@@ -1,7 +1,8 @@
 // A desktop to look at the meeting control against (KAP-1009), on a GitHub
 // macOS runner only: a window over the whole main screen, under every other
 // app's, drawn light or dark, with a wallpaper's colours and a document's
-// lines, so glass over it has something to show.
+// lines. It says each click that reaches it, in ms since the epoch and where
+// on the screen, top left first.
 //
 //   backdrop light|dark
 import AppKit
@@ -9,6 +10,15 @@ import AppKit
 let dark = CommandLine.arguments.dropFirst().first == "dark"
 
 final class Scene: NSView {
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+  override func mouseDown(with event: NSEvent) {
+    let point = NSEvent.mouseLocation
+    let top = (NSScreen.screens.first?.frame.height ?? 0) - point.y
+    print("click \(Int(Date().timeIntervalSince1970 * 1000)) \(Int(point.x)) \(Int(top))")
+    fflush(stdout)
+  }
+
   override func draw(_ dirtyRect: NSRect) {
     let sky = dark
       ? NSGradient(colors: [NSColor(red: 0.05, green: 0.07, blue: 0.16, alpha: 1), NSColor(red: 0.20, green: 0.10, blue: 0.27, alpha: 1)])!
@@ -47,7 +57,7 @@ app.setActivationPolicy(.accessory)
 let screen = NSScreen.main ?? NSScreen.screens[0]
 let window = NSWindow(contentRect: screen.frame, styleMask: [.borderless], backing: .buffered, defer: false)
 window.level = .normal
-window.ignoresMouseEvents = true
+window.ignoresMouseEvents = false
 window.collectionBehavior = [.canJoinAllSpaces, .stationary]
 window.contentView = Scene(frame: NSRect(origin: .zero, size: screen.frame.size))
 window.setFrame(screen.frame, display: true)

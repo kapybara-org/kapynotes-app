@@ -1,7 +1,8 @@
 #!/bin/bash
-# The meeting glass shots (KAP-1009) on a GitHub macOS runner, macOS 26 or
-# later: integration_test/meeting_glass_shots_test.dart, run as the app
-# itself, once over a light desktop and once over a dark one.
+# The meeting control's flow shots (KAP-1009) on a GitHub macOS runner:
+# integration_test/meeting_glass_shots_test.dart, run as the app itself,
+# once over a light desktop and once over a dark one. Prints the clicks that
+# reached the desktop and how often the Mac said "Resize timed out".
 #
 #   APP=<Kapy Notes.app built in profile with -t integration_test/meeting_glass_shots_test.dart> \
 #   OUT=<folder> bash tool/ci/meeting_glass/shots.sh
@@ -25,6 +26,7 @@ system_profiler SPDisplaysDataType 2>/dev/null | grep -E 'Resolution|Retina' | h
 echo "== tools"
 xcrun swiftc -O -o "$build/backdrop" "$here/Backdrop.swift" || exit 1
 xcrun swiftc -O -o "$build/pointer" "$here/../meeting_film/Pointer.swift" || exit 1
+xcrun swiftc -O -o "$build/press" "$here/Press.swift" || exit 1
 
 echo "== permissions"
 system_db="/Library/Application Support/com.apple.TCC/TCC.db"
@@ -34,7 +36,7 @@ grant_path() { # $1 database, $2 service, $3 path
     "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, csreq, indirect_object_identifier_type, indirect_object_identifier, flags, last_modified) VALUES ('$2', '$3', 1, 2, 3, 1, NULL, 0, 'UNUSED', 0, $(date +%s));" \
     || echo "could not grant $2 to $3"
 }
-for c in /bin/bash /usr/bin/python3 /opt/hca/hosted-compute-agent /usr/local/opt/runner/provisioner/provisioner "$build/pointer" /usr/sbin/screencapture; do
+for c in /bin/bash /usr/bin/python3 /opt/hca/hosted-compute-agent /usr/local/opt/runner/provisioner/provisioner "$build/pointer" "$build/press" /usr/sbin/screencapture; do
   grant_path "$system_db" kTCCServiceScreenCapture "$c"
   grant_path "$system_db" kTCCServicePostEvent "$c"
 done
@@ -52,7 +54,7 @@ defaults write com.apple.CrashReporter DialogType none
 
 mkdir -p "$build/state"
 echo light > "$build/state/desk"
-python3 "$here/host.py" "$out" "$build/state" "$build/pointer" > "$out/host.txt" 2>&1 &
+python3 "$here/host.py" "$out" "$build/state" "$build/pointer" "$build/press" > "$out/host.txt" 2>&1 &
 host=$!
 trap 'kill $host 2>/dev/null; pkill -f "$build/backdrop" 2>/dev/null' EXIT
 "$build/pointer" move 4 600
@@ -84,6 +86,7 @@ for desk in light dark; do
   done
   grep -v 'Resize timed out' "$out/$desk.txt"
   echo "Resize timed out: $(grep -c 'Resize timed out' "$out/$desk.txt") times"
+  echo "clicks that reached the desktop:"; grep '^click' "$out/backdrop-$desk.txt" || echo "  none"
   cat "$out/$desk.err"
   echo "== $desk: $run"
   [ "$run" = passed ] || result=failed
