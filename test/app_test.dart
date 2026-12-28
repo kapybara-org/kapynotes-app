@@ -4627,6 +4627,33 @@ void main() {
     expect(find.textContaining('Frankfurter'), findsNothing);
   });
 
+  testWidgets('a new install with no rates yet shows its money, and Settings '
+      'the day the starting rates are from', (tester) async {
+    await pumpApp(tester);
+    await tester.tap(emptyStateNewNote());
+    await tester.pumpAndSettle();
+    await tester.enterNote('Trip\nFlights: €412\nTotal');
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byType(ResultChip),
+        matching: find.text('412.00 EUR'),
+      ),
+      findsNWidgets(2),
+      reason: 'the line and the total',
+    );
+
+    await openSettings(tester, section: SettingsSection.general);
+
+    expect(rates.refreshedDate, isNotEmpty);
+    expect(
+      find.text('Exchange rates updated ${rates.refreshedDate}.'),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('rate-attribution')), findsNothing);
+    expect(store.data, isNot(contains(RatesRepository.storeKey)));
+  });
+
   testWidgets('the ExchangeRate-API credit keeps the provider\'s words and '
       'reads as a quiet line, not a link in the accent', (tester) async {
     final launched = <String>[];
@@ -7809,6 +7836,7 @@ void main() {
       store.data['notesPreviews.v1'] = true;
       rates = RatesRepository(
         store,
+        useStartingRates: false,
         client: MockClient(
           (_) async => http.Response(
             jsonEncode([
