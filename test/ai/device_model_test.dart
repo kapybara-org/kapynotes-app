@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
+import 'package:kapy_notes/ai/answer_engine.dart';
 import 'package:kapy_notes/ai/device_model.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/core/platform.dart';
@@ -56,6 +57,29 @@ void main() {
     return device.state;
   }
 
+  // KAP-1009: a meeting's write-up needs more room than a chat's answer.
+  test('Gemma is given the room a request asks for, and a chat\'s without '
+      'one', () async {
+    final gemma = _RoomGemma(models);
+    final device = PlatformDeviceModel(
+      apple: AppleSummarizer(),
+      gemma: gemma,
+      models: models,
+    );
+    addTearDown(device.dispose);
+    AnswerRequest ask({int? tokens}) => AnswerRequest(
+      question: 'Write it up',
+      notes: const [],
+      today: DateTime(2027, 1, 8),
+      ownInstructions: 'Answer with JSON.',
+      answerTokens: tokens,
+    );
+    await device.answer(PlatformDeviceModel.gemma, ask(tokens: 1400));
+    await device.answer(PlatformDeviceModel.gemma, ask());
+    expect(gemma.rooms, [1400, null]);
+    expect(gemma.instructions, ['Answer with JSON.', 'Answer with JSON.']);
+  });
+
   const room = 8 * 1000 * 1000 * 1000;
   const tight = 2 * 1000 * 1000 * 1000;
 
@@ -91,4 +115,22 @@ void main() {
       expect(state.note, contains('System Settings'));
     },
   );
+}
+
+class _RoomGemma extends GemmaSummarizer {
+  _RoomGemma(LocalModelStore models) : super(models: models);
+
+  final List<int?> rooms = [];
+  final List<String> instructions = [];
+
+  @override
+  Future<String> answer({
+    required String instructions,
+    required String prompt,
+    int? maxTokens,
+  }) async {
+    rooms.add(maxTokens);
+    this.instructions.add(instructions);
+    return '{}';
+  }
 }

@@ -26,8 +26,11 @@ typedef MeetingNotePlacer =
     );
 
 /// The model Kapy AI answers with, and what it answers through; null when
-/// the person has no AI, or none that can write now.
-typedef MeetingNoteAi = ({AnswerEngine engine, KapyModel model})? Function();
+/// the person has no AI, or none that can write now. Asked once Kapy AI
+/// knows which models this computer has, so a recording that ends before
+/// it has looked still gets its outline.
+typedef MeetingNoteAi =
+    FutureOr<({AnswerEngine engine, KapyModel model})?> Function();
 
 /// What the live control is told as a recording that just ended is
 /// written up, once for each.
@@ -264,14 +267,15 @@ class MeetingNotes extends ChangeNotifier {
   }
 
   /// Removes the recordings made here that neither a note in [live], by
-  /// folder, nor this writer holds: [MeetingFolder.sweepUnowned]. Answers
-  /// how many went.
-  Future<int> sweep(Set<String> live) async {
+  /// folder, nor this writer holds: [MeetingFolder.sweepUnowned], at once
+  /// for those [released]. Answers how many went.
+  Future<int> sweep(Set<String> live, [Set<String> released = const {}]) async {
     final folders = this.folders;
     if (folders == null) return 0;
     return MeetingFolder.sweepUnowned(
       await folders(),
       owned: {...live, ...await held()},
+      released: released,
       now: _now(),
     );
   }
@@ -456,15 +460,15 @@ class MeetingNotes extends ChangeNotifier {
       if (tracks.folder.path == fresh && !waited) {
         _announced.add(hash);
         // A drain that settled it meanwhile has said Ready already.
-        if (await _canWrite(tracks) &&
-            _announced.contains(hash) &&
-            !_disposed) {
+        final canWrite = await _canWrite(tracks);
+        final notes = canWrite && await _ai() != null;
+        if (canWrite && _announced.contains(hash) && !_disposed) {
           onNews?.call(
             MeetingNoteWriting(
               noteId,
               about,
               left: _timeFor(tracks),
-              notes: _ai() != null,
+              notes: notes,
             ),
           );
         }
@@ -599,12 +603,14 @@ class MeetingNotes extends ChangeNotifier {
     }
   }
 
-  /// Writes [ref], in [noteId], up again from its sound: Try again, where
-  /// it couldn't be. False when the sound isn't here any more.
+  /// Writes [ref], in [noteId], up again: Try again, where it couldn't be.
+  /// From its sound when its words couldn't be written down, which is false
+  /// when the sound isn't here any more; from its words when only the
+  /// summary, decisions and to-dos couldn't be.
   Future<bool> writeAgain(String noteId, NoteMeetingRef ref) async {
     await open();
     if (_jobs.any((job) => job.hash == ref.hash)) return true;
-    if (!await hasSound(ref)) return false;
+    if (ref.transcript == null && !await hasSound(ref)) return false;
     final note = _notes.byId(noteId);
     if (note == null) return false;
     final job = MeetingNoteJob(
@@ -813,7 +819,7 @@ class MeetingNotes extends ChangeNotifier {
 
   Future<void> _writeOutline(MeetingNoteJob job, NoteMeetingRef ref) async {
     final transcript = ref.transcript;
-    final ai = _ai();
+    final ai = await _ai();
     if (transcript == null || ai == null) {
       _update(job, (ref) => ref.copyWith(stage: MeetingNoteStage.done));
       _settled(job);
@@ -832,7 +838,11 @@ class MeetingNotes extends ChangeNotifier {
           );
       _update(
         job,
-        (ref) => ref.copyWith(stage: MeetingNoteStage.done, outline: outline),
+        (ref) => ref.copyWith(
+          stage: MeetingNoteStage.done,
+          outline: outline,
+          outlineMissed: false,
+        ),
       );
       _settled(job);
       _finish(job);
@@ -851,7 +861,12 @@ class MeetingNotes extends ChangeNotifier {
       _settled(job);
       _finish(job);
     } on MeetingOutlineUnreadable {
-      _update(job, (ref) => ref.copyWith(stage: MeetingNoteStage.done));
+      // The words stay, and the note offers Try again for the rest.
+      _update(
+        job,
+        (ref) =>
+            ref.copyWith(stage: MeetingNoteStage.done, outlineMissed: true),
+      );
       _settled(job);
       _finish(job);
     }

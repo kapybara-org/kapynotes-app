@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -589,10 +590,14 @@ void main() {
     testWidgets('once, when the app quits as it ends', (tester) async {
       final audio = await launch(tester);
       await call(tester, audio);
-      await tester.pumpWidget(const SizedBox());
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 300)),
+      // The quit the system asks for, which waits for the recording to be
+      // held, however busy the machine, rather than a fixed while.
+      var quitted = false;
+      unawaited(
+        tester.binding.handleRequestAppExit().then((_) => quitted = true),
       );
+      await until(tester, () => quitted);
+      await tester.pumpWidget(const SizedBox());
       await tester.pump(MeetingControlPanel.showTimeout);
       final again = await launch(tester);
       await until(tester, () => again.watching);

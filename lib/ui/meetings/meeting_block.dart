@@ -323,7 +323,7 @@ class _Parts {
     final timeline = meetingTimeline(ref);
     final said = timeline.any((row) => row.notRecorded == null);
     return _Parts(
-      status: ref.stage != MeetingNoteStage.done,
+      status: ref.stage != MeetingNoteStage.done || ref.outlineMissed,
       summary: summary.isEmpty ? null : summary,
       decisions: outline?.decisions ?? const [],
       todos: outline?.todos ?? const [],
@@ -398,6 +398,10 @@ class _Status extends StatelessWidget {
         'What was said couldn’t be written down',
         false,
       ),
+      MeetingNoteStage.done when ref.outlineMissed => (
+        'The summary couldn’t be written',
+        false,
+      ),
       MeetingNoteStage.done => ('', false),
     };
     final setUp = scope?.setUpSpeech;
@@ -440,10 +444,22 @@ class _Status extends StatelessWidget {
               hasSound: sound,
               onPressed: () => again(noteId, ref),
             ),
+        if (ref.stage == MeetingNoteStage.done &&
+            ref.outlineMissed &&
+            !readOnly)
+          if (scope?.writeAgain case final again?)
+            _TryAgain(
+              ref: ref,
+              hasSound: _wordsAreEnough,
+              onPressed: () => again(noteId, ref),
+            ),
       ],
     );
   }
 }
+
+/// What Try again needs for a summary alone: the words, already in the note.
+Future<bool> _wordsAreEnough(NoteMeetingRef ref) async => true;
 
 /// Try again, for a recording that couldn't be written down, shown once
 /// its sound is known to be on this computer still.

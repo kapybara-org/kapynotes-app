@@ -295,6 +295,47 @@ void main() {
     expect(only().stoppedQuiet, isTrue);
   });
 
+  test('an AI known only after a wait still writes the outline', () async {
+    final known = ai;
+    ai = null;
+    final made = MeetingNotes(
+      store: store,
+      notes: notes,
+      transcriber: () => words,
+      ai: () async {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        return known;
+      },
+      device: () => 'Sanjay’s MacBook Air',
+      now: () => now,
+    );
+    addTearDown(made.dispose);
+    made.placer = writer().placer;
+    await record(made);
+    expect(only().stage, MeetingNoteStage.done);
+    expect(only().outline!.summary, 'Launch moves to the 22nd.');
+  });
+
+  test('an outline that can\'t be read twice keeps the words, says so, and '
+      'Try again writes it from the words, the sound gone', () async {
+    engine.reply = (_) => 'Sure! Here is a summary of the meeting.';
+    final made = writer(withFolders: true);
+    final folder = await _finishedFolder(root);
+    await record(made, folder: folder);
+    expect(only().stage, MeetingNoteStage.done);
+    expect(only().outline, isNull);
+    expect(only().outlineMissed, isTrue);
+    expect(only().transcript!.segments, hasLength(6));
+    expect(made.jobs, isEmpty);
+
+    await folder.delete(recursive: true);
+    engine.reply = (_) => _outline();
+    expect(await made.writeAgain(notes.notes.single.id, only()), isTrue);
+    await _until(() => made.jobs.isEmpty);
+    expect(only().outline!.summary, 'Launch moves to the 22nd.');
+    expect(only().outlineMissed, isFalse);
+  });
+
   test(
     'no AI: the words, the gaps and the sound, and nothing waiting',
     () async {
@@ -620,6 +661,18 @@ void main() {
     expect(noted.existsSync(), isTrue, reason: 'its note holds it');
     expect(unheld.existsSync(), isFalse);
     expect(await writer().sweep(const {}), 0, reason: 'no folders: no sweep');
+  });
+
+  test('a sweep takes a fresh recording at once only when its note was '
+      'deleted for good', () async {
+    now = DateTime.now();
+    final fresh = await _finishedFolder(root);
+    final name = fresh.uri.pathSegments.lastWhere((s) => s.isNotEmpty);
+    final made = writer(withFolders: true);
+    expect(await made.sweep(const {}), 0, reason: 'its half hour');
+    expect(fresh.existsSync(), isTrue);
+    expect(await made.sweep(const {}, {name}), 1);
+    expect(fresh.existsSync(), isFalse);
   });
 
   test('after a quit, the window being ready places what waited, now there '
