@@ -4936,9 +4936,10 @@ total to usd''';
   });
 
   group('the edit menu on a phone', () {
-    // Selected text on a phone has to show Copy where a phone shows it, and a
-    // tap into a note has to offer Paste. Copy used to wait behind More on a
-    // formatting row, and Paste came only from a press-and-hold.
+    // Selected text on a phone has to show Copy where a phone shows it, and
+    // Paste comes on a second tap on the caret or a press-and-hold. Copy used
+    // to wait behind More on a formatting row. A plain tap only places the
+    // caret: a menu on every tap covered the line being written (KAP-1049).
     late List<String> copied;
 
     setUp(() {
@@ -4978,6 +4979,13 @@ total to usd''';
       await tester.pumpAndSettle();
     }
 
+    /// Puts the caret elsewhere first, so the next tap at [position] is the
+    /// one that moves it there.
+    Future<void> caretAwayFrom(WidgetTester tester, String body) async {
+      await tapAndWait(tester, _centerOf(tester, body, body.split(' ').first));
+      expect(find.byType(TextSelectionToolbar), findsNothing);
+    }
+
     Future<void> selectFirstWord(WidgetTester tester) async {
       final field = tester.widget<NoteField>(noteField);
       field.controller.selection = const TextSelection(
@@ -4988,58 +4996,108 @@ total to usd''';
       await tester.pumpAndSettle();
     }
 
-    testWidgets(
-      'a tap offers Paste and Paste plain text when there is text to paste',
-      (tester) async {
-        tester.view.physicalSize = const Size(360, 720);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.reset);
-        clipboardHolds(tester, 'from elsewhere');
-        String? body;
+    testWidgets('a second tap on the caret offers Paste and Paste plain text', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(360, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      clipboardHolds(tester, 'from elsewhere');
+      String? body;
+      await tester.pumpWidget(
+        harness(
+          'First line',
+          autofocus: true,
+          resultsVisible: false,
+          onBodyChanged: (value) => body = value,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await caretAwayFrom(tester, 'First line');
+      final spot = besideLine(tester, 'First line', 'line');
+
+      await tapAndWait(tester, spot);
+      expect(
+        find.byType(TextSelectionToolbar),
+        findsNothing,
+        reason: 'the tap that places the caret only places it',
+      );
+
+      await tapAndWait(tester, spot);
+      final paste = find.text('Paste').hitTestable();
+      final pastePlainText = find.text('Paste plain text').hitTestable();
+      expect(paste, findsOneWidget);
+      expect(pastePlainText, findsNothing, reason: 'it waits behind More');
+      expect(
+        find.descendant(
+          of: find.byType(TextSelectionToolbarTextButton).first,
+          matching: find.text('Paste'),
+        ),
+        findsOneWidget,
+        reason: 'Paste leads, where a phone always has room for it',
+      );
+
+      await tester.tap(find.byTooltip('More'));
+      await tester.pumpAndSettle();
+      expect(pastePlainText, findsOneWidget);
+      await tester.tap(pastePlainText);
+      await tester.pumpAndSettle();
+      expect(body, 'First linefrom elsewhere');
+    });
+
+    testWidgets('a tap that moves the caret opens no menu, whatever there is '
+        'to paste', (tester) async {
+      for (final clipboard in ['from elsewhere', null]) {
+        clipboardHolds(tester, clipboard);
         await tester.pumpWidget(
           harness(
-            'First line',
+            'First line\nSecond line',
             autofocus: true,
             resultsVisible: false,
-            onBodyChanged: (value) => body = value,
           ),
         );
         await tester.pumpAndSettle();
 
-        await tapAndWait(tester, besideLine(tester, 'First line', 'line'));
+        for (final word in ['First', 'Second', 'line']) {
+          await tapAndWait(
+            tester,
+            _centerOf(tester, 'First line\nSecond line', word),
+          );
+          expect(
+            find.byType(TextSelectionToolbar),
+            findsNothing,
+            reason: '$word, clipboard: $clipboard',
+          );
+        }
+      }
+    });
 
-        final paste = find.text('Paste').hitTestable();
-        final pastePlainText = find.text('Paste plain text').hitTestable();
-        expect(paste, findsOneWidget);
-        expect(pastePlainText, findsNothing, reason: 'it waits behind More');
-        expect(
-          find.descendant(
-            of: find.byType(TextSelectionToolbarTextButton).first,
-            matching: find.text('Paste'),
-          ),
-          findsOneWidget,
-          reason: 'Paste leads, where a phone always has room for it',
-        );
+    testWidgets('a tap into a note without the caret only places it', (
+      tester,
+    ) async {
+      clipboardHolds(tester, 'from elsewhere');
+      await tester.pumpWidget(harness('First line', resultsVisible: false));
+      await tester.pumpAndSettle();
+      final field = tester.widget<NoteField>(noteField);
+      field.controller.selection = const TextSelection.collapsed(offset: 10);
 
-        await tester.tap(find.byTooltip('More'));
-        await tester.pumpAndSettle();
-        expect(pastePlainText, findsOneWidget);
-        await tester.tap(pastePlainText);
-        await tester.pumpAndSettle();
-        expect(body, 'First linefrom elsewhere');
-      },
-    );
+      await tapAndWait(tester, besideLine(tester, 'First line', 'line'));
 
-    testWidgets('a tap with nothing to paste opens no menu', (tester) async {
-      clipboardHolds(tester, null);
+      expect(field.focusNode.hasFocus, isTrue);
+      expect(find.byType(TextSelectionToolbar), findsNothing);
+    });
+
+    testWidgets('a press-and-hold offers Paste', (tester) async {
+      clipboardHolds(tester, 'from elsewhere');
       await tester.pumpWidget(
         harness('First line', autofocus: true, resultsVisible: false),
       );
       await tester.pumpAndSettle();
 
-      await tapAndWait(tester, besideLine(tester, 'First line', 'line'));
+      await tester.longPressAt(besideLine(tester, 'First line', 'line'));
+      await tester.pumpAndSettle();
 
-      expect(find.byType(TextSelectionToolbar), findsNothing);
+      expect(find.text('Paste').hitTestable(), findsOneWidget);
     });
 
     testWidgets('a second tap on the caret puts the menu away', (tester) async {
@@ -5048,8 +5106,10 @@ total to usd''';
         harness('First line', autofocus: true, resultsVisible: false),
       );
       await tester.pumpAndSettle();
+      await caretAwayFrom(tester, 'First line');
       final spot = besideLine(tester, 'First line', 'line');
 
+      await tapAndWait(tester, spot);
       await tapAndWait(tester, spot);
       expect(find.text('Paste').hitTestable(), findsOneWidget);
 
@@ -5137,9 +5197,8 @@ total to usd''';
       expect(find.text('Copy').hitTestable(), findsOneWidget);
     });
 
-    testWidgets('a compact iPhone menu offers both paste choices after a tap', (
-      tester,
-    ) async {
+    testWidgets('a compact iPhone menu offers both paste choices after a '
+        'second tap on the caret', (tester) async {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
       tester.view.physicalSize = const Size(375, 720);
       tester.view.devicePixelRatio = 1;
@@ -5154,7 +5213,9 @@ total to usd''';
         ),
       );
       await tester.pumpAndSettle();
+      await caretAwayFrom(tester, 'First line');
 
+      await tapAndWait(tester, besideLine(tester, 'First line', 'line'));
       await tapAndWait(tester, besideLine(tester, 'First line', 'line'));
 
       final menu = tester.widget<NoteEditorContextMenu>(

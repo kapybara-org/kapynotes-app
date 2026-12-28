@@ -708,7 +708,7 @@ class NoteEditorState extends State<NoteEditor>
   /// A right-click selects the word under it on macOS, and that selection
   /// is for the menu it opens, not for the bubble.
   bool _rightClicked = false;
-  Timer? _pasteOfferTimer;
+  Timer? _caretMenuTimer;
 
   /// How many of the editor's edit menus are on screen. A count rather than a
   /// flag: a menu shown again can mount before the one it replaces goes.
@@ -1099,7 +1099,7 @@ class NoteEditorState extends State<NoteEditor>
     _keyboardGoneTimer?.cancel();
     _keyboardSettleTimer?.cancel();
     _selectionToolbarTimer?.cancel();
-    _pasteOfferTimer?.cancel();
+    _caretMenuTimer?.cancel();
     _keywordHoverTimer?.cancel();
     _kapyPeekIdleTimer?.cancel();
     _dismissKapyPeek();
@@ -1790,7 +1790,7 @@ class NoteEditorState extends State<NoteEditor>
     }
     _markdownQuiet = true;
     // Typing straight after a tap is writing, not asking to paste.
-    _pasteOfferTimer?.cancel();
+    _caretMenuTimer?.cancel();
 
     // The text moved under the panel, so the rect it is pinned to no longer
     // describes the link.
@@ -5620,7 +5620,7 @@ class NoteEditorState extends State<NoteEditor>
     _prefetchCorrectionsAt(event.position);
     // A new press is a new gesture — a second tap, a drag, a scroll — and
     // whatever the last tap was about to offer is no longer the question.
-    _pasteOfferTimer?.cancel();
+    _caretMenuTimer?.cancel();
     final touch =
         event.kind == PointerDeviceKind.touch && !AppPlatform.hasPointer;
     _pointerDownDetails[event.pointer] = _PointerDownDetails(
@@ -5629,6 +5629,7 @@ class NoteEditorState extends State<NoteEditor>
       wasPrimary: event.buttons & kPrimaryButton != 0,
       wasTouch: touch,
       menuWasOpen: touch && _editMenus > 0,
+      wasFocused: _focusNode.hasFocus,
       selection: _controller.selection,
       text: _controller.text,
     );
@@ -5909,7 +5910,7 @@ class NoteEditorState extends State<NoteEditor>
     if (_tableControls.claims(down.position)) return;
 
     if (_clickedBelowWriting(field, event.position)) {
-      _offerPasteAfterTap(down);
+      _offerMenuOnCaretTap(down);
       return;
     }
 
@@ -5984,7 +5985,7 @@ class NoteEditorState extends State<NoteEditor>
       _showKeywordTooltip(keyword);
       return;
     }
-    _offerPasteAfterTap(down);
+    _offerMenuOnCaretTap(down);
   }
 
   /// After a tap that ticked a box: the note keeps the focus, or takes it for
@@ -5998,54 +5999,42 @@ class NoteEditorState extends State<NoteEditor>
     _focusNode.requestFocus();
   }
 
-  /// Offers Paste after a plain tap on a phone, when there is something to
-  /// paste.
+  /// Brings up the edit menu for a finger's second tap on the caret, where
+  /// it already was, as iOS does and Android does from its handle.
   ///
-  /// Neither platform does on its own. Android hides its menu on every tap,
-  /// and iOS opens one only for a second tap landing exactly on the caret, so
-  /// Paste was a press-and-hold nobody finds. Only a tap that did nothing
-  /// else arrives here: one that ticked a box, opened a link's panel or
-  /// explained a calculator word has already been answered.
+  /// A plain tap only places the caret, and the menu stays away until asked
+  /// for: by this second tap, or by a press-and-hold. Only a tap that did
+  /// nothing else arrives here: one that ticked a box, opened a link's panel
+  /// or explained a calculator word has already been answered.
   ///
-  /// It waits out a double tap, which selects a word instead, and asks the
-  /// clipboard before showing anything, since a menu offering Paste with
-  /// nothing to paste is only in the way. A tap on the caret while the menu is
-  /// open puts it away, and so does a tap that ends a selection; a tap
-  /// anywhere else brings it to the new caret.
-  void _offerPasteAfterTap(_PointerDownDetails down) {
-    _pasteOfferTimer?.cancel();
-    if (widget.readOnly || !down.wasTouch) return;
+  /// It waits out a double tap, which selects a word instead. A tap while the
+  /// menu is open puts it away.
+  void _offerMenuOnCaretTap(_PointerDownDetails down) {
+    _caretMenuTimer?.cancel();
     final before = down.selection;
-    if (down.menuWasOpen && before.isValid && !before.isCollapsed) return;
-    final putAwayAt = down.menuWasOpen ? before : null;
-    _pasteOfferTimer = Timer(
-      kDoubleTapTimeout,
-      () => unawaited(_showPasteOffer(putAwayAt: putAwayAt)),
-    );
+    if (widget.readOnly ||
+        !down.wasTouch ||
+        !down.wasFocused ||
+        down.menuWasOpen ||
+        !before.isValid ||
+        !before.isCollapsed) {
+      return;
+    }
+    _caretMenuTimer = Timer(kDoubleTapTimeout, () => _showCaretMenu(before));
   }
 
-  Future<void> _showPasteOffer({TextSelection? putAwayAt}) async {
+  void _showCaretMenu(TextSelection before) {
     final field = _field;
     final caret = _controller.selection;
     if (!mounted ||
         field == null ||
         !_focusNode.hasFocus ||
-        !caret.isValid ||
         !caret.isCollapsed ||
-        (putAwayAt != null && caret.baseOffset == putAwayAt.baseOffset)) {
-      return;
-    }
-    final text = _controller.text;
-    await field.clipboardStatus.update();
-    if (!mounted ||
-        !_focusNode.hasFocus ||
-        _controller.text != text ||
-        _controller.selection != caret ||
-        field.clipboardStatus.value != ClipboardStatus.pasteable) {
+        caret.baseOffset != before.baseOffset) {
       return;
     }
     // Does nothing when the menu is already up, as it is when iOS opened its
-    // own for a tap on the caret.
+    // own for the same tap.
     field.showToolbar();
   }
 
@@ -11818,6 +11807,7 @@ class _PointerDownDetails {
     required this.wasPrimary,
     required this.wasTouch,
     required this.menuWasOpen,
+    required this.wasFocused,
     required this.selection,
     required this.text,
   });
@@ -11832,6 +11822,10 @@ class _PointerDownDetails {
   /// Whether the edit menu was showing when the press began, which is what
   /// makes a tap on the caret put it away rather than bring it back.
   final bool menuWasOpen;
+
+  /// Whether the note had the caret when the press began, so a tap there can
+  /// be a second tap on it rather than the one that put it there.
+  final bool wasFocused;
 
   /// The selection the press began with.
   final TextSelection selection;
