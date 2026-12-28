@@ -389,7 +389,9 @@ void main() {
 
     await tap('sidebar-place-drawings');
     expect(tester.widget<Text>(title).data, 'Drawings');
-    expect(find.byKey(const ValueKey('page-back')), findsOneWidget);
+    // Drawings takes Notes' place: ☰, and no ← (KAP-1046).
+    expect(find.byKey(const ValueKey('page-back')), findsNothing);
+    expect(find.byKey(const ValueKey('sidebar-menu')), findsOneWidget);
     expect(find.text('Recent'), findsOneWidget);
     await board('m03-drawings');
 
@@ -447,7 +449,18 @@ void main() {
     for (final mode in [AppearanceMode.dark, AppearanceMode.light]) {
       prefs.appearance = mode;
       await openNotebook('Clients');
-      await tap(find.byKey(const ValueKey('phone-add-notes')));
+      // Add notes is in the page's ···: the page's one search is the ask
+      // bar at its foot.
+      await tap(find.byKey(const ValueKey('page-list-more')));
+      await tap(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget.key is ValueKey<String> &&
+              (widget.key! as ValueKey<String>).value.startsWith(
+                'notebook-add-',
+              ),
+        ),
+      );
       expect(inSheet('Add notes to Clients'), findsOneWidget);
       expect(inSheet('Groceries'), findsOneWidget);
       expect(inSheet('Call with Arjun'), findsNothing);
@@ -479,7 +492,7 @@ void main() {
       await tester.tap(find.text('Undo'));
       await pumpUntil(tester, () => row('Invoice, April').evaluate().isEmpty);
       expect(row('Invoice, April'), findsNothing);
-      await tap(find.byKey(const ValueKey('page-back')));
+      await tap(find.byKey(const ValueKey('bar-notes')));
     }
   });
 

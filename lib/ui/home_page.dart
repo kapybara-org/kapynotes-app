@@ -568,6 +568,19 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// The folder whose notes a phone's Folders shows, or null for the tree.
   String? _phoneFolder;
 
+  /// Where a phone's notebook page was opened from, while it is open one
+  /// level in over it: All notes, Shared, Drawings or the notebook the
+  /// sidebar picked, which takes Notes' place under it (KAP-1046). Null
+  /// while what the sidebar picked is itself on screen.
+  _PhonePlace? _phoneUnder;
+
+  /// The notebooks opened one inside another from [_phoneUnder]'s page,
+  /// under the one on screen, which its ← goes back through.
+  List<String> _phoneTrail = const [];
+
+  /// The space Notes' tab showed when Tasks opened, which it comes back to.
+  LibrarySpace _spaceBeforeTasks = LibrarySpace.notes;
+
   /// Bumped by New folder, beside a phone's Search folders or under the
   /// desktop's search field, for the tree to name a new folder.
   final _newFolder = ValueNotifier(0);
@@ -5084,12 +5097,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// again on the way out.
   void _clearFilter() {
     _setShow(NotesShow.all);
-    setState(() {
-      _mediaFilter = NoteMedia.values.toSet();
-      _tagFilter = const TagFilter();
-      _when = NotesWhen.anyTime;
-    });
+    _clearNarrowing();
   }
+
+  /// Drops what narrows the list and keeps which notes it shows: a phone's
+  /// Archive, Hidden Notes and Recently deleted stay where they are.
+  void _clearNarrowing() => setState(() {
+    _mediaFilter = NoteMedia.values.toSet();
+    _tagFilter = const TagFilter();
+    _when = NotesWhen.anyTime;
+  });
 
   void _setWhen(NotesWhen when) => setState(() => _when = when);
 
@@ -7402,26 +7419,28 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     phone: phone,
   );
 
-  /// What narrows the list beside the rail, as one chip under its search
-  /// or before the View icon on a folder's page; null while nothing does.
-  /// A phone's Notes, while a filter narrows it and the filter row is put
-  /// away: "Filtered: …" under the title, which opens the row.
+  /// A phone's list, while a filter narrows it and the filter row is put
+  /// away: "Filtered: …" under the title, which opens the row; null while
+  /// nothing does. Archive, Hidden Notes and Recently deleted are pages of
+  /// their own there, which their titles name, so the chip leaves them out,
+  /// and Drawings has no media to narrow.
   Widget? _phoneFilterChip() {
+    final media = _space == LibrarySpace.drawings ? null : _mediaFilter;
     final tags = widget.tags == null ? null : _tagsNarrowed;
     if (!NotesFilterChip.shows(
-      show: _show,
-      media: _mediaFilter,
+      show: NotesShow.all,
+      media: media,
       tags: tags,
       when: _when,
     )) {
       return null;
     }
     return NotesFilterChip(
-      show: _show,
-      media: _mediaFilter,
+      show: NotesShow.all,
+      media: media,
       tags: tags,
       when: _when,
-      onClear: _clearFilter,
+      onClear: _clearNarrowing,
       onOpen: () => setState(() => _phoneFiltersOpen = true),
     );
   }
@@ -7593,7 +7612,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         _toggleFocusMode();
       case OpenFolderChoice(:final folderId)
           when _touchLayout && _windowLayout != WindowLayout.regular:
-        _openNotebook(folderId);
+        _openNotebookFromPage(folderId);
       case OpenFolderChoice(:final folderId) when _touchLayout:
         _showFolders();
         setState(() => _phoneFolder = folderId);
@@ -7644,6 +7663,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       case RevealSettingChoice(:final section, :final reveal, :final page):
         _showSettings(section: section, reveal: reveal, page: page);
       case SearchArchiveChoice(:final query):
+        // Archive holds notes no notebook does, so a phone finds there from
+        // Notes rather than from the notebook it was asked in.
+        if (_windowLayout == WindowLayout.phone) _leaveNotebooks();
         _showNotes(NotesShow.archive);
         setState(() => _archiveQuery = query);
       case AskKapyAiChoice(:final text):
@@ -7868,7 +7890,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _pinnedOnly = false;
     _clearFilter();
     _picks.clear();
-    if (space == LibrarySpace.notes) _foldersHeading = false;
+    if (space == LibrarySpace.notes) {
+      _foldersHeading = false;
+      _forgetPhoneLevels();
+    }
     _openSpace(space);
   }
 
@@ -7878,7 +7903,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// All notes.
   void _showHome({required bool tasks}) {
     if (tasks == _tasksMode) return;
-    _openSpace(tasks ? LibrarySpace.tasks : LibrarySpace.notes);
+    if (tasks) return _openSpace(LibrarySpace.tasks);
+    final back = _spaceBeforeTasks;
+    _openSpace(
+      _windowLayout == WindowLayout.phone &&
+              (back == LibrarySpace.shared || back == LibrarySpace.drawings)
+          ? back
+          : LibrarySpace.notes,
+    );
   }
 
   /// ☰ on a phone, which opens the sidebar; the regular layout has the
@@ -7969,7 +8001,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           folder: folder,
           count: tree.countIn(_folderNotes, folder.id),
           inside: tree.childrenOf(folder.id).isNotEmpty,
-          onPressed: () => _openNotebook(folder.id),
+          onPressed: () => _openNotebookFromPage(folder.id),
           onHold: (from) => unawaited(_notebookMenu(folder, from, hold: true)),
         ),
     ];
@@ -8014,8 +8046,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final store = widget.folders!;
     final inSidebar = _sidebar.isOpen;
     switch (action) {
-      case 'open':
+      case 'open' when inSidebar:
         _openNotebook(folder.id);
+      case 'open':
+        _openNotebookFromPage(folder.id);
       case 'inside':
         if (inSidebar && !_notebooksGrid) {
           _nameInSidebar(SidebarNaming.create(parentId: folder.id));
@@ -8072,7 +8106,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// Names on [folder]'s page, opening it first if another is open.
   void _nameOnPage(Folder folder, SidebarNaming naming) {
-    if (_phoneFolderShown?.id != folder.id) _openNotebook(folder.id);
+    if (_phoneFolderShown?.id != folder.id) {
+      _sidebar.isOpen
+          ? _openNotebook(folder.id)
+          : _openNotebookFromPage(folder.id);
+    }
     _sidebar.close();
     setState(() {
       _pageNaming = naming;
@@ -8098,6 +8136,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// notebook it sat in, or to Notes. What was inside it moves up with it.
   void _leaveDeleted(Folder folder) {
     if (_phoneFolder != folder.id) return;
+    // The store has let it go by now, so the page it was opened from,
+    // rather than whether it still shows, says it was one level in.
+    if (_windowLayout == WindowLayout.phone && _phoneUnder != null) {
+      return _leaveNotebooksLevel();
+    }
     if (widget.folders!.tree.byId(folder.parentId ?? '') != null) {
       return setState(() => _phoneFolder = folder.parentId);
     }
@@ -8117,17 +8160,20 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       case SidebarPlace.shared:
         _closePhonePage();
         _showSpace(LibrarySpace.shared);
+        setState(() => _phoneFolder = null);
       case SidebarPlace.drawings:
         _closePhonePage();
         _showSpace(LibrarySpace.drawings);
+        setState(() => _phoneFolder = null);
     }
   }
 
-  /// A notebook from the sidebar: its page, on Notes' tab, over Notes, and
-  /// the sidebar closed.
+  /// A notebook from the sidebar: its page, on Notes' tab, and the sidebar
+  /// closed. On a phone it takes Notes' place, with ☰ (KAP-1046).
   void _openNotebook(String folderId) {
     _sidebar.close();
     _closePhonePage();
+    _forgetPhoneLevels();
     if (_drawingsOnly || _sharedPage || _specialMode) {
       _showSpace(LibrarySpace.notes);
     }
@@ -8140,19 +8186,89 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     });
   }
 
-  /// Back from a notebook, Drawings or Shared: on a phone up to the notebook
-  /// it sits in, else to Notes, which the sidebar opens them over; in the
-  /// regular layout to the tree.
-  void _leaveNotebooksLevel() {
-    if (_windowLayout == WindowLayout.regular) return _showFolders();
-    if (_phoneParentNotebook case final parentId?) {
-      return setState(() => _phoneFolder = parentId);
+  /// A notebook opened from a page rather than the sidebar: from its card
+  /// on Notes or on the page of the notebook it sits in, or from a search.
+  /// On a phone it opens one level in, with ←, over the page it was opened
+  /// from, which ← goes back to (KAP-1046).
+  void _openNotebookFromPage(String folderId) {
+    if (_windowLayout != WindowLayout.phone) return _openNotebook(folderId);
+    _closePhonePage();
+    final _PhonePlace under;
+    final List<String> trail;
+    if (_phoneOverPlace) {
+      final shown = _phoneFolder!;
+      if (shown == folderId) return;
+      under = _phoneUnder!;
+      trail = [..._phoneTrail, shown];
+    } else {
+      under = _phonePlaceHere;
+      if (under.space == LibrarySpace.notes && under.folder == folderId) return;
+      trail = const [];
     }
-    _leaveNotebooks();
+    if (_drawingsOnly || _sharedPage || _specialMode) {
+      _showSpace(LibrarySpace.notes);
+    }
+    _phoneUnder = under;
+    _phoneTrail = trail;
+    setState(() {
+      _phoneTab = PhoneTab.notes;
+      _tasksMode = false;
+      _pinnedOnly = false;
+      _foldersHeading = true;
+      _phoneFolder = folderId;
+    });
   }
 
-  /// A phone's Notes, from a notebook however deep, Drawings or Shared.
+  /// The place a phone's Notes tab shows while nothing is open over it.
+  _PhonePlace get _phonePlaceHere => _drawingsOnly
+      ? (space: LibrarySpace.drawings, folder: null)
+      : _sharedPage
+      ? (space: LibrarySpace.shared, folder: null)
+      : (space: LibrarySpace.notes, folder: _phoneFolderShown?.id);
+
+  /// Whether a phone's notebook page is open one level in, over the place
+  /// it was opened from (see [_phoneUnder]).
+  bool get _phoneOverPlace =>
+      _windowLayout == WindowLayout.phone &&
+      _phoneUnder != null &&
+      _foldersHeading &&
+      !_drawingsOnly &&
+      !_sharedPage &&
+      widget.folders?.tree.byId(_phoneFolder ?? '') != null;
+
+  void _forgetPhoneLevels() {
+    _phoneUnder = null;
+    _phoneTrail = const [];
+  }
+
+  /// Back from a notebook opened one level in: on a phone to the notebook
+  /// it was opened from, else to the place under it; in the regular layout
+  /// to the tree.
+  void _leaveNotebooksLevel() {
+    if (_windowLayout == WindowLayout.regular) return _showFolders();
+    final tree = widget.folders?.tree;
+    while (_phoneTrail.isNotEmpty) {
+      final id = _phoneTrail.last;
+      _phoneTrail = _phoneTrail.sublist(0, _phoneTrail.length - 1);
+      if (tree?.byId(id) != null) return setState(() => _phoneFolder = id);
+    }
+    final under = _phoneUnder;
+    _phoneUnder = null;
+    switch (under) {
+      case (space: LibrarySpace.notes, :final folder?)
+          when tree?.byId(folder) != null:
+        setState(() => _phoneFolder = folder);
+      case (space: LibrarySpace.shared || LibrarySpace.drawings, folder: _):
+        _openSpace(under.space);
+        setState(() => _phoneFolder = null);
+      case _:
+        _leaveNotebooks();
+    }
+  }
+
+  /// A phone's All notes, from a notebook however deep, Drawings or Shared.
   void _leaveNotebooks() {
+    _forgetPhoneLevels();
     if (_drawingsOnly || _sharedPage) _showSpace(LibrarySpace.notes);
     setState(() {
       _foldersHeading = false;
@@ -8160,15 +8276,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     });
   }
 
-  /// The notebook a phone's notebook page sits in, which Back goes up to
-  /// before Notes.
-  String? get _phoneParentNotebook {
-    if (_windowLayout == WindowLayout.regular) return null;
-    return switch (_phoneFolderShown?.parentId) {
-      final id? when widget.folders!.tree.byId(id) != null => id,
-      _ => null,
-    };
-  }
+  /// Whether a phone's Notes tab shows a place the sidebar picked other than
+  /// All notes, which Android's Back and a tap on Notes leave for it.
+  bool get _phoneAwayFromAllNotes =>
+      _windowLayout == WindowLayout.phone &&
+      (_drawingsOnly || _sharedPage || _phoneFolderShown != null);
 
   /// A phone's Folders heading with its tree, from Drawings, Shared or a
   /// folder's notes, or from another tab.
@@ -8192,9 +8304,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     setState(() => _foldersHeading = folders);
   }
 
-  /// Drawings and Shared are pages of the Folders heading, so another tab
-  /// leaves them for the tree, as Notes' own tap there does.
+  /// Drawings and Shared are pages of the regular layout's Folders heading,
+  /// so another tab leaves them for the tree, as Notes' own tap there does.
+  /// On a phone they take Notes' place, which comes back as it was left.
   void _leaveFolderPages() {
+    if (_windowLayout != WindowLayout.regular) return;
     if (!_drawingsOnly && !_sharedPage) return;
     _showSpace(LibrarySpace.notes);
     _foldersHeading = true;
@@ -8253,6 +8367,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       _phonePageOpen = false;
       _findOnBack = null;
       _askOnBack = null;
+      if (space == LibrarySpace.tasks && !_tasksMode) {
+        _spaceBeforeTasks = before;
+      }
+      if (space == LibrarySpace.drawings || space == LibrarySpace.shared) {
+        _forgetPhoneLevels();
+      }
       // A phone's Tasks has its own tab, and Drawings and Shared are pages
       // of Notes' Folders heading. Notes keeps the heading it was on.
       _phoneTab = space == LibrarySpace.tasks ? PhoneTab.tasks : PhoneTab.notes;
@@ -10900,13 +11020,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (_archiveMode) return _PhoneLevel.archive;
     if (_trashMode) return _PhoneLevel.trash;
     if (_phoneTab != PhoneTab.notes) return null;
+    final regular = _windowLayout == WindowLayout.regular;
+    // On a phone Drawings, Shared and a notebook from the sidebar take
+    // Notes' place; only a notebook opened from a page is a level over it.
     return switch (_foldersHeading) {
       false when _showingPinnedOnly => _PhoneLevel.pinned,
-      true when _drawingsOnly => _PhoneLevel.drawings,
-      true when _sharedPage => _PhoneLevel.shared,
-      true
-          when _phoneFolderShown != null &&
-              _windowLayout != WindowLayout.regular =>
+      true when regular && _drawingsOnly => _PhoneLevel.drawings,
+      true when regular && _sharedPage => _PhoneLevel.shared,
+      true when _phoneOverPlace && _phoneFolderShown != null =>
         _PhoneLevel.folder,
       _ => null,
     };
@@ -10947,6 +11068,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       (_picks.on && !_regularChats) ||
       _phoneTab != PhoneTab.notes ||
       (_foldersHeading && _windowLayout == WindowLayout.regular) ||
+      _phoneAwayFromAllNotes ||
       _homeNarrowed;
 
   void _phoneRootBack() {
@@ -10958,6 +11080,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       setState(() => _phoneTab = PhoneTab.notes);
     } else if (_foldersHeading && _windowLayout == WindowLayout.regular) {
       setState(() => _foldersHeading = false);
+    } else if (_phoneAwayFromAllNotes) {
+      _leaveNotebooks();
     } else {
       _showSpace(LibrarySpace.notes);
     }
@@ -10976,15 +11100,42 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final drawings = _drawingsOnly;
     final tab = _sidebarTab;
     final folder = _phoneFolder;
-    _pinnedOnly = _archiveMode = _hiddenMode = _trashMode = _drawingsOnly =
-        false;
-    _sidebarTab = SidebarTab.mine;
-    // The regular layout's Folders keeps its chosen folder on its own page,
-    // under the tree, rather than on a level over it.
-    if (_windowLayout != WindowLayout.regular) _phoneFolder = null;
+    final heading = _foldersHeadingShown;
+    final under = _phoneOverPlace ? _phoneUnder : null;
+    _pinnedOnly = _archiveMode = _hiddenMode = _trashMode = false;
+    if (_windowLayout == WindowLayout.regular) {
+      // The regular layout's Folders keeps its chosen folder on its own
+      // page, under the tree, rather than on a level over it.
+      _drawingsOnly = false;
+      _sidebarTab = SidebarTab.mine;
+    } else {
+      // A phone's tab shows the place the sidebar picked: All notes,
+      // Shared, Drawings or a notebook, under what was opened from it, and
+      // under Tasks as Tasks found it (KAP-1046).
+      final space =
+          under?.space ??
+          (_tasksMode ? _spaceBeforeTasks : null) ??
+          (_drawingsOnly
+              ? LibrarySpace.drawings
+              : _sidebarTab == SidebarTab.shared
+              ? LibrarySpace.shared
+              : LibrarySpace.notes);
+      _drawingsOnly = space == LibrarySpace.drawings;
+      _sidebarTab = space == LibrarySpace.shared
+          ? SidebarTab.shared
+          : SidebarTab.mine;
+      if (under != null) _phoneFolder = under.folder;
+      _foldersHeadingShown =
+          _drawingsOnly ||
+          _sharedPage ||
+          (heading || under != null) &&
+              space == LibrarySpace.notes &&
+              widget.folders?.tree.byId(_phoneFolder ?? '') != null;
+    }
     try {
       return build();
     } finally {
+      _foldersHeadingShown = heading;
       _pinnedOnly = pinned;
       _archiveMode = archive;
       _hiddenMode = hidden;
@@ -11016,9 +11167,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     return ListenableBuilder(
       listenable: _picks,
       builder: (context, child) => PopScope(
-        canPop: root
-            ? !_phoneRootHolds
-            : !_picks.on && _phoneParentNotebook == null,
+        canPop: root ? !_phoneRootHolds : !_picks.on && _phoneTrail.isEmpty,
         onPopInvokedWithResult: (didPop, _) {
           if (didPop || BackEntry.anyOpen) return;
           if (root) {
@@ -11253,10 +11402,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
-  /// What the box's View or Filter names: Notes' filters and Tasks', and
-  /// none on Calendar or Folders, which have none.
+  /// What the box's View or Filter names: the filters of Notes' list, of a
+  /// notebook, Pinned, Drawings, Shared and Archive's pages, and Tasks', and
+  /// none on Calendar or the notebooks' tree, which have none.
   String? get _askViewLabel => switch (_phoneTab) {
-    PhoneTab.notes when !_foldersHeading => 'View',
+    PhoneTab.notes
+        when _windowLayout == WindowLayout.phone ||
+            !_foldersHeading ||
+            _phoneLevel != null =>
+      'View',
     PhoneTab.tasks when _taskController != null => 'Filter',
     _ => null,
   };
@@ -11498,6 +11652,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         label: 'New drawing',
         icon: KapyIcons.penRounded,
       ),
+      if (_plusMakesNotebook)
+        const KapyMenuAction(
+          value: 'notebook',
+          label: 'New notebook',
+          icon: KapyIcons.folderAddOutlined,
+        ),
     ],
     onCreateAction: _createFromPhone,
     page: page,
@@ -11505,20 +11665,21 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   );
 
   /// Notes' tab, on its Notes or its Folders heading, which its header's
-  /// titles turn between; with [root] false, the level opened from it. On
-  /// the tab's own page the Notes list stays built under Folders, out of
-  /// sight, so it comes back scrolled and narrowed as it was left.
+  /// titles turn between; with [root] false, the level opened from it.
   Widget _phoneNotesTab({required bool root}) {
+    // A phone's tab shows the place the sidebar picked: All notes, or
+    // Drawings, Shared or a notebook in its place (see [_asPhoneRoot]), with
+    // All notes kept built under it, so it comes back as it was left.
     final regular = _windowLayout == WindowLayout.regular;
-    // A phone's tab is always Notes: its notebooks are in the sidebar, and
-    // one opened from there is a level over it.
-    final folders = _foldersHeading && (regular || !root);
+    final folders = _foldersHeading;
     final notesPage = !folders || (root && !regular)
         ? _asHeading(
             folders: false,
-            () => KeyedSubtree(
-              key: const ValueKey('phone-notes-turn'),
-              child: _phoneNotes(),
+            () => _asAllNotes(
+              () => KeyedSubtree(
+                key: const ValueKey('phone-notes-turn'),
+                child: _phoneNotes(root: root),
+              ),
             ),
           )
         : null;
@@ -11543,7 +11704,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                         ),
                       ],
                     )
-                  : _phoneNotes(),
+                  : _phoneNotes(root: root),
             ),
           )
         : null;
@@ -11644,6 +11805,24 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
   }
 
+  /// Draws [build] as a phone's All notes, whatever place the sidebar
+  /// picked: no Drawings, Shared or notebook.
+  T _asAllNotes<T>(T Function() build) {
+    final drawings = _drawingsOnly;
+    final tab = _sidebarTab;
+    final folder = _phoneFolder;
+    _drawingsOnly = false;
+    _sidebarTab = SidebarTab.mine;
+    _phoneFolder = null;
+    try {
+      return build();
+    } finally {
+      _drawingsOnly = drawings;
+      _sidebarTab = tab;
+      _phoneFolder = folder;
+    }
+  }
+
   /// Draws [build] as the phone shows [tab] once it is open: the tab a
   /// swipe brings in beside the open one, and Notes kept under the others.
   T _asPhoneTab<T>(PhoneTab tab, T Function() build) {
@@ -11678,7 +11857,32 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         });
       case 'drawing':
         _createNote(drawing: true);
+      case 'notebook':
+        _newNotebookFromPlus();
     }
+  }
+
+  /// Whether the phone's + offers New notebook: on Notes' tab, at the top,
+  /// and in a notebook, inside it, while one more level can go there. Not
+  /// on Tasks, Calendar, Drawings or Shared, nor in Archive, Hidden Notes
+  /// or Recently deleted, whose notes no notebook holds.
+  bool get _plusMakesNotebook =>
+      widget.folders != null &&
+      _phoneTab == PhoneTab.notes &&
+      !_tasksMode &&
+      !_drawingsOnly &&
+      !_sharedPage &&
+      !_specialMode &&
+      (_phoneFolderShown?.depth ?? 0) < folderDepthMax;
+
+  /// New notebook from the +: in a notebook, one inside it, named in place
+  /// at the top of its page as its ··· has it; on Notes, one at the top,
+  /// named in the sidebar as its own New notebook has it.
+  void _newNotebookFromPlus() {
+    if (_phoneFolderShown case final folder?) {
+      return _nameOnPage(folder, SidebarNaming.create(parentId: folder.id));
+    }
+    _nameInSidebar(const SidebarNaming.create(parentId: null));
   }
 
   /// Shared on a phone: a page of Folders, reached from its tile, which its
@@ -11777,7 +11981,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// beside the rail, drawn for a phone under Home's header or the page's
   /// large title. Folders shows the tree under its Drawings and Shared tiles
   /// (M02), and a folder from it its notes.
-  Widget _phoneNotes() {
+  Widget _phoneNotes({required bool root}) {
     final folders = _phoneFolders;
     final folder = _phoneFolderShown;
     final regular = _windowLayout == WindowLayout.regular;
@@ -11790,14 +11994,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final notes = tree ? _folderNotes : inFolder ?? _phoneHomeNotes;
     final page = (folder != null && !tree) || _drawingsOnly || _sharedPage;
     final pinnedPage = !folders && _showingPinnedOnly;
-    // A phone's Notes has no search well: the ask bar finds and asks, and
-    // its View opens the filters (KAP-1000).
-    final bare =
-        _windowLayout == WindowLayout.phone &&
-        _phoneHome &&
-        !page &&
-        !tree &&
-        !pinnedPage;
+    // A phone's pages have no search well: the ask bar at their foot finds
+    // and asks, and its View opens the filters (KAP-1000). The regular
+    // layout, with no bar, keeps its well.
+    final bar = _windowLayout == WindowLayout.phone;
     return Sidebar(
       key: _sharedPage
           ? const ValueKey('shared-page')
@@ -11838,10 +12038,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             )
           : PhoneListTitle(
               title: folder?.name ?? _listTitle,
+              // Shared and Drawings take Notes' place on a phone, so they
+              // are titled in the hand as the tabs' own pages are.
+              handwritten: !regular && (_drawingsOnly || _sharedPage),
               count: folder != null
                   ? _listedByDay(notes).length
                   : _matchingCount(phone: true),
-              onBack: page ? _leaveNotebooksLevel : null,
+              onBack: page && (regular || !root) ? _leaveNotebooksLevel : null,
               onMore: folder != null && page && !regular
                   ? (from) =>
                         unawaited(_notebookMenu(folder, from, hold: false))
@@ -11851,9 +12054,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   ? _namedOnPage
                   : null,
               trailing: page ? _phoneAccount() : null,
-              // ☰ inside a notebook; Drawings and Shared open from a place
-              // and keep only their arrow, back to Notes where ☰ is.
-              onMenu: folder != null && page ? _sidebarMenu : null,
+              // ☰ where the page took Notes' place, from the sidebar, and ←
+              // only one level in, back to where it was opened from.
+              onMenu: page && root ? _sidebarMenu : null,
               menuDot: _invitationsWaiting > 0,
             ),
       notes: notes,
@@ -11864,7 +12067,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           : null,
       query: _archiveQuery,
       displayTime: widget.prefs.displayTime,
-      onSearch: bare
+      onSearch: bar
           ? () => unawaited(_openAskBox())
           : () => unawaited(_openCommandMenu(field: true)),
       onClearQuery: () => setState(() => _archiveQuery = ''),
@@ -11911,8 +12114,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       engine: widget.engines.engine,
       now: widget.notes.now,
       controls: tree ? null : _notesControls(_space, phone: true),
-      searchField: !bare,
-      filterChip: bare ? _phoneFilterChip() : null,
+      searchField: !bar,
+      filterChip: bar ? _phoneFilterChip() : null,
       waitingLine: _phoneHome && !page && !tree && !pinnedPage
           ? _waitingLine()
           : null,
@@ -13380,6 +13583,10 @@ class _DesktopShortcuts extends StatelessWidget {
 /// A list a phone opens from its tab's own page, on a page of its own over
 /// it, which Back leaves for that page.
 enum _PhoneLevel { pinned, archive, hidden, trash, drawings, shared, folder }
+
+/// A place Notes' tab shows on a phone: All notes or a notebook in it, or
+/// Shared or Drawings.
+typedef _PhonePlace = ({LibrarySpace space, String? folder});
 
 /// Pages coming and going on the phone's navigator as a foldable folds or
 /// opens: each is there or gone at once, with no slide.

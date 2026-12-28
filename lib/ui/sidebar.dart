@@ -463,10 +463,11 @@ class Sidebar extends StatelessWidget {
   /// search well, or the title beside the rail, everywhere else.
   final Widget? waitingLine;
 
-  /// Whether a phone's list has its search well. A phone's Notes has none:
+  /// Whether a phone's list has its search well. A phone's pages have none:
   /// the ask bar over the tabs finds and asks (KAP-1000), and the filter row
-  /// opens from it. Beside the rail there is never one: the bar at the
-  /// page's foot finds and asks (KAP-1008).
+  /// opens from it; only the regular layout, which has no such bar, keeps
+  /// it. Beside the rail there is never one: the bar at the page's foot
+  /// finds and asks (KAP-1008).
   final bool searchField;
 
   /// Whether a phone's filter row is showing. The row is put away by default
@@ -542,8 +543,8 @@ class Sidebar extends StatelessWidget {
   /// notes it files.
   final SidebarFolders? folders;
 
-  /// Add notes on a phone's folder page, beside the search and on the page
-  /// while the folder is empty: the sheet of the notes in no folder.
+  /// Add notes on a phone's folder page while the folder is empty: the
+  /// sheet of the notes in no folder.
   final VoidCallback? onAddNotes;
 
   @override
@@ -595,7 +596,13 @@ class Sidebar extends StatelessWidget {
                     SidebarQueryRow(query: query, onClear: onClearQuery!)
                   else
                     const SizedBox.shrink()
-                else if (!searchField)
+                else if (!searchField) ...[
+                  if (query.isNotEmpty && onClearQuery != null)
+                    SidebarQueryRow(
+                      query: query,
+                      onClear: onClearQuery!,
+                      phone: true,
+                    ),
                   if ([?waitingLine, if (!filtersOpen) ?filterChip]
                       case final under when under.isNotEmpty)
                     Padding(
@@ -604,10 +611,8 @@ class Sidebar extends StatelessWidget {
                         alignment: Alignment.centerLeft,
                         child: Wrap(spacing: 8, runSpacing: 8, children: under),
                       ),
-                    )
-                  else
-                    const SizedBox.shrink()
-                else
+                    ),
+                ] else
                   SidebarSearchField(
                     onSearch: onSearch,
                     query: query,
@@ -621,13 +626,6 @@ class Sidebar extends StatelessWidget {
                           key: const ValueKey('phone-filters'),
                           active: filtersActive,
                           onPressed: onFiltersToggled!,
-                        ),
-                      if (onAddNotes case final onAddNotes?)
-                        searchButton(
-                          const ValueKey('phone-add-notes'),
-                          'Add notes',
-                          KapyIcons.noteAddRounded,
-                          onAddNotes,
                         ),
                       if (folders?.newFolder case final newFolder?
                           when _foldersTab)
@@ -686,6 +684,9 @@ class Sidebar extends StatelessWidget {
                   _pickBar(context),
                 Expanded(
                   child: _BelowInvitations(
+                    // With no well over them, a phone's invitations start
+                    // where a notebook page's first card does.
+                    top: phone && !searchField ? 16 : 0,
                     invitations:
                         !_specialMode &&
                             sharing != null &&
@@ -723,7 +724,9 @@ class Sidebar extends StatelessWidget {
                       child: BackForwardSlide(
                         child: _foldersTab
                             ? _buildFolders(context)
-                            : notes.isEmpty
+                            // A notebook that holds only notebooks shows
+                            // their cards, and the one being named.
+                            : notes.isEmpty && notebookCards.isEmpty
                             ? _buildEmpty(context)
                             : _sweeps(switch (_timeline) {
                                 final timeline? => ListenableBuilder(
@@ -3983,10 +3986,17 @@ class _InvitationCard extends StatelessWidget {
 /// height, so a few invitations in a short window cannot push the list, and
 /// the footer under it, off the screen.
 class _BelowInvitations extends StatelessWidget {
-  const _BelowInvitations({required this.invitations, required this.child});
+  const _BelowInvitations({
+    required this.invitations,
+    required this.child,
+    this.top = 0,
+  });
 
   final Widget? invitations;
   final Widget child;
+
+  /// The room over [invitations].
+  final double top;
 
   @override
   Widget build(BuildContext context) {
@@ -3998,7 +4008,10 @@ class _BelowInvitations extends StatelessWidget {
           if (invitations != null)
             ConstrainedBox(
               constraints: BoxConstraints(maxHeight: constraints.maxHeight / 2),
-              child: SingleChildScrollView(child: invitations),
+              child: SingleChildScrollView(
+                padding: EdgeInsets.only(top: top),
+                child: invitations,
+              ),
             ),
           Expanded(key: const ValueKey('sidebar-note-list'), child: child),
         ],
@@ -4007,12 +4020,13 @@ class _BelowInvitations extends StatelessWidget {
   }
 }
 
-/// A phone's field at the top of its list. It opens Quick find, which does
-/// the searching; the list itself is never narrowed from here.
+/// The regular layout's field at the top of its list. It opens Quick find,
+/// which does the searching; the list itself is never narrowed from here.
 ///
 /// The one search a list keeps is the menu's way into Archive, which shows
-/// here as [query] with a ✕ that drops it. Beside the rail the bar at the
-/// page's foot finds instead, and [SidebarQueryRow] carries that query.
+/// here as [query] with a ✕ that drops it. On a phone and beside the rail
+/// the bar at the page's foot finds instead, and [SidebarQueryRow] carries
+/// that query.
 class SidebarSearchField extends StatelessWidget {
   const SidebarSearchField({
     super.key,
@@ -4144,22 +4158,83 @@ class SidebarSearchField extends StatelessWidget {
   }
 }
 
-/// The search the ⌘K menu carried into Archive, Hidden Notes or Recently
-/// deleted, under the list's title beside the rail: what the list is
-/// narrowed to, and Clear search, which drops it.
+/// The search the ⌘K menu, or a phone's ask bar, carried into Archive,
+/// Hidden Notes or Recently deleted, under the list's title beside the rail
+/// or on a [phone]: what the list is narrowed to, and Clear search, which
+/// drops it.
 class SidebarQueryRow extends StatelessWidget {
   const SidebarQueryRow({
     super.key,
     required this.query,
     required this.onClear,
+    this.phone = false,
   });
 
   final String query;
   final VoidCallback onClear;
 
+  /// On a phone's page, in line with its title and its filter chip, and
+  /// drawn as that chip is, as wide as its words: a full-width row would
+  /// read as a second search field over the ask bar (KAP-1046).
+  final bool phone;
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    if (phone) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: Container(
+            key: const ValueKey('sidebar-query'),
+            height: 32,
+            padding: const EdgeInsets.only(left: 12),
+            decoration: BoxDecoration(
+              color: palette.tonalBackground,
+              border: Border.all(color: palette.tonalKeyBackground),
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                KapyIcon(
+                  KapyIcons.searchRounded,
+                  size: 12,
+                  color: palette.tonalKeyText,
+                ),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Semantics(
+                    label: 'Search, $query',
+                    excludeSemantics: true,
+                    child: Text(
+                      query,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: uiStyle(
+                        AppTypeScale.small,
+                        16,
+                        FontWeight.w400,
+                        palette.tonalForeground,
+                      ),
+                    ),
+                  ),
+                ),
+                CompactIconButton(
+                  key: const ValueKey('sidebar-query-clear'),
+                  tooltip: 'Clear search',
+                  extent: 32,
+                  foregroundColor: palette.tonalKeyText,
+                  onPressed: onClear,
+                  icon: const KapyIcon(KapyIcons.closeRounded, size: 12),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 10, 8),
       child: Container(
