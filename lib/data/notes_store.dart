@@ -645,11 +645,34 @@ class NotesStore extends ChangeNotifier {
         ],
   };
 
+  /// The meetings recorded on this computer that notes hold, by folder,
+  /// Recently deleted's included.
+  Set<String> get liveMeetingFolders => {
+    for (final note in _notes)
+      for (final ref in note.attachments)
+        if (ref is NoteMeetingRef) ref.folder,
+  };
+
+  /// Removes the meetings recorded here that no note holds any more, given
+  /// [liveMeetingFolders]: the app's, which knows where they are. Run by
+  /// [sweepMeetingFolders].
+  Future<void> Function(Set<String> live)? sweepMeetings;
+
+  /// Runs [sweepMeetings] once the notes are read, never before: an empty
+  /// set would take every recording. [sweepBlobs] runs it too, at the same
+  /// safe moments.
+  Future<void> sweepMeetingFolders() async {
+    if (!_loaded) return;
+    await sweepMeetings?.call(liveMeetingFolders);
+  }
+
   /// Deletes attachment bytes no note refers to any more, and the cleaned
   /// copies of recordings that went with them, and reports the bytes
-  /// reclaimed. Safe to call at any time; it reads the live set fresh.
+  /// reclaimed. Safe to call at any time; it reads the live set fresh. A
+  /// meeting's recording goes the same way: see [sweepMeetings].
   Future<int> sweepBlobs() async {
     if (!_loaded) return 0;
+    await sweepMeetingFolders();
     final live = liveBlobHashes;
     return await blobs.sweep(live) + await cleanCopies.sweep(live);
   }

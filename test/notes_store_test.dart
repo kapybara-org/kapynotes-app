@@ -754,6 +754,55 @@ void main() {
     );
   });
 
+  // KAP-1009: a meeting's recording is its note's. It stays while the note
+  // is in Recently deleted, so Restore brings both back, and goes with the
+  // note's last copy.
+  test('a sweep hands on the meetings notes hold, Recently deleted\'s '
+      'included, and never before the notes are read', () async {
+    final storage = _MemoryStore();
+    final notes = NotesStore(storage);
+    final asked = <Set<String>>[];
+    notes.sweepMeetings = (live) async => asked.add(live);
+    await notes.sweepMeetingFolders();
+    expect(await notes.sweepBlobs(), 0);
+    expect(asked, isEmpty, reason: 'no notes read: every folder looks unheld');
+
+    await notes.load();
+    NoteMeetingRef meeting(String folder) => NoteMeetingRef(
+      offset: 0,
+      hash: 'meeting-$folder',
+      key: Uint8List(32),
+      startedAt: DateTime.utc(2026, 12, 28).millisecondsSinceEpoch,
+      durationMs: 60000,
+      stage: MeetingNoteStage.done,
+      device: 'MacBook Air',
+    );
+    const kept = '20261228T100000-0000aaaa';
+    const binned = '20261228T110000-0000bbbb';
+    final standup = notes.create();
+    notes.updateDocument(
+      standup.id,
+      '${NoteAttachmentRef.placeholder} Standup',
+      const [],
+      [meeting(kept)],
+    );
+    final review = notes.create();
+    notes.updateDocument(
+      review.id,
+      '${NoteAttachmentRef.placeholder} Review',
+      const [],
+      [meeting(binned)],
+    );
+
+    notes.trashAll([review.id]);
+    await notes.sweepBlobs();
+    expect(asked.last, {kept, binned});
+
+    notes.deleteAll([review.id]);
+    await notes.sweepMeetingFolders();
+    expect(asked.last, {kept});
+  });
+
   // KAP-453: which recordings play their original after their noise was
   // removed is kept on this device only, and goes with the recording, in the
   // sweep that deletes its clean copy.

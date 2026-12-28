@@ -510,6 +510,37 @@ void main() {
     expect(only().transcript!.segments, hasLength(6));
   });
 
+  // KAP-1009: the sweep that takes a recording once no note holds it asks
+  // the writer first, for one waiting for a note holds none yet.
+  test('a writer holds the recordings waiting for a note and those being '
+      'written up, read back after a quit', () async {
+    String nameOf(Directory dir) =>
+        dir.uri.pathSegments.lastWhere((s) => s.isNotEmpty);
+
+    final waiting = await _finishedFolder(root);
+    final first = writer(disposedAfter: false)
+      ..placer = ((_, _, _) async => null);
+    await record(first, folder: waiting);
+    expect(await first.held(), {nameOf(waiting)});
+    first.dispose();
+    final next = writer()..placer = ((_, _, _) async => null);
+    expect(await next.held(), {nameOf(waiting)});
+
+    final hanging = Completer<void>();
+    words.hold = hanging.future;
+    final writing = await _finishedFolder(
+      root,
+      name: '20270108T111500-b9ee088e',
+    );
+    final made = writer();
+    unawaited(record(made, folder: writing));
+    await _until(() => made.jobs.isNotEmpty);
+    expect(await made.held(), containsAll([nameOf(writing)]));
+    hanging.complete();
+    await _until(() => made.jobs.isEmpty);
+    expect(await made.held(), isNot(contains(nameOf(writing))));
+  });
+
   test('after a quit, the window being ready places what waited, now there '
       'is room', () async {
     var room = false;

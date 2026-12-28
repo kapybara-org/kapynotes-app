@@ -307,6 +307,83 @@ void main() {
     );
   });
 
+  // KAP-1009: a recording goes with its note, when the note leaves
+  // Recently deleted.
+  group('sweepUnowned', () {
+    String nameOf(MeetingFolder folder) =>
+        Directory(folder.path).uri.pathSegments.lastWhere((s) => s.isNotEmpty);
+
+    Future<MeetingFolder> recorded() async {
+      final folder = await MeetingFolder.create(root, DateTime.utc(2026, 12));
+      put(folder, MeetingTrack.call, 1, _tone);
+      put(folder, MeetingTrack.room, 1, _tone);
+      await folder.finish();
+      return folder;
+    }
+
+    final later = DateTime.now().add(const Duration(hours: 1));
+
+    test('removes the recordings no note holds, and only those', () async {
+      final held = await recorded();
+      final gone = await recorded();
+      expect(MeetingFolder.name.hasMatch(nameOf(gone)), isTrue);
+
+      expect(
+        await MeetingFolder.sweepUnowned(
+          root,
+          owned: {nameOf(held)},
+          now: later,
+        ),
+        1,
+      );
+      expect(Directory(gone.path).existsSync(), isFalse);
+      expect(File('${held.path}/call.m4a').existsSync(), isTrue);
+      expect(File('${held.path}/room.m4a').existsSync(), isTrue);
+    });
+
+    test('leaves a recording still being made, or just written, which may '
+        'not be in its note yet', () async {
+      final recording = await MeetingFolder.create(root, DateTime.utc(2026));
+      put(recording, MeetingTrack.room, 1, _tone);
+      final finished = await recorded();
+
+      expect(
+        await MeetingFolder.sweepUnowned(
+          root,
+          owned: const {},
+          now: DateTime.now(),
+        ),
+        0,
+      );
+      expect(Directory(finished.path).existsSync(), isTrue);
+      expect(
+        await MeetingFolder.sweepUnowned(root, owned: const {}, now: later),
+        1,
+      );
+      expect(Directory(finished.path).existsSync(), isFalse);
+      expect(await recording.unfinished, isTrue);
+    });
+
+    test('a missing root, or a folder it didn\'t name, is left', () async {
+      expect(
+        await MeetingFolder.sweepUnowned(
+          Directory('${root.path}/none'),
+          owned: const {},
+          now: later,
+        ),
+        0,
+      );
+      Directory('${root.path}/stray').createSync();
+      File('${root.path}/stray/meeting.json').writeAsStringSync('{}');
+      File('${root.path}/20261228T120000-0000abcd').writeAsStringSync('');
+      expect(
+        await MeetingFolder.sweepUnowned(root, owned: const {}, now: later),
+        0,
+      );
+      expect(Directory('${root.path}/stray').existsSync(), isTrue);
+    });
+  });
+
   test('piece names', () {
     expect(MeetingTrack.call.segmentName(1), 'call-001.aac');
     expect(MeetingTrack.room.segmentName(12), 'room-012.aac');

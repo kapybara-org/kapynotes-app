@@ -180,14 +180,12 @@ class MeetingNotes extends ChangeNotifier {
   static Duration wordsTakeAtMostHere(int soundMs) =>
       const Duration(minutes: 10) + Duration(milliseconds: soundMs);
 
-  /// How [MeetingFolder.create] names a folder. A note's meeting names one
-  /// that may have come from another device, so nothing else is looked for.
-  static final _folderName = RegExp(r'^\d{8}T\d{6}-[0-9a-f]{8}$');
-
   /// [ref]'s sound, where this computer still has it.
   Future<MeetingTracks?> soundOf(NoteMeetingRef ref) async {
     final folders = this.folders;
-    if (folders == null || !_folderName.hasMatch(ref.folder)) return null;
+    if (folders == null || !MeetingFolder.name.hasMatch(ref.folder)) {
+      return null;
+    }
     try {
       final dir = Directory('${(await folders()).path}/${ref.folder}');
       if (!await dir.exists()) return null;
@@ -254,6 +252,16 @@ class MeetingNotes extends ChangeNotifier {
   Timer? _wakeup;
 
   List<MeetingNoteJob> get jobs => List.unmodifiable(_jobs);
+
+  /// The recordings this writer still holds, by folder name: waiting for
+  /// a note, or being written into one.
+  Future<Set<String>> held() async {
+    await open();
+    return {
+      for (final path in [...waiting, for (final job in _jobs) job.folder])
+        Directory(path).uri.pathSegments.lastWhere((s) => s.isNotEmpty),
+    };
+  }
 
   /// The recordings still waiting for a note, by folder.
   List<String> get waiting => [
@@ -509,7 +517,7 @@ class MeetingNotes extends ChangeNotifier {
       for (final ref in note.attachments.whereType<NoteMeetingRef>()) {
         if (!_stillWriting(ref) ||
             _jobs.any((job) => job.hash == ref.hash) ||
-            !_folderName.hasMatch(ref.folder)) {
+            !MeetingFolder.name.hasMatch(ref.folder)) {
           continue;
         }
         final folder = Directory('$root/${ref.folder}');
@@ -550,7 +558,9 @@ class MeetingNotes extends ChangeNotifier {
   /// couldn't be written down can be tried again.
   Future<bool> hasSound(NoteMeetingRef ref) async {
     final folders = this.folders;
-    if (folders == null || !_folderName.hasMatch(ref.folder)) return false;
+    if (folders == null || !MeetingFolder.name.hasMatch(ref.folder)) {
+      return false;
+    }
     try {
       return await Directory(
         '${(await folders()).path}/${ref.folder}',

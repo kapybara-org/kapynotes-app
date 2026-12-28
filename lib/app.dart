@@ -1145,6 +1145,11 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     writer
       ..placer = _placeMeeting
       ..onNews = _onMeetingNews;
+    widget.notes.sweepMeetings = (live) async => MeetingFolder.sweepUnowned(
+      await _meetingsFolder(),
+      owned: {...live, ...await writer.held()},
+      now: DateTime.now(),
+    );
     widget.desktopIntegration?.summonInstead = _openReadyMeeting;
     recorder.addListener(() => _onMeetingRecorder(recorder, writer));
     _localModels?.addListener(() => unawaited(writer.drain()));
@@ -1171,6 +1176,10 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       prefs.keepSound,
       now: DateTime.now(),
     );
+    // The launch's sweep may have run before there was a writer to ask.
+    final hydration = _hydration;
+    if (hydration != null) await hydration;
+    if (mounted) await widget.notes.sweepMeetingFolders();
   }
 
   /// A recording that was kept goes to its meeting's note; one split goes
@@ -1531,6 +1540,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     _meetingLimit?.removeListener(_meetingRoomChanged);
     _meetingSense?.dispose();
     _meetingPanel?.dispose();
+    if (_meetingNotes != null) widget.notes.sweepMeetings = null;
     _meetingNotes?.dispose();
     _meetingControl?.dispose();
     _meetingRecorder?.dispose();
