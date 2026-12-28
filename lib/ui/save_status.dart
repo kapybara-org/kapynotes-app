@@ -199,9 +199,9 @@ typedef SaveState = ({SaveStatus status, SaveNotice? problem, bool onlyHere});
 
 /// "Saving…", "Saved" fading away (not on a computer), or what is wrong for
 /// as long as it is: in the bar with its icon, or with [icon] false as words
-/// alone on the note's date line. Says nothing at rest. In the bar "Saved" keeps the
-/// width of "Saving…", so the icon stays put, and "Couldn't save", the one
-/// state where the note is not safe, takes the danger colour.
+/// alone on the note's date line. Says nothing at rest. In the bar "Saved"
+/// keeps the width of "Saving…", so the icon stays put, and "Couldn't save",
+/// the one state where the note is not safe, takes the danger colour.
 class SaveStatusLabel extends StatelessWidget {
   const SaveStatusLabel(
     this.state, {
