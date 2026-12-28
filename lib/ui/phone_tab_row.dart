@@ -22,10 +22,10 @@ import 'touch_sheet.dart';
 /// is underlined and carries the × that closes it.
 ///
 /// A hold lifts a tab. Let go and it offers Keep tab on every day, or Keep
-/// tab on this day only on a pinned one, and Close tab; slide instead and the tab follows the finger
-/// while the others make room, and near either end the row glides on by
-/// itself. Pinned tabs come first, each with a small pin, and a drag keeps a
-/// tab among its kind.
+/// tab on this day only on a pinned one, and Close tab; slide instead and
+/// the tab follows the finger while the others make room, and near either
+/// end the row glides on by itself. Pinned tabs come first, each with a
+/// small pin, and a drag keeps a tab among its kind.
 class PhoneTabRow extends StatefulWidget {
   const PhoneTabRow({
     super.key,

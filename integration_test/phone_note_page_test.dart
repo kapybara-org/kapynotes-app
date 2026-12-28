@@ -365,8 +365,9 @@ void main() {
       lessThan(tester.getRect(tab('oct-lunch')).left),
     );
     await shot('tabs-crowded-day');
-    // A hold, let go, offers Pin tab, which puts the tab first with a pin;
-    // held again, here in light, it offers Unpin tab.
+    // A hold, let go, offers Keep tab on every day, which puts the tab first
+    // with a pin; held again, here in light, it offers Keep tab on this day
+    // only.
     await tester.longPress(tab('oct-reading'));
     await tester.pumpAndSettle();
     await shot('tabs-hold-menu-dark');

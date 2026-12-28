@@ -156,7 +156,9 @@ void main() {
     expect(count('9'), findsOneWidget);
   });
 
-  testWidgets('a hold on a tab offers Pin tab and Close tab', (tester) async {
+  testWidgets('a hold on a tab offers Keep tab on every day and Close tab', (
+    tester,
+  ) async {
     await pumpRow(
       tester,
       notes: [note('a', 'Alpha'), note('b', 'Beta')],
@@ -179,9 +181,8 @@ void main() {
     expect(calls, ['pin b', 'close b'], reason: 'any tab closes from its menu');
   });
 
-  testWidgets('a pinned tab offers Unpin tab, and a pin shows on it', (
-    tester,
-  ) async {
+  testWidgets('a pinned tab offers Keep tab on this day only, and a pin '
+      'shows on it', (tester) async {
     await pumpRow(
       tester,
       notes: [note('a', 'Alpha'), note('b', 'Beta')],

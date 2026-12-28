@@ -12376,7 +12376,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       if (!_apart(note)) note,
   ];
 
-  /// The notes the list shows under [day], earliest started first.
   /// How many notes the list shows under each of [days], as the week counts
   /// them.
   Map<DateTime, int> _noteCountsOn(Iterable<DateTime> days) {
@@ -12389,6 +12388,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     return counts;
   }
 
+  /// The notes the list shows under [day], earliest started first.
   List<Note> _listedOn(DateTime day) => [
     for (final note in _notesOn(day))
       if (!_apart(note)) note,
