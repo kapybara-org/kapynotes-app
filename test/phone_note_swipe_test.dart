@@ -240,6 +240,21 @@ void main() {
       expect(find.byKey(const ValueKey('note-back')), findsNothing);
     });
 
+    testWidgets('a tap on another row only closes the open one, and the next '
+        'tap opens that note (KAP-1049)', (tester) async {
+      await pump(tester);
+      await _open(tester, 'Groceries');
+
+      await tester.tap(_row('Budget'));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(_row('Groceries')).dx, _rest);
+      expect(find.byKey(const ValueKey('note-back')), findsNothing);
+
+      await tester.tap(_row('Budget'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('note-back')), findsOneWidget);
+    });
+
     testWidgets('closes when its list scrolls', (tester) async {
       await pump(tester);
       await _open(tester, 'Groceries');
