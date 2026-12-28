@@ -43,6 +43,17 @@ List<TranscriptSegment> _words(int count, {int every = 4000}) => [
     ),
 ];
 
+/// [lines] as said, five seconds apart.
+List<TranscriptSegment> _said(List<(int, String)> lines) => [
+  for (final (i, (speaker, text)) in lines.indexed)
+    TranscriptSegment(
+      s: i * 5000,
+      e: i * 5000 + 4000,
+      t: text,
+      speaker: speaker,
+    ),
+];
+
 void main() {
   test('the question fits what Kapy AI Cloud takes', () {
     expect(MeetingOutliner.question.length, lessThan(2000));
@@ -205,25 +216,217 @@ void main() {
   test(
     'a device model\'s to-dos keep the words as said but no due date',
     () async {
-      final outline = await MeetingOutliner(
-        engine: ScriptedEngine([
-          _answer(
-            todos: [
-              {
-                'text': 'Send the banners by Monday',
-                'who': 'Daniel',
-                'due': '2026-12-22',
-              },
-            ],
-          ),
-        ]),
-        model: _device,
-      ).outline(about: _about, segments: _words(10), durationMs: 60000);
+      final outline =
+          await MeetingOutliner(
+            engine: ScriptedEngine([
+              _answer(
+                todos: [
+                  {
+                    'text': 'Send the banners by Monday',
+                    'who': 'Daniel',
+                    'due': '2026-12-22',
+                  },
+                ],
+              ),
+            ]),
+            model: _device,
+          ).outline(
+            about: _about,
+            segments: _said([
+              (meetingYou, 'Daniel, can you send the banners by Monday?'),
+            ]),
+            durationMs: 60000,
+          );
       expect(outline.todos, [
         const MeetingTodo('Send the banners by Monday', who: 'Daniel'),
       ]);
     },
   );
+
+  group('a device model', () {
+    final call = _said([
+      (
+        meetingOthers,
+        "Let's move the launch to the 22nd. The printer costs 2600.",
+      ),
+      (
+        meetingYou,
+        'Agreed, the 22nd. Daniel, can you send the screenshots by Friday?',
+      ),
+      (
+        meetingOthers,
+        "Yes, I'll send the screenshots by Friday. I'll tell the sales team today.",
+      ),
+      (meetingYou, "I'll book the legal review."),
+      (meetingYou, 'Could you send the deck tonight?'),
+    ]);
+    final written = _answer(
+      decisions: [
+        {'at': '0:00', 'text': 'Move the launch to the 22nd'},
+        {'at': '0:00', 'text': 'The printer costs 2600'},
+      ],
+      todos: [
+        {'text': 'Send the screenshots by Friday', 'who': 'Daniel'},
+        {'text': 'Tell the sales team today', 'who': 'You'},
+        {'text': 'Book the legal review', 'who': 'Priya'},
+        {'text': 'Send the deck tonight', 'who': 'You'},
+        {'text': 'The printer costs 2600', 'who': 'Arjun'},
+      ],
+    );
+
+    // KAP-1009: Gemma listed facts as decisions and to-dos, and gave the
+    // others' "I'll" to You.
+    test('is asked about each decision and to-do by itself, from the lines '
+        'around it, and what is only a fact goes', () async {
+      final engine = ScriptedEngine([written])
+        ..reply = (request) => switch (request.question) {
+          final q when q.contains('"The printer costs 2600"') => 'B',
+          final q when q.contains('"Book the legal review"') => 'Hmm.',
+          _ => 'A',
+        };
+      final outline = await MeetingOutliner(
+        engine: engine,
+        model: _device,
+      ).outline(about: _about, segments: call, durationMs: 60000);
+      expect(outline.decisions, [
+        const MeetingMoment(0, 'Move the launch to the 22nd'),
+      ]);
+      expect(
+        [for (final todo in outline.todos) todo.t],
+        [
+          'Send the screenshots by Friday',
+          'Tell the sales team today',
+          'Book the legal review',
+          'Send the deck tonight',
+        ],
+        reason: 'an answer that names nothing keeps its item',
+      );
+      final checks = engine.asked.skip(1).toList();
+      expect(checks, hasLength(7));
+      for (final check in checks) {
+        expect(check.answerTokens, lessThan(10));
+        expect(check.ownInstructions, contains('one letter'));
+      }
+      final launch = checks.first.notes.single.text;
+      expect(launch, contains("The others: Let's move the launch"));
+      expect(launch, contains('You: Agreed, the 22nd.'));
+      expect(launch, isNot(contains('legal review')));
+    });
+
+    test('settles an owner from the line, not from what the model says: a '
+        'name only where it was said, "I\'ll" for whoever said it, the '
+        'others for what the person asked of them', () async {
+      final outline = await MeetingOutliner(
+        engine: ScriptedEngine([written])..reply = (_) => 'A',
+        model: _device,
+      ).outline(about: _about, segments: call, durationMs: 60000);
+      expect(
+        {for (final todo in outline.todos) todo.t: todo.who},
+        {
+          'Send the screenshots by Friday': 'Daniel',
+          'Tell the sales team today': 'The others',
+          'Book the legal review': 'You',
+          'Send the deck tonight': 'The others',
+          'The printer costs 2600': null,
+        },
+      );
+    });
+
+    test('keeps what it has written when a check can\'t be answered, and '
+        'keeps an item it finds no line for, with nobody named', () async {
+      final engine = ScriptedEngine([
+        _answer(
+          decisions: [
+            {'at': '0:00', 'text': 'Move the launch to the 22nd'},
+          ],
+          todos: [
+            {'text': 'Send the screenshots by Friday', 'who': 'Daniel'},
+            {'text': 'Renew the domain', 'who': 'Ann'},
+          ],
+        ),
+      ])..reply = (_) => throw const AnswerFailed('The model stopped.');
+      final outline = await MeetingOutliner(
+        engine: engine,
+        model: _device,
+      ).outline(about: _about, segments: call, durationMs: 60000);
+      expect(outline.summary, isNotEmpty);
+      expect(outline.decisions, hasLength(1));
+      expect(
+        {for (final todo in outline.todos) todo.t: todo.who},
+        {'Send the screenshots by Friday': 'Daniel', 'Renew the domain': null},
+      );
+    });
+
+    test(
+      'takes a name only as a word of the line, never inside another',
+      () async {
+        final outline =
+            await MeetingOutliner(
+              engine: ScriptedEngine([
+                _answer(
+                  todos: [
+                    {'text': 'Book the legal review', 'who': 'Ann'},
+                  ],
+                ),
+              ])..reply = (_) => 'A',
+              model: _device,
+            ).outline(
+              about: _about,
+              segments: _said([
+                (meetingOthers, 'The planning is done.'),
+                (meetingOthers, 'Someone should book the legal review.'),
+              ]),
+              durationMs: 60000,
+            );
+        expect(outline.todos.single.who, isNull);
+      },
+    );
+
+    test('reads a number with a point as one sentence', () async {
+      final outline =
+          await MeetingOutliner(
+            engine: ScriptedEngine([
+              _answer(
+                todos: [
+                  {
+                    'text': 'Send version 4.5 to the store tonight',
+                    'who': 'You',
+                  },
+                ],
+              ),
+            ])..reply = (_) => 'A',
+            model: _device,
+          ).outline(
+            about: _about,
+            segments: _said([
+              (
+                meetingOthers,
+                "Good. I'll send version 4.5 to the store tonight.",
+              ),
+            ]),
+            durationMs: 60000,
+          );
+      expect(outline.todos.single.who, 'The others');
+    });
+
+    test('is the only one asked again: Kapy AI Cloud\'s outline is kept as '
+        'written', () async {
+      final engine = ScriptedEngine([written]);
+      final outline = await MeetingOutliner(
+        engine: engine,
+        model: KapyModel.cloud,
+      ).outline(about: _about, segments: call, durationMs: 60000);
+      expect(engine.asked, hasLength(1));
+      expect(outline.decisions, hasLength(2));
+      expect(outline.todos.map((todo) => todo.who), [
+        'Daniel',
+        'You',
+        'Priya',
+        'You',
+        'Arjun',
+      ]);
+    });
+  });
 
   test('an answer with a small slip, or cut off, still reads', () async {
     final whole = _answer(

@@ -60,12 +60,19 @@ String recapSpokenCounts(RecapCounts counts) {
 /// The heading over the folded cards a [RecapSectionRow] gathers: this
 /// month by its name, "November 2026", then "Earlier this year" or "Earlier
 /// years". Neither of the first two is over yet, so neither says "Earlier in".
-String recapSectionLabel(RecapPeriod? period) => switch (period) {
-  RecapPeriod(kind: RecapKind.month, :final first) =>
-    '${SidebarTimestamp.monthName(first)} ${first.year}',
-  RecapPeriod(kind: RecapKind.year) => 'Earlier this year',
-  _ => 'Earlier years',
-};
+///
+/// Given [today], the month holding it says "Earlier in December": a
+/// computer's list puts it under Today, whose day it holds too (KAP-1049).
+String recapSectionLabel(RecapPeriod? period, {DateTime? today}) =>
+    switch (period) {
+      RecapPeriod(kind: RecapKind.month, :final first)
+          when today != null && period.contains(today) =>
+        'Earlier in ${SidebarTimestamp.monthName(first)}',
+      RecapPeriod(kind: RecapKind.month, :final first) =>
+        '${SidebarTimestamp.monthName(first)} ${first.year}',
+      RecapPeriod(kind: RecapKind.year) => 'Earlier this year',
+      _ => 'Earlier years',
+    };
 
 /// The rail behind a row of the timeline: a dotted line down the rail's
 /// column, from [start] to the row's foot. Painted only, so screen readers
@@ -586,17 +593,21 @@ class RecapIcon extends StatelessWidget {
         button: true,
         label: words,
         onTap: () => _open(context),
-        child: _Hover(
-          builder: (hovered) => GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () => _open(context),
-            child: DecoratedBox(
-              position: DecorationPosition.foreground,
-              decoration: BoxDecoration(
-                color: hovered ? context.palette.hoverWash : null,
-                shape: BoxShape.circle,
+        child: Tooltip(
+          message: words,
+          excludeFromSemantics: true,
+          child: _Hover(
+            builder: (hovered) => GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => _open(context),
+              child: DecoratedBox(
+                position: DecorationPosition.foreground,
+                decoration: BoxDecoration(
+                  color: hovered ? context.palette.hoverWash : null,
+                  shape: BoxShape.circle,
+                ),
+                child: target,
               ),
-              child: target,
             ),
           ),
         ),

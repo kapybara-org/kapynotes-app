@@ -55,6 +55,35 @@ void main() {
       expect(chatMessageOf([ChatMessagePart.fromPayload(before)!])!.latest, 0);
     });
 
+    test('whether Kapy AI Cloud looked the notes up itself goes with it, '
+        'and a record from before reads as not', () {
+      final message = KapyMessage(
+        id: '0195f0d0-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+        role: KapyRole.assistant,
+        text: 'On 31 August 2027.',
+        at: DateTime.utc(2026, 11, 17, 10),
+        looked: true,
+        model: KapyModel.cloud,
+      );
+      final part = chatMessageParts(_chatId, message).single;
+      final again = ChatMessagePart.fromPayload(
+        jsonDecode(jsonEncode(part.toPayload())) as Map<String, Object?>,
+      )!;
+      expect(chatMessageOf([again])!.looked, isTrue);
+      final before = part.toPayload()..remove('looked');
+      expect(
+        chatMessageOf([ChatMessagePart.fromPayload(before)!])!.looked,
+        isFalse,
+      );
+      expect(
+        chatMessageParts(
+          _chatId,
+          _message('Flights.'),
+        ).single.toPayload().containsKey('looked'),
+        isFalse,
+      );
+    });
+
     test('an empty answer is still a part', () {
       final parts = chatMessageParts(_chatId, _message(''));
       expect(parts, hasLength(1));

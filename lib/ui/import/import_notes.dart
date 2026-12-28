@@ -5,6 +5,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/haptics.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../data/attachment_limits.dart';
@@ -261,6 +262,7 @@ class _ImportNotesState extends State<ImportNotes> {
     // Pictures first: a note restored before its pictures would show holes.
     await backup.restoreImportedImages(widget.notes.blobs, contents);
     final written = backup.applyImportPlan(widget.notes, plan);
+    Haptics.succeeded();
     if (mounted) setState(() => _restored = written);
   }
 

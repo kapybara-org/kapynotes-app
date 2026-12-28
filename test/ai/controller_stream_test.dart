@@ -1,14 +1,17 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:kapy_notes/ai/answer_engine.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/kapy_ai_controller.dart';
+import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/sync/key_store.dart';
 
+import '../support/haptics.dart';
 import 'ai_fakes.dart';
 
 void main() {
@@ -65,6 +68,26 @@ void main() {
     expect(answer.text, 'Flights are **€620**.');
     expect(answer.end, isNull);
     expect(answer.read.single.noteId, 'lisbon');
+  });
+
+  test("the answer's first words are felt once, as a light tap", () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    final felt = listenForHaptics();
+    final ai = await build();
+    final asking = ai.ask('Lisbon?');
+    await settle();
+    writing.add('  ');
+    await settle();
+    expect(felt, isEmpty, reason: 'nothing written yet');
+    writing.add('Flights are');
+    await settle();
+    expect(felt, [Felt.light]);
+    writing.add(' **€620**.');
+    await writing.close();
+    await asking;
+    expect(felt, [Felt.light]);
   });
 
   test(

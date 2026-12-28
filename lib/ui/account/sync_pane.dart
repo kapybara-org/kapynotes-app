@@ -87,10 +87,7 @@ class SyncPane extends StatelessWidget {
           title: "You're not signed in",
           line:
               account.signedOutReason ??
-              signedOutLine(
-                wasSignedIn: wasSignedIn,
-                limited: account.planTerms?.devicePlaces != null,
-              ),
+              signedOutLine(wasSignedIn: wasSignedIn),
         ),
         AccountState.needsProfile => _ProfileSetup(account: account),
         AccountState.needsPassphrase => _PassphraseForm(
@@ -117,10 +114,10 @@ class SyncPane extends StatelessWidget {
 }
 
 /// "this Mac", "this PC", "this iPhone": the device a sentence is shown on.
-/// What Account & sync says while nobody is signed in. Once the server
-/// limits devices it promises "your other devices", not every one.
-String signedOutLine({required bool wasSignedIn, required bool limited}) {
-  final where = limited ? 'your other devices' : 'every device';
+/// What Account & sync says while nobody is signed in: it promises "your
+/// other devices", never every one.
+String signedOutLine({required bool wasSignedIn}) {
+  const where = 'your other devices';
   return wasSignedIn
       ? 'New changes are only on this device. Sign in again to keep them on '
             '$where.'

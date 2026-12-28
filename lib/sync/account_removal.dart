@@ -101,7 +101,7 @@ class AccountRemoval {
     'pageWidth.v1',
     'paper.v1',
     'phoneFoldersHeading.v1',
-    'phoneNoteOpen.v1',
+    'phoneNoteOpen.v1', 'phoneWeekShown.v1',
     'readyToTypeOnOpen.v1', 'resultsVisible.v2',
     'shareUsageCounts.v1', 'sidebar.v1', 'sidebarVisible.v2',
     'signedOutHintShown.v1', 'spellCheck.v1', 'taskNoteShown.v1',

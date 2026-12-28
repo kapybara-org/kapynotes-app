@@ -107,25 +107,26 @@ const chooseAnotherName = 'Choose another name';
 
 String notesCount(int count) => count == 1 ? '1 note' : '$count notes';
 
-/// A tag's colour as a dot, or a ring for No colour.
+/// A tag's colour as a dot, or a ring for No colour, unless [solid] asks
+/// for a grey dot there.
 class TagDot extends StatelessWidget {
-  const TagDot(this.colour, {super.key, this.size = 8});
+  const TagDot(this.colour, {super.key, this.size = 8, this.solid = false});
 
   final TagColour? colour;
   final double size;
+  final bool solid;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final ring = colour == null && !solid;
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: colour?.dot(palette),
-        border: colour == null
-            ? Border.all(color: palette.textMuted, width: 1.2)
-            : null,
+        color: colour?.dot(palette) ?? (ring ? null : palette.textMuted),
+        border: ring ? Border.all(color: palette.textMuted, width: 1.2) : null,
       ),
     );
   }
@@ -983,11 +984,28 @@ Future<void> showTagActions(
   }
 }
 
-/// Asks once, deletes, and offers Undo, which puts the tag back on the same
-/// notes in the same place.
-Future<void> deleteTag(BuildContext context, TagStore store, TagEntry entry) {
+/// Deletes, and offers Undo, which puts the tag back on the same notes in
+/// the same place. On a computer only Kapy AI's step [ask]s first;
+/// elsewhere it always asks.
+Future<void> deleteTag(
+  BuildContext context,
+  TagStore store,
+  TagEntry entry, {
+  bool ask = false,
+}) async {
   final name = entry.tag.name.v;
-  return showDialog<void>(
+  void delete(BuildContext from) {
+    store.delete(entry.tag.id);
+    Toast.show(
+      from,
+      'Deleted “$name”',
+      action: 'Undo',
+      onAction: () => store.restore(entry.tag.id),
+    );
+  }
+
+  if (!ask && AppPlatform.isDesktop) return delete(context);
+  await showDialog<void>(
     context: context,
     builder: (context) => AlertDialog(
       title: Text('Delete “$name”?'),
@@ -1006,13 +1024,7 @@ Future<void> deleteTag(BuildContext context, TagStore store, TagEntry entry) {
           // The toast goes up from the dialog, whose overlay outlives the
           // menu that asked: that menu may close while the dialog is open.
           onPressed: () {
-            store.delete(entry.tag.id);
-            Toast.show(
-              context,
-              'Deleted “$name”',
-              action: 'Undo',
-              onAction: () => store.restore(entry.tag.id),
-            );
+            delete(context);
             Navigator.of(context).pop();
           },
           child: const Text('Delete'),

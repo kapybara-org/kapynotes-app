@@ -10,6 +10,13 @@ import 'notes_list.dart'
     show DrawingCardFace, NoteGlance, NoteListRowFace, listCardEdge;
 import 'tasks/task_marks.dart' show metaStyle, uiStyle;
 
+/// What the button that brings the notes list back says. On a computer it is
+/// the list, since Hidden Notes is a place of its own (KAP-1049).
+String get showListWords => AppPlatform.isDesktop ? 'Show list' : 'Show notes';
+
+/// What the button that puts the notes list away says, as [showListWords].
+String get hideListWords => AppPlatform.isDesktop ? 'Hide list' : 'Hide notes';
+
 /// A drawing the empty Drawings page offers, with when it was last drawn on.
 typedef RecentDrawing = ({Note note, String date});
 
@@ -57,6 +64,7 @@ class EmptyState extends StatelessWidget {
     this.between,
     this.below,
     this.enterActs = false,
+    this.paper,
   }) : inList = false,
        hand = false;
 
@@ -69,7 +77,8 @@ class EmptyState extends StatelessWidget {
     this.detail,
     this.action,
     this.hand = false,
-  }) : showList = null,
+  }) : paper = null,
+       showList = null,
        between = null,
        below = null,
        enterActs = false,
@@ -88,6 +97,7 @@ class EmptyState extends StatelessWidget {
     bool touch = false,
     String? shortcut,
     VoidCallback? onShowList,
+    this.paper,
   }) : title = day,
        detail = notes.isEmpty
            ? 'Notes you write on this day show up here.'
@@ -103,7 +113,7 @@ class EmptyState extends StatelessWidget {
            : EmptyAction(
                key: const ValueKey('empty-show-list'),
                icon: KapyIcons.menuOpenRounded,
-               label: 'Show notes',
+               label: showListWords,
                onPressed: onShowList,
              ),
        between = onOpen == null || notes.isEmpty
@@ -138,6 +148,10 @@ class EmptyState extends StatelessWidget {
 
   /// Whether it stands in a list rather than on the page's paper.
   final bool inList;
+
+  /// The page's colour where the pages around it have their own, as a
+  /// phone's do; the palette's paper otherwise.
+  final Color? paper;
 
   /// Sets an empty list's own line in the handwritten accent: never a
   /// search's miss or a filter's.
@@ -196,7 +210,7 @@ class EmptyState extends StatelessWidget {
     // The paper runs to the window's edges; the words in it stay clear of the
     // home indicator, the same bargain the notes list makes.
     final page = Container(
-      color: palette.paperColor,
+      color: paper ?? palette.paperColor,
       alignment: Alignment.center,
       padding: EdgeInsets.fromLTRB(
         32,

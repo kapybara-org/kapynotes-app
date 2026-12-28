@@ -396,6 +396,9 @@ pumpCalendarPage(
                     listVisible: sidebar,
                     onShowList: () {},
                     actions: [CalendarViewControls(memory: memory)],
+                    actionsInMore: sidebar
+                        ? null
+                        : () => CalendarViewControls.linesInMore(memory),
                     moreActions: sidebar
                         ? const []
                         : const [
@@ -404,7 +407,10 @@ pumpCalendarPage(
                               label: 'Calendar settings',
                             ),
                           ],
-                    onMore: sidebar ? null : (_, _) {},
+                    onMore: sidebar
+                        ? null
+                        : (value, _) =>
+                              CalendarViewControls.chooseInMore(memory, value),
                   ),
                   Expanded(
                     child: CalendarPageBody(

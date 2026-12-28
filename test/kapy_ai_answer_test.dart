@@ -750,7 +750,12 @@ void main() {
 
       await tester.tap(add);
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('kapy-ai-add-new')));
+      // "Added to the note" still shows over the panel's foot, where this
+      // harness has no menu to step aside for; the row's start is clear.
+      final saveNew = find.byKey(const ValueKey('kapy-ai-add-new'));
+      await tester.tapAt(
+        tester.getRect(saveNew).centerLeft + const Offset(12, 0),
+      );
       await tester.pumpAndSettle();
       expect(ai.calls, contains('saveAsNote:a'));
       expect(find.text('Saved as a new note'), findsOneWidget);

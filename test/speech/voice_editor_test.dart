@@ -456,7 +456,7 @@ void main() {
           .insertVoice(voice(0));
       await tester.pump();
 
-      expect(changedBody, 'Yesterday\n\n// ─ 1 Sep · 21:42 ─\n$anchor\n');
+      expect(changedBody, 'Yesterday\n\n// ─ 2 Sep · 08:00 ─\n$anchor\n');
     });
 
     testWidgets('the close button removes a recording and undo restores it', (

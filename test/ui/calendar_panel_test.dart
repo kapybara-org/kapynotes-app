@@ -471,6 +471,28 @@ void main() {
       expect(source.prefs.panelIntroSeen, isTrue);
     }, variant: onMac);
 
+    testWidgets('its × puts the first run away for good (KAP-1049)', (
+      tester,
+    ) async {
+      final source = fakeSource(
+        keychain: MemorySecureStore(),
+        store: MemoryLocalStore(),
+        device: FakeDeviceCalendar(),
+        providers: [testProvider(CalendarKind.google)],
+        now: () => calendarNow,
+      );
+      addTearDown(source.dispose);
+      await panel(tester, source: source);
+      expect(key('calendar-panel-intro'), findsOneWidget);
+      final close = key('calendar-intro-close');
+      expect(tester.getSize(close), const Size(28, 28));
+      await tester.tapAt(tester.getCenter(close) + const Offset(11, 11));
+      await tester.pumpAndSettle();
+      expect(key('calendar-panel-intro'), findsNothing);
+      expect(source.prefs.panelIntroSeen, isTrue);
+      expect(tester.takeException(), isNull);
+    }, variant: onMac);
+
     testWidgets('with a calendar connected, there is no first run', (
       tester,
     ) async {

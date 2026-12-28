@@ -12,6 +12,7 @@ import '../billing/talk_time_format.dart';
 import '../billing/talk_time_sheet.dart';
 import '../pro_crown.dart';
 import '../settings_rows.dart';
+import '../../core/talk_in_build.dart';
 
 /// The add-ons Pro Lifetime can buy, each paid once: 5 GB more storage, and
 /// 1,000 more minutes of speech to text. Each row has its price from the
@@ -75,9 +76,8 @@ class _AddOnsGroupState extends State<AddOnsGroup> {
     // Only a computer is sent elsewhere: a phone without its store, such as
     // a build from outside it, just doesn't sell.
     final elsewhere = !billing.canBuyPacks && AppPlatform.isDesktop;
-    final where = plan.talkTime != null
-        ? AddOnsGroup.whereWithTalk
-        : AddOnsGroup.where;
+    final talk = talkInBuild && plan.talkTime != null;
+    final where = talk ? AddOnsGroup.whereWithTalk : AddOnsGroup.where;
     final note = switch ((pro, elsewhere)) {
       (false, false) => 'Add-ons need Pro Lifetime. Each is paid once.',
       (false, true) => 'Add-ons need Pro Lifetime. $where',
@@ -94,8 +94,7 @@ class _AddOnsGroupState extends State<AddOnsGroup> {
           children: [
             for (final sku in const [Sku.storage5gb, Sku.voice1000])
               _AddOnRow(sku: sku, billing: billing, plan: plan),
-            if (plan.talkTime != null)
-              _TalkTimeRow(billing: billing, plan: plan),
+            if (talk) _TalkTimeRow(billing: billing, plan: plan),
           ],
         ),
         if (note != null)

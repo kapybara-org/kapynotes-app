@@ -115,8 +115,6 @@ void main() {
     expect(tags.hitTestable(), findsOneWidget);
 
     for (final (phase, problem) in [
-      (SavePhase.saving, null),
-      (SavePhase.saved, null),
       (SavePhase.failed, null),
       (SavePhase.rest, syncProblem(SyncStatus.idle, paused: true)),
     ]) {
@@ -127,28 +125,25 @@ void main() {
       expect(tester.getRect(notice).left, greaterThan(tagsRight));
     }
 
+    // A computer says nothing while it saves or once it has.
+    for (final phase in [SavePhase.saving, SavePhase.saved]) {
+      await tester.pumpWidget(_dateLine(phase, null, 640));
+      expect(notice, findsNothing, reason: '$phase');
+      expect(tester.getTopLeft(total).dx, restTotal, reason: '$phase');
+    }
+
     await tester.pumpWidget(_dateLine(SavePhase.failed, null, 900));
     final noticeWidth = tester.getRect(notice).width + 12;
 
     // Room for everything but the notice with the tags: the tags give way to a
-    // problem, and Saving, which is shorter, fits beside them.
+    // problem.
     final column = tagsRight + noticeWidth - 5;
     await tester.pumpWidget(_dateLine(SavePhase.rest, null, column));
     expect(tags.hitTestable(), findsOneWidget);
-    await tester.pumpWidget(_dateLine(SavePhase.saving, null, column));
-    expect(tags.hitTestable(), findsOneWidget);
-    expect(notice.hitTestable(), findsOneWidget);
     await tester.pumpWidget(_dateLine(SavePhase.failed, null, column));
     expect(notice.hitTestable(), findsOneWidget);
     expect(total.hitTestable(), findsOneWidget);
     expect(tags.hitTestable(), findsNothing);
-
-    // Saving and Saved are only as good as the room: where there is none, they
-    // step aside like any fact, and the total stays.
-    await tester.pumpWidget(_dateLine(SavePhase.saving, null, tagsRight));
-    expect(tags.hitTestable(), findsOneWidget);
-    expect(notice.hitTestable(), findsNothing);
-    expect(total.hitTestable(), findsOneWidget);
   });
 
   testWidgets('a Total with no room on the date line starts the line under '

@@ -152,8 +152,8 @@ void main() {
       expect(find.text("You're not signed in"), findsWidgets);
       expect(
         find.text(
-          'Notes are only on this device. Sign in to keep them on every '
-          'device, encrypted.',
+          'Notes are only on this device. Sign in to keep them on your '
+          'other devices, encrypted.',
         ),
         findsOneWidget,
       );
@@ -261,7 +261,7 @@ void main() {
       expect(
         find.text(
           'New changes are only on this device. Sign in again to keep them '
-          'on every device.',
+          'on your other devices.',
         ),
         findsOneWidget,
       );
@@ -324,19 +324,45 @@ void main() {
       semantics.dispose();
     });
 
-    testWidgets('Suggestions offer signing in, and Sign in there signs in', (
-      tester,
-    ) async {
+    testWidgets('the account card is the one Sign in: Suggestions under it '
+        'offer none (KAP-1049)', (tester) async {
       await pumpPhone(tester);
       await tester.tap(phoneAccount);
       await tester.pumpAndSettle();
-      expect(find.text('Sign in to sync your notes'), findsOneWidget);
-      final action = find.byKey(const ValueKey('suggestion-sign-in-action'));
-      await tester.ensureVisible(action);
+      expect(find.byKey(const ValueKey('account-row-sign-in')), findsOneWidget);
+      expect(find.text('Sign in to sync your notes'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('suggestion-sign-in-action')),
+        findsNothing,
+      );
+      expect(find.text('Sign in'), findsOneWidget);
+    });
+
+    testWidgets('off an iPhone, the card also says what signing in keeps, '
+        'as Account & sync does (KAP-1049)', (tester) async {
+      await pumpForGolden(
+        tester,
+        size: iphone,
+        brightness: Brightness.dark,
+        platform: TargetPlatform.android,
+        accountFor: (store, notes) => signedOutAccount(store, notes),
+      );
+      await tester.tap(find.byKey(const ValueKey('note-back')));
       await tester.pumpAndSettle();
-      await tester.tap(action);
+      await tester.tap(phoneAccount);
       await tester.pumpAndSettle();
-      expect(signInForm(), findsOneWidget);
+      final row = find.byKey(const ValueKey('settings-section-account'));
+      expect(
+        find.descendant(
+          of: row,
+          matching: find.text(
+            'Notes are only on this phone. Sign in to keep them on your '
+            'other devices, encrypted.',
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Sign in to sync your notes'), findsNothing);
     });
 
     testWidgets('signed in, there is no sign-in suggestion', (tester) async {
@@ -421,8 +447,10 @@ void main() {
       expect(app.notes.notes, hasLength(count));
     }
 
-    testWidgets('shows once, on the third note made signed out, with Sign '
-        'in, and never again, even after a relaunch', (tester) async {
+    testWidgets('shows once, on the third note made signed out, back on the '
+        'list, with Sign in, and never again, even after a relaunch', (
+      tester,
+    ) async {
       final app = await pumpPhone(tester, withNote: false);
       fill(app, 1);
       await makeNote(tester);
@@ -432,6 +460,15 @@ void main() {
 
       await makeNote(tester);
       expect(app.notes.notes, hasLength(3));
+      expect(
+        find.text(hint),
+        findsNothing,
+        reason: 'never over the page of the note being written',
+      );
+      expect(app.prefs.signedOutHintShown, isFalse);
+      fill(app, 3);
+      await backHome(tester);
+      expect(find.byKey(const ValueKey('note-back')), findsNothing);
       expect(find.text(hint), findsOneWidget);
       expect(find.text('Sign in'), findsOneWidget);
       expect(app.prefs.signedOutHintShown, isTrue);
@@ -446,6 +483,8 @@ void main() {
       final app = await pumpPhone(tester, withNote: false);
       fill(app, 2);
       await makeNote(tester);
+      fill(app, 3);
+      await backHome(tester);
       expect(find.text(hint), findsOneWidget);
       Toast.debugTimeUp();
       await tester.pumpAndSettle();
@@ -454,6 +493,8 @@ void main() {
       for (var made = 0; made < 3; made++) {
         fill(app, app.notes.notes.length);
         await makeNote(tester);
+        fill(app, app.notes.notes.length);
+        await backHome(tester);
         expect(find.text(hint), findsNothing);
       }
     });
@@ -468,6 +509,9 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('phone-new')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('phone-new-note')));
+      await tester.pump(const Duration(milliseconds: 400));
+      fill(app, 3);
+      await tester.tap(find.byKey(const ValueKey('note-back')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.text(hint), findsOneWidget);

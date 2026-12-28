@@ -1,12 +1,16 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/data/blob_store.dart';
 import 'package:kapy_notes/data/folders.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/import/import_model.dart';
 import 'package:kapy_notes/import/import_session.dart';
+
+import '../support/haptics.dart';
 
 class _MemoryStore extends LocalStore {
   _MemoryStore() : super(fileName: 'import-session-test.json');
@@ -140,6 +144,21 @@ void main() {
     await session.read([const ImportInput('/x/empty')]);
     expect(session.problem, ImportProblem.nothing);
     expect(session.plan!.nothingNew, isTrue);
+  });
+
+  test('an import that finishes is felt once, as success', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    final felt = listenForHaptics();
+    await session.read([const ImportInput('/x/Work.enex')]);
+    expect(felt, isEmpty);
+    await session.write();
+    await Future<void>.delayed(Duration.zero);
+    expect(felt, [Felt.success]);
+    session.undo();
+    await Future<void>.delayed(Duration.zero);
+    expect(felt, [Felt.success]);
   });
 
   test('writing reports progress, cleans up, and undo takes it back', () async {

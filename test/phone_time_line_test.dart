@@ -8,6 +8,7 @@ import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/rates.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/ui/editor/note_editor.dart' show NoteEditor;
+import 'package:kapy_notes/ui/editor/phone_format_bar.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app_test.dart' show MemoryStore;
@@ -91,9 +92,16 @@ void main() {
               .position
               .pixels;
           expect(offset(), greaterThan(0));
+          expect(find.byType(PhoneFormatBar), findsOneWidget);
 
           tester.view.viewInsets = FakeViewPadding.zero;
           await tester.pumpAndSettle();
+          expect(
+            find.byType(PhoneFormatBar),
+            findsNothing,
+            reason: 'the bar goes with a keyboard that was up as the note '
+                'opened',
+          );
           expect(offset(), 0);
 
           final line = find.byKey(const ValueKey('note-edited'));

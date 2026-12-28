@@ -2,10 +2,10 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:clock/clock.dart';
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:qr/qr.dart';
 
+import '../../core/haptics.dart';
 import '../../core/screen_capture.dart';
 import '../../core/theme.dart';
 import '../../sync/link_api.dart' show shownDeviceText;
@@ -994,7 +994,7 @@ class LinkDeviceArt extends StatelessWidget {
 }
 
 /// All set's orange check landing on the drawing: it grows from 0.6 as it
-/// fades in (300 ms), its tick draws, and the phone gives a light tap.
+/// fades in (300 ms), its tick draws, and the phone plays success.
 class _LandingBadge extends StatefulWidget {
   const _LandingBadge();
 
@@ -1006,7 +1006,7 @@ class _LandingBadgeState extends State<_LandingBadge> {
   @override
   void initState() {
     super.initState();
-    unawaited(HapticFeedback.lightImpact());
+    Haptics.succeeded();
   }
 
   @override

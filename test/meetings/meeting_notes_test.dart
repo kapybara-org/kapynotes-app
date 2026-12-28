@@ -10,6 +10,7 @@ import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/meetings/meeting_folder.dart';
+import 'package:kapy_notes/meetings/meeting_language.dart';
 import 'package:kapy_notes/meetings/meeting_notes.dart';
 import 'package:kapy_notes/meetings/meeting_outline.dart';
 import 'package:kapy_notes/meetings/meeting_words.dart';
@@ -173,6 +174,37 @@ Future<void> _until(bool Function() met) async {
 
 /// A store whose changes reach the disk only when it's flushed, as the
 /// app's do on a timer.
+/// [words], on a computer whose recognisers know only [speaks]: ready in
+/// those and "Detect automatically", and in no other.
+class _Speaks implements Transcriber {
+  _Speaks(this.words, this.speaks, this.language, [this.heard]);
+
+  final _Words words;
+  final Set<String> speaks;
+  final String? language;
+
+  /// Each track written down, after the language it was held to.
+  final List<String>? heard;
+
+  @override
+  Future<TranscriberReadiness> readiness() async =>
+      language == null || speaks.contains(language)
+      ? (speaks.isEmpty
+            ? TranscriberReadiness.unsupported
+            : TranscriberReadiness.ready)
+      : TranscriberReadiness.unsupported;
+
+  @override
+  Future<TranscriptDraft> transcribe({
+    required File audio,
+    required String requestId,
+    String? language,
+  }) {
+    heard?.add('${this.language}:${audio.uri.pathSegments.last}');
+    return words.transcribe(audio: audio, requestId: requestId);
+  }
+}
+
 class _HeldStore extends MemoryLocalStore {
   final Map<String, Object?> onDisk = {};
 
@@ -210,11 +242,16 @@ void main() {
     LocalStore? on,
     String device = 'Sanjay’s MacBook Air',
     Duration? wordsTakeAtMost,
+    MeetingLanguage? language,
+    Transcriber Function()? transcriber,
+    Duration? Function()? keepSound,
   }) {
     final made = MeetingNotes(
       store: on ?? store,
       notes: notes,
-      transcriber: () => words,
+      transcriber: transcriber ?? () => words,
+      language: language,
+      keepSound: keepSound,
       ai: () => ai,
       device: () => device,
       folders: withFolders ? () async => root : null,
@@ -408,12 +445,286 @@ void main() {
     expect(made.jobs, isEmpty);
   });
 
-  test('a computer that can never write words down stops waiting', () async {
+  test('a computer that can write nothing down still keeps the sound '
+      'waiting, with no language to blame', () async {
     words.ready = TranscriberReadiness.unsupported;
-    final made = writer();
+    final made = writer(
+      language: MeetingLanguage(
+        chosen: () => 'hi',
+        transcriberIn: (language) => _Speaks(words, const {}, language),
+        own: () => 'en',
+      ),
+    );
     await record(made);
     expect(only().stage, MeetingNoteStage.needsSpeech);
+    expect(only().language, isNull);
+    expect(made.jobs, hasLength(1));
+
+    words.ready = TranscriberReadiness.ready;
+    await made.drain();
+    expect(only().stage, MeetingNoteStage.done);
     expect(made.jobs, isEmpty);
+  });
+
+  // KAP-1009: a meeting in a language its computer can't write down was
+  // given up on, and choosing another language never brought its words.
+  group('a language this computer can\'t write down', () {
+    late String? chosen;
+    late Set<String> speaks;
+    late MeetingLanguage language;
+    late List<String> heardIn;
+
+    setUp(() {
+      chosen = 'hi';
+      speaks = {'en', 'de', 'fr'};
+      heardIn = [];
+      language = MeetingLanguage(
+        chosen: () => chosen,
+        transcriberIn: (code) => _Speaks(words, speaks, code, heardIn),
+        own: () => 'de',
+      );
+    });
+
+    MeetingNotes waiting({LocalStore? on}) => writer(
+      on: on,
+      language: language,
+      transcriber: () => _Speaks(words, speaks, chosen, heardIn),
+    );
+
+    test('the note says which, its sound waits, and choosing one this '
+        'computer has writes it down by itself, then its summary', () async {
+      final made = waiting();
+      await record(made);
+      expect(only().stage, MeetingNoteStage.needsSpeech);
+      expect(only().language, 'hi');
+      expect(only().transcript, isNull);
+      expect(made.jobs, hasLength(1));
+
+      await made.drain();
+      expect(made.jobs, hasLength(1), reason: 'never given up on');
+
+      chosen = 'en';
+      await made.drain();
+      expect(only().stage, MeetingNoteStage.done);
+      expect(only().language, isNull);
+      expect(only().transcript!.segments, isNotEmpty);
+      expect(only().outline!.summary, 'Launch moves to the 22nd.');
+      expect(heardIn, ['en:room.m4a', 'en:call.m4a']);
+      expect(made.jobs, isEmpty);
+    });
+
+    test('or it is written down in the language this computer has, with '
+        'the setting left as it is', () async {
+      final made = waiting();
+      await record(made);
+      final note = notes.notes.single.id;
+      expect(await made.writeAgain(note, only(), language: 'de'), isTrue);
+      await _until(() => only().stage == MeetingNoteStage.done);
+      expect(heardIn, ['de:room.m4a', 'de:call.m4a']);
+      expect(chosen, 'hi');
+    });
+
+    test('a quit doesn\'t lose it: the next launch still waits, and the '
+        'language chosen meanwhile writes it down', () async {
+      final disk = _HeldStore();
+      final first = writer(
+        on: disk,
+        disposedAfter: false,
+        language: language,
+        transcriber: () => _Speaks(words, speaks, chosen),
+      );
+      await record(first);
+      await disk.flush();
+      first.dispose();
+      chosen = 'fr';
+      final next = waiting(on: disk);
+      await next.drain();
+      expect(only().stage, MeetingNoteStage.done);
+    });
+
+    test('one an earlier build gave up on is picked up again while its '
+        'sound is here', () async {
+      final made = writer(
+        disposedAfter: false,
+        withFolders: true,
+        language: language,
+        transcriber: () => _Speaks(words, speaks, chosen),
+      );
+      await record(made, folder: await _finishedFolder(root));
+      expect(only().stage, MeetingNoteStage.needsSpeech);
+      made.dispose();
+      chosen = 'en';
+      final again = writer(
+        withFolders: true,
+        language: language,
+        transcriber: () => _Speaks(words, speaks, chosen),
+        on: MemoryLocalStore(),
+      );
+      await again.placerReady();
+      expect(only().stage, MeetingNoteStage.done);
+    });
+
+    test('a Mac whose recogniser has only English: any other language, its '
+        'own included, is written down in English instead', () async {
+      speaks = {'en'};
+      expect(await language.gap(), (chosen: 'hi', instead: 'en'));
+      chosen = 'de';
+      expect(await language.gap(), (chosen: 'de', instead: 'en'));
+      chosen = 'en';
+      expect(await language.gap(), isNull);
+      chosen = null;
+      expect(await language.gap(), isNull);
+    });
+
+    test('a computer that has the chosen language has no gap', () async {
+      chosen = 'fr';
+      expect(await language.gap(), isNull);
+    });
+
+    test('the language it is to be written down in instead is kept across '
+        'a quit', () async {
+      final disk = _HeldStore();
+      final first = writer(
+        on: disk,
+        disposedAfter: false,
+        language: language,
+        transcriber: () => _Speaks(words, speaks, chosen),
+      );
+      await record(first);
+      speaks = {'en'};
+      final note = notes.notes.single.id;
+      expect(await first.writeAgain(note, only(), language: 'de'), isTrue);
+      await first.drain();
+      expect(first.jobs.single.language, 'de');
+      await disk.flush();
+      first.dispose();
+
+      speaks = {'en', 'de'};
+      final next = waiting(on: disk);
+      await next.drain();
+      expect(only().stage, MeetingNoteStage.done);
+      expect(heardIn, ['de:room.m4a', 'de:call.m4a']);
+      expect(chosen, 'hi');
+    });
+
+    // KAP-1009: a recording waits to be written down for as long as it
+    // takes, but its sound goes as Settings › Meetings › Keep the sound
+    // says, and the note says until when, then that it went.
+    group('its sound, kept as the setting says', () {
+      late Duration? keep;
+      final started = DateTime(2027, 1, 8, 10, 15);
+
+      setUp(() => keep = const Duration(days: 30));
+
+      MeetingNotes kept() => writer(
+        withFolders: true,
+        language: language,
+        transcriber: () => _Speaks(words, speaks, chosen, heardIn),
+        keepSound: () => keep,
+      );
+
+      test('while it waits, the note says until when, and follows the '
+          'setting', () async {
+        final made = kept();
+        await record(made, folder: await _finishedFolder(root));
+        expect(only().stage, MeetingNoteStage.needsSpeech);
+        expect(
+          only().soundUntil,
+          started.add(const Duration(days: 30)).millisecondsSinceEpoch,
+        );
+
+        keep = const Duration(days: 7);
+        await made.drain();
+        expect(
+          only().soundUntil,
+          started.add(const Duration(days: 7)).millisecondsSinceEpoch,
+        );
+
+        keep = null;
+        await made.drain();
+        expect(only().soundUntil, isNull, reason: 'kept always');
+        expect(made.jobs, hasLength(1));
+      });
+
+      test('waiting for the speech model says it too', () async {
+        words.ready = TranscriberReadiness.needsDownload;
+        final made = writer(withFolders: true, keepSound: () => keep);
+        await record(made, folder: await _finishedFolder(root));
+        expect(only().stage, MeetingNoteStage.needsSpeech);
+        expect(only().language, isNull);
+        expect(
+          only().soundUntil,
+          started.add(const Duration(days: 30)).millisecondsSinceEpoch,
+        );
+      });
+
+      test('the clean-up takes it on the setting\'s day; the job ends, and '
+          'the note says the sound was deleted, offering nothing that would '
+          'need it', () async {
+        final made = kept();
+        await record(made, folder: await _finishedFolder(root));
+        final due = started.add(const Duration(days: 30));
+        expect(only().soundUntil, due.millisecondsSinceEpoch);
+
+        expect(await MeetingFolder.sweepSound(root, keep, now: due), 0);
+        await made.drain();
+        expect(only().stage, MeetingNoteStage.needsSpeech);
+
+        expect(
+          await MeetingFolder.sweepSound(
+            root,
+            keep,
+            now: due.add(const Duration(minutes: 1)),
+          ),
+          1,
+        );
+        await made.drain();
+        expect(only().stage, MeetingNoteStage.soundGone);
+        expect(only().language, isNull);
+        expect(only().soundUntil, due.millisecondsSinceEpoch);
+        expect(only().transcript, isNull);
+        expect(made.jobs, isEmpty);
+        expect(await made.hasSound(only()), isFalse);
+        final note = notes.notes.single.id;
+        expect(await made.writeAgain(note, only(), language: 'de'), isFalse);
+
+        chosen = 'en';
+        await made.drain();
+        expect(only().stage, MeetingNoteStage.soundGone);
+        expect(heardIn, isEmpty);
+      });
+
+      test('picked up after a quit with its sound gone, it says so too, '
+          'not that nobody was heard', () async {
+        final made = writer(
+          withFolders: true,
+          disposedAfter: false,
+          language: language,
+          transcriber: () => _Speaks(words, speaks, chosen),
+          keepSound: () => keep,
+        );
+        await record(made, folder: await _finishedFolder(root));
+        made.dispose();
+        await MeetingFolder.sweepSound(
+          root,
+          keep,
+          now: started.add(const Duration(days: 45)),
+        );
+        final again = writer(
+          withFolders: true,
+          language: language,
+          transcriber: () => _Speaks(words, speaks, chosen),
+          keepSound: () => keep,
+          on: MemoryLocalStore(),
+        );
+        await again.placerReady();
+        expect(only().stage, MeetingNoteStage.soundGone);
+        expect(
+          only().soundUntil,
+          started.add(const Duration(days: 30)).millisecondsSinceEpoch,
+        );
+      });
+    });
   });
 
   test('quit in the middle: the next launch picks up where it was', () async {
@@ -489,6 +800,23 @@ void main() {
       // a file still open.
       await _until(() => made.jobs.isEmpty);
     });
+  });
+
+  test('a speech model that can never be had is tried again, not given up '
+      'on at once', () async {
+    words.fail = const TranscriberUnavailable(
+      TranscriberReadiness.unsupported,
+      'not on this computer',
+    );
+    final made = writer();
+    await record(made);
+    expect(only().stage, MeetingNoteStage.words);
+    expect(made.jobs.single.attempts, 1);
+
+    words.fail = null;
+    now = now.add(MeetingNotes.longestWait);
+    await made.drain();
+    expect(only().stage, MeetingNoteStage.done);
   });
 
   test('words that never come are tried again, then said to be unwritten, '

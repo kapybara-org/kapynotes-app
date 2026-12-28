@@ -158,6 +158,51 @@ void main() {
       ]);
     });
 
+    test('a tick strikes its own line, and what is indented under it', () {
+      Set<MarkdownStyle> under(String note, String needle) =>
+          stylesOf(read(note), needle);
+
+      // Plain lines at the margin right under a ticked task are their own.
+      const plain = '- [x] Send the deck\nAgenda first\nThen numbers';
+      expect(under(plain, 'Send the deck'), {MarkdownStyle.doneTask});
+      expect(under(plain, 'Agenda first'), isEmpty);
+      expect(under(plain, 'Then numbers'), isEmpty);
+
+      // A line indented under it belongs to it, as far as the next one at
+      // the margin.
+      const indented = '- [x] Send the deck\n  with the numbers\nAgenda';
+      expect(under(indented, 'with the numbers'), {MarkdownStyle.doneTask});
+      expect(under(indented, 'Agenda'), isEmpty);
+
+      // A task under a task is its own, ticked or not.
+      const twoTasks = '- [x] Pay rent\n- [ ] Call Ana\n- [x] Book train';
+      expect(under(twoTasks, 'Pay rent'), {MarkdownStyle.doneTask});
+      expect(under(twoTasks, 'Call Ana'), isEmpty);
+      expect(under(twoTasks, 'Book train'), {MarkdownStyle.doneTask});
+
+      // Nested and quoted, the margin is where its own words begin.
+      const nested = '- [ ] Trip\n  - [x] Pack\n    socks too\n  Then go';
+      expect(under(nested, 'Pack'), {MarkdownStyle.doneTask});
+      expect(under(nested, 'socks too'), {MarkdownStyle.doneTask});
+      expect(under(nested, 'Then go'), isEmpty);
+      const quoted = '> - [x] Quoted\n> next';
+      expect(under(quoted, 'Quoted'), contains(MarkdownStyle.doneTask));
+      expect(under(quoted, 'next'), isNot(contains(MarkdownStyle.doneTask)));
+      const quotedUnder = '> - [x] Quoted\n>   still it';
+      expect(under(quotedUnder, 'still it'), contains(MarkdownStyle.doneTask));
+
+      // A tab reaches the next stop of four, as far as two spaces and more.
+      const tabbed = '- [x] Send the deck\n\twith the numbers\nAgenda';
+      expect(under(tabbed, 'with the numbers'), {MarkdownStyle.doneTask});
+      expect(under(tabbed, 'Agenda'), isEmpty);
+      const tabbedTask = '- [ ] Trip\n\t- [x] Pack\n\t  socks too\n\tThen go';
+      expect(under(tabbedTask, 'socks too'), contains(MarkdownStyle.doneTask));
+      expect(
+        under(tabbedTask, 'Then go'),
+        isNot(contains(MarkdownStyle.doneTask)),
+      );
+    });
+
     test('a quote, its markers, and the bar drawn beside it', () {
       final analysis = read('> said\n> > twice');
       expect(stylesOf(analysis, 'said'), {MarkdownStyle.quote});

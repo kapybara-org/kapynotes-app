@@ -68,15 +68,6 @@ class _LinkScannerState extends State<LinkScanner> with WidgetsBindingObserver {
   }
 
   @override
-  void didUpdateWidget(LinkScanner old) {
-    super.didUpdateWidget(old);
-    final controller = _controller;
-    if (widget.found && !old.found && controller != null) {
-      unawaited(HapticFeedback.selectionClick());
-    }
-  }
-
-  @override
   void dispose() {
     if (LinkScanner.debugCamera == null) {
       WidgetsBinding.instance.removeObserver(this);

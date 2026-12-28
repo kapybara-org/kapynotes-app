@@ -16,6 +16,8 @@ import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/rates.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
+import 'package:kapy_notes/data/task_library.dart';
+import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/ui/command_menu.dart';
 import 'package:kapy_notes/ui/editor/note_field.dart';
 import 'package:kapy_notes/ui/editor/note_find.dart' show NoteFindBar;
@@ -80,6 +82,7 @@ void main() {
     bool listShown = true,
     bool fresh = true,
     String body = 'Groceries\nMilk and bread',
+    TaskLibrary? tasks,
   }) async {
     AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
@@ -102,6 +105,7 @@ void main() {
         rates: RatesRepository(store),
         prefs: prefs,
         shortcuts: shortcuts,
+        tasks: tasks,
       ),
     );
     await tester.pumpAndSettle();
@@ -168,6 +172,16 @@ void main() {
     addTearDown(mouse.removePointer);
     await tester.pump();
     return mouse;
+  }
+
+  /// Rests the pointer at the window's top edge, as long as the row waits.
+  Future<void> restAtTop(
+    WidgetTester tester,
+    TestGesture mouse, {
+    double x = 600,
+  }) async {
+    await mouse.moveTo(Offset(x, 4));
+    await tester.pump(RevealEdges.rest);
   }
 
   testWidgets(
@@ -301,6 +315,33 @@ void main() {
   }, variant: TargetPlatformVariant.desktop());
 
   testWidgets(
+    'a pointer passing through the top, as on its way to a Mac\'s menu bar, '
+    'or resting below its thin edge, brings no row',
+    (tester) async {
+      await pump(tester);
+      await press(tester, ShortcutAction.focusMode);
+
+      final mouse = await mouseAt(tester, const Offset(600, 400));
+      await mouse.moveTo(const Offset(600, 4));
+      await tester.pump(const Duration(milliseconds: 100));
+      await mouse.moveTo(const Offset(600, 400));
+      await tester.pump(RevealEdges.rest);
+      await tester.pumpAndSettle();
+      expect(rowShown(tester), isFalse);
+
+      await mouse.moveTo(const Offset(600, RevealEdges.topEdge + 4));
+      await tester.pump(RevealEdges.rest * 2);
+      await tester.pumpAndSettle();
+      expect(rowShown(tester), isFalse);
+
+      await restAtTop(tester, mouse);
+      await tester.pumpAndSettle();
+      expect(rowShown(tester), isTrue);
+    },
+    variant: TargetPlatformVariant.desktop(),
+  );
+
+  testWidgets(
     'pointing at the top brings back the row over the note, which leaves '
     'after the pointer does',
     (tester) async {
@@ -309,7 +350,7 @@ void main() {
       final alone = words(tester);
 
       final mouse = await mouseAt(tester, const Offset(600, 400));
-      await mouse.moveTo(const Offset(600, 20));
+      await restAtTop(tester, mouse);
       await tester.pumpAndSettle();
       expect(rowShown(tester), isTrue);
       expect(rail, findsNothing);
@@ -332,7 +373,7 @@ void main() {
       await pump(tester);
       await press(tester, ShortcutAction.focusMode);
       final mouse = await mouseAt(tester, const Offset(600, 400));
-      await mouse.moveTo(const Offset(600, 20));
+      await restAtTop(tester, mouse);
       await tester.pumpAndSettle();
       expect(rowShown(tester), isTrue);
 
@@ -386,7 +427,7 @@ void main() {
       expect(rail.hitTestable(), findsNothing, reason: 'before it would leave');
       await tester.pumpAndSettle();
 
-      await mouse.moveTo(const Offset(600, 20));
+      await restAtTop(tester, mouse);
       await tester.pumpAndSettle();
       expect(rowShown(tester), isTrue);
       await mouse.moveTo(const Offset(600, 400));
@@ -404,7 +445,7 @@ void main() {
     await pump(tester);
     await press(tester, ShortcutAction.focusMode);
     final mouse = await mouseAt(tester, const Offset(600, 400));
-    await mouse.moveTo(const Offset(600, 20));
+    await restAtTop(tester, mouse);
     await tester.pumpAndSettle();
     expect(rowShown(tester), isTrue);
     await mouse.moveTo(const Offset(600, -20));
@@ -465,7 +506,7 @@ void main() {
     await pump(tester);
     await press(tester, ShortcutAction.focusMode);
     final mouse = await mouseAt(tester, const Offset(600, 400));
-    await mouse.moveTo(const Offset(600, 20));
+    await restAtTop(tester, mouse);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('page-more')));
     await tester.pumpAndSettle();
@@ -510,7 +551,7 @@ void main() {
     await pump(tester);
     await press(tester, ShortcutAction.focusMode);
     final mouse = await mouseAt(tester, const Offset(600, 400));
-    await mouse.moveTo(const Offset(600, 20));
+    await restAtTop(tester, mouse);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('page-more')));
     await tester.pumpAndSettle();
@@ -543,7 +584,7 @@ void main() {
       expect(prefs.focusMode, isTrue);
 
       final mouse = await mouseAt(tester, const Offset(600, 400));
-      await mouse.moveTo(const Offset(600, 20));
+      await restAtTop(tester, mouse);
       await tester.pumpAndSettle();
       final first = find.byKey(const ValueKey('page-show-list'));
       final tooltip = tester.widget<Tooltip>(
@@ -716,7 +757,7 @@ void main() {
     expect(rail, findsOneWidget);
     expect(listOnScreen(tester), isTrue);
     // Off the list, at the top: the rail leaves and the row comes.
-    await mouse.moveTo(const Offset(390, 10));
+    await restAtTop(tester, mouse, x: 390);
     await tester.pump(EdgeReveal.leaveAfter);
     await tester.pumpAndSettle();
     expect(rail, findsNothing);
@@ -739,7 +780,7 @@ void main() {
       expect(calls, [false]);
 
       final mouse = await mouseAt(tester, const Offset(600, 400));
-      await mouse.moveTo(const Offset(600, 20));
+      await restAtTop(tester, mouse);
       await tester.pumpAndSettle();
       expect(calls, [false, true]);
       await mouse.moveTo(const Offset(600, 400));
@@ -1167,7 +1208,7 @@ void main() {
       final before = lineAt(tester, line);
 
       final mouse = await mouseAt(tester, const Offset(600, 400));
-      await mouse.moveTo(const Offset(600, 20));
+      await restAtTop(tester, mouse);
       await tester.pumpAndSettle();
       expect(rowShown(tester), isTrue);
       expect(find.byType(RowEdge), findsOneWidget);
@@ -1319,6 +1360,121 @@ void main() {
     }
 
     testWidgets(
+      'in Tasks the pair is part of the page: with "Which is more important?" '
+      'showing, Esc closes Add a task, the next Esc ends Focus mode, and no '
+      'task changes',
+      (tester) async {
+        await notes.load();
+        final library = TaskLibrary(
+          notes: notes,
+          store: store,
+          storage: MemoryDocStorage(),
+        );
+        await library.load();
+        notes.create(body: 'Tasks\n☐ Call Arjun\n☐ Book the room');
+        await library.reconcileNow();
+        await pump(tester, tasks: library);
+        await press(tester, ShortcutAction.showTasks);
+        await press(tester, ShortcutAction.focusMode);
+
+        final question = find.text('Which is more important?');
+        final adding = find.text('Description');
+        final pair = find.byKey(const ValueKey('tasks-pair-left'));
+        expect(question, findsOneWidget);
+        expect(adding, findsOneWidget, reason: 'Add a task has the keys');
+        String tasksNow() => [
+          for (final entry in library.index.entries)
+            '${entry.anchor} ${entry.doNow.v} ${entry.doNow.at}',
+        ].join('\n');
+        final before = tasksNow();
+        expect(library.chosenOver, isNull);
+        expect(find.text('esc'), findsNothing, reason: 'no key names esc');
+
+        await escape(tester);
+        expect(adding, findsNothing);
+        expect(prefs.focusMode, isTrue);
+        expect(question, findsOneWidget);
+
+        await escape(tester);
+        expect(prefs.focusMode, isFalse);
+        expect(rail, findsOneWidget);
+        expect(question, findsOneWidget);
+        expect(pair, findsOneWidget);
+        expect(library.chosenOver, isNull);
+        expect(tasksNow(), before);
+        expect(library.index.entries.where((entry) => entry.doNow.v), isEmpty);
+
+        // With Focus mode off, esc on the pair changes no task either
+        // (KAP-1049): only ↵ or Stop choosing stops choosing.
+        await escape(tester);
+        expect(question, findsOneWidget);
+        expect(library.chosenOver, isNull);
+        expect(tasksNow(), before);
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+
+    testWidgets(
+      'in Tasks, going through old tasks counts as open: Esc stops it, as in '
+      '1.38.0, its Stop keeps esc, and the next Esc ends Focus mode',
+      (tester) async {
+        await notes.load();
+        var ago = const Duration(days: 20);
+        final library = TaskLibrary(
+          notes: notes,
+          store: store,
+          storage: MemoryDocStorage(),
+          now: () => DateTime.now().subtract(ago),
+        );
+        await library.load();
+        notes.create(
+          body: 'Errands\n☐ Errand 1\n☐ Errand 2\n☐ Errand 3\n☐ Errand 4',
+        );
+        await library.reconcileNow();
+        ago = Duration.zero;
+        notes.create(body: 'Fresh\n☐ New today');
+        await library.reconcileNow();
+        await pump(tester, tasks: library);
+        await press(tester, ShortcutAction.showTasks);
+        await press(tester, ShortcutAction.focusMode);
+        await escape(tester);
+        expect(find.text('Description'), findsNothing);
+        expect(prefs.focusMode, isTrue);
+
+        await tester.tap(find.byKey(const ValueKey('tasks-old-offer')));
+        await tester.pumpAndSettle();
+        final review = find.byKey(const ValueKey('tasks-review'));
+        expect(review, findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('tasks-review-stop')),
+            matching: find.text('esc'),
+          ),
+          findsOneWidget,
+        );
+        String tasksNow() => [
+          for (final entry in library.index.entries)
+            '${entry.anchor} ${entry.doNow.v} ${entry.doNow.at}',
+        ].join('\n');
+        final before = tasksNow();
+        final bodies = [for (final note in notes.allNotes) note.body];
+
+        await escape(tester);
+        expect(review, findsNothing);
+        expect(prefs.focusMode, isTrue);
+        expect(prefs.oldTasksAsked, isNotNull);
+
+        await escape(tester);
+        expect(prefs.focusMode, isFalse);
+        expect(rail, findsOneWidget);
+        expect(tasksNow(), before);
+        expect([for (final note in notes.allNotes) note.body], bodies);
+        expect(library.chosenOver, isNull);
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+
+    testWidgets(
       'with Focus mode off, Esc does and passes on what it did before: in '
       'Calendar and Drawings it goes on to the system, so a Mac in full '
       'screen leaves it',
@@ -1370,7 +1526,7 @@ void main() {
         expect(noteHasKeyboard(), isTrue);
 
         // The row brought back at the top.
-        await mouse.moveTo(const Offset(600, 20));
+        await restAtTop(tester, mouse);
         await tester.pumpAndSettle();
         expect(rowShown(tester), isTrue);
         await escape(tester);
@@ -1378,7 +1534,7 @@ void main() {
         expect(prefs.focusMode, isTrue);
 
         // A menu over the window, More's.
-        await mouse.moveTo(const Offset(600, 20));
+        await restAtTop(tester, mouse);
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('page-more')));
         await tester.pumpAndSettle();

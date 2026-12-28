@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../billing/billing.dart';
+import '../core/haptics.dart';
 import '../core/platform.dart';
 import '../core/popup_keyboard.dart';
 import '../core/theme.dart';
@@ -18,6 +19,7 @@ import '../sync/sync_api.dart' show SyncRefusedException;
 import 'account/encryption_pane.dart' show changeDate;
 import 'billing/pro_sheet.dart';
 import 'control_surface.dart';
+import 'clear_of_window_buttons.dart';
 import 'context_menu.dart';
 import 'editor/editor_context_menu.dart';
 import 'join/join_requests_panel.dart';
@@ -310,6 +312,7 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
             ? 'Shared with ${_nameOf(addresses.single)}'
             : 'Shared with ${addresses.length} people';
       });
+      Haptics.succeeded();
     });
   }
 
@@ -1195,6 +1198,7 @@ class _SpaceShareSheetState extends State<_SpaceShareSheet> {
       await _sharing.invite(space.id, email, role: _role);
       _email.clear();
       if (mounted) setState(() => _notice = 'Invitation sent to $email');
+      Haptics.succeeded();
     });
   }
 
@@ -1516,15 +1520,17 @@ class _SheetScaffold extends StatelessWidget {
       ),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       clipBehavior: Clip.antiAlias,
-      child: Semantics(
-        scopesRoute: true,
-        namesRoute: true,
-        explicitChildNodes: true,
-        label: title,
-        child: SizedBox(
-          key: const ValueKey('share-dialog'),
-          width: 480,
-          child: content,
+      child: WindowButtonsCard(
+        child: Semantics(
+          scopesRoute: true,
+          namesRoute: true,
+          explicitChildNodes: true,
+          label: title,
+          child: SizedBox(
+            key: const ValueKey('share-dialog'),
+            width: 480,
+            child: content,
+          ),
         ),
       ),
     );
@@ -2713,7 +2719,12 @@ class _LinkRow extends StatelessWidget {
                   label: 'Invite link',
                   child: GestureDetector(
                     key: const ValueKey('share-link-switch'),
-                    onTap: enabled ? () => onToggle(!on) : null,
+                    onTap: enabled
+                        ? () {
+                            onToggle(!on);
+                            Haptics.switched();
+                          }
+                        : null,
                     behavior: HitTestBehavior.opaque,
                     child: _LinkSwitch(value: on, enabled: enabled),
                   ),

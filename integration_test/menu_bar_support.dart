@@ -116,6 +116,7 @@ Future<MenuBarPanelParts> pumpMenuBarPanel(
             openSettings: () => opened.add('settings'),
             openKeepRunning: () => opened.add('keep running'),
             openMenuBarSettings: () => opened.add('menu bar settings'),
+            openSpeechLanguage: () => opened.add('speech language'),
             explainNoteLimit: () => opened.add('limit'),
           )),
           isTaken: (_) => false,

@@ -648,7 +648,7 @@ void main() {
     expect(_label(tester, _item('pin', first)), 'Pin');
     expect(_label(tester, _item('hide', first)), 'Move to Hidden Notes');
     expect(_label(tester, _item('archive', first)), 'Archive');
-    expect(_label(tester, _item('delete', first)), 'Delete 3 notes…');
+    expect(_label(tester, _item('delete', first)), 'Delete 3 notes');
     // A note's own items are not on offer for many.
     expect(find.byKey(ValueKey('share-note-${first.id}')), findsNothing);
 
@@ -685,18 +685,16 @@ void main() {
     final offered = _actions(tester, 'First').keys.toList();
     await _rightClick(tester, 'First');
     expect(offered, unorderedEquals(_menu(tester)));
-    expect(offered, contains('Delete 3 notes…'));
+    expect(offered, contains('Delete 3 notes'));
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     // The right click picked First; a click lets it go again.
     await _click(tester, 'First');
     expect(_picked(tester), ['Fourth', 'Third']);
 
-    await _act(tester, 'First', 'Delete 3 notes…');
-    expect(_picked(tester), ['Fourth', 'Third', 'First']);
-    expect(find.text('Delete 3 notes?'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('confirm-delete')));
-    await tester.pumpAndSettle();
+    await _act(tester, 'First', 'Delete 3 notes');
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(_picked(tester), isEmpty, reason: 'picking ends with the delete');
     expect(notes.notes.map((n) => n.title), ['Second']);
     expect(find.text('Moved 3 notes to Recently deleted'), findsOneWidget);
     expect(
@@ -747,7 +745,7 @@ void main() {
         'Pin',
         'Move to Hidden Notes',
         'Archive',
-        'Delete 12 notes…',
+        'Delete 12 notes',
       ],
     );
     for (final row in rows) {
@@ -801,12 +799,11 @@ void main() {
     expect(find.text('Moved 2 notes to Archive'), findsOneWidget);
   });
 
-  testWidgets('deleting several picked notes always asks with how many, even '
-      'after Don’t ask again; one picked note deletes as its row does', (
-    tester,
-  ) async {
+  testWidgets('with the question turned on, deleting several picked notes '
+      'asks with how many, never offering to stop asking; one picked note '
+      'deletes as its row does (KAP-1049)', (tester) async {
+    store.data['askBeforeDeleting.v1'] = true;
     await _pump(tester);
-    prefs.askBeforeDeleting = false;
     await _click(tester, 'Fourth');
     await _click(tester, 'Third', holding: LogicalKeyboardKey.shiftLeft);
 
@@ -839,7 +836,9 @@ void main() {
     expect(_picked(tester), ['First']);
     await tester.tap(find.byKey(const ValueKey('picked-delete')));
     await tester.pumpAndSettle();
-    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.text('Delete note?'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('confirm-delete')));
+    await tester.pumpAndSettle();
     expect(notes.notes.map((n) => n.title), ['Second']);
   });
 
@@ -916,6 +915,20 @@ void main() {
       expect(_note('Third').isArchived, isFalse);
       expect(find.text('2 selected'), findsNothing);
       expect(_picked(tester), isEmpty);
+    });
+
+    testWidgets('on a phone, several picked still ask, and say so, after '
+        '"Don\'t ask again" (${platform.name})', (tester) async {
+      store.data['askBeforeDeleting.v1'] = false;
+      await _pumpPhone(tester, platform);
+      await _selectFromMenu(tester, 'Second');
+      await tester.longPress(_row('Third'));
+      await tester.pumpAndSettle();
+      final delete = _item('delete', _note('Third'));
+      expect(_label(tester, delete), 'Delete 2 notes…');
+      await tester.tap(delete);
+      await tester.pumpAndSettle();
+      expect(find.text('Delete 2 notes?'), findsOneWidget);
     });
 
     testWidgets('on a phone, a long press while picking opens the menu for '

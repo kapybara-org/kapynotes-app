@@ -173,6 +173,61 @@ void main() {
     TargetPlatform.android,
   });
 
+  for (final (name, size) in [
+    ('wide', Size(1280, 800)),
+    ('tall', Size(800, 1280)),
+  ]) {
+    testWidgets('a tablet held $name opens with the keyboard down, as a phone '
+        'does, unless Settings says ready to type (KAP-1049)', (tester) async {
+      for (final putBack in [false, true]) {
+        AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
+        addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        store = MemoryStore();
+        store.data[Onboarding.storeKey] = Onboarding.welcomeRevision;
+        store.data['notes.v1'] = [
+          {
+            'id': 'groceries',
+            'body': 'Groceries\nMilk',
+            'createdAt': DateTime.now().millisecondsSinceEpoch,
+            'updatedAt': DateTime.now().millisecondsSinceEpoch,
+          },
+        ];
+        if (putBack) store.data['readyToTypeOnOpen.v1'] = true;
+        final notes = NotesStore(store);
+        await notes.load();
+        prefs = LayoutPrefs(store)..load();
+        prefs.lastOpenedNoteId = 'groceries';
+        await tester.pumpWidget(
+          KapyNotesApp(
+            key: ValueKey(putBack),
+            store: store,
+            notes: notes,
+            rates: RatesRepository(store),
+            prefs: prefs,
+            shortcuts: ShortcutPrefs(store)..load(),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(noteField, findsOneWidget);
+        expect(
+          tester.widget<NoteField>(noteField).focusNode.hasFocus,
+          putBack,
+          reason: 'ready to type: $putBack',
+        );
+        expect(
+          tester.testTextInput.isVisible,
+          putBack,
+          reason: 'ready to type: $putBack',
+        );
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpAndSettle();
+      }
+    }, variant: phones);
+  }
+
   testWidgets('by default a long note opened again, with a caret left low in '
       'it, opens at its top with the keyboard down', (tester) async {
     await _pump(tester, caret: _lowCaret, putBack: false);
