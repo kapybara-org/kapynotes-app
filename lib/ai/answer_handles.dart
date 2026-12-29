@@ -28,10 +28,11 @@ enum AnswerMediaKind {
 
   /// What a note's attachment is marked as; null for a meeting, which goes
   /// as its words rather than as media, one this app doesn't know, or a
-  /// picture whose smaller copy is still being made.
+  /// picture or video whose smaller copy is still being made.
   static AnswerMediaKind? ofNote(NoteAttachmentRef ref) => switch (ref) {
     NoteImageRef() when isShrinkingHash(ref.hash) => null,
     NoteImageRef() => picture,
+    NoteVideoRef() when isShrinkingHash(ref.hash) => null,
     NoteVideoRef() => video,
     NoteVoiceRef() => recording,
     NoteFileRef() => file,
@@ -127,6 +128,36 @@ class AnswerKept {
           (null, final hash?) => 'file/$hash',
           (null, null) => null,
         };
+}
+
+/// A video, recording or file an answer shows by the handle it kept, found
+/// again on this device: a note's own, with the note, or one attached to a
+/// question.
+sealed class AnswerMediaShown {
+  const AnswerMediaShown();
+}
+
+/// A note's video, recording or file, while Kapy AI may read the note.
+final class AnswerNoteMedia extends AnswerMediaShown {
+  const AnswerNoteMedia({
+    required this.noteId,
+    required this.noteTitle,
+    required this.ref,
+  });
+
+  final String noteId;
+
+  /// What the note is called now, for the line under it.
+  final String noteTitle;
+
+  /// A [NoteVideoRef], [NoteVoiceRef] or [NoteFileRef].
+  final NoteAttachmentRef ref;
+}
+
+/// A video, audio file or file attached to a question in this app.
+final class AnswerAttachedMedia extends AnswerMediaShown {
+  const AnswerAttachedMedia(this.file);
+  final KapyAttachment file;
 }
 
 /// The short handles one question gives the model for the person's own

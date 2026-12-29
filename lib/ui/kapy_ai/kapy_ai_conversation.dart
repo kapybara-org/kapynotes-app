@@ -1331,6 +1331,8 @@ class _Answer extends StatelessWidget {
               ),
               null => null,
             },
+            media: kapyAi.answerMedia,
+            calc: kapyAi.answerCalc,
           ),
         if (message.act == null && KapyWebFooter.shows(kapyAi, message)) ...[
           SizedBox(height: said ? 12 : 0),

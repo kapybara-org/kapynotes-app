@@ -5,9 +5,11 @@ import 'dart:io' show File;
 import 'package:file_selector/file_selector.dart' show XFile;
 import 'package:flutter/foundation.dart';
 
+import '../calc/engine.dart';
 import '../data/note_attachment.dart';
 import '../recaps/recap_period.dart';
 import 'answer_engine.dart';
+import 'answer_handles.dart';
 import 'meeting_brief.dart';
 import 'answer_markdown.dart';
 import 'kapy_attachment.dart';
@@ -1363,6 +1365,19 @@ abstract class KapyAi extends ChangeNotifier {
   /// Kapy AI may still read it and its bytes are on this device. Null, or a
   /// picture that comes to nothing, shows its words.
   Future<Uint8List?>? answerPicture(String handle) => null;
+
+  /// The video, recording or file an answer shows by the handle it kept
+  /// (`AnswerKept`): a note's, while Kapy AI may still read the note and the
+  /// note still holds it, or one attached to a question in this app. Null
+  /// for anything else, which shows its words.
+  AnswerMediaShown? answerMedia(String handle) => null;
+
+  /// What the note's own calculator shows for a sum in an answer: each line's
+  /// result and the total ([answerCalcResults]). Null where there is no
+  /// calculator, and the sum shows its lines as they were written.
+  ({Map<int, LineResult> lines, LineResult? total})? answerCalc(
+    AnswerCalc calc,
+  ) => null;
 
   /// Where a question that asks to get ready for a meeting finds it, the
   /// last note with the same people and what's still open (F11). Set by the

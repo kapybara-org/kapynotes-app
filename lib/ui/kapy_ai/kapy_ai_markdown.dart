@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -10,16 +9,22 @@ import '../../ai/meeting_brief.dart';
 
 import '../../ai/answer_handles.dart';
 import '../../ai/answer_markdown.dart';
+import '../../calc/engine.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
-import '../../core/toast.dart';
+import '../editor/results_gutter.dart';
+import 'kapy_ai_chart.dart';
+import 'kapy_ai_code.dart';
+import 'kapy_ai_diagram.dart';
+import 'kapy_ai_media.dart';
 import 'kapy_ai_parts.dart';
 import 'punycode.dart';
 
 /// An answer, drawn from the Markdown a model writes ([answerBlocks]):
 /// paragraphs, headings, bullet, numbered and task lists, quotes, tables,
-/// rules, fenced code with a Copy button, and bold, italic, struck, code and
-/// linked words.
+/// rules, fenced code in colour with Copy ([KapyAiCode]), charts
+/// ([KapyAiChart]) and diagrams ([KapyAiDiagram]), and bold, italic, struck,
+/// code and linked words.
 ///
 /// An answer is untrusted text, so this is deliberately small and owns every
 /// rule rather than handing the text to a general renderer: there is no HTML
@@ -49,6 +54,8 @@ class KapyAiMarkdown extends StatefulWidget {
     this.onOpenNote,
     this.picture,
     this.page,
+    this.media,
+    this.calc,
   });
 
   final String text;
@@ -67,6 +74,19 @@ class KapyAiMarkdown extends StatefulWidget {
   /// The person's own picture the answer shows by the handle it kept. One
   /// this gives none for, or that comes to nothing, is its words.
   final Future<Uint8List?>? Function(String handle)? picture;
+
+  /// The person's own video, recording or file the answer shows by the
+  /// handle it kept, drawn as its note draws it where the page gives
+  /// [KapyAnswerMediaScope]. One this gives none for is its words.
+  final AnswerMediaShown? Function(String handle)? media;
+
+  /// What the note's own calculator shows for a sum: each line's result
+  /// and the total. Without it, or while it can't read the lines, a sum is
+  /// its lines as written.
+  final ({Map<int, LineResult> lines, LineResult? total})? Function(
+    AnswerCalc calc,
+  )?
+  calc;
 
   /// For an answer about a meeting: the meetings, notes and tasks whose
   /// names it underlines, each opening through [onLink] (V10).
@@ -209,17 +229,17 @@ class _KapyAiMarkdownState extends State<KapyAiMarkdown> {
       ),
       AnswerItem() => _item(block, body),
       AnswerQuote(:final blocks) => _quote(blocks, body),
-      AnswerCode() => _code(block),
+      AnswerCode() => KapyAiCode(block, sideScroll: _sideScroll),
       AnswerTable() => _table(block, body),
       AnswerRule() => Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),
         child: Container(height: 1, color: palette.separator),
       ),
       AnswerPicture() => _picture(block, body),
-      AnswerPage() ||
-      AnswerChart() ||
-      AnswerCalc() ||
-      AnswerDiagram() => _column(answerBasicBlocks(block), body),
+      AnswerChart() => KapyAiChart(block),
+      AnswerDiagram() => KapyAiDiagram(block),
+      AnswerCalc() => _calc(block, body),
+      AnswerPage() => _column(answerBasicBlocks(block), body),
     };
   }
 
@@ -227,10 +247,19 @@ class _KapyAiMarkdownState extends State<KapyAiMarkdown> {
   /// and otherwise, or until it is, its words.
   Widget _picture(AnswerPicture picture, TextStyle body) {
     final words = _column(answerBasicBlocks(picture), body);
-    final bytes = widget.streaming
-        ? null
-        : widget.picture?.call(picture.handle);
-    if (bytes == null) return words;
+    if (widget.streaming) return words;
+    final bytes = widget.picture?.call(picture.handle);
+    if (bytes == null) {
+      final scope = KapyAnswerMediaScope.maybeOf(context);
+      final shown = scope == null ? null : widget.media?.call(picture.handle);
+      return shown == null
+          ? words
+          : Semantics(
+              container: true,
+              label: picture.words,
+              child: KapyAnswerMedia(shown: shown, scope: scope!),
+            );
+    }
     return FutureBuilder<Uint8List?>(
       future: bytes,
       builder: (context, read) {
@@ -259,6 +288,74 @@ class _KapyAiMarkdownState extends State<KapyAiMarkdown> {
 
   /// The tallest a picture in an answer is drawn.
   static const double _pictureHeight = 320;
+
+  /// A sum as a note shows it: each line, with the result the note's own
+  /// calculator gives it beside it, and the total it works out under them.
+  /// While it is still being written, or with nothing to work it out, its
+  /// lines as written.
+  Widget _calc(AnswerCalc calc, TextStyle body) {
+    final results = calc.open || widget.streaming
+        ? null
+        : widget.calc?.call(calc);
+    final total = results?.total;
+    if (results == null || total == null) {
+      return _column(answerBasicBlocks(calc), body);
+    }
+    final palette = context.palette;
+    Widget row(String words, LineResult? result, {bool strong = false}) =>
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 3),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                child: Text.rich(
+                  TextSpan(
+                    children: _spans(
+                      words,
+                      strong ? ladder(body, AppWeight.medium)! : body,
+                    ),
+                  ),
+                ),
+              ),
+              if (result != null && (strong || result.shows)) ...[
+                const SizedBox(width: 12),
+                ResultChip(
+                  result: result,
+                  collapsedWidth: ResultChip.widthOf(
+                    context,
+                    result,
+                    look: ResultChipLook.pill,
+                  ),
+                  look: ResultChipLook.pill,
+                ),
+              ],
+            ],
+          ),
+        );
+    return Container(
+      key: const ValueKey('kapy-ai-sum'),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        border: Border.all(color: palette.controlBorder),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final (i, line) in calc.lines.indexed)
+            row(
+              line.amount == null
+                  ? line.label
+                  : '${line.label}: ${line.amount}',
+              results.lines[i],
+            ),
+          Divider(height: 9, thickness: 1, color: palette.separator),
+          row(calc.total ?? 'Total', total, strong: true),
+        ],
+      ),
+    );
+  }
 
   /// A heading's type: a step up from the body for each level above the
   /// third, the third the body's own size, and every one in the heading ink.
@@ -367,109 +464,6 @@ class _KapyAiMarkdownState extends State<KapyAiMarkdown> {
     );
   }
 
-  Widget _code(AnswerCode code) {
-    final palette = context.palette;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: palette.codePanel,
-        borderRadius: BorderRadius.circular(AppRadii.control),
-      ),
-      position: DecorationPosition.background,
-      child: DecoratedBox(
-        position: DecorationPosition.foreground,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(AppRadii.control),
-          border: Border.all(color: palette.controlBorder),
-        ),
-        child: Stack(
-          children: [
-            _SideScroll(
-              scrollKey: const ValueKey('kapy-ai-code'),
-              padding: EdgeInsets.fromLTRB(10, 8, code.open ? 10 : 48, 8),
-              child: Text(
-                code.code,
-                style: TextStyle(
-                  fontFamily: AppFonts.mono,
-                  fontFamilyFallback: AppFonts.monoFallback,
-                  fontSize: TextRole.secondary.size,
-                  height: 19 / TextRole.secondary.size,
-                  color: palette.textPrimary,
-                ),
-              ),
-            ),
-            if (!code.open) ...[
-              Positioned(
-                top: 0,
-                bottom: 8,
-                right: 0,
-                width: 48,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.only(
-                    topRight: Radius.circular(AppRadii.control),
-                  ),
-                  child: DecoratedBox(
-                    key: const ValueKey('kapy-ai-code-copy-surface'),
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        stops: const [0, 16 / 48, 1],
-                        colors: [
-                          palette.codePanel.withValues(alpha: 0),
-                          palette.codePanel,
-                          palette.codePanel,
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              Positioned(
-                top: 0,
-                bottom: 8,
-                right: 3,
-                width: 26,
-                child: LayoutBuilder(
-                  builder: (context, box) {
-                    final height = math.min(26.0, 2 * (box.maxHeight - 17.5));
-                    return Align(
-                      alignment: Alignment.topCenter,
-                      child: Padding(
-                        padding: EdgeInsets.only(top: 17.5 - height / 2),
-                        child: SizedBox(
-                          height: height,
-                          child: KapyAiIconButton(
-                            key: const ValueKey('kapy-ai-code-copy'),
-                            icon: KapyIcons.copyRounded,
-                            tooltip: 'Copy code',
-                            extent: 26,
-                            iconSize: 14,
-                            radius: AppRadii.control,
-                            color: palette.textTertiary,
-                            onPressed: () {
-                              unawaited(
-                                Clipboard.setData(
-                                  ClipboardData(text: code.code),
-                                ),
-                              );
-                              Toast.show(
-                                context,
-                                'Copied',
-                                icon: KapyIcons.copyRounded,
-                              );
-                            },
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-
   /// A table as a note draws one: a rounded frame, the header row shaded,
   /// a rule between rows, each column as wide as its words up to a limit
   /// past which they wrap, and the whole scrolled sideways when it is wider
@@ -538,6 +532,12 @@ class _KapyAiMarkdownState extends State<KapyAiMarkdown> {
 
   /// Past this a cell's words wrap.
   static const double maxCellWidth = 260;
+
+  static Widget _sideScroll({
+    required Key key,
+    required EdgeInsets padding,
+    required Widget child,
+  }) => _SideScroll(scrollKey: key, padding: padding, child: child);
 
   /// [text]'s inline marks as spans in [style]. Bold and italic nest; code
   /// and a link's words are taken as they are.
