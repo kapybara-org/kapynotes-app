@@ -733,8 +733,7 @@ void main() {
           .toList();
       expect(labels, [
         'Rename',
-        'Copy summary',
-        'Copy transcript',
+        'Share',
         'Save audio…',
         'Skip pauses',
         'Transcribe again',
@@ -759,9 +758,13 @@ void main() {
       await open(tester);
       expect(find.byType(BottomSheet), findsOneWidget);
       expect(find.text('Save audio…'), findsOneWidget);
-      await tester.tap(find.text('Copy transcript'));
+      await tester.tap(find.text('Share'));
       await tester.pumpAndSettle();
-      expect(copied, ['First thing.\nSecond thing.']);
+      await tester.tap(find.byKey(const ValueKey('share-copy-text')));
+      await tester.pumpAndSettle();
+      expect(copied, [
+        '• Book the train for Friday.\n• Call the landlord about rent.',
+      ]);
     });
 
     testWidgets('Rename names the recording and keeps it', (tester) async {
@@ -801,8 +804,9 @@ void main() {
         actions: VoiceNoteActions(onChanged: (_) {}),
       );
       expect(find.text('Rename'), findsNothing);
-      expect(find.text('Copy summary'), findsNothing);
       expect(find.text('Regenerate summary'), findsNothing);
+      // What was said is still there to share.
+      expect(find.text('Share'), findsOneWidget);
       await tester.tapAt(Offset.zero);
       await tester.pumpAndSettle();
 
@@ -812,19 +816,34 @@ void main() {
       expect(find.text('Delete voice note'), findsNothing);
     });
 
-    testWidgets('Copy summary copies the points', (tester) async {
+    testWidgets('Share on the summary hands over its points, and names them', (
+      tester,
+    ) async {
       await open(tester);
-      await tester.tap(find.text('Copy summary'));
+      await tester.tap(find.text('Share'));
+      await tester.pumpAndSettle();
+      expect(find.text('Summary · Standup'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('share-copy-text')));
       await tester.pumpAndSettle();
       expect(copied, [
         '• Book the train for Friday.\n• Call the landlord about rent.',
       ]);
-      expect(find.text('Copied'), findsOneWidget);
+      expect(find.text('Copied as text'), findsOneWidget);
     });
 
-    testWidgets('Copy transcript copies the paragraphs', (tester) async {
+    testWidgets('Share on the transcript hands over what was said', (
+      tester,
+    ) async {
       await open(tester);
-      await tester.tap(find.text('Copy transcript'));
+      await tester.tapAt(Offset.zero);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Transcript'));
+      await tester.pumpAndSettle();
+      await openMore(tester);
+      await tester.tap(find.text('Share'));
+      await tester.pumpAndSettle();
+      expect(find.text('What was said · Standup'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('share-copy-text')));
       await tester.pumpAndSettle();
       expect(copied, ['First thing.\nSecond thing.']);
     });

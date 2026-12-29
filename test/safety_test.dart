@@ -93,7 +93,12 @@ Widget harness(Widget child) => MaterialApp(
 Widget opener(Note note, Sharing sharing) => harness(
   Builder(
     builder: (context) => TextButton(
-      onPressed: () => showShareDialog(context, note: note, sharing: sharing),
+      onPressed: () => showShareDialog(
+        context,
+        note: note,
+        sharing: sharing,
+        out: ShareOut(text: () async => ''),
+      ),
       child: const Text('open'),
     ),
   ),
@@ -137,8 +142,9 @@ void main() {
           find.byKey(const ValueKey('share-email')),
           bob.email,
         );
+        await tester.pumpAndSettle();
         await tester.runAsync(() async {
-          await tester.tap(find.byKey(const ValueKey('share-submit-Share')));
+          await tester.tap(find.byKey(const ValueKey('share-submit-Invite')));
           await Future<void>.delayed(const Duration(milliseconds: 200));
         });
         await tester.pumpAndSettle();
@@ -188,8 +194,9 @@ void main() {
         find.byKey(const ValueKey('share-email')),
         bob.email,
       );
+      await tester.pumpAndSettle();
       await tester.runAsync(() async {
-        await tester.tap(find.byKey(const ValueKey('share-submit-Share')));
+        await tester.tap(find.byKey(const ValueKey('share-submit-Invite')));
         await Future<void>.delayed(const Duration(milliseconds: 200));
       });
       await tester.pumpAndSettle();

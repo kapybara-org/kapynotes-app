@@ -141,6 +141,7 @@ extension _AccountSection on _SettingsDialogState {
     onOpen: _openSubpage,
     onBack: _closeSubpage,
     onOpenNote: widget.onOpenNote == null ? null : _openNote,
+    onShareNote: widget.onShareNote == null ? null : _shareNote,
     onShowPlan: _showPlan,
   );
 

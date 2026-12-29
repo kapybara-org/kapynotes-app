@@ -5,6 +5,7 @@ import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/tags.dart';
+import 'package:kapy_notes/pages/page_document.dart' show PageKind;
 import 'package:kapy_notes/data/task_library.dart';
 import 'package:kapy_notes/sync/account.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
@@ -17,7 +18,7 @@ import 'package:kapy_notes/ui/settings/sharing_section.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../billing/billing_fakes.dart';
-import '../support/sharing_devices.dart' show Device;
+import '../support/sharing_devices.dart' show Device, sharePageOf;
 import 'fake_server.dart';
 
 class MemoryStore extends LocalStore {
@@ -150,8 +151,10 @@ void main() {
     WidgetTester tester,
     Device device, {
     ValueChanged<String>? onOpenNote,
+    ValueChanged<String>? onShareNote,
     SharingStart? start,
     Billing? billing,
+    NotesStore? notes,
   }) async {
     tester.view.physicalSize = const Size(900, 1600);
     tester.view.devicePixelRatio = 1;
@@ -161,13 +164,15 @@ void main() {
         Pages(
           builder: (page, open, back) => SharingSectionBody(
             sharing: device.sharing,
-            notes: device.notes,
+            notes: notes ?? device.notes,
+            pages: device.pages,
             billing: billing,
             page: page,
             start: start,
             onOpen: open,
             onBack: back,
             onOpenNote: onOpenNote,
+            onShareNote: onShareNote,
           ),
         ),
       ),
@@ -1106,5 +1111,111 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('picker-close')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('share-picker')), findsNothing);
+  });
+
+  group('Pages you share', () {
+    /// Sam makes a page of a note of his own.
+    Future<(Note, String)> aPage(WidgetTester tester) async {
+      late Note note;
+      late String id;
+      await tester.runAsync(() async {
+        await sam.boot();
+        note = sam.notes.create(body: 'Lisbon trip\nPack light.');
+        await sam.sync.syncNow();
+        final link = await sam.pages.make(
+          note,
+          kind: PageKind.note,
+          draft: sharePageOf(note).draft(null),
+        );
+        id = link.pathSegments.last;
+      });
+      return (note, id);
+    }
+
+    String subtitle(WidgetTester tester, String id) =>
+        tester.widget<SettingsRow>(byKey('page-$id')).subtitle!;
+
+    testWidgets('without a page there is no such group', (tester) async {
+      await tester.runAsync(sam.boot);
+      await pump(tester, sam);
+      expect(byKey('sharing-pages'), findsNothing);
+      await quiet(tester);
+    });
+
+    testWidgets('each page is its note, who can view it, and Switch off; '
+        'pressing it opens the note with its Share', (tester) async {
+      final (note, id) = await aPage(tester);
+      final shared = <String>[];
+      await pump(tester, sam, onShareNote: shared.add);
+      expect(
+        find.descendant(
+          of: byKey('sharing-pages'),
+          matching: find.text('Pages you share'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: byKey('page-$id'),
+          matching: find.text('Lisbon trip'),
+        ),
+        findsOneWidget,
+      );
+      expect(subtitle(tester, id), 'Anyone with the link can view');
+      await tester.tap(byKey('page-$id'));
+      await tester.pumpAndSettle();
+      expect(shared, [note.id]);
+      await quiet(tester);
+    });
+
+    testWidgets('once the note changed, the row says when the page was put', (
+      tester,
+    ) async {
+      final (note, id) = await aPage(tester);
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+        sam.notes.updateBody(note.id, 'Lisbon trip\nPack lighter.');
+      });
+      await pump(tester, sam);
+      expect(
+        subtitle(tester, id),
+        startsWith('Anyone with the link can view · As it was at '),
+      );
+      await quiet(tester);
+    });
+
+    testWidgets('Switch off asks first, then the page and its row go', (
+      tester,
+    ) async {
+      final (note, id) = await aPage(tester);
+      await pump(tester, sam);
+      await tester.tap(byKey('page-off-$id'));
+      await tester.pumpAndSettle();
+      expect(find.text('Switch off the link?'), findsOneWidget);
+      await confirm(tester);
+      expect(find.text('The link is off'), findsOneWidget);
+      expect(sam.pages.pageOf(note.id), isNull);
+      expect(server.pages[id]!.off, isTrue);
+      expect(byKey('sharing-pages'), findsNothing);
+      await quiet(tester);
+    });
+
+    testWidgets("a page whose note isn't on this device says so, can be "
+        "switched off, and doesn't open", (tester) async {
+      final (_, id) = await aPage(tester);
+      final shared = <String>[];
+      await pump(
+        tester,
+        sam,
+        notes: NotesStore(MemoryStore()),
+        onShareNote: shared.add,
+      );
+      final row = tester.widget<SettingsRow>(byKey('page-$id'));
+      expect(row.title, 'A note that isn’t on this device');
+      expect(row.subtitle, 'Anyone with the link can view');
+      expect(row.onTap, isNull);
+      expect(byKey('page-off-$id'), findsOneWidget);
+      await quiet(tester);
+    });
   });
 }

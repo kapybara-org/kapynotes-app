@@ -20,6 +20,7 @@ add_executable(${BINARY_NAME} WIN32
   "startup_log.cpp"
   "synthetic_keys.cpp"
   "system_region.cpp"
+  "system_share.cpp"
   "main.cpp"
   "meeting_audio.cpp"
   "meeting_control_panel.cpp"

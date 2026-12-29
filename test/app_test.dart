@@ -6180,7 +6180,8 @@ void main() {
 
       await rightClick(tester, find.widgetWithText(NoteRow, 'Second note'));
       final row = menuLines(tester);
-      expect(row, containsAll(['Pin note', 'Export…', 'Archive note']));
+      expect(row, containsAll(['Pin note', 'Share', 'Archive note']));
+      expect(row, isNot(contains('Export…')));
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
 
@@ -6236,7 +6237,7 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.f10);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
       await tester.pumpAndSettle();
-      expect(menuLines(tester), contains('Export…'));
+      expect(menuLines(tester), contains('Share'));
     });
 
     testWidgets('a middle click opens a note in a tab right behind the one in '
@@ -13667,8 +13668,14 @@ void main() {
 
       await pickPageAction(tester, 'share');
 
-      // Not the share sheet, which would have nothing to share with, and not
-      // General either: the pane that signs in, and the reason it opened.
+      // The sheet, with what needs no account, and Sign in in place of the
+      // people and the link.
+      expect(find.byKey(const ValueKey('share-copy-text')), findsOneWidget);
+      expect(find.byKey(const ValueKey('share-email')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('share-sign-in-button')));
+      await tester.pumpAndSettle();
+
+      // Not General: the pane that signs in, and the reason it opened.
       expect(find.byType(SettingsDialog), findsOneWidget);
       expect(find.byKey(const ValueKey('sign-in-continue')), findsOneWidget);
       expect(find.text('Sign in first to share this note'), findsOneWidget);
@@ -13866,19 +13873,45 @@ void main() {
     expect(colour(delete), red);
   });
 
-  testWidgets("the list's note menu offers Export…, which opens the four "
-      'formats', (tester) async {
+  testWidgets("the list's note menu offers one Share, whose Save as a file "
+      'opens the four formats', (tester) async {
     await pumpApp(tester);
     final note = notes.create(body: 'Exported from the list');
     await tester.pumpAndSettle();
     await openNoteActions(tester, note.id);
 
-    final export = find.byKey(ValueKey('export-note-${note.id}'));
+    expect(find.byKey(ValueKey('export-note-${note.id}')), findsNothing);
+    final share = find.byKey(ValueKey('share-note-${note.id}'));
     expect(
-      find.descendant(of: export, matching: find.text('Export…')),
+      find.descendant(of: share, matching: find.text('Share')),
       findsOneWidget,
     );
-    await tester.tap(export);
+    await tester.tap(share);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('share-save-file')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('note-export-chooser')), findsOneWidget);
+    for (final label in ['PDF', 'Word document', 'Markdown', 'Plain text']) {
+      expect(find.text(label), findsOneWidget);
+    }
+  });
+
+  testWidgets('an archived note has no Share in its menu, and Save as a '
+      'file in its place opens the four formats', (tester) async {
+    await pumpApp(tester);
+    final note = notes.create(body: 'Kept for later');
+    notes.archive(note.id);
+    await tester.pumpAndSettle();
+    await showInFilter(tester, NotesShow.archive);
+    await openNoteActions(tester, note.id);
+
+    expect(find.byKey(ValueKey('share-note-${note.id}')), findsNothing);
+    final save = find.byKey(ValueKey('export-note-${note.id}'));
+    expect(
+      find.descendant(of: save, matching: find.text('Save as a file')),
+      findsOneWidget,
+    );
+    await tester.tap(save);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('note-export-chooser')), findsOneWidget);
     for (final label in ['PDF', 'Word document', 'Markdown', 'Plain text']) {
@@ -14351,25 +14384,20 @@ void main() {
       expect(jobs.map((job) => job['name']), ['Lisbon trip']);
     });
 
-    testWidgets("Export… sits right after Print… in the note's menu and "
-        'opens the four formats', (tester) async {
+    testWidgets("the note's menu has no Export… beside Share, whose Save as a "
+        'file opens the four formats', (tester) async {
       await openNote(tester, TargetPlatform.macOS);
       await tester.tap(find.byKey(const ValueKey('page-more')));
       await tester.pumpAndSettle();
 
-      final item = find.byKey(const ValueKey('page-more-export'));
-      expect(
-        find.descendant(of: item, matching: find.text('Export…')),
-        findsOneWidget,
-      );
-      expect(
-        tester.getRect(item).top,
-        greaterThan(
-          tester.getRect(find.byKey(const ValueKey('page-more-print'))).top,
-        ),
-      );
-
-      await tester.tap(item);
+      expect(find.byKey(const ValueKey('page-more-export')), findsNothing);
+      expect(find.text('Export…'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('page-more-share')));
+      await tester.pumpAndSettle();
+      // On a Mac it's in More, with Other apps….
+      await tester.tap(find.byKey(const ValueKey('share-out-more')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('share-save-file')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('note-export-chooser')), findsOneWidget);
       for (final label in ['PDF', 'Word document', 'Markdown', 'Plain text']) {

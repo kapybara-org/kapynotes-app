@@ -4,7 +4,7 @@ import 'dart:typed_data';
 
 import 'package:clock/clock.dart';
 import 'package:file_selector/file_selector.dart' show XFile;
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/foundation.dart' show ValueListenable, setEquals;
 import 'package:flutter/gestures.dart' show GestureBinding;
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
@@ -20,6 +20,10 @@ import 'package:flutter/services.dart'
         SystemUiOverlayStyle;
 import 'package:material_ui/material_ui.dart';
 
+import '../ai/note_media.dart' show drawingPicture;
+import '../pages/page_builder.dart';
+import '../pages/page_document.dart' show PageKind;
+import '../pages/note_pages.dart' show LivePage, NotePages, PageOffReason;
 import '../audio/noise_removals.dart';
 import '../calendar/calendar_agenda.dart';
 import '../calendar/calendar_model.dart';
@@ -54,6 +58,7 @@ import '../audio/linux_voice_player.dart';
 import 'meetings/meeting_block.dart';
 import 'meetings/meeting_transcript.dart';
 import '../export/note_export.dart';
+import '../export/note_text.dart' show renderNoteShareText;
 import '../speech/cloud_access.dart';
 import '../speech/local_model_store.dart';
 import '../speech/summarizer.dart';
@@ -134,6 +139,7 @@ import '../sync/presence.dart';
 import '../sync/spaces.dart';
 import '../data/rates.dart';
 import 'share_dialog.dart';
+import 'shared_sign.dart';
 import '../data/shortcut_prefs.dart';
 import '../data/store_updates.dart';
 import '../data/task_folds.dart';
@@ -318,6 +324,7 @@ class HomePage extends StatefulWidget {
     this.meetingAppIcon,
     this.meetingLineEdits,
     this.meetingNotesToRead,
+    this.meetingNotesToShare,
     this.meetingControl,
     this.meetingNotes,
     this.meetingKeptDays,
@@ -416,6 +423,10 @@ class HomePage extends StatefulWidget {
   /// Open on Notes are ready.
   final Stream<String>? meetingNotesToRead;
 
+  /// Each event is a meeting note to open with its Share: Share on Notes
+  /// are ready.
+  final Stream<String>? meetingNotesToShare;
+
   /// The meeting recording the live control shows, on a computer that
   /// records meetings: a meeting note offers Record beside its meeting.
   final MeetingControl? meetingControl;
@@ -509,6 +520,7 @@ Duration untilNextDay(DateTime now) =>
 class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   StreamSubscription<void>? _meetingLineEdits;
   StreamSubscription<String>? _meetingNotesToRead;
+  StreamSubscription<String>? _meetingNotesToShare;
   static const String _pendingImageNoteKey = 'pendingImageNote.v1';
 
   final FocusScopeNode _desktopShortcutFocus = FocusScopeNode(
@@ -933,6 +945,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       ),
     );
     _meetingNotesToRead = widget.meetingNotesToRead?.listen(_readMeetingNote);
+    _meetingNotesToShare = widget.meetingNotesToShare?.listen(_openWithShare);
     FocusManager.instance.addListener(_syncStatusBar);
     FocusManager.instance.addListener(_endReading);
     _wireMeetings();
@@ -1050,6 +1063,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     widget.account?.addListener(_offerRecoveryKey);
     widget.account?.addListener(_tellStorageFull);
     widget.account?.addListener(_rememberSignedIn);
+    widget.account?.addListener(_followPages);
+    _followPages();
     _rememberSignedIn();
     // The system-wide new-note shortcut has already raised the window by the
     // time this runs; the note itself is this page's to make.
@@ -1122,6 +1137,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     widget.reminderTaps?.removeListener(_openReminderTap);
     unawaited(_meetingLineEdits?.cancel());
     unawaited(_meetingNotesToRead?.cancel());
+    unawaited(_meetingNotesToShare?.cancel());
+    unawaited(_wentOff?.cancel());
     _unwireMeetings(widget);
     _meetingTranscript.dispose();
     _voicePanel.dispose();
@@ -1162,6 +1179,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     widget.account?.removeListener(_offerRecoveryKey);
     widget.account?.removeListener(_rememberSignedIn);
     widget.account?.removeListener(_tellStorageFull);
+    widget.account?.removeListener(_followPages);
     widget.desktopIntegration?.onNewNoteRequested = null;
     widget.desktopIntegration?.onOpenRequested = null;
     widget.desktopIntegration?.window = null;
@@ -4579,6 +4597,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
+  /// Opens [id] there to be read, then its Share over it.
+  void _openWithShare(String id) {
+    if (widget.notes.byId(id) == null) return;
+    _readMeetingNote(id);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _shareNote(id);
+    });
+  }
+
   void _endReading() {
     final id = _readingNoteId;
     if (id != null && (_mountedEditorFor(id)?.hasKeyboard ?? false)) {
@@ -4822,6 +4849,66 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
+  /// The notes out as a page when the list and the open note last showed
+  /// their signs.
+  Set<String> _paged = const {};
+
+  /// The titles of the notes out as a page, as last seen: a note deleted on
+  /// another device has none left to say which page went off.
+  final _pagedTitles = <String, String>{};
+
+  /// Notes with a page that this window hid, put in the trash or deleted:
+  /// their own toast said so, and the page going off isn't said again.
+  final _letGoHere = <String>{};
+
+  NotePages? _pagesWatched;
+  StreamSubscription<List<(String, PageOffReason)>>? _wentOff;
+
+  /// A page made or switched off shows, or takes away, its note's sign.
+  void _followPages() {
+    final pages = widget.account?.pages;
+    if (!identical(pages, _pagesWatched)) {
+      unawaited(_wentOff?.cancel());
+      _pagesWatched = pages;
+      _wentOff = pages?.wentOff.listen(_saySwitchedOff);
+    }
+    final all = pages?.all ?? const <LivePage>[];
+    for (final page in all) {
+      final note = widget.notes.byId(page.noteId);
+      if (note != null) _pagedTitles[page.noteId] = note.name;
+    }
+    final paged = {for (final page in all) page.noteId};
+    if (setEquals(paged, _paged)) return;
+    setState(() => _paged = paged);
+  }
+
+  /// Pages a change from another device switched off, said once.
+  void _saySwitchedOff(List<(String, PageOffReason)> went) {
+    var said = false;
+    for (final (noteId, reason) in went) {
+      final title = _pagedTitles.remove(noteId);
+      if (_letGoHere.remove(noteId) || title == null || !mounted) continue;
+      if (said) continue;
+      said = true;
+      final because = switch (reason) {
+        PageOffReason.hidden => 'is hidden',
+        PageOffReason.trashed => 'is in the trash',
+        PageOffReason.deleted => 'was deleted',
+      };
+      Toast.show(
+        context,
+        'The page of “$title” is off, because the note $because.',
+      );
+    }
+  }
+
+  /// What of [note] is out, for its sign in the list and under its title.
+  SharedSign? _sharedSignOf(Note note) => SharedSign.of(
+    note,
+    sharing: widget.account?.sharing,
+    pages: widget.account?.pages,
+  );
+
   /// A device that has been signed in had its notes in the account too, so
   /// the hint that they are only on this device is never for it, and signed
   /// out it asks to sign in again.
@@ -4902,31 +4989,29 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     return note == null ? null : () => unawaited(_exportNote(note));
   }
 
-  void _exportNoteById(String id) {
+  /// Asks which format, then exports [note] in it. Only what this device
+  /// holds goes in: a picture that isn't here says so instead.
+  void _saveAsFileById(String id) {
     if (widget.notes.byId(id) case final note?) unawaited(_exportNote(note));
   }
 
-  /// Asks which format, then exports [note] in it. Only what this device
-  /// holds goes in: a picture that isn't here says so instead.
   Future<void> _exportNote(Note note) async {
     final choice = await showNoteExportChooser(context);
     if (choice == null || !mounted) return;
-    final blobs = widget.notes.blobs;
-    await runNoteExport(
-      context,
-      choice,
-      NoteExportRequest(
-        note: note,
-        markdown: widget.prefs.markdownEnabled,
-        showResults: widget.prefs.resultsVisible,
-        calculationsHidden: widget.notes.calculationsHidden(note.id),
-        engine: widget.engines.engine,
-        writingFont: widget.prefs.writingFont,
-        day: _ownDayOf(note),
-        bytesOf: blobs.read,
-      ),
-    );
+    await runNoteExport(context, choice, _exportRequest(note));
   }
+
+  /// [note] as it reads on screen, for a file or for Share's text.
+  NoteExportRequest _exportRequest(Note note) => NoteExportRequest(
+    note: note,
+    markdown: widget.prefs.markdownEnabled,
+    showResults: widget.prefs.resultsVisible,
+    calculationsHidden: widget.notes.calculationsHidden(note.id),
+    engine: widget.engines.engine,
+    writingFont: widget.prefs.writingFont,
+    day: _ownDayOf(note),
+    bytesOf: widget.notes.blobs.read,
+  );
 
   /// What the archive shortcut does to the note that is open.
   ///
@@ -4954,7 +5039,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         if (_canEditNote(widget.notes.byId(id))) id,
     ];
     if (going.isEmpty) return;
-    _letGo(going);
+    _letGo(going, pageGoes: false);
     final archivingSelected = going.contains(_selectedId);
     final reopen = archivingSelected ? _selectedId : null;
     final place = reopen == null ? null : _workspace.placeOf(reopen);
@@ -4984,9 +5069,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
-  /// Forgets what the page kept for notes that are leaving the list.
-  void _letGo(Iterable<String> ids) {
+  /// Forgets what the page kept for notes that are leaving the list. A note
+  /// hidden, put in the trash or deleted takes its page with it ([pageGoes]);
+  /// one archived keeps it.
+  void _letGo(Iterable<String> ids, {bool pageGoes = true}) {
+    final pages = widget.account?.pages;
     for (final id in ids) {
+      if (pageGoes && pages?.pageOf(id) != null) _letGoHere.add(id);
       if (id == _untouchedWelcomeId) _untouchedWelcomeId = null;
     }
   }
@@ -5092,6 +5181,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (going.isEmpty) return;
     _letGo(going);
     final hidingSelected = going.contains(_selectedId);
+    final pageWaits =
+        going.length == 1 &&
+        widget.account?.pages?.pageOf(going.single) != null &&
+        (widget.account?.sharing?.isOffline ?? false);
     widget.notes.hideAll(going);
     _picks.clear();
     final shortcut = widget.shortcuts
@@ -5105,7 +5198,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         : 'Show it from Settings to find $them.';
     Toast.show(
       context,
-      going.length == 1
+      pageWaits
+          ? 'Moved to Hidden Notes. Its page goes off as soon as you’re '
+                'online.'
+          : going.length == 1
           ? 'Moved to Hidden Notes. $discovery'
           : 'Moved ${going.length} notes to Hidden Notes. $discovery',
       icon: hiddenIcon,
@@ -6374,33 +6470,149 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     return sync.collaboratorsIn(id);
   }
 
-  /// Opens the share sheet for a note. Before the account is unlocked there
-  /// is no key to share with, so Account & sync opens instead, on whatever
-  /// step is missing, and says that step is why it opened.
+  /// Opens Share for a note. Before the account is unlocked there is no key
+  /// to share with, so the sheet offers Sign in in place of the people and
+  /// the link, which opens Account & sync on whatever step is missing and
+  /// says that step is why it opened; copying and saving work all the same.
   void _shareNote(String id) {
     final note = widget.notes.byId(id);
     final account = widget.account;
-    final sharing = account?.sharing;
     if (note == null || note.isHidden || note.isArchived) return;
-    if (account == null) {
-      // A build with no sync at all has nobody to sign in as.
-      _showSettings();
-      return;
-    }
-    if (sharing == null) {
-      _showSettings(
-        section: SettingsSection.account,
-        notice: _stepBeforeSharing(account.state),
-      );
-      return;
-    }
+    final myDay = isDayEntry(note);
+    final day = _ownDayOf(note) ?? note.createdAt.toLocal();
     unawaited(
       showShareDialog(
         context,
         note: note,
-        sharing: sharing,
-        billing: account.billing,
+        sharing: account?.sharing,
+        billing: account?.billing,
+        pages: account?.pages,
+        out: _shareOut(note),
+        myDay: myDay,
+        subtitle: myDay ? '${Note.dayEntryTitle} · ${shortDate(day)}' : null,
+        // A build with no sync at all has nobody to sign in as.
+        onSignIn: account == null
+            ? null
+            : () => _showSettings(
+                section: SettingsSection.account,
+                notice: _stepBeforeSharing(account.state),
+              ),
       ),
+    );
+  }
+
+  /// Every way [note] leaves the app from Share besides people and the link.
+  ShareOut _shareOut(Note note) => ShareOut(
+    text: () async => renderNoteShareText(_exportRequest(note).read()),
+    saveAsFile: () => _exportNote(note),
+    page: _sharePage(note),
+  );
+
+  /// [note] as a page: a meeting's chosen parts when it has its notes, or
+  /// the note itself; with a meeting's guests to fill in.
+  SharePage _sharePage(Note note) {
+    NoteMeetingRef? recordOf(Note note) => note.attachments
+        .whereType<NoteMeetingRef>()
+        .where((ref) => ref.outline != null)
+        .firstOrNull;
+    final record = recordOf(note);
+    final meeting = widget.days?.meetingOf(note.id);
+    final (guests, declined, cut) = _guestsOf(meeting);
+    return SharePage(
+      kind: record == null ? PageKind.note : PageKind.meeting,
+      leftOut: record == null
+          ? PageLeftOut.of(_exportRequest(note).read())
+          : PageLeftOut.none,
+      guests: record == null ? const [] : guests,
+      declined: record == null ? const [] : declined,
+      guestsCut: record != null && cut,
+      stillWriting: () => (widget.notes.byId(note.id) ?? note).attachments
+          .whereType<NoteMeetingRef>()
+          .any(
+            (ref) => switch (ref.stage) {
+              MeetingNoteStage.words ||
+              MeetingNoteStage.outline ||
+              MeetingNoteStage.needsSpeech => true,
+              _ => false,
+            },
+          ),
+      draft: (parts) => ({required id, required update}) {
+        final now = widget.notes.byId(note.id) ?? note;
+        final ref = recordOf(now);
+        return buildPageDraft(
+          print: _exportRequest(now).read(),
+          id: id,
+          update: update,
+          sender: switch (widget.account?.user?.name.trim()) {
+            final String name when name.isNotEmpty => name,
+            _ => null,
+          },
+          now: DateTime.now().toUtc(),
+          bytesOf: widget.notes.blobs.read,
+          drawing: () async => switch (now.drawing) {
+            final drawing? when !drawing.isEmpty => drawingPicture(
+              drawing.elements,
+            ),
+            _ => null,
+          },
+          meeting: ref == null
+              ? null
+              : MeetingPageSource(
+                  record: ref,
+                  event: widget.days?.meetingOf(note.id),
+                  parts: parts ?? const MeetingParts(),
+                ),
+          taskDone: (taskId) =>
+              widget.tasks?.index.byId(taskId)?.doneAt.v != null,
+        );
+      },
+    );
+  }
+
+  /// A meeting's guests for Share: from its event where this device holds
+  /// it, without this account, rooms, or those who said no, who come back
+  /// as suggestions; otherwise the people the note kept, and whether it may
+  /// have kept fewer than there were.
+  (List<ShareGuest>, List<ShareGuest>, bool) _guestsOf(NoteMeeting? meeting) {
+    if (meeting == null) return (const [], const [], false);
+    final key = meetingKey(meeting);
+    final event = _calendars
+        ?.eventsBetween(
+          DateTime.fromMillisecondsSinceEpoch(meeting.start, isUtc: true),
+          DateTime.fromMillisecondsSinceEpoch(meeting.end, isUtc: true),
+        )
+        .where((event) => eventMeetingKeys(event).contains(key))
+        .firstOrNull;
+    if (event != null) {
+      final people = [
+        for (final person in event.attendees)
+          if (!person.self &&
+              !person.room &&
+              (person.email?.trim() ?? '').isNotEmpty)
+            person,
+      ];
+      ShareGuest guest(CalendarPerson person) =>
+          ShareGuest(email: person.email!.trim(), name: person.name);
+      return (
+        [
+          for (final person in people)
+            if (person.response != CalendarResponse.declined) guest(person),
+        ],
+        [
+          for (final person in people)
+            if (person.response == CalendarResponse.declined) guest(person),
+        ],
+        false,
+      );
+    }
+    return (
+      [
+        for (final person in meeting.people)
+          if (person.email.trim().isNotEmpty)
+            ShareGuest(email: person.email.trim(), name: person.name),
+      ],
+      const <ShareGuest>[],
+      meeting.people.length >= meetingPeopleMax,
     );
   }
 
@@ -6675,15 +6887,21 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     // The drawer has closed itself by now, so the chat opens over Home.
     onAsk: _askAbout,
     saveAsNote: (note) => _createNote(body: note.body),
-    shareImage: (png, name) async {
-      final outcome = await TextFileExport.savePng(
-        png: png,
-        suggestedName: name,
-      );
-      if (outcome == FileExportOutcome.failed && mounted) {
-        Toast.show(context, "Couldn't save the image", isError: true);
-      }
-    },
+    shareImage: (png, name, title) => showSharePictureSheet(
+      context,
+      png: png,
+      name: name,
+      subtitle: title,
+      savePicture: () async {
+        final outcome = await TextFileExport.savePng(
+          png: png,
+          suggestedName: name,
+        );
+        if (outcome == FileExportOutcome.failed && mounted) {
+          Toast.show(context, "Couldn't save the image", isError: true);
+        }
+      },
+    ),
     onManageAccounts: () => _manageKapyAccounts(_kapyAi!),
     onSignIn: _kapySignIn,
     onUpgrade: _upgradeFor(ProFocus.recaps),
@@ -8259,6 +8477,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         tags: widget.tags,
         listedTags: _listedTags,
         onOpenNote: _select,
+        onShareNote: _openWithShare,
         onImportNotes: _importNotes,
         onReplayIntro: () => replayIntro = true,
         closesOnceSignedIn: closesOnceSignedIn,
@@ -9859,9 +10078,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                           : () => unawaited(_emptyTrash()),
                       picks: _picks,
                       onPicked: _actOnPicked,
-                      onShare: widget.account == null ? null : _shareNote,
-                      onExport: _exportNoteById,
+                      onShare: _shareNote,
+                      onSaveAsFile: _saveAsFileById,
                       sharing: widget.account?.sharing,
+                      pages: widget.account?.pages,
                       collaborators:
                           widget.account?.sync?.collaboratorsByNote ?? const {},
                       onOpenPerson: widget.account?.sharing == null
@@ -10618,7 +10838,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       if (!_specialMode)
         KapyMenuAction(
           value: 'share',
-          label: note?.isShared ?? false ? 'Manage sharing' : 'Share note',
+          label: 'Share',
           icon: KapyIcons.shareRounded,
           enabled: _shareSelected != null,
         ),
@@ -10629,13 +10849,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         hint: widget.shortcuts.hintFor(ShortcutAction.printNote)?.keycapLabel,
         enabled: note != null,
       ),
-      KapyMenuAction(
-        value: 'export',
-        label: 'Export…',
-        icon: KapyIcons.exportOutlined,
-        hint: widget.shortcuts.hintFor(ShortcutAction.exportNote)?.keycapLabel,
-        enabled: note != null,
-      ),
+      if (_specialMode)
+        KapyMenuAction(
+          value: 'export',
+          label: 'Save as a file',
+          icon: KapyIcons.exportOutlined,
+          hint: widget.shortcuts
+              .hintFor(ShortcutAction.exportNote)
+              ?.keycapLabel,
+          enabled: note != null,
+        ),
       KapyMenuAction(
         value: 'split',
         label: canSplit ? 'Split view' : splitBlocker ?? 'Split view',
@@ -10728,7 +10951,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     ];
   }
 
-  /// Print… and Export… for the note in front, from their keys and the Mac's
+  /// Print… and Save as a file for the note in front, from their keys and the Mac's
   /// File menu: none on Tasks or the calendar.
   VoidCallback? get _printCommand =>
       _tasksMode || _calendarMode ? null : _printOpenNote;
@@ -10809,15 +11032,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           ),
         ],
         [
-          if (widget.account != null)
-            MacMenuItem(
-              'share',
-              note?.isShared ?? false ? 'Manage Sharing…' : 'Share Note…',
-              onChoose: notesPage ? _shareSelected : null,
-            ),
+          MacMenuItem(
+            'share',
+            'Share…',
+            onChoose: notesPage ? _shareSelected : null,
+          ),
           MacMenuItem(
             'exportNote',
-            'Export…',
+            'Save as a File…',
             keys: ShortcutAction.exportNote,
             onChoose: _exportCommand,
           ),
@@ -11108,12 +11330,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               label: widget.notes.isPinned(note.id) ? 'Unpin note' : 'Pin note',
               icon: KapyIcons.pinOutlined,
             ),
-          if (!_specialMode &&
-              widget.account != null &&
-              (note.isShared || mayEdit))
-            KapyMenuAction(
+          if (!_specialMode)
+            const KapyMenuAction(
               value: 'share',
-              label: note.isShared ? 'Sharing' : 'Share note',
+              label: 'Share',
               icon: KapyIcons.shareRounded,
             ),
           const KapyMenuAction(
@@ -11121,11 +11341,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             label: 'Print',
             icon: KapyIcons.printerOutlined,
           ),
-          const KapyMenuAction(
-            value: 'export',
-            label: 'Export…',
-            icon: KapyIcons.exportOutlined,
-          ),
+          if (_specialMode)
+            const KapyMenuAction(
+              value: 'export',
+              label: 'Save as a file',
+              icon: KapyIcons.exportOutlined,
+            ),
           if (widget.folders != null &&
               !_specialMode &&
               _canFile(note) &&
@@ -11462,9 +11683,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       onTogglePin: () => _togglePinnedNote(note.id),
       pinned: widget.notes.isPinned(note.id),
       folders: _canMoveToFolder(note) ? widget.folders : null,
-      onShare: widget.account == null ? null : () => _shareNote(note.id),
-      shared: note.isShared,
-      onExport: () => unawaited(_exportNote(note)),
+      onShare: note.isHidden || note.isArchived
+          ? null
+          : () => _shareNote(note.id),
+      onSaveAsFile: () => unawaited(_exportNote(note)),
       onHide: mayEdit && !note.isShared
           ? () => unawaited(_hideNote(note.id))
           : null,
@@ -13301,9 +13523,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           : () => unawaited(_emptyTrash()),
       picks: _picks,
       onPicked: _actOnPicked,
-      onShare: widget.account == null ? null : _shareNote,
-      onExport: _exportNoteById,
+      onShare: _shareNote,
+      onSaveAsFile: _saveAsFileById,
       sharing: widget.account?.sharing,
+      pages: widget.account?.pages,
       onOpenPerson: widget.account?.sharing == null ? null : _openPerson,
       onStartSharing: widget.account?.sharing == null ? null : _startSharing,
       collaborators: widget.account?.sync?.collaboratorsByNote ?? const {},
@@ -14177,6 +14400,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           onReadOnlyPressed: _limitHolds(note)
               ? () => unawaited(_explainNoteLimit(creating: false))
               : null,
+          sharedSign: _sharedSignOf(note),
+          onSharedSign: () => _shareNote(note.id),
           onDocumentChanged: (body, formats, attachments, edit) =>
               _updateDocument(note.id, body, formats, attachments, edit),
           storedDocument: () => _storedDocument(note.id),
@@ -14304,6 +14529,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           onReadOnlyPressed: _limitHolds(note)
               ? () => unawaited(_explainNoteLimit(creating: false))
               : null,
+          sharedSign: _sharedSignOf(note),
+          onSharedSign: () => _shareNote(note.id),
           onDocumentChanged: (body, formats, attachments, edit) =>
               _updateDocument(note.id, body, formats, attachments, edit),
           storedDocument: () => _storedDocument(note.id),

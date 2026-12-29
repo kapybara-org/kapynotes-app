@@ -4,16 +4,30 @@ import '../ui/editor/markdown_syntax.dart' show MarkdownCellAlign;
 /// Writes [note] as plain text: its words, top to bottom, with what only
 /// formatting showed (lists, tasks, quotes, tables, pictures) spelt out in
 /// characters any text editor shows.
-String renderNotePlainText(NotePrint note) {
+String renderNotePlainText(NotePrint note) =>
+    _render(note, header: [note.dateLine, ''], chat: false);
+
+/// Writes [note] as it reads pasted into a chat or a message: its title,
+/// then its words, lists as • and a sum as "line = result", with no date
+/// line, since the note's text says what it says. Share's Copy as text and
+/// Other apps… hand over this.
+String renderNoteShareText(NotePrint note) =>
+    _render(note, header: const [], chat: true);
+
+String _render(
+  NotePrint note, {
+  required List<String> header,
+  required bool chat,
+}) {
   final out = <String>[
     if (note.titleText.isNotEmpty) note.titleText,
-    note.dateLine,
-    '',
+    ...header,
   ];
+  final top = out.length;
   for (final block in note.blocks) {
     switch (block) {
       case PrintLine():
-        out.add(_line(block));
+        out.add(_line(block, chat: chat));
       case PrintTable():
         out.addAll(_table(block));
       case PrintCode(:final lines):
@@ -31,23 +45,28 @@ String renderNotePlainText(NotePrint note) {
         out.add('[Drawing]');
     }
   }
-  while (out.length > 3 && out.last.trim().isEmpty) {
+  final floor = chat ? top : 3;
+  while (out.length > floor && out.last.trim().isEmpty) {
     out.removeLast();
   }
   return '${out.join('\n')}\n';
 }
 
-String _line(PrintLine line) {
+String _line(PrintLine line, {required bool chat}) {
   final words = _words(line.runs);
   final marker = switch (line.marker) {
-    PrintBullet() => '- ',
+    PrintBullet() => chat ? '• ' : '- ',
     PrintNumber(:final label) => '$label ',
     PrintCheckbox(:final checked) => checked ? '[x] ' : '[ ] ',
     null => '',
   };
   final indent = line.marker == null ? '' : '  ' * line.depth;
   final quote = '> ' * line.quote;
-  final result = line.result == null ? '' : ' → ${line.result!.text}';
+  final result = line.result == null
+      ? ''
+      : chat
+      ? ' = ${line.result!.text}'
+      : ' → ${line.result!.text}';
   return '$quote$indent$marker$words$result'.trimRight();
 }
 

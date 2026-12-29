@@ -142,6 +142,7 @@ import 'slash_commands.dart';
 import '../../sync/presence.dart';
 import 'live_text_card.dart';
 import '../tonal_button.dart';
+import '../shared_sign.dart';
 
 /// [edit] is where in the old body the change happened, as the editor saw
 /// it; null when it cannot say. See [NotesStore.updateDocument].
@@ -244,6 +245,8 @@ class NoteEditor extends StatefulWidget {
     this.readOnlyLabel = 'View only',
     this.readOnlyIcon = KapyIcons.visibilityOutlined,
     this.onReadOnlyPressed,
+    this.sharedSign,
+    this.onSharedSign,
     this.idlePeekHeld,
     this.cursorPeekDay,
     this.pagePeekDay,
@@ -429,6 +432,11 @@ class NoteEditor extends StatefulWidget {
   final String? readOnlyLabel;
   final KapyIconData readOnlyIcon;
   final VoidCallback? onReadOnlyPressed;
+
+  /// What of the note is out, for the sign under its title; null when
+  /// nothing is. [onSharedSign] opens Share from it.
+  final SharedSign? sharedSign;
+  final VoidCallback? onSharedSign;
 
   /// Whether something besides input, such as Kapy AI answering, should keep
   /// Kapy from peeking in at the page's corner right now.
@@ -10183,49 +10191,73 @@ class NoteEditorState extends State<NoteEditor>
         },
         child: ReportsHeight(
           onHeight: _onMetaHeight,
-          child: _withMeetingLine(
-            NoteMetaRow(
-              day: NoteDayScope.maybeOf(context)?.shownDayOf(widget.noteId),
-              when: noteTimeMark(
-                context,
-                noteId: widget.noteId,
-                noteName: () {
-                  final at = widget.lastUpdatedAt ?? now;
-                  return Note(
-                    id: widget.noteId,
-                    body: _controller.text,
-                    createdAt: at,
-                    updatedAt: at,
-                  ).name;
-                },
-                noteDay:
-                    NoteDayScope.maybeOf(context)?.shownDayOf(widget.noteId) ??
-                    dateOnly(displayTime(widget.lastUpdatedAt ?? now)),
+          child: _withSharedSign(
+            _withMeetingLine(
+              NoteMetaRow(
+                day: NoteDayScope.maybeOf(context)?.shownDayOf(widget.noteId),
+                when: noteTimeMark(
+                  context,
+                  noteId: widget.noteId,
+                  noteName: () {
+                    final at = widget.lastUpdatedAt ?? now;
+                    return Note(
+                      id: widget.noteId,
+                      body: _controller.text,
+                      createdAt: at,
+                      updatedAt: at,
+                    ).name;
+                  },
+                  noteDay:
+                      NoteDayScope.maybeOf(
+                        context,
+                      )?.shownDayOf(widget.noteId) ??
+                      dateOnly(displayTime(widget.lastUpdatedAt ?? now)),
+                  phone: widget.phone,
+                  now: widget.now ?? DateTime.now,
+                ),
+                edited: displayTime(widget.lastUpdatedAt ?? now),
+                today: displayTime(now),
+                done: checklist.done,
+                tasks: checklist.total,
+                total: widget.calculationsHidden ? null : _totalText,
+                describeTotal: _describeTotal,
+                totalLeavesOut: _totalLeavesOut,
+                typing: widget.typing,
+                readOnlyLabel: widget.readOnly ? widget.readOnlyLabel : null,
+                readOnlyIcon: widget.readOnlyIcon,
+                onReadOnlyPressed: widget.onReadOnlyPressed,
+                tags: shelved ? NoteTagChips(noteId: widget.noteId) : null,
+                addTag: shelved && !widget.phone
+                    ? NoteAddTag(noteId: widget.noteId)
+                    : null,
                 phone: widget.phone,
-                now: widget.now ?? DateTime.now,
+                width: column,
               ),
-              edited: displayTime(widget.lastUpdatedAt ?? now),
-              today: displayTime(now),
-              done: checklist.done,
-              tasks: checklist.total,
-              total: widget.calculationsHidden ? null : _totalText,
-              describeTotal: _describeTotal,
-              totalLeavesOut: _totalLeavesOut,
-              typing: widget.typing,
-              readOnlyLabel: widget.readOnly ? widget.readOnlyLabel : null,
-              readOnlyIcon: widget.readOnlyIcon,
-              onReadOnlyPressed: widget.onReadOnlyPressed,
-              tags: shelved ? NoteTagChips(noteId: widget.noteId) : null,
-              addTag: shelved && !widget.phone
-                  ? NoteAddTag(noteId: widget.noteId)
-                  : null,
-              phone: widget.phone,
-              width: column,
+              column,
             ),
             column,
           ),
         ),
       ),
+    );
+  }
+
+  /// [above] with the shared sign under it, when anything of the note is
+  /// out.
+  Widget _withSharedSign(Widget above, double column) {
+    final sign = widget.sharedSign;
+    if (sign == null) return above;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        above,
+        SizedBox(height: EditorMetrics.meetingGap),
+        ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: column),
+          child: SharedSignPill(sign: sign, onPressed: widget.onSharedSign),
+        ),
+      ],
     );
   }
 
@@ -10290,7 +10322,9 @@ class NoteEditorState extends State<NoteEditor>
   double _titleRoom(TextScaler textScaler) {
     final scale = widget.editorTextScale;
     if (!widget.phone) {
-      final meeting = _hasMeetingLine ? EditorMetrics.meetingRoom : 0.0;
+      final meeting =
+          (_hasMeetingLine ? EditorMetrics.meetingRoom : 0.0) +
+          (widget.sharedSign == null ? 0.0 : EditorMetrics.sharedSignRoom);
       if (AppPlatform.isMobile) {
         return textScaler.scale(
               (EditorMetrics.metaGap + EditorMetrics.metaBottom) * scale,

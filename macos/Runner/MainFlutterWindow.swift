@@ -32,6 +32,7 @@ class MainFlutterWindow: NSWindow {
   private var appleCalendar: AppleCalendar?
   private var screenCaptureChannel: FlutterMethodChannel?
   private var meetingAudioChannel: FlutterMethodChannel?
+  private var systemShareChannel: FlutterMethodChannel?
   private var menuBarPanel: MenuBarPanel?
   private var meetingControlPanel: MeetingControlPanel?
   private var menuBarIcon: MenuBarIcon?
@@ -211,6 +212,10 @@ class MainFlutterWindow: NSWindow {
     )
     meetingAudioChannel = MeetingAudio.register(
       with: flutterViewController.engine.binaryMessenger
+    )
+    systemShareChannel = SystemShare.register(
+      with: flutterViewController.engine.binaryMessenger,
+      view: flutterViewController.view
     )
 
     fullScreenFrame.watch(self)

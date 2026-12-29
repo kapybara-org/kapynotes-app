@@ -37,7 +37,8 @@ class RecapDrawerHooks {
   /// Opens a Kapy AI chat that answers only from the period's notes.
   final void Function(RecapPeriod period) onAsk;
   final void Function(RecapNote note) saveAsNote;
-  final Future<void> Function(Uint8List png, String name) shareImage;
+  final Future<void> Function(Uint8List png, String name, String title)
+  shareImage;
 
   /// Settings › Kapy AI, where an account of the person's own is added.
   final VoidCallback onManageAccounts;

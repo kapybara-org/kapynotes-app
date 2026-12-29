@@ -29,9 +29,10 @@ class RecapStoryActions {
   /// Makes one normal note of the recap.
   final void Function(RecapNote note) saveAsNote;
 
-  /// Hands a card drawn on the device, as a PNG called [name], to the share
-  /// sheet.
-  final Future<void> Function(Uint8List png, String name) shareImage;
+  /// Opens Share with a card drawn on the device, as a PNG called [name],
+  /// under the [title] Share shows it by: Your December.
+  final Future<void> Function(Uint8List png, String name, String title)
+  shareImage;
 
   /// Makes the recap again, once the viewer has closed. It is offered only
   /// when none of its words are left ([RecapStory.wordsGone]).
@@ -141,7 +142,7 @@ class _RecapStoryViewState extends State<RecapStoryView>
     duration: widget.cardTime,
   )..addStatusListener(_timeUp);
 
-  /// What Share as image draws: the closing card with [RecapMark], laid out
+  /// What Share draws: the closing card with [RecapMark], laid out
   /// and painted off the screen, so the viewer never shows the mark.
   final GlobalKey _shot = GlobalKey();
   static const double _shotAway = 100000;
@@ -183,7 +184,7 @@ class _RecapStoryViewState extends State<RecapStoryView>
     );
   }
 
-  /// Share as image draws at least at twice the size it shows.
+  /// Share draws at least at twice the size it shows.
   double get _shotRatio => math.max(2, MediaQuery.devicePixelRatioOf(context));
 
   @override
@@ -265,6 +266,7 @@ class _RecapStoryViewState extends State<RecapStoryView>
       await widget.actions.shareImage(
         png!.buffer.asUint8List(),
         '${widget.story.name}.png',
+        'Your ${widget.story.period.label}',
       );
     } finally {
       if (mounted) {
@@ -618,8 +620,8 @@ class _Header extends StatelessWidget {
   );
 }
 
-/// Save as note and Share as image, under the closing card, or with no
-/// words left, Remake over Share as image at one width.
+/// Save as note and Share, under the closing card, or with no words left,
+/// Remake over Share at one width.
 class _Actions extends StatelessWidget {
   const _Actions({
     required this.tones,
@@ -654,7 +656,7 @@ class _Actions extends StatelessWidget {
                 stretch: true,
               ),
               _pill(
-                'Share as image',
+                'Share',
                 KapyIcons.shareRounded,
                 tones.quietButton,
                 tones.onQuietButton,
@@ -678,7 +680,7 @@ class _Actions extends StatelessWidget {
           save,
         ),
         _pill(
-          'Share as image',
+          'Share',
           KapyIcons.shareRounded,
           tones.strongButton,
           tones.onStrongButton,

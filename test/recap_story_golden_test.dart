@@ -14,7 +14,7 @@ import 'test_fonts.dart';
 /// boards (Paper p-2-0), and one card of each in the desktop's frame over
 /// the dimmed app, in dark and light, and the month's cover in the frame on
 /// an iPad 13", an iPad mini and a 10" Android tablet, in dark and light,
-/// and the year's closing card as Share as image draws it, with its mark.
+/// and the year's closing card as Share draws it, with its mark.
 void main() {
   setUpAll(loadTestFonts);
 
@@ -25,7 +25,7 @@ void main() {
 
   final actions = RecapStoryActions(
     saveAsNote: (_) {},
-    shareImage: (_, _) async {},
+    shareImage: (_, _, _) async {},
     onRemake: () {},
     remakeCredits: 0,
   );

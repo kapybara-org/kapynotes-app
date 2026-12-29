@@ -9,6 +9,7 @@ import '../../core/theme.dart';
 import '../../core/toast.dart';
 import '../../data/note.dart';
 import '../../data/notes_store.dart';
+import '../../pages/note_pages.dart' show LivePage, NotePages;
 import '../../sync/account.dart';
 import '../../sync/joining.dart';
 import '../../sync/safety.dart';
@@ -22,6 +23,7 @@ import '../join/joining_ui.dart';
 import '../profile_avatar.dart';
 import '../safety_dialogs.dart';
 import '../settings_rows.dart';
+import '../shared_sign.dart' show pageAsItWas;
 import '../sharing_sheet.dart';
 import '../sidebar_timestamp.dart';
 import '../store_rating_scope.dart';
@@ -44,6 +46,7 @@ class SharingSection extends StatelessWidget {
     this.onOpen,
     this.onBack,
     this.onOpenNote,
+    this.onShareNote,
     this.onShowPlan,
   });
 
@@ -56,6 +59,7 @@ class SharingSection extends StatelessWidget {
   final ValueChanged<String>? onOpen;
   final VoidCallback? onBack;
   final ValueChanged<String>? onOpenNote;
+  final ValueChanged<String>? onShareNote;
   final VoidCallback? onShowPlan;
 
   @override
@@ -85,6 +89,7 @@ class SharingSection extends StatelessWidget {
       return SharingSectionBody(
         sharing: sharing,
         notes: notes,
+        pages: account.pages,
         billing: account.billing,
         displayTime: displayTime,
         page: page,
@@ -93,6 +98,7 @@ class SharingSection extends StatelessWidget {
         onOpen: onOpen,
         onBack: onBack,
         onOpenNote: onOpenNote,
+        onShareNote: onShareNote,
         onShowPlan: onShowPlan,
       );
     },
@@ -150,6 +156,7 @@ class SharingSectionBody extends StatefulWidget {
     super.key,
     required this.sharing,
     required this.notes,
+    this.pages,
     this.billing,
     this.displayTime = _asIs,
     this.page,
@@ -158,11 +165,15 @@ class SharingSectionBody extends StatefulWidget {
     this.onOpen,
     this.onBack,
     this.onOpenNote,
+    this.onShareNote,
     this.onShowPlan,
   });
 
   final Sharing sharing;
   final NotesStore notes;
+
+  /// The account's pages, for Pages you share, each with its Switch off.
+  final NotePages? pages;
 
   /// Says whether the plan includes starting to share. Null, or no answer
   /// yet, leaves the server to say so if it does not.
@@ -187,6 +198,9 @@ class SharingSectionBody extends StatefulWidget {
   /// Leaves settings for a note. Null leaves Open out.
   final ValueChanged<String>? onOpenNote;
 
+  /// Leaves settings for a note with its Share open, from its page's row.
+  final ValueChanged<String>? onShareNote;
+
   /// Goes to the plan, from the Pro line.
   final VoidCallback? onShowPlan;
 
@@ -209,6 +223,7 @@ class _SharingSectionBodyState extends State<SharingSectionBody> {
     _sharing.addListener(_changed);
     _sharing.presenceChanges.addListener(_changed);
     widget.billing?.addListener(_changed);
+    widget.pages?.addListener(_changed);
     unawaited(_refreshQuietly());
     final start = widget.start;
     if (widget.page == null && start != null) {
@@ -229,6 +244,7 @@ class _SharingSectionBodyState extends State<SharingSectionBody> {
     _sharing.removeListener(_changed);
     _sharing.presenceChanges.removeListener(_changed);
     widget.billing?.removeListener(_changed);
+    widget.pages?.removeListener(_changed);
     _code.dispose();
     super.dispose();
   }
@@ -942,11 +958,66 @@ class _SharingSectionBodyState extends State<SharingSectionBody> {
       ),
       const SettingsNote(
         'Only the people you share a note with can read it, not even Kapy, '
-        'and hidden notes are never shared. To report someone, open their '
-        'page. One person reads every report, usually within '
+        'and hidden notes are never shared. To report someone, choose their '
+        'name under People. One person reads every report, usually within '
         '$reportResponseDays working days, or write to $safetyContact.',
       ),
+      if (widget.pages?.all.toList() case final pages?
+          when pages.isNotEmpty) ...[
+        _gap,
+        const SettingsLabel('Pages you share', key: ValueKey('sharing-pages')),
+        SettingsGroup(children: [for (final page in pages) _pageRow(page)]),
+        _errorAt('pages'),
+      ],
     ];
+  }
+
+  /// A page's row: its note, whether the note changed since, and Switch
+  /// off. It opens the note with its Share, unless the note isn't on this
+  /// device or this device can't open the page.
+  Widget _pageRow(LivePage page) {
+    final note = widget.notes.byId(page.noteId);
+    final at = page.updatedAt;
+    final share = widget.onShareNote;
+    return SettingsRow(
+      key: ValueKey('page-${page.id}'),
+      title: note == null ? 'A note that isn’t on this device' : _titleOf(note),
+      subtitle: [
+        'Anyone with the link can view',
+        if (note != null && at != null && note.updatedAt.isAfter(at))
+          pageAsItWas(
+            widget.displayTime(at),
+            now: widget.displayTime(DateTime.now()),
+          ),
+      ].join(' · '),
+      onTap: note == null || page.key == null || share == null
+          ? null
+          : () => share(note.id),
+      trailing: SettingsRowButton(
+        key: ValueKey('page-off-${page.id}'),
+        label: 'Switch off',
+        onPressed: _idle ? () => unawaited(_switchOff(page)) : null,
+      ),
+    );
+  }
+
+  /// Switch off, asked first, as on the sheet's link row.
+  Future<void> _switchOff(LivePage page) async {
+    final ok = await askFirst(
+      context,
+      title: 'Switch off the link?',
+      body:
+          'The page stops opening for everyone who has the link. Switching '
+          'it on again makes a new link.',
+      action: 'Switch off',
+      cancel: 'Keep it on',
+    );
+    if (ok != true || !mounted) return;
+    await _run(
+      'pages',
+      () => widget.pages!.switchOff(page.noteId),
+      done: 'The link is off',
+    );
   }
 
   List<Widget> _page(SharePerson person) {

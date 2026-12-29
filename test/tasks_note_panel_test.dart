@@ -380,7 +380,7 @@ void main() {
         'open-in-notes',
         'add-task',
         'pin',
-        'export',
+        'share',
         'archive',
         'delete',
       ]) {
@@ -397,12 +397,20 @@ void main() {
       expect(notes.isPinned(deck.id), isTrue);
 
       await noteMenu();
-      await tester.tap(line('export'));
+      expect(line('export'), findsNothing);
+      await tester.tap(line('share'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('share-out-more')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('share-save-file')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('note-export-chooser')), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('note-export-chooser')), findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('share-out-more')), findsNothing);
 
       await tester.tap(find.byKey(const ValueKey('tasks-filter-all')));
       await tester.pumpAndSettle();

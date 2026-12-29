@@ -61,6 +61,7 @@ class MainActivity : FlutterFragmentActivity() {
         StatusBar.register(flutterEngine.dartExecutor.binaryMessenger, this)
         noteTitles = NoteTitles.register(flutterEngine.dartExecutor.binaryMessenger)
         FileExport.register(flutterEngine.dartExecutor.binaryMessenger) { this }
+        SystemShare.register(flutterEngine.dartExecutor.binaryMessenger) { this }
         recordingControls = RecordingControls.register(this, flutterEngine.dartExecutor.binaryMessenger)
         liveTranslation = LiveTranslation.register(this, flutterEngine.dartExecutor.binaryMessenger)
         NoiseRemovalService.register(this, flutterEngine.dartExecutor.binaryMessenger)

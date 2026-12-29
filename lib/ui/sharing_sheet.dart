@@ -101,12 +101,14 @@ Future<bool?> askFirst(
   required String body,
   required String action,
   String? option,
+  String cancel = 'Cancel',
 }) {
   final ask = _AskFirst(
     title: title,
     body: body,
     action: action,
     option: option,
+    cancel: cancel,
   );
   return showSheetOrDialog<bool>(
     context,
@@ -120,12 +122,16 @@ class _AskFirst extends StatefulWidget {
     required this.body,
     required this.action,
     required this.option,
+    required this.cancel,
   });
 
   final String title;
   final String body;
   final String action;
   final String? option;
+
+  /// What saying no is called: Cancel, or what it keeps.
+  final String cancel;
 
   @override
   State<_AskFirst> createState() => _AskFirstState();
@@ -173,7 +179,7 @@ class _AskFirstState extends State<_AskFirst> {
           QuietTextButton(
             key: const ValueKey('sharing-ask-cancel'),
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
+            child: Text(widget.cancel),
           ),
           FilledButton(
             key: const ValueKey('sharing-ask-ok'),
@@ -238,7 +244,7 @@ class _AskFirstState extends State<_AskFirst> {
                     textStyle: TextRole.control.style(palette, touch: true),
                     shape: shape,
                   ),
-                  child: const Text('Cancel'),
+                  child: Text(widget.cancel),
                 ),
               ),
               const SizedBox(width: 8),

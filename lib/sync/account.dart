@@ -33,6 +33,7 @@ import 'link_settings.dart';
 import 'recovery_key.dart';
 import 'sharing.dart';
 import 'space_keyring.dart';
+import '../pages/note_pages.dart';
 import '../speech/speech_api.dart';
 import 'mcp_web_api.dart';
 import 'sync_api.dart';
@@ -282,6 +283,11 @@ class Account extends ChangeNotifier {
   /// Shared spaces, once the account is unlocked. Null before that: there is
   /// no key to share anything with.
   Sharing? get sharing => _sharing;
+
+  /// The account's pages: which notes are out as a page anyone can open,
+  /// once the account is unlocked.
+  NotePages? get pages => _pages;
+  NotePages? _pages;
 
   /// Several invitations at once, a space's link, and who is waiting to be
   /// let in. Null while signed out — and against an API that is not the real
@@ -1178,6 +1184,12 @@ class Account extends ChangeNotifier {
       images: images,
     )..addListener(notifyListeners);
     final sharing = _sharing!;
+    _pages = NotePages(
+      api: api,
+      vault: vault,
+      personalSpace: () => keyring.personal?.id,
+    )..addListener(notifyListeners);
+    _notes.addListener(_switchOffStrayPages);
     _joining = api is HttpSyncApi
         ? Joining(
             send: api.send,
@@ -1193,6 +1205,24 @@ class Account extends ChangeNotifier {
     unawaited(_refreshKeys());
     await service.syncNow();
     unawaited(_reportDevice());
+    unawaited(_refreshPages());
+  }
+
+  Future<void> _refreshPages() async {
+    try {
+      await _pages?.refresh();
+    } on Object {
+      // Offline: the pages are read again the next time Share opens.
+    }
+    _switchOffStrayPages();
+  }
+
+  /// Any page whose note was hidden, put in the trash or deleted goes off,
+  /// here or as soon as this device is back online.
+  void _switchOffStrayPages() {
+    final pages = _pages;
+    if (pages == null || pages.all.isEmpty) return;
+    unawaited(pages.switchOffStray(_notes));
   }
 
   void _teardownSync() {
@@ -1202,6 +1232,9 @@ class Account extends ChangeNotifier {
     final images = _images;
     _joining?.dispose();
     _joining = null;
+    _notes.removeListener(_switchOffStrayPages);
+    _pages?.dispose();
+    _pages = null;
     _sharing?.dispose();
     _sharing = null;
     _images = null;
@@ -1224,6 +1257,8 @@ class Account extends ChangeNotifier {
     if (status == _syncStatus) return;
     _syncStatus = status;
     if (status == SyncStatus.signedOut) unawaited(_confirmSession());
+    // Back online: a page that should have gone off while offline goes now.
+    if (status == SyncStatus.idle) _switchOffStrayPages();
   }
 
   Future<void> _confirmSession() async {

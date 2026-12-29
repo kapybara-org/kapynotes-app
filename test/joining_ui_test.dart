@@ -341,12 +341,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(send.sawPath('POST', 'links/$token/request'), isTrue);
       expect(find.text('You are in “Family”.'), findsOneWidget);
-      expect(
-        find.text(
-          notesArriveLine,
-        ),
-        findsOneWidget,
-      );
+      expect(find.text(notesArriveLine), findsOneWidget);
       expect(find.byKey(const ValueKey('join-link-join')), findsNothing);
     });
 
@@ -668,6 +663,7 @@ void main() {
                 context,
                 note: second,
                 sharing: alice.sharing,
+                out: ShareOut(text: () async => ''),
               ),
             ),
             joining: joiningOver(FakeSend()),
@@ -680,8 +676,9 @@ void main() {
           find.byKey(const ValueKey('share-email')),
           '${bob.email} carol@example.com',
         );
+        await tester.pumpAndSettle();
         await tester.runAsync(() async {
-          await tester.tap(find.byKey(const ValueKey('share-submit-Share')));
+          await tester.tap(find.byKey(const ValueKey('share-submit-Invite')));
           await Future<void>.delayed(const Duration(milliseconds: 300));
         });
         await tester.pumpAndSettle();
@@ -702,155 +699,6 @@ void main() {
     );
   });
 
-  group('the share sheet, by link', () {
-    /// What the real server does when a link is made: the space has one, and
-    /// its listing says so. That is what keeps the owner's own device from
-    /// ending a space that holds a note and nobody else yet.
-    Object? linkMade(
-      String method,
-      String path,
-      Map<String, Object?>? payload,
-    ) {
-      if (!path.endsWith('/link')) return null;
-      if (method != 'PUT') return {'link': null};
-      server.spaces[path.split('/')[1]]!.hasLink = true;
-      return {
-        'token': token,
-        'url': 'https://kapynotes.com/space/$token',
-        'role': payload?['role'],
-        'approval': payload?['approval'],
-        'expiresAt': null,
-      };
-    }
-
-    Future<void> openFor(WidgetTester tester, Note note, FakeSend send) async {
-      await tester.pumpWidget(
-        app(
-          button(
-            'open',
-            (context) =>
-                showShareDialog(context, note: note, sharing: alice.sharing),
-          ),
-          joining: joiningOver(send, refresh: alice.sharing.refresh),
-        ),
-      );
-      await tester.tap(find.text('open'));
-      await tester.pumpAndSettle();
-    }
-
-    Future<void> turnOn(WidgetTester tester) async {
-      await tester.runAsync(() async {
-        await tester.tap(find.byKey(const ValueKey('share-link-switch')));
-        await Future<void>.delayed(const Duration(milliseconds: 400));
-      });
-      await tester.pumpAndSettle();
-    }
-
-    testWidgets(
-      'a private note gets a space of its own and a link that lets people straight in, copied',
-      (tester) async {
-        final copied = captureClipboard(tester);
-        late Note note;
-        await tester.runAsync(() async {
-          await alice.boot();
-          note = alice.notes.create(body: 'Trip plan');
-          await alice.sync.syncNow();
-        });
-        final send = FakeSend()..fallback = linkMade;
-        await openFor(tester, note, send);
-
-        await turnOn(tester);
-
-        final made = send.calls.singleWhere(
-          (c) => c.$1 == 'PUT' && c.$2.endsWith('/link'),
-        );
-        expect(made.$3, {'role': 'viewer', 'approval': false});
-        final spaceId = made.$2.split('/')[1];
-        expect(alice.sharing.spaceById(spaceId)?.name, kLinkSpaceName);
-        expect(alice.notes.byId(note.id)!.spaceId, spaceId);
-        expect(copied, ['https://kapynotes.com/space/$token']);
-        expect(find.textContaining('Link copied'), findsOneWidget);
-        expect(
-          find.textContaining('Anyone with the link can view'),
-          findsOneWidget,
-        );
-
-        // Another pass, and it stays shared: nobody has joined yet, and the
-        // link is what keeps the owner's device from bringing it home.
-        await tester.runAsync(() => alice.sync.syncNow());
-        await tester.pumpAndSettle();
-        expect(alice.notes.byId(note.id)!.spaceId, spaceId);
-        expect(server.calls, isNot(contains('stop')));
-      },
-    );
-
-    testWidgets(
-      'a link the server will not make leaves the note private, and the space made for it ended',
-      (tester) async {
-        late Note note;
-        await tester.runAsync(() async {
-          await alice.boot();
-          note = alice.notes.create(body: 'Trip plan');
-        });
-        final send = FakeSend()
-          ..fallback = (method, path, payload) => method == 'PUT'
-              ? const SyncRefusedException(409, 'too many requests', {
-                  'error': 'too many requests',
-                })
-              : null;
-        await openFor(tester, note, send);
-
-        await turnOn(tester);
-
-        expect(send.calls.where((c) => c.$1 == 'PUT'), hasLength(1));
-        expect(alice.notes.byId(note.id)!.spaceId, isNull);
-        expect(server.calls, contains('stop'));
-        expect(alice.sharing.teams, isEmpty);
-        expect(find.byKey(const ValueKey('share-error')), findsOneWidget);
-      },
-    );
-
-    testWidgets(
-      'inside a note whose space holds others, the owner is told the link opens those too',
-      (tester) async {
-        final bob = Device(server, userId: 'user-2', device: 'b');
-        addTearDown(bob.dispose);
-        late Note first;
-        late String pair;
-        await tester.runAsync(() async {
-          await alice.boot();
-          await bob.boot();
-          first = alice.notes.create(body: 'One');
-          await alice.sharing.shareNoteWith(first.id, email: bob.email);
-          pair = alice.notes.byId(first.id)!.spaceId!;
-          // The space's notes as the server holds them. Only the count reaches
-          // the sheet, and this device's own note does not reach the fake
-          // server over its socket inside a widget test, so both are put
-          // there directly.
-          for (final id in ['shared-first', 'shared-second']) {
-            server.spaces[pair]!.notes[id] = FakeNoteRow(
-              id: id,
-              spaceId: pair,
-              userId: 'user-1',
-              updatedAt: DateTime.utc(2026, 9, 1),
-            );
-          }
-          await alice.sharing.refresh();
-        });
-        expect(alice.sharing.spaceById(pair)!.liveNotes, 2);
-
-        final send = FakeSend()..fallback = linkMade;
-        await openFor(tester, first, send);
-        await turnOn(tester);
-
-        expect(
-          find.textContaining('The link opens both notes here'),
-          findsOneWidget,
-        );
-      },
-    );
-  });
-
   group('the share sheet never makes a space for nobody', () {
     Future<Note> openFor(WidgetTester tester, FakeSend send) async {
       late Note note;
@@ -862,8 +710,12 @@ void main() {
         app(
           button(
             'open',
-            (context) =>
-                showShareDialog(context, note: note, sharing: alice.sharing),
+            (context) => showShareDialog(
+              context,
+              note: note,
+              sharing: alice.sharing,
+              out: ShareOut(text: () async => ''),
+            ),
           ),
           joining: joiningOver(send),
         ),
@@ -873,10 +725,14 @@ void main() {
       return note;
     }
 
+    /// Return in the field, which is all there is to press until somebody
+    /// is in it.
     Future<void> submit(WidgetTester tester, String typed) async {
       await tester.enterText(find.byKey(const ValueKey('share-email')), typed);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('share-submit-Invite')), findsNothing);
       await tester.runAsync(() async {
-        await tester.tap(find.byKey(const ValueKey('share-submit-Share')));
+        await tester.testTextInput.receiveAction(TextInputAction.done);
         await Future<void>.delayed(const Duration(milliseconds: 300));
       });
       await tester.pumpAndSettle();
@@ -889,7 +745,10 @@ void main() {
       final note = await openFor(tester, send);
       final before = server.calls.where((c) => c == 'createSpace').length;
       await submit(tester, 'arun, not-an-address');
-      expect(find.text('“arun” isn’t an email address.'), findsOneWidget);
+      expect(
+        find.text('That doesn’t look like an email address.'),
+        findsOneWidget,
+      );
       expect(server.calls.where((c) => c == 'createSpace').length, before);
       expect(send.calls, isEmpty);
       expect(alice.notes.byId(note.id)!.spaceId, isNull);

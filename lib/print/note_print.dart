@@ -307,14 +307,16 @@ class PrintImage extends PrintBlock {
 /// A voice note, a video or a file: what it is, and its length or name,
 /// then what a voice note says, where it has been written out.
 class PrintAttachment extends PrintBlock {
-  const PrintAttachment(this.label, {this.words});
+  const PrintAttachment(this.label, {required this.kind, this.words});
 
   final String label;
+  final PrintAttachmentKind kind;
   final String? words;
 
   static PrintAttachment? of(NoteAttachmentRef ref) => switch (ref) {
     NoteVoiceRef(:final durationMs, :final transcript) => PrintAttachment(
       'Voice note · ${_length(durationMs)}',
+      kind: PrintAttachmentKind.recording,
       words: switch (transcript?.text.trim()) {
         final String words when words.isNotEmpty => words,
         _ => null,
@@ -322,10 +324,15 @@ class PrintAttachment extends PrintBlock {
     ),
     NoteVideoRef(:final durationMs) => PrintAttachment(
       'Video · ${_length(durationMs)}',
+      kind: PrintAttachmentKind.video,
     ),
-    NoteFileRef(:final name) => PrintAttachment(name),
+    NoteFileRef(:final name) => PrintAttachment(
+      name,
+      kind: PrintAttachmentKind.file,
+    ),
     NoteMeetingRef(:final durationMs, :final transcript) => PrintAttachment(
       'Meeting recording · ${_length(durationMs)}',
+      kind: PrintAttachmentKind.recording,
       words: switch (transcript?.text.trim()) {
         final String words when words.isNotEmpty => words,
         _ => null,
@@ -339,6 +346,10 @@ class PrintAttachment extends PrintBlock {
     return '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
   }
 }
+
+/// What a [PrintAttachment] is: a voice note and a meeting's sound are both
+/// recordings.
+enum PrintAttachmentKind { recording, video, file }
 
 /// A drawing's canvas, under its title.
 class PrintDrawing extends PrintBlock {

@@ -165,6 +165,7 @@ Future<void> showSettings(
   String? notice,
   SharingStart? sharingStart,
   ValueChanged<String>? onOpenNote,
+  ValueChanged<String>? onShareNote,
   VoidCallback? onImportNotes,
   VoidCallback? onReplayIntro,
   bool closesOnceSignedIn = false,
@@ -198,6 +199,7 @@ Future<void> showSettings(
     notice: notice,
     sharingStart: sharingStart,
     onOpenNote: onOpenNote,
+    onShareNote: onShareNote,
     onImportNotes: onImportNotes,
     onReplayIntro: onReplayIntro,
     asSheet: asSheet,
@@ -313,6 +315,7 @@ class SettingsDialog extends StatefulWidget {
     this.notice,
     this.sharingStart,
     this.onOpenNote,
+    this.onShareNote,
     this.onImportNotes,
     this.onReplayIntro,
     this.onIndex,
@@ -403,6 +406,10 @@ class SettingsDialog extends StatefulWidget {
   /// Opens a note once settings has closed, for Sharing's Open. Null leaves
   /// Open out.
   final ValueChanged<String>? onOpenNote;
+
+  /// Opens a note with its Share once settings has closed, for a row in
+  /// Pages you share. Null leaves the rows unpressable.
+  final ValueChanged<String>? onShareNote;
 
   /// Opens Import, which needs the window's stores and folders.
   final VoidCallback? onImportNotes;
@@ -1089,6 +1096,12 @@ class _SettingsDialogState extends State<SettingsDialog>
   void _openNote(String id) {
     Navigator.of(context).pop();
     widget.onOpenNote?.call(id);
+  }
+
+  /// Leaves settings for a note with its Share open.
+  void _shareNote(String id) {
+    Navigator.of(context).pop();
+    widget.onShareNote?.call(id);
   }
 
   /// The plan, in Account & sync, from sharing's Pro line.
