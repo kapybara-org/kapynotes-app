@@ -1,13 +1,24 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/ai/answer_calc.dart';
+import 'package:kapy_notes/ai/answer_handles.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
+import 'package:kapy_notes/calc/engine.dart';
+import 'package:kapy_notes/data/blob_store.dart';
+import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_conversation.dart';
+import 'package:kapy_notes/ui/editor/file_chip.dart';
+import 'package:kapy_notes/ui/editor/results_gutter.dart';
+import 'package:kapy_notes/ui/editor/voice_chip.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_markdown.dart';
+import 'package:kapy_notes/ui/kapy_ai/kapy_ai_media.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_panel.dart';
 import 'package:kapy_notes/ui/tasks/task_marks.dart';
 import 'package:material_ui/material_ui.dart';
@@ -666,6 +677,140 @@ void main() {
       expect(words, contains('hidden one'));
       expect(words, contains('a guess'));
       expect(find.byType(Image), findsOneWidget);
+    });
+  });
+
+  group('sums and the media of notes', () {
+    final engine = CalcEngine();
+    const sum = 'All in:\n\n:::calc\nFlights: 412\nHotel: 3 × 299\nTotal\n:::';
+
+    Future<void> showSum(WidgetTester tester, {bool streaming = false}) =>
+        tester.pumpWidget(
+          _app(
+            SingleChildScrollView(
+              child: KapyAiMarkdown(
+                sum,
+                sources: '',
+                streaming: streaming,
+                calc: (calc) => answerCalcResults(calc, engine),
+              ),
+            ),
+          ),
+        );
+
+    testWidgets('a sum shows its lines with the results a note would show, '
+        "and a total the app works out", (tester) async {
+      await showSum(tester);
+      expect(find.byKey(const ValueKey('kapy-ai-sum')), findsOneWidget);
+      expect(find.byType(ResultChip), findsNWidgets(3));
+      expect(find.text('1,309'), findsOneWidget);
+      expect(find.text('897'), findsOneWidget);
+      expect(_shown(tester), contains('Hotel: 3 × 299'));
+    });
+
+    testWidgets('while it is written, or with no calculator, a sum is its '
+        'lines', (tester) async {
+      await showSum(tester, streaming: true);
+      expect(find.byType(ResultChip), findsNothing);
+      await tester.pumpWidget(
+        _app(
+          const SingleChildScrollView(child: KapyAiMarkdown(sum, sources: '')),
+        ),
+      );
+      expect(find.byKey(const ValueKey('kapy-ai-sum')), findsNothing);
+      expect(_shown(tester), contains('Flights: 412'));
+    });
+
+    final key = Uint8List(32);
+    final file = NoteFileRef(
+      offset: 0,
+      hash: 'f1',
+      key: key,
+      mime: 'application/pdf',
+      bytes: 2048,
+      name: 'hotel-booking.pdf',
+    );
+    final recording = NoteVoiceRef(
+      offset: 0,
+      hash: 'r1',
+      key: key,
+      bytes: 1,
+      durationMs: 64000,
+    );
+    const media =
+        '![the booking](kapy:media/trip/f1)\n\n'
+        '![the voice note](kapy:media/trip/r1)\n\n'
+        '![a hidden one](kapy:media/secret/f1)';
+
+    Future<void> showMedia(
+      WidgetTester tester, {
+      bool scoped = true,
+      bool streaming = false,
+    }) async {
+      final dir = Directory.systemTemp.createTempSync('kapy-answer-media-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final blobs = BlobStore(directory: dir);
+      final markdown = KapyAiMarkdown(
+        media,
+        sources: '',
+        streaming: streaming,
+        media: (handle) => switch (handle) {
+          'media/trip/f1' => AnswerNoteMedia(
+            noteId: 'trip',
+            noteTitle: 'Lisbon trip',
+            ref: file,
+          ),
+          'media/trip/r1' => AnswerNoteMedia(
+            noteId: 'trip',
+            noteTitle: 'Lisbon trip',
+            ref: recording,
+          ),
+          _ => null,
+        },
+      );
+      await tester.pumpWidget(
+        _app(
+          SingleChildScrollView(
+            child: scoped
+                ? KapyAnswerMediaScope(
+                    kapyAi: _ai(const []),
+                    store: blobs,
+                    child: markdown,
+                  )
+                : markdown,
+          ),
+        ),
+      );
+      await tester.pump();
+    }
+
+    testWidgets("a note's file and recording show as the note shows them, "
+        'with the note they are in; one that may not be read is its words', (
+      tester,
+    ) async {
+      await showMedia(tester);
+      expect(find.byKey(const ValueKey('kapy-ai-file-f1')), findsOneWidget);
+      expect(find.byType(NoteFileChip), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('kapy-ai-recording-r1')),
+        findsOneWidget,
+      );
+      expect(find.byType(NoteVoiceChip), findsOneWidget);
+      expect(find.text('In Lisbon trip'), findsNWidgets(2));
+      expect(find.bySemanticsLabel(RegExp('^the booking')), findsOneWidget);
+      expect(_shown(tester), contains('a hidden one'));
+      expect(_shown(tester), isNot(contains('the booking')));
+    });
+
+    testWidgets('while it is written, or where the page gives no media, '
+        'they are their words', (tester) async {
+      await showMedia(tester, streaming: true);
+      expect(find.byType(NoteFileChip), findsNothing);
+      expect(_shown(tester), contains('the booking'));
+      await showMedia(tester, scoped: false);
+      expect(find.byType(NoteFileChip), findsNothing);
+      expect(find.byType(NoteVoiceChip), findsNothing);
+      expect(_shown(tester), contains('the voice note'));
     });
   });
 

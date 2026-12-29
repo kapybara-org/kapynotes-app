@@ -176,6 +176,7 @@ import 'hidden_notes_gate.dart';
 import 'kapy_ai/kapy_ai_mentions.dart' show KapyMentionPlace;
 import 'kapy_ai/kapy_ai_attach.dart' show kapyAttachFiles;
 import 'kapy_ai/kapy_ai_chats_column.dart';
+import 'kapy_ai/kapy_ai_media.dart';
 import 'kapy_ai/kapy_ai_panel.dart';
 import 'kapy_ai/kapy_ai_talk.dart';
 import 'kapy_ai/kapy_ask_bar.dart';
@@ -6782,36 +6783,51 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     // day or a note opened from anywhere changes it.
     _kapyPanel.follow(_kapyNoteOnScreen, quietly: true);
     return _withKapyLinks(
-      KapyAiPanel(
-        kapyAi: ai,
-        compact: compact,
-        inSheet: inSheet,
-        besideChats: besideChats,
-        onExpand: onExpand,
-        controller: _kapyPanel,
-        noteOf: _kapyNoteOf,
-        onOpenNote: onOpenNote,
-        onManageAccounts: () => _manageKapyAccounts(ai),
-        onSignIn: _kapySignIn,
-        onUpgrade: _kapyUpgrade,
-        onAddToNote: _kapyAddToNote,
-        addToNoteTitle: widget.notes.byId(_selectedId ?? '')?.title,
-        onFilesToNote: _kapyFilesToNote,
-        onClose: onClose,
-        now: widget.notes.now,
-        mentionPlace: _kapyMentionPlace,
-        dictation: _dictation,
-        onTalk: platformTalks && ai.talkOffered
-            ? (noteId) => _startTalk(ai, noteId)
-            : null,
-        onTalkEnded: inSheet || compact
-            ? ({required saved}) => _talkEnded(ai, onClose, saved: saved)
-            : null,
-        addTalkTime: () => addTalkTimeFrom(context, widget.account?.billing),
-        talkTimeChanges: widget.account?.billing,
+      _withAnswerMedia(
+        ai,
+        KapyAiPanel(
+          kapyAi: ai,
+          compact: compact,
+          inSheet: inSheet,
+          besideChats: besideChats,
+          onExpand: onExpand,
+          controller: _kapyPanel,
+          noteOf: _kapyNoteOf,
+          onOpenNote: onOpenNote,
+          onManageAccounts: () => _manageKapyAccounts(ai),
+          onSignIn: _kapySignIn,
+          onUpgrade: _kapyUpgrade,
+          onAddToNote: _kapyAddToNote,
+          addToNoteTitle: widget.notes.byId(_selectedId ?? '')?.title,
+          onFilesToNote: _kapyFilesToNote,
+          onClose: onClose,
+          now: widget.notes.now,
+          mentionPlace: _kapyMentionPlace,
+          dictation: _dictation,
+          onTalk: platformTalks && ai.talkOffered
+              ? (noteId) => _startTalk(ai, noteId)
+              : null,
+          onTalkEnded: inSheet || compact
+              ? ({required saved}) => _talkEnded(ai, onClose, saved: saved)
+              : null,
+          addTalkTime: () => addTalkTimeFrom(context, widget.account?.billing),
+          talkTimeChanges: widget.account?.billing,
+        ),
       ),
     );
   }
+
+  /// [child] with answers showing the person's own videos, recordings and
+  /// files as their notes do.
+  Widget _withAnswerMedia(KapyAi ai, Widget child) => KapyAnswerMediaScope(
+    kapyAi: ai,
+    store: widget.notes.blobs,
+    fetch: widget.account?.imageFetch,
+    player: widget.player,
+    voiceStateFor: _voiceStateFor,
+    onOpenVoice: _openVoiceNote,
+    child: child,
+  );
 
   /// Starts a talk with Kapy about [noteId], or all the notes: on Free,
   /// what Pro brings instead, and the first time, what talking does. The

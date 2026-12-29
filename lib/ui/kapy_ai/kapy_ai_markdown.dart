@@ -9,11 +9,14 @@ import '../../ai/meeting_brief.dart';
 
 import '../../ai/answer_handles.dart';
 import '../../ai/answer_markdown.dart';
+import '../../calc/engine.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
+import '../editor/results_gutter.dart';
 import 'kapy_ai_chart.dart';
 import 'kapy_ai_code.dart';
 import 'kapy_ai_diagram.dart';
+import 'kapy_ai_media.dart';
 import 'kapy_ai_parts.dart';
 import 'punycode.dart';
 
@@ -50,6 +53,8 @@ class KapyAiMarkdown extends StatefulWidget {
     this.noteTitle,
     this.onOpenNote,
     this.picture,
+    this.media,
+    this.calc,
   });
 
   final String text;
@@ -64,6 +69,19 @@ class KapyAiMarkdown extends StatefulWidget {
   /// The person's own picture the answer shows by the handle it kept. One
   /// this gives none for, or that comes to nothing, is its words.
   final Future<Uint8List?>? Function(String handle)? picture;
+
+  /// The person's own video, recording or file the answer shows by the
+  /// handle it kept, drawn as its note draws it where the page gives
+  /// [KapyAnswerMediaScope]. One this gives none for is its words.
+  final AnswerMediaShown? Function(String handle)? media;
+
+  /// What the note's own calculator shows for a sum: each line's result
+  /// and the total. Without it, or while it can't read the lines, a sum is
+  /// its lines as written.
+  final ({Map<int, LineResult> lines, LineResult? total})? Function(
+    AnswerCalc calc,
+  )?
+  calc;
 
   /// For an answer about a meeting: the meetings, notes and tasks whose
   /// names it underlines, each opening through [onLink] (V10).
@@ -212,7 +230,8 @@ class _KapyAiMarkdownState extends State<KapyAiMarkdown> {
       AnswerPicture() => _picture(block, body),
       AnswerChart() => KapyAiChart(block),
       AnswerDiagram() => KapyAiDiagram(block),
-      AnswerPage() || AnswerCalc() => _column(answerBasicBlocks(block), body),
+      AnswerCalc() => _calc(block, body),
+      AnswerPage() => _column(answerBasicBlocks(block), body),
     };
   }
 
@@ -220,10 +239,19 @@ class _KapyAiMarkdownState extends State<KapyAiMarkdown> {
   /// and otherwise, or until it is, its words.
   Widget _picture(AnswerPicture picture, TextStyle body) {
     final words = _column(answerBasicBlocks(picture), body);
-    final bytes = widget.streaming
-        ? null
-        : widget.picture?.call(picture.handle);
-    if (bytes == null) return words;
+    if (widget.streaming) return words;
+    final bytes = widget.picture?.call(picture.handle);
+    if (bytes == null) {
+      final scope = KapyAnswerMediaScope.maybeOf(context);
+      final shown = scope == null ? null : widget.media?.call(picture.handle);
+      return shown == null
+          ? words
+          : Semantics(
+              container: true,
+              label: picture.words,
+              child: KapyAnswerMedia(shown: shown, scope: scope!),
+            );
+    }
     return FutureBuilder<Uint8List?>(
       future: bytes,
       builder: (context, read) {
@@ -252,6 +280,74 @@ class _KapyAiMarkdownState extends State<KapyAiMarkdown> {
 
   /// The tallest a picture in an answer is drawn.
   static const double _pictureHeight = 320;
+
+  /// A sum as a note shows it: each line, with the result the note's own
+  /// calculator gives it beside it, and the total it works out under them.
+  /// While it is still being written, or with nothing to work it out, its
+  /// lines as written.
+  Widget _calc(AnswerCalc calc, TextStyle body) {
+    final results = calc.open || widget.streaming
+        ? null
+        : widget.calc?.call(calc);
+    final total = results?.total;
+    if (results == null || total == null) {
+      return _column(answerBasicBlocks(calc), body);
+    }
+    final palette = context.palette;
+    Widget row(String words, LineResult? result, {bool strong = false}) =>
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 3),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                child: Text.rich(
+                  TextSpan(
+                    children: _spans(
+                      words,
+                      strong ? ladder(body, AppWeight.medium)! : body,
+                    ),
+                  ),
+                ),
+              ),
+              if (result != null && (strong || result.shows)) ...[
+                const SizedBox(width: 12),
+                ResultChip(
+                  result: result,
+                  collapsedWidth: ResultChip.widthOf(
+                    context,
+                    result,
+                    look: ResultChipLook.pill,
+                  ),
+                  look: ResultChipLook.pill,
+                ),
+              ],
+            ],
+          ),
+        );
+    return Container(
+      key: const ValueKey('kapy-ai-sum'),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        border: Border.all(color: palette.controlBorder),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final (i, line) in calc.lines.indexed)
+            row(
+              line.amount == null
+                  ? line.label
+                  : '${line.label}: ${line.amount}',
+              results.lines[i],
+            ),
+          Divider(height: 9, thickness: 1, color: palette.separator),
+          row(calc.total ?? 'Total', total, strong: true),
+        ],
+      ),
+    );
+  }
 
   /// A heading's type: a step up from the body for each level above the
   /// third, the third the body's own size, and every one in the heading ink.
