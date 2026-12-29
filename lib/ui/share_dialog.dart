@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../billing/billing.dart';
 import '../core/haptics.dart';
@@ -18,6 +19,7 @@ import '../images/image_clipboard.dart';
 import '../pages/note_pages.dart';
 import '../pages/page_builder.dart';
 import '../pages/page_document.dart';
+import '../pages/page_email.dart';
 import '../sync/joining.dart';
 import '../sync/presence.dart';
 import '../sync/safety.dart';
@@ -98,6 +100,19 @@ const bool makeAPostReady = false;
 bool debugMakeAPost = false;
 
 bool get _postShown => makeAPostReady || debugMakeAPost;
+
+/// Opens an email in the person's own mail app, and says whether one
+/// opened. Tests stand in for the mail app here.
+@visibleForTesting
+Future<bool> Function(PageEmail email) debugOpenMailApp = _openMailApp;
+
+Future<bool> _openMailApp(PageEmail email) async {
+  try {
+    return await launchUrl(email.mailto);
+  } on Object {
+    return false;
+  }
+}
 
 /// The one Share, for a note: who can see it and what each of them may do,
 /// its link, and every other way the note leaves the app.
@@ -260,6 +275,9 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
   /// What stayed out of the page this sheet last made or updated, exactly:
   /// before that, [SharePage.leftOut]'s guess.
   PageLeftOut? _leftOut;
+
+  /// The email no mail app took, for the sheet to offer to copy.
+  PageEmail? _noMailApp;
   String? _notice;
   String? _loadedLinkOf;
 
@@ -479,6 +497,10 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
     if (addresses.isEmpty) return;
     if (!addresses.every(_looksLikeEmail)) {
       setState(() => _error = _notAnEmail);
+      return;
+    }
+    if (_emailing) {
+      await _emailPeople(addresses);
       return;
     }
     // Without Pro the button shows what Pro adds, in the sheet, and sends
@@ -911,7 +933,7 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
     bool enabled,
   ) {
     final others = _otherNotes;
-    final questionsScope = space != null && others.length > 1;
+    final questionsScope = space != null && others.length > 1 && !_emailing;
     final someone = _someoneIn;
     return [
       if (_sharing.isOffline) ...[
@@ -951,7 +973,11 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
         button: someone
             ? _MainButton(
                 key: const ValueKey('share-submit-Invite'),
-                label: _busy ? 'Sharing…' : 'Invite',
+                label: _busy
+                    ? 'Sharing…'
+                    : _emailing
+                    ? _emailLabel
+                    : 'Invite',
                 onPressed: enabled ? _share : null,
               )
             : null,
@@ -971,12 +997,41 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
                   child: const Text('See Pro'),
                 ),
               )
+            : _emailing
+            ? null
             : Text(
                 'They get an email and see it in Shared.',
                 key: const ValueKey('share-line'),
                 style: TextRole.meta.inColor(context.palette.textTertiary),
               ),
       ),
+      if (_noMailApp case final email?)
+        _StatePanel(
+          key: const ValueKey('share-no-mail-app'),
+          icon: KapyIcons.mailOutlined,
+          title: 'No mail app opened',
+          body:
+              'Copy the message and the addresses, and paste them into an '
+              'email.',
+          action: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton(
+                key: const ValueKey('share-copy-message'),
+                onPressed: () =>
+                    _copyMailPart('${email.subject}\n\n${email.body}'),
+                child: const Text('Copy message'),
+              ),
+              TonalButton(
+                key: const ValueKey('share-copy-addresses'),
+                neutral: true,
+                onPressed: () => _copyMailPart(email.to.join(', ')),
+                label: 'Copy addresses',
+              ),
+            ],
+          ),
+        ),
       if (_focus.hasFocus || _rows.hasFocus || _email.text.isNotEmpty)
         // The field's own: they show only while it has focus, so a press on
         // one must not take that focus away before it lifts.
@@ -1100,6 +1155,99 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
       widget.out.page != null &&
       !_note.isHidden &&
       _isOwner;
+
+  /// Can view, where the note can be a page: the button fills an email in
+  /// the person's own mail app with the page's link, and nobody is added
+  /// to a space.
+  bool get _emailing => _role == SpaceRole.viewer && _pageShown;
+
+  /// "Email 2 people", "Email 1 person": who gets it.
+  String get _emailLabel {
+    final count = _addresses.length;
+    return count == 1 ? 'Email 1 person' : 'Email $count people';
+  }
+
+  /// Email N people: the page, made on this press when it isn't out yet,
+  /// then the email in the person's own mail app. Kapy Notes sends nothing.
+  Future<void> _emailPeople(List<String> addresses) async {
+    final pages = widget.pages!;
+    final page = widget.out.page!;
+    final host = context;
+    final names = [
+      for (final address in addresses)
+        switch (_chipLabel(address)) {
+          final label when label != address => label,
+          _ => null,
+        },
+    ];
+    setState(() => _noMailApp = null);
+    await _runPage(() async {
+      PageDraft? made;
+      final drafted = _drafting(null);
+      Future<PageDraft> keep({required String id, required int update}) async =>
+          made = await drafted(id: id, update: update);
+      final live = pages.pageOf(_note.id);
+      final Uri link;
+      if (live?.link case final out?) {
+        link = out;
+        made = await page.draft(live!.record?.parts)(
+          id: live.id,
+          update: live.record?.update ?? 0,
+        );
+      } else {
+        link = await pages.make(_note, kind: page.kind, draft: keep);
+      }
+      final short = AppPlatform.isWindows || AppPlatform.isLinux;
+      final sender = switch (made?.document.sender) {
+        final String name when name.trim().isNotEmpty => name,
+        _ => null,
+      };
+      final email = switch (made?.document.meeting) {
+        final meeting? => meetingEmail(
+          to: addresses,
+          names: names,
+          meeting: meeting,
+          link: link,
+          sender: sender,
+          now: DateTime.now(),
+          short: short,
+        ),
+        null => noteEmail(
+          to: addresses,
+          names: names,
+          title: _note.title,
+          text: _withoutTitle(await widget.out.text()),
+          link: link,
+          sender: sender,
+          short: short,
+        ),
+      };
+      final opened = await debugOpenMailApp(email);
+      if (!mounted) return;
+      if (!opened) {
+        setState(() => _noMailApp = email);
+        return;
+      }
+      setState(() {
+        _chips.clear();
+        _email.clear();
+      });
+      Haptics.succeeded();
+      if (host.mounted) Toast.show(host, 'The email is ready in your mail app');
+    });
+  }
+
+  /// Copy as text's form without its first line where that is the title,
+  /// which the email's subject already is.
+  String _withoutTitle(String text) {
+    final title = _note.title.trim();
+    final lines = text.split('\n');
+    if (title.isEmpty || lines.first.trim() != title) return text.trim();
+    return lines.skip(1).join('\n').trim();
+  }
+
+  Future<void> _copyMailPart(String text) =>
+      Clipboard.setData(ClipboardData(text: text));
 
   /// Whether the note changed after its page was last put.
   bool get _changedSincePage {

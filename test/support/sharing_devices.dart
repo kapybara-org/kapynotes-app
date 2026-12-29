@@ -148,7 +148,8 @@ Widget opener(
         billing: billing,
         pages: pages,
         out: ShareOut(
-          text: () async => note.title,
+          // Copy as text's form: the title, then the rest.
+          text: () async => note.body,
           page: pages == null ? null : sharePageOf(note, leftOut: leftOut),
         ),
       ),

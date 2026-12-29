@@ -29,6 +29,7 @@ import 'package:kapy_notes/ui/profile_avatar.dart';
 import 'package:kapy_notes/ui/share_dialog.dart';
 import 'package:kapy_notes/pages/page_builder.dart';
 import 'package:kapy_notes/pages/page_document.dart' show PageKind;
+import 'package:kapy_notes/pages/page_email.dart';
 import 'package:kapy_notes/pages/page_wire.dart' show pageLimitCode;
 import 'package:kapy_notes/ui/sharing_sheet.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
@@ -160,7 +161,8 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('a private note is shared with someone by email', (tester) async {
+  testWidgets('with pages off, a private note is shared with someone by '
+      'email, as before pages', (tester) async {
     late Note note;
     await tester.runAsync(() async {
       await alice.boot();
@@ -169,7 +171,7 @@ void main() {
       await alice.sync.syncNow();
     });
 
-    await openSheet(tester, note, alice);
+    await openSheet(tester, note, alice, pages: false);
 
     // The field first; the access and the one button wait until somebody
     // is in it.
@@ -331,7 +333,7 @@ void main() {
     testWidgets('asks before an invitation opens the others, and only this '
         'note takes the note else where', (tester) async {
       await shareTwoNotes(tester);
-      await openSheet(tester, alice.notes.byId(first.id)!, alice);
+      await openSheet(tester, alice.notes.byId(first.id)!, alice, pages: false);
 
       await tester.enterText(
         find.byKey(const ValueKey('share-email')),
@@ -377,7 +379,7 @@ void main() {
       tester,
     ) async {
       await shareTwoNotes(tester);
-      await openSheet(tester, alice.notes.byId(first.id)!, alice);
+      await openSheet(tester, alice.notes.byId(first.id)!, alice, pages: false);
 
       await tester.enterText(
         find.byKey(const ValueKey('share-email')),
@@ -407,7 +409,7 @@ void main() {
         await alice.sync.syncNow();
         await alice.sharing.shareNoteWith(alone.id, email: bob.email);
       });
-      await openSheet(tester, alice.notes.byId(alone.id)!, alice);
+      await openSheet(tester, alice.notes.byId(alone.id)!, alice, pages: false);
 
       await tester.enterText(
         find.byKey(const ValueKey('share-email')),
@@ -2889,6 +2891,119 @@ void main() {
       );
     });
 
+    /// Stands in for the mail app: takes each email, and opens or not.
+    List<PageEmail> mailApp({bool opens = true}) {
+      final opened = <PageEmail>[];
+      debugOpenMailApp = (email) async {
+        opened.add(email);
+        return opens;
+      };
+      addTearDown(() => debugOpenMailApp = (_) async => false);
+      return opened;
+    }
+
+    Future<void> twoPeople(WidgetTester tester) async {
+      await tester.enterText(
+        find.byKey(const ValueKey('share-email')),
+        'dan@example.com, eve@example.com',
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('Can view with two people: Email 2 people makes the page and '
+        'fills the mail app with them, the note and its link; nobody joins '
+        'a space', (tester) async {
+      await aNote(tester);
+      final opened = mailApp();
+      await openSheet(tester, note, alice);
+      await twoPeople(tester);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('share-submit-Invite')),
+          matching: find.text('Email 2 people'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('share-line')), findsNothing);
+
+      await press(tester, 'share-submit-Invite');
+      final id = server.pages.keys.single;
+      final email = opened.single;
+      expect(email.to, ['dan@example.com', 'eve@example.com']);
+      expect(email.subject, 'Lisbon trip');
+      expect(email.body, startsWith('Hi,\n\nPack light.\n\n'));
+      expect(
+        email.body,
+        contains('The whole note: https://kapynotes.com/n/$id#'),
+      );
+      expect(
+        find.textContaining('The email is ready in your mail app'),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('share-chip-dan@example.com')),
+        findsNothing,
+      );
+      expect(alice.notes.byId(note.id)!.spaceId, isNull);
+      expect(server.outbox, isEmpty, reason: 'Kapy Notes sends nothing');
+
+      // One person: the button says so, and the page that's out is used.
+      await tester.enterText(
+        find.byKey(const ValueKey('share-email')),
+        'dan@example.com',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Email 1 person'), findsOneWidget);
+      await press(tester, 'share-submit-Invite');
+      expect(server.pages, hasLength(1));
+      expect(opened.last.body, contains('https://kapynotes.com/n/$id#'));
+    });
+
+    testWidgets('when no mail app opens, the sheet offers the message and the '
+        'addresses to copy', (tester) async {
+      await aNote(tester);
+      mailApp(opens: false);
+      final copied = captureClipboard(tester);
+      await openSheet(tester, note, alice);
+      await twoPeople(tester);
+      await press(tester, 'share-submit-Invite');
+      expect(find.text('No mail app opened'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('share-chip-dan@example.com')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('share-copy-addresses')));
+      await tester.pumpAndSettle();
+      expect(copied.last, 'dan@example.com, eve@example.com');
+      await tester.tap(find.byKey(const ValueKey('share-copy-message')));
+      await tester.pumpAndSettle();
+      expect(copied.last, startsWith('Lisbon trip\n\nHi,\n'));
+    });
+
+    testWidgets('Can edit stays Invite, and adds them to the note', (
+      tester,
+    ) async {
+      await aNote(tester);
+      final opened = mailApp();
+      await openSheet(tester, note, alice);
+      await tester.enterText(
+        find.byKey(const ValueKey('share-email')),
+        'dan@example.com',
+      );
+      await tester.pumpAndSettle();
+      await chooseRole(tester, SpaceRole.member);
+      expect(find.text('Invite'), findsOneWidget);
+      expect(
+        find.text('They get an email and see it in Shared.'),
+        findsOneWidget,
+      );
+      await press(tester, 'share-submit-Invite');
+      expect(opened, isEmpty);
+      expect(server.pages, isEmpty);
+      expect(alice.notes.byId(note.id)!.spaceId, isNotNull);
+    });
+
     testWidgets('a note somebody else shared has no page row', (tester) async {
       late Note theirs;
       await tester.runAsync(() async {
@@ -3551,8 +3666,8 @@ void main() {
     }
 
     testWidgets('a6KY’s controls: a quiet field with Can view inside it under '
-        'the chips, the line, then the button across the sheet, and the link '
-        'row under a hairline rather than a card', (tester) async {
+        'the chips, then the button across the sheet, and the link row under '
+        'a hairline rather than a card', (tester) async {
       tester.view.physicalSize = const Size(393, 852);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -3591,13 +3706,13 @@ void main() {
       expect(tester.getRect(field).contains(role.center), isTrue);
       expect(role.top, greaterThanOrEqualTo(chip.bottom));
       expect(roleShown('Can view'), findsOneWidget);
-
-      final line = tester.getRect(find.byKey(const ValueKey('share-line')));
+      // A note that isn't a meeting has no line under Can view: the mail
+      // app shows the message.
+      expect(find.byKey(const ValueKey('share-line')), findsNothing);
       final button = tester.getRect(
         find.byKey(const ValueKey('share-submit-Invite')),
       );
-      expect(line.top, greaterThan(tester.getRect(field).bottom));
-      expect(button.top, greaterThan(line.bottom));
+      expect(button.top, greaterThan(tester.getRect(field).bottom));
       expect(button.height, 44);
       expect(button.width, tester.getSize(field).width);
 
