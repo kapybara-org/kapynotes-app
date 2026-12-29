@@ -29,7 +29,7 @@ env:
   ARTIFACT: windows
   TOOLS_REF: 6baa77f4131c6ea237f2bd6214f3f45e1e4a183c
   NEW_VERSION: 1.40.1.118
-  REAL_UPDATE: ''
+  REAL_UPDATE: '1'
 
 jobs:
   check:
