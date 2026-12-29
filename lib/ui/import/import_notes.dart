@@ -342,6 +342,10 @@ class _ImportNotesState extends State<ImportNotes> {
 
   ImportView _list() => ImportView(title: 'Import notes', body: _appList());
 
+  static String _partsLeft(List<String> parts) =>
+      '${_names(parts)} of Apple’s copy, which you didn’t choose: go back '
+      'and choose every part';
+
   String _fetching(ImportApp app) =>
       app == ImportApp.appleCopy ? 'downloading' : 'exporting';
 
@@ -532,6 +536,11 @@ class _ImportNotesState extends State<ImportNotes> {
           (g) => g.open + g.finished > 0 && !_session.alreadyHere(g.key),
         );
     final nothing = _session.problem == ImportProblem.nothing;
+    final parts = [
+      for (final skip in plan.read.skipped)
+        if (skip.reason == ImportSkipReason.partMissing && skip.name != null)
+          skip.name!,
+    ];
     if (nothing && app == ImportApp.microsoftTodo) {
       return ImportView(
         title: title,
@@ -572,6 +581,8 @@ class _ImportNotesState extends State<ImportNotes> {
               : 'Everything here is already in Kapy Notes',
           detail: broken
               ? 'It may have been cut off, so try ${_fetching(app)} it again.'
+              : nothing && app == ImportApp.appleCopy && parts.isNotEmpty
+              ? _partsLeft(parts)
               : nothing && app == ImportApp.appleCopy
               ? 'Apple’s copy has no notes to bring. With Advanced Data '
                     'Protection on, it can’t include them.'
@@ -877,9 +888,7 @@ class _ImportNotesState extends State<ImportNotes> {
       if (app == ImportApp.appleCopy)
         'Locked notes, tables and how your words looked, which Apple’s copy '
             'leaves out',
-      if (parts.isNotEmpty)
-        '${_names(parts)} of Apple’s copy, which you didn’t choose: go back '
-            'and choose every part',
+      if (parts.isNotEmpty) _partsLeft(parts),
       if (locked > 0)
         '$locked locked ${locked == 1 ? 'note' : 'notes'}. Unlock $them in '
             '$short and $again again to bring $them.',

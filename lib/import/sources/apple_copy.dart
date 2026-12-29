@@ -196,13 +196,21 @@ class AppleCopySource extends ImportCountingSource {
       throw ImportUnfamiliar(app);
     }
 
-    final placed = stray.where(
-      (path) => _ancestors(path).any(noteDirs.contains),
-    );
-    if (stray.length > placed.length) unfamiliar();
-    if (noteDirs.isEmpty &&
-        files.keys.any((path) => !path.toLowerCase().endsWith('.csv'))) {
-      unfamiliar();
+    // Refused only when nothing, or hardly anything, fits: a note that
+    // doesn't is named below with the files outside every note, and a part
+    // left out says so instead.
+    final unplaced = {
+      for (final path in stray)
+        if (!_ancestors(path).any(noteDirs.contains)) _parentOf(path),
+    }.length;
+    final partLeft =
+        (partsOf > 1 && parts.length < partsOf) || cutOff.isNotEmpty;
+    if (!partLeft) {
+      if (unplaced > noteDirs.length) unfamiliar();
+      if (noteDirs.isEmpty &&
+          files.keys.any((path) => !path.toLowerCase().endsWith('.csv'))) {
+        unfamiliar();
+      }
     }
 
     final within = <String, List<String>>{};
@@ -210,7 +218,7 @@ class AppleCopySource extends ImportCountingSource {
       final dir = _ancestors(path).where(noteDirs.contains).firstOrNull;
       if (dir != null) {
         within.putIfAbsent(dir, () => []).add(path);
-      } else if (!path.toLowerCase().endsWith('.csv')) {
+      } else if (!partLeft && !path.toLowerCase().endsWith('.csv')) {
         skipped.add(
           ImportSkip(ImportSkipReason.unreadable, name: _leafOf(path)),
         );

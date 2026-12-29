@@ -972,6 +972,23 @@ void main() {
       expect(notes.allNotes, isEmpty);
     });
 
+    testWidgets('a part with nothing but pictures asks for every part', (
+      tester,
+    ) async {
+      final path = copy('iCloud Notes Part 2 of 2.zip', {
+        'iCloud Notes Part 2 of 2/Travel/Rome/Attachments/Forum.jpg': 'x',
+      });
+      await chooseCopy(tester, [path]);
+      expect(find.text('Nothing to import here'), findsOneWidget);
+      expect(
+        find.text(
+          'Part 1 of 2 of Apple’s copy, which you didn’t choose: go back and '
+          'choose every part',
+        ),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('another part of Apple’s copy says which file to choose', (
       tester,
     ) async {

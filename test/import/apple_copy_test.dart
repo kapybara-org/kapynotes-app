@@ -473,20 +473,6 @@ void main() {
         },
       ),
       (
-        'words at the top of the copy',
-        {
-          'iCloud Notes/Read me.txt': 'About this copy',
-          'iCloud Notes/Notes/Paint/Paint.txt': 'Paint\nThe shed',
-        },
-      ),
-      (
-        'words beside the notes’ folders',
-        {
-          'iCloud Notes/Notes/Bills.txt': 'Bills\nWater',
-          'iCloud Notes/Notes/Paint/Paint.txt': 'Paint\nThe shed',
-        },
-      ),
-      (
         'notes kept as something other than text',
         {
           'iCloud Notes/Notes Details.csv': _details([
@@ -511,6 +497,61 @@ void main() {
         );
       });
     }
+  });
+
+  group('one thing that doesn’t fit is named and the rest come', () {
+    for (final (what, files, left) in [
+      (
+        'words at the top of the copy',
+        {'iCloud Notes/Read me.txt': 'About this copy'},
+        ['Read me.txt'],
+      ),
+      (
+        'words beside the notes’ folders',
+        {'iCloud Notes/Notes/Bills.txt': 'Bills\nWater'},
+        ['Bills.txt'],
+      ),
+      (
+        'a note whose words aren’t named for it, with words attached',
+        {
+          'iCloud Notes/Notes/Trip to the c/Trip to the coast.txt': 'Trip',
+          'iCloud Notes/Notes/Trip to the c/Packing.txt': 'Socks',
+        },
+        ['Packing.txt', 'Trip to the coast.txt'],
+      ),
+    ]) {
+      test(what, () async {
+        final read = await source.read([
+          _zip('iCloud Notes.zip', {
+            ...files,
+            'iCloud Notes/Notes/Paint/Paint.txt': 'Paint\nThe shed',
+          }),
+        ]);
+        expect(read.notes.single.content.text, 'Paint\nThe shed');
+        expect(
+          [for (final s in read.skipped) (s.reason, s.name)],
+          unorderedEquals([
+            for (final name in left) (ImportSkipReason.unreadable, name),
+          ]),
+        );
+        await read.cleanUp?.call();
+      });
+    }
+  });
+
+  test('a part with only pictures in it asks for every part', () async {
+    final read = await source.read([
+      _zip('iCloud Notes Part 2 of 2.zip', {
+        'iCloud Notes Part 2 of 2/Travel/Rome/Attachments/Forum.jpg': _png,
+      }),
+    ]);
+    expect(read.notes, isEmpty);
+    expect(
+      [for (final s in read.skipped) (s.reason, s.name)],
+      [(ImportSkipReason.partMissing, 'Part 1 of 2')],
+      reason: 'its picture belongs to a note in the part left out',
+    );
+    await read.cleanUp?.call();
   });
 
   test('notes Apple’s table lists that no folder brings are counted', () async {
