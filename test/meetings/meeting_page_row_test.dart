@@ -215,7 +215,7 @@ void main() {
   /// A call that starts, which Settings says to record by itself.
   Future<void> callStarts(WidgetTester tester, _Audio audio) async {
     audio.startCall(_zoom);
-    await until(tester, () => audio.capturing);
+    await until(tester, () => recorder(tester).value is InProgress);
     await settle(tester);
   }
 
@@ -327,6 +327,8 @@ void main() {
 
       await tester.tap(inTop('Stop'));
       await until(tester, () => audio.calledLog.contains('stop'));
+      // The recording is put away on disk before the row goes.
+      await until(tester, () => top.evaluate().isEmpty);
       await settle(tester);
       expect(top, findsNothing, reason: 'nothing after it');
       expect(tester.takeException(), isNull);
@@ -349,10 +351,11 @@ void main() {
             .prefs
             .controlIsNotification =
         true;
+    await until(tester, () => top.evaluate().isNotEmpty);
     await settle(tester);
     expect(inTop('Stop'), findsOneWidget);
     await tester.tap(inTop('Stop and delete'));
-    await until(tester, () => recorder(tester).value is! InProgress);
+    await until(tester, () => top.evaluate().isEmpty);
     await settle(tester);
     expect(top, findsNothing);
     await quit(tester);
@@ -378,7 +381,7 @@ void main() {
     unawaited(
       tester.widget<HomePage>(find.byType(HomePage)).meetingControl!.record(),
     );
-    await until(tester, () => audio.capturing);
+    await until(tester, () => top.evaluate().isNotEmpty);
     await settle(tester);
     await tester.tap(
       find.descendant(
@@ -386,6 +389,7 @@ void main() {
         matching: find.byKey(const ValueKey('note-meeting-off-the-record')),
       ),
     );
+    await until(tester, () => find.byTooltip('Resume').evaluate().isNotEmpty);
     await settle(tester);
     expect(
       find.descendant(
@@ -444,7 +448,10 @@ void main() {
     final audio = await launch(tester, platform: TargetPlatform.windows);
     expect(line, findsOneWidget);
     await tester.tap(besideLine('note-meeting-record'));
-    await until(tester, () => audio.capturing);
+    await until(
+      tester,
+      () => besideLine('note-meeting-stop').evaluate().isNotEmpty,
+    );
     await settle(tester);
     expect(besideLine('note-meeting-stop'), findsOneWidget);
     expect(top, findsNothing, reason: 'its own note shows it');
@@ -483,7 +490,10 @@ void main() {
       size: const Size(400, 700),
     );
     await tester.tap(besideLine('note-meeting-record'));
-    await until(tester, () => audio.capturing);
+    await until(
+      tester,
+      () => besideLine('note-meeting-stop').evaluate().isNotEmpty,
+    );
     await settle(tester);
     expect(tester.takeException(), isNull);
     final words = find.descendant(of: line, matching: find.byType(Text));
@@ -523,6 +533,8 @@ void main() {
 
     await tester.tap(inTop('Stop'));
     await until(tester, () => audio.calledLog.contains('stop'));
+    // The recording is put away on disk before the row goes.
+    await until(tester, () => top.evaluate().isEmpty);
     await settle(tester);
     expect(top, findsNothing);
     expect(besideLine('note-meeting-record'), findsOneWidget);
@@ -546,7 +558,10 @@ void main() {
     await tester.tap(find.text('Private sync').last);
     await settle(tester);
     await tester.tap(besideLine('note-meeting-record'));
-    await until(tester, () => audio.capturing);
+    await until(
+      tester,
+      () => besideLine('note-meeting-stop').evaluate().isNotEmpty,
+    );
     await settle(tester);
     expect(besideLine('note-meeting-stop'), findsOneWidget);
     expect(top, findsNothing);
