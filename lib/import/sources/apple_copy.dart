@@ -271,7 +271,7 @@ class AppleCopySource extends ImportCountingSource {
     final missing =
         rows.where((row) => !row.claimed && !row.deleted).length -
         found.where((note) => note.row == null).length;
-    if (missing > 0 && partsOf <= 1) {
+    if (missing > 0 && !partLeft) {
       for (var i = 0; i < missing; i++) {
         skipped.add(const ImportSkip(ImportSkipReason.unreadable));
       }

@@ -583,6 +583,39 @@ void main() {
     await read.cleanUp?.call();
   });
 
+  test('a whole two-part copy counts table notes no folder brings', () async {
+    final dir = _temp();
+    final read = await source.read([
+      _zip('iCloud Notes Part 1 of 2.zip', {
+        'iCloud Notes Part 1 of 2/Notes Details.csv': _details([
+          for (final title in ['Paint', 'Bills', 'Trip'])
+            [
+              title,
+              '01-31-2025 10:11:12',
+              '01-31-2025 10:11:12',
+              'false',
+              'false',
+              'false',
+              '',
+            ],
+        ]),
+        'iCloud Notes Part 1 of 2/Notes/Paint/Paint.txt': 'Paint\nThe shed',
+      }, dir: dir),
+      _zip('iCloud Notes Part 2 of 2.zip', {
+        'iCloud Notes Part 2 of 2/Notes/Paint/Attachments/Forum.jpg': _png,
+      }, dir: dir),
+    ]);
+    expect(read.notes, hasLength(1));
+    expect(
+      [for (final s in read.skipped) (s.reason, s.name)],
+      [
+        (ImportSkipReason.unreadable, null),
+        (ImportSkipReason.unreadable, null),
+      ],
+    );
+    await read.cleanUp?.call();
+  });
+
   test('a file outside every note is named as left out', () async {
     final read = await source.read([
       _zip('iCloud Notes.zip', {
