@@ -819,7 +819,7 @@ void main() {
           .last,
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Sharing'));
+    await tester.tap(find.text('Share'));
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 100)),
     );
@@ -1100,7 +1100,7 @@ void main() {
     await tester.pumpAndSettle();
     Finder item(String value) => find.byKey(ValueKey('page-more-$value'));
     expect(
-      find.descendant(of: item('share'), matching: find.text('Sharing')),
+      find.descendant(of: item('share'), matching: find.text('Share')),
       findsOneWidget,
     );
     expect(
@@ -1122,15 +1122,15 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
   });
 
-  testWidgets('beside a window, More leads with Manage sharing on a note you '
-      'share, and with Share note on one you keep to yourself', (tester) async {
+  testWidgets('beside a window, More leads with one Share, on a note you '
+      'share and on one you keep to yourself', (tester) async {
     await signIn(tester);
     await shareWithPriya(tester);
     await pumpApp(tester, phone: false);
     await openTab(tester, SidebarTab.mine, phone: false);
     for (final (title, label) in [
-      ('Trip budget', 'Manage sharing'),
-      ('Bank details', 'Share note'),
+      ('Trip budget', 'Share'),
+      ('Bank details', 'Share'),
     ]) {
       await tester.tap(
         find

@@ -142,8 +142,9 @@ void main() {
           find.byKey(const ValueKey('share-email')),
           bob.email,
         );
+        await tester.pumpAndSettle();
         await tester.runAsync(() async {
-          await tester.tap(find.byKey(const ValueKey('share-submit-Share')));
+          await tester.tap(find.byKey(const ValueKey('share-submit-Invite')));
           await Future<void>.delayed(const Duration(milliseconds: 200));
         });
         await tester.pumpAndSettle();
@@ -193,8 +194,9 @@ void main() {
         find.byKey(const ValueKey('share-email')),
         bob.email,
       );
+      await tester.pumpAndSettle();
       await tester.runAsync(() async {
-        await tester.tap(find.byKey(const ValueKey('share-submit-Share')));
+        await tester.tap(find.byKey(const ValueKey('share-submit-Invite')));
         await Future<void>.delayed(const Duration(milliseconds: 200));
       });
       await tester.pumpAndSettle();

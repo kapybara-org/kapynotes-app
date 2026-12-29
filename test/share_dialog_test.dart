@@ -125,7 +125,7 @@ void main() {
   /// needs.
   Future<void> share(WidgetTester tester) async {
     await tester.runAsync(() async {
-      await tester.tap(find.byKey(const ValueKey('share-submit-Share')));
+      await tester.tap(find.byKey(const ValueKey('share-submit-Invite')));
       await Future<void>.delayed(const Duration(milliseconds: 300));
     });
     await tester.pumpAndSettle();
@@ -142,26 +142,26 @@ void main() {
 
     await openSheet(tester, note, alice);
 
-    // Nothing has ever been shared from this account, so the three promises
-    // are shown, and the access is chosen before an address is typed.
-    expect(find.byKey(const ValueKey('share-first-use')), findsOneWidget);
-    expect(find.textContaining('Not even Kapy can'), findsOneWidget);
-    expect(segment('Can edit'), findsOneWidget);
-    expect(segment('Can view'), findsOneWidget);
+    // The field first; the access and the one button wait until somebody
+    // is in it.
     expect(find.byKey(const ValueKey('share-email')), findsOneWidget);
+    expect(find.byKey(const ValueKey('share-role')), findsNothing);
+    expect(find.byKey(const ValueKey('share-submit-Invite')), findsNothing);
     // A private note is nobody else's yet.
     expect(find.text('People with access'), findsNothing);
-
-    await tester.tap(find.byKey(const ValueKey('share-submit-Share')));
-    await tester.pumpAndSettle();
-    expect(find.text("Add someone's email first."), findsOneWidget);
 
     await tester.enterText(
       find.byKey(const ValueKey('share-email')),
       bob.email,
     );
-    await tester.tap(segment('Can view'));
     await tester.pumpAndSettle();
+    // Can view first, and chosen unless changed.
+    expect(segment('Can view'), findsOneWidget);
+    expect(segment('Can edit'), findsOneWidget);
+    expect(
+      tester.getTopLeft(segment('Can view')).dx,
+      lessThan(tester.getTopLeft(segment('Can edit')).dx),
+    );
     await share(tester);
 
     expect(alice.notes.byId(note.id)!.isShared, isTrue);
@@ -177,7 +177,6 @@ void main() {
     );
     // Now a shared note: who is on it, and the invitation still waiting.
     expect(find.text('Owner'), findsOneWidget);
-    expect(find.byKey(const ValueKey('share-first-use')), findsNothing);
     expect(
       find.byKey(ValueKey('invite-row-${server.outbox.single.token}')),
       findsOneWidget,
@@ -2590,9 +2589,8 @@ void main() {
           spaceId = space.id;
         });
 
-    testWidgets('is one switch, and copies the link it turns on', (
-      tester,
-    ) async {
+    testWidgets('is one row: Copy link makes the link on that press and '
+        'copies it, and Switch off asks first', (tester) async {
       await sharedWithBob(tester);
       final copied = captureClipboard(tester);
       final send = FakeSend();
@@ -2606,10 +2604,13 @@ void main() {
         joining: joining,
       );
       await tester.pumpAndSettle();
-      expect(find.textContaining('Off · Turn on'), findsOneWidget);
+      // Opening the sheet makes nothing.
+      expect(send.calls.where((call) => call.$1 == 'PUT'), isEmpty);
+      expect(find.text('Anyone with the link can view'), findsOneWidget);
+      expect(find.byKey(const ValueKey('share-link-off')), findsNothing);
 
       await tester.runAsync(() async {
-        await tester.tap(find.byKey(const ValueKey('share-link-switch')));
+        await tester.tap(find.byKey(const ValueKey('share-link-copy')));
         await Future<void>.delayed(const Duration(milliseconds: 400));
       });
       await tester.pumpAndSettle();
@@ -2618,15 +2619,34 @@ void main() {
       expect(made.$3, {'role': 'viewer', 'approval': false});
       expect(copied.single, 'https://kapynotes.com/space/tok-1');
       expect(find.textContaining('Link copied'), findsOneWidget);
-      expect(find.byKey(const ValueKey('share-link-copy')), findsOneWidget);
 
+      // A second Copy link copies the same link, and makes nothing new.
       await tester.runAsync(() async {
-        await tester.tap(find.byKey(const ValueKey('share-link-switch')));
+        await tester.tap(find.byKey(const ValueKey('share-link-copy')));
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+      });
+      await tester.pumpAndSettle();
+      expect(send.calls.where((call) => call.$1 == 'PUT'), hasLength(1));
+      expect(copied, List.filled(2, 'https://kapynotes.com/space/tok-1'));
+
+      await tester.tap(find.byKey(const ValueKey('share-link-off')));
+      await tester.pumpAndSettle();
+      expect(find.text('Switch off the link?'), findsOneWidget);
+      expect(find.text('Keep it on'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('sharing-ask-cancel')));
+      await tester.pumpAndSettle();
+      expect(send.sawPath('DELETE', 'spaces/$spaceId/link'), isFalse);
+
+      await tester.tap(find.byKey(const ValueKey('share-link-off')));
+      await tester.pumpAndSettle();
+      await tester.runAsync(() async {
+        await tester.tap(find.byKey(const ValueKey('sharing-ask-ok')));
         await Future<void>.delayed(const Duration(milliseconds: 400));
       });
       await tester.pumpAndSettle();
       expect(send.sawPath('DELETE', 'spaces/$spaceId/link'), isTrue);
       expect(find.textContaining('The link is off'), findsOneWidget);
+      expect(find.byKey(const ValueKey('share-link-off')), findsNothing);
     });
 
     testWidgets('says when it opens more than this note', (tester) async {
@@ -2648,8 +2668,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Before the switch is touched, since turning it on copies the link.
-      expect(find.textContaining('Off · Turn on'), findsOneWidget);
+      // Before Copy link is pressed, since that makes the link.
       expect(copied, isEmpty);
       expect(
         find.textContaining('The link opens both notes here'),
@@ -2657,11 +2676,12 @@ void main() {
       );
 
       await tester.runAsync(() async {
-        await tester.tap(find.byKey(const ValueKey('share-link-switch')));
+        await tester.tap(find.byKey(const ValueKey('share-link-copy')));
         await Future<void>.delayed(const Duration(milliseconds: 400));
       });
       await tester.pumpAndSettle();
 
+      expect(copied, hasLength(1));
       expect(
         find.textContaining('The link opens both notes here'),
         findsOneWidget,
@@ -2695,8 +2715,8 @@ void main() {
       expect(find.byKey(const ValueKey('share-done')), findsOneWidget);
     });
 
-    testWidgets('a Free account is told sharing is part of Pro, before it '
-        'types', (tester) async {
+    testWidgets('a Free account still has the sheet, and Invite shows '
+        'what Pro adds and sends nothing', (tester) async {
       final session = FakeSession()..signIn(alice.userId);
       final billing = billingFor(
         session,
@@ -2712,11 +2732,26 @@ void main() {
       });
 
       await openSheet(tester, note, alice, billing: billing);
+      expect(find.byKey(const ValueKey('share-free')), findsNothing);
+      expect(find.byKey(const ValueKey('share-email')), findsOneWidget);
+      expect(find.byKey(const ValueKey('share-copy-text')), findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const ValueKey('share-email')),
+        bob.email,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(segment('Can edit'));
+      await tester.pumpAndSettle();
+      final sent = server.outbox.length;
+      await share(tester);
+
       expect(find.byKey(const ValueKey('share-free')), findsOneWidget);
-      expect(find.text('Sharing is part of Pro'), findsOneWidget);
+      expect(find.text('Editing together is part of Pro'), findsOneWidget);
       expect(find.textContaining('don’t need Pro'), findsOneWidget);
-      expect(find.byKey(const ValueKey('share-email')), findsNothing);
       expect(find.text('See Pro'), findsOneWidget);
+      expect(server.outbox, hasLength(sent));
+      expect(alice.notes.byId(note.id)!.isShared, isFalse);
     });
 
     testWidgets('a Free account the server lets share is not stopped', (
@@ -2759,19 +2794,16 @@ void main() {
       await openSheet(tester, note, alice);
       expect(find.byKey(const ValueKey('share-offline')), findsOneWidget);
       expect(find.textContaining('Your note is safe'), findsOneWidget);
-      await tester.enterText(
-        find.byKey(const ValueKey('share-email')),
-        bob.email,
-      );
-      await tester.pumpAndSettle();
+      // Nobody can be added while offline, so the access and Invite never
+      // come; Copy as text needs no connection and stays.
       expect(
         tester
-            .widget<FilledButton>(
-              find.byKey(const ValueKey('share-submit-Share')),
-            )
-            .onPressed,
-        isNull,
+            .widget<TextField>(find.byKey(const ValueKey('share-email')))
+            .enabled,
+        isFalse,
       );
+      expect(find.byKey(const ValueKey('share-submit-Invite')), findsNothing);
+      expect(find.byKey(const ValueKey('share-copy-text')), findsOneWidget);
     });
 
     testWidgets('a failure is said in the sheet, keeping what was typed and '
@@ -3072,11 +3104,16 @@ void main() {
           () => Future<void>.delayed(const Duration(milliseconds: 50)),
         );
         await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const ValueKey('share-email')),
+          'dan@example.com',
+        );
+        await tester.pumpAndSettle();
         final palette = tester.element(find.byType(BottomSheet)).palette;
 
         final share = tester
             .widget<FilledButton>(
-              find.byKey(const ValueKey('share-submit-Share')),
+              find.byKey(const ValueKey('share-submit-Invite')),
             )
             .style!;
         expect(
@@ -3101,22 +3138,27 @@ void main() {
       });
       await openSheet(tester, note, alice, joining: joiningOver(FakeSend()));
       final palette = tester.element(find.byType(BottomSheet)).palette;
+      await tester.enterText(
+        find.byKey(const ValueKey('share-email')),
+        'dan@example.com',
+      );
+      await tester.pumpAndSettle();
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
 
-      final field = find.byKey(const ValueKey('share-email'));
-      final decoration = tester.widget<TextField>(field).decoration!;
+      final field = find.byKey(const ValueKey('share-who'));
+      final box = tester.widget<Container>(field).decoration! as BoxDecoration;
       expect(tester.getSize(field).height, 44);
       expect(
         tester.getTopLeft(find.byKey(const ValueKey('share-role'))).dy -
             tester.getBottomLeft(field).dy,
         12,
       );
-      expect(decoration.fillColor, palette.textPrimary.withValues(alpha: 0.04));
+      expect(box.color, palette.textPrimary.withValues(alpha: 0.04));
       expect(
-        WidgetStateProperty.resolveAs<InputBorder>(
-          decoration.border!,
-          const {},
-        ).borderSide,
-        BorderSide.none,
+        (box.border! as Border).top.color,
+        Colors.transparent,
+        reason: 'no edge until it has focus',
       );
 
       Color? fill(String key) => tester
@@ -3128,22 +3170,23 @@ void main() {
         tester.getSize(find.byKey(const ValueKey('share-role'))).height,
         36,
       );
-      expect(
-        fill('share-role-member'),
-        palette.textPrimary.withValues(alpha: 0.07),
-      );
-      expect(fill('share-role-viewer'), isNull);
-      await tester.tap(segment('Can view'));
-      await tester.pumpAndSettle();
+      // Can view is chosen until it's changed.
       expect(
         fill('share-role-viewer'),
         palette.textPrimary.withValues(alpha: 0.07),
       );
       expect(fill('share-role-member'), isNull);
+      await tester.tap(segment('Can edit'));
+      await tester.pumpAndSettle();
+      expect(
+        fill('share-role-member'),
+        palette.textPrimary.withValues(alpha: 0.07),
+      );
+      expect(fill('share-role-viewer'), isNull);
 
       final share = tester
           .widget<FilledButton>(
-            find.byKey(const ValueKey('share-submit-Share')),
+            find.byKey(const ValueKey('share-submit-Invite')),
           )
           .style!;
       expect(
@@ -3179,15 +3222,17 @@ void main() {
     final palette = tester
         .element(find.byKey(const ValueKey('share-dialog')))
         .palette;
-    expect(
-      tester.getSize(find.byKey(const ValueKey('share-email'))).height,
-      32,
+    await tester.enterText(
+      find.byKey(const ValueKey('share-email')),
+      'dan@example.com',
     );
+    await tester.pumpAndSettle();
+    expect(tester.getSize(find.byKey(const ValueKey('share-who'))).height, 32);
     expect(tester.getSize(find.byKey(const ValueKey('share-role'))).height, 28);
     expect(
       tester
           .widget<FilledButton>(
-            find.byKey(const ValueKey('share-submit-Share')),
+            find.byKey(const ValueKey('share-submit-Invite')),
           )
           .style!
           .backgroundColor!
@@ -3204,7 +3249,7 @@ void main() {
   });
 
   testWidgets('on a Mac the dialog sits 150 from the top with 20 corners, its '
-      'field is filled to 32 and the link switch is a 30 × 18 slot', (
+      'field is filled to 32 and the link is a row with Copy link', (
     tester,
   ) async {
     late Note note;
@@ -3227,28 +3272,21 @@ void main() {
             as RoundedRectangleBorder;
     expect(shape.borderRadius, BorderRadius.circular(20));
     expect(shape.side, BorderSide.none);
+    expect(tester.getSize(find.byKey(const ValueKey('share-who'))).height, 32);
     expect(
-      tester
-          .getSize(
-            find.descendant(
-              of: find.byKey(const ValueKey('share-email')),
-              matching: find.byType(InputDecorator),
-            ),
-          )
-          .height,
-      32,
-    );
-    expect(
-      tester.getSize(
-        find.descendant(
-          of: find.byKey(const ValueKey('share-link-switch')),
-          matching: find.byType(AnimatedContainer),
-        ),
+      find.descendant(
+        of: find.byKey(const ValueKey('share-link')),
+        matching: find.byKey(const ValueKey('share-link-copy')),
       ),
-      const Size(30, 18),
+      findsOneWidget,
     );
+    await tester.enterText(
+      find.byKey(const ValueKey('share-email')),
+      'dan@example.com',
+    );
+    await tester.pumpAndSettle();
     final share = tester.widget<FilledButton>(
-      find.byKey(const ValueKey('share-submit-Share')),
+      find.byKey(const ValueKey('share-submit-Invite')),
     );
     expect(share.style!.textStyle!.resolve({})!.fontWeight, FontWeight.w400);
   });
@@ -3360,14 +3398,37 @@ void main() {
     testWidgets('walks from the email field through the people it suggests '
         'to the rest of the dialog', (tester) async {
       await openSheet(tester, await afterSharingWithBobAndCarol(tester), alice);
-      expect(await tab(tester, 9), [
+      expect(await tab(tester, 7), [
         'share-dialog-close',
         'share-email',
         'share-suggest-${bob.email}',
         'share-suggest-${carol.email}',
-        'share-role-member',
+        'share-copy-text',
+        'share-done',
+        'share-dialog-close',
+      ]);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+    testWidgets('with somebody in the field, walks through Can view, Can edit '
+        'and Invite before the rest', (tester) async {
+      late Note note;
+      await tester.runAsync(() async {
+        await alice.boot();
+        note = alice.notes.create(body: 'Holiday budget');
+        await alice.sync.syncNow();
+      });
+      await openSheet(tester, note, alice);
+      await tester.enterText(
+        find.byKey(const ValueKey('share-email')),
+        'dan@example.com',
+      );
+      await tester.pumpAndSettle();
+      expect(focused(), 'share-email');
+      expect(await tab(tester, 6), [
         'share-role-viewer',
-        'share-submit-Share',
+        'share-role-member',
+        'share-submit-Invite',
+        'share-copy-text',
         'share-done',
         'share-dialog-close',
       ]);
@@ -3382,12 +3443,10 @@ void main() {
         await alice.sync.syncNow();
       });
       await openSheet(tester, note, alice);
-      expect(await tab(tester, 7), [
+      expect(await tab(tester, 5), [
         'share-dialog-close',
         'share-email',
-        'share-role-member',
-        'share-role-viewer',
-        'share-submit-Share',
+        'share-copy-text',
         'share-done',
         'share-dialog-close',
       ]);
@@ -3403,10 +3462,10 @@ void main() {
         'share-email',
         'share-dialog-close',
         'share-done',
-        'share-submit-Share',
-        'share-role-viewer',
-        'share-role-member',
+        'share-copy-text',
         'share-email',
+        'share-dialog-close',
+        'share-done',
       ]);
     }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
@@ -3427,7 +3486,7 @@ void main() {
         expect(carolRow, findsOneWidget);
       }
       await tab(tester, 1);
-      expect(focused(), 'share-role-member');
+      expect(focused(), 'share-copy-text');
       expect(
         tester
             .widget<TextField>(find.byKey(const ValueKey('share-email')))
@@ -3513,11 +3572,14 @@ void main() {
       final palette = tester.element(dialog).palette;
       expect(tester.getSize(dialog).width, 480);
       if (device == alice) {
+        await tester.enterText(
+          find.byKey(const ValueKey('share-email')),
+          'dan@example.com',
+        );
+        await tester.pumpAndSettle();
         expect(
           tester.getTopLeft(find.byKey(const ValueKey('share-role'))).dy -
-              tester
-                  .getBottomLeft(find.byKey(const ValueKey('share-email')))
-                  .dy,
+              tester.getBottomLeft(find.byKey(const ValueKey('share-who'))).dy,
           10,
         );
       }
@@ -3879,11 +3941,13 @@ void main() {
       // Right-click still reaches it without opening the note first.
       await tester.tap(find.text('Shared'), buttons: kSecondaryButton);
       await tester.pumpAndSettle();
-      expect(find.text('Manage sharing'), findsOneWidget);
+      // One Share, whether the note is shared yet or not.
+      expect(find.text('Share'), findsOneWidget);
+      expect(find.text('Manage sharing'), findsNothing);
 
       // Share's one icon, as everywhere else, rather than the Shared mark.
       final line = find.ancestor(
-        of: find.text('Manage sharing'),
+        of: find.text('Share'),
         matching: find.byType(KapyMenuActionRow),
       );
       expect(

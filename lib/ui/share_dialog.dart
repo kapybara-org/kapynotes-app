@@ -967,7 +967,8 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
             onChanged: (value) => setState(() => _audience = value),
           ),
         ],
-        SizedBox(height: widget.asSheet ? 12 : 10),
+        // A phone's Share keeps a padded tap target, which adds 6 above.
+        SizedBox(height: widget.asSheet ? 6 : 10),
         _AccessAndShare(
           role: _role,
           enabled: enabled,
@@ -2426,17 +2427,10 @@ class _EmailField extends StatelessWidget {
 /// Who someone new may be: Can edit or Can view, side by side on one quiet
 /// track, the chosen side lifted a little.
 class _AccessSegments extends StatelessWidget {
-  const _AccessSegments({
-    required this.role,
-    required this.onRole,
-    this.stretch = false,
-  });
+  const _AccessSegments({required this.role, required this.onRole});
 
   final SpaceRole role;
   final ValueChanged<SpaceRole>? onRole;
-
-  /// Across the sheet, each side half of it, as on a phone.
-  final bool stretch;
 
   @override
   Widget build(BuildContext context) {
@@ -2451,41 +2445,38 @@ class _AccessSegments extends StatelessWidget {
         borderRadius: BorderRadius.circular(phone ? 9 : 6),
       ),
       child: Row(
-        mainAxisSize: stretch ? MainAxisSize.max : MainAxisSize.min,
+        mainAxisSize: MainAxisSize.min,
         spacing: 2,
         children: [
           for (final (value, label) in const [
             (SpaceRole.viewer, 'Can view'),
             (SpaceRole.member, 'Can edit'),
           ])
-            _expandedIf(
-              stretch,
-              Semantics(
-                selected: value == role,
-                inMutuallyExclusiveGroup: true,
-                child: TextButton(
-                  key: ValueKey('share-role-${value.name}'),
-                  onPressed: onRole == null ? null : () => onRole!(value),
-                  style: TextButton.styleFrom(
-                    backgroundColor: value == role
-                        ? palette.textPrimary.withValues(alpha: 0.07)
-                        : null,
-                    disabledBackgroundColor: value == role
-                        ? palette.textPrimary.withValues(alpha: 0.07)
-                        : null,
-                    foregroundColor: value == role
-                        ? palette.textPrimary
-                        : palette.textSecondary,
-                    minimumSize: Size(0, phone ? 32 : 24),
-                    padding: EdgeInsets.symmetric(horizontal: phone ? 12 : 10),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(phone ? 7 : 5),
-                    ),
-                    textStyle: TextRole.body.style(palette),
+            Semantics(
+              selected: value == role,
+              inMutuallyExclusiveGroup: true,
+              child: TextButton(
+                key: ValueKey('share-role-${value.name}'),
+                onPressed: onRole == null ? null : () => onRole!(value),
+                style: TextButton.styleFrom(
+                  backgroundColor: value == role
+                      ? palette.textPrimary.withValues(alpha: 0.07)
+                      : null,
+                  disabledBackgroundColor: value == role
+                      ? palette.textPrimary.withValues(alpha: 0.07)
+                      : null,
+                  foregroundColor: value == role
+                      ? palette.textPrimary
+                      : palette.textSecondary,
+                  minimumSize: Size(0, phone ? 32 : 24),
+                  padding: EdgeInsets.symmetric(horizontal: phone ? 12 : 10),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(phone ? 7 : 5),
                   ),
-                  child: Text(label),
+                  textStyle: TextRole.body.style(palette),
                 ),
+                child: Text(label),
               ),
             ),
         ],
@@ -2493,9 +2484,6 @@ class _AccessSegments extends StatelessWidget {
     );
   }
 }
-
-Widget _expandedIf(bool expand, Widget child) =>
-    expand ? Expanded(child: child) : child;
 
 class _SuggestionRow extends StatelessWidget {
   const _SuggestionRow({super.key, required this.person, required this.onTap});
@@ -2711,17 +2699,42 @@ class _AccessAndShare extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     final phone = _OnPhone.of(context);
-    final segments = _AccessSegments(
-      role: role,
-      onRole: enabled ? onRole : null,
-      stretch: phone,
-    );
-    final button = TonalButton(
-      key: ValueKey('share-submit-$action'),
-      onPressed: enabled ? onShare : null,
-      icon: KapyIcons.userAddOutlined,
-      label: busy ? 'Sharing…' : action,
+    final buttons = Row(
+      children: [
+        _AccessSegments(role: role, onRole: enabled ? onRole : null),
+        const Spacer(),
+        FilledButton(
+          key: ValueKey('share-submit-$action'),
+          onPressed: enabled ? onShare : null,
+          style: FilledButton.styleFrom(
+            backgroundColor: phone
+                ? palette.accentText.withValues(alpha: KapyTheme.tintChip)
+                : palette.textPrimary.withValues(alpha: 0.06),
+            foregroundColor: palette.accentText,
+            disabledBackgroundColor: palette.textPrimary.withValues(
+              alpha: 0.04,
+            ),
+            disabledForegroundColor: palette.textTertiary,
+            minimumSize: Size(0, phone ? 36 : 28),
+            padding: EdgeInsets.symmetric(horizontal: phone ? 16 : 12),
+            tapTargetSize: phone
+                ? MaterialTapTargetSize.padded
+                : MaterialTapTargetSize.shrinkWrap,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(phone ? 9 : 6),
+            ),
+            textStyle: chromeStyle(
+              size: phone ? 15 : 13,
+              line: phone ? 20 : 18,
+              weight: phone ? AppWeight.semibold : AppWeight.regular,
+              color: palette.accentText,
+            ),
+          ),
+          child: Text(busy ? 'Sharing…' : action),
+        ),
+      ],
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2730,12 +2743,7 @@ class _AccessAndShare extends StatelessWidget {
           field,
           SizedBox(height: phone ? 6 : 10),
         ],
-        if (phone) ...[
-          segments,
-          const SizedBox(height: 10),
-          button,
-        ] else
-          Row(children: [segments, const Spacer(), button]),
+        buttons,
       ],
     );
   }
@@ -2804,7 +2812,7 @@ class _WhoField extends StatelessWidget {
           constraints: BoxConstraints(minHeight: phone ? 44 : 32),
           padding: EdgeInsets.symmetric(
             horizontal: chips.isEmpty ? (phone ? 12 : 10) : 4,
-            vertical: chips.isEmpty ? (phone ? 6 : 4) : 4,
+            vertical: chips.isEmpty ? (phone ? 5 : 3) : 3,
           ),
           decoration: BoxDecoration(
             color: palette.textPrimary.withValues(alpha: 0.04),
@@ -3071,7 +3079,7 @@ class _LinkRow extends StatelessWidget {
             label: 'Copy link',
           ),
         ),
-        if (opensMore case final opensMore? when link != null)
+        if (opensMore case final opensMore?)
           Padding(
             padding: EdgeInsets.only(top: phone ? 2 : 4),
             child: Row(

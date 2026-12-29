@@ -398,7 +398,7 @@ void main() {
       );
       expect(segment('Can edit'), findsOneWidget);
       expect(segment('Can view'), findsOneWidget);
-      expect(find.byKey(const ValueKey('share-submit-Share')), findsOneWidget);
+      expect(find.byKey(const ValueKey('share-submit-Invite')), findsOneWidget);
       expect(find.byKey(const ValueKey('share-link')), findsOneWidget);
       expect(find.textContaining('Off · Turn on'), findsOneWidget);
       expect(memberRow('user-2'), findsOneWidget);
