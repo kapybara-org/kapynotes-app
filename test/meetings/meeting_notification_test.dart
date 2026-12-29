@@ -271,7 +271,7 @@ void main() {
                   const ControlAsking(_zoom, null, recordedOnly: true),
                 )!
                 .body,
-            'recorded on this computer',
+            'Recorded on this computer',
             reason: 'nothing written down at all: no language to blame',
           );
           const started = ControlStarted(

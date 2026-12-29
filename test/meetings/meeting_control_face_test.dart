@@ -205,7 +205,7 @@ void main() {
     recorder.value = const Asked(_zoom);
     await pump(tester);
     await flow(tester);
-    expect(whole(tester, 'on this Mac'), 'recorded on this Mac');
+    expect(whole(tester, 'on this Mac'), 'Recorded on this Mac');
     expect(find.textContaining('written down on'), findsNothing);
     expect(find.textContaining('can’t write'), findsNothing);
     expect(find.byKey(const ValueKey('meeting-change-language')), findsNothing);
