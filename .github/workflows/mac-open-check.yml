@@ -1188,7 +1188,7 @@ jobs:
           step "5. Leave the call: the recording must stop by itself"
           echo "leave: $(rig zoom/leave)"; l0=$(date +%s); stopped=""
           after() { for t in 'kept in a note' 'Writing' 'written down' 'ready'; do r=$(ax find "$t" 2>/dev/null) && { echo "$r"; return 0; }; done; return 1; }
-          for i in $(seq 1 40); do face=$(after) && { stopped=$(( $(date +%s) - l0 )); echo "   control: $face"; break; }; sleep 1; done
+          for i in $(seq 1 40); do pgrep -x "$exe" >/dev/null || { echo "meeting: Kapy Notes QUIT $(( $(date +%s) - l0 )) s after Leave began" | tee -a "$GITHUB_STEP_SUMMARY"; shot m9b-quit; break; }; face=$(after) && { stopped=$(( $(date +%s) - l0 )); echo "   control: $face"; break; }; sleep 1; done
           pic m9-after-leave
           echo "meeting: stopped by itself: $([ -n "$stopped" ] && echo "yes, ${stopped} s after Leave" || echo 'NO, still recording 40 s after Leave')" | tee -a "$GITHUB_STEP_SUMMARY"
           [ -z "$stopped" ] && { ax xpress Stop; sleep 3; }
@@ -1226,6 +1226,10 @@ jobs:
           if ax xpress Play >/dev/null || ax press Play >/dev/null; then sleep 3; pic m13-playing; echo "meeting: Play beside the note: $(ax exact Pause >/dev/null && echo 'playing (Pause shown)' || echo 'NO Pause after Play')" | tee -a "$GITHUB_STEP_SUMMARY"; ax xpress Pause >/dev/null
           else echo "meeting: NO Play beside the note" | tee -a "$GITHUB_STEP_SUMMARY"; fi
           rig zoom/quit >/dev/null; curl -s --max-time 30 http://127.0.0.1:47393/log > "$O/rig-log.txt"; pkill -x "$exe"
+          step "Crash reports and the app's log"
+          mkdir -p "$O/crash"; for d in ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports; do find "$d" -iname '*kapy*' -newermt "$start" -exec cp {} "$O/crash/" \; 2>/dev/null; done
+          ls -la "$O/crash"; for f in "$O"/crash/*; do [ -f "$f" ] && { echo "-- $f"; head -c 6000 "$f"; echo; }; done
+          within 120 log show --start "$start" --style compact --predicate 'process == "Kapy Notes" OR (eventMessage CONTAINS[c] "kapy" AND (process == "ReportCrash" OR process == "launchd"))' > "$O/app-log.txt" 2>&1; wc -l "$O/app-log.txt"; grep -iE "crash|exception|abort|terminat|signal|fault" "$O/app-log.txt" | tail -40
 
       - uses: actions/upload-artifact@v4
         if: always()
