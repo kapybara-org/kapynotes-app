@@ -3598,11 +3598,13 @@ class _MoreOut extends StatelessWidget {
   final List<_OutButton> items;
 
   void _open(BuildContext context) {
-    final button = context.findRenderObject()! as RenderBox;
+    final button = _rectOf(context)!;
     Toast.hide(true);
     showKapyContextMenu<int>(
       context: context,
-      globalPosition: button.localToGlobal(Offset(0, button.size.height + 4)),
+      globalPosition: button.bottomRight.translate(0, 4),
+      preferredGlobalBounds: Offset.zero & MediaQuery.sizeOf(context),
+      avoidGlobalBounds: button,
       items: [
         for (final (index, item) in items.indexed)
           PopupMenuItem(
