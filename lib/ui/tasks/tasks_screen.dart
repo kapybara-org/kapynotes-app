@@ -234,6 +234,9 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
   /// the page under the bar with its way back, as Calendar's does (KAP-1076).
   bool _onePage = false;
 
+  /// Whether, as last laid out, an open task takes the page.
+  bool _taken = false;
+
   /// Running from the click on a row that opened its task's Details over
   /// the page, as long as a second click would make it a double-click. One
   /// that lands on the Details as they slide in over the row edits the
@@ -254,6 +257,10 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
   bool get _composing =>
       widget.addFocus.hasFocus || _descriptionFocus.hasFocus || _picking;
   final _listFocus = NoRingFocusNode(debugLabel: 'tasks-list');
+
+  /// The keys' holder while a task takes the page, as the list is beside
+  /// it: the arrows move to the task before or after, Esc goes back.
+  final _pageFocus = NoRingFocusNode(debugLabel: 'task-page');
 
   /// Whether the list holds the keys and a key brought them there, so the
   /// open task's row shows that the arrows move from it.
@@ -415,6 +422,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
     FocusManager.instance.removeListener(_typingChanged);
     widget.controller.sheetRequest.removeListener(_takeSheetRequest);
     _listFocus.dispose();
+    _pageFocus.dispose();
     widget.addFocus.removeListener(_focusChanged);
     if (widget.words == null) _words.dispose();
     _descriptionFocus.removeListener(_focusChanged);
@@ -886,8 +894,25 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
           // list's pane too, and the page past it ([PageStart]).
           final start = PageStart.of(context);
           final room = box.maxWidth - start;
-          _onePage = onePage(context, room, was: _onePage);
+          // By the page's width once the list has settled, so the task
+          // keeps its place while the list slides.
+          _onePage = onePage(
+            context,
+            box.maxWidth - PageStart.settledOf(context),
+            was: _onePage,
+          );
           final taken = _onePage && box.hasBoundedHeight;
+          final keysTaken = taken && details != null;
+          if (keysTaken != _taken) {
+            _taken = keysTaken;
+            // The keys go over with the task, and back with it.
+            if (_listFocus.hasFocus || _pageFocus.hasFocus) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (!mounted) return;
+                (keysTaken ? _pageFocus : _listFocus).requestFocus();
+              });
+            }
+          }
           final noteAsked =
               panel != null &&
               note != null &&
@@ -1066,7 +1091,8 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
       _sheetIndex = _open(_tasks.read()).indexWhere((row) => row.id == item.id);
       _keysOnList = FocusRing.byKey;
     });
-    _listFocus.requestFocus();
+    // The keys go with the task where it takes the page.
+    (_onePage ? _pageFocus : _listFocus).requestFocus();
   }
 
   /// [item]'s pane over the page in a page of one column: the editor
@@ -1082,8 +1108,9 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
 
     return CallbackShortcuts(
       bindings: {const SingleActivator(LogicalKeyboardKey.escape): back},
-      child: FocusScope(
-        autofocus: true,
+      child: Focus(
+        focusNode: _pageFocus,
+        onKeyEvent: _pageKey,
         child: Align(
           alignment: Alignment.topLeft,
           child: ConstrainedBox(
@@ -1156,6 +1183,19 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
     );
   }
 
+  /// The arrows and Space on the task that takes the page, as on the list
+  /// beside it; Esc goes back through the pane's way back.
+  KeyEventResult _pageKey(FocusNode node, KeyEvent event) {
+    if (!node.hasPrimaryFocus ||
+        event is! KeyDownEvent ||
+        event.logicalKey == LogicalKeyboardKey.escape ||
+        event.logicalKey == LogicalKeyboardKey.enter ||
+        event.logicalKey == LogicalKeyboardKey.numpadEnter) {
+      return KeyEventResult.ignored;
+    }
+    return _taskKey(event);
+  }
+
   KeyEventResult _listKey(FocusNode node, KeyEvent event) {
     if (!_reviewing && TaskUndo.isUndoKey(event) && TaskUndo.undo()) {
       return KeyEventResult.handled;
@@ -1174,6 +1214,11 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
       return KeyEventResult.ignored;
     }
     if (!_listFocus.hasFocus) return KeyEventResult.ignored;
+    return _taskKey(event);
+  }
+
+  /// A key for the open task from the list or the task taking the page.
+  KeyEventResult _taskKey(KeyEvent event) {
     final open = _open(_tasks.read());
     if (open.isEmpty) return KeyEventResult.ignored;
     // Where the sheet's task sits now: after Space marks it done it leaves the

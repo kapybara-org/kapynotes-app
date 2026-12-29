@@ -25,6 +25,7 @@ import '../context_menu.dart';
 import '../page_taken.dart' show PageTaken, onePage;
 import '../page_toolbar.dart'
     show ActionsRoom, ToolbarActionsRoom, ToolbarCrumb;
+import '../split_view.dart' show PageStart;
 
 /// What can be dragged on the page: a task or a note, never a meeting,
 /// which stays where its calendar puts it.
@@ -720,11 +721,33 @@ class _OneColumnState extends State<_OneColumn> {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
-      _narrow = onePage(context, box.maxWidth, was: _narrow);
+      // By the page's width once the list has settled, as the row decides
+      // ([calendarFitWeek]), so nothing changes while the list slides.
+      final settled =
+          box.maxWidth + PageStart.of(context) - PageStart.settledOf(context);
+      _narrow = onePage(context, settled, was: _narrow);
       return widget.builder(context, _narrow);
     },
   );
 }
+
+/// Settles, as the Calendar's row is laid out above the page, whether Week
+/// shows three days, so the row names it right from the first frame and
+/// the page, laid out after it, agrees: on a computer, where the page once
+/// the list has settled is one column ([onePage]). [rowWidth] is the row's,
+/// which the page under it shares.
+void calendarFitWeek(
+  BuildContext context,
+  CalendarMemory memory,
+  double rowWidth,
+) => memory.fitThreeDays(
+  AppPlatform.isDesktop &&
+      onePage(
+        context,
+        rowWidth - PageStart.settledOf(context),
+        was: memory.threeDays,
+      ),
+);
 
 class _ViewArgs {
   const _ViewArgs({

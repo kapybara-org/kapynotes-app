@@ -9981,11 +9981,18 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                     if (agenda != null) ...[
                                       if (!cramped)
                                         // The title's room follows its day
-                                        // and view.
-                                        ListenableBuilder(
-                                          listenable: _calendarMemory,
-                                          builder: (context, _) =>
-                                              _clearOfWindowButtons(
+                                        // and view, and Week's days the
+                                        // page's width.
+                                        LayoutBuilder(
+                                          builder: (context, box) {
+                                            calendarFitWeek(
+                                              context,
+                                              _calendarMemory,
+                                              box.maxWidth,
+                                            );
+                                            return ListenableBuilder(
+                                              listenable: _calendarMemory,
+                                              builder: (context, _) => _clearOfWindowButtons(
                                                 PageToolbar(
                                                   crumb: CalendarPageTitle(
                                                     memory: _calendarMemory,
@@ -10037,6 +10044,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                                   updates: widget.updates,
                                                 ),
                                               ),
+                                            );
+                                          },
                                         ),
                                       Expanded(
                                         child: PastPane(

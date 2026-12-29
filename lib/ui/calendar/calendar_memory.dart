@@ -190,6 +190,11 @@ class CalendarMemory extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Shows three days at a time in Week, or its seven again, as the row
+  /// is laid out: those who show it are laid out after it in the same
+  /// frame, so it tells no one.
+  void fitThreeDays(bool three) => _threeDays = three;
+
   /// Shows three days at a time in Week, or its seven again.
   void setThreeDays(bool three) {
     if (_threeDays == three) return;
