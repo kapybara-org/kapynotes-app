@@ -53,7 +53,7 @@ extension _KapyAiSection on _SettingsDialogState {
             'Answers come from',
             about: ai.isPro
                 ? 'Used for new chats. Each chat can switch in the panel'
-                : 'Kapy AI online is part of Pro',
+                : 'Kapy AI Cloud is part of Pro',
             keywords: [
               'Default model',
               'model',
@@ -78,7 +78,7 @@ extension _KapyAiSection on _SettingsDialogState {
           if (!ai.isPro)
             _Setting(
               'kapy-ai-see-plans',
-              'Kapy AI online comes with Pro',
+              'Kapy AI Cloud comes with Pro',
               keywords: ['Pro', 'plans', 'upgrade', 'subscribe', 'cloud'],
               control: SettingsRowButton(
                 key: const ValueKey('kapy-ai-see-plans-button'),
@@ -91,12 +91,12 @@ extension _KapyAiSection on _SettingsDialogState {
         note: switch (ai.device.status) {
           _ when ai.device.note != null => ai.device.note,
           DeviceModelStatus.unavailable =>
-            'No model on $device. Kapy AI online on Pro still answers, and so '
+            'No model on $device. Kapy AI Cloud on Pro still answers, and so '
                 'does ${apps ? 'an app or account' : 'an account'} you add.',
           _ when ai.isPro =>
-            'Kapy AI online is quickest, and Kapy keeps nothing of what it sends to answer you.',
+            'Kapy AI Cloud is quickest, and Kapy keeps nothing of what it sends to answer you.',
           _ =>
-            '${_capital(device)} answers offline. Kapy AI online is quicker '
+            '${_capital(device)} answers offline. Kapy AI Cloud is quicker '
                 'for bigger questions.',
         },
       ),
