@@ -1092,19 +1092,27 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
                 ),
               )
             : _emailing
-            ? _meetingLine(context)
+            ? switch (_meetingLine(context)) {
+                null => null,
+                final line => Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    line,
+                    if (_meetingParts != null && _changingParts)
+                      _PartsChoice(
+                        parts: _parts,
+                        enabled: enabled,
+                        onChanged: (parts) => setState(() => _parts = parts),
+                      ),
+                  ],
+                ),
+              }
             : Text(
                 'They get an email and see it in Shared.',
                 key: const ValueKey('share-line'),
                 style: TextRole.meta.inColor(context.palette.textTertiary),
               ),
       ),
-      if (_emailing && _meetingParts != null && _changingParts)
-        _PartsChoice(
-          parts: _parts,
-          enabled: enabled,
-          onChanged: (parts) => setState(() => _parts = parts),
-        ),
       if (_pageShown &&
           (widget.out.page?.guestsCut ?? false) &&
           _chips.isNotEmpty)
@@ -3923,6 +3931,9 @@ class _PartsChoice extends StatelessWidget {
       dense: true,
       contentPadding: EdgeInsets.zero,
       controlAffinity: ListTileControlAffinity.leading,
+      // The sheet's one orange is its button: the ticks are ink.
+      activeColor: palette.textPrimary,
+      checkColor: palette.surfaceBackground,
       value: on,
       onChanged: !enabled || (on && chosen == 1)
           ? null
