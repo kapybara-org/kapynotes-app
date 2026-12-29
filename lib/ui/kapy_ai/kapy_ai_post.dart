@@ -3,6 +3,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../ai/answer_markdown.dart' show plainInline;
+import '../../ai/post_text.dart';
 import '../../ai/posts.dart';
 import '../../core/theme.dart';
 import 'kapy_ai_parts.dart';
@@ -280,13 +281,19 @@ class PostNetworkChoice extends StatelessWidget {
 
 /// A post's words, as plain text: its Markdown as words, a link as its
 /// words alone, as Copy has them. Each sentence its note doesn't hold
-/// ([notInNote]) is underlined and followed by [notInNoteWords], so it is
+/// ([claimsNotInNote]) is underlined and followed by [notInNoteWords], so it is
 /// seen before the post goes anywhere; nothing is dropped or changed. The
 /// sentence's last word and the label are one piece, so the label never
 /// starts a line where it would read as the next sentence's; the post is
 /// read out whole, each label after its sentence.
 class KapyPostText extends StatelessWidget {
-  const KapyPostText(this.text, {super.key, required this.style, this.note});
+  const KapyPostText(
+    this.text, {
+    super.key,
+    required this.style,
+    this.note,
+    this.asked = '',
+  });
 
   final String text;
   final TextStyle style;
@@ -295,13 +302,17 @@ class KapyPostText extends StatelessWidget {
   /// version written by hand or a note that can't be read now.
   final String? note;
 
+  /// What the person asked for in the questions that wrote the post: a
+  /// name they asked to keep or thank passes as the note's words do.
+  final String asked;
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final words = postWordsOf(text);
     final flagged = note == null
-        ? const <PostSentence>[]
-        : notInNote(words, note!);
+        ? const <NewClaim>[]
+        : claimsNotInNote(words, '${note!}\n\n$asked');
     final mark = notInNoteColor(palette);
     final spans = <InlineSpan>[];
     final read = StringBuffer();

@@ -62,6 +62,7 @@ import 'note_actions.dart';
 import 'note_media.dart';
 import 'open_router.dart';
 import 'period_scope.dart';
+import 'post_text.dart';
 import 'posts.dart';
 import 'recording_context.dart';
 import 'recording_translation.dart';
@@ -1616,6 +1617,7 @@ class KapyAiController extends KapyAi {
   }
 
   /// [said], a post's answer, with each sentence its note doesn't hold
+  /// ([claimsNotInNote], against the note and what the person [asked])
   /// written again once by [using] ([reaskQuestion]), where that holds.
   /// Kapy AI Cloud is asked again only once its server lets the re-ask of a
   /// post through without a credit ([postReaskOnCloud]); otherwise, and
@@ -1624,12 +1626,13 @@ class KapyAiController extends KapyAi {
     String said,
     _PostAsk post,
     KapyModel using,
+    String asked,
   ) async {
     final notes = _postNotes(post.noteIds);
     final page = draftBeingWritten(said);
     if (notes == null || page == null) return said;
-    final text = _postText(notes);
-    final flagged = notInNote(page.text, text);
+    final text = '${_postText(notes)}\n\n$asked';
+    final flagged = claimsNotInNote(page.text, text);
     if (flagged.isEmpty) return said;
     if (using.kind == KapyModelKind.cloud && !postReaskOnCloud) return said;
     try {
@@ -2601,13 +2604,18 @@ class KapyAiController extends KapyAi {
     KapyEnd? end;
     Object? failure;
     final engine = _engineFor(using);
+    // Kapy AI Cloud's server takes a post's dashes out itself.
+    final dashes =
+        post != null && act == null && using.kind != KapyModelKind.cloud;
     if (act == null && engine is StreamingAnswerEngine) {
+      final pieces = engine.stream(using, request());
       (text, end, failure) = await _written(
         chat.id,
-        engine.stream(using, request()),
+        dashes ? streamWithoutDashes(pieces) : pieces,
       );
     } else {
       text = await engine.answer(using, request());
+      if (dashes) text = withoutDashes(text);
       Haptics.answerStarted();
     }
     final cloud = using.kind == KapyModelKind.cloud;
@@ -2615,7 +2623,15 @@ class KapyAiController extends KapyAi {
     final id = NotesStore.newId();
     var said = given?.kept(text) ?? text;
     if (post != null && act == null) {
-      said = await _checkedPost(said, post, using);
+      said = await _checkedPost(
+        said,
+        post,
+        using,
+        [
+          if (post.draftId case final draft?) postAskedOf(chat.messages, draft),
+          question.text,
+        ].join('\n'),
+      );
     }
     KapyAct? changed;
     if (act != null) {

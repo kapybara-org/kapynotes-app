@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/ai/post_text.dart';
 import 'package:kapy_notes/ai/posts.dart';
 import 'package:kapy_notes/data/note_attachment.dart' show VoiceTakeKind;
 
@@ -27,7 +28,7 @@ const _hindi =
     'पसंद आई। शाम को माँ के साथ चाय पी।';
 
 List<String> _flagged(String post, String note) => [
-  for (final sentence in notInNote(post, note))
+  for (final sentence in claimsNotInNote(post, note))
     post.substring(sentence.start, sentence.end),
 ];
 
@@ -45,20 +46,22 @@ void main() {
       );
     });
 
-    test('a lesson the person never said is flagged', () {
+    test('a number, a result or a feeling the person never said is flagged, '
+        'by its sentence', () {
       expect(
         _flagged(
-          'Finally shipped the new onboarding today. Good days are the ones '
-          'where the work you shipped actually gets used.',
+          'Finally shipped the new onboarding today. We signed two new '
+          'clients the same week.',
           _good,
         ),
-        [
-          'Good days are the ones where the work you shipped actually gets used.',
-        ],
+        ['We signed two new clients the same week.'],
       );
+      expect(_flagged('It took three weeks. I was so nervous.', _good), [
+        'I was so nervous.',
+      ]);
     });
 
-    test('the words in place of a name, and the thanks, are no addition', () {
+    test('a name passes only when the note, or the question, holds it', () {
       expect(
         _flagged(
           'They signed the renewal for another year. A client loved the '
@@ -68,14 +71,17 @@ void main() {
         isEmpty,
       );
       expect(
-        _flagged('Thank you, Rakesh Mehta — good to have your trust.', _client),
-        hasLength(1),
+        _flagged(
+          'A client loved the export feature. Thank you, Karthik.',
+          _good,
+        ),
+        ['A client loved the export feature.', 'Thank you, Karthik.'],
       );
-    });
-
-    test('one new word alone is not enough to flag', () {
       expect(
-        _flagged('Thank you, Rakesh Mehta, for the support.', _client),
+        _flagged(
+          'Thank you, Karthik.',
+          '$_good\n\nMake a post from this note and thank Karthik.',
+        ),
         isEmpty,
       );
     });
@@ -101,10 +107,10 @@ void main() {
       );
       expect(
         _flagged(
-          'Shaam ko Mom ke saath chai pi. Zindagi ki sabse yaadgaar shaam thi.',
+          'Shaam ko Mom ke saath chai pi. Raat ko Delhi gaye.',
           _hinglish,
         ),
-        ['Zindagi ki sabse yaadgaar shaam thi.'],
+        ['Raat ko Delhi gaye.'],
       );
     });
 
@@ -120,57 +126,47 @@ void main() {
       ]);
       expect(_flagged('शाम को माँ के साथ चाय पी।', _hindi), isEmpty);
       expect(
-        _flagged(
-          'शाम को माँ के साथ चाय पी। यह मेरी ज़िंदगी का सबसे यादगार पल था।',
-          _hindi,
-        ),
-        ['यह मेरी ज़िंदगी का सबसे यादगार पल था।'],
-      );
-    });
-
-    test('sentences keep where they stand in the post', () {
-      const post = 'One two.\nThree four five. Six — seven';
-      expect(
-        [for (final s in postSentences(post)) post.substring(s.start, s.end)],
-        ['One two.', 'Three four five.', 'Six', 'seven'],
+        _flagged('शाम को माँ के साथ चाय पी। रात को 3 घंटे बात की।', _hindi),
+        ['रात को 3 घंटे बात की।'],
       );
     });
   });
 
   group('the one re-ask', () {
     const post =
-        'Finally shipped the new onboarding today. Good days are the ones '
-        'where the work you shipped actually gets used.';
+        'Finally shipped the new onboarding today. We signed two new clients '
+        'the same week.';
 
     test('asks for each flagged sentence, a line each', () {
-      final flagged = notInNote(post, _good);
+      final flagged = claimsNotInNote(post, _good);
       final question = reaskQuestion('My day', [
         for (final s in flagged) post.substring(s.start, s.end),
       ]);
       expect(question, contains('"My day"'));
       expect(
         question.split('\n').last,
-        'Good days are the ones where the work you shipped actually gets used.',
+        'We signed two new clients the same week.',
       );
     });
 
-    test('a rewrite the note holds takes the sentence\'s place', () {
-      final flagged = notInNote(post, _good);
+    test('a rewrite the note holds takes the sentence\'s place, with no '
+        'dash as a pause', () {
+      final flagged = claimsNotInNote(post, _good);
       expect(
         withRewrites(post, flagged, 'It took three weeks.', _good),
         'Finally shipped the new onboarding today. It took three weeks.',
       );
+      expect(
+        withRewrites(post, flagged, 'It took three weeks — finally.', _good),
+        'Finally shipped the new onboarding today. It took three weeks, '
+        'finally.',
+      );
     });
 
     test('a rewrite that still adds is left out, and the sentence stays', () {
-      final flagged = notInNote(post, _good);
+      final flagged = claimsNotInNote(post, _good);
       expect(
-        withRewrites(
-          post,
-          flagged,
-          'Shipping matters more than anything.',
-          _good,
-        ),
+        withRewrites(post, flagged, 'We signed three clients.', _good),
         post,
       );
       expect(withRewrites(post, flagged, 'one\ntwo', _good), post);
@@ -179,7 +175,7 @@ void main() {
 
     test('a list\'s mark comes off a rewrite, and a number it opens with '
         'stays', () {
-      final flagged = notInNote(post, _good);
+      final flagged = claimsNotInNote(post, _good);
       for (final mark in ['- ', '* ', '• ', '1. ', '1) ']) {
         expect(
           withRewrites(post, flagged, '${mark}It took three weeks.', _good),
@@ -187,9 +183,8 @@ void main() {
         );
       }
       const note = '3 weeks of work, and today I shipped the release.';
-      const grind =
-          'After endless grinding nights, I finally shipped the release.';
-      final added = notInNote(grind, note);
+      const grind = 'After 6 weeks of work, I finally shipped the release.';
+      final added = claimsNotInNote(grind, note);
       expect(added, hasLength(1));
       expect(
         withRewrites(

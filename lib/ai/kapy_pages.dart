@@ -113,20 +113,39 @@ KapyDraft? postVersion(
     if (draft.network == network) draft,
 ].lastOrNull;
 
+/// The person's question that [answerId] answers: the last of theirs
+/// before it.
+KapyMessage? _askedBefore(List<KapyMessage> messages, String answerId) {
+  final at = messages.indexWhere((message) => message.id == answerId);
+  return messages
+      .take(at < 0 ? 0 : at)
+      .where((message) => message.role == KapyRole.user)
+      .lastOrNull;
+}
+
 /// The notes the post [id], a draft, was made from: those the question
 /// that wrote its first version named. Empty for a draft that isn't a post.
 List<String> postSourceOf(List<KapyMessage> messages, String id) {
   final first = draftVersions(messages, id).firstOrNull;
   if (first == null || first.network == null) return const [];
-  final at = messages.indexWhere((message) => message.id == first.messageId);
-  for (final message in messages.take(at).toList().reversed) {
-    if (message.role != KapyRole.user) continue;
-    return [
-      for (final mention in message.mentions)
-        if (mention.kind == KapyMentionKind.note) mention.id,
-    ];
-  }
-  return const [];
+  final asked = _askedBefore(messages, first.messageId);
+  return [
+    for (final mention in asked?.mentions ?? const <KapyMention>[])
+      if (mention.kind == KapyMentionKind.note) mention.id,
+  ];
+}
+
+/// What the person asked for the post [id] in each question that wrote a
+/// version of it, a line each: a name they asked to keep, or to thank, is
+/// theirs to have in the post as much as the note's words are.
+String postAskedOf(List<KapyMessage> messages, String id) {
+  final versions = draftVersions(messages, id);
+  if (versions.firstOrNull?.network == null) return '';
+  return {
+    for (final version in versions)
+      if (_askedBefore(messages, version.messageId) case final asked?)
+        asked.text,
+  }.join('\n');
 }
 
 /// The draft [answer] holds as [question], a draft changed by hand, says

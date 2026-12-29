@@ -900,7 +900,13 @@ void main() {
     Future<String> write(String instruction, {String? post}) async {
       asked.add((instruction: instruction, post: post));
       written++;
-      return 'Post number $written.';
+      // Words a post may hold from any recording: no name, number or
+      // feeling the check would mark as not in it.
+      return const [
+        "Now it's done.",
+        "Now it's said.",
+        "Now it's over.",
+      ][(written - 1) % 3];
     }
 
     setUp(() {
@@ -971,7 +977,7 @@ void main() {
           ),
           findsWidgets,
         );
-        expect(find.text('Post number 1.'), findsOneWidget);
+        expect(find.text("Now it's done."), findsOneWidget);
         expect(find.text('14 of 500 characters'), findsOneWidget);
         expect(saved!.takes.single.kind, VoiceTakeKind.threads);
         expect(networks, findsOneWidget);
@@ -1013,7 +1019,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(asked, hasLength(2));
         expect(asked.last, asked.first, reason: 'the same network');
-        expect(find.text('Post number 2.'), findsOneWidget);
+        expect(find.text("Now it's said."), findsOneWidget);
         expect(saved!.takes, hasLength(2));
 
         await tester.tap(find.byKey(const ValueKey('voice-ask-post-more')));
@@ -1024,7 +1030,7 @@ void main() {
         );
         await tester.tap(find.byKey(const ValueKey('voice-ask-post-remove')));
         await tester.pumpAndSettle();
-        expect(saved!.takes.single.text, 'Post number 1.');
+        expect(saved!.takes.single.text, "Now it's done.");
         expect(_drawer, findsNothing);
       },
     );
@@ -1051,14 +1057,14 @@ void main() {
         await tester.pumpAndSettle();
         expect(asked.last.post, 'x');
         expect(find.text('Post for X'), findsOneWidget);
-        expect(find.text('Post number 2.'), findsOneWidget);
+        expect(find.text("Now it's said."), findsOneWidget);
         expect(find.text('14 of 280 characters'), findsOneWidget);
         expect(saved!.takes.last.kind, VoiceTakeKind.x);
 
         await tester.tap(network('linkedin'));
         await tester.pumpAndSettle();
         expect(asked, hasLength(2), reason: 'LinkedIn was written already');
-        expect(find.text('Post number 1.'), findsOneWidget);
+        expect(find.text("Now it's done."), findsOneWidget);
 
         await tester.tap(network('instagram'));
         await tester.pumpAndSettle();
@@ -1197,7 +1203,7 @@ void main() {
             .withTake(
               VoiceTake(
                 kind: VoiceTakeKind.x,
-                text: 'Reworking our pricing page.',
+                text: 'Reworking our pricing page with Meera.',
                 engine: 'test',
                 at: DateTime(2026, 11, 19, 10, 50).millisecondsSinceEpoch,
               ),
@@ -1217,7 +1223,10 @@ void main() {
           ],
         );
         await _show(tester, _window(ai, ref: withTakes, onRewrite: write));
-        expect(find.text('Reworking our pricing page.'), findsNothing);
+        expect(
+          find.text('Reworking our pricing page with Meera.'),
+          findsNothing,
+        );
         await tester.tap(_earlier);
         await tester.pumpAndSettle();
         final rows = [
@@ -1240,7 +1249,7 @@ void main() {
             (widget) =>
                 widget is Text &&
                 (widget.semanticsLabel ?? '').contains(
-                  'Reworking our pricing page.',
+                  'Reworking our pricing page with Meera.',
                 ),
           ),
           findsOneWidget,
@@ -1285,7 +1294,7 @@ void main() {
       );
       await tester.tap(find.text('Make a post'));
       await tester.pumpAndSettle();
-      expect(saved!.takes.single.text, 'Post number 1.');
+      expect(saved!.takes.single.text, "Now it's done.");
       expect(find.textContaining('No credits left'), findsNothing);
     });
   });

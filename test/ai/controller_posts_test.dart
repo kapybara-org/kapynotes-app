@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +9,7 @@ import 'package:kapy_notes/ai/answer_markdown.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/kapy_ai_controller.dart';
 import 'package:kapy_notes/ai/kapy_pages.dart';
+import 'package:kapy_notes/ai/post_text.dart';
 import 'package:kapy_notes/ai/posts.dart';
 import 'package:kapy_notes/calc/engine.dart';
 import 'package:kapy_notes/mcp/mcp_library.dart';
@@ -268,6 +270,64 @@ void main() {
     });
   });
 
+  group('a dash used as a pause', () {
+    String postText(KapyAiController ai) => ai.current!.messages.last.text;
+
+    test("never reaches a post the device's model writes, on Apple "
+        'Intelligence or Gemma, nor a thin day\'s question', () async {
+      final ai = await build();
+      ai.defaultModel = FakeDeviceModel.apple;
+      device.replies.add(
+        _post(
+          'Post for LinkedIn',
+          'Ran 5k after work — first run in a while.\nThe team shipped the '
+              'export fix before lunch.',
+        ),
+      );
+      await makePost(ai);
+      expect(device.asked, hasLength(1));
+      expect(
+        postText(ai),
+        contains('Ran 5k after work, first run in a while.'),
+      );
+      expect(postText(ai), isNot(contains('—')));
+
+      device.set(
+        const DeviceModelState(
+          status: DeviceModelStatus.ready,
+          model: FakeDeviceModel.gemma,
+        ),
+      );
+      ai.defaultModel = FakeDeviceModel.gemma;
+      device.replies.add('What made the run – the first in a while – good?');
+      await makePost(ai, network: PostNetwork.x);
+      expect(device.asked, hasLength(2));
+      expect(postText(ai), 'What made the run, the first in a while, good?');
+    });
+
+    test("comes out as the device's model writes, piece by piece", () async {
+      final ai = await build();
+      ai.defaultModel = FakeDeviceModel.apple;
+      final writing = device.writing = StreamController<String>();
+      final asking = makePost(ai);
+      await pumpEventQueue();
+      for (final piece in [
+        ':::page Post for LinkedIn\nRan 5k after work ',
+        '—',
+        ' first run in a while.\n:::',
+      ]) {
+        writing.add(piece);
+        await pumpEventQueue();
+      }
+      await writing.close();
+      await asking;
+      expect(
+        postText(ai),
+        contains('Ran 5k after work, first run in a while.'),
+      );
+    });
+  });
+
   test('a thin day is one question, with no draft to open', () async {
     final ai = await build();
     cloudSays = () => 'What made the run feel good?';
@@ -331,6 +391,45 @@ void main() {
       expect(
         latestDraft(ai.current!.messages, draft)!.title,
         'Post from Lisbon trip',
+      );
+    });
+
+    test('a name the question asks to thank is theirs: the device is not '
+        'asked again, and the draft marks nothing', () async {
+      final ai = await build();
+      ai.defaultModel = FakeDeviceModel.apple;
+      device.replies.add(
+        _post(
+          'Post for X',
+          'The old tram was packed but worth it. Thank you, Kavya.',
+        ),
+      );
+      await ai.ask(
+        'Turn this into a tweet and thank Kavya',
+        onScreen: 'lisbon',
+      );
+      if (ai.pending != null) await ai.proceed();
+      expect(device.asked, hasLength(1), reason: 'no re-ask');
+      final draft = draftOf(ai.current!);
+      expect(
+        postAskedOf(ai.current!.messages, draft),
+        'Turn this into a tweet and thank Kavya',
+      );
+      expect(
+        claimsNotInNote(
+          latestDraft(ai.current!.messages, draft)!.text,
+          '${ai.postNoteText(ai.current!, draft)}\n\n'
+          '${postAskedOf(ai.current!.messages, draft)}',
+        ),
+        isEmpty,
+      );
+      expect(
+        claimsNotInNote(
+          'Thank you, Kavya.',
+          ai.postNoteText(ai.current!, draft)!,
+        ),
+        hasLength(1),
+        reason: 'the note alone never named her',
       );
     });
 

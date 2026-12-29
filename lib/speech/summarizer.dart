@@ -1,3 +1,4 @@
+import '../ai/post_text.dart' show withoutDashes;
 import 'note_summary_text.dart';
 
 /// Where a summary gets written.
@@ -222,13 +223,16 @@ class DeviceSummarizer implements Summarizer {
     String? post,
   }) async {
     final chosen = await _ready(lang);
-    return chosen.rewrite(
+    final written = await chosen.rewrite(
       text: text,
       lang: lang,
       instruction: instruction,
       jobId: jobId,
       post: post,
     );
+    // A post goes out as the person's: no dash as a pause, as the server
+    // writes Kapy AI Cloud's.
+    return post == null ? written : withoutDashes(written);
   }
 
   @override

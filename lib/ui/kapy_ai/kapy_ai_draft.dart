@@ -881,6 +881,7 @@ class _KapyDraftViewState extends State<KapyDraftView> {
         key: ValueKey('kapy-ai-draft-text-${draft.messageId}'),
         style: reading,
         note: draft.edited ? null : _ai.postNoteText(chat, widget.draftId),
+        asked: postAskedOf(chat.messages, widget.draftId),
       );
     } else {
       content = KapyAiMarkdown(

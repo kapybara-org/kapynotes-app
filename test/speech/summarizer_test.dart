@@ -146,6 +146,30 @@ Standup thoughts
       expect((await device.summarize(text: 'x', lang: 'en')).title, 'Gemma');
     });
 
+    test('a post this device writes from a recording holds no dash as a '
+        'pause; any other rewrite is left as written', () async {
+      final device = DeviceSummarizer([
+        _Fake(SummarizerReadiness.ready, title: 'Apple'),
+      ]);
+      expect(
+        await device.rewrite(
+          text: 'x',
+          lang: 'en',
+          instruction: 'the week — all of it',
+          post: 'linkedin',
+        ),
+        'a post about the week, all of it',
+      );
+      expect(
+        await device.rewrite(
+          text: 'x',
+          lang: 'en',
+          instruction: 'the week — all of it',
+        ),
+        'a post about the week — all of it',
+      );
+    });
+
     test('it reports the failure the user can act on', () async {
       // An ineligible Mac and a model that has not been downloaded: only one
       // of those is something anybody can do anything about.
