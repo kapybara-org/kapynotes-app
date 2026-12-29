@@ -45,7 +45,9 @@ jobs:
         with:
           ref: ${{ env.TOOLS_REF }}
           path: tools
-          sparse-checkout: tool/ci/meeting_windows
+          sparse-checkout: |
+            tool/ci/meeting_windows
+            windows/runner
       - uses: actions/download-artifact@v4
         with:
           name: ${{ env.ARTIFACT }}
