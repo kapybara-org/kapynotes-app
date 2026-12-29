@@ -7,7 +7,8 @@ import 'package:kapy_notes/pages/note_pages.dart';
 import 'package:kapy_notes/pages/page_box.dart';
 import 'package:kapy_notes/pages/page_builder.dart';
 import 'package:kapy_notes/pages/page_document.dart';
-import 'package:kapy_notes/sync/sync_api.dart' show SyncRefusedException;
+import 'package:kapy_notes/sync/sync_api.dart'
+    show SyncRefusedException, SyncTransientException;
 
 import '../support/sharing_devices.dart';
 import '../sync/fake_server.dart';
@@ -211,6 +212,30 @@ void main() {
       server.calls.where((c) => c == 'pages.picture').length,
       pictures + 1,
     );
+  });
+
+  test('an Update that failed after its pictures leaves the next one '
+      'putting every picture again', () async {
+    final note = alice.notes.create(body: 'Quote\n£400');
+    final link = await alice.pages.make(
+      note,
+      kind: PageKind.note,
+      draft: drafted(note),
+    );
+    server
+      ..failNext = const SyncTransientException('offline')
+      ..failAfter = 1;
+    await expectLater(
+      alice.pages.update(note, draft: drafted(note, picture: [9, 9])),
+      throwsA(isA<SyncTransientException>()),
+    );
+    expect(await read(link), isNotNull, reason: 'the page is as it was');
+
+    await alice.pages.update(note, draft: drafted(note));
+    final opened = await read(link);
+    expect(opened!.update, 1);
+    final page = server.pages[link.pathSegments.last]!;
+    expect(pagePictureHash(page.pictures[0]!), opened.pictures.single.sha256);
   });
 
   test('Switch off stops the link, and a new page is a new link', () async {

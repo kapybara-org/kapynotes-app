@@ -206,6 +206,12 @@ class NotePages extends ChangeNotifier {
   final DateTime Function() _now;
 
   final Map<String, LivePage> _byNote = {};
+
+  /// Pages whose last Update didn't land. The server keeps the pictures such
+  /// an Update put and prefers them to the page's own until a document
+  /// lands, so the next Update puts every picture again rather than leave
+  /// one where it was.
+  final Set<String> _unfinished = {};
   WirePageLimits? _limits;
   bool _loaded = false;
   Future<void>? _refreshing;
@@ -330,15 +336,22 @@ class NotePages extends ChangeNotifier {
     final record = page?.record;
     if (page == null || record == null) throw const PageGone();
     if (note.isHidden || note.isTrashed) throw const PageGone();
-    final next = await _put(
-      id: page.id,
-      noteId: note.id,
-      key: record.key,
-      update: record.update + 1,
-      parts: parts ?? record.parts,
-      draft: draft,
-      before: record.pictures,
-    );
+    final PageRecord next;
+    try {
+      next = await _put(
+        id: page.id,
+        noteId: note.id,
+        key: record.key,
+        update: record.update + 1,
+        parts: parts ?? record.parts,
+        draft: draft,
+        before: _unfinished.contains(page.id) ? const [] : record.pictures,
+      );
+    } on Object {
+      _unfinished.add(page.id);
+      rethrow;
+    }
+    _unfinished.remove(page.id);
     _byNote[note.id] = LivePage(
       id: page.id,
       noteId: note.id,
