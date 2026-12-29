@@ -35,10 +35,10 @@ String _body([List<String> items = _items]) => [
   '### Clothes',
   for (final item in items) '- [ ] $item',
   '',
-  '| Item | Cost |',
+  '| Bag | Weight |',
   '| :--- | ---: |',
-  '| Flights | €412 |',
-  '| Hotel | €896 |',
+  '| Carry-on | 7 kg |',
+  '| Checked | 18 kg |',
 ].join('\n');
 
 String _page(String body, {String id = 'k7f2', bool edited = false}) =>
@@ -741,9 +741,10 @@ void main() {
       required Brightness brightness,
       required bool phone,
       double? width,
+      double height = 860,
     }) async {
       width ??= phone ? 390.0 : 380.0;
-      tester.view.physicalSize = Size(width + 40, 900);
+      tester.view.physicalSize = Size(width + 40, height + 40);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       await tester.pumpWidget(
@@ -758,7 +759,7 @@ void main() {
                 builder: (context) => Container(
                   key: frame,
                   width: width,
-                  height: 860,
+                  height: height,
                   clipBehavior: Clip.antiAlias,
                   decoration: BoxDecoration(
                     color: context.palette.sidebarBackground,
@@ -784,29 +785,37 @@ void main() {
     for (final brightness in Brightness.values) {
       for (final phone in [false, true]) {
         final where = '${phone ? 'phone' : 'desktop'}_${brightness.name}';
-        testWidgets('the card in the chat, done and being written, $where', (
-          tester,
-        ) async {
-          final ai = _ai(_oneVersion);
+        testWidgets('the cards in the chat, $where', (tester) async {
+          final ai = _ai(_twoVersions);
           final controller = _controller();
           await shoot(
             tester,
             'card_$where',
-            (context) => Column(
-              children: [
-                Expanded(child: _panel(ai, controller, inSheet: phone)),
-                Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: KapyDraftCard(
-                    page: _writingPage(),
-                    writing: true,
-                    touch: phone,
-                  ),
+            (context) => _panel(ai, controller, inSheet: phone),
+            brightness: brightness,
+            phone: phone,
+          );
+        });
+        testWidgets('a card while its draft is written, $where', (
+          tester,
+        ) async {
+          await shoot(
+            tester,
+            'writing_$where',
+            (context) => Padding(
+              padding: const EdgeInsets.all(16),
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: KapyDraftCard(
+                  page: _writingPage(),
+                  writing: true,
+                  touch: phone,
                 ),
-              ],
+              ),
             ),
             brightness: brightness,
             phone: phone,
+            height: 120,
           );
         });
         if (!phone) {

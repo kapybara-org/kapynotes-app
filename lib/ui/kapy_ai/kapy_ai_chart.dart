@@ -95,17 +95,15 @@ class KapyAiChart extends StatelessWidget {
       );
     }
     final strong = palette.textTertiary;
-    final soft = palette.brightness == Brightness.dark
-        ? standingOut(
-            palette.textDivider,
-            toward: strong,
-            on: [
-              palette.sidebarBackground,
-              palette.editorBackground,
-              palette.cardBackground,
-            ],
-          )
-        : palette.textDivider;
+    final soft = standingOut(
+      palette.textDivider,
+      toward: strong,
+      on: [
+        palette.sidebarBackground,
+        palette.editorBackground,
+        palette.cardBackground,
+      ],
+    );
     final drawing = switch (chart.kind) {
       AnswerChartKind.bar => _Bars(this, strong: strong, soft: soft),
       AnswerChartKind.line => _Line(this, strong: strong, soft: soft),

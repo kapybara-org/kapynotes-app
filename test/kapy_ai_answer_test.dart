@@ -54,6 +54,24 @@ You have set aside **€1,240** in all. The flights are booked; the hotel is *no
 total = 620 + 450 + 170
 ```''';
 
+const _chartAndSum = '''Here is where the Lisbon money goes.
+
+:::chart bar Where the money goes
+| Item | Cost |
+|---|---|
+| Hotel | €896 |
+| Flights | €412 |
+| Food, planned | €280 |
+:::
+
+What is booked so far:
+
+:::calc
+Flights: €412
+Hotel: 7 × €128
+Total
+:::''';
+
 KapyMessage _question(String text) =>
     KapyMessage(id: 'q', role: KapyRole.user, text: text, at: _now);
 
@@ -1121,6 +1139,21 @@ void main() {
           );
         });
       }
+      testWidgets('a chart and a sum, ${brightness.name}', (tester) async {
+        await shoot(
+          tester,
+          'chart_sum_${brightness.name}',
+          _ai([
+              _question('What does Lisbon cost so far?'),
+              _answer(_chartAndSum),
+            ])
+            ..calculator = CalcEngine(
+              ratesPerUsd: const {'USD': 1, 'EUR': 0.92},
+            ),
+          brightness: brightness,
+          phone: false,
+        );
+      });
       testWidgets('an answer being written, ${brightness.name}', (
         tester,
       ) async {
