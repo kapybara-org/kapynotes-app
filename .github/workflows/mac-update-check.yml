@@ -1,6 +1,6 @@
-# One-off (KAPY-116): the real Mac update 1.39.2 -> 1.40.1 through 1.39.2's own
+# One-off (KAPY-116): the real Mac update 1.40.1 -> 1.41.0 through 1.40.1's own
 # About › Update and restart, with a voice note recording when it is pressed.
-# Runs only once 1.40.1's appcast is published. Pass: one copy of TO_VERSION
+# Runs only once 1.41.0's appcast is published. Pass: one copy of TO_VERSION
 # back with its window, the note, settings and Hidden Notes PIN kept, and the
 # voice note in the note, playable, as long as it recorded before the press.
 #
@@ -47,9 +47,9 @@ permissions:
 
 env:
   # The published version a person has, updated to whatever the appcast offers.
-  FROM_DMG: https://dl.kapynotes.com/downloads/KapyNotes-1.39.2.dmg
+  FROM_DMG: https://dl.kapynotes.com/downloads/KapyNotes-1.40.1.dmg
   # What the update must arrive at (CFBundleShortVersionString (CFBundleVersion)).
-  TO_VERSION: 1.40.1 (118)
+  TO_VERSION: 1.41.0 (119)
 
 jobs:
   open:
@@ -404,7 +404,16 @@ jobs:
             echo "update: voice note kept ${best} s of the ${recorded} s recorded before the press: $(python3 -c "print('whole' if float('$best') >= $recorded - 3 else 'SHORT or MISSING')")" | tee -a "$GITHUB_STEP_SUMMARY"
             front; ax find 'Kept over the update' >/dev/null; pic 54a-note-with-voice
             echo "voice note as the app shows it: $(ax find 'Voice' | head -2 | tr '\n' ' ' | cut -c1-200)"
-            if ax xpress Play >/dev/null || ax press Play >/dev/null; then sleep 2; echo "update: Play on the voice note: $(ax exact Pause >/dev/null && echo 'playing (Pause shown)' || echo 'NO Pause after Play')" | tee -a "$GITHUB_STEP_SUMMARY"; pic 54d-voice-playing; ax xpress Pause >/dev/null; else echo "update: NO Play on the voice note" | tee -a "$GITHUB_STEP_SUMMARY"; fi
+            echo "update: the voice note in the note: $(ax find 'voice note' 2>/dev/null | head -1 | cut -c1-120)" | tee -a "$GITHUB_STEP_SUMMARY"
+            how=""; if ax xpress Play >/dev/null 2>&1; then how="Play pressed by its name"
+            else
+              vn=$(ax find 'voice note' 2>/dev/null | head -1); r=$(echo "$vn" | sed -n 's/.* at \([0-9-]*\),\([0-9-]*\) \([0-9]*\)x\([0-9]*\).*/\1 \2 \3 \4/p')
+              if [ -n "$r" ]; then set -- $r; /tmp/ax at $(( $1 + 30 )) $(( $2 + $4 / 2 )) >/dev/null; how="clicked the chip's play button at $(( $1 + 30 )),$(( $2 + $4 / 2 ))"
+              else fr=$(frame | tr -d ' '); x0=${fr%%,*}; y0=$(echo "$fr" | cut -d, -f2); /tmp/ax at $(( x0 + 122 )) $(( y0 + 262 )) >/dev/null; how="clicked where the chip's play button sits ($(( x0 + 122 )),$(( y0 + 262 )), from 1.40.1's picture)"; fi
+            fi
+            sleep 1; pic 54d-voice-playing-1; sleep 3; pic 54e-voice-playing-2
+            echo "update: Play on the kept voice note: $how; then $(ax exact Pause >/dev/null 2>&1 && echo 'Pause shown: playing' || echo 'NO Pause shown') | $(ax find 'voice note' 2>/dev/null | head -1 | cut -c1-100)" | tee -a "$GITHUB_STEP_SUMMARY"
+            ax xpress Pause >/dev/null 2>&1
             python3 - "$prefs" <<'PYX' | tee -a "$GITHUB_STEP_SUMMARY"
           import json, sys
           a = json.load(open('/tmp/prefs-before.json')); b = json.load(open(sys.argv[1]))
