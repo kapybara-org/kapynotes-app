@@ -46,9 +46,9 @@ class WindowMaterial {
     }
   }
 
-  /// The brightness the title bar was last given, so a rebuild that changes
-  /// nothing sends nothing.
-  static Brightness? _titleBar;
+  /// What the title bar was last given, so a rebuild that changes nothing
+  /// sends nothing.
+  static ({Brightness brightness, bool followsSystem})? _titleBar;
 
   /// Gives the window's own frame the theme's [brightness] on the desktop:
   /// Windows' caption, the GTK header bar the Linux runner uses under GNOME,
@@ -57,14 +57,23 @@ class WindowMaterial {
   /// alone, each takes the desktop's own light or dark, which is wrong
   /// whenever Kapy Notes is set to Light or Dark against it. A phone has no
   /// window of its own.
-  static Future<void> setTitleBar(Brightness brightness) async {
+  ///
+  /// [followsSystem] says the brightness is Auto's, the system's own, which
+  /// the Mac runner then leaves to the system instead of keeping it: a Mac
+  /// that has turned light since must open light.
+  static Future<void> setTitleBar(
+    Brightness brightness, {
+    bool followsSystem = false,
+  }) async {
     final drawn =
         AppPlatform.isWindows || AppPlatform.isLinux || AppPlatform.isMacOS;
-    if (!drawn || brightness == _titleBar) return;
-    _titleBar = brightness;
+    final asked = (brightness: brightness, followsSystem: followsSystem);
+    if (!drawn || asked == _titleBar) return;
+    _titleBar = asked;
     try {
       await _channel.invokeMethod<void>('setTitleBar', {
         'dark': brightness == Brightness.dark,
+        'system': followsSystem,
       });
     } on PlatformException {
       _titleBar = null;
@@ -126,7 +135,26 @@ class _TitleBarBrightnessState extends State<TitleBarBrightness> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    unawaited(WindowMaterial.setTitleBar(Theme.of(context).brightness));
+    _send();
+  }
+
+  @override
+  void didUpdateWidget(TitleBarBrightness oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _send();
+  }
+
+  /// Auto against a dark system wears the same dark as Dark, so whether it
+  /// follows the system is read from the MaterialApp above, whose rebuild
+  /// for a new mode rebuilds this too.
+  void _send() {
+    final app = context.findAncestorWidgetOfExactType<MaterialApp>();
+    unawaited(
+      WindowMaterial.setTitleBar(
+        Theme.of(context).brightness,
+        followsSystem: app?.themeMode == ThemeMode.system,
+      ),
+    );
   }
 
   @override

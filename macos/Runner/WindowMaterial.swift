@@ -18,9 +18,9 @@ import FlutterMacOS
 /// default, and a note left floating beside another app is exactly when the
 /// glass is wanted.
 ///
-/// The material wears the app's light or dark (setTitleBar), not the
+/// The material wears the app's Light or Dark (setTitleBar), not the
 /// system's, and keeps it for the next launch, whose window shows before Dart
-/// can say.
+/// can say. Auto leaves it to the system.
 ///
 /// Reduce Transparency in System Settings still wins. AppKit flattens every
 /// vibrant material to an opaque colour while it is on, and the Flutter side
@@ -97,8 +97,16 @@ enum WindowMaterial {
         result(FlutterError(code: "bad-arguments", message: "Expected a dark flag.", details: nil))
         return
       }
-      view.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-      UserDefaults.standard.set(dark, forKey: darkKey)
+      // Auto is the system's own light or dark, which the material follows
+      // by itself, and a Mac that has turned light by the next launch must
+      // open light: only a choice made in the app is kept.
+      if arguments["system"] as? Bool ?? false {
+        view.appearance = nil
+        UserDefaults.standard.removeObject(forKey: darkKey)
+      } else {
+        view.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        UserDefaults.standard.set(dark, forKey: darkKey)
+      }
       result(nil)
 
     case "setGlass":

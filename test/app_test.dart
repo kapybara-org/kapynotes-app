@@ -5104,15 +5104,17 @@ void main() {
 
       prefs.appearance = AppearanceMode.system;
       await tester.pumpAndSettle();
-      expect(titleBarsRequested, [
-        true,
-        false,
-      ], reason: 'Auto on a light desktop is still light: nothing to resend');
+      expect(
+        titleBarsRequested,
+        [true, false, false],
+        reason: 'Auto on a light desktop is still light, now as the desktop\'s',
+      );
 
       tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
       await tester.pumpAndSettle();
       expect(titleBarsRequested, [
         true,
+        false,
         false,
         true,
       ], reason: 'Auto follows the desktop as it turns dark');
@@ -5120,6 +5122,7 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       expect(titleBarsRequested, [
         true,
+        false,
         false,
         true,
       ], reason: 'rebuilds that change nothing send nothing');

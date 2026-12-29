@@ -63,6 +63,51 @@ void main() {
     });
   }
 
+  test('Auto is sent as the system\'s, and a change to or from it alone is '
+      'sent too', () async {
+    on(TargetPlatform.macOS);
+    await WindowMaterial.setTitleBar(Brightness.dark, followsSystem: true);
+    await WindowMaterial.setTitleBar(Brightness.dark, followsSystem: true);
+    await WindowMaterial.setTitleBar(Brightness.dark);
+    expect(calls.map((c) => c.arguments), [
+      {'dark': true, 'system': true},
+      {'dark': true, 'system': false},
+    ]);
+  });
+
+  testWidgets(
+    'on a dark Mac, Auto and Dark tell the runner apart, so only Dark is kept '
+    'for the next launch',
+    (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+
+      Widget app(ThemeMode mode) => MaterialApp(
+        theme: ThemeData(brightness: Brightness.light),
+        darkTheme: ThemeData(brightness: Brightness.dark),
+        themeMode: mode,
+        builder: (context, child) =>
+            TitleBarBrightness(child: child ?? const SizedBox()),
+        home: const SizedBox(),
+      );
+
+      await tester.pumpWidget(app(ThemeMode.system));
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(app(ThemeMode.dark));
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(app(ThemeMode.system));
+      await tester.pumpAndSettle();
+
+      expect(calls.map((c) => c.arguments), [
+        {'dark': true, 'system': true},
+        {'dark': true, 'system': false},
+        {'dark': true, 'system': true},
+      ]);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+  );
+
   test('on a phone there is no title bar to give', () async {
     for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
       on(platform);
@@ -170,6 +215,11 @@ void main() {
     tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
     await tester.pumpAndSettle();
 
-    expect(calls.map((c) => (c.arguments as Map)['dark']), [true, false, true]);
+    expect(calls.map((c) => c.arguments), [
+      {'dark': true, 'system': false},
+      {'dark': false, 'system': false},
+      {'dark': false, 'system': true},
+      {'dark': true, 'system': true},
+    ]);
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 }
