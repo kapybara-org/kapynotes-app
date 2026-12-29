@@ -401,11 +401,19 @@ class MeetingNotification {
   /// What [face] shows as a notification; null for nothing.
   DesktopNotice? noticeFor(ControlFace face) => switch (face) {
     ControlHidden() => null,
-    ControlAsking(:final call, :final meeting, :final unwritten) =>
+    ControlAsking(
+      :final call,
+      :final meeting,
+      :final unwritten,
+      :final recordedOnly,
+    ) =>
       DesktopNotice(
         title: askingTitle(call.name, meeting),
         body: _withUnwritten(
-          askingLines(meeting, unwritten: unwritten != null).first,
+          askingLines(
+            meeting,
+            unwritten: unwritten != null || recordedOnly,
+          ).first,
           unwritten,
         ),
         actions: const [('not-now', 'Not now'), ('record', 'Record')],

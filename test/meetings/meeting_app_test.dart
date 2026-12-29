@@ -904,4 +904,71 @@ void main() {
     );
     await quit(tester);
   });
+
+  // KAPY-116: 1.40.0 crashed in the moment after a call ended, its
+  // recording finished on disk and no note written. The next start gives
+  // it its note, on every desktop, and the sweep leaves it be.
+  for (final platform in [
+    TargetPlatform.macOS,
+    TargetPlatform.windows,
+    TargetPlatform.linux,
+  ]) {
+    testWidgets('a recording a crash left with no note gets it at the next '
+        'start, and is still there', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = platform;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      final started = DateTime.now().subtract(const Duration(hours: 2));
+      const name = '20270101T101500-b9ee088e';
+      final dir = Directory('${root.path}/meetings/$name')
+        ..createSync(recursive: true);
+      File('${dir.path}/meeting.json').writeAsStringSync(
+        jsonEncode({
+          'startedAt': started.toUtc().toIso8601String(),
+          'pieces': {'1': 0},
+          'finished': true,
+          'placed': false,
+          'tracks': ['call.m4a', 'room.m4a'],
+          'pieceList': {
+            'call': [
+              [0, 60000000],
+            ],
+            'room': [
+              [0, 60000000],
+            ],
+          },
+        }),
+      );
+      final call = File('${dir.path}/call.m4a')..writeAsBytesSync([0]);
+      final room = File('${dir.path}/room.m4a')..writeAsBytesSync([0]);
+      // Hours old: the sweep at the start, which has run by now, would
+      // have taken it.
+      for (final file in [call, room, File('${dir.path}/meeting.json')]) {
+        file.setLastModifiedSync(started);
+      }
+
+      await launch(tester);
+      final end = DateTime.now().add(const Duration(seconds: 30));
+      while (meetingNotes().isEmpty ||
+          jsonDecode(
+                File('${dir.path}/meeting.json').readAsStringSync(),
+              )['placed'] !=
+              true) {
+        if (DateTime.now().isAfter(end)) fail('timed out');
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 100)),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      expect(meetingNotes(), hasLength(1));
+      final ref = notes
+          .byId(meetingNotes().single)!
+          .attachments
+          .whereType<NoteMeetingRef>()
+          .single;
+      expect(ref.folder, name);
+      expect(call.existsSync(), isTrue);
+      expect(room.existsSync(), isTrue);
+      await quit(tester);
+    }, variant: TargetPlatformVariant.only(platform));
+  }
 }
