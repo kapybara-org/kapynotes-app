@@ -105,6 +105,7 @@ import 'notify/app_reminders.dart' show launchTap, launchTapSoon;
 import 'notify/day_check_in.dart';
 import 'notify/reminder.dart';
 import 'notify/reminder_scheduler.dart';
+import 'pages/note_pages.dart' show pagesOffLine;
 import 'mcp/mcp_library.dart';
 import 'mcp/mcp_settings.dart';
 import 'mcp/mcp_service.dart';
@@ -496,6 +497,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     taskEntry: _taskEntryAt,
     saveTaskEntry: widget.tasks == null ? null : _saveTaskEntry,
     catchUpTasks: _catchUpTasks,
+    pageOffLine: _pageOffLine,
   );
 
   /// The settings Kapy AI and connected apps read and change.
@@ -504,6 +506,19 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     voice: () => _voicePrefs,
     shortcuts: widget.shortcuts,
   );
+
+  /// What an assistant's hide or delete of [note] adds when its page goes
+  /// off with it, said there and so not again by the safety net.
+  String? _pageOffLine(Note note) {
+    final pages = widget.account?.pages;
+    if (pages?.pageOf(note.id) == null) return null;
+    pages!.saidHere(note.id);
+    return pagesOffLine(
+      notes: 1,
+      pages: 1,
+      offline: widget.account?.sharing?.isOffline ?? false,
+    );
+  }
 
   /// Whether [note] is someone else's, shared with the person.
   bool _sharedWithMe(Note note) {
@@ -540,6 +555,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     taskEntry: _taskEntryAt,
     saveTaskEntry: widget.tasks == null ? null : _saveTaskEntry,
     catchUpTasks: _catchUpTasks,
+    pageOffLine: _pageOffLine,
   );
 
   TaskEntry? _taskEntryAt(Note note, TaskLine line) =>

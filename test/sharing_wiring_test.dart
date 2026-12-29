@@ -27,6 +27,7 @@ import 'package:kapy_notes/sync/spaces.dart';
 import 'package:kapy_notes/sync/sync_api.dart';
 import 'package:kapy_notes/sync/sync_state.dart';
 import 'package:kapy_notes/ui/editor/note_field.dart';
+import 'package:kapy_notes/ui/hidden_notes_gate.dart';
 import 'package:kapy_notes/ui/member_avatars.dart' show AvatarStack;
 import 'package:kapy_notes/ui/chrome_capsule.dart' show ChromeCapsule;
 import 'package:kapy_notes/ui/note_tabs.dart' show NoteTabRow;
@@ -145,6 +146,7 @@ void main() {
     required bool phone,
     NoteDayStore? days,
     KapyAi? kapyAi,
+    HiddenNotesGate? hiddenNotesGate,
   }) async {
     AppPlatform.debugTargetPlatformOverride = phone
         ? TargetPlatform.iOS
@@ -168,6 +170,7 @@ void main() {
         account: account,
         days: days,
         kapyAi: kapyAi,
+        hiddenNotesGate: hiddenNotesGate,
       ),
     );
     await tester.pumpAndSettle();
@@ -1370,7 +1373,10 @@ void main() {
   });
 
   group('a page switched off by a change from elsewhere', () {
-    Future<Note> aPage(WidgetTester tester) async {
+    Future<Note> aPage(
+      WidgetTester tester, {
+      HiddenNotesGate? hiddenNotesGate,
+    }) async {
       late Note trip;
       await signIn(tester);
       await tester.runAsync(() async {
@@ -1383,7 +1389,7 @@ void main() {
           draft: sharePageOf(trip).draft(null),
         );
       });
-      await pumpApp(tester, phone: false);
+      await pumpApp(tester, phone: false, hiddenNotesGate: hiddenNotesGate);
       return trip;
     }
 
@@ -1413,6 +1419,72 @@ void main() {
         await tester.pump(const Duration(seconds: 6));
       });
     }
+
+    Future<void> fromMenu(
+      WidgetTester tester,
+      String title,
+      String action,
+    ) async {
+      await tester.tap(
+        find
+            .descendant(of: find.byType(Sidebar), matching: find.text(title))
+            .first,
+        buttons: kSecondaryButton,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(action));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 200)),
+      );
+      await tester.pump();
+    }
+
+    testWidgets('hiding a note with a page says its page is off, at once', (
+      tester,
+    ) async {
+      final trip = await aPage(tester, hiddenNotesGate: _ReadyGate());
+      await fromMenu(tester, 'Lisbon trip', 'Move to Hidden Notes');
+      expect(
+        find.text('Moved to Hidden Notes. Its page is off now.'),
+        findsOneWidget,
+      );
+      expect(account.pages!.pageOf(trip.id), isNull);
+      expect(find.textContaining('The page of'), findsNothing);
+      await tester.pump(const Duration(seconds: 6));
+    });
+
+    testWidgets('a note without a page keeps the toast it had', (tester) async {
+      await aPage(tester, hiddenNotesGate: _ReadyGate());
+      await fromMenu(tester, 'Bank details', 'Move to Hidden Notes');
+      expect(
+        find.textContaining(
+          RegExp(r'^Moved to Hidden Notes\. Press .+ to find it\.$'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Its page'), findsNothing);
+      await tester.pump(const Duration(seconds: 6));
+    });
+
+    testWidgets('Undo of a delete brings the note back, and not its page', (
+      tester,
+    ) async {
+      final trip = await aPage(tester);
+      await fromMenu(tester, 'Lisbon trip', 'Delete note');
+      expect(
+        find.text('Moved to Recently deleted. Its page is off now.'),
+        findsOneWidget,
+      );
+      expect(account.pages!.pageOf(trip.id), isNull);
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(notes.byId(trip.id)!.isTrashed, isFalse);
+      expect(account.pages!.pageOf(trip.id), isNull);
+      expect(find.textContaining('The page of'), findsNothing);
+      await tester.pump(const Duration(seconds: 6));
+    });
 
     testWidgets('a note archived here and trashed elsewhere still says so', (
       tester,
@@ -1639,4 +1711,21 @@ void main() {
       expect(notes.byId(id), isNull);
     });
   });
+}
+
+class _ReadyGate implements HiddenNotesGate {
+  @override
+  Future<bool> ensureConfigured(BuildContext context) async => true;
+
+  @override
+  Future<bool> unlock(BuildContext context) async => true;
+
+  @override
+  Future<bool> isConfigured() async => true;
+
+  @override
+  Future<bool> usesPin() async => false;
+
+  @override
+  Future<bool> changePin(BuildContext context) async => false;
 }
