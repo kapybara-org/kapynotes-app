@@ -19216,8 +19216,8 @@ void main() {
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
     testWidgets('the rows come a day at a time, newest first, each with its '
-        'tag dots and then its time, or its weekday under an earlier day '
-        '(15O3-0)', (tester) async {
+        'tag dots and then its time, under an earlier day too, whose heading '
+        'already names it', (tester) async {
       int at(int day, int hour) =>
           DateTime(2026, 11, day, hour).millisecondsSinceEpoch;
       store.data['notes.v1'] = [
@@ -19305,7 +19305,7 @@ void main() {
             .getTopRight(
               find.descendant(
                 of: row('Quote for the deck'),
-                matching: find.text('Wed'),
+                matching: find.text('17:00'),
               ),
             )
             .dx,
@@ -19322,7 +19322,7 @@ void main() {
                 .getTopLeft(
                   find.descendant(
                     of: row('Renewal notes'),
-                    matching: find.text('Sun'),
+                    matching: find.text('11:00'),
                   ),
                 )
                 .dx -
@@ -19333,19 +19333,66 @@ void main() {
       for (final (title, stamp) in [
         ('Stamped by a clock ahead', '8:00'),
         ('Call with Arjun', '9:00'),
-        ('Quote for the deck', 'Wed'),
-        ('Renewal notes', 'Sun'),
+        ('Quote for the deck', '17:00'),
+        ('Renewal notes', '11:00'),
       ]) {
         expect(
           find.descendant(of: row(title), matching: find.text(stamp)),
           findsOneWidget,
-          reason: "today's rows give the time and earlier days' the weekday",
+          reason: 'every row under a day gives its time, as on a computer',
+        );
+      }
+      for (final weekday in ['Wed', 'Sun']) {
+        expect(
+          find.descendant(
+            of: find.byType(NoteRow),
+            matching: find.text(weekday),
+          ),
+          findsNothing,
+          reason: 'the heading names the day; the row needs not say it again',
         );
       }
     });
 
-    testWidgets('a note given another day reads as that day\'s rows do: its '
-        'weekday under an earlier day, its time under Today', (tester) async {
+    testWidgets('a pinned note, under no heading, keeps its day', (
+      tester,
+    ) async {
+      int at(int day, int hour) =>
+          DateTime(2026, 11, day, hour).millisecondsSinceEpoch;
+      store.data['notes.v1'] = [
+        for (final (id, body, day, hour) in [
+          ('quote', 'Quote for the deck', 18, 17),
+          ('renewal', 'Renewal notes', 15, 11),
+        ])
+          {
+            'id': id,
+            'body': body,
+            'createdAt': at(day, hour),
+            'updatedAt': at(day, hour),
+          },
+      ];
+      notes = NotesStore(store, now: () => DateTime(2026, 11, 19, 12));
+      await notes.load();
+      notes.togglePinned('renewal');
+      await pumpApp(tester, size: const Size(393, 852));
+      await showNotesList(tester);
+
+      Finder row(String title) => find.widgetWithText(NoteRow, title);
+      expect(
+        find.descendant(of: row('Renewal notes'), matching: find.text('Sun')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: row('Quote for the deck'),
+          matching: find.text('17:00'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a note given another day gives its time under that day, as '
+        'every row under a heading does', (tester) async {
       int at(int day, int hour) =>
           DateTime(2026, 11, day, hour).millisecondsSinceEpoch;
       store.data['notes.v1'] = [
@@ -19373,8 +19420,8 @@ void main() {
 
       Finder row(String title) => find.widgetWithText(NoteRow, title);
       for (final (title, stamp) in [
-        ('Call with Arjun', 'Wed'),
-        ('Quote for the deck', 'Wed'),
+        ('Call with Arjun', '9:00'),
+        ('Quote for the deck', '17:00'),
         ('Renewal notes', '11:00'),
       ]) {
         expect(
