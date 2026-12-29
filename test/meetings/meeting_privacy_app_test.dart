@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -163,6 +164,15 @@ void main() {
         .id;
     final folder = Directory('${root.path}/meetings/${ref()!.folder}');
     expect(folder.existsSync(), isTrue, reason: 'the recording is on disk');
+    // Its folder says once its note is on disk: what the test then does to
+    // the folder's times isn't written over.
+    await until(
+      tester,
+      () =>
+          (jsonDecode(File('${folder.path}/meeting.json').readAsStringSync())
+              as Map<String, dynamic>)['placed'] ==
+          true,
+    );
     expect(
       folder.listSync().whereType<File>().where((f) => f.path.endsWith('.m4a')),
       isNotEmpty,
