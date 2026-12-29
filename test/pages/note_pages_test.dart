@@ -214,8 +214,8 @@ void main() {
     );
   });
 
-  test('an Update that failed after its pictures leaves the next one '
-      'putting every picture again', () async {
+  test('a picture left by an Update that failed is never taken by the next '
+      'one, on this device or another', () async {
     final note = alice.notes.create(body: 'Quote\n£400');
     final link = await alice.pages.make(
       note,
@@ -231,7 +231,11 @@ void main() {
     );
     expect(await read(link), isNotNull, reason: 'the page is as it was');
 
-    await alice.pages.update(note, draft: drafted(note));
+    await alice.sync.syncNow();
+    await alicesPhone.boot();
+    await alicesPhone.pages.refresh();
+    final same = alicesPhone.notes.byId(note.id)!;
+    await alicesPhone.pages.update(same, draft: drafted(same));
     final opened = await read(link);
     expect(opened!.update, 1);
     final page = server.pages[link.pathSegments.last]!;

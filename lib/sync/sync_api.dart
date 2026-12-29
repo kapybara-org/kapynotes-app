@@ -774,11 +774,13 @@ abstract class SyncApi {
   Future<void> putPagePicture(String id, int n, Uint8List sealed);
 
   /// Makes or updates the page: its sealed document, how many pictures it
-  /// has, and with the first document [ownerKey].
+  /// has, which of them this attempt put ([fresh]; every other one carries
+  /// over from the page as it is), and with the first document [ownerKey].
   Future<void> putPageDocument(
     String id, {
     required SealedBox document,
     required int pictures,
+    required List<int> fresh,
     required SealedBox? ownerKey,
   });
 
@@ -1289,6 +1291,7 @@ class HttpSyncApi implements SyncApi {
     String id, {
     required SealedBox document,
     required int pictures,
+    required List<int> fresh,
     required SealedBox? ownerKey,
   }) => _send(
     'PUT',
@@ -1296,6 +1299,7 @@ class HttpSyncApi implements SyncApi {
     payload: {
       'doc': document.toJson(),
       'pictures': pictures,
+      'fresh': fresh,
       'ownerKey': ownerKey?.toJson(),
     },
   );
