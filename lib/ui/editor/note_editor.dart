@@ -2468,6 +2468,9 @@ class NoteEditorState extends State<NoteEditor>
     );
   }
 
+  /// The pictures, files and recordings in the note, each where it is now.
+  List<NoteAttachmentRef> get attachments => _attachments;
+
   /// Inserts plain lines after the attachment at [afterOffset], or at the
   /// caret when there is none.
   ///

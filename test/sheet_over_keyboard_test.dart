@@ -138,7 +138,7 @@ final _sheets = <_Sheet>[
   ),
   (
     name: "a voice note's window",
-    open: (context) => openVoiceNoteDialog(
+    open: (context) => openVoiceNoteSheet(
       context,
       ref: NoteVoiceRef(
         offset: 0,
