@@ -213,6 +213,14 @@ class _HeldStore extends MemoryLocalStore {
   Future<void> flush() async => onDisk.addAll(data);
 }
 
+/// A store whose writes reach the disk only once [hold] completes.
+class _HangingStore extends MemoryLocalStore {
+  final hold = Completer<void>();
+
+  @override
+  Future<void> flush() => hold.future;
+}
+
 void main() {
   late Directory root;
   late NotesStore notes;
@@ -987,6 +995,27 @@ void main() {
       await nextLaunch(writer(withFolders: true));
       expect(notes.notes, isEmpty);
       expect(await MeetingFolder(dir).unplaced, isFalse);
+    });
+
+    test('one the app went with while its note was reaching the disk, the '
+        'note then deleted on purpose, stays deleted', () async {
+      final hanging = _HangingStore();
+      final dir = await ended();
+      unawaited(record(writer(on: hanging, withFolders: true), folder: dir));
+      await _until(() => notes.notes.isNotEmpty);
+      final noteId = notes.notes.single.id;
+      for (var i = 0; i < 200; i++) {
+        if (await MeetingFolder(dir).goingIntoNote != null) break;
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(await MeetingFolder(dir).goingIntoNote, noteId);
+      expect(await MeetingFolder(dir).unplaced, isTrue);
+      notes.delete(noteId);
+
+      await nextLaunch(writer(withFolders: true));
+      expect(notes.notes, isEmpty);
+      expect(await MeetingFolder(dir).unplaced, isFalse);
+      hanging.hold.complete();
     });
 
     test('one whose note reached the disk is noted as placed, not placed '
