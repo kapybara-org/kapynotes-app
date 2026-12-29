@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../ai/kapy_ai.dart';
+import '../../ai/kapy_pages.dart' show holdsDraft;
 import '../../core/haptics.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
@@ -20,7 +21,8 @@ import '../empty_state.dart';
 /// Rename edits the row in place, ↵ keeping the new name and Esc the old.
 /// Delete asks once, in the row. Both show on the row under the pointer, so
 /// a row stays a line of text until then, and a right-click offers them too,
-/// as a right-click on a tab or a note does.
+/// as a right-click on a tab or a note does. A chat that holds a draft
+/// carries a small mark at its row's end.
 class KapyAiChats extends StatefulWidget {
   const KapyAiChats({
     super.key,
@@ -299,6 +301,17 @@ class _KapyAiChatsState extends State<KapyAiChats> {
                       ],
                     ),
                   ),
+                  if (!active && holdsDraft(chat)) ...[
+                    const SizedBox(width: 8),
+                    KapyIcon(
+                      KapyIcons.editNoteRounded,
+                      key: ValueKey('kapy-ai-chat-draft-${chat.id}'),
+                      size: 14,
+                      color: palette.textTertiary,
+                      semanticLabel: 'Has a draft',
+                    ),
+                    const SizedBox(width: 4),
+                  ],
                   if (active) ...[
                     KapyAiIconButton(
                       key: ValueKey('kapy-ai-rename-${chat.id}'),

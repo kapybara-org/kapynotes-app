@@ -175,7 +175,6 @@ import 'phone_tab_row.dart';
 import 'hidden_notes_gate.dart';
 import 'kapy_ai/kapy_ai_mentions.dart' show KapyMentionPlace;
 import 'kapy_ai/kapy_ai_attach.dart' show kapyAttachFiles;
-import 'kapy_ai/kapy_ai_chats_column.dart';
 import 'kapy_ai/kapy_ai_media.dart';
 import 'kapy_ai/kapy_ai_panel.dart';
 import 'kapy_ai/kapy_ai_talk.dart';
@@ -6450,11 +6449,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   /// The note on screen, which Kapy AI knows is open: none on the Tasks list,
-  /// on Kapy AI's own tab, on a phone's list with no note open, or for a
-  /// note Kapy AI may not read. A note open beside the Tasks list will
-  /// count once that panel arrives.
+  /// in Kapy AI's large view in place of a tablet's note, on a phone's list
+  /// with no note open, or for a note Kapy AI may not read. A note open
+  /// beside the Tasks list will count once that panel arrives.
   String? get _kapyNoteOnScreen {
-    if (_tasksMode || _calendarMode || _regularChats) {
+    if (_tasksMode || _calendarMode || _regularLarge) {
       return null;
     }
     if (_windowLayout == WindowLayout.phone && !_phonePageOpen) return null;
@@ -6524,6 +6523,29 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _kapyPanel.composerFocus.requestFocus();
   }
 
+  /// ⌥⌘J, Alt+J elsewhere, and the menu's Large View: Kapy AI large, opened
+  /// from the note on screen or made large from the panel, and back to the
+  /// panel from the large view. A phone has no large view, and its sheet
+  /// toggles as ⌘J does.
+  void _toggleKapyAiLarge() {
+    final ai = _kapyAi;
+    if (ai == null || !ai.enabled) return;
+    if (_windowLayout == WindowLayout.phone) return _toggleKapyAi();
+    if (_kapyPanel.isLarge) return _kapyPanel.leaveLarge();
+    if (_kapyPanel.isOpen) {
+      _kapyPanel.enlarge();
+    } else {
+      _openKapyAi(fromNote: true, large: true);
+    }
+    if (_windowLayout == WindowLayout.regular) return;
+    _keepTypingForComposer();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _kapyPanel.isLarge) {
+        _kapyPanel.composerFocus.requestFocus();
+      }
+    });
+  }
+
   /// ⇧⌘J: a new chat from the note on screen, the panel or sheet open and
   /// its field ready to type in.
   void _newKapyChat() {
@@ -6548,11 +6570,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void _onKapyAi() {
     if (_kapyAiOn == _kapyAiWasOn) return;
     unawaited(_shares.tellKapyAi(on: _kapyAiOn));
-    setState(() {
-      _kapyAiWasOn = _kapyAiOn;
-      // Switched off, the rail's Kapy AI goes, so its chats do too.
-      if (!_kapyAiOn) _regularChats = false;
-    });
+    setState(() => _kapyAiWasOn = _kapyAiOn);
   }
 
   /// What a phone's search field reads: Drawings' names what it finds, and
@@ -6673,6 +6691,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     bool typing = false,
     bool aboutNote = true,
     RecapPeriod? period,
+    bool large = false,
   }) {
     final ai = _kapyAi;
     if (ai == null || !ai.enabled) return;
@@ -6686,7 +6705,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       if (!_kapyPanel.isOpen && _windowLayout != WindowLayout.regular) {
         _keepTypingForComposer();
       }
-      _kapyPanel.open(noteId: noteId, period: period, draft: draft);
+      _kapyPanel.open(
+        noteId: noteId,
+        period: period,
+        draft: draft,
+        large: large,
+      );
       return;
     }
     FocusManager.instance.primaryFocus?.unfocus();
@@ -6776,7 +6800,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     required ValueChanged<String> onOpenNote,
     bool compact = false,
     bool inSheet = false,
-    bool besideChats = false,
     VoidCallback? onExpand,
   }) {
     // Built with the page, so it knows the note on screen whenever a tab, a
@@ -6789,7 +6812,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           kapyAi: ai,
           compact: compact,
           inSheet: inSheet,
-          besideChats: besideChats,
+          largeShortcut: widget.shortcuts
+              .hintFor(ShortcutAction.kapyAiLargeView)
+              ?.keycapLabel,
           onExpand: onExpand,
           controller: _kapyPanel,
           noteOf: _kapyNoteOf,
@@ -9518,6 +9543,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             onExportNote: _exportCommand,
             onToggleKapyAi: _kapyAi == null ? null : _kapyAiByKey,
             onNewKapyChat: _kapyAi == null ? null : _newKapyChat,
+            onKapyAiLargeView: _kapyAi == null ? null : _toggleKapyAiLarge,
             child: AppPlatform.isMacOS
                 ? ListenableBuilder(
                     listenable: _menuBarListenable,
@@ -10692,6 +10718,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               keys: ShortcutAction.toggleKapyAi,
               onChoose: _toggleKapyAi,
             ),
+          if (_kapyAi != null)
+            MacMenuItem(
+              'kapyAiLargeView',
+              'Large View',
+              keys: ShortcutAction.kapyAiLargeView,
+              onChoose: _toggleKapyAiLarge,
+              checked: _kapyPanel.isLarge,
+            ),
         ],
         [
           MacMenuItem(
@@ -11763,8 +11797,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// the note (Duo, p-E-0): the rail, the list column and the note. Each
   /// part is the phone's own, the list on the phone's navigator and the note
   /// on its editor, so what a fold keeps is the very same widget. Kapy AI
-  /// takes the list column's place beside the note, or from the rail the
-  /// main pane, beside its chats.
+  /// takes the list column's place beside the note, or made large, from the
+  /// rail or its Large view, the list's and the note's, with its chats in a
+  /// column of its own.
   Widget _buildRegular(BuildContext context) {
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: Theme.of(context).brightness == Brightness.dark
@@ -11775,7 +11810,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         builder: (context, _) {
           final palette = context.palette;
           final ai = _kapyAiOn ? _kapyAi : null;
-          final chats = ai != null && _regularChats;
+          final large = _regularLarge;
           final chat = ai != null && _kapyPanel.isOpen
               ? KeyedSubtree(
                   key: _regularKapyAi,
@@ -11785,10 +11820,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     ),
                     child: _kapyAiPanel(
                       ai,
-                      besideChats: chats,
                       onClose: _kapyPanel.close,
                       onOpenNote: (id) {
-                        if (chats) _selectTouchSpace(TouchSpace.notes);
+                        if (large) _selectTouchSpace(TouchSpace.notes);
                         _openKapySource(id);
                       },
                     ),
@@ -11796,33 +11830,35 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 )
               : null;
           final selected = _shownNote(_selectedId);
-          final column = !chats && chat != null
-              ? chat
-              : chats || _regularListShown
-              ? NavigatorPopHandler(
-                  onPopWithResult: (_) {
-                    if (_phoneNavigator.currentState case final pages?) {
-                      unawaited(pages.maybePop());
-                    }
-                  },
-                  child: Navigator(
-                    key: _phoneNavigator,
-                    pages: [
-                      MaterialPage(
-                        key: _phoneListPage,
-                        child: _phoneList(root: true),
-                      ),
-                      if (_phoneLevelPage case final level?)
-                        MaterialPage(key: level, child: _phoneList()),
-                    ],
-                    onDidRemovePage: _popLevel,
-                    transitionDelegate: _folding
-                        ? const _AtOnce()
-                        : const DefaultTransitionDelegate<void>(),
-                  ),
-                )
-              : null;
-          final main = chats
+          final column = large
+              ? null
+              : chat ??
+                    (_regularListShown
+                        ? NavigatorPopHandler(
+                            onPopWithResult: (_) {
+                              if (_phoneNavigator.currentState
+                                  case final pages?) {
+                                unawaited(pages.maybePop());
+                              }
+                            },
+                            child: Navigator(
+                              key: _phoneNavigator,
+                              pages: [
+                                MaterialPage(
+                                  key: _phoneListPage,
+                                  child: _phoneList(root: true),
+                                ),
+                                if (_phoneLevelPage case final level?)
+                                  MaterialPage(key: level, child: _phoneList()),
+                              ],
+                              onDidRemovePage: _popLevel,
+                              transitionDelegate: _folding
+                                  ? const _AtOnce()
+                                  : const DefaultTransitionDelegate<void>(),
+                            ),
+                          )
+                        : null);
+          final main = large
               ? chat ?? ColoredBox(color: palette.sidebarColor)
               : selected == null && !_noteDays
               ? ColoredBox(
@@ -11911,12 +11947,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       MediaQuery.sizeOf(context).width >= 840;
 
   /// Kapy AI's panel in the regular layout, one widget wherever it stands,
-  /// so moving from beside the note to the main pane keeps what it shows.
+  /// so moving from beside the note to the large view keeps what it shows.
   final _regularKapyAi = GlobalKey();
 
   /// The rail's place open: the phone's tab, with Notes' Folders heading as
   /// a place of its own.
-  TouchSpace get _touchSpace => _regularChats
+  TouchSpace get _touchSpace => _regularLarge
       ? TouchSpace.kapyAi
       : switch (_phoneTab) {
           PhoneTab.tasks => TouchSpace.tasks,
@@ -11925,27 +11961,26 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           PhoneTab.notes => TouchSpace.notes,
         };
 
-  /// Whether the regular layout shows Kapy AI's chats in the list column,
-  /// from the rail, with the chat beside them in the main pane.
-  bool _regularChats = false;
+  /// Whether the regular layout shows Kapy AI's large view, the rail's Kapy
+  /// AI, in place of the list and the note.
+  bool get _regularLarge =>
+      _windowLayout == WindowLayout.regular && _kapyAiOn && _kapyPanel.isLarge;
 
   /// A place picked on the rail, as the phone's bar picks its tabs. Kapy AI
-  /// shows its chats beside the chat open, the one already open beside a
-  /// note if there is one; leaving it puts the chat away.
+  /// is its large view, with the chat already open beside a note if there is
+  /// one; leaving it puts the chat away.
   void _selectTouchSpace(TouchSpace space) {
     final again = space == _touchSpace;
-    if (space != TouchSpace.kapyAi && _regularChats) {
-      _kapyPanel.close();
-      setState(() => _regularChats = false);
-    }
+    if (space != TouchSpace.kapyAi && _regularLarge) _kapyPanel.close();
     switch (space) {
       case TouchSpace.notes || TouchSpace.folders when again:
         _selectPhoneTab(PhoneTab.notes);
       case TouchSpace.notes || TouchSpace.folders:
         _showHeading(folders: space == TouchSpace.folders);
+      case TouchSpace.kapyAi when _kapyPanel.isOpen:
+        _kapyPanel.enlarge();
       case TouchSpace.kapyAi:
-        setState(() => _regularChats = true);
-        if (!_kapyPanel.isOpen) _openKapyAi(aboutNote: false);
+        _openKapyAi(aboutNote: false, large: true);
       case TouchSpace.tasks:
         _showHome(tasks: true);
       case TouchSpace.calendar:
@@ -12077,12 +12112,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Back on the phone's tab's own page, where the picks, another tab, the
   /// Folders heading and a filter are in the page rather than pages of their
   /// own: Tasks returns to Notes, and the picks let
-  /// go, though not beside the rail's Kapy AI chats, which don't show them;
+  /// go, though not in the rail's Kapy AI, which doesn't show them;
   /// then another tab returns to Notes, the regular layout's Folders to the
   /// Notes heading, and Notes clears its filter.
   bool get _phoneRootHolds =>
       _tasksMode ||
-      (_picks.on && !_regularChats) ||
+      (_picks.on && !_regularLarge) ||
       _phoneTab != PhoneTab.notes ||
       (_foldersHeading && _windowLayout == WindowLayout.regular) ||
       _phoneAwayFromAllNotes ||
@@ -12091,7 +12126,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void _phoneRootBack() {
     if (_tasksMode) {
       _showHome(tasks: false);
-    } else if (_picks.on && !_regularChats) {
+    } else if (_picks.on && !_regularLarge) {
       _picks.clear();
     } else if (_phoneTab != PhoneTab.notes) {
       setState(() => _phoneTab = PhoneTab.notes);
@@ -12227,7 +12262,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       return regular ? level : _phoneSpaces(page: (_, _) => level);
     }
     final tasks = _taskController;
-    final ai = _kapyAiOn ? _kapyAi : null;
     // Built as the tab's own page whenever it is built: the pages a swipe
     // brings in are built as they show, under a level opened since too.
     Widget pageOf(PhoneTab tab) => _asPhoneRoot(
@@ -12248,21 +12282,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         PhoneTab.calendar => PhoneTab.calendar,
         _ => PhoneTab.notes,
       };
-      final chats = _regularChats && ai != null;
       return SafeArea(
         bottom: false,
         child: Stack(
           fit: StackFit.expand,
           children: [
             Visibility(
-              visible: open == PhoneTab.notes && !chats,
+              visible: open == PhoneTab.notes,
               maintainState: true,
               child: pageOf(PhoneTab.notes),
             ),
-            if (chats)
-              _regularChatsPage(ai)
-            else if (open != PhoneTab.notes)
-              pageOf(open),
+            if (open != PhoneTab.notes) pageOf(open),
           ],
         ),
       );
@@ -12750,19 +12780,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       ],
     );
   }
-
-  /// Kapy AI's chats in the regular layout's list column, from the rail,
-  /// beside the chat open in the main pane.
-  Widget _regularChatsPage(KapyAi ai) => KapyAiChatsColumn(
-    kapyAi: ai,
-    // The chats are about no note, so neither is what they open.
-    onOpenChat: () => _openKapyAi(aboutNote: false),
-    onNewChat: () {
-      ai.newChat();
-      if (!_kapyPanel.isOpen) _openKapyAi(aboutNote: false);
-    },
-    now: widget.notes.now,
-  );
 
   /// Calendar's tab on a phone. All of it takes a press, so a swipe across
   /// its header's gaps turns to the tab beside; the week strip keeps its
@@ -14366,6 +14383,7 @@ class _DesktopShortcuts extends StatelessWidget {
     required this.onExportNote,
     required this.onToggleKapyAi,
     required this.onNewKapyChat,
+    required this.onKapyAiLargeView,
     required this.shortcuts,
   });
 
@@ -14473,6 +14491,7 @@ class _DesktopShortcuts extends StatelessWidget {
   /// Null where Kapy AI is not built in, which leaves its chord unbound.
   final VoidCallback? onToggleKapyAi;
   final VoidCallback? onNewKapyChat;
+  final VoidCallback? onKapyAiLargeView;
   final ShortcutPrefs shortcuts;
 
   /// A cleared shortcut leaves no entry behind: the action keeps whatever
@@ -14546,6 +14565,8 @@ class _DesktopShortcuts extends StatelessWidget {
         ?onToggleKapyAi,
     ?shortcuts.bindingFor(ShortcutAction.newKapyChat)?.activator:
         ?onNewKapyChat,
+    ?shortcuts.bindingFor(ShortcutAction.kapyAiLargeView)?.activator:
+        ?onKapyAiLargeView,
     // A Mac's other next and previous tab, as Safari and Xcode have it:
     // Cmd+Shift+] and Cmd+Shift+[, which arrive as the braces they type.
     // Not when the person gave the chord to an action, since every match

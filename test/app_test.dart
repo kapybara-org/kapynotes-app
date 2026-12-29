@@ -5545,7 +5545,8 @@ void main() {
     expect(find.text('Daily separators'), findsNothing);
     for (final action in ShortcutAction.values) {
       if ((action == ShortcutAction.toggleKapyAi ||
-              action == ShortcutAction.newKapyChat) &&
+              action == ShortcutAction.newKapyChat ||
+              action == ShortcutAction.kapyAiLargeView) &&
           !kapyAiAvailable) {
         continue;
       }

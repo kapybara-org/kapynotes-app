@@ -860,4 +860,23 @@ class KapyIcons {
     0xE10E,
     HugeIcons.strokeRoundedGlobeX,
   );
+
+  /// Kapy AI's Large view, in the panel's header: two arrows out to the
+  /// corners.
+  static const largeViewRounded = KapyIconData(
+    0xE1D2,
+    HugeIcons.strokeRoundedArrowExpand02,
+  );
+
+  /// Back to the panel, in the large view's header: the same arrows in.
+  static const panelViewRounded = KapyIconData(
+    0xE1D3,
+    HugeIcons.strokeRoundedArrowShrink02,
+  );
+
+  /// Latest, over a chat scrolled up: down to its newest words.
+  static const arrowDownRounded = KapyIconData(
+    0xE1D4,
+    HugeIcons.strokeRoundedArrowDown02,
+  );
 }

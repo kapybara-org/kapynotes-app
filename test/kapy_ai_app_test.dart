@@ -1227,6 +1227,106 @@ void main() {
     });
   });
 
+  group('the large view (KAP-1068)', () {
+    Finder large() => find.byKey(const ValueKey('kapy-ai-large'));
+    Finder sheet() => find.byKey(const ValueKey('kapy-ai-large-sheet'));
+
+    /// ⌥⌘J on a Mac, Alt+J elsewhere.
+    Future<void> optionJ(WidgetTester tester) async {
+      final mac = AppPlatform.isMacOS;
+      if (mac) await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.keyJ);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.keyJ);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+      if (mac) await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await tester.pumpAndSettle();
+    }
+
+    bool typing(WidgetTester tester) =>
+        tester
+            .widget<TextField>(find.byKey(const ValueKey('kapy-ai-field')))
+            .focusNode
+            ?.hasFocus ??
+        false;
+
+    for (final platform in [TargetPlatform.macOS, TargetPlatform.windows]) {
+      testWidgets(
+        '${platform == TargetPlatform.macOS ? '⌥⌘J' : 'Alt+J'} opens it over '
+        'the window, ready to type, and again goes back to the panel',
+        (tester) async {
+          notes.create(body: 'Trip budget');
+          await _pump(tester, platform: platform);
+
+          await optionJ(tester);
+          expect(large(), findsOneWidget);
+          expect(tester.getRect(sheet()), const Rect.fromLTWH(0, 0, 1500, 800));
+          expect(
+            tester.getRect(large()),
+            const Rect.fromLTWH(24, 24, 1452, 752),
+          );
+          expect(typing(tester), isTrue);
+
+          await optionJ(tester);
+          expect(large(), findsNothing);
+          expect(_panel, findsOneWidget);
+
+          // From the panel it is made large in place, the same chat.
+          await optionJ(tester);
+          expect(large(), findsOneWidget);
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+          expect(large(), findsNothing);
+          expect(_panel, findsOneWidget);
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+          expect(_panel, findsNothing);
+        },
+      );
+    }
+
+    testWidgets("the panel's Large view makes it large, and × closes Kapy AI", (
+      tester,
+    ) async {
+      notes.create(body: 'Trip budget');
+      await _pump(tester);
+      await tester.tap(_button);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('kapy-ai-large-view')));
+      await tester.pumpAndSettle();
+      expect(large(), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('kapy-ai-close')));
+      await tester.pumpAndSettle();
+      expect(_panel, findsNothing);
+      expect(large(), findsNothing);
+      // ⌘J opens the panel again, not the large view.
+      await _toggleWithKeys(tester);
+      expect(_panel, findsOneWidget);
+      expect(large(), findsNothing);
+    });
+
+    testWidgets('a key set in Settings opens it in place of ⌥⌘J', (
+      tester,
+    ) async {
+      notes.create(body: 'Trip budget');
+      await _pump(tester);
+      shortcuts.update(
+        ShortcutAction.kapyAiLargeView,
+        const ShortcutBinding(
+          logicalKey: LogicalKeyboardKey.keyL,
+          physicalKey: PhysicalKeyboardKey.keyL,
+          meta: true,
+          shift: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await optionJ(tester);
+      expect(large(), findsNothing);
+      await _chord(tester, LogicalKeyboardKey.keyL, shift: true);
+      expect(large(), findsOneWidget);
+    });
+  });
+
   group('the panel’s header follows where it sits', () {
     final chats = find.byKey(const ValueKey('kapy-ai-chats'));
     final sheet = find.byKey(const ValueKey('kapy-ai-sheet'));
@@ -3082,6 +3182,11 @@ void main() {
         section: SettingsSection.shortcuts,
       );
       expect(find.text('Open or close Kapy AI'), findsOneWidget);
+      expect(find.text('Kapy AI large view'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('shortcut-kapyAiLargeView')),
+        findsOneWidget,
+      );
 
       await _openSettings(tester, kapyAi: ai);
       await tester.enterText(
@@ -3112,6 +3217,7 @@ void main() {
         section: SettingsSection.shortcuts,
       );
       expect(find.text('Open or close Kapy AI'), findsNothing);
+      expect(find.text('Kapy AI large view'), findsNothing);
 
       await _openSettings(tester, kapyAi: ai);
       await tester.enterText(
