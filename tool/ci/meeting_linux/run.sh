@@ -78,7 +78,7 @@ PY
 echo "=================== call"
 fresh_devices
 rm -rf /work/rec-call
-zoom --record --raw --client-name='Zoom Meeting' /dev/null &
+zoom --record --raw --client-name='ZOOM VoiceEngine' /dev/null &
 ZOOM_PID=$! /work/check call /work/rec-call
 echo "mic holders after the call: $(pactl list source-outputs | grep -c 'application.process.binary')"
 

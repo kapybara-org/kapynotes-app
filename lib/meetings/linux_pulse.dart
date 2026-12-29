@@ -174,11 +174,38 @@ List<CallApp> parsePlayers(
   return players.values.toList();
 }
 
-CallApp _app(int pid, Map<String, String> props) => CallApp(
-  pid: pid,
-  bundleId: props['application.process.binary'] ?? '',
-  name: props['application.name'] ?? '',
-);
+CallApp _app(int pid, Map<String, String> props) {
+  final binary = props['application.process.binary'] ?? '';
+  return CallApp(
+    pid: pid,
+    bundleId: binary,
+    name: linuxAppName(binary, props['application.name'] ?? ''),
+  );
+}
+
+/// Call apps whose streams the sound server names for what is underneath
+/// rather than for the app, such as Zoom's "ZOOM VoiceEngine" or an Electron
+/// app's "Chromium", by program.
+const Map<String, String> _linuxAppNames = {
+  'zoom': 'Zoom',
+  'teams-for-linux': 'Microsoft Teams',
+  'slack': 'Slack',
+  'Discord': 'Discord',
+  'discord': 'Discord',
+  'skypeforlinux': 'Skype',
+  'telegram-desktop': 'Telegram',
+  'Telegram': 'Telegram',
+  'signal-desktop': 'Signal',
+  'CiscoCollabHost': 'Webex',
+};
+
+/// The name a person knows the app by, as the Mac shows it: [binary]'s own
+/// when it is a call app the sound server misnames, else the stream's
+/// [streamName] without the " input" Chromium-based browsers add to their
+/// recording streams, so "Google Chrome input" is Google Chrome.
+String linuxAppName(String binary, String streamName) =>
+    _linuxAppNames[binary] ??
+    streamName.replaceFirst(RegExp(r'\s+input$', caseSensitive: false), '');
 
 /// Whether [process] is this one or one it started, at any depth, from
 /// /proc. A process gone by now isn't.

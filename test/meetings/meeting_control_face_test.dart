@@ -175,7 +175,7 @@ void main() {
     expect(whole(tester, 'can’t write'), 'This Mac can’t write down Hindi');
     // Only recorded here, then: never "written down" above "can't write
     // down" (KAPY-35 rc-log811 add.6).
-    expect(whole(tester, 'on this Mac'), 'recorded on this Mac');
+    expect(whole(tester, 'on this Mac'), 'Recorded on this Mac');
     expect(find.textContaining('written down on'), findsNothing);
     expect(find.text('Record'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('meeting-change-language')));
@@ -974,6 +974,72 @@ void main() {
       '5 people',
     ]);
     expect(meetingPeople(_meeting('x', ['  ', '  '])), ['2 people']);
+  });
+
+  group('a guest the title names isn’t named again under it', () {
+    setUp(() => AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS);
+    tearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+
+    test('the others still are, and the count leaves the named one out', () {
+      expect(askingLines(_meeting('Call with Arjun', ['Arjun Mehta'])), [
+        'Written down on this Mac',
+      ]);
+      expect(
+        askingLines(_meeting('Call with Arjun', ['Arjun Mehta', 'Nadia'])),
+        ['Nadia · written down on this Mac'],
+      );
+      expect(
+        askingLines(
+          _meeting('call with ARJUN', ['Arjun Mehta', 'Nadia', 'Li']),
+        ),
+        [
+          'Nadia and Li · written down on this Mac',
+          '2 people · written down on this Mac',
+        ],
+      );
+    });
+
+    test('only as a word of its own: Ana isn’t in Analytics review', () {
+      expect(askingLines(_meeting('Analytics review', ['Ana Lima'])), [
+        'Ana · written down on this Mac',
+      ]);
+      expect(askingLines(_meeting('Ana’s review', ['Ana Lima'])), [
+        'Written down on this Mac',
+      ]);
+      expect(askingLines(_meeting('Luc and Jean sync', ['Jean-Luc Picard'])), [
+        'Jean-Luc · written down on this Mac',
+      ]);
+      expect(askingLines(_meeting('Sync with Jean-Luc', ['Jean-Luc Picard'])), [
+        'Written down on this Mac',
+      ]);
+    });
+
+    test('a title with accents', () {
+      expect(askingLines(_meeting('Café avec José', ['José García', 'Zoë'])), [
+        'Zoë · written down on this Mac',
+      ]);
+      expect(askingLines(_meeting('Café avec Jose', ['José García'])), [
+        'José · written down on this Mac',
+      ]);
+    });
+
+    test('a title that names everybody leaves just where it is written, '
+        'with a capital', () {
+      expect(
+        askingLines(
+          _meeting('Arjun, Priya and Li: 1:1s', ['Arjun', 'Priya', 'Li Wei']),
+        ),
+        ['Written down on this Mac'],
+      );
+      expect(
+        askingLines(
+          _meeting('Arjun / Priya', ['Arjun', 'Priya']),
+          unwritten: true,
+        ),
+        ['Recorded on this Mac'],
+      );
+      expect(askingLines(null), ['Written down on this Mac']);
+    });
   });
 }
 
