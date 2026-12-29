@@ -61,7 +61,7 @@ if ($download) {
 Result $started 'Settings › Voice offers the speech model and its Download starts'
 $t = Get-Date
 $ready = $null
-if ($started) { $ready = Find-Name @('Remove') ($ModelMinutes * 60) -Prefix }
+if ($started) { $ready = Find-Name @('Remove') ($ModelMinutes * 60) }
 Shot '3-model'
 Result ($null -ne $ready) $(if ($ready) { 'the speech model downloaded in {0:0} s (Remove offered)' -f ((Get-Date) - $t).TotalSeconds } else { "the speech model not downloaded within $ModelMinutes min" })
 Dump 'model done'
@@ -164,18 +164,22 @@ Shot '7-stopped'
 Result ($null -ne $stopped) $(if ($stopped) { 'stopped by itself {0:0.0} s after the call ended: {1}' -f ($stopped - $ended).TotalSeconds, $last } else { "still recording 30 s after the call ended: $last" })
 if (-not $stopped) { Click-Name @('Stop') 3 $ControlClass | Out-Null; Start-Sleep 3 }
 
-# Written: wait for "ready" with Open.
-$open = $null; $t = Get-Date
+# Written: "Writing", then "ready" with Open. A recording that couldn't be
+# written down says "kept in a note" with Open instead: opened at once.
+$open = $null; $written = $false; $t = Get-Date
 while (((Get-Date) - $t).TotalMinutes -lt 15) {
   $now = Control-Says
   if ($now -ne $last) { Note "control: $now"; $last = $now }
-  if ($now -match 'ready|written') { $open = Find-Name @('Open') 1 $ControlClass; if ($open) { break } }
+  if ($now -match 'ready|written|kept') {
+    $open = Find-Name @('Open') 1 $ControlClass
+    if ($open) { $written = $now -notmatch 'kept in a note'; break }
+  }
   if ((Control) -eq [IntPtr]::Zero -or -not [KScreen]::IsWindowVisible((Control))) { Note 'the control went away'; break }
-  Start-Sleep 1
+  Start-Sleep -Milliseconds 300
 }
 Shot '8-ready'
-Result ($null -ne $open) $(if ($open) { 'the note was written {0:0} s after the call ended; the control offers Open' -f ((Get-Date) - $ended).TotalSeconds } else { "no 'notes are ready' with Open: $last" })
-if ($open) { Click-Name @('Open') 2 $ControlClass | Out-Null } else { [KScreen]::Front((Win)) | Out-Null }
+Result $written $(if ($written) { 'the note was written {0:0} s after the call ended: {1}' -f ((Get-Date) - $ended).TotalSeconds, $last } else { "the note was not written: $last" })
+if ($open) { [KScreen]::Click([int]($open.X + $open.W / 2), [int]($open.Y + $open.H / 2)); Note "clicked '$($open.Name)'" } else { [KScreen]::Front((Win)) | Out-Null }
 Start-Sleep 4
 Shot '9-note'
 Dump 'note'

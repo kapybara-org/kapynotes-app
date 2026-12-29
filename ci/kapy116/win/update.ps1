@@ -110,10 +110,13 @@ Shot '4-after-update'
 Dump 'after update'
 
 Note '==> the recording'
-$roots = @($Support, (Join-Path $env:LOCALAPPDATA 'com.kapybara')) | Where-Object { Test-Path $_ }
-$audio = @(Get-ChildItem $roots -Recurse -File -ErrorAction SilentlyContinue |
-  Where-Object { $_.LastWriteTime -gt $began.AddSeconds(-5) -and $_.Length -gt 20000 -and $_.FullName -notlike '*meetings*' -and $_.Extension -notin '.json', '.log', '.db', '.sqlite', '.png', '.jpg', '.exe', '.dll' })
-$audio | ForEach-Object { Note "  candidate $($_.FullName) $($_.Length) bytes, written $($_.LastWriteTime.ToString('HH:mm:ss'))" }
+$recent = @()
+foreach ($root in @($Support, (Join-Path $env:LOCALAPPDATA 'com.kapybara'))) {
+  if (-not (Test-Path -LiteralPath $root)) { continue }
+  $recent += @(Get-ChildItem -LiteralPath $root -Recurse -File -Force -ErrorAction SilentlyContinue | Where-Object { $_ -is [System.IO.FileInfo] -and $_.LastWriteTime -gt $began.AddSeconds(-5) })
+}
+$recent | Select-Object -First 30 | ForEach-Object { Note "  written since: $($_.FullName) $($_.Length) bytes at $($_.LastWriteTime.ToString('HH:mm:ss'))" }
+$audio = @($recent | Where-Object { $_.Length -gt 20000 -and $_.FullName -notlike '*meetings*' -and $_.Extension -in '.m4a', '.aac', '.wav', '.mp4', '.opus', '.ogg', '.webm', '' })
 $kept = New-Item -ItemType Directory -Force (Join-Path $Out 'kept')
 $best = $null
 foreach ($f in $audio) {
