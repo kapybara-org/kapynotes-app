@@ -855,8 +855,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         find.textContaining(
-          'If your Mac opened it into a folder, drop the folder here, or '
-          'every part’s folder.',
+          'If your Mac opened it into folders, drop them all here.',
         ),
         findsOneWidget,
       );
