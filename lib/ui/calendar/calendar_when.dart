@@ -29,9 +29,12 @@ class WhenForNote extends CalendarWhenFor {
 /// From All day or an empty part of a day in Month it has no [minute]: it
 /// goes on that day with no time unless When is given one.
 class WhenForNew extends CalendarWhenFor {
-  const WhenForNew(this.day, this.minute);
+  const WhenForNew(this.day, this.minute, {this.onTitle});
   final DateTime day;
   final int? minute;
+
+  /// Hears the title as it's typed, for where it will land.
+  final ValueChanged<String>? onTitle;
 }
 
 /// The one door from the calendar to When, under [anchor] on a computer.
@@ -100,13 +103,14 @@ CalendarWhen calendarWhen({
         clear: () => times.setNote(id, note.day, null),
         restore: () => times.setNote(id, note.day, note.time),
       );
-    case WhenForNew(:final day, :final minute):
+    case WhenForNew(:final day, :final minute, :final onTitle):
       return showWhen(
         context,
         kind: WhenFor.added,
         anchor: anchor,
         now: now,
         opensAt: (day: day, minute: minute),
+        onTitle: onTitle,
         onSave: (choice) async {
           switch ((await add(choice)).why) {
             case NotAdded.noteLimit:

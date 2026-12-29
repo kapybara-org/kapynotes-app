@@ -878,7 +878,15 @@ class _ViewArgs {
     memory.land((day: day, minute: minute));
     unawaited(
       actions
-          .when(context, WhenForNew(day, minute), anchor: anchor)
+          .when(
+            context,
+            WhenForNew(
+              day,
+              minute,
+              onTitle: (title) => memory.landingTitle.value = title,
+            ),
+            anchor: anchor,
+          )
           .whenComplete(() => memory.land(null)),
     );
   }
@@ -1441,7 +1449,10 @@ class _DayColumn extends StatelessWidget {
                   left: 3,
                   right: 3,
                   height: hour - 3,
-                  child: const CalendarLanding(),
+                  child: CalendarLanding(
+                    title: args.memory.landingTitle,
+                    time: region.minute(minute),
+                  ),
                 ),
               // Now, under what is on the hours: the dot and line on
               // today, a faint line across the rest of the days.
@@ -2115,6 +2126,7 @@ class _AllDay extends StatelessWidget {
                           ),
                         if (args.landsOn(day))
                           CalendarLanding(
+                            title: args.memory.landingTitle,
                             height: 28 * calendarGrowth(context, _blockSize),
                           ),
                       ],
@@ -2130,30 +2142,146 @@ class _AllDay extends StatelessWidget {
 }
 
 /// Where something new made by a click will land while When is open for
-/// it: a quiet block on the page's ground with a thin line.
+/// it: a dashed chip with its title as it's typed, "New task" until then,
+/// and on the hours the time under it.
 class CalendarLanding extends StatelessWidget {
-  const CalendarLanding({super.key, this.height});
+  const CalendarLanding({
+    super.key,
+    required this.title,
+    this.time,
+    this.height,
+  });
 
+  /// What's typed so far; "New task" until something is.
+  final ValueListenable<String> title;
+
+  /// The hour it lands at, under its title, where it lands on one.
+  final String? time;
   final double? height;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final line = _blockLine * calendarGrowth(context, _blockSize);
     return ExcludeSemantics(
-      child: Container(
+      child: CustomPaint(
         key: const ValueKey('calendar-landing'),
-        height: height,
-        decoration: BoxDecoration(
-          color: palette.trackBackground,
-          borderRadius: BorderRadius.circular(6),
-          border: Border.all(
-            color: Color.lerp(palette.separator, palette.checkboxBorder, 0.5)!,
-            width: math.max(1, AppHairline.of(context)),
+        foregroundPainter: _DashedEdge(color: palette.textTertiary, radius: 6),
+        child: Container(
+          height: height,
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          decoration: BoxDecoration(
+            color: palette.trackBackground,
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: LayoutBuilder(
+            builder: (context, box) {
+              final room = box.hasBoundedHeight
+                  ? ((box.maxHeight - 2) / line).floor()
+                  : 2;
+              return ValueListenableBuilder(
+                valueListenable: title,
+                builder: (context, typed, _) {
+                  final words = typed.trim();
+                  return Row(
+                    crossAxisAlignment: time != null && room > 1
+                        ? CrossAxisAlignment.start
+                        : CrossAxisAlignment.center,
+                    spacing: 6,
+                    children: [
+                      Padding(
+                        padding: EdgeInsets.only(
+                          top: time != null && room > 1 ? 6 : 0,
+                        ),
+                        child: Container(
+                          width: 11,
+                          height: 11,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(color: palette.checkboxBorder),
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        child: Padding(
+                          padding: EdgeInsets.only(
+                            top: time != null && room > 1 ? 4 : 0,
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                words.isEmpty ? 'New task' : words,
+                                key: const ValueKey('calendar-landing-title'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: _blockStyle(
+                                  words.isEmpty
+                                      ? palette.textSecondary
+                                      : palette.textPrimary,
+                                  weight: AppWeight.medium,
+                                ),
+                              ),
+                              if (time case final time? when room > 1)
+                                Text(
+                                  time,
+                                  maxLines: 1,
+                                  style: _blockStyle(
+                                    palette.textSecondary,
+                                    tabular: true,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              );
+            },
           ),
         ),
       ),
     );
   }
+}
+
+/// A dashed edge round a box with [radius] corners: where something not
+/// made yet will be.
+class _DashedEdge extends CustomPainter {
+  const _DashedEdge({required this.color, required this.radius});
+
+  final Color color;
+  final double radius;
+
+  static const double _dash = 4;
+  static const double _gap = 3;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2;
+    final edge = Path()
+      ..addRRect(
+        RRect.fromRectAndRadius(
+          (Offset.zero & size).deflate(0.6),
+          Radius.circular(radius),
+        ),
+      );
+    for (final metric in edge.computeMetrics()) {
+      for (var at = 0.0; at < metric.length; at += _dash + _gap) {
+        canvas.drawPath(metric.extractPath(at, at + _dash), paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DashedEdge old) =>
+      old.color != color || old.radius != radius;
 }
 
 class _AllDayBar extends StatelessWidget {
@@ -3123,7 +3251,9 @@ class _MonthView extends StatelessWidget {
                           null,
                           anchor: globalRectOf(context),
                         ),
-                        landing: args.landsOn(day),
+                        landing: args.landsOn(day)
+                            ? args.memory.landingTitle
+                            : null,
                         taskOf: (task) => (
                           open: () => args.open(day, TaskPick(task.id)),
                           menu: switch (args.actions.taskMenu) {
@@ -3174,8 +3304,9 @@ class _MonthDay extends StatelessWidget {
   /// Adds something new on the day with no time, from what's empty in it.
   final ValueChanged<BuildContext> onAdd;
 
-  /// Whether something new lands on the day while When is open for it.
-  final bool landing;
+  /// What's typed for something new landing on the day while When is open
+  /// for it, under the day's lines; null while nothing lands there.
+  final ValueListenable<String>? landing;
   final _MonthTask Function(AgendaTask task) taskOf;
 
   /// The day's number, 22 tall at the default text and growing with it.
@@ -3193,7 +3324,8 @@ class _MonthDay extends StatelessWidget {
   /// rest.
   int _shownIn(BuildContext context, double height, {required double more}) {
     final line = _line(context);
-    final room = height - 8 - 6 - _number(context) - 4;
+    final room =
+        height - 8 - 6 - _number(context) - 4 - (landing == null ? 0 : line);
     final all = math.min(lines.length, _MonthView.shown);
     if (lines.length <= _MonthView.shown && all * line <= room) return all;
     return math.max(0, math.min(all, ((room - more) / line).floor()));
@@ -3217,6 +3349,7 @@ class _MonthDay extends StatelessWidget {
         _number(context) -
         4 -
         shown * _line(context) -
+        (landing == null ? 0 : _line(context)) -
         more;
     final width = _MonthItem.wordsIn(box.maxWidth);
     final wraps = <int>{};
@@ -3331,13 +3464,6 @@ class _MonthDay extends StatelessWidget {
       child: ClipRect(
         child: Stack(
           children: [
-            if (landing)
-              const Positioned.fill(
-                child: Padding(
-                  padding: EdgeInsets.all(3),
-                  child: CalendarLanding(),
-                ),
-              ),
             Padding(
               padding: const EdgeInsets.fromLTRB(10, 8, 8, 6),
               child: Column(
@@ -3394,6 +3520,8 @@ class _MonthDay extends StatelessWidget {
                       },
                       wraps: wraps.contains(index),
                     ),
+                  if (landing case final title?)
+                    CalendarLanding(title: title, height: _line(context)),
                   if (more != null)
                     Padding(
                       padding: const EdgeInsets.only(top: 1),

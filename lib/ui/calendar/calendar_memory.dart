@@ -118,7 +118,17 @@ class CalendarMemory extends ChangeNotifier {
   void land(({DateTime day, int? minute})? at) {
     if (at == _landing) return;
     _landing = at;
+    landingTitle.value = '';
     notifyListeners();
+  }
+
+  /// What's typed so far for the new task or note that will land there.
+  final ValueNotifier<String> landingTitle = ValueNotifier('');
+
+  @override
+  void dispose() {
+    landingTitle.dispose();
+    super.dispose();
   }
 
   /// The day the page's pick was opened from, for its way back in Week and

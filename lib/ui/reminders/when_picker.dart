@@ -74,6 +74,7 @@ class WhenPicker extends StatefulWidget {
     this.phone,
     this.repeat,
     this.atRepeat = false,
+    this.onTitle,
   });
 
   final WhenFor kind;
@@ -118,6 +119,10 @@ class WhenPicker extends StatefulWidget {
   /// Lays out as a phone's sheet rather than a desktop's popover. Defaults
   /// to the platform.
   final bool? phone;
+
+  /// Hears a new task's or note's title as it's typed, so where it will
+  /// land can say it.
+  final ValueChanged<String>? onTitle;
 
   /// A task's rule as it stands; null when it doesn't repeat. Notes don't
   /// repeat, so When offers Repeat only for a task.
@@ -194,6 +199,7 @@ class _WhenPickerState extends State<WhenPicker> {
     );
     _fieldFocus.addListener(() => setState(() {}));
     _titleFocus.addListener(() => setState(() {}));
+    _title.addListener(() => widget.onTitle?.call(_title.text));
     _repeat = widget.repeat;
     if (widget.atRepeat && _repeats) {
       if (_phone) {

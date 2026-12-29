@@ -928,6 +928,64 @@ void main() {
       expect(memory.view, CalendarView.month, reason: 'nothing opened Day');
     }, variant: onMac);
 
+    testWidgets('where it lands says what is typed in When as it is '
+        'typed, "New task" until then, and on the hours its time too', (
+      tester,
+    ) async {
+      final (:memory, :log, times: _) = await pumpCalendarPage(
+        tester,
+        view: CalendarView.week,
+        own: (agenda: agendaOf(), times: FakeCalendarTimes()),
+      );
+      final title = key('calendar-landing-title');
+      String words() => tester.widget<Text>(title).data!;
+
+      log.whenOpen = Completer();
+      await tester.tap(allDay);
+      await tester.pump();
+      expect(words(), 'New task');
+      (log.whens.last as WhenForNew).onTitle!('Call the hotel');
+      await tester.pump();
+      expect(words(), 'Call the hotel');
+      log.whenOpen!.complete();
+      await tester.pumpAndSettle();
+      expect(title, findsNothing);
+
+      log.whenOpen = Completer();
+      final hours = key('calendar-hours-${day.toIso8601String()}');
+      await tester.tapAt(
+        tester.getTopLeft(hours) + const Offset(40, 13 * 46 + 20),
+      );
+      await tester.pump();
+      expect(words(), 'New task', reason: 'each new one starts empty');
+      (log.whens.last as WhenForNew).onTitle!('Lunch');
+      await tester.pump();
+      expect(words(), 'Lunch');
+      expect(
+        find.descendant(
+          of: key('calendar-landing'),
+          matching: find.text('13:00'),
+        ),
+        findsOneWidget,
+      );
+      log.whenOpen!.complete();
+      await tester.pumpAndSettle();
+
+      memory.setView(CalendarView.month);
+      await tester.pumpAndSettle();
+      log.whenOpen = Completer();
+      final cell = key('calendar-month-day-${day.month}-${day.day}');
+      await tester.tapAt(tester.getBottomRight(cell) - const Offset(8, 8));
+      await tester.pump();
+      (log.whens.last as WhenForNew).onTitle!('Call the hotel');
+      await tester.pump();
+      expect(find.descendant(of: cell, matching: title), findsOneWidget);
+      expect(words(), 'Call the hotel');
+      log.whenOpen!.complete();
+      await tester.pumpAndSettle();
+      expect(title, findsNothing);
+    }, variant: onMac);
+
     testWidgets('in Month the date and "+n more" still open the day', (
       tester,
     ) async {

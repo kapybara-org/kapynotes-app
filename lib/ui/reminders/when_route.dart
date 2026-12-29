@@ -41,6 +41,7 @@ Future<void> showWhen(
   required DateTime Function() now,
   TaskRepeat? repeat,
   bool atRepeat = false,
+  ValueChanged<String>? onTitle,
 }) {
   final phone = !AppPlatform.hasPointer;
   Widget picker(BuildContext route) {
@@ -55,6 +56,7 @@ Future<void> showWhen(
       phone: phone,
       repeat: repeat,
       atRepeat: atRepeat,
+      onTitle: onTitle,
       notice: scope?.notice(leave: close),
       askPermission: () => scope?.askPermission(),
       onSave: (choice) {

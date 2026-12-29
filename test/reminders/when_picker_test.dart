@@ -44,6 +44,7 @@ Future<Calls> pumpWhen(
   Widget? notice,
   TaskRepeat? repeat,
   bool atRepeat = false,
+  ValueChanged<String>? onTitle,
 }) async {
   RegionTime.current.value = RegionTime(
     firstWeekday: firstWeekday,
@@ -76,6 +77,7 @@ Future<Calls> pumpWhen(
             notice: notice,
             repeat: repeat,
             atRepeat: atRepeat,
+            onTitle: onTitle,
             onSave: (choice) {
               calls.saved.add(choice);
               calls.order.add('save');
@@ -347,6 +349,28 @@ void main() {
           title: 'Call the bank',
           repeat: null,
         ));
+      }, variant: variant);
+
+      testWidgets('a new one\'s title is heard as it\'s typed, for where it '
+          'will land', (tester) async {
+        final heard = <String>[];
+        await pumpWhen(
+          tester,
+          phone: phone,
+          kind: WhenFor.added,
+          dated: false,
+          opensAt: (day: today, minute: 10 * 60),
+          onTitle: heard.add,
+        );
+        await tester.enterText(
+          find.descendant(
+            of: find.byKey(const ValueKey('when-title')),
+            matching: find.byType(TextField),
+          ),
+          'Call the hotel',
+        );
+        await tester.pump();
+        expect(heard.last, 'Call the hotel');
       }, variant: variant);
 
       testWidgets('an hour already gone today opens ready, Remind me off, '
