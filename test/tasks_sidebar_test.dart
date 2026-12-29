@@ -9,6 +9,7 @@ import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/task_library.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
+import 'package:kapy_notes/ui/checklist_pie.dart' show ClockPie;
 import 'package:kapy_notes/ui/tag_colours.dart';
 import 'package:kapy_notes/ui/tasks/task_choice_cards.dart' show TaskCardMeta;
 import 'package:kapy_notes/ui/tasks/task_marks.dart';
@@ -266,40 +267,51 @@ void main() {
     );
   });
 
-  Color swatchColour(WidgetTester tester, Finder swatch) {
-    final box = tester.widget<Container>(
-      find.descendant(of: swatch, matching: find.byType(Container)),
+  Color dotColour(WidgetTester tester, Finder dot) {
+    final round = find.descendant(
+      of: dot,
+      matching: find.byKey(const ValueKey('note-dot')),
     );
-    return (box.decoration! as BoxDecoration).color!;
+    if (round.evaluate().isNotEmpty) {
+      return (tester.widget<Container>(round).decoration! as BoxDecoration)
+          .color!;
+    }
+    return tester
+        .widget<ClockPie>(
+          find.descendant(of: dot, matching: find.byType(ClockPie)),
+        )
+        .fill;
   }
 
-  testWidgets('a note\'s marker takes its first tag\'s colour, and a note '
-      'without one stays grey', (tester) async {
+  testWidgets("a note's dot takes its first tag's colour, and a note without "
+      'one has a grey dot', (tester) async {
     await setUpTasks();
     await pumpSidebar(tester);
     final palette = tester.element(find.byType(TasksSidebar)).palette;
 
-    Finder swatchIn(String title) => find.descendant(
+    Finder dotIn(String title) => find.descendant(
       of: find.byKey(ValueKey('tasks-filter-${note(title).id}')),
-      matching: find.byType(NoteSwatch),
+      matching: find.byType(NoteDot),
     );
     expect(
-      swatchColour(tester, swatchIn('Lisbon trip')),
+      dotColour(tester, dotIn('Lisbon trip')),
       TagColour.sage.dot(palette),
     );
     expect(
-      swatchColour(tester, swatchIn('Quote for the deck')),
+      dotColour(tester, dotIn('Quote for the deck')),
       TagColour.mustard.dot(palette),
     );
+    expect(dotColour(tester, dotIn('Call with Arjun')), palette.checkboxBorder);
     expect(
-      swatchColour(tester, swatchIn('Call with Arjun')),
-      palette.switchTrackOff,
+      tester.getSize(dotIn('Lisbon trip')),
+      const Size.square(NoteDot.slot),
     );
-    expect(tester.getSize(swatchIn('Lisbon trip')), const Size.square(8));
   });
 
-  testWidgets('the same colours mark the rows and the pair on the page; a row '
-      'of a note with no colour shows its name alone', (tester) async {
+  testWidgets('the same colours mark the rows and the pair on the page, and '
+      'a row of a note with no colour has its grey dot before the name', (
+    tester,
+  ) async {
     await setUpTasks();
     final focus = FocusNode();
     addTearDown(focus.dispose);
@@ -328,15 +340,15 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('tasks-more')));
     await tester.pumpAndSettle();
     final palette = tester.element(find.byType(TasksScreen)).palette;
-    final colours = {
-      for (final swatch in tester.widgetList<NoteSwatch>(
-        find.byType(NoteSwatch),
-      ))
-        if (swatch.note case final note?)
-          note.title: swatchColour(tester, find.byWidget(swatch)),
-    };
-    expect(colours['Lisbon trip'], TagColour.sage.dot(palette));
-    expect(colours['Quote for the deck'], TagColour.mustard.dot(palette));
+    final colours = <String, Set<Color>>{};
+    for (final element in find.byType(NoteDot).evaluate()) {
+      final dot = element.widget as NoteDot;
+      if (dot.note case final note?) {
+        (colours[note.title] ??= {}).add(dotColour(tester, find.byWidget(dot)));
+      }
+    }
+    expect(colours['Lisbon trip'], {TagColour.sage.dot(palette)});
+    expect(colours['Quote for the deck'], {TagColour.mustard.dot(palette)});
     final plain = [
       for (final words in [
         'Send the deck',
@@ -354,21 +366,20 @@ void main() {
     ];
     expect(plain, isNotEmpty);
     for (final row in plain) {
-      expect(
-        find.descendant(
-          of: find.byWidget(row.widget),
-          matching: find.byType(NoteSwatch),
-        ),
-        findsNothing,
+      final dot = find.descendant(
+        of: find.byWidget(row.widget),
+        matching: find.byType(NoteDot),
       );
+      expect(dot, findsOneWidget);
+      expect(dotColour(tester, dot), palette.checkboxBorder);
+      final name = find.descendant(
+        of: find.byWidget(row.widget),
+        matching: find.textContaining(RegExp('Call with Arjun|Renewal notes')),
+      );
+      expect(name, findsOneWidget);
       expect(
-        find.descendant(
-          of: find.byWidget(row.widget),
-          matching: find.textContaining(
-            RegExp('Call with Arjun|Renewal notes'),
-          ),
-        ),
-        findsOneWidget,
+        tester.getRect(dot).right,
+        lessThanOrEqualTo(tester.getRect(name).left),
       );
     }
     await tester.pump(const Duration(seconds: 3));
@@ -376,7 +387,7 @@ void main() {
   for (final coloured in [false, true]) {
     testWidgets(
       'on "Which is more important?" a note '
-      '${coloured ? 'with a colour has its swatch before its name' : 'without a colour starts its name flush with the task'}',
+      '${coloured ? 'with a colour has its dot in that colour' : 'without a colour has its grey dot'} before its name',
       (tester) async {
         await setUpTasks();
         final focus = FocusNode();
@@ -405,25 +416,27 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        final palette = tester.element(find.byType(TasksScreen)).palette;
         var named = 0;
         for (final side in ['left', 'right']) {
           final card = find.byKey(ValueKey('tasks-pair-$side'));
           expect(card, findsOneWidget);
-          final swatch = find.descendant(
-            of: card,
-            matching: find.byType(NoteSwatch),
-          );
+          final dot = find.descendant(of: card, matching: find.byType(NoteDot));
           final meta = tester.widget<TaskCardMeta>(
             find.descendant(of: card, matching: find.byType(TaskCardMeta)),
           );
           // Which two tasks the pair shows is up to the order they were
           // stamped in, and a task in Tasks' own note has no name to show.
           if (meta.label == null) {
-            expect(swatch, findsNothing);
+            expect(dot, findsNothing);
             continue;
           }
           named++;
-          expect(swatch, coloured ? findsOneWidget : findsNothing);
+          expect(dot, findsOneWidget);
+          expect(
+            dotColour(tester, dot),
+            coloured ? TagColour.sage.dot(palette) : palette.checkboxBorder,
+          );
           final words = tester.getRect(
             find.descendant(of: card, matching: find.text(meta.item.words)),
           );
@@ -436,11 +449,7 @@ void main() {
               matching: find.textContaining(meta.label!),
             ),
           );
-          if (coloured) {
-            expect(name.left, greaterThan(words.left + 8));
-          } else {
-            expect(name.left, words.left, reason: 'a gap before the name');
-          }
+          expect(name.left, greaterThan(words.left + 8));
         }
         expect(named, greaterThan(0));
         await tester.pump(const Duration(seconds: 3));

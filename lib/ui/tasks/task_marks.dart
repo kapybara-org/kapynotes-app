@@ -15,18 +15,20 @@ const double lockedBoxOpacity = 0.4;
 
 /// A task's tick wherever a task is ticked, as every Refine D · v2 board
 /// draws it (2L9H-0, 2MND-0): a 16 px circle with a 1.5 px ring, filled with
-/// the accent and a white tick once done.
+/// the accent and a white tick once done. A phone's Tasks list draws it at
+/// 20, as the phone's Tasks board does.
 class TaskTick extends StatelessWidget {
-  const TaskTick({super.key, required this.done});
+  const TaskTick({super.key, required this.done, this.size = 16});
 
   final bool done;
+  final double size;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     return Container(
-      width: 16,
-      height: 16,
+      width: size,
+      height: size,
       decoration: BoxDecoration(
         color: done ? palette.accentFill : null,
         border: done
@@ -35,7 +37,11 @@ class TaskTick extends StatelessWidget {
         shape: BoxShape.circle,
       ),
       child: done
-          ? KapyIcon(KapyIcons.checkRounded, size: 12, color: palette.onAccent)
+          ? KapyIcon(
+              KapyIcons.checkRounded,
+              size: size * 0.75,
+              color: palette.onAccent,
+            )
           : null,
     );
   }
@@ -169,10 +175,6 @@ class NoteSwatch extends StatelessWidget {
   final double size;
   final bool round;
 
-  /// Whether [note] has a colour of its own to show, from its first tag.
-  static bool coloured(BuildContext context, Note? note) =>
-      note != null && TagMarks.of(context, note.id).firstOrNull?.colour != null;
-
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
@@ -213,11 +215,14 @@ class NoteSwatch extends StatelessWidget {
 /// once one of its to-dos is done, [done] of [total]. A dashed ring stands
 /// for no note. It takes a 10 px slot, the dot [DeskRoles.tagDot] in it.
 class NoteDot extends StatelessWidget {
-  const NoteDot({super.key, required this.note, this.done = 0, this.total = 0});
+  const NoteDot({super.key, required this.note, this.done, this.total});
 
   final Note? note;
-  final int done;
-  final int total;
+
+  /// How many of the note's to-dos are done, of [total]; from the nearest
+  /// [NoteDotCounts] when not given.
+  final int? done;
+  final int? total;
 
   static const double slot = 10;
 
@@ -231,6 +236,11 @@ class NoteDot extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final note = this.note;
+    final counts = note == null || (this.done != null && this.total != null)
+        ? null
+        : NoteDotCounts.of(context, note.id);
+    final done = this.done ?? counts?.done ?? 0;
+    final total = this.total ?? counts?.total ?? 0;
     final Widget mark;
     if (note == null) {
       mark = CustomPaint(
@@ -269,6 +279,42 @@ class NoteDot extends StatelessWidget {
   }
 }
 
+/// Each note's to-dos on [board], done and in all, for the [NoteDot]s
+/// under it: a note's dot turns into a pie once one of them is done.
+class NoteDotCounts extends InheritedWidget {
+  const NoteDotCounts({super.key, required this.board, required super.child});
+
+  final TaskBoard board;
+
+  /// Each board's counts by note, made once however many dots read them.
+  static final _counts = Expando<Map<String, ({int done, int total})>>();
+
+  static ({int done, int total})? of(BuildContext context, String noteId) {
+    final board = context
+        .dependOnInheritedWidgetOfExactType<NoteDotCounts>()
+        ?.board;
+    if (board == null) return null;
+    final counts = _counts[board] ??= _count(board);
+    return counts[noteId] ?? (done: 0, total: 0);
+  }
+
+  static Map<String, ({int done, int total})> _count(TaskBoard board) {
+    final counts = <String, ({int done, int total})>{};
+    for (final item in board.done) {
+      final (:done, :total) = counts[item.note.id] ?? (done: 0, total: 0);
+      counts[item.note.id] = (done: done + 1, total: total + 1);
+    }
+    for (final item in board.open) {
+      final (:done, :total) = counts[item.note.id] ?? (done: 0, total: 0);
+      counts[item.note.id] = (done: done, total: total + 1);
+    }
+    return counts;
+  }
+
+  @override
+  bool updateShouldNotify(NoteDotCounts old) => !identical(old.board, board);
+}
+
 class _DashedSquare extends CustomPainter {
   _DashedSquare(this.color, this.radius, {this.width = 1});
 
@@ -301,7 +347,7 @@ class _DashedSquare extends CustomPainter {
       old.color != color || old.radius != radius || old.width != width;
 }
 
-/// The note a task lives in, at the end of its row: its swatch and its name.
+/// The note a task lives in, at the end of its row: its dot and its name.
 class NoteMark extends StatelessWidget {
   const NoteMark({
     super.key,
@@ -329,7 +375,7 @@ class NoteMark extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                NoteSwatch(note: note, size: 8),
+                NoteDot(note: note),
                 const SizedBox(width: 6),
                 Flexible(
                   child: Text(

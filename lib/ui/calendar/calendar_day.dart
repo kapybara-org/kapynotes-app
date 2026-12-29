@@ -218,16 +218,23 @@ class CalendarDay extends StatelessWidget {
       child: Wrap(
         spacing: 8,
         children: [
+          // A phone's today is in orange, then the whole date.
           Text(
             today ? 'Today' : weekdayName(day),
             style: style.text(
               style.head,
-              palette.textPrimary,
+              today && style.forPhone
+                  ? palette.accentText
+                  : palette.textPrimary,
               weight: AppWeight.semibold,
             ),
           ),
           Text(
-            today ? shortDate(day) : dayAndMonth(day),
+            today && style.forPhone
+                ? '${weekdayName(day)} ${day.day} ${monthName(day)}'
+                : today
+                ? shortDate(day)
+                : dayAndMonth(day),
             style: style.text(style.head, palette.textTertiary),
           ),
         ],
@@ -888,7 +895,8 @@ class CalendarDayMeeting extends StatelessWidget {
     final palette = context.palette;
     final start = eventStart(event);
     final past = !eventEnd(event).isAfter(now);
-    final ink = eventInk(color, palette, past: past);
+    final ground = style.forPhone ? palette.sidebarBackground : null;
+    final ink = eventInk(color, palette, past: past, ground: ground);
     final place = eventPlace(event);
     final line = [
       region.span(start, eventEnd(event)),
@@ -902,7 +910,7 @@ class CalendarDayMeeting extends StatelessWidget {
       hover: false,
       child: Container(
         decoration: BoxDecoration(
-          color: eventFill(color, palette, past: past),
+          color: eventFill(color, palette, past: past, ground: ground),
           borderRadius: BorderRadius.circular(AppRadii.group),
         ),
         clipBehavior: Clip.antiAlias,
@@ -1115,33 +1123,40 @@ class _AllDayChip extends StatelessWidget {
       key: ValueKey('calendar-meeting-${event.key}'),
       onTap: onTap,
       label: event.title,
-      radius: AppRadii.pill,
+      radius: 7,
       hover: false,
       child: Container(
-        padding: EdgeInsets.symmetric(
-          horizontal: style.forPhone ? 11 : 9,
-          vertical: style.forPhone ? 6 : 4,
-        ),
         decoration: BoxDecoration(
-          color: calendarChipFill(palette),
-          borderRadius: BorderRadius.circular(AppRadii.pill),
+          color: eventFill(color, palette),
+          borderRadius: BorderRadius.circular(7),
         ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          spacing: 6,
+        clipBehavior: Clip.antiAlias,
+        child: Stack(
           children: [
-            Container(
-              width: 6,
-              height: 6,
-              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-            ),
-            Flexible(
+            Padding(
+              padding: EdgeInsetsDirectional.fromSTEB(
+                3 + (style.forPhone ? 9 : 7),
+                style.forPhone ? 5 : 3,
+                style.forPhone ? 10 : 8,
+                style.forPhone ? 5 : 3,
+              ),
               child: Text(
                 event.title,
                 maxLines: style.nameLines,
                 overflow: style.nameOverflow,
-                style: style.text(style.chip, palette.textPrimary),
+                style: style.text(
+                  style.chip,
+                  eventInk(color, palette),
+                  weight: AppWeight.medium,
+                ),
               ),
+            ),
+            PositionedDirectional(
+              start: 0,
+              top: 0,
+              bottom: 0,
+              width: 3,
+              child: ColoredBox(color: color),
             ),
           ],
         ),
