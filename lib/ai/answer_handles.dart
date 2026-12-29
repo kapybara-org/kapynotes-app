@@ -129,6 +129,36 @@ class AnswerKept {
         };
 }
 
+/// A video, recording or file an answer shows by the handle it kept, found
+/// again on this device: a note's own, with the note, or one attached to a
+/// question.
+sealed class AnswerMediaShown {
+  const AnswerMediaShown();
+}
+
+/// A note's video, recording or file, while Kapy AI may read the note.
+final class AnswerNoteMedia extends AnswerMediaShown {
+  const AnswerNoteMedia({
+    required this.noteId,
+    required this.noteTitle,
+    required this.ref,
+  });
+
+  final String noteId;
+
+  /// What the note is called now, for the line under it.
+  final String noteTitle;
+
+  /// A [NoteVideoRef], [NoteVoiceRef] or [NoteFileRef].
+  final NoteAttachmentRef ref;
+}
+
+/// A video, audio file or file attached to a question in this app.
+final class AnswerAttachedMedia extends AnswerMediaShown {
+  const AnswerAttachedMedia(this.file);
+  final KapyAttachment file;
+}
+
 /// The short handles one question gives the model for the person's own
 /// things, kept beside its [KapyLookups]: `m1`, `m2` … for each picture,
 /// drawing, video, recording and file in the notes it sends and attached to
