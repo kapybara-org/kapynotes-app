@@ -258,12 +258,12 @@ void main() {
           const asking = ControlAsking(_zoom, null, unwritten: 'fr');
           expect(
             notification.noticeFor(asking)!.body,
-            'recorded on this computer\nThis computer can\u2019t write down '
+            'Recorded on this computer\nThis computer can\u2019t write down '
             'French',
           );
           expect(
             notification.noticeFor(const ControlAsking(_zoom, null))!.body,
-            'written down on this computer',
+            'Written down on this computer',
           );
           const started = ControlStarted(
             byItself: false,
@@ -341,7 +341,7 @@ void main() {
         time.flushMicrotasks();
         final notice = notifications.current!;
         expect(notice.title, 'A call in Zoom');
-        expect(notice.body, 'written down on this computer');
+        expect(notice.body, 'Written down on this computer');
         expect(notice.actions, [('not-now', 'Not now'), ('record', 'Record')]);
         expect(notice.urgency, NoticeUrgency.critical);
         expect(notice.resident, isFalse);
