@@ -294,6 +294,30 @@ void main() {
           ]),
         ],
       );
+      expect(
+        answerBlocks(
+          ':::diagram\nRossio: 9:11 AM\n- Sintra: 9:50 AM\nRossio -> Sintra\n'
+          'Nowhere: dropped\n:::',
+        ),
+        [
+          const AnswerDiagram(
+            [AnswerLink('Rossio', 'Sintra')],
+            notes: {'Rossio': '9:11 AM', 'Sintra': '9:50 AM'},
+          ),
+        ],
+      );
+      expect(
+        answerBasicBlocks(
+          const AnswerDiagram(
+            [AnswerLink('Rossio', 'Sintra')],
+            notes: {'Rossio': '9:11 AM'},
+          ),
+        ),
+        [
+          const AnswerItem('Rossio: 9:11 AM'),
+          const AnswerItem('Rossio → Sintra'),
+        ],
+      );
       expect(answerBlocks(':::diagram\nno arrows here\n:::'), [
         const AnswerParagraph('no arrows here'),
       ]);

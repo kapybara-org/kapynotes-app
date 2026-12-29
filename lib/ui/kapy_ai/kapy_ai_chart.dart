@@ -23,8 +23,16 @@ class KapyAiChart extends StatelessWidget {
   /// How tall the frame is while the chart is being written.
   static const double openHeight = 160;
 
-  /// How tall a line chart's drawing is, and a pie's.
+  /// How tall a pie's drawing is.
   static const double plotHeight = 140;
+
+  /// How tall a line chart's drawing is: short, since it starts from zero
+  /// and its points mostly sit high.
+  static const double linePlotHeight = 96;
+
+  /// How far the lighter marks stand from the ground they are drawn on, at
+  /// least, in the dark.
+  static const double markContrast = 3;
 
   /// The signs a header or a title can give for a column of amounts.
   static final _currency = RegExp(r'[₹$€£¥₩₽₺₫₦₱]');
@@ -87,7 +95,17 @@ class KapyAiChart extends StatelessWidget {
       );
     }
     final strong = palette.textTertiary;
-    final soft = palette.textDivider;
+    final soft = palette.brightness == Brightness.dark
+        ? standingOut(
+            palette.textDivider,
+            toward: strong,
+            on: [
+              palette.sidebarBackground,
+              palette.editorBackground,
+              palette.cardBackground,
+            ],
+          )
+        : palette.textDivider;
     final drawing = switch (chart.kind) {
       AnswerChartKind.bar => _Bars(this, strong: strong, soft: soft),
       AnswerChartKind.line => _Line(this, strong: strong, soft: soft),
@@ -107,6 +125,33 @@ class KapyAiChart extends StatelessWidget {
       ),
     );
   }
+}
+
+/// How far [a] and [b] stand apart, as WCAG measures it: 1 to 21.
+double contrastOf(Color a, Color b) {
+  final x = a.computeLuminance();
+  final y = b.computeLuminance();
+  return (math.max(x, y) + 0.05) / (math.min(x, y) + 0.05);
+}
+
+/// [mark] moved [toward] another of the palette's inks, in whole steps,
+/// only as far as it takes to stand at [KapyAiChart.markContrast] from each
+/// ground in [on].
+@visibleForTesting
+Color standingOut(
+  Color mark, {
+  required Color toward,
+  required List<Color> on,
+}) {
+  for (var step = 0; step <= 20; step++) {
+    final shade = Color.lerp(mark, toward, step / 20)!;
+    if (on.every(
+      (ground) => contrastOf(shade, ground) >= KapyAiChart.markContrast,
+    )) {
+      return shade;
+    }
+  }
+  return toward;
 }
 
 /// A label's words, a step quieter than the answer.
@@ -239,13 +284,13 @@ class _Line extends StatelessWidget {
         final step = math.max(1, (labelRoom / column).ceil());
         final points = _LinePainter.points(
           values,
-          Size(box.maxWidth, KapyAiChart.plotHeight),
+          Size(box.maxWidth, KapyAiChart.linePlotHeight),
         );
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             SizedBox(
-              height: KapyAiChart.plotHeight,
+              height: KapyAiChart.linePlotHeight,
               child: Stack(
                 clipBehavior: Clip.none,
                 children: [

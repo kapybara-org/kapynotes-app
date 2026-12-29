@@ -8,15 +8,17 @@ import '../../ai/answer_markdown.dart';
 import '../../core/theme.dart';
 
 /// A diagram an answer wrote as arrows (`:::diagram`, lines of
-/// `A -> B: words`), drawn by the app as boxes and arrows.
+/// `A -> B: words` and `A: words`), drawn by the app as boxes and arrows.
 ///
 /// Steps in order, each with one arrow in and one out, run left to right
 /// and wrap onto the next row where the answer is too narrow. Anything else
 /// lays out top to bottom in layers, each box below everything that points
-/// to it. The words on an arrow are the second line of the box it points to
-/// ("Rossio → Sintra: 9:50 AM" is Sintra over 9:50 AM), and a box that
-/// several arrows with different words point to lists each, after where it
-/// comes from. Every name and word can be selected and copied.
+/// to it. A step's own words (`Rossio: 9:11 AM`) are its box's second line,
+/// the first step's too. So are the words on an arrow, under the box it
+/// points to ("Rossio → Sintra: 9:50 AM" is Sintra over 9:50 AM), after the
+/// step's own; a box that several arrows with different words point to
+/// lists each, after where it comes from. Every name and word can be
+/// selected and copied.
 ///
 /// While the answer is still writing it, it is a frame of a fixed height,
 /// which fills in once the diagram is whole.
@@ -46,7 +48,7 @@ class KapyAiDiagram extends StatelessWidget {
         ),
       );
     }
-    final shape = DiagramShape.of(diagram.links);
+    final shape = DiagramShape.of(diagram.links, notes: diagram.notes);
     Widget box(int node) => _Box(
       key: ValueKey('kapy-ai-diagram-box-$node'),
       name: shape.names[node],
@@ -114,8 +116,12 @@ class DiagramShape {
     required this.spoken,
   });
 
-  /// [links], at most [answerDiagramLinksMax] of them, as boxes and arrows.
-  factory DiagramShape.of(List<AnswerLink> links) {
+  /// [links], at most [answerDiagramLinksMax] of them, as boxes and arrows,
+  /// with each step's own words in [notes] by its name.
+  factory DiagramShape.of(
+    List<AnswerLink> links, {
+    Map<String, String> notes = const {},
+  }) {
     final kept = links.take(answerDiagramLinksMax).toList();
     final names = <String>[];
     final index = <String, int>{};
@@ -134,19 +140,26 @@ class DiagramShape {
       ins[to].add(from);
     }
 
-    // The second line of each box: the words on the arrows into it.
-    final notes = List<String?>.filled(n, null);
+    // The second line of each box: its own words, then the words on the
+    // arrows into it.
+    final seconds = List<String?>.filled(n, null);
     for (var to = 0; to < n; to++) {
+      final own = notes[names[to]]?.trim();
       final said = [
         for (final (i, link) in kept.indexed)
-          if (edges[i].$2 == to && link.label != null)
+          if (edges[i].$2 == to && link.label != null && link.label != own)
             (edges[i].$1, link.label!),
       ];
-      if (said.isEmpty) continue;
       final words = {for (final (_, label) in said) label};
-      notes[to] = words.length == 1
-          ? words.single
-          : said.map((s) => '${plainInline(names[s.$1])}: ${s.$2}').join('\n');
+      final lines = [
+        if (own != null && own.isNotEmpty) own,
+        if (words.length == 1)
+          words.single
+        else
+          for (final (from, label) in said)
+            '${plainInline(names[from])}: $label',
+      ];
+      if (lines.isNotEmpty) seconds[to] = lines.join('\n');
     }
 
     // Steps in order: one start, each one in and one out, all reached.
@@ -235,16 +248,24 @@ class DiagramShape {
       order.addAll(row);
     }
 
-    final spoken = [
-      for (final link in kept)
-        [
-          '${plainInline(link.from.trim())} to ${plainInline(link.to.trim())}',
-          if (link.label != null) link.label,
-        ].join(', '),
-    ].join('. ');
+    String step(int node) =>
+        [plainInline(names[node]), ...?seconds[node]?.split('\n')].join(', ');
+    final spoken = chain != null
+        ? chain.map(step).join(', then ')
+        : [
+            for (final link in kept)
+              [
+                '${plainInline(link.from.trim())} to '
+                    '${plainInline(link.to.trim())}',
+                if (link.label != null) link.label,
+              ].join(', '),
+            for (var i = 0; i < n; i++)
+              if (notes[names[i]]?.trim() case final own? when own.isNotEmpty)
+                '${plainInline(names[i])}, $own',
+          ].join('. ');
     return DiagramShape._(
       names: names,
-      notes: notes,
+      notes: seconds,
       edges: edges,
       chain: chain,
       layers: layers,

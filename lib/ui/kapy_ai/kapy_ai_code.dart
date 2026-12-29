@@ -57,13 +57,31 @@ class _KapyAiCodeState extends State<KapyAiCode> {
     final code = widget.code;
     final language = code.language?.trim() ?? '';
     final size = TextRole.body.size;
-    final style = TextStyle(
-      fontFamily: AppFonts.mono,
-      fontFamilyFallback: AppFonts.monoFallback,
-      fontSize: size,
-      height: (size * 21 / 13).roundToDouble() / size,
-      color: palette.textPrimary,
-    );
+    final brightness = palette.brightness;
+    // Drawn at the weight the rest of the answer is for this light or dark,
+    // as the editor draws a note's code, so dark code isn't heavier.
+    final style = ladder(
+      TextStyle(
+        fontFamily: AppFonts.mono,
+        fontFamilyFallback: AppFonts.monoFallback,
+        fontSize: size,
+        height: (size * 21 / 13).roundToDouble() / size,
+        color: palette.textPrimary,
+      ),
+      AppWeight.regular,
+      brightness: brightness,
+    )!;
+    TextStyle tokenStyle(CodeTokenKind kind) {
+      final own = codeTokenStyle(palette, kind);
+      final weight = own.fontWeight;
+      if (weight == null) return own;
+      return ladder(
+        style.merge(own),
+        weight.value.toDouble(),
+        brightness: brightness,
+      )!;
+    }
+
     final tokens = _tokensOf(language, code.code);
     final spans = <TextSpan>[];
     var at = 0;
@@ -74,7 +92,7 @@ class _KapyAiCodeState extends State<KapyAiCode> {
       spans.add(
         TextSpan(
           text: code.code.substring(token.start, token.end),
-          style: codeTokenStyle(palette, token.kind),
+          style: tokenStyle(token.kind),
         ),
       );
       at = token.end;
@@ -102,10 +120,7 @@ class _KapyAiCodeState extends State<KapyAiCode> {
                   children: [
                     Expanded(
                       child: Text(
-                        language.isEmpty
-                            ? ''
-                            : CodeHighlighter.languageName(language) ??
-                                  language,
+                        kapyAiLanguageName(language) ?? '',
                         key: const ValueKey('kapy-ai-code-language'),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -134,6 +149,17 @@ class _KapyAiCodeState extends State<KapyAiCode> {
     );
   }
 }
+
+/// What the row over the code calls [language], as an info string gives
+/// it: the name a person knows it by ("C++" for `cpp`, "Shell" for any
+/// shell), or null for plain text, none, or a language the editor doesn't
+/// know, rather than a word nobody explained.
+String? kapyAiLanguageName(String language) =>
+    switch (CodeHighlighter.languageName(language)) {
+      null || 'Plain text' => null,
+      'Bash' => 'Shell',
+      final name => name,
+    };
 
 /// Copy, with its icon: puts the code as it was written on the clipboard.
 class _CopyCode extends StatelessWidget {

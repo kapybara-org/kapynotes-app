@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/answer_markdown.dart';
+import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_chart.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_code.dart';
@@ -44,6 +45,7 @@ const _pie = '''
 
 const _chain = '''
 :::diagram
+Rossio: 9:11 AM
 Rossio -> Sintra: 9:50 AM
 Sintra -> Pena Palace: from 10:15 AM
 Pena Palace -> Moorish Castle: walk down
@@ -171,6 +173,13 @@ void main() {
         find.byKey(const ValueKey('kapy-ai-chart-line-plot')),
         findsOneWidget,
       );
+      expect(
+        tester
+            .getSize(find.byKey(const ValueKey('kapy-ai-chart-line-plot')))
+            .height,
+        KapyAiChart.linePlotHeight,
+      );
+      expect(KapyAiChart.linePlotHeight, lessThanOrEqualTo(96));
       for (final month in ['Aug', 'Sep', 'Oct', 'Nov']) {
         expect(find.text(month), findsOneWidget);
       }
@@ -258,6 +267,38 @@ void main() {
       expect(find.text('Hotel'), findsOneWidget);
     });
 
+    testWidgets('in the dark the lighter bars and slices stand at 3:1 or '
+        'more from the grounds an answer sits on', (tester) async {
+      for (final text in [_bars, _pie]) {
+        await tester.pumpWidget(_app(text, brightness: Brightness.dark));
+        final palette = tester.element(find.byType(KapyAiChart)).palette;
+        final marks = [
+          for (final key in _keys(tester, 'kapy-ai-chart-'))
+            if (RegExp(
+              r'-(bar|slice)-\d+$',
+            ).hasMatch((key as ValueKey<String>).value))
+              (tester.widget<Container>(find.byKey(key)).decoration!
+                      as BoxDecoration)
+                  .color!,
+        ];
+        expect(marks, hasLength(greaterThan(2)));
+        for (final mark in marks) {
+          for (final ground in [
+            palette.sidebarBackground,
+            palette.editorBackground,
+            palette.cardBackground,
+          ]) {
+            expect(contrastOf(mark, ground), greaterThanOrEqualTo(3));
+          }
+          expect(mark.r, closeTo(mark.g, 0.001), reason: 'grey, never orange');
+          expect(mark.g, closeTo(mark.b, 0.001));
+        }
+        // The largest still the strongest.
+        expect(marks.first, palette.textTertiary);
+        expect(marks.skip(1).toSet().contains(palette.textTertiary), isFalse);
+      }
+    });
+
     testWidgets('one that is not numbers is its table', (tester) async {
       await tester.pumpWidget(
         _app(
@@ -297,6 +338,9 @@ void main() {
           tester.getCenter(find.byKey(ValueKey('kapy-ai-diagram-box-$box'))).dy;
       expect(middle(0), middle(1));
       expect(middle(4), middle(0));
+      final first = tester.getRect(find.text('9:11 AM'));
+      expect(first.top, greaterThanOrEqualTo(rossio.bottom));
+      expect(first.center.dx, closeTo(rossio.center.dx, 1));
       final note = tester.getRect(find.text('9:50 AM'));
       expect(note.top, greaterThanOrEqualTo(sintra.bottom));
       expect(note.center.dx, closeTo(sintra.center.dx, 1));
@@ -305,9 +349,9 @@ void main() {
         tester.getSemantics(find.byType(KapyAiDiagram)),
         matchesSemantics(
           label:
-              'Rossio to Sintra, 9:50 AM. Sintra to Pena Palace, from '
-              '10:15 AM. Pena Palace to Moorish Castle, walk down. Moorish '
-              'Castle to Quinta da Regaleira, bus 434',
+              'Rossio, 9:11 AM, then Sintra, 9:50 AM, then Pena Palace, '
+              'from 10:15 AM, then Moorish Castle, walk down, then Quinta da '
+              'Regaleira, bus 434',
         ),
       );
     });
@@ -341,6 +385,30 @@ void main() {
       );
       expect(find.text('write'), findsOneWidget);
       expect(find.text('draw'), findsOneWidget);
+    });
+
+    testWidgets('a branching diagram reads each arrow, then each step\'s own '
+        'words', (tester) async {
+      await tester.pumpWidget(
+        _app(
+          ':::diagram\nIdea: Monday\nIdea -> Draft: write\nIdea -> Sketch\n:::',
+        ),
+      );
+      expect(find.text('Monday'), findsOneWidget);
+      expect(
+        tester.getSemantics(find.byType(KapyAiDiagram)),
+        matchesSemantics(
+          label: 'Idea to Draft, write. Idea to Sketch. Idea, Monday',
+        ),
+      );
+    });
+
+    testWidgets('a step with its own words and words on the arrow into it '
+        'shows both, its own first', (tester) async {
+      await tester.pumpWidget(
+        _app(':::diagram\nA -> B: by train\nB: 9:50 AM\n:::'),
+      );
+      expect(find.text('9:50 AM\nby train'), findsOneWidget);
     });
 
     testWidgets('a box several arrows with different words reach lists each '
@@ -450,15 +518,56 @@ void main() {
       expect(code(tester).children, hasLength(greaterThan(1)));
     });
 
-    testWidgets('a language it does not know stays plain, under the name '
-        'the answer gave', (tester) async {
+    testWidgets('a language it does not know stays plain, with no name over '
+        'it', (tester) async {
       await tester.pumpWidget(_app('```elixir\nIO.puts("hi")\n```'));
-      expect(find.text('elixir'), findsOneWidget);
+      expect(find.text('elixir'), findsNothing);
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('kapy-ai-code-language')))
+            .data,
+        '',
+      );
       final root = code(tester);
       expect(root.children, hasLength(1));
       expect((root.children!.single as TextSpan).style, isNull);
       expect(root.toPlainText(), 'IO.puts("hi")');
     });
+
+    test('each language under the name a person knows it by', () {
+      expect(kapyAiLanguageName('cpp'), 'C++');
+      expect(kapyAiLanguageName('csharp'), 'C#');
+      expect(kapyAiLanguageName('cs'), 'C#');
+      expect(kapyAiLanguageName('objectivec'), 'Objective-C');
+      expect(kapyAiLanguageName('objc'), 'Objective-C');
+      for (final shell in ['sh', 'bash', 'zsh', 'shell', 'Bash']) {
+        expect(kapyAiLanguageName(shell), 'Shell', reason: shell);
+      }
+      for (final none in ['plaintext', 'text', 'txt', 'elixir', '']) {
+        expect(kapyAiLanguageName(none), isNull, reason: none);
+      }
+      expect(kapyAiLanguageName('py'), 'Python');
+      expect(kapyAiLanguageName('ts'), 'TypeScript');
+    });
+
+    testWidgets('a shell block is called Shell', (tester) async {
+      await tester.pumpWidget(_app('```zsh\nls -la\n```'));
+      expect(find.text('Shell'), findsOneWidget);
+    });
+
+    for (final brightness in Brightness.values) {
+      testWidgets('plain code is drawn at the weight of the answer on a Mac, '
+          '${brightness.name}', (tester) async {
+        AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+        addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+        await tester.pumpWidget(_app(_python, brightness: brightness));
+        final weight = code(
+          tester,
+        ).style!.fontVariations!.singleWhere((v) => v.axis == 'wght').value;
+        expect(weight, AppWeight.drawn(400, brightness: brightness));
+        expect(weight, lessThan(400));
+      });
+    }
 
     testWidgets('no language is plain, with Copy still there', (tester) async {
       await tester.pumpWidget(_app('```\nnpm test\n```'));
