@@ -121,27 +121,31 @@ held() { grep -q 'Kapy Notes' <<<"$(systemd-inhibit --list --no-pager)"; }
 # The control: the app's own small window at the top of the screen.
 panel() {
   xwininfo -root -tree | awk -v id="\"$APP_ID\")" 'index($0, id) {
-    for (i = 1; i <= NF; i++) if ($i ~ /^[0-9]+x[0-9]+\+-?[0-9]+\+-?[0-9]+$/) { split($i, g, /[x+]/); if (g[2] < 160) print $1, $i }
+    for (i = 1; i <= NF; i++) if ($i ~ /^[0-9]+x[0-9]+\+-?[0-9]+\+-?[0-9]+$/) { split($i, g, /[x+]/); if (g[2] < 400) print $1, $i }
   }' | while read -r id geometry; do
     [[ "$(xwininfo -id "$id")" == *IsViewable* ]] && echo "$id $geometry" && break
   done
 }
 
-# The control, four times its size, in control.png for tesseract; prints
-# its x and y on the screen.
+# The control, four times its size, in control.png for tesseract, and in
+# grey negated in control-n.png: tesseract reads light words on the dark
+# control from the first and dark words on a light button only from the
+# second. Prints the control's x and y on the screen.
 grab() {
   local id geometry w h x y
   read -r id geometry < <(panel) || return 1
   IFS='x+' read -r w h x y <<<"$geometry"
   import -window root -crop "${w}x${h}+${x}+${y}" +repage -resize 400% "$OUT/control.png"
+  convert "$OUT/control.png" -colorspace Gray -negate "$OUT/control-n.png"
   echo "$x $y"
 }
+words() { for f in control control-n; do tesseract "$OUT/$f.png" - "${@}" 2>/dev/null; done; }
 
 # Clicks the control's button whose words are $1, found by tesseract.
 press() {
   local word="$1" x y box
   read -r x y < <(grab) || { echo "no control on screen to press $word in"; return 1; }
-  box="$(tesseract "$OUT/control.png" - tsv 2>/dev/null | awk -F'\t' -v word="$word" '$12 == word { print $7, $8, $9, $10; exit }')"
+  box="$(words tsv | awk -F'\t' -v word="$word" '$12 == word { print $7, $8, $9, $10; exit }')"
   [[ -n "$box" ]] || { echo "no $word on the control"; return 1; }
   read -r bl bt bw bh <<<"$box"
   xdotool mousemove $((x + (bl + bw / 2) / 4)) $((y + (bt + bh / 2) / 4)) click 1
@@ -149,7 +153,7 @@ press() {
 }
 
 shot() { import -window root "$OUT/$1.png"; }
-says() { [[ "$(tesseract "$OUT/control.png" - 2>/dev/null | tr '\n' ' ')" == *"$1"* ]]; }
+says() { [[ "$(words | tr '\n' ' ')" == *"$1"* ]]; }
 
 round() {
   local name="$1" app tone zoom
@@ -181,6 +185,10 @@ round() {
     check "$name: no hold on sleep without shutdown, and it records anyway" '! held && recording'
   fi
   if [[ "$name" != without-microphone ]]; then
+    # While recording the control is a small bar; pressed, it opens to Stop.
+    press Recording || true
+    sleep 2
+    shot "$name-2-opened"
     press Stop || true
     sleep 5
     shot "$name-3-stopped"
