@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme.dart';
+import '../fading_scroll.dart';
 import '../large_text.dart';
 import '../store_rating_scope.dart';
 import 'trial_offer.dart';
@@ -41,8 +42,7 @@ Future<bool> showNoteLimitDialog(
     context: context,
     builder: (context) => AlertDialog(
       key: const ValueKey('note-limit-dialog'),
-      // Large text can make the words taller than the window: they scroll.
-      scrollable: true,
+      semanticLabel: title,
       // Once large text stacks the buttons, Get Pro leads and OK closes,
       // both at the end.
       actionsOverflowDirection: textEnlarged(context)
@@ -51,34 +51,49 @@ Future<bool> showNoteLimitDialog(
       actionsOverflowAlignment: textEnlarged(context)
           ? OverflowBarAlignment.end
           : null,
-      title: Text(title),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 380),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              body,
-              style: TextStyle(
-                fontSize: AppTypeScale.control,
-                color: context.palette.textPrimary,
-                height: 1.4,
+      contentPadding: EdgeInsets.zero,
+      // Large text can make the title and words taller than the window:
+      // they scroll, fading where more lies beyond, above buttons that
+      // stay where they are.
+      content: FadingScroll(
+        fadeKey: const ValueKey('note-limit-fade'),
+        padding: _padding(context),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 380),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Semantics(
+                header: true,
+                child: Text(
+                  title,
+                  style: DialogTheme.of(context).titleTextStyle,
+                ),
               ),
-            ),
-            if (trialDays != null) ...[
-              const SizedBox(height: 10),
+              const SizedBox(height: 16),
               Text(
-                newAccountTrialLine(trialDays),
-                key: const ValueKey('note-limit-trial-offer'),
+                body,
                 style: TextStyle(
-                  fontSize: AppTypeScale.caption,
-                  color: context.palette.textSecondary,
+                  fontSize: AppTypeScale.control,
+                  color: context.palette.textPrimary,
                   height: 1.4,
                 ),
               ),
+              if (trialDays != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  newAccountTrialLine(trialDays),
+                  key: const ValueKey('note-limit-trial-offer'),
+                  style: TextStyle(
+                    fontSize: AppTypeScale.caption,
+                    color: context.palette.textSecondary,
+                    height: 1.4,
+                  ),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
       actions: [
@@ -99,6 +114,14 @@ Future<bool> showNoteLimitDialog(
     ),
   );
   return answer ?? false;
+}
+
+/// The room an alert keeps around its title and words, narrowing at larger
+/// text as Material's own does, from 24 down to 8 at twice the size.
+EdgeInsets _padding(BuildContext context) {
+  final growth = MediaQuery.textScalerOf(context).scale(14) / 14;
+  final side = 24 * (1 - (growth.clamp(1.0, 2.0) - 1) * 2 / 3);
+  return EdgeInsets.fromLTRB(side, side, side, 24);
 }
 
 String _spelled(int n) => switch (n) {

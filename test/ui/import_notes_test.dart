@@ -359,6 +359,98 @@ void main() {
     expect(find.byKey(const ValueKey('import-confirm')), findsOneWidget);
   });
 
+  // KAP-1055: in the smallest window the steps beside the list were about
+  // 40 wide, a letter a line; at 2x text in 600 wide they were cramped.
+  group('in a window too narrow for the list beside the steps', () {
+    final list = find.byKey(const ValueKey('import-app-keep'));
+    final toApps = find.byKey(const ValueKey('import-to-apps'));
+    final dialog = find.byKey(const ValueKey('import-dialog'));
+
+    Future<void> narrow(WidgetTester tester, Size size, double text) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      tester.platformDispatcher.textScaleFactorTestValue = text;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    }
+
+    for (final (size, text) in const [
+      (Size(400, 520), 1.0),
+      (Size(600, 520), 2.0),
+    ]) {
+      testWidgets('${size.width.toInt()} wide at ${text}x text, the apps take '
+          'the whole of Import, and one chosen shows its steps in their '
+          'place, with the way back', (tester) async {
+        await narrow(tester, size, text);
+        await open(tester);
+        expect(list, findsOneWidget);
+        expect(find.textContaining('Right-click a notebook'), findsNothing);
+        expect(
+          tester
+              .getSize(find.byKey(const ValueKey('import-app-evernote')))
+              .width,
+          greaterThan(tester.getSize(dialog).width - 40),
+          reason: 'the list is as wide as Import',
+        );
+
+        await tester.tap(find.byKey(const ValueKey('import-app-evernote')));
+        await tester.pumpAndSettle();
+        expect(list, findsNothing);
+        expect(find.textContaining('Right-click a notebook'), findsOneWidget);
+        expect(toApps, findsOneWidget);
+        expect(find.text('Choose files…'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(toApps);
+        await tester.pumpAndSettle();
+        expect(list, findsOneWidget);
+        expect(toApps, findsNothing);
+
+        await tester.ensureVisible(list);
+        await tester.pumpAndSettle();
+        await tester.tap(list);
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Google Takeout'), findsWidgets);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(list, findsOneWidget, reason: 'Esc goes back to the apps');
+        expect(dialog, findsOneWidget, reason: 'and leaves Import open');
+      });
+    }
+
+    testWidgets('files dropped on the apps, or on an app’s steps, are read', (
+      tester,
+    ) async {
+      await narrow(tester, const Size(400, 520), 1);
+      await open(tester);
+      void drop(String name) => tester
+          .widget<ImportDropTarget>(find.byType(ImportDropTarget))
+          .onFiles([ImportInput('$_evernote/$name')]);
+      drop('Recipes.enex');
+      await settle(tester);
+      expect(find.text('Recipes.enex'), findsOneWidget);
+      expect(find.byKey(const ValueKey('import-confirm')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('import-back')).last);
+      await tester.pumpAndSettle();
+      expect(toApps, findsOneWidget, reason: 'back to the app it read as');
+
+      drop('Travel.enex');
+      await settle(tester);
+      expect(find.text('Travel.enex'), findsOneWidget);
+    });
+
+    testWidgets('where both fit, nothing changes: the list stays beside the '
+        'steps', (tester) async {
+      await narrow(tester, const Size(1000, 700), 1);
+      await open(tester);
+      expect(list, findsOneWidget);
+      expect(find.textContaining('Right-click a notebook'), findsOneWidget);
+      expect(toApps, findsNothing);
+    });
+  });
+
   testWidgets('while it writes, Stop is the only way out', (tester) async {
     await open(tester, picks: ['$_evernote/Travel.enex']);
     await tapKey(tester, 'import-choose');

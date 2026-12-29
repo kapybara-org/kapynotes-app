@@ -4686,6 +4686,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final note = checkIn.makeEntry(asked);
     _freshNoteIds.add(note.id);
     _dayEntryIds.add(note.id);
+    final wasHidden = _hiddenMode;
     setState(() {
       _archiveQuery = '';
       _archiveMode = false;
@@ -4700,6 +4701,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       _showMade(note.id);
       _phonePageOpen = true;
     });
+    if (wasHidden) _putHiddenAway();
     widget.prefs.lastOpenedNoteId = note.id;
     _focusSelectedEditorAtEnd();
   }
@@ -4762,6 +4764,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         Toast.show(context, folderRefusalText(refusal), isError: true);
       }
     }
+    final leavesHidden = _hiddenMode && !creatingHidden;
     setState(() {
       _archiveQuery = '';
       _archiveMode = false;
@@ -4779,6 +4782,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       _phonePageOpen = true;
       _drawingMadeFrom = madeFrom;
     });
+    if (leavesHidden) _putHiddenAway();
     widget.prefs.lastOpenedNoteId = note.id;
     if (!drawing) _focusSelectedEditorAtEnd();
     if (blank == null) _hintSignedOut();
@@ -5538,6 +5542,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// the notes.
   void _toggleShown(NotesShow show) {
     _picks.clear();
+    final wasHidden = _hiddenMode;
     setState(() {
       final entering = _show != show;
       _archiveMode = entering && show == NotesShow.archive;
@@ -5550,6 +5555,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         _backFromShown(_selectedId);
       }
     });
+    if (wasHidden) _putHiddenAway();
     widget.prefs.lastOpenedNoteId = _selectedId;
   }
 
@@ -5603,8 +5609,32 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       _archiveQuery = '';
       _backFromShown(previous);
     });
-    _followVisit();
+    _putHiddenAway();
     widget.prefs.lastOpenedNoteId = _selectedId;
+  }
+
+  /// What Hidden Notes hold goes with them once they lock, whichever way
+  /// they were left: a panel beside a hidden note, and its recording still
+  /// playing.
+  void _putHiddenAway() {
+    _followVisit();
+    _hushHidden();
+  }
+
+  /// Stops a recording from Hidden Notes as they lock, playing or on its
+  /// way: its note and its panel close then, and what it says must not go
+  /// on aloud either.
+  void _hushHidden() {
+    final player = widget.player;
+    if (player == null) return;
+    final hidden = {
+      for (final note in widget.notes.hiddenNotes)
+        for (final ref in note.attachments)
+          if (ref is NoteVoiceRef) ref.hash,
+    };
+    if (hidden.contains(player.activeHash) || hidden.any(player.isOpening)) {
+      unawaited(player.stop());
+    }
   }
 
   /// The Hidden Notes shortcut: Notes with Hidden chosen, behind its gate,

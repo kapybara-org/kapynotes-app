@@ -8,6 +8,7 @@ import 'package:kapy_notes/audio/voice_recording_controller.dart';
 import 'package:kapy_notes/billing/billing.dart';
 import 'package:kapy_notes/billing/note_limit.dart';
 import 'package:kapy_notes/billing/plan_terms.dart';
+import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
@@ -76,6 +77,7 @@ void main() {
     Size size = const Size(1100, 760),
     NoteDayStore? days,
     VoiceRecordingController? recording,
+    AppTextSize? textSize,
   }) async {
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
@@ -127,6 +129,7 @@ void main() {
 
     final prefs = LayoutPrefs(store)..load();
     if (!prefs.sidebarVisible) prefs.toggleSidebar();
+    if (textSize != null) prefs.appTextSize = textSize;
     await tester.pumpWidget(
       KapyNotesApp(
         store: store,
@@ -285,6 +288,67 @@ void main() {
     );
     await tester.tap(find.text('OK'));
     await tester.pumpAndSettle();
+  }, variant: onMac);
+
+  testWidgets('in a 400 by 520 window at twice the text and Large, what the '
+      'limit says scrolls under a fade, and both its buttons show', (
+    tester,
+  ) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await pumpOverTheLimit(
+      tester,
+      size: const Size(400, 520),
+      textSize: AppTextSize.large,
+    );
+    account.billing = Billing(
+      session: account,
+      userId: () => account.user?.id,
+      token: () => account.token,
+      api: (_) => FakeBillingApi(),
+      store: FakePurchaseStore(supported: false),
+      launchWebCheckout: (_) async => true,
+    );
+    await tester.tap(find.byKey(const ValueKey('page-new')));
+    await tester.pumpAndSettle();
+
+    final dialog = tester.getRect(
+      find.byKey(const ValueKey('note-limit-dialog')),
+    );
+    final window = Offset.zero & const Size(400, 520);
+    expect(window.intersect(dialog), dialog);
+    final scroll = find.descendant(
+      of: find.byKey(const ValueKey('note-limit-dialog')),
+      matching: find.byType(Scrollable),
+    );
+    final position = tester.state<ScrollableState>(scroll).position;
+    // More lies below than shows, and the cut fades rather than slicing a
+    // line in half.
+    expect(position.extentAfter, greaterThan(0));
+    expect(find.byKey(const ValueKey('note-limit-fade')), findsOneWidget);
+    final viewport = tester.getRect(scroll);
+    for (final button in [
+      find.text('OK'),
+      find.byKey(const ValueKey('note-limit-get-pro')),
+    ]) {
+      expect(button.hitTestable(), findsOneWidget);
+      final rect = tester.getRect(button);
+      expect(dialog.intersect(rect), rect);
+      expect(rect.top, greaterThanOrEqualTo(viewport.bottom));
+    }
+
+    // Scrolled, the rest reads to its last word.
+    await tester.drag(scroll, const Offset(0, -2000));
+    await tester.pumpAndSettle();
+    expect(position.extentAfter, 0);
+    final last = tester.getRect(
+      find.textContaining('get Pro Lifetime for as many as you like'),
+    );
+    expect(last.bottom, lessThanOrEqualTo(viewport.bottom));
+
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('note-limit-dialog')), findsNothing);
   }, variant: onMac);
 
   group('Get Pro, signed out on a computer (KAP-955)', () {

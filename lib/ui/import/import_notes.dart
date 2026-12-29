@@ -164,6 +164,14 @@ class _ImportNotesState extends State<ImportNotes> {
   /// The app whose steps show. A desktop opens on the first; a phone opens
   /// on the list.
   ImportApp? _app;
+
+  /// In a window too narrow for the list beside the steps
+  /// ([importOneColumn]): whether [_app]'s steps have taken the list's
+  /// place, rather than the list taking the whole dialog.
+  bool _stepsShown = false;
+
+  /// Whether this desktop's dialog is one column, as the window is now.
+  bool get _oneColumn => !widget.asSheet && importOneColumn(context);
   String _inputLabel = '';
   bool _picking = false;
 
@@ -209,7 +217,11 @@ class _ImportNotesState extends State<ImportNotes> {
     _inputLabel = _names(inputs.map((i) => i.name).toList());
     await _session.read(inputs, app: app);
     if (!mounted) return;
-    setState(() => _app = _session.app ?? app ?? _app);
+    setState(() {
+      _app = _session.app ?? app ?? _app;
+      // Files dropped on the list show what they were found to be.
+      _stepsShown = true;
+    });
   }
 
   void _dropped(List<ImportInput> inputs) {
@@ -287,6 +299,16 @@ class _ImportNotesState extends State<ImportNotes> {
   void _pick(ImportApp app) {
     setState(() {
       _app = app;
+      _stepsShown = true;
+      _backupFault = null;
+    });
+    unawaited(_session.reset());
+  }
+
+  /// From an app's steps in the list's place back to the list.
+  void _toApps() {
+    setState(() {
+      _stepsShown = false;
       _backupFault = null;
     });
     unawaited(_session.reset());
@@ -329,18 +351,33 @@ class _ImportNotesState extends State<ImportNotes> {
       ImportStage.writing => _progress(),
       ImportStage.done => _done(),
       null when app == null => _list(),
+      null when _oneColumn && !_stepsShown => _list(),
       null => _steps(app!),
     };
   }
 
   Widget _appList() => ImportAppList(
     apps: _apps,
-    selected: widget.asSheet ? null : _app,
+    selected: widget.asSheet || _oneColumn ? null : _app,
     onPick: _pick,
     asSheet: widget.asSheet,
   );
 
-  ImportView _list() => ImportView(title: 'Import notes', body: _appList());
+  /// The apps alone: a phone's first page, and a narrow window's dialog.
+  ImportView _list() => widget.asSheet
+      ? ImportView(title: 'Import notes', body: _appList())
+      : ImportView(
+          title: 'Import notes',
+          body: const SizedBox.shrink(),
+          list: _appList(),
+          listOnly: true,
+        );
+
+  /// The list beside an app's steps, where the window has room for both.
+  Widget? _beside() => widget.asSheet || _oneColumn ? null : _appList();
+
+  /// The way back to the list from an app's steps in its place.
+  VoidCallback? get _toAppsHere => _oneColumn ? _toApps : null;
 
   static String _partsLeft(List<String> parts) =>
       '${_names(parts)} of Apple’s copy, which you didn’t choose: go back '
@@ -388,7 +425,8 @@ class _ImportNotesState extends State<ImportNotes> {
         note: words.note,
         showTitle: !widget.asSheet,
       ),
-      list: widget.asSheet ? null : _appList(),
+      list: _beside(),
+      toApps: _toAppsHere,
       footerNote: widget.asSheet || app == ImportApp.kapyBackup
           ? null
           : 'Or drop the files on this window',
@@ -469,7 +507,8 @@ class _ImportNotesState extends State<ImportNotes> {
         note: words.note,
         showTitle: !widget.asSheet,
       ),
-      list: widget.asSheet ? null : _appList(),
+      list: _beside(),
+      toApps: _toAppsHere,
       actions: [
         if (settings)
           ImportAction(
