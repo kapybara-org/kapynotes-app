@@ -269,15 +269,27 @@ void main() {
       find.byKey(const ValueKey('import-dialog')),
       'Import',
     );
-    await expectFadeWhereCut(
-      tester,
-      const ValueKey('import-body-fade'),
-      "Import's steps",
-    );
+    // Too narrow for the apps beside their steps, the apps come first and
+    // an app's steps take their place (KAP-1055).
     await expectFadeWhereCut(
       tester,
       const ValueKey('import-list-fade'),
       "Import's list of apps",
+    );
+    final evernote = find.byKey(const ValueKey('import-app-evernote'));
+    await tester.ensureVisible(evernote);
+    await tester.pumpAndSettle();
+    await tester.tap(evernote);
+    await tester.pumpAndSettle();
+    await expectClearOutOfFullScreen(
+      tester,
+      find.byKey(const ValueKey('import-dialog')),
+      'Import',
+    );
+    await expectFadeWhereCut(
+      tester,
+      const ValueKey('import-body-fade'),
+      "Import's steps",
     );
   });
 
@@ -351,7 +363,11 @@ void main() {
       await tester.pumpWidget(
         JoiningScope.value(
           joining: joiningOver(FakeSend()),
-          child: opener(sanjay.notes.byId(note.id)!, sanjay.sharing),
+          child: opener(
+            sanjay.notes.byId(note.id)!,
+            sanjay.sharing,
+            pages: sanjay.pages,
+          ),
         ),
       );
       await tester.tap(find.text('open'));
@@ -393,7 +409,7 @@ void main() {
                   hooks: RecapDrawerHooks(
                     onAsk: (_) {},
                     saveAsNote: (_) {},
-                    shareImage: (_, _) async {},
+                    shareImage: (_, _, _) async {},
                     onManageAccounts: () {},
                     onSignIn: () {},
                     onUpgrade: () {},
@@ -435,7 +451,7 @@ void main() {
                 story: sampleMonth(),
                 actions: RecapStoryActions(
                   saveAsNote: (_) {},
-                  shareImage: (_, _) async {},
+                  shareImage: (_, _, _) async {},
                   onRemake: () {},
                   remakeCredits: 0,
                   onPruned: (_) {},

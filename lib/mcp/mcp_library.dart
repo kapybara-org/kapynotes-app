@@ -165,7 +165,9 @@ class McpLibrary {
     TaskEntry? Function(Note note, TaskLine line)? taskEntry,
     void Function(TaskEntry entry)? saveTaskEntry,
     Future<void> Function()? catchUpTasks,
+    String? Function(Note note)? pageOffLine,
   }) : _engine = engine,
+       _pageOffLine = pageOffLine ?? ((_) => null),
        _taskEntry = taskEntry,
        _saveTaskEntry = saveTaskEntry,
        _catchUpTasks = catchUpTasks,
@@ -209,6 +211,11 @@ class McpLibrary {
   final bool Function(Note note)? _canEditShared;
   final String? Function(Note note) _sharedBy;
   final Future<bool> Function() _hiddenReady;
+  final String? Function(Note note) _pageOffLine;
+
+  /// What hiding or deleting [note] adds when its page goes off with it,
+  /// or null when it has none.
+  String? pageOffLine(Note note) => _pageOffLine(note);
   final DateTime Function(DateTime instant) _displayTime;
 
   /// A task line's record, or null in a build that keeps none.

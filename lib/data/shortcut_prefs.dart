@@ -102,7 +102,7 @@ extension ShortcutActionCopy on ShortcutAction {
     ShortcutAction.kapyAiLargeView => 'Kapy AI large view',
     ShortcutAction.deleteNote => 'Archive current note',
     ShortcutAction.printNote => 'Print',
-    ShortcutAction.exportNote => 'Export',
+    ShortcutAction.exportNote => 'Save as a file',
     ShortcutAction.openSettings => 'Open settings',
     ShortcutAction.zoomIn => 'Zoom in',
     ShortcutAction.zoomOut => 'Zoom out',

@@ -2,6 +2,7 @@ import 'package:clock/clock.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/calendar/meeting_notes.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/note_days.dart';
 import 'package:kapy_notes/meetings/meeting_audio.dart';
@@ -119,6 +120,18 @@ void main() {
 
   Finder key(String name) => find.byKey(ValueKey(name));
 
+  /// [meeting] recording, as Record in its note starts it.
+  Future<void> recordingOf(NoteMeeting meeting) async {
+    await control.record(meeting: eventFromCopy(meeting));
+    recorder.asked.clear();
+  }
+
+  void offTheRecord() {
+    if (recorder.value case final Recording state) {
+      recorder.value = state.offTheRecord;
+    }
+  }
+
   Future<void> end(WidgetTester tester) async {
     recorder.value = const Ended(EndReason.stopped, null);
     await tester.pump(MeetingControl.startedFor);
@@ -140,11 +153,7 @@ void main() {
   });
 
   testWidgets('off the record and back, then Stop', (tester) async {
-    recorder.value = Recording(
-      call: null,
-      startedAt: clock.now(),
-      hearing: MeetingHearing.callAndRoom,
-    );
+    await recordingOf(_meeting());
     await pump(tester, _meeting());
     await tester.pump(const Duration(seconds: 65));
     expect(find.text('1:05'), findsOneWidget);
@@ -176,11 +185,7 @@ void main() {
   testWidgets('Stop and delete, with the control\'s words, keeps nothing', (
     tester,
   ) async {
-    recorder.value = Recording(
-      call: null,
-      startedAt: clock.now(),
-      hearing: MeetingHearing.callAndRoom,
-    );
+    await recordingOf(_meeting());
     await pump(tester, _meeting());
     expect(find.text('Stop and delete'), findsOneWidget);
     expect(
@@ -203,11 +208,7 @@ void main() {
 
   testWidgets('without a mouse: Tab reaches Off the record, Stop and Stop '
       'and delete, and Enter presses them', (tester) async {
-    recorder.value = Recording(
-      call: null,
-      startedAt: clock.now(),
-      hearing: MeetingHearing.callAndRoom,
-    );
+    await recordingOf(_meeting());
     await pump(tester, _meeting());
     Future<void> press(LogicalKeyboardKey key) async {
       await tester.sendKeyEvent(key);
@@ -242,15 +243,36 @@ void main() {
   testWidgets('off the record reads in a lighter amber when dark', (
     tester,
   ) async {
-    recorder.value = Recording(
-      call: null,
-      startedAt: clock.now(),
-      hearing: MeetingHearing.callAndRoom,
-    ).offTheRecord;
+    await recordingOf(_meeting()).then((_) => offTheRecord());
     await pump(tester, _meeting(), dark: true);
     final words = tester.widget<Text>(find.text('Off the record · 0:00'));
     expect(words.style?.color, const Color(0xFFE0A040));
     await end(tester);
+  });
+
+  testWidgets("Record makes the recording the note's meeting's, which its "
+      'note then shows', (tester) async {
+    await pump(tester, _meeting());
+    await tester.tap(key('note-meeting-record'));
+    await tester.pump();
+    expect(control.meeting?.eventId, 'sync');
+    expect(control.meeting?.calendarId, 'work');
+    expect(recordsMeeting(control, _meeting()), isTrue);
+    expect(key('note-meeting-stop'), findsOneWidget);
+    await end(tester);
+  });
+
+  testWidgets("a recording that isn't this meeting's shows nothing here: "
+      "neither Record nor that recording's Stop", (tester) async {
+    recorder.value = Recording(
+      call: null,
+      startedAt: clock.now(),
+      hearing: MeetingHearing.callAndRoom,
+    );
+    await pump(tester, _meeting());
+    expect(find.byType(Text), findsNothing);
+    await end(tester);
+    expect(find.text('Record'), findsOneWidget, reason: 'as before, after');
   });
 
   testWidgets('a meeting that is over, or all day, offers nothing', (

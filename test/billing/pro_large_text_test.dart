@@ -315,7 +315,7 @@ void main() {
             hooks: RecapDrawerHooks(
               onAsk: (_) {},
               saveAsNote: (_) {},
-              shareImage: (_, _) async {},
+              shareImage: (_, _, _) async {},
               onManageAccounts: () {},
               onSignIn: () {},
               onUpgrade: () {},
@@ -448,7 +448,17 @@ void main() {
           () => Future<void>.delayed(const Duration(milliseconds: 50)),
         );
         await tester.pumpAndSettle();
-        expect(find.text('Sharing is part of Pro'), findsOneWidget);
+        await tester.enterText(
+          find.byKey(const ValueKey('share-email')),
+          'dan@example.com',
+        );
+        await tester.pumpAndSettle();
+        final invite = find.byKey(const ValueKey('share-submit-Invite'));
+        await tester.ensureVisible(invite);
+        await tester.pumpAndSettle();
+        await tester.tap(invite);
+        await tester.pumpAndSettle();
+        expect(find.text('Editing together is part of Pro'), findsOneWidget);
 
         await expectWhole(
           tester,

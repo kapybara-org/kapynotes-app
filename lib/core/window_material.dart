@@ -46,23 +46,34 @@ class WindowMaterial {
     }
   }
 
-  /// The brightness the title bar was last given, so a rebuild that changes
-  /// nothing sends nothing.
-  static Brightness? _titleBar;
+  /// What the title bar was last given, so a rebuild that changes nothing
+  /// sends nothing.
+  static ({Brightness brightness, bool followsSystem})? _titleBar;
 
-  /// Gives the title bar the theme's [brightness] on Windows and Linux, where
-  /// the runner draws it: Windows' caption, and the GTK header bar the Linux
-  /// runner uses under GNOME. Left alone, both take the desktop's own light
-  /// or dark, which is wrong whenever Kapy Notes is set to Light or Dark
-  /// against it. On macOS the window has no title bar of its own, and on a
-  /// phone there is none.
-  static Future<void> setTitleBar(Brightness brightness) async {
-    final drawn = AppPlatform.isWindows || AppPlatform.isLinux;
-    if (!drawn || brightness == _titleBar) return;
-    _titleBar = brightness;
+  /// Gives the window's own frame the theme's [brightness] on the desktop:
+  /// Windows' caption, the GTK header bar the Linux runner uses under GNOME,
+  /// and the material under the Mac window, which the Mac runner also keeps
+  /// for the next launch because that window shows before Dart runs. Left
+  /// alone, each takes the desktop's own light or dark, which is wrong
+  /// whenever Kapy Notes is set to Light or Dark against it. A phone has no
+  /// window of its own.
+  ///
+  /// [followsSystem] says the brightness is Auto's, the system's own, which
+  /// the Mac runner then leaves to the system instead of keeping it: a Mac
+  /// that has turned light since must open light.
+  static Future<void> setTitleBar(
+    Brightness brightness, {
+    bool followsSystem = false,
+  }) async {
+    final drawn =
+        AppPlatform.isWindows || AppPlatform.isLinux || AppPlatform.isMacOS;
+    final asked = (brightness: brightness, followsSystem: followsSystem);
+    if (!drawn || asked == _titleBar) return;
+    _titleBar = asked;
     try {
       await _channel.invokeMethod<void>('setTitleBar', {
         'dark': brightness == Brightness.dark,
+        'system': followsSystem,
       });
     } on PlatformException {
       _titleBar = null;
@@ -71,15 +82,17 @@ class WindowMaterial {
     }
   }
 
-  /// The paper the Linux window was last given.
+  /// The paper the window was last given.
   static Color? _paper;
 
-  /// Gives the Linux window [color], the page the first frame is about to
-  /// draw, for GTK to paint until that frame. Left alone, the runner paints
-  /// the light paper, which a dark look shows as a flash at every start.
-  /// Elsewhere the window has nothing of its own to paint.
+  /// Gives the window [color], the page the first frame is about to draw, to
+  /// paint until that frame, on Linux and Windows, where Dart runs before the
+  /// window shows. Left alone, Linux paints a light paper and Windows white,
+  /// which a dark look shows as a flash at every start. A Mac window shows
+  /// before Dart runs.
   static Future<void> setPaper(Color color) async {
-    if (!AppPlatform.isLinux || color == _paper) return;
+    final drawn = AppPlatform.isLinux || AppPlatform.isWindows;
+    if (!drawn || color == _paper) return;
     _paper = color;
     try {
       await _channel.invokeMethod<void>('setPaper', {
@@ -122,7 +135,26 @@ class _TitleBarBrightnessState extends State<TitleBarBrightness> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    unawaited(WindowMaterial.setTitleBar(Theme.of(context).brightness));
+    _send();
+  }
+
+  @override
+  void didUpdateWidget(TitleBarBrightness oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _send();
+  }
+
+  /// Auto against a dark system wears the same dark as Dark, so whether it
+  /// follows the system is read from the MaterialApp above, whose rebuild
+  /// for a new mode rebuilds this too.
+  void _send() {
+    final app = context.findAncestorWidgetOfExactType<MaterialApp>();
+    unawaited(
+      WindowMaterial.setTitleBar(
+        Theme.of(context).brightness,
+        followsSystem: app?.themeMode == ThemeMode.system,
+      ),
+    );
   }
 
   @override

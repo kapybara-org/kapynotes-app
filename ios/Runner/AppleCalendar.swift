@@ -253,6 +253,7 @@ final class AppleCalendar {
       "email": orNull(email),
       "status": status,
       "self": participant.isCurrentUser,
+      "room": participant.participantType == .room || participant.participantType == .resource,
     ]
   }
 

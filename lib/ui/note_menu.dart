@@ -28,8 +28,7 @@ class NoteMenuActions {
     this.pinned = false,
     this.folders,
     this.onShare,
-    this.shared = false,
-    this.onExport,
+    this.onSaveAsFile,
     this.onHide,
     this.onRestore,
     this.onPutBack,
@@ -52,11 +51,15 @@ class NoteMenuActions {
 
   /// Where Move to folder… files the note; null leaves it out.
   final FolderStore? folders;
-  final VoidCallback? onShare;
-  final bool shared;
 
-  /// Opens the export chooser for the note, as the page's Export… does.
-  final VoidCallback? onExport;
+  /// Opens Share for the note: people, the link, and every other way out,
+  /// saving it as a file among them.
+  final VoidCallback? onShare;
+
+  /// Asks which format and saves the note in it, for a note Share isn't
+  /// offered for: archived, hidden or in the trash. Left out wherever
+  /// [onShare] is there, whose sheet saves it as a file too.
+  final VoidCallback? onSaveAsFile;
   final VoidCallback? onHide;
   final VoidCallback? onRestore;
   final VoidCallback? onPutBack;
@@ -141,19 +144,15 @@ List<List<KapyMenuAction>> noteMenuGroups(
           submenu: true,
         ),
       if (actions.onShare != null)
-        KapyMenuAction(
+        const KapyMenuAction(
           value: 'share',
-          label: actions.shared
-              ? AppPlatform.isMobile
-                    ? 'Sharing'
-                    : 'Manage sharing'
-              : 'Share note',
+          label: 'Share',
           icon: KapyIcons.shareRounded,
-        ),
-      if (actions.onExport != null)
+        )
+      else if (actions.onSaveAsFile != null)
         const KapyMenuAction(
           value: 'export',
-          label: 'Export…',
+          label: 'Save as a file',
           icon: KapyIcons.exportOutlined,
         ),
       if (actions.onHide != null)
@@ -229,7 +228,7 @@ Future<bool> runNoteMenuChoice(
     case 'share':
       actions.onShare?.call();
     case 'export':
-      actions.onExport?.call();
+      actions.onSaveAsFile?.call();
     case 'hide':
       actions.onHide?.call();
     case 'restore':

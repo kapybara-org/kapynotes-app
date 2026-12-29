@@ -101,6 +101,7 @@ CalendarEvent? androidEvent(Map<String, Object?> json) {
       email: email,
       response: androidResponse(who['status']),
       self: isOwner(email),
+      room: who['type'] == _resourceType,
     );
     if (who['relationship'] == _organizerRelationship) {
       organizer = CalendarPerson(
@@ -165,6 +166,9 @@ const int _cancelledStatus = 2;
 
 /// Attendees.RELATIONSHIP_ORGANIZER.
 const int _organizerRelationship = 2;
+
+/// `Attendees.TYPE_RESOURCE`: a room or a thing booked.
+const int _resourceType = 3;
 
 String? _id(Object? value) => switch (value) {
   final int id => '$id',

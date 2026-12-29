@@ -595,6 +595,17 @@ void main() {
             return;
           }
           expect(find.text(opensAtLoginWords), findsOneWidget);
+          // It says what the switch does, not what to do.
+          expect(
+            find.text('Opens with your computer, so reminders come on time'),
+            findsOneWidget,
+          );
+          expect(
+            find.bySemanticsLabel(
+              'Opens with your computer, so reminders come on time',
+            ),
+            findsOneWidget,
+          );
           bool switchOn() => tester
               .widget<SettingsSwitch>(
                 find.descendant(

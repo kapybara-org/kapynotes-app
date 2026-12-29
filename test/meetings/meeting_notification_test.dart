@@ -195,6 +195,7 @@ void main() {
       control: control,
       notifications: notifications,
       openNote: (id) => opened.add('open $id'),
+      shareNote: (id) => opened.add('share $id'),
       activate: (token) async => opened.add('token $token'),
     );
     time.flushMicrotasks();
@@ -670,7 +671,7 @@ void main() {
         expect(notifications.currentId, id, reason: 'replaces Writing');
         expect(notice.title, 'Notes are ready');
         expect(notice.body, 'Weekly design sync · 31 min · 2 to-dos');
-        expect(notice.actions, [('open', 'Open')]);
+        expect(notice.actions, [('share', 'Share'), ('open', 'Open')]);
         expect(notice.urgency, NoticeUrgency.critical);
         dispose(time);
       });
@@ -687,6 +688,20 @@ void main() {
         expect(opened, ['token gnome-token-1', 'open n1']);
         expect(control.face, isA<ControlHidden>());
         expect(notifications.onScreen, isEmpty);
+        dispose(time);
+      });
+    });
+
+    test('Share hands the window the token, then opens the note with its '
+        'Share', () {
+      fakeAsync((time) {
+        make(time);
+        control.ready(ready);
+        time.flushMicrotasks();
+        notifications.pressWithToken('share', 'gnome-token-2');
+        time.flushMicrotasks();
+        expect(opened, ['token gnome-token-2', 'share n1']);
+        expect(control.face, isA<ControlHidden>());
         dispose(time);
       });
     });

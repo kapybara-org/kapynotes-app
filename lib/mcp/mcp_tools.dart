@@ -2017,13 +2017,19 @@ class McpTools {
 
   McpToolResult _deleteNote(Map<String, Object?> args) {
     final id = _required(args, 'id');
+    final pageOff = switch (library.notes.byId(id)) {
+      final note? => library.pageOffLine(note),
+      null => null,
+    };
     final undo = library.trash(id);
     final note = library.notes.byId(id)!;
     return (
-      output: {'note': _summaryOf(note)},
+      output: {'note': _summaryOf(note), 'pageOff': ?pageOff},
       error: null,
       undo: undo,
-      activity: 'Moved “${_clip(note.title, 40)}” to Recently deleted',
+      activity:
+          'Moved “${_clip(note.title, 40)}” to Recently deleted'
+          '${pageOff == null ? '' : '. $pageOff'}',
     );
   }
 
@@ -2041,13 +2047,17 @@ class McpTools {
 
   Future<McpToolResult> _hideNote(Map<String, Object?> args) async {
     final id = _required(args, 'id');
-    final title = library.read(id).title;
+    final note = library.read(id);
+    final title = note.title;
+    final pageOff = library.pageOffLine(note);
     await library.hide(id);
     return (
-      output: {'hidden': true},
+      output: {'hidden': true, 'pageOff': ?pageOff},
       error: null,
       undo: null,
-      activity: 'Moved “${_clip(title, 40)}” to Hidden Notes',
+      activity:
+          'Moved “${_clip(title, 40)}” to Hidden Notes'
+          '${pageOff == null ? '' : '. $pageOff'}',
     );
   }
 

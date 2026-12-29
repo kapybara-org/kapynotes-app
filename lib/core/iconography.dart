@@ -661,6 +661,14 @@ class KapyIcons {
     0xE1D1,
     HugeIcons.strokeRoundedSunrise,
   );
+  static const userAddOutlined = KapyIconData(
+    0xE1D2,
+    HugeIcons.strokeRoundedUserAdd01,
+  );
+  static const quillWriteOutlined = KapyIconData(
+    0xE1D3,
+    HugeIcons.strokeRoundedQuillWrite01,
+  );
   static const moonOutlined = KapyIconData(
     0xE0EE,
     HugeIcons.strokeRoundedMoon02,
@@ -856,19 +864,19 @@ class KapyIcons {
   /// Kapy AI's Large view, in the panel's header: two arrows out to the
   /// corners.
   static const largeViewRounded = KapyIconData(
-    0xE1D2,
+    0xE1D4,
     HugeIcons.strokeRoundedArrowExpand02,
   );
 
   /// Back to the panel, in the large view's header: the same arrows in.
   static const panelViewRounded = KapyIconData(
-    0xE1D3,
+    0xE1D5,
     HugeIcons.strokeRoundedArrowShrink02,
   );
 
   /// Latest, over a chat scrolled up: down to its newest words.
   static const arrowDownRounded = KapyIconData(
-    0xE1D4,
+    0xE1D6,
     HugeIcons.strokeRoundedArrowDown02,
   );
 }

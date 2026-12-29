@@ -87,6 +87,11 @@ class TaskBoard {
   /// wanted.
   static const Duration staleAfter = Duration(days: 14);
 
+  /// Whether [note]'s checkbox lines are tasks: not a drawing, and not
+  /// archived, hidden or deleted.
+  static bool counts(Note note) =>
+      !(note.isDrawing || note.isArchived || note.isHidden || note.isTrashed);
+
   factory TaskBoard.read({
     required Iterable<TaskEntry> entries,
     required List<Note> notes,
@@ -103,12 +108,7 @@ class TaskBoard {
     final open = <TaskItem>[];
     final done = <TaskItem>[];
     for (final note in notes) {
-      if (note.isDrawing ||
-          note.isArchived ||
-          note.isHidden ||
-          note.isTrashed) {
-        continue;
-      }
+      if (!counts(note)) continue;
       if (_mayBeHome(note) &&
           (home == null || note.createdAt.isBefore(home.createdAt))) {
         home = note;

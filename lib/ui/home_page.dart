@@ -4,7 +4,7 @@ import 'dart:typed_data';
 
 import 'package:clock/clock.dart';
 import 'package:file_selector/file_selector.dart' show XFile;
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/foundation.dart' show ValueListenable, setEquals;
 import 'package:flutter/gestures.dart' show GestureBinding;
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
@@ -20,6 +20,11 @@ import 'package:flutter/services.dart'
         SystemUiOverlayStyle;
 import 'package:material_ui/material_ui.dart';
 
+import '../ai/note_media.dart' show drawingPicture;
+import '../pages/page_builder.dart';
+import '../pages/page_document.dart' show PageKind;
+import '../pages/note_pages.dart'
+    show LivePage, NotePages, PageOffReason, pagesOffLine;
 import '../audio/noise_removals.dart';
 import '../calendar/calendar_agenda.dart';
 import '../calendar/calendar_model.dart';
@@ -48,10 +53,13 @@ import '../meetings/meeting_control.dart';
 import '../meetings/meeting_recorder.dart' show InProgress, OffTheRecord;
 import '../meetings/meeting_notes.dart';
 import '../meetings/meeting_player.dart';
+import '../meetings/meeting_placement.dart'
+    show meetingTodoAt, meetingTodoWords;
 import '../audio/linux_voice_player.dart';
 import 'meetings/meeting_block.dart';
 import 'meetings/meeting_transcript.dart';
 import '../export/note_export.dart';
+import '../export/note_text.dart' show renderNoteShareText;
 import '../speech/cloud_access.dart';
 import '../speech/local_model_store.dart';
 import '../speech/summarizer.dart';
@@ -132,6 +140,7 @@ import '../sync/presence.dart';
 import '../sync/spaces.dart';
 import '../data/rates.dart';
 import 'share_dialog.dart';
+import 'shared_sign.dart';
 import '../data/shortcut_prefs.dart';
 import '../data/store_updates.dart';
 import '../data/task_folds.dart';
@@ -195,6 +204,7 @@ import 'notes_list.dart';
 import 'onboarding/onboarding_flow.dart';
 import 'page_pane.dart';
 import 'page_toolbar.dart';
+import 'meeting_note_record.dart' show MeetingPageRow, recordsMeeting;
 import 'page_turn.dart';
 import 'save_status.dart';
 import 'phone_folder_tiles.dart';
@@ -316,6 +326,7 @@ class HomePage extends StatefulWidget {
     this.meetingAppIcon,
     this.meetingLineEdits,
     this.meetingNotesToRead,
+    this.meetingNotesToShare,
     this.meetingControl,
     this.meetingNotes,
     this.meetingKeptDays,
@@ -414,6 +425,10 @@ class HomePage extends StatefulWidget {
   /// Open on Notes are ready.
   final Stream<String>? meetingNotesToRead;
 
+  /// Each event is a meeting note to open with its Share: Share on Notes
+  /// are ready.
+  final Stream<String>? meetingNotesToShare;
+
   /// The meeting recording the live control shows, on a computer that
   /// records meetings: a meeting note offers Record beside its meeting.
   final MeetingControl? meetingControl;
@@ -507,6 +522,7 @@ Duration untilNextDay(DateTime now) =>
 class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   StreamSubscription<void>? _meetingLineEdits;
   StreamSubscription<String>? _meetingNotesToRead;
+  StreamSubscription<String>? _meetingNotesToShare;
   static const String _pendingImageNoteKey = 'pendingImageNote.v1';
 
   final FocusScopeNode _desktopShortcutFocus = FocusScopeNode(
@@ -931,6 +947,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       ),
     );
     _meetingNotesToRead = widget.meetingNotesToRead?.listen(_readMeetingNote);
+    _meetingNotesToShare = widget.meetingNotesToShare?.listen(_openWithShare);
     FocusManager.instance.addListener(_syncStatusBar);
     FocusManager.instance.addListener(_endReading);
     _wireMeetings();
@@ -1048,6 +1065,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     widget.account?.addListener(_offerRecoveryKey);
     widget.account?.addListener(_tellStorageFull);
     widget.account?.addListener(_rememberSignedIn);
+    widget.account?.addListener(_followPages);
+    _followPages();
     _rememberSignedIn();
     // The system-wide new-note shortcut has already raised the window by the
     // time this runs; the note itself is this page's to make.
@@ -1120,6 +1139,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     widget.reminderTaps?.removeListener(_openReminderTap);
     unawaited(_meetingLineEdits?.cancel());
     unawaited(_meetingNotesToRead?.cancel());
+    unawaited(_meetingNotesToShare?.cancel());
+    unawaited(_wentOff?.cancel());
     _unwireMeetings(widget);
     _meetingTranscript.dispose();
     _voicePanel.dispose();
@@ -1160,6 +1181,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     widget.account?.removeListener(_offerRecoveryKey);
     widget.account?.removeListener(_rememberSignedIn);
     widget.account?.removeListener(_tellStorageFull);
+    widget.account?.removeListener(_followPages);
     widget.desktopIntegration?.onNewNoteRequested = null;
     widget.desktopIntegration?.onOpenRequested = null;
     widget.desktopIntegration?.window = null;
@@ -4578,6 +4600,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
+  /// Opens [id] there to be read, then its Share over it.
+  void _openWithShare(String id) {
+    if (widget.notes.byId(id) == null) return;
+    _readMeetingNote(id);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _shareNote(id);
+    });
+  }
+
   void _endReading() {
     final id = _readingNoteId;
     if (id != null && (_mountedEditorFor(id)?.hasKeyboard ?? false)) {
@@ -4691,6 +4722,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final note = checkIn.makeEntry(asked);
     _freshNoteIds.add(note.id);
     _dayEntryIds.add(note.id);
+    final wasHidden = _hiddenMode;
     setState(() {
       _archiveQuery = '';
       _archiveMode = false;
@@ -4705,6 +4737,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       _showMade(note.id);
       _phonePageOpen = true;
     });
+    if (wasHidden) _putHiddenAway();
     widget.prefs.lastOpenedNoteId = note.id;
     _focusSelectedEditorAtEnd();
   }
@@ -4767,6 +4800,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         Toast.show(context, folderRefusalText(refusal), isError: true);
       }
     }
+    final leavesHidden = _hiddenMode && !creatingHidden;
     setState(() {
       _archiveQuery = '';
       _archiveMode = false;
@@ -4784,6 +4818,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       _phonePageOpen = true;
       _drawingMadeFrom = madeFrom;
     });
+    if (leavesHidden) _putHiddenAway();
     widget.prefs.lastOpenedNoteId = note.id;
     if (!drawing) _focusSelectedEditorAtEnd();
     if (blank == null) _hintSignedOut();
@@ -4816,6 +4851,62 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       onAction: () => _showSettings(section: SettingsSection.account),
     );
   }
+
+  /// The notes out as a page when the list and the open note last showed
+  /// their signs.
+  Set<String> _paged = const {};
+
+  /// The titles of the notes out as a page, as last seen: a note deleted on
+  /// another device has none left to say which page went off.
+  final _pagedTitles = <String, String>{};
+
+  NotePages? _pagesWatched;
+  StreamSubscription<List<(String, PageOffReason)>>? _wentOff;
+
+  /// A page made or switched off shows, or takes away, its note's sign.
+  void _followPages() {
+    final pages = widget.account?.pages;
+    if (!identical(pages, _pagesWatched)) {
+      unawaited(_wentOff?.cancel());
+      _pagesWatched = pages;
+      _wentOff = pages?.wentOff.listen(_saySwitchedOff);
+    }
+    final all = pages?.all ?? const <LivePage>[];
+    for (final page in all) {
+      final note = widget.notes.byId(page.noteId);
+      if (note != null) _pagedTitles[page.noteId] = note.name;
+    }
+    final paged = {for (final page in all) page.noteId};
+    if (setEquals(paged, _paged)) return;
+    setState(() => _paged = paged);
+  }
+
+  /// Pages a change from another device switched off, said once.
+  void _saySwitchedOff(List<(String, PageOffReason)> went) {
+    var told = false;
+    for (final (noteId, reason) in went) {
+      final title = _pagedTitles.remove(noteId);
+      final said = _pagesWatched?.takeSaidHere(noteId) ?? false;
+      if (said || told || title == null || !mounted) continue;
+      told = true;
+      final because = switch (reason) {
+        PageOffReason.hidden => 'is hidden',
+        PageOffReason.trashed => 'is in the trash',
+        PageOffReason.deleted => 'was deleted',
+      };
+      Toast.show(
+        context,
+        'The page of “$title” is off, because the note $because.',
+      );
+    }
+  }
+
+  /// What of [note] is out, for its sign in the list and under its title.
+  SharedSign? _sharedSignOf(Note note) => SharedSign.of(
+    note,
+    sharing: widget.account?.sharing,
+    pages: widget.account?.pages,
+  );
 
   /// A device that has been signed in had its notes in the account too, so
   /// the hint that they are only on this device is never for it, and signed
@@ -4897,31 +4988,29 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     return note == null ? null : () => unawaited(_exportNote(note));
   }
 
-  void _exportNoteById(String id) {
+  /// Asks which format, then exports [note] in it. Only what this device
+  /// holds goes in: a picture that isn't here says so instead.
+  void _saveAsFileById(String id) {
     if (widget.notes.byId(id) case final note?) unawaited(_exportNote(note));
   }
 
-  /// Asks which format, then exports [note] in it. Only what this device
-  /// holds goes in: a picture that isn't here says so instead.
   Future<void> _exportNote(Note note) async {
     final choice = await showNoteExportChooser(context);
     if (choice == null || !mounted) return;
-    final blobs = widget.notes.blobs;
-    await runNoteExport(
-      context,
-      choice,
-      NoteExportRequest(
-        note: note,
-        markdown: widget.prefs.markdownEnabled,
-        showResults: widget.prefs.resultsVisible,
-        calculationsHidden: widget.notes.calculationsHidden(note.id),
-        engine: widget.engines.engine,
-        writingFont: widget.prefs.writingFont,
-        day: _ownDayOf(note),
-        bytesOf: blobs.read,
-      ),
-    );
+    await runNoteExport(context, choice, _exportRequest(note));
   }
+
+  /// [note] as it reads on screen, for a file or for Share's text.
+  NoteExportRequest _exportRequest(Note note) => NoteExportRequest(
+    note: note,
+    markdown: widget.prefs.markdownEnabled,
+    showResults: widget.prefs.resultsVisible,
+    calculationsHidden: widget.notes.calculationsHidden(note.id),
+    engine: widget.engines.engine,
+    writingFont: widget.prefs.writingFont,
+    day: _ownDayOf(note),
+    bytesOf: widget.notes.blobs.read,
+  );
 
   /// What the archive shortcut does to the note that is open.
   ///
@@ -4949,7 +5038,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         if (_canEditNote(widget.notes.byId(id))) id,
     ];
     if (going.isEmpty) return;
-    _letGo(going);
+    _letGo(going, pageGoes: false);
     final archivingSelected = going.contains(_selectedId);
     final reopen = archivingSelected ? _selectedId : null;
     final place = reopen == null ? null : _workspace.placeOf(reopen);
@@ -4979,9 +5068,26 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
-  /// Forgets what the page kept for notes that are leaving the list.
-  void _letGo(Iterable<String> ids) {
+  /// What a toast adds when hiding or deleting [ids] takes pages off with
+  /// them, or null when none had one.
+  String? _pagesOffLine(Iterable<String> ids) {
+    final pages = widget.account?.pages;
+    if (pages == null) return null;
+    final all = ids.toList();
+    return pagesOffLine(
+      notes: all.length,
+      pages: all.where((id) => pages.pageOf(id) != null).length,
+      offline: widget.account?.sharing?.isOffline ?? false,
+    );
+  }
+
+  /// Forgets what the page kept for notes that are leaving the list. A note
+  /// hidden, put in the trash or deleted takes its page with it ([pageGoes]);
+  /// one archived keeps it.
+  void _letGo(Iterable<String> ids, {bool pageGoes = true}) {
+    final pages = widget.account?.pages;
     for (final id in ids) {
+      if (pageGoes) pages?.saidHere(id);
       if (id == _untouchedWelcomeId) _untouchedWelcomeId = null;
     }
   }
@@ -5087,6 +5193,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (going.isEmpty) return;
     _letGo(going);
     final hidingSelected = going.contains(_selectedId);
+    final pagesOff = _pagesOffLine(going);
     widget.notes.hideAll(going);
     _picks.clear();
     final shortcut = widget.shortcuts
@@ -5100,9 +5207,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         : 'Show it from Settings to find $them.';
     Toast.show(
       context,
-      going.length == 1
-          ? 'Moved to Hidden Notes. $discovery'
-          : 'Moved ${going.length} notes to Hidden Notes. $discovery',
+      '${going.length == 1 ? 'Moved to Hidden Notes' : 'Moved ${going.length} notes to Hidden Notes'}'
+      '. ${pagesOff ?? discovery}',
       icon: hiddenIcon,
     );
     if (hidingSelected) _afterOpenNoteLeft();
@@ -5386,6 +5492,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       for (final id in ids)
         if (!forGood.contains(id)) id,
     ];
+    final pagesOff = _pagesOffLine(trashing);
     _letGo(removing);
     final losingSelected = removing.contains(_selectedId);
     final reopen = losingSelected ? _selectedId : null;
@@ -5406,13 +5513,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final inItsPlace = _selectedId;
     final emptied = forGood.length - removed;
     final gone = emptied == 1 ? 'Note deleted' : '$emptied notes deleted';
+    final said = emptied == 0
+        ? forgottenMessage(deleted: trashing.length, removed: removed)
+        : removed == 0
+        ? gone
+        : '$gone, and $removed removed from your notes';
     Toast.show(
       context,
-      emptied == 0
-          ? forgottenMessage(deleted: trashing.length, removed: removed)
-          : removed == 0
-          ? gone
-          : '$gone, and $removed removed from your notes',
+      pagesOff == null ? said : '$said. $pagesOff',
       icon: trashing.isEmpty ? deleteIcon : trashIcon,
       action: 'Undo',
       onAction: () {
@@ -5543,6 +5651,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// the notes.
   void _toggleShown(NotesShow show) {
     _picks.clear();
+    final wasHidden = _hiddenMode;
     setState(() {
       final entering = _show != show;
       _archiveMode = entering && show == NotesShow.archive;
@@ -5555,6 +5664,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         _backFromShown(_selectedId);
       }
     });
+    if (wasHidden) _putHiddenAway();
     widget.prefs.lastOpenedNoteId = _selectedId;
   }
 
@@ -5608,8 +5718,32 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       _archiveQuery = '';
       _backFromShown(previous);
     });
-    _followVisit();
+    _putHiddenAway();
     widget.prefs.lastOpenedNoteId = _selectedId;
+  }
+
+  /// What Hidden Notes hold goes with them once they lock, whichever way
+  /// they were left: a panel beside a hidden note, and its recording still
+  /// playing.
+  void _putHiddenAway() {
+    _followVisit();
+    _hushHidden();
+  }
+
+  /// Stops a recording from Hidden Notes as they lock, playing or on its
+  /// way: its note and its panel close then, and what it says must not go
+  /// on aloud either.
+  void _hushHidden() {
+    final player = widget.player;
+    if (player == null) return;
+    final hidden = {
+      for (final note in widget.notes.hiddenNotes)
+        for (final ref in note.attachments)
+          if (ref is NoteVoiceRef) ref.hash,
+    };
+    if (hidden.contains(player.activeHash) || hidden.any(player.isOpening)) {
+      unawaited(player.stop());
+    }
   }
 
   /// The Hidden Notes shortcut: Notes with Hidden chosen, behind its gate,
@@ -6343,33 +6477,149 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     return sync.collaboratorsIn(id);
   }
 
-  /// Opens the share sheet for a note. Before the account is unlocked there
-  /// is no key to share with, so Account & sync opens instead, on whatever
-  /// step is missing, and says that step is why it opened.
+  /// Opens Share for a note. Before the account is unlocked there is no key
+  /// to share with, so the sheet offers Sign in in place of the people and
+  /// the link, which opens Account & sync on whatever step is missing and
+  /// says that step is why it opened; copying and saving work all the same.
   void _shareNote(String id) {
     final note = widget.notes.byId(id);
     final account = widget.account;
-    final sharing = account?.sharing;
     if (note == null || note.isHidden || note.isArchived) return;
-    if (account == null) {
-      // A build with no sync at all has nobody to sign in as.
-      _showSettings();
-      return;
-    }
-    if (sharing == null) {
-      _showSettings(
-        section: SettingsSection.account,
-        notice: _stepBeforeSharing(account.state),
-      );
-      return;
-    }
+    final myDay = isDayEntry(note);
+    final day = _ownDayOf(note) ?? note.createdAt.toLocal();
     unawaited(
       showShareDialog(
         context,
         note: note,
-        sharing: sharing,
-        billing: account.billing,
+        sharing: account?.sharing,
+        billing: account?.billing,
+        pages: account?.pages,
+        out: _shareOut(note),
+        myDay: myDay,
+        subtitle: myDay ? '${Note.dayEntryTitle} · ${shortDate(day)}' : null,
+        // A build with no sync at all has nobody to sign in as.
+        onSignIn: account == null
+            ? null
+            : () => _showSettings(
+                section: SettingsSection.account,
+                notice: _stepBeforeSharing(account.state),
+              ),
       ),
+    );
+  }
+
+  /// Every way [note] leaves the app from Share besides people and the link.
+  ShareOut _shareOut(Note note) => ShareOut(
+    text: () async => renderNoteShareText(_exportRequest(note).read()),
+    saveAsFile: () => _exportNote(note),
+    page: _sharePage(note),
+  );
+
+  /// [note] as a page: a meeting's chosen parts when it has its notes, or
+  /// the note itself; with a meeting's guests to fill in.
+  SharePage _sharePage(Note note) {
+    NoteMeetingRef? recordOf(Note note) => note.attachments
+        .whereType<NoteMeetingRef>()
+        .where((ref) => ref.outline != null)
+        .firstOrNull;
+    final record = recordOf(note);
+    final meeting = widget.days?.meetingOf(note.id);
+    final (guests, declined, cut) = _guestsOf(meeting);
+    return SharePage(
+      kind: record == null ? PageKind.note : PageKind.meeting,
+      leftOut: record == null
+          ? PageLeftOut.of(_exportRequest(note).read())
+          : PageLeftOut.none,
+      guests: record == null ? const [] : guests,
+      declined: record == null ? const [] : declined,
+      guestsCut: record != null && cut,
+      stillWriting: () => (widget.notes.byId(note.id) ?? note).attachments
+          .whereType<NoteMeetingRef>()
+          .any(
+            (ref) => switch (ref.stage) {
+              MeetingNoteStage.words ||
+              MeetingNoteStage.outline ||
+              MeetingNoteStage.needsSpeech => true,
+              _ => false,
+            },
+          ),
+      draft: (parts) => ({required id, required update}) {
+        final now = widget.notes.byId(note.id) ?? note;
+        final ref = recordOf(now);
+        return buildPageDraft(
+          print: _exportRequest(now).read(),
+          id: id,
+          update: update,
+          sender: switch (widget.account?.user?.name.trim()) {
+            final String name when name.isNotEmpty => name,
+            _ => null,
+          },
+          now: DateTime.now().toUtc(),
+          bytesOf: widget.notes.blobs.read,
+          drawing: () async => switch (now.drawing) {
+            final drawing? when !drawing.isEmpty => drawingPicture(
+              drawing.elements,
+            ),
+            _ => null,
+          },
+          meeting: ref == null
+              ? null
+              : MeetingPageSource(
+                  record: ref,
+                  event: widget.days?.meetingOf(note.id),
+                  parts: parts ?? const MeetingParts(),
+                ),
+          taskDone: (taskId) =>
+              widget.tasks?.index.byId(taskId)?.doneAt.v != null,
+        );
+      },
+    );
+  }
+
+  /// A meeting's guests for Share: from its event where this device holds
+  /// it, without this account, rooms, or those who said no, who come back
+  /// as suggestions; otherwise the people the note kept, and whether it may
+  /// have kept fewer than there were.
+  (List<ShareGuest>, List<ShareGuest>, bool) _guestsOf(NoteMeeting? meeting) {
+    if (meeting == null) return (const [], const [], false);
+    final key = meetingKey(meeting);
+    final event = _calendars
+        ?.eventsBetween(
+          DateTime.fromMillisecondsSinceEpoch(meeting.start, isUtc: true),
+          DateTime.fromMillisecondsSinceEpoch(meeting.end, isUtc: true),
+        )
+        .where((event) => eventMeetingKeys(event).contains(key))
+        .firstOrNull;
+    if (event != null) {
+      final people = [
+        for (final person in event.attendees)
+          if (!person.self &&
+              !person.room &&
+              (person.email?.trim() ?? '').isNotEmpty)
+            person,
+      ];
+      ShareGuest guest(CalendarPerson person) =>
+          ShareGuest(email: person.email!.trim(), name: person.name);
+      return (
+        [
+          for (final person in people)
+            if (person.response != CalendarResponse.declined) guest(person),
+        ],
+        [
+          for (final person in people)
+            if (person.response == CalendarResponse.declined) guest(person),
+        ],
+        false,
+      );
+    }
+    return (
+      [
+        for (final person in meeting.people)
+          if (person.email.trim().isNotEmpty)
+            ShareGuest(email: person.email.trim(), name: person.name),
+      ],
+      const <ShareGuest>[],
+      meeting.people.length >= meetingPeopleMax,
     );
   }
 
@@ -6656,15 +6906,21 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     // The drawer has closed itself by now, so the chat opens over Home.
     onAsk: _askAbout,
     saveAsNote: (note) => _createNote(body: note.body),
-    shareImage: (png, name) async {
-      final outcome = await TextFileExport.savePng(
-        png: png,
-        suggestedName: name,
-      );
-      if (outcome == FileExportOutcome.failed && mounted) {
-        Toast.show(context, "Couldn't save the image", isError: true);
-      }
-    },
+    shareImage: (png, name, title) => showSharePictureSheet(
+      context,
+      png: png,
+      name: name,
+      subtitle: title,
+      savePicture: () async {
+        final outcome = await TextFileExport.savePng(
+          png: png,
+          suggestedName: name,
+        );
+        if (outcome == FileExportOutcome.failed && mounted) {
+          Toast.show(context, "Couldn't save the image", isError: true);
+        }
+      },
+    ),
     onManageAccounts: () => _manageKapyAccounts(_kapyAi!),
     onSignIn: _kapySignIn,
     onUpgrade: _upgradeFor(ProFocus.recaps),
@@ -7632,6 +7888,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   Widget _withMeetingLines(Widget child) => MeetingNoteScope(
     openTranscript: _openMeetingTranscript,
     addTodos: _addMeetingTodos,
+    taskIn: _taskController == null ? null : _meetingTaskIn,
+    taskExists: _taskController == null ? null : _meetingTaskExists,
     thisDevice: () => widget.meetingNotes?.device() ?? '',
     displayTime: widget.prefs.displayTime,
     setUpSpeech: widget.meetingNotes == null
@@ -7941,8 +8199,42 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     ),
   );
 
-  /// Adds the to-dos at [indices] of [ref] to Tasks, each on its day, and
-  /// marks them added in the note.
+  bool _meetingTaskIn(String noteId, String taskId) =>
+      _taskController?.index.byId(taskId)?.noteId == noteId;
+
+  /// Whether [taskId] is still a task: true too while Tasks hasn't read
+  /// its records, so nothing is offered again before it can tell.
+  bool _meetingTaskExists(String taskId) {
+    final tasks = _taskController;
+    if (tasks == null || !tasks.library.isLoaded) return true;
+    return tasks.index.byId(taskId) != null;
+  }
+
+  /// Where the next to-do of the meeting [hash] goes in [noteId] as a line
+  /// of its own, or null once the note or the meeting is gone.
+  int? _meetingTodoAt(String noteId, String hash) {
+    final note = widget.notes.byId(noteId);
+    final ref = note?.attachments
+        .whereType<NoteMeetingRef>()
+        .where((ref) => ref.hash == hash)
+        .firstOrNull;
+    if (note == null || ref == null) return null;
+    return meetingTodoAt(
+      note.body,
+      ref.offset,
+      ours: {
+        for (final todo in ref.outline?.todos ?? const <MeetingTodo>[])
+          if (todo.task != null) meetingTodoWords(todo),
+      },
+    );
+  }
+
+  /// Adds the to-dos at [indices] of [ref] to Tasks, each on its day, as
+  /// checkbox lines of the meeting's own note under its block, and marks
+  /// them added there. A note this person can't change, or one whose lines
+  /// Tasks leaves out (archived, hidden), has them go to the note for tasks
+  /// with no note instead, as before. Undo takes the lines back out, and
+  /// that note too when these made it.
   Future<void> _addMeetingTodos(
     String noteId,
     NoteMeetingRef ref,
@@ -7951,14 +8243,30 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final tasks = _taskController;
     final outline = ref.outline;
     if (tasks == null || outline == null) return;
+    final note = widget.notes.byId(noteId);
+    final here = note != null && tasks.canEdit(note) && TaskBoard.counts(note);
     final added = <int, String>{};
+    final homeBefore = here ? null : tasks.read().home?.id;
+    var gapped = false;
     for (final index in indices) {
       if (index < 0 || index >= outline.todos.length) continue;
       final todo = outline.todos[index];
-      if (todo.task != null) continue;
+      if (todo.task case final task? when _meetingTaskExists(task)) continue;
+      final at = here ? _meetingTodoAt(noteId, ref.hash) : null;
+      if (here && at == null) break;
+      if (at != null && !gapped) {
+        final body = widget.notes.byId(noteId)!.body;
+        final end = body.indexOf('\n', at);
+        gapped = body
+            .substring(at, end < 0 ? body.length : end)
+            .trim()
+            .isNotEmpty;
+      }
       final due = todo.due == null ? null : DateTime.tryParse(todo.due!);
       final id = await tasks.add(
-        todo.t,
+        meetingTodoWords(todo),
+        noteId: here ? noteId : null,
+        at: at,
         time: due == null
             ? null
             : TaskTime(
@@ -7984,12 +8292,47 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         ]),
       );
     }, touch: true);
-    if (mounted) {
-      Toast.show(
-        context,
-        added.length == 1 ? 'Added to Tasks' : 'Added ${added.length} to Tasks',
-      );
+    if (!mounted) return;
+    Future<void> undo() async {
+      final ids = added.values.toSet();
+      widget.notes.updateAttachment(noteId, ref.hash, (current) {
+        if (current is! NoteMeetingRef) return current;
+        final now = current.outline;
+        if (now == null) return current;
+        return current.copyWith(
+          outline: now.withTodos([
+            for (final todo in now.todos)
+              if (ids.contains(todo.task))
+                MeetingTodo(todo.t, who: todo.who, due: todo.due)
+              else
+                todo,
+          ]),
+        );
+      }, touch: true);
+      for (final id in ids) {
+        if (tasks.read().byId(id) case final item?) await tasks.remove(item);
+      }
+      if (gapped) {
+        if (_meetingTodoAt(noteId, ref.hash) case final at?) {
+          tasks.removeEmptyLine(noteId, at);
+        }
+      }
+      // The note for tasks with no note goes again if these made it and
+      // nothing else came to it.
+      if (!here && homeBefore == null) {
+        if (tasks.read().home case final home?
+            when home.body.trim() == TaskBoard.homeTitle) {
+          widget.notes.delete(home.id);
+        }
+      }
     }
+
+    Toast.show(
+      context,
+      added.length == 1 ? 'Added to Tasks' : 'Added ${added.length} to Tasks',
+      action: 'Undo',
+      onAction: () => unawaited(undo()),
+    );
   }
 
   void _openNoteMeeting(String noteId, NoteMeeting meeting) {
@@ -8176,6 +8519,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         tags: widget.tags,
         listedTags: _listedTags,
         onOpenNote: _select,
+        onShareNote: _openWithShare,
         onImportNotes: _importNotes,
         onReplayIntro: () => replayIntro = true,
         closesOnceSignedIn: closesOnceSignedIn,
@@ -9776,9 +10120,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                           : () => unawaited(_emptyTrash()),
                       picks: _picks,
                       onPicked: _actOnPicked,
-                      onShare: widget.account == null ? null : _shareNote,
-                      onExport: _exportNoteById,
+                      onShare: _shareNote,
+                      onSaveAsFile: _saveAsFileById,
                       sharing: widget.account?.sharing,
+                      pages: widget.account?.pages,
                       collaborators:
                           widget.account?.sync?.collaboratorsByNote ?? const {},
                       onOpenPerson: widget.account?.sharing == null
@@ -10138,6 +10483,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                             );
                                           },
                                         ),
+                                      _meetingPageRow(),
                                       Expanded(
                                         child: PastPane(
                                           child: CalendarPageBody(
@@ -10164,34 +10510,51 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                           // The row's glass reads the page under
                                           // it once for every capsule.
                                           child: BackdropGroup(
-                                            child: Stack(
-                                              children: [
-                                                Positioned.fill(
-                                                  child: RowInset.under(
-                                                    cramped
-                                                        ? null
-                                                        : toolbarLayout,
-                                                    focus: _rowHides,
-                                                    child: PastPane(
-                                                      child: BackForwardSlide(
-                                                        child: LayoutBuilder(
-                                                          builder: (context, page) => DateLineSaved(
-                                                            save:
-                                                                selected ==
-                                                                        null ||
-                                                                    _folderInFront !=
-                                                                        null
-                                                                ? null
-                                                                : _save,
-                                                            child: switch (widget
-                                                                .folders) {
-                                                              final folders? =>
-                                                                NoteFolders(
-                                                                  tree: folders
-                                                                      .tree,
-                                                                  onOpenFolder:
-                                                                      _openFolder,
-                                                                  child: _buildWideWorkspace(
+                                            child: _MeetingRowAbove(
+                                              control: widget.meetingControl,
+                                              ownInFront: _meetingOwnInFront,
+                                              toolbar: cramped || _rowHides
+                                                  ? null
+                                                  : toolbarLayout,
+                                              child: Stack(
+                                                children: [
+                                                  Positioned.fill(
+                                                    child: RowInset.under(
+                                                      cramped
+                                                          ? null
+                                                          : toolbarLayout,
+                                                      focus: _rowHides,
+                                                      child: PastPane(
+                                                        child: BackForwardSlide(
+                                                          child: LayoutBuilder(
+                                                            builder: (context, page) => DateLineSaved(
+                                                              save:
+                                                                  selected ==
+                                                                          null ||
+                                                                      _folderInFront !=
+                                                                          null
+                                                                  ? null
+                                                                  : _save,
+                                                              child: switch (widget
+                                                                  .folders) {
+                                                                final folders? =>
+                                                                  NoteFolders(
+                                                                    tree: folders
+                                                                        .tree,
+                                                                    onOpenFolder:
+                                                                        _openFolder,
+                                                                    child: _buildWideWorkspace(
+                                                                      sidebar(
+                                                                        widget
+                                                                            .prefs
+                                                                            .sidebarWidth,
+                                                                      ),
+                                                                      cramped:
+                                                                          cramped,
+                                                                    ),
+                                                                  ),
+                                                                _ =>
+                                                                  _buildWideWorkspace(
                                                                     sidebar(
                                                                       widget
                                                                           .prefs
@@ -10200,209 +10563,200 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                                                     cramped:
                                                                         cramped,
                                                                   ),
-                                                                ),
-                                                              _ =>
-                                                                _buildWideWorkspace(
-                                                                  sidebar(
-                                                                    widget
-                                                                        .prefs
-                                                                        .sidebarWidth,
-                                                                  ),
-                                                                  cramped:
-                                                                      cramped,
-                                                                ),
-                                                            },
+                                                              },
+                                                            ),
                                                           ),
                                                         ),
                                                       ),
                                                     ),
                                                   ),
-                                                ),
-                                                if (!cramped)
-                                                  Positioned(
-                                                    left: 0,
-                                                    top: 0,
-                                                    right: 0,
-                                                    child: HidingPart(
-                                                      hides: _rowHides,
-                                                      reveal: _rowReveal,
-                                                      child: Stack(
-                                                        clipBehavior: Clip.none,
-                                                        children: [
-                                                          Positioned(
-                                                            left: 0,
-                                                            top: 0,
-                                                            right: 0,
-                                                            child: RowEdge(
-                                                              toolbar:
-                                                                  toolbarLayout,
+                                                  if (!cramped)
+                                                    Positioned(
+                                                      left: 0,
+                                                      top: 0,
+                                                      right: 0,
+                                                      child: HidingPart(
+                                                        hides: _rowHides,
+                                                        reveal: _rowReveal,
+                                                        child: Stack(
+                                                          clipBehavior:
+                                                              Clip.none,
+                                                          children: [
+                                                            Positioned(
+                                                              left: 0,
+                                                              top: 0,
+                                                              right: 0,
+                                                              child: RowEdge(
+                                                                toolbar:
+                                                                    toolbarLayout,
+                                                              ),
                                                             ),
-                                                          ),
-                                                          _clearOfWindowButtons(
-                                                            PageToolbar(
-                                                              tabs:
-                                                                  _ownPage ||
-                                                                      _workspace
-                                                                          .tabs
-                                                                          .isEmpty
-                                                                  ? null
-                                                                  : BackForwardArea(
-                                                                      steps:
-                                                                          _pageSteps,
-                                                                      onStep:
-                                                                          _stepTabs,
-                                                                      child:
-                                                                          _buildTabRow(),
-                                                                    ),
-                                                              openTabs:
-                                                                  _workspace
-                                                                      .tabs
-                                                                      .length,
-                                                              path: _pagePath(
-                                                                selected,
-                                                              ),
-                                                              date: pageDate,
-                                                              onOpenFolder:
-                                                                  widget.folders ==
-                                                                      null
-                                                                  ? null
-                                                                  : _openFolder,
-                                                              listVisible:
-                                                                  listFits &&
-                                                                  listShown,
-                                                              underList:
-                                                                  !listFits &&
-                                                                  listShown,
-                                                              onShowList:
-                                                                  _rowListAction,
-                                                              showListShortcut:
-                                                                  _rowListShortcut,
-                                                              showListLabel:
-                                                                  _rowListLabel,
-                                                              listNoticeWaiting:
-                                                                  _trialNotice
-                                                                      ?.waiting ??
-                                                                  false,
-                                                              create: create,
-                                                              unloadedPictures:
-                                                                  unloaded
-                                                                      .length,
-                                                              onShowUnloadedPicture:
-                                                                  unloaded
-                                                                      .isEmpty
-                                                                  ? null
-                                                                  : () => _selectedEditor?.showAttachment(
-                                                                      unloaded
-                                                                          .first
-                                                                          .offset,
-                                                                    ),
-                                                              members:
-                                                                  _selectedMembers,
-                                                              present:
-                                                                  _selectedPresence,
-                                                              currentUserId:
-                                                                  widget
-                                                                      .account
-                                                                      ?.sharing
-                                                                      ?.userId ??
-                                                                  '',
-                                                              onShare:
-                                                                  _shareSelected,
-                                                              calculations:
-                                                                  _folderInFront ==
-                                                                      null
-                                                                  ? _calculationsButton(
-                                                                      selected,
-                                                                      extent: PageToolbar
-                                                                          .buttonExtent,
-                                                                      radius: PageToolbar
-                                                                          .buttonRadius,
-                                                                      iconSize:
-                                                                          17,
-                                                                    )
-                                                                  : null,
-                                                              calendar:
-                                                                  _calendars ==
-                                                                      null
-                                                                  ? null
-                                                                  : CalendarPanelButton(
-                                                                      window:
-                                                                          _calendarMemory,
-                                                                      extent: PageToolbar
-                                                                          .buttonExtent,
-                                                                      radius: PageToolbar
-                                                                          .buttonRadius,
-                                                                    ),
-                                                              assistant:
-                                                                  assistant,
-                                                              actions:
-                                                                  _folderInFront ==
-                                                                      null
-                                                                  ? null
-                                                                  : const [],
-                                                              moreActions:
-                                                                  moreActions,
-                                                              assistantInMore: () => KapyMenuAction(
-                                                                value:
-                                                                    'kapy-ai',
-                                                                label:
-                                                                    _kapyPanel
-                                                                        .isOpen
-                                                                    ? 'Close Kapy AI'
-                                                                    : 'Ask Kapy AI',
-                                                                icon: KapyIcons
-                                                                    .sparklesOutlined,
-                                                                hint: widget
-                                                                    .shortcuts
-                                                                    .hintFor(
-                                                                      ShortcutAction
-                                                                          .toggleKapyAi,
-                                                                    )
-                                                                    ?.keycapLabel,
-                                                              ),
-                                                              calendarInMore: () => KapyMenuAction(
-                                                                value:
-                                                                    'show-calendar',
-                                                                label:
-                                                                    _calendarMemory
-                                                                        .panelOpen
-                                                                    ? 'Close calendar'
-                                                                    : 'Show calendar',
-                                                                icon: KapyIcons
-                                                                    .calendarDateOutlined,
-                                                              ),
-                                                              calculationsInMore:
-                                                                  true,
-                                                              onMore:
-                                                                  moreActions
-                                                                      .isEmpty
-                                                                  ? null
-                                                                  : (
+                                                            _clearOfWindowButtons(
+                                                              PageToolbar(
+                                                                tabs:
+                                                                    _ownPage ||
+                                                                        _workspace
+                                                                            .tabs
+                                                                            .isEmpty
+                                                                    ? null
+                                                                    : BackForwardArea(
+                                                                        steps:
+                                                                            _pageSteps,
+                                                                        onStep:
+                                                                            _stepTabs,
+                                                                        child:
+                                                                            _buildTabRow(),
+                                                                      ),
+                                                                openTabs:
+                                                                    _workspace
+                                                                        .tabs
+                                                                        .length,
+                                                                path: _pagePath(
+                                                                  selected,
+                                                                ),
+                                                                date: pageDate,
+                                                                onOpenFolder:
+                                                                    widget.folders ==
+                                                                        null
+                                                                    ? null
+                                                                    : _openFolder,
+                                                                listVisible:
+                                                                    listFits &&
+                                                                    listShown,
+                                                                underList:
+                                                                    !listFits &&
+                                                                    listShown,
+                                                                onShowList:
+                                                                    _rowListAction,
+                                                                showListShortcut:
+                                                                    _rowListShortcut,
+                                                                showListLabel:
+                                                                    _rowListLabel,
+                                                                listNoticeWaiting:
+                                                                    _trialNotice
+                                                                        ?.waiting ??
+                                                                    false,
+                                                                create: create,
+                                                                unloadedPictures:
+                                                                    unloaded
+                                                                        .length,
+                                                                onShowUnloadedPicture:
+                                                                    unloaded
+                                                                        .isEmpty
+                                                                    ? null
+                                                                    : () => _selectedEditor?.showAttachment(
+                                                                        unloaded
+                                                                            .first
+                                                                            .offset,
+                                                                      ),
+                                                                members:
+                                                                    _selectedMembers,
+                                                                present:
+                                                                    _selectedPresence,
+                                                                currentUserId:
+                                                                    widget
+                                                                        .account
+                                                                        ?.sharing
+                                                                        ?.userId ??
+                                                                    '',
+                                                                onShare:
+                                                                    _shareSelected,
+                                                                calculations:
+                                                                    _folderInFront ==
+                                                                        null
+                                                                    ? _calculationsButton(
+                                                                        selected,
+                                                                        extent:
+                                                                            PageToolbar.buttonExtent,
+                                                                        radius:
+                                                                            PageToolbar.buttonRadius,
+                                                                        iconSize:
+                                                                            17,
+                                                                      )
+                                                                    : null,
+                                                                calendar:
+                                                                    _calendars ==
+                                                                        null
+                                                                    ? null
+                                                                    : CalendarPanelButton(
+                                                                        window:
+                                                                            _calendarMemory,
+                                                                        extent:
+                                                                            PageToolbar.buttonExtent,
+                                                                        radius:
+                                                                            PageToolbar.buttonRadius,
+                                                                      ),
+                                                                assistant:
+                                                                    assistant,
+                                                                actions:
+                                                                    _folderInFront ==
+                                                                        null
+                                                                    ? null
+                                                                    : const [],
+                                                                moreActions:
+                                                                    moreActions,
+                                                                assistantInMore: () => KapyMenuAction(
+                                                                  value:
+                                                                      'kapy-ai',
+                                                                  label:
+                                                                      _kapyPanel
+                                                                          .isOpen
+                                                                      ? 'Close Kapy AI'
+                                                                      : 'Ask Kapy AI',
+                                                                  icon: KapyIcons
+                                                                      .sparklesOutlined,
+                                                                  hint: widget
+                                                                      .shortcuts
+                                                                      .hintFor(
+                                                                        ShortcutAction
+                                                                            .toggleKapyAi,
+                                                                      )
+                                                                      ?.keycapLabel,
+                                                                ),
+                                                                calendarInMore: () => KapyMenuAction(
+                                                                  value:
+                                                                      'show-calendar',
+                                                                  label:
+                                                                      _calendarMemory
+                                                                          .panelOpen
+                                                                      ? 'Close calendar'
+                                                                      : 'Show calendar',
+                                                                  icon: KapyIcons
+                                                                      .calendarDateOutlined,
+                                                                ),
+                                                                calculationsInMore:
+                                                                    true,
+                                                                onMore:
+                                                                    moreActions
+                                                                        .isEmpty
+                                                                    ? null
+                                                                    : (
+                                                                        action,
+                                                                        at,
+                                                                      ) => _runPageAction(
+                                                                        action,
+                                                                        selected,
+                                                                        at,
+                                                                      ),
+                                                                onSubmenu:
+                                                                    (
                                                                       action,
-                                                                      at,
-                                                                    ) => _runPageAction(
+                                                                      beside,
+                                                                    ) => _openPageSubmenu(
                                                                       action,
                                                                       selected,
-                                                                      at,
+                                                                      beside,
                                                                     ),
-                                                              onSubmenu:
-                                                                  (
-                                                                    action,
-                                                                    beside,
-                                                                  ) => _openPageSubmenu(
-                                                                    action,
-                                                                    selected,
-                                                                    beside,
-                                                                  ),
-                                                              updates: widget
-                                                                  .updates,
+                                                                updates: widget
+                                                                    .updates,
+                                                              ),
                                                             ),
-                                                          ),
-                                                        ],
+                                                          ],
+                                                        ),
                                                       ),
                                                     ),
-                                                  ),
-                                              ],
+                                                ],
+                                              ),
                                             ),
                                           ),
                                         ),
@@ -10526,7 +10880,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       if (!_specialMode)
         KapyMenuAction(
           value: 'share',
-          label: note?.isShared ?? false ? 'Manage sharing' : 'Share note',
+          label: 'Share',
           icon: KapyIcons.shareRounded,
           enabled: _shareSelected != null,
         ),
@@ -10537,13 +10891,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         hint: widget.shortcuts.hintFor(ShortcutAction.printNote)?.keycapLabel,
         enabled: note != null,
       ),
-      KapyMenuAction(
-        value: 'export',
-        label: 'Export…',
-        icon: KapyIcons.exportOutlined,
-        hint: widget.shortcuts.hintFor(ShortcutAction.exportNote)?.keycapLabel,
-        enabled: note != null,
-      ),
+      if (_specialMode)
+        KapyMenuAction(
+          value: 'export',
+          label: 'Save as a file',
+          icon: KapyIcons.exportOutlined,
+          hint: widget.shortcuts
+              .hintFor(ShortcutAction.exportNote)
+              ?.keycapLabel,
+          enabled: note != null,
+        ),
       KapyMenuAction(
         value: 'split',
         label: canSplit ? 'Split view' : splitBlocker ?? 'Split view',
@@ -10636,7 +10993,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     ];
   }
 
-  /// Print… and Export… for the note in front, from their keys and the Mac's
+  /// Print… and Save as a file for the note in front, from their keys and the Mac's
   /// File menu: none on Tasks or the calendar.
   VoidCallback? get _printCommand =>
       _tasksMode || _calendarMode ? null : _printOpenNote;
@@ -10717,15 +11074,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           ),
         ],
         [
-          if (widget.account != null)
-            MacMenuItem(
-              'share',
-              note?.isShared ?? false ? 'Manage Sharing…' : 'Share Note…',
-              onChoose: notesPage ? _shareSelected : null,
-            ),
+          MacMenuItem(
+            'share',
+            'Share…',
+            onChoose: notesPage ? _shareSelected : null,
+          ),
           MacMenuItem(
             'exportNote',
-            'Export…',
+            'Save as a File…',
             keys: ShortcutAction.exportNote,
             onChoose: _exportCommand,
           ),
@@ -11016,12 +11372,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               label: widget.notes.isPinned(note.id) ? 'Unpin note' : 'Pin note',
               icon: KapyIcons.pinOutlined,
             ),
-          if (!_specialMode &&
-              widget.account != null &&
-              (note.isShared || mayEdit))
-            KapyMenuAction(
+          if (!_specialMode)
+            const KapyMenuAction(
               value: 'share',
-              label: note.isShared ? 'Sharing' : 'Share note',
+              label: 'Share',
               icon: KapyIcons.shareRounded,
             ),
           const KapyMenuAction(
@@ -11029,11 +11383,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             label: 'Print',
             icon: KapyIcons.printerOutlined,
           ),
-          const KapyMenuAction(
-            value: 'export',
-            label: 'Export…',
-            icon: KapyIcons.exportOutlined,
-          ),
+          if (_specialMode)
+            const KapyMenuAction(
+              value: 'export',
+              label: 'Save as a file',
+              icon: KapyIcons.exportOutlined,
+            ),
           if (widget.folders != null &&
               !_specialMode &&
               _canFile(note) &&
@@ -11370,9 +11725,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       onTogglePin: () => _togglePinnedNote(note.id),
       pinned: widget.notes.isPinned(note.id),
       folders: _canMoveToFolder(note) ? widget.folders : null,
-      onShare: widget.account == null ? null : () => _shareNote(note.id),
-      shared: note.isShared,
-      onExport: () => unawaited(_exportNote(note)),
+      onShare: note.isHidden || note.isArchived
+          ? null
+          : () => _shareNote(note.id),
+      onSaveAsFile: () => unawaited(_exportNote(note)),
       onHide: mayEdit && !note.isShared
           ? () => unawaited(_hideNote(note.id))
           : null,
@@ -11427,45 +11783,78 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           noteEditor: (note, key) =>
               _buildEditor(note, key: key, active: false, cramped: true),
           onNoteShown: _kapyPanel.close,
-          toolbar: _clearOfWindowButtons(
-            PageToolbar(
-              path: filter.done
-                  ? PagePath(
-                      icon: KapyIcons.tasksOutlined,
-                      root: LibrarySpace.tasks.title,
-                      levels: const [(name: 'Done', folderId: null)],
-                    )
-                  : null,
-              crumb: filter.done
-                  ? null
-                  : TasksTodayCrumb(
-                      title: note == null || home
-                          ? 'Today'
-                          : _taskNoteLabel(note),
-                      ofNote: note != null && !home,
-                      now: tasks.now(),
+          toolbar: _withMeetingRowUnder(
+            _clearOfWindowButtons(
+              PageToolbar(
+                path: filter.done
+                    ? PagePath(
+                        icon: KapyIcons.tasksOutlined,
+                        root: LibrarySpace.tasks.title,
+                        levels: const [(name: 'Done', folderId: null)],
+                      )
+                    : null,
+                crumb: filter.done
+                    ? null
+                    : TasksTodayCrumb(
+                        title: note == null || home
+                            ? 'Today'
+                            : _taskNoteLabel(note),
+                        ofNote: note != null && !home,
+                        now: tasks.now(),
+                      ),
+                listVisible: listVisible,
+                underList: underList,
+                onShowList: _rowListAction,
+                showListShortcut: _rowListShortcut,
+                showListLabel: _rowListLabel,
+                create: create,
+                updates: widget.updates,
+                actions: [
+                  if (!filter.done)
+                    TasksBandActions(
+                      controller: tasks,
+                      filter: filter,
+                      onChooseAgain: () =>
+                          _tasksPage.currentState?.chooseAgain(),
                     ),
-              listVisible: listVisible,
-              underList: underList,
-              onShowList: _rowListAction,
-              showListShortcut: _rowListShortcut,
-              showListLabel: _rowListLabel,
-              create: create,
-              updates: widget.updates,
-              actions: [
-                if (!filter.done)
-                  TasksBandActions(
-                    controller: tasks,
-                    filter: filter,
-                    onChooseAgain: () => _tasksPage.currentState?.chooseAgain(),
-                  ),
-                const TaskNoteToggle(),
-              ],
+                  const TaskNoteToggle(),
+                ],
+              ),
             ),
           ),
         ),
       ),
     );
+  }
+
+  /// [toolbar] with the recording under it, while one goes on: see
+  /// [MeetingPageRow].
+  Widget _withMeetingRowUnder(Widget toolbar) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [toolbar, _meetingPageRow()],
+  );
+
+  /// The recording at the top of the page: see [MeetingPageRow].
+  Widget _meetingPageRow() => MeetingPageRow(
+    control: widget.meetingControl,
+    ownInFront: _meetingOwnInFront,
+  );
+
+  /// Whether the note in front is the meeting's being recorded, which shows
+  /// the recording under its meeting line.
+  bool _meetingOwnInFront() {
+    final control = widget.meetingControl;
+    if (control == null ||
+        _calendars == null ||
+        _tasksMode ||
+        _calendarMode ||
+        _folderInFront != null) {
+      return false;
+    }
+    final note = _shownNote(_selectedId);
+    final meeting = note == null ? null : widget.days?.meetingOf(note.id);
+    return meeting != null && recordsMeeting(control, meeting);
   }
 
   /// The open tabs, under the toolbar whenever one is open.
@@ -13176,9 +13565,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           : () => unawaited(_emptyTrash()),
       picks: _picks,
       onPicked: _actOnPicked,
-      onShare: widget.account == null ? null : _shareNote,
-      onExport: _exportNoteById,
+      onShare: _shareNote,
+      onSaveAsFile: _saveAsFileById,
       sharing: widget.account?.sharing,
+      pages: widget.account?.pages,
       onOpenPerson: widget.account?.sharing == null ? null : _openPerson,
       onStartSharing: widget.account?.sharing == null ? null : _startSharing,
       collaborators: widget.account?.sync?.collaboratorsByNote ?? const {},
@@ -14053,6 +14443,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           onReadOnlyPressed: _limitHolds(note)
               ? () => unawaited(_explainNoteLimit(creating: false))
               : null,
+          sharedSign: _sharedSignOf(note),
+          onSharedSign: () => _shareNote(note.id),
           onDocumentChanged: (body, formats, attachments, edit) =>
               _updateDocument(note.id, body, formats, attachments, edit),
           storedDocument: () => _storedDocument(note.id),
@@ -14181,6 +14573,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           onReadOnlyPressed: _limitHolds(note)
               ? () => unawaited(_explainNoteLimit(creating: false))
               : null,
+          sharedSign: _sharedSignOf(note),
+          onSharedSign: () => _shareNote(note.id),
           onDocumentChanged: (body, formats, attachments, edit) =>
               _updateDocument(note.id, body, formats, attachments, edit),
           storedDocument: () => _storedDocument(note.id),
@@ -14889,4 +15283,101 @@ class _ClosesWhenMootState extends State<_ClosesWhenMoot> {
 
   @override
   Widget build(BuildContext context) => widget.child;
+}
+
+/// The notes' page with the recording at its top, under the [toolbar]'s
+/// room, while one goes on that the note in front doesn't show
+/// ([MeetingPageRow]): the page leaves it room under the row, as it does the
+/// row, and the row's edge ([RowEdge]) reaches under it. Built again only as the row comes, goes or changes height, not at
+/// each second.
+class _MeetingRowAbove extends StatefulWidget {
+  const _MeetingRowAbove({
+    required this.control,
+    required this.ownInFront,
+    required this.toolbar,
+    required this.child,
+  });
+
+  final MeetingControl? control;
+  final bool Function() ownInFront;
+
+  /// The row over the page, or null where none is over it.
+  final ToolbarLayout? toolbar;
+  final Widget child;
+
+  @override
+  State<_MeetingRowAbove> createState() => _MeetingRowAboveState();
+}
+
+class _MeetingRowAboveState extends State<_MeetingRowAbove> {
+  bool _shown = false;
+  double _height = 0;
+
+  bool get _shows =>
+      MeetingPageRow.shows(widget.control, ownInFront: widget.ownInFront());
+
+  @override
+  void initState() {
+    super.initState();
+    widget.control?.addListener(_onControl);
+  }
+
+  @override
+  void didUpdateWidget(_MeetingRowAbove oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.control != widget.control) {
+      oldWidget.control?.removeListener(_onControl);
+      widget.control?.addListener(_onControl);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.control?.removeListener(_onControl);
+    super.dispose();
+  }
+
+  void _onControl() {
+    if (_shows != _shown) setState(() {});
+  }
+
+  void _onHeight(double height) {
+    if (mounted && height != _height) setState(() => _height = height);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _shown = _shows;
+    final toolbar = widget.toolbar;
+    return LayoutBuilder(
+      builder: (context, box) => Stack(
+        children: [
+          Positioned.fill(
+            child: RowRoomBelow(
+              room: _shown ? _height : 0,
+              child: widget.child,
+            ),
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            top: toolbar == null
+                ? 0
+                : PageToolbar.extentOf(
+                    context,
+                    width: box.maxWidth,
+                    toolbar: toolbar,
+                  ),
+            child: ReportsHeight(
+              onHeight: _onHeight,
+              child: MeetingPageRow(
+                control: widget.control,
+                ownInFront: widget.ownInFront,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

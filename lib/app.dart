@@ -105,6 +105,7 @@ import 'notify/app_reminders.dart' show launchTap, launchTapSoon;
 import 'notify/day_check_in.dart';
 import 'notify/reminder.dart';
 import 'notify/reminder_scheduler.dart';
+import 'pages/note_pages.dart' show pagesOffLine;
 import 'mcp/mcp_library.dart';
 import 'mcp/mcp_settings.dart';
 import 'mcp/mcp_service.dart';
@@ -161,6 +162,7 @@ class KapyNotesApp extends StatefulWidget {
     this.launchTap,
     this.memories,
     this.recording,
+    this.player,
     this.kapyAi,
     this.titleModel,
     this.imageAcquirer,
@@ -231,6 +233,10 @@ class KapyNotesApp extends StatefulWidget {
   /// no microphone behind it — the real one starts a one-second ticker that
   /// `pumpAndSettle` would wait on forever.
   final VoiceRecordingController? recording;
+
+  /// Plays recordings back, for a test to hand over one with no sound
+  /// engine behind it. Left out, the app makes its own.
+  final VoicePlayer? player;
 
   /// Kapy AI, for a test to hand over. Left out, a build that carries it
   /// makes its own.
@@ -328,10 +334,12 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   /// needs one to come down.
   ///
   /// A recording whose noise was removed here plays its clean copy instead.
-  late final VoicePlayer _player = VoicePlayer(
-    files: (hash) async =>
-        await _noise?.playable(hash) ?? await _openRecording(hash),
-  );
+  late final VoicePlayer _player =
+      widget.player ??
+      VoicePlayer(
+        files: (hash) async =>
+            await _noise?.playable(hash) ?? await _openRecording(hash),
+      );
 
   /// A recording as Remove noise shows it outside the app: named as its card
   /// names it, and opened from there in its note. A recording in no note on
@@ -393,6 +401,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   CalendarEvent? _recordedMeeting;
   final _meetingLineEdits = StreamController<void>.broadcast();
   final _meetingNotesToRead = StreamController<String>.broadcast();
+  final _meetingNotesToShare = StreamController<String>.broadcast();
 
   /// Kapy AI, built only in builds that carry it. Held here for the reason
   /// [_localModels] is: closing the panel must not drop a chat mid-answer.
@@ -495,6 +504,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     taskEntry: _taskEntryAt,
     saveTaskEntry: widget.tasks == null ? null : _saveTaskEntry,
     catchUpTasks: _catchUpTasks,
+    pageOffLine: _pageOffLine,
   );
 
   /// The settings Kapy AI and connected apps read and change.
@@ -503,6 +513,19 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     voice: () => _voicePrefs,
     shortcuts: widget.shortcuts,
   );
+
+  /// What an assistant's hide or delete of [note] adds when its page goes
+  /// off with it, said there and so not again by the safety net.
+  String? _pageOffLine(Note note) {
+    final pages = widget.account?.pages;
+    if (pages?.pageOf(note.id) == null) return null;
+    pages!.saidHere(note.id);
+    return pagesOffLine(
+      notes: 1,
+      pages: 1,
+      offline: widget.account?.sharing?.isOffline ?? false,
+    );
+  }
 
   /// Whether [note] is someone else's, shared with the person.
   bool _sharedWithMe(Note note) {
@@ -539,6 +562,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     taskEntry: _taskEntryAt,
     saveTaskEntry: widget.tasks == null ? null : _saveTaskEntry,
     catchUpTasks: _catchUpTasks,
+    pageOffLine: _pageOffLine,
   );
 
   TaskEntry? _taskEntryAt(Note note, TaskLine line) =>
@@ -1210,6 +1234,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
           control: control,
           notifications: _linuxNotifications()!,
           openNote: _openMeetingNote,
+          shareNote: _shareMeetingNote,
           activate: (token) => const MethodChannel(
             'kapynotes/meeting_control',
           ).invokeMethod<void>('activationToken', token),
@@ -1410,6 +1435,16 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     final integration = widget.desktopIntegration;
     if (integration == null) return;
     unawaited(integration.openInWindow((_) => _meetingNotesToRead.add(noteId)));
+  }
+
+  /// Brings the window forward with [noteId] in it and its Share open:
+  /// Notes are ready's Share.
+  void _shareMeetingNote(String noteId) {
+    final integration = widget.desktopIntegration;
+    if (integration == null) return;
+    unawaited(
+      integration.openInWindow((_) => _meetingNotesToShare.add(noteId)),
+    );
   }
 
   /// The summon shortcut while Notes are ready shows: its Open, so it can
@@ -1685,6 +1720,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     _meetingRecorder?.dispose();
     unawaited(_meetingLineEdits.close());
     unawaited(_meetingNotesToRead.close());
+    unawaited(_meetingNotesToShare.close());
     _meetingPrefs?.dispose();
     // Not the injected one: whoever passed it in owns it.
     _recaps?.dispose();
@@ -1703,7 +1739,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     _launchController.dispose();
     // Not the injected one: whoever passed it in owns it.
     if (widget.recording == null) _recording.dispose();
-    _player.dispose();
+    if (widget.player == null) _player.dispose();
     _engines?.dispose();
     widget.rates.dispose();
     widget.updates?.dispose();
@@ -1976,6 +2012,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
                     },
                     meetingLineEdits: _meetingLineEdits.stream,
                     meetingNotesToRead: _meetingNotesToRead.stream,
+                    meetingNotesToShare: _meetingNotesToShare.stream,
                     meetingControl: _meetingControl,
                     meetingNotes: _meetingNotes,
                     meetingKeptDays: () => _meetingPrefs?.keepSound?.inDays,
@@ -2029,6 +2066,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
               onMicrophoneSettings: _openMicrophoneSettings,
               onLanguageSettings: _openSpeechLanguage,
               onOpenNote: _openMeetingNote,
+              onShareNote: _shareMeetingNote,
               increaseContrast: () =>
                   widget.prefs.increaseContrast ?? _systemAsksForContrast,
               contrastChanges: Listenable.merge([

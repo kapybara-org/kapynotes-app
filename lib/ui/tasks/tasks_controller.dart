@@ -479,8 +479,10 @@ class TasksController extends ChangeNotifier {
     return (id: id, undo: undo);
   }
 
-  /// Adds a task at the end of [noteId]'s text, or of the note for tasks
-  /// with no note, made on first use, with [time], or [day] with no hour,
+  /// Adds a task at the end of [noteId]'s text, or on the line starting at
+  /// [at] in it, with an empty line between it and any text right below, or
+  /// at the end of the note for tasks with no note, made on first use, with
+  /// [time], or [day] with no hour,
   /// and [description] when given, the description as the lines indented
   /// under it. Returns the
   /// new task's id once the index holds it. Adds nothing to a note this
@@ -489,6 +491,7 @@ class TasksController extends ChangeNotifier {
   Future<String?> add(
     String words, {
     String? noteId,
+    int? at,
     TaskTime? time,
     DateTime? day,
     TaskRepeat? repeat,
@@ -501,14 +504,28 @@ class TasksController extends ChangeNotifier {
     if (target != null && !canEdit(target)) return null;
     final String id;
     final String line;
+    var put = 0;
     if (target == null) {
       line = '$uncheckedPrefix$text';
       id = notes.create(body: '${TaskBoard.homeTitle}\n$line').id;
     } else {
       final body = target.body;
-      final glue = body.isEmpty || body.endsWith('\n') ? '' : '\n';
-      line = '$glue$uncheckedPrefix$text';
-      _rewrite(target, body.length, body.length, line);
+      put = (at ?? body.length).clamp(0, body.length);
+      if (at != null && put > 0 && body.codeUnitAt(put - 1) == 0x0A) {
+        // Written from the end of the line above rather than at the start of
+        // its own, so a blank line an open editor holds for typing at the
+        // note's end stays below it.
+        final next = body.indexOf('\n', put);
+        final below = body.substring(put, next < 0 ? body.length : next);
+        put--;
+        line = '\n$uncheckedPrefix$text${below.trim().isEmpty ? '' : '\n'}';
+      } else if (put < body.length) {
+        line = '$uncheckedPrefix$text\n';
+      } else {
+        final glue = body.isEmpty || body.endsWith('\n') ? '' : '\n';
+        line = '$glue$uncheckedPrefix$text';
+      }
+      _rewrite(target, put, put, line);
       id = target.id;
     }
     await reconcileNow();
@@ -520,8 +537,10 @@ class TasksController extends ChangeNotifier {
       final now = notes.byId(id);
       if (target == null) {
         notes.delete(id);
-      } else if (now != null && now.body.endsWith(line)) {
-        _rewrite(now, now.body.length - line.length, now.body.length, '');
+      } else if (now != null &&
+          put + line.length <= now.body.length &&
+          now.body.startsWith(line, put)) {
+        _rewrite(now, put, put + line.length, '');
       }
       return null;
     }
@@ -534,6 +553,20 @@ class TasksController extends ChangeNotifier {
       await setDetails(added.last, description.trim());
     }
     return added.last.id;
+  }
+
+  /// Takes the empty line starting at [at] out of [noteId]: what an Undo of
+  /// [add] at a line does with the one it kept above the text below. False
+  /// when that line isn't empty or the note isn't this person's to change.
+  bool removeEmptyLine(String noteId, int at) {
+    final note = notes.byId(noteId);
+    if (note == null || !canEdit(note)) return false;
+    final body = note.body;
+    if (at < 0 || at >= body.length || body.codeUnitAt(at) != 0x0A) {
+      return false;
+    }
+    _rewrite(note, at, at + 1, '');
+    return true;
   }
 
   /// Takes [item]'s line out of its note, and returns what puts it back

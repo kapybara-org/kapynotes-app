@@ -111,6 +111,7 @@ void main() {
                 onMicrophoneSettings: () => settings++,
                 onLanguageSettings: () => languageSettings++,
                 onOpenNote: openedNotes.add,
+                onShareNote: (id) => openedNotes.add('share $id'),
               ),
             ),
           ),
@@ -857,6 +858,21 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('meeting-ready-open')));
       await tester.pump();
       expect(openedNotes, ['n1']);
+      expect(control.face, isA<ControlHidden>());
+    });
+
+    testWidgets('Share beside Open opens the note with its Share', (
+      tester,
+    ) async {
+      recorder.value = const Ended(EndReason.callEnded, null);
+      control.ready(ready);
+      await pump(tester);
+      final share = find.byKey(const ValueKey('meeting-ready-share'));
+      final open = find.byKey(const ValueKey('meeting-ready-open'));
+      expect(tester.getRect(share).right, lessThan(tester.getRect(open).left));
+      await tester.tap(share);
+      await tester.pump();
+      expect(openedNotes, ['share n1']);
       expect(control.face, isA<ControlHidden>());
     });
 

@@ -25,6 +25,7 @@ class TonalButton extends StatelessWidget {
     this.quiet = false,
     this.sageIcon = false,
     this.neutral = false,
+    this.opensMenu = false,
   }) : assert(icon != null || label != null),
        assert(!(neutral && quiet), 'A button is neutral or quiet, not both.'),
        assert(!sageIcon || quiet, 'Only a quiet button carries a sage icon.'),
@@ -59,6 +60,10 @@ class TonalButton extends StatelessWidget {
   /// a dialog, as Settings' Done is, which should not read as its main
   /// action.
   final bool neutral;
+
+  /// A small chevron after the label: the button opens a menu, as Share's
+  /// More does.
+  final bool opensMenu;
 
   /// How wide a button with [label], an icon unless [icon] is false and, if
   /// given, [shortcut]'s keycap lays out at the reader's text size, for a bar
@@ -174,7 +179,11 @@ class TonalButton extends StatelessWidget {
               color: sageIcon ? palette.accentText : null,
             ),
           if (icon != null && label != null) SizedBox(width: bar ? 4 : 6),
-          if (label != null) Text(label),
+          if (label != null) Flexible(child: Text(label)),
+          if (opensMenu) ...[
+            const SizedBox(width: 4),
+            KapyIcon(KapyIcons.chevronDownRounded, size: fine ? 12 : 14),
+          ],
           if (shortcut != null) ...[
             SizedBox(width: neutral ? 8 : 6),
             ExcludeSemantics(

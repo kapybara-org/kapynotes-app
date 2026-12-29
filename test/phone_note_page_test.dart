@@ -1852,7 +1852,6 @@ void main() {
       'pin',
       'share',
       'print',
-      'export',
       'folder',
       'tags',
       'hide',
@@ -1861,8 +1860,8 @@ void main() {
     ];
     Finder item(String value) => find.byKey(ValueKey('page-more-$value'));
 
-    testWidgets("lists M09's nine, Print and Export in their four groups, "
-        'Move to another day first and Share, Print and Export among them', (
+    testWidgets("lists M09's nine and Print in their four groups, Move to "
+        'another day first and one Share, with Print, among them', (
       tester,
     ) async {
       seed();
@@ -1876,15 +1875,14 @@ void main() {
       double divider(int index) =>
           tester.getRect(find.byType(PopupMenuDivider).at(index)).center.dy;
       expect(divider(0), inExclusiveRange(tops[1], tops[2]));
-      expect(divider(1), inExclusiveRange(tops[7], tops[8]));
-      expect(divider(2), inExclusiveRange(tops[8], tops[9]));
+      expect(divider(1), inExclusiveRange(tops[6], tops[7]));
+      expect(divider(2), inExclusiveRange(tops[7], tops[8]));
       for (final (value, label) in [
         ('day', 'Move to another day'),
         ('undate', 'Remove day'),
         ('pin', 'Pin note'),
-        ('share', 'Share note'),
+        ('share', 'Share'),
         ('print', 'Print'),
-        ('export', 'Export…'),
         ('folder', 'Move to notebook…'),
         ('tags', 'Tags…'),
         ('hide', 'Move to Hidden Notes'),
@@ -1931,7 +1929,12 @@ void main() {
       await tester.tapAt(const Offset(10, 800));
       await tester.pumpAndSettle();
 
+      // Signed out, Share still copies and saves, and its Sign in opens
+      // Account & sync, saying why.
       await pick('share');
+      expect(find.byKey(const ValueKey('share-copy-text')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('share-sign-in-button')));
+      await tester.pumpAndSettle();
       expect(find.byType(SettingsDialog), findsOneWidget);
       expect(find.text('Sign in first to share this note'), findsOneWidget);
     });
@@ -1986,14 +1989,15 @@ void main() {
       expect(names, [notes.notes.firstWhere((n) => n.id == 'renewal').title]);
     });
 
-    testWidgets('Export opens the four formats, to save or to share', (
-      tester,
-    ) async {
+    testWidgets('Share’s Save as a file opens the four formats, to save or '
+        'to share', (tester) async {
       seed();
       await pump(tester);
       await open(tester, 21);
       await openMore(tester);
-      await tester.tap(item('export'));
+      await tester.tap(item('share'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('share-save-file')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('note-export-chooser')), findsOneWidget);
       for (final label in ['PDF', 'Word document', 'Markdown', 'Plain text']) {
@@ -2231,15 +2235,18 @@ void main() {
       expect(notes.byId('arjun')!.isHidden, isTrue);
     });
 
-    testWidgets('signed out with no account at all, Share is not offered', (
-      tester,
-    ) async {
+    testWidgets('with no account at all, Share still offers what needs none, '
+        'and no Sign in', (tester) async {
       seed();
       await pump(tester);
       await openMore(tester);
-      expect(item('share'), findsNothing);
+      expect(item('share'), findsOneWidget);
       expect(item('day'), findsOneWidget);
       expect(item('undate'), findsNothing);
+      await tester.tap(item('share'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('share-copy-text')), findsOneWidget);
+      expect(find.byKey(const ValueKey('share-sign-in')), findsNothing);
     });
   });
 
@@ -2286,6 +2293,49 @@ void main() {
         await tap(tester, 'notes-filter-$filter');
         await backFrom(tester, 'Gym plan');
         expect(find.byKey(const ValueKey('home-title-notes')), findsNothing);
+      });
+    }
+
+    for (final filter in ['archive', 'hidden']) {
+      testWidgets('a note in the $filter list has no Share, and still saves '
+          'as a file in the four formats', (tester) async {
+        seed();
+        await pump(tester);
+        if (filter == 'archive') {
+          notes.archive('mon-a');
+        } else {
+          notes.hide('mon-a');
+        }
+        await tap(tester, 'note-back');
+        await openPageFilters(tester);
+        await tap(tester, 'sidebar-notes-filter');
+        await tap(tester, 'notes-filter-$filter');
+        await tester.tap(find.widgetWithText(NoteRow, 'Gym plan'));
+        await tester.pumpAndSettle();
+        await openMore(tester);
+        Finder item(String value) => find.byKey(ValueKey('page-more-$value'));
+        expect(item('share'), findsNothing);
+        expect(
+          find.descendant(
+            of: item('export'),
+            matching: find.text('Save as a file'),
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(item('export'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('note-export-chooser')),
+          findsOneWidget,
+        );
+        for (final label in [
+          'PDF',
+          'Word document',
+          'Markdown',
+          'Plain text',
+        ]) {
+          expect(find.text(label), findsOneWidget);
+        }
       });
     }
 

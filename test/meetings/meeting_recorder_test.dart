@@ -62,6 +62,19 @@ void main() {
   Future<void> settle([Duration extra = Duration.zero]) =>
       Future<void>.delayed(const Duration(milliseconds: 5) + extra);
 
+  /// [folder] held as a virus scanner or a full disk holds it: nothing in
+  /// it can be written, replaced or removed, until the test lets it go.
+  void hold(Directory folder) {
+    expect(Process.runSync('chmod', ['0555', folder.path]).exitCode, 0);
+    addTearDown(() => Process.runSync('chmod', ['0755', folder.path]));
+  }
+
+  void letGo(Directory folder) =>
+      expect(Process.runSync('chmod', ['0755', folder.path]).exitCode, 0);
+
+  /// Where the recording under way is written.
+  Directory recordingFolder() => root.listSync().whereType<Directory>().single;
+
   /// The recording's end, which a call ending or a full disk brings about
   /// without anything to await.
   Future<Ended> whenEnded() async {
@@ -221,6 +234,31 @@ void main() {
       expect(ended.tracks, isNull);
       expect(root.listSync(recursive: true), isEmpty);
     });
+
+    test('stop and delete ends the recording though its folder is held, '
+        'never brings it back, and removes it at a later start', () async {
+      await recorder.record();
+      audio.play(const Duration(seconds: 3));
+      final folder = recordingFolder();
+      hold(folder);
+      await recorder.stopAndDelete();
+      final ended = recorder.value as Ended;
+      expect(ended.reason, EndReason.deleted);
+      expect(ended.tracks, isNull);
+
+      await recorder.record();
+      expect(recorder.value, isA<Recording>(), reason: 'not stuck');
+      await recorder.stopAndDelete();
+
+      expect(await recorder.recover(), isEmpty, reason: 'still held');
+      expect(await MeetingFolder.unfinishedIn(root), isEmpty);
+      letGo(folder);
+      recorder.dispose();
+      recorder = make();
+      await recorder.init();
+      expect(await recorder.recover(), isEmpty, reason: 'not after a restart');
+      expect(root.listSync(recursive: true), isEmpty, reason: 'gone now');
+    }, skip: Platform.isWindows ? 'holds a folder with chmod' : null);
 
     test(
       'stop and delete off the record leaves no file behind either',
@@ -852,6 +890,22 @@ void main() {
       expect(audio.calledLog.last, 'stop');
       timedFrom(ends.single, asked, wait: answer);
     });
+
+    test('stopped by itself with its folder held, it still ends, and is kept '
+        'for the next start', () async {
+      await quietly.record(call: _zoom);
+      audio.play(const Duration(seconds: 2));
+      await askedAfter(Duration.zero);
+      final folder = recordingFolder();
+      hold(folder);
+      final end = await ended();
+      expect(end.reason, EndReason.quiet);
+
+      letGo(folder);
+      final kept = await quietly.recover();
+      expect(kept, hasLength(1), reason: 'what it had is kept');
+      expect(kept.single.room, isNotNull);
+    }, skip: Platform.isWindows ? 'holds a folder with chmod' : null);
 
     test('voices on either track keep it from asking; loudness alone '
         'does not', () async {

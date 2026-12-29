@@ -103,9 +103,9 @@ extension _PrivacySection on _SettingsDialogState {
             _Setting(
               'import-notes',
               'Import notes',
-              about: AppPlatform.isMacOS || AppPlatform.isIOS
-                  ? 'From Evernote, Apple Notes, Google Keep and more'
-                  : 'From Evernote, Google Keep and more',
+              // Apple Notes reads everywhere now, from the copy Apple sends
+              // where the app itself isn't (KAP-962), so it leads.
+              about: 'From Apple Notes, Evernote, Google Keep and more',
               keywords: [
                 'restore',
                 'zip',
@@ -130,9 +130,7 @@ extension _PrivacySection on _SettingsDialogState {
           'Export saves every note as a text file in one zip. It isn’t '
               'locked, so keep it somewhere safe.',
           if (widget.onImportNotes != null)
-            AppPlatform.isMacOS || AppPlatform.isIOS
-                ? 'Import from Evernote, Apple Notes, Google Keep and more.'
-                : 'Import from Evernote, Google Keep and more.',
+            'Import from Apple Notes, Evernote, Google Keep and more.',
         ].join(' '),
       ),
       _Group(

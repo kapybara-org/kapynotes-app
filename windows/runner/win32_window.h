@@ -65,6 +65,17 @@ class Win32Window {
   // place of Windows' setting, which it otherwise follows.
   static void SetTitleBarDark(HWND window, bool dark);
 
+  // The page's colour, which Dart names before it shows the window. Until
+  // Flutter's first frame, the window and the Flutter view paint it where
+  // nothing has drawn yet, which Windows otherwise shows white whatever the
+  // look. PaperDone leaves the window to Flutter from then on.
+  static void SetPaper(HWND window, COLORREF paper);
+  static void PaperDone();
+
+  // Fills |window|'s client area in |dc| with the paper, and says whether
+  // there was paper to fill it with.
+  static bool PaintPaper(HWND window, HDC dc);
+
  protected:
   // Processes and route salient window messages for mouse handling,
   // size change and DPI. Delegates handling of these to member overloads that
