@@ -31,6 +31,8 @@ import '../sidebar.dart' show FadingFoot;
 import '../note_day_scope.dart';
 import '../notes_list.dart' show PhoneFilteredChip;
 import '../notes_grouping.dart' show dayShown;
+import '../calendar/calendar_details.dart' show CalendarDetails;
+import '../page_taken.dart' show PageTaken, onePage;
 import '../page_toolbar.dart'
     show ActionsRoom, ToolbarActionsRoom, ToolbarCrumb;
 import '../reminders/reminder_notices.dart';
@@ -227,6 +229,10 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
 
   /// Whether a task's Details, open, take the whole page over it.
   bool _detailsFill = false;
+
+  /// Whether the page is one column ([onePage]), where a task's pane takes
+  /// the page under the bar with its way back, as Calendar's does (KAP-1076).
+  bool _onePage = false;
 
   /// Running from the click on a row that opened its task's Details over
   /// the page, as long as a second click would make it a double-click. One
@@ -880,6 +886,8 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
           // list's pane too, and the page past it ([PageStart]).
           final start = PageStart.of(context);
           final room = box.maxWidth - start;
+          _onePage = onePage(context, room, was: _onePage);
+          final taken = _onePage && box.hasBoundedHeight;
           final noteAsked =
               panel != null &&
               note != null &&
@@ -898,14 +906,29 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
           // page's column ends short of them, over the page's empty side;
           // elsewhere they lie over the page's right side, as the note does
           // in a narrow window.
-          final inNotesPlace = details != null && noteBeside;
+          final inNotesPlace = !taken && details != null && noteBeside;
           final column =
-              inNotesPlace ||
-              details != null && _pageRoomBeside(room, _detailsWidth);
+              !taken &&
+              (inNotesPlace ||
+                  details != null && _pageRoomBeside(room, _detailsWidth));
           final columnWidth = panel != null && inNotesPlace
               ? panel.width
               : _detailsWidth;
           final toolbar = widget.toolbar;
+          // In a page of one column the task takes the page under the bar,
+          // the list kept as it was under it for the way back. The page
+          // stands in the same place either side of the line, so a window
+          // dragged across it keeps the list where it was.
+          final shown = !box.hasBoundedHeight
+              ? page
+              : _takesSecondClick(
+                  PageTaken(
+                    paneKey: const ValueKey('task-page-pane'),
+                    pane: taken && details != null ? _pagePane(details) : null,
+                    under: page,
+                  ),
+                  over: taken,
+                )!;
           final main = KeyedSubtree(
             key: _mainKey,
             child: TaskNoteScope(
@@ -914,7 +937,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
               onShow: () => _showNote(),
               onToggle: noteShown ? _hideNote : () => _showNote(),
               child: toolbar == null
-                  ? PastPane(child: page)
+                  ? PastPane(child: shown)
                   : Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
@@ -924,14 +947,14 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
                           ),
                           child: toolbar,
                         ),
-                        Expanded(child: PastPane(child: page)),
+                        Expanded(child: PastPane(child: shown)),
                       ],
                     ),
             ),
           );
           // The page is read first and the task after it, wherever its
           // panel stands.
-          final editor = details == null
+          final editor = details == null || taken
               ? null
               : Semantics(
                   container: true,
@@ -979,7 +1002,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
           }
           final fill =
               room - _detailsWidth - 2 * WindowPane.inset < _leastBesideDetails;
-          _detailsFill = details != null && !column && fill;
+          _detailsFill = details != null && (taken || !column && fill);
           final body = SidePanelDock(
             beside: false,
             width: fill ? room : _detailsWidth + WindowPane.inset,
@@ -1044,6 +1067,44 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
       _keysOnList = FocusRing.byKey;
     });
     _listFocus.requestFocus();
+  }
+
+  /// [item]'s pane over the page in a page of one column: the editor
+  /// Calendar's pane shows a task in, under the same way back, which Esc
+  /// takes too, back to the list where it was.
+  Widget _pagePane(TaskItem item) {
+    void back() {
+      setState(() => _sheetId = null);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _listFocus.requestFocus();
+      });
+    }
+
+    return CallbackShortcuts(
+      bindings: {const SingleActivator(LogicalKeyboardKey.escape): back},
+      child: FocusScope(
+        autofocus: true,
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: CalendarDetails.width),
+            child: TaskEditor(
+              key: ValueKey(item.id),
+              item: item,
+              tasks: _tasks,
+              images: widget.images,
+              back: (label: 'Tasks', onBack: back),
+              onRenamed: (id) => setState(() => _sheetId = id),
+              actions: _actionsFor(
+                item,
+                close: back,
+                follow: (id) => setState(() => _sheetId = id),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   /// Whether a task opens in its sheet rather than the panel: on a phone,
@@ -1249,10 +1310,11 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
   }
 
   /// [editor] over the page, where a click that lands on it as it slides in
-  /// is a double-click's second on the row that opened it.
-  Widget? _takesSecondClick(Widget? editor) {
+  /// is a double-click's second on the row that opened it. Unless it is
+  /// [over] the page, clicks reach what's under as ever.
+  Widget? _takesSecondClick(Widget? editor, {bool over = true}) {
     if (editor == null) return null;
-    final opening = _opening?.isActive ?? false;
+    final opening = over && (_opening?.isActive ?? false);
     final id = _openedBy;
     return Listener(
       onPointerDown: opening && id != null ? (_) => _editInPlace(id) : null,

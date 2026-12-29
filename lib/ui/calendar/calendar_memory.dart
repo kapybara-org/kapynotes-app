@@ -76,6 +76,7 @@ class CalendarMemory extends ChangeNotifier {
   CalendarPick? _pagePick;
   DateTime? _pickDay;
   double _divider = defaultDivider;
+  bool _threeDays = false;
 
   bool get panelOpen => _panelOpen;
   CalendarPick? get panelPick => _panelPick;
@@ -91,6 +92,22 @@ class CalendarMemory extends ChangeNotifier {
   /// Month; the page's day by default.
   DateTime get pickDay => _pickDay ?? day;
   double get divider => _divider;
+
+  /// Whether Week shows three days from the page's day rather than its
+  /// week, as the page sets it in a window too narrow for seven (KAP-1076).
+  bool get threeDays => _threeDays;
+
+  /// How many days Week shows, and steps by.
+  int get weekDays => _threeDays ? 3 : 7;
+
+  /// Week's name while it shows three days: "3 days", its number held to
+  /// its word by a narrow space, as a number and its unit are set, which
+  /// also keeps it no wider than "Month" in the view's button.
+  static const String threeDaysLabel = '3\u202Fdays';
+
+  /// What [view] is called: Week is [threeDaysLabel] while it shows three.
+  String labelOf(CalendarView view) =>
+      view == CalendarView.week && _threeDays ? threeDaysLabel : view.label;
 
   /// The page's day: today until another is picked.
   DateTime get day {
@@ -150,12 +167,17 @@ class CalendarMemory extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Moves the page a day, a week or a month, as its view steps.
+  /// Moves the page a day, a week (or three days) or a month, as its view
+  /// steps.
   void step(int by) {
     final day = this.day;
     _day = switch (_view) {
       CalendarView.day => DateTime(day.year, day.month, day.day + by),
-      CalendarView.week => DateTime(day.year, day.month, day.day + 7 * by),
+      CalendarView.week => DateTime(
+        day.year,
+        day.month,
+        day.day + weekDays * by,
+      ),
       CalendarView.month => DateTime(day.year, day.month + by),
     };
     _pagePick = null;
@@ -165,6 +187,13 @@ class CalendarMemory extends ChangeNotifier {
   void showToday() {
     _day = null;
     _pagePick = null;
+    notifyListeners();
+  }
+
+  /// Shows three days at a time in Week, or its seven again.
+  void setThreeDays(bool three) {
+    if (_threeDays == three) return;
+    _threeDays = three;
     notifyListeners();
   }
 

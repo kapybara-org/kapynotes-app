@@ -171,9 +171,10 @@ void main() {
           final button = whole
               ? key('calendar-view-${view.name}')
               : key('calendar-view-menu');
+          // Week is "3 days" where the window is too narrow for seven.
           final words = find.descendant(
             of: button,
-            matching: find.text(view.label),
+            matching: find.text(memory.labelOf(view)),
           );
           expect(words, findsOneWidget, reason: '${view.label} at $width');
           final paragraph = tester.renderObject<RenderParagraph>(words);

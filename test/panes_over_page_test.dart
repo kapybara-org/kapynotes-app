@@ -46,7 +46,11 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Call the bank').first);
       await tester.pumpAndSettle();
-      return 'task-panel-overlay';
+      // In a page of one column it takes the page, as Calendar's does
+      // (KAP-1076).
+      return key('task-page-pane').evaluate().isNotEmpty
+          ? 'task-page-pane'
+          : 'task-panel-overlay';
     },
   };
 
