@@ -23,6 +23,7 @@
 		C1A0B0F10000000000000002 /* VideoShrink.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0B0F10000000000000001 /* VideoShrink.swift */; };
 		C1A0B0F30000000000000002 /* NoiseBackground.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0B0F30000000000000001 /* NoiseBackground.swift */; };
 		C1A0B00C0000000000000002 /* FileExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0B00C0000000000000001 /* FileExport.swift */; };
+		C1A0B3550000000000000002 /* SystemShare.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0B3550000000000000001 /* SystemShare.swift */; };
 		C1A0B0050000000000000002 /* Summaries.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0B0050000000000000001 /* Summaries.swift */; };
 		C1A0B0070000000000000002 /* Transcription.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0B0070000000000000001 /* Transcription.swift */; };
 		C1A0B0480000000000000002 /* LiveTranslation.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0B0480000000000000001 /* LiveTranslation.swift */; };
@@ -144,6 +145,7 @@
 		C1A0B0F10000000000000001 /* VideoShrink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoShrink.swift; sourceTree = "<group>"; };
 		C1A0B0F30000000000000001 /* NoiseBackground.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoiseBackground.swift; sourceTree = "<group>"; };
 		C1A0B00C0000000000000001 /* FileExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileExport.swift; sourceTree = "<group>"; };
+		C1A0B3550000000000000001 /* SystemShare.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemShare.swift; sourceTree = "<group>"; };
 		C1A0B0050000000000000001 /* Summaries.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Summaries.swift; sourceTree = "<group>"; };
 		C1A0B0070000000000000001 /* Transcription.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Transcription.swift; sourceTree = "<group>"; };
 		C1A0B0480000000000000001 /* LiveTranslation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveTranslation.swift; sourceTree = "<group>"; };
@@ -271,6 +273,7 @@
 				C1A0B0F10000000000000001 /* VideoShrink.swift */,
 				C1A0B0F30000000000000001 /* NoiseBackground.swift */,
 				C1A0B00C0000000000000001 /* FileExport.swift */,
+				C1A0B3550000000000000001 /* SystemShare.swift */,
 				C1A0B0050000000000000001 /* Summaries.swift */,
 				C1A0B0070000000000000001 /* Transcription.swift */,
 				C1A0B0480000000000000001 /* LiveTranslation.swift */,
@@ -562,6 +565,7 @@
 				C1A0B0F10000000000000002 /* VideoShrink.swift in Sources */,
 				C1A0B0F30000000000000002 /* NoiseBackground.swift in Sources */,
 				C1A0B00C0000000000000002 /* FileExport.swift in Sources */,
+				C1A0B3550000000000000002 /* SystemShare.swift in Sources */,
 				C1A0B0050000000000000002 /* Summaries.swift in Sources */,
 				C1A0B0070000000000000002 /* Transcription.swift in Sources */,
 				C1A0B0480000000000000002 /* LiveTranslation.swift in Sources */,
