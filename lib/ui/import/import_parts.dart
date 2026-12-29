@@ -509,7 +509,7 @@ class ImportAppMark extends StatelessWidget {
     } else {
       mark = KapyIcon(
         switch (app) {
-          ImportApp.appleNotes => KapyIcons.noteOutlined,
+          ImportApp.appleNotes || ImportApp.appleCopy => KapyIcons.noteOutlined,
           ImportApp.reminders => KapyIcons.checklistRounded,
           ImportApp.microsoftTodo => KapyIcons.tasksOutlined,
           ImportApp.keep => KapyIcons.stickyNoteOutlined,
@@ -1248,9 +1248,44 @@ class ImportAppWords {
         'Choose the files here.',
       ],
       note:
-          'Lots of notes? Import them on your Mac instead. If you sync, '
-          'they’ll appear here too.',
+          'Lots of notes? Bring them all at once from the copy Apple sends '
+          'you: it’s the next Apple Notes in the list.',
       which: 'Choose the files Notes saved. Their names end in “.md”.',
+    ),
+    ImportApp.appleCopy => ImportAppWords(
+      subtitle: AppPlatform.isMacOS
+          ? 'From the copy Apple sends you'
+          : 'All your notes, no Mac needed',
+      short: 'Notes',
+      steps: const [
+        'Go to Apple’s privacy page and sign in with your Apple Account.',
+        'Choose Request a copy of your data, pick iCloud Notes, and finish '
+            'the request.',
+        'Apple emails you when your copy is ready, which can take a few '
+            'days. Download it, then choose the file named “iCloud Notes” '
+            'here. If it came in parts, choose every part.',
+      ],
+      phoneSteps: [
+        'Go to Apple’s privacy page and sign in with your Apple Account.',
+        'Choose Request a copy of your data, pick iCloud Notes, and finish '
+            'the request.',
+        'Apple emails you when your copy is ready, which can take a few '
+            'days. Save it to your $thisPhoneWord, then choose the file '
+            'named “iCloud Notes” here. If it came in parts, choose every '
+            'part.',
+      ],
+      note:
+          'Each Notes folder becomes a notebook inside From Apple Notes, with '
+          'its pictures, files and dates. Apple’s copy keeps the words but '
+          'not how they look, so checklists come as plain lines. Locked '
+          'notes, drawings and tables aren’t in it.',
+      which:
+          'Choose the file named “iCloud Notes” that Apple sent. If it came '
+          'in parts, choose every part.',
+      link: (
+        label: 'Open Apple’s privacy page',
+        url: Uri.parse('https://privacy.apple.com/'),
+      ),
     ),
     ImportApp.reminders => ImportAppWords(
       subtitle: 'Lists and due dates',
@@ -1400,6 +1435,7 @@ class ImportAppWords {
       ImportApp.microsoftTodo => '$into, a note for each list.',
       ImportApp.appleNotes when AppPlatform.isMacOS =>
         '$into, with a notebook for each folder.',
+      ImportApp.appleCopy => '$into, with a notebook for each folder.',
       ImportApp.other => '$into, with a notebook for each folder.',
       _ => '$into.',
     };

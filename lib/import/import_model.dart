@@ -9,6 +9,10 @@ import '../data/task_repeat.dart';
 enum ImportApp {
   evernote('Evernote'),
   appleNotes('Apple Notes'),
+
+  /// Apple Notes again, from the copy of iCloud Notes Apple sends, on any
+  /// device.
+  appleCopy('Apple Notes'),
   reminders('Reminders'),
   microsoftTodo('Microsoft To Do'),
   keep('Google Keep'),
@@ -175,6 +179,13 @@ enum ImportSkipReason {
 
   /// A flagged email in Microsoft To Do: it stays in Outlook.
   flaggedEmail,
+
+  /// The note came, but its drawing or handwriting stayed in the app.
+  drawing,
+
+  /// A part of an export that came in parts wasn't chosen; its name says
+  /// which, as "Part 2 of 3".
+  partMissing,
 }
 
 class ImportSkip {
@@ -262,9 +273,13 @@ class ImportRead {
 
 /// Thrown by a source when none of the inputs is its app's export.
 class ImportNotThisApp implements Exception {
-  const ImportNotThisApp(this.app);
+  const ImportNotThisApp(this.app, {this.holds});
 
   final ImportApp app;
+
+  /// What the inputs hold instead, in the words their maker uses, when the
+  /// source can tell: "iCloud Photos" for another part of Apple's copy.
+  final String? holds;
 }
 
 /// Thrown by a source that reads an app on this device when the person
@@ -317,6 +332,21 @@ abstract class ImportSource {
   bool claims(ImportInput input);
 
   Future<ImportRead> read(List<ImportInput> inputs);
+}
+
+/// Reads files big enough to take a while, counting what it has read.
+abstract class ImportCountingSource extends ImportSource {
+  const ImportCountingSource();
+
+  @override
+  Future<ImportRead> read(List<ImportInput> inputs) => readCounting(inputs);
+
+  /// Reads [inputs]. [progress] hears how many of their items are read so
+  /// far, out of how many, as the reading goes.
+  Future<ImportRead> readCounting(
+    List<ImportInput> inputs, {
+    void Function(int done, int total)? progress,
+  });
 }
 
 /// Reads an app straight from this device, with no files to choose.

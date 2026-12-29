@@ -98,13 +98,13 @@ Future<bool> showImportNotes(
 ).then((finished) => finished ?? false);
 
 /// The apps the list offers here: Notes and Reminders only where they are,
-/// and Microsoft To Do where [sources] can read it.
+/// Apple's copy of iCloud Notes everywhere, and Microsoft To Do where
+/// [sources] can read it.
 List<ImportApp> importAppsHere(List<ImportSource> sources) => [
   ImportApp.evernote,
-  if (AppPlatform.isMacOS || AppPlatform.isIOS) ...[
-    ImportApp.appleNotes,
-    ImportApp.reminders,
-  ],
+  if (AppPlatform.isMacOS || AppPlatform.isIOS) ImportApp.appleNotes,
+  ImportApp.appleCopy,
+  if (AppPlatform.isMacOS || AppPlatform.isIOS) ImportApp.reminders,
   if (sources.any((source) => source.app == ImportApp.microsoftTodo))
     ImportApp.microsoftTodo,
   ImportApp.keep,
@@ -338,7 +338,10 @@ class _ImportNotesState extends State<ImportNotes> {
     final fault = app == ImportApp.kapyBackup ? _backupFault : null;
     final (String? heading, String? detail) = switch (_session.problem) {
       ImportProblem.notThisApp => (
-        'This file isn’t ${_article(app)} export',
+        switch (_session.holds) {
+          final holds? => 'This file holds your $holds, not your notes',
+          null => 'This file isn’t ${_article(app)} export',
+        },
         words.which,
       ),
       ImportProblem.unknown => (
@@ -385,7 +388,9 @@ class _ImportNotesState extends State<ImportNotes> {
         ImportAction(
           key: const ValueKey('import-choose'),
           label: reading
-              ? 'Reading…'
+              ? (_session.total == 0
+                    ? 'Reading…'
+                    : 'Reading ${_session.done} of ${_session.total}…')
               : folder
               ? 'Choose a folder…'
               : widget.asSheet
@@ -839,6 +844,8 @@ class _ImportNotesState extends State<ImportNotes> {
     ];
     final stayed = named(ImportSkipReason.filesStayed);
     final flagged = count(ImportSkipReason.flaggedEmail);
+    final drawings = named(ImportSkipReason.drawing);
+    final parts = named(ImportSkipReason.partMissing);
     final words = plan.repeatsInWords;
     final unread = result?.unread ?? const <String>[];
     final them = locked == 1 ? 'it' : 'them';
@@ -846,15 +853,25 @@ class _ImportNotesState extends State<ImportNotes> {
     return [
       if (app == ImportApp.microsoftTodo)
         'List groups, My Day, sharing and links to emails',
+      if (app == ImportApp.appleCopy)
+        'Locked notes, tables and how your words looked, which Apple’s copy '
+            'leaves out',
+      if (parts.isNotEmpty)
+        '${_names(parts)} of Apple’s copy, which you didn’t choose. Choose '
+            '${parts.length == 1 ? 'it' : 'them'} too to bring the notes in '
+            '${parts.length == 1 ? 'it' : 'them'}.',
       if (locked > 0)
         '$locked locked ${locked == 1 ? 'note' : 'notes'}. Unlock $them in '
             '$short and $again again to bring $them.',
       if (trashed > 0)
         '$trashed ${trashed == 1 ? 'note' : 'notes'} in '
-            '${app == ImportApp.appleNotes ? 'Recently Deleted' : '$short’s bin'}',
+            '${app == ImportApp.appleNotes || app == ImportApp.appleCopy ? 'Recently Deleted' : '$short’s bin'}',
       if (stayed.isNotEmpty)
         'Pictures or files stayed in $short for ${stayed.length} '
             '${stayed.length == 1 ? 'note' : 'notes'}: ${stayed.join(', ')}',
+      if (drawings.isNotEmpty)
+        'Drawings stayed in $short for ${drawings.length} '
+            '${drawings.length == 1 ? 'note' : 'notes'}: ${drawings.join(', ')}',
       if (empty > 0) '$empty empty ${empty == 1 ? 'note' : 'notes'}',
       if (flagged > 0)
         '$flagged flagged ${flagged == 1 ? 'email' : 'emails'}, which '
@@ -942,7 +959,9 @@ class _ImportNotesState extends State<ImportNotes> {
 
   static List<String> _extensions(ImportApp app) => switch (app) {
     ImportApp.evernote => const ['enex'],
-    ImportApp.keep || ImportApp.kapyBackup => const ['zip'],
+    ImportApp.keep ||
+    ImportApp.appleCopy ||
+    ImportApp.kapyBackup => const ['zip'],
     ImportApp.todoist => const ['zip', 'csv'],
     ImportApp.ticktick => const ['csv'],
     ImportApp.appleNotes ||

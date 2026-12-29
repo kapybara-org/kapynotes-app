@@ -71,6 +71,33 @@ class _Direct extends ImportDirectSource {
   }
 }
 
+/// Reads files, telling the count after each note, or finds another part
+/// of Apple's copy.
+class _Counting extends ImportCountingSource {
+  _Counting(this.notes, {this.holds});
+
+  final List<ImportedNote> notes;
+  final String? holds;
+
+  @override
+  ImportApp get app => ImportApp.appleCopy;
+
+  @override
+  bool claims(ImportInput input) => input.path.endsWith('.zip');
+
+  @override
+  Future<ImportRead> readCounting(
+    List<ImportInput> inputs, {
+    void Function(int done, int total)? progress,
+  }) async {
+    if (holds != null) throw ImportNotThisApp(app, holds: holds);
+    for (var i = 1; i <= notes.length; i++) {
+      progress?.call(i, notes.length);
+    }
+    return ImportRead(app: app, notes: notes);
+  }
+}
+
 ImportedNote _note(String key) => ImportedNote(
   key: key,
   content: ImportedContent(text: 'Note $key'),
@@ -197,6 +224,48 @@ void main() {
     expect(session.stage, isNull);
     expect(session.plan, isNull);
     expect(evernote.cleaned, 1);
+  });
+
+  group('files that take a while to read', () {
+    test('the count moves as they are read', () async {
+      final copy = ImportSession(
+        notes: notes,
+        folders: folders,
+        limits: () => const ImportLimits(maxFileBytes: 1000),
+        sources: [
+          _Counting([_note('a1'), _note('a2')]),
+        ],
+      );
+      addTearDown(copy.dispose);
+      final seen = <(ImportStage?, int, int)>[];
+      copy.addListener(() => seen.add((copy.stage, copy.done, copy.total)));
+      await copy.read([const ImportInput('/x/iCloud Notes.zip')]);
+      expect(seen, [
+        (ImportStage.reading, 0, 0),
+        (ImportStage.reading, 1, 2),
+        (ImportStage.reading, 2, 2),
+        (ImportStage.preview, 2, 2),
+      ]);
+    });
+
+    test(
+      'another part of a copy says what it holds, until read again',
+      () async {
+        final source = _Counting(const [], holds: 'iCloud Mail');
+        final copy = ImportSession(
+          notes: notes,
+          folders: folders,
+          limits: () => const ImportLimits(maxFileBytes: 1000),
+          sources: [source],
+        );
+        addTearDown(copy.dispose);
+        await copy.read([const ImportInput('/x/iCloud Mail.zip')]);
+        expect(copy.problem, ImportProblem.notThisApp);
+        expect(copy.holds, 'iCloud Mail');
+        await copy.reset();
+        expect(copy.holds, isNull);
+      },
+    );
   });
 
   group('an app read on this device', () {
