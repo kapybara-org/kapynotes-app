@@ -53,7 +53,7 @@ void main() {
           if (width >= 400) {
             expect(
               find.byKey(ValueKey('post-mark-${network.wire}')),
-              findsOneWidget,
+              PostMark.has(network) ? findsOneWidget : findsNothing,
               reason: 'the marks stand where there is room, at $width',
             );
           }

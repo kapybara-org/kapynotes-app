@@ -27,19 +27,21 @@ Color notInNoteColor(CalcPalette palette) => palette.tagDots[6];
 
 /// Each network's own mark, as its owner publishes it, in the file for the
 /// ground it stands on (assets/posts/SOURCES.md): never tinted, never drawn
-/// again in our hand.
+/// again in our hand. LinkedIn has none: it gives its mark only to
+/// registered developers, so LinkedIn is its name alone.
 class PostMark extends StatelessWidget {
-  const PostMark(this.network, {super.key, this.size = 14});
+  const PostMark(this.network, {super.key, this.size = 14})
+    : assert(network != PostNetwork.linkedin, 'LinkedIn has no mark here');
 
   final PostNetwork network;
   final double size;
 
-  static String asset(PostNetwork network, {required bool dark}) =>
+  /// Whether [network] has a mark to show.
+  static bool has(PostNetwork network) => network != PostNetwork.linkedin;
+
+  static String? asset(PostNetwork network, {required bool dark}) =>
       switch (network) {
-        PostNetwork.linkedin =>
-          dark
-              ? 'assets/posts/linkedin_white.png'
-              : 'assets/posts/linkedin_blue.png',
+        PostNetwork.linkedin => null,
         PostNetwork.x =>
           dark ? 'assets/posts/x_white.svg' : 'assets/posts/x_black.png',
         PostNetwork.instagram =>
@@ -53,7 +55,7 @@ class PostMark extends StatelessWidget {
     final path = asset(
       network,
       dark: context.palette.brightness == Brightness.dark,
-    );
+    )!;
     final mark = path.endsWith('.svg')
         ? SvgPicture(
             _PublishedSvg(path),
@@ -242,7 +244,7 @@ class PostNetworkChoice extends StatelessWidget {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  if (mark) ...[
+                  if (mark && PostMark.has(network)) ...[
                     PostMark(network, size: touch ? 14 : 12),
                     SizedBox(width: tight ? 2 : 4),
                   ],

@@ -13,6 +13,7 @@ import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_draft.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_panel.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_parts.dart';
+import 'package:kapy_notes/ui/kapy_ai/kapy_ai_post.dart' show PostMark;
 import 'package:kapy_notes/ui/share_dialog.dart'
     show PostOpenButton, debugOpenPostLink;
 import 'package:material_ui/material_ui.dart';
@@ -755,10 +756,11 @@ void main() {
       await openPost(tester, ai);
       expect(_key('post-networks'), findsOneWidget);
       final marks = {
-        for (final network in PostNetwork.values)
+        for (final network in PostNetwork.values.where(PostMark.has))
           _key('post-mark-${network.wire}').evaluate().length,
       };
-      expect(marks, hasLength(1), reason: 'all four marks, or none');
+      expect(marks, hasLength(1), reason: 'all three marks, or none');
+      expect(_key('post-mark-linkedin'), findsNothing);
       for (final network in PostNetwork.values) {
         expect(_key('post-network-${network.wire}'), findsOneWidget);
         expect(

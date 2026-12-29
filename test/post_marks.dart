@@ -11,7 +11,7 @@ Future<void> loadPostMarks(WidgetTester tester, Finder within) async {
     for (final network in PostNetwork.values) {
       for (final dark in [false, true]) {
         final path = PostMark.asset(network, dark: dark);
-        if (path.endsWith('.png')) {
+        if (path != null && path.endsWith('.png')) {
           await precacheImage(AssetImage(path), context);
         }
       }

@@ -1137,7 +1137,9 @@ class _VoiceAskState extends State<VoiceAsk> {
     for (final take in widget.ref.takes)
       (
         key: ValueKey('voice-ask-earlier-take-${take.at}'),
-        icon: _postGlyph(take.kind, context.palette.textTertiary, 16),
+        icon:
+            _postGlyph(take.kind, context.palette.textTertiary, 16) ??
+            const SizedBox.square(dimension: 16),
         title: _postTitle(take.kind, take.instruction),
         preview: take.text,
         at: DateTime.fromMillisecondsSinceEpoch(take.at),
@@ -1283,8 +1285,11 @@ class _VoiceAskState extends State<VoiceAsk> {
           earlier: _earlierEntries().isNotEmpty,
           title: Row(
             children: [
-              _postGlyph(asked.kind, palette.textSecondary, 15),
-              const SizedBox(width: 8),
+              if (_postGlyph(asked.kind, palette.textSecondary, 15)
+                  case final glyph?) ...[
+                glyph,
+                const SizedBox(width: 8),
+              ],
               Expanded(
                 child: Text(
                   _postTitle(asked.kind, asked.instruction),
@@ -1520,9 +1525,11 @@ String _postTitle(VoiceTakeKind kind, [String? instruction]) =>
       null => instruction ?? 'Your own words',
     };
 
-/// A post's network's own mark, or the pencil of the person's own words.
-Widget _postGlyph(VoiceTakeKind kind, Color color, double size) =>
+/// A post's network's own mark, or the pencil of the person's own words;
+/// null for LinkedIn, which has no mark here.
+Widget? _postGlyph(VoiceTakeKind kind, Color color, double size) =>
     switch (takeNetwork(kind)) {
+      final network? when !PostMark.has(network) => null,
       final network? => PostMark(network, size: size),
       null => KapyIcon(KapyIcons.pencilEditRounded, size: size, color: color),
     };

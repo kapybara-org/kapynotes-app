@@ -14,14 +14,27 @@ void main() {
 
   test('every mark is a file the owner published, in the bundle', () {
     final sources = File('assets/posts/SOURCES.md').readAsStringSync();
-    for (final network in PostNetwork.values) {
+    for (final network in PostNetwork.values.where(PostMark.has)) {
       for (final dark in [false, true]) {
-        final path = PostMark.asset(network, dark: dark);
+        final path = PostMark.asset(network, dark: dark)!;
         expect(File(path).existsSync(), isTrue, reason: path);
         expect(pubspec, contains('    - $path\n'), reason: path);
         expect(sources, contains(path.split('/').last), reason: path);
       }
     }
+  });
+
+  test('LinkedIn has no mark, only its name: it gives its mark to '
+      'registered developers alone', () {
+    expect(PostMark.has(PostNetwork.linkedin), isFalse);
+    for (final dark in [false, true]) {
+      expect(PostMark.asset(PostNetwork.linkedin, dark: dark), isNull);
+    }
+    expect(pubspec, isNot(contains('assets/posts/linkedin')));
+    expect(
+      Directory('assets/posts').listSync().map((file) => file.path),
+      everyElement(isNot(contains('linkedin'))),
+    );
   });
 
   test("a mark's own stylesheet fill goes on its shapes, and nothing else "
@@ -60,7 +73,8 @@ void main() {
               : KapyTheme.light(),
           home: Row(
             children: [
-              for (final network in PostNetwork.values) PostMark(network),
+              for (final network in PostNetwork.values.where(PostMark.has))
+                PostMark(network),
             ],
           ),
         ),
@@ -77,7 +91,7 @@ void main() {
       expect(
         find.byType(SvgPicture).evaluate().length +
             find.byType(Image).evaluate().length,
-        PostNetwork.values.length,
+        PostNetwork.values.where(PostMark.has).length,
       );
     });
   }

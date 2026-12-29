@@ -307,8 +307,6 @@ flutter:
     - assets/sign_in/apple_logo.svg
     # Each network's own mark for the choice on a post (KAP-1079), unchanged;
     # assets/posts/SOURCES.md says where each came from.
-    - assets/posts/linkedin_blue.png
-    - assets/posts/linkedin_white.png
     - assets/posts/x_black.png
     - assets/posts/x_white.svg
     - assets/posts/instagram_black.svg
