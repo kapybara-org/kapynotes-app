@@ -1104,6 +1104,30 @@ void main() {
       expect(made.waiting, hasLength(1));
       expect(notes.notes, isEmpty);
     });
+
+    test(
+      'one waiting for room across launches is not counted as one they '
+      'were gone while placing, and is written up once there is room',
+      () async {
+        final dir = await ended();
+        int? tries() =>
+            (jsonDecode(File('${dir.path}/meeting.json').readAsStringSync())
+                    as Map<String, dynamic>)['placeTries']
+                as int?;
+        for (var launch = 0; launch < 3; launch++) {
+          final made = writer(withFolders: true)
+            ..placer = ((_, _, _) async => null);
+          await nextLaunch(made);
+          expect(made.waiting, hasLength(1));
+        }
+        expect(tries(), 1, reason: 'only the launch that found it unplaced');
+
+        final roomy = writer(withFolders: true);
+        await roomy.placerReady();
+        expect(only().stage, MeetingNoteStage.done);
+        await placed(dir);
+      },
+    );
   });
 
   test('a speech model that can never be had is tried again, not given up '
