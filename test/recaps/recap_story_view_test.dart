@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -621,6 +623,47 @@ void main() {
       final (png, name) = calls.shared.single;
       expect(name, 'Recap · 2026.png');
       expect(png.take(4), [0x89, 0x50, 0x4E, 0x47]);
+    });
+
+    testWidgets('the picture carries the mark at its foot; the viewer never '
+        'shows it', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final calls = await open(tester, sampleYear());
+      for (var i = 0; i < 6; i++) {
+        await next(tester);
+      }
+      expect(showing('Into 2027'), isTrue);
+      final screen = Offset.zero & const Size(393, 852);
+      expect(screen.overlaps(tester.getRect(find.text('Kapy Notes'))), isFalse);
+      expect(find.bySemanticsLabel('Kapy Notes'), findsNothing);
+      semantics.dispose();
+
+      await tester.tap(find.text('Share as image'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 500)),
+      );
+      await tester.pump();
+      final (png, _) = calls.shared.single;
+      final (width, height, rgba) = (await tester.runAsync(() async {
+        final codec = await ui.instantiateImageCodec(png);
+        final image = (await codec.getNextFrame()).image;
+        final bytes = await image.toByteData();
+        final size = (image.width, image.height, bytes!);
+        image.dispose();
+        codec.dispose();
+        return size;
+      }))!;
+      expect((width, height), (786, 1704));
+      int pixel(int x, int y) => rgba.getUint32((y * width + x) * 4);
+      final surface = pixel(8, height - 8);
+      int drawn(Rect r) => [
+        for (var y = r.top.toInt() * 2; y < r.bottom.toInt() * 2; y++)
+          for (var x = r.left.toInt() * 2; x < r.right.toInt() * 2; x++)
+            if (pixel(x, y) != surface) 1,
+      ].length;
+      expect(drawn(const Rect.fromLTRB(28, 822, 140, 838)), greaterThan(400));
+      expect(drawn(const Rect.fromLTRB(0, 838, 393, 852)), 0);
+      expect(drawn(const Rect.fromLTRB(180, 822, 393, 838)), 0);
     });
   });
 

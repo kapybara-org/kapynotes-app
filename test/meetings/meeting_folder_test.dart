@@ -207,6 +207,42 @@ void main() {
     );
   });
 
+  test('a finished recording is unplaced until its note is on disk, and '
+      'only those are found', () async {
+    final ended = await MeetingFolder.create(root, DateTime.utc(2026, 1, 1));
+    put(ended, MeetingTrack.room, 1, adtsFrame('ROOM'));
+    await ended.finish();
+    final placed = await MeetingFolder.create(root, DateTime.utc(2026, 1, 2));
+    put(placed, MeetingTrack.room, 1, adtsFrame('ROOM'));
+    await placed.finish();
+    await placed.markPlaced();
+    await MeetingFolder.create(root, DateTime.utc(2026, 1, 3));
+    final older = Directory('${root.path}/20250101T000000-0badf00d')
+      ..createSync();
+    File('${older.path}/meeting.json').writeAsStringSync(
+      '{"startedAt":"2025-01-01T00:00:00.000Z","pieces":{},"finished":true}',
+    );
+
+    expect(await ended.unplaced, isTrue);
+    expect(await placed.unplaced, isFalse);
+    expect(await MeetingFolder(older).unplaced, isFalse);
+    final found = await MeetingFolder.unplacedIn(root);
+    expect(found.map((f) => f.path), [ended.path]);
+
+    await MeetingFolder(ended.dir).finish();
+    expect(
+      await ended.unplaced,
+      isTrue,
+      reason: 'finishing again changes nothing',
+    );
+    await ended.markPlaced();
+    expect(await MeetingFolder.unplacedIn(root), isEmpty);
+    expect(
+      await MeetingFolder.unplacedIn(Directory('${root.path}/none')),
+      isEmpty,
+    );
+  });
+
   test('delete removes the folder and every piece in it', () async {
     final folder = await MeetingFolder.create(root, DateTime.utc(2026));
     put(folder, MeetingTrack.room, 1, adtsFrame('ROOM'));

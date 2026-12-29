@@ -1,5 +1,8 @@
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/data/local_store.dart';
+import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/stamped.dart';
 import 'package:kapy_notes/data/task_board.dart';
@@ -83,6 +86,58 @@ void main() {
 
     expect(notes.byId(note.id)!.body, 'Trip\n☐ Book flights\n☐ Learn phrases');
     expect(open(), ['Book flights', 'Learn phrases']);
+  });
+
+  test('a task added at a line of a note goes on that line, the text after '
+      'it moved down, and its attachments stay where they were', () async {
+    const p = NoteAttachmentRef.placeholder;
+    const body = 'Call with Arjun\n$p\nAgenda';
+    final made = notes.create(body: body);
+    final file = NoteFileRef(
+      offset: 16,
+      hash: 'h',
+      key: Uint8List(32),
+      mime: 'application/pdf',
+      bytes: 1,
+      name: 'deck.pdf',
+    );
+    notes.updateDocument(made.id, body, const [], [file]);
+    await tasks.reconcileNow();
+    later();
+    final id = await tasks.add('Send the deck', noteId: made.id, at: 18);
+
+    final note = notes.byId(made.id)!;
+    expect(note.body, 'Call with Arjun\n$p\n☐ Send the deck\n\nAgenda');
+    expect(note.attachments.single.offset, 16);
+    expect(tasks.read().byId(id!)?.note.id, made.id);
+
+    later();
+    await tasks.add('Book the call', noteId: made.id, at: 34);
+    expect(
+      notes.byId(made.id)!.body,
+      'Call with Arjun\n$p\n☐ Send the deck\n☐ Book the call\n\nAgenda',
+      reason: 'above an empty line, none more',
+    );
+    expect(tasks.removeEmptyLine(made.id, 50), isTrue);
+    expect(tasks.removeEmptyLine(made.id, 34), isFalse, reason: 'not empty');
+    expect(
+      notes.byId(made.id)!.body,
+      'Call with Arjun\n$p\n☐ Send the deck\n☐ Book the call\nAgenda',
+    );
+  });
+
+  test('a task at a line the index never takes in leaves the note as it '
+      'was, and a note this person cannot change gets none', () async {
+    const body = 'Notes\n```\ncode\n```';
+    final note = notes.create(body: body);
+    await tasks.reconcileNow();
+    later();
+    expect(await tasks.add('In code', noteId: note.id, at: 10), isNull);
+    expect(notes.byId(note.id)!.body, body);
+
+    editable = false;
+    expect(await tasks.add('Not mine', noteId: note.id, at: 6), isNull);
+    expect(notes.byId(note.id)!.body, body);
   });
 
   test('ticking writes the box in the note, both styles, and unticking from '

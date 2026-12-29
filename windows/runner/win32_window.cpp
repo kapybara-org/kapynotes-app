@@ -35,6 +35,11 @@ static int g_active_window_count = 0;
 // from putting Windows' choice back over the app's.
 static std::optional<bool> g_title_bar_dark;
 
+// The page's colour until Flutter's first frame, and whether that frame has
+// come, after which nothing paints it.
+static std::optional<COLORREF> g_paper;
+static bool g_paper_done = false;
+
 using EnableNonClientDpiScaling = BOOL __stdcall(HWND hwnd);
 
 // Scale helper to convert logical scaler values to physical using passed in
@@ -227,6 +232,12 @@ Win32Window::MessageHandler(HWND hwnd,
     case WM_DWMCOLORIZATIONCOLORCHANGED:
       UpdateTheme(hwnd);
       return 0;
+
+    case WM_ERASEBKGND:
+      if (PaintPaper(hwnd, reinterpret_cast<HDC>(wparam))) {
+        return 1;
+      }
+      break;
   }
 
   return DefWindowProc(window_handle_, message, wparam, lparam);
@@ -291,6 +302,28 @@ void Win32Window::SetTitleBarDark(HWND window, bool dark) {
   SetWindowPos(window, nullptr, 0, 0, 0, 0,
                SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
                    SWP_NOACTIVATE);
+}
+
+void Win32Window::SetPaper(HWND window, COLORREF paper) {
+  if (g_paper_done) return;
+  g_paper = paper;
+  RedrawWindow(window, nullptr, nullptr,
+               RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+}
+
+void Win32Window::PaperDone() {
+  g_paper_done = true;
+  g_paper.reset();
+}
+
+bool Win32Window::PaintPaper(HWND window, HDC dc) {
+  if (!g_paper.has_value() || dc == nullptr) return false;
+  RECT client;
+  GetClientRect(window, &client);
+  HBRUSH brush = CreateSolidBrush(*g_paper);
+  FillRect(dc, &client, brush);
+  DeleteObject(brush);
+  return true;
 }
 
 void Win32Window::UpdateTheme(HWND const window) {

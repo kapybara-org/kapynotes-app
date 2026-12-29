@@ -164,6 +164,54 @@ func windowRoles(_ pid: pid_t) -> [String: Int] {
   return roles
 }
 
+/// Presses the main window's close button, as a person would; the app keeps
+/// running in the menu bar while Keep running is on.
+func closeMainWindow(_ pid: pid_t) -> Bool {
+  guard mayUseAccessibility else { return false }
+  let app = AXUIElementCreateApplication(pid)
+  for window in attribute(app, kAXWindowsAttribute) as? [AXUIElement] ?? [] {
+    if let close = attribute(window, kAXCloseButtonAttribute) {
+      return AXUIElementPerformAction(close as! AXUIElement, kAXPressAction as CFString) == .success
+    }
+  }
+  return false
+}
+
+/// Presses Allow on macOS's question whether [name] may use the
+/// microphone, in whichever process shows it, and says which process that
+/// was and whether the press took. Reads only the other apps' window texts
+/// and buttons, and only while the call waits for its answer.
+func allowQuestion(about name: String) -> (by: String, pressed: Bool)? {
+  guard mayUseAccessibility else { return nil }
+  for app in NSWorkspace.shared.runningApplications
+  where app.processIdentifier != getpid() && app.bundleIdentifier != bundleID {
+    let owner = AXUIElementCreateApplication(app.processIdentifier)
+    AXUIElementSetMessagingTimeout(owner, 0.5)
+    for window in attribute(owner, kAXWindowsAttribute) as? [AXUIElement] ?? [] {
+      var queue = [window]
+      var visited = 0
+      var mentions = false
+      var allow: AXUIElement?
+      while !queue.isEmpty && visited < 400 {
+        let element = queue.removeFirst()
+        visited += 1
+        let words = [kAXValueAttribute, kAXTitleAttribute, kAXDescriptionAttribute]
+          .compactMap { attribute(element, $0) as? String }
+        if words.contains(where: { $0.contains(name) }) { mentions = true }
+        if attribute(element, kAXRoleAttribute) as? String == kAXButtonRole, words.contains("Allow") {
+          allow = element
+        }
+        queue += attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? []
+      }
+      if mentions, let allow {
+        let by = app.localizedName ?? app.bundleIdentifier ?? "pid \(app.processIdentifier)"
+        return (by, AXUIElementPerformAction(allow, kAXPressAction as CFString) == .success)
+      }
+    }
+  }
+  return nil
+}
+
 /// Saves a picture of the window, for a person to look at.
 func picture(_ name: String) {
   guard let window = onScreen().first(where: isMainWindow),
@@ -228,6 +276,144 @@ func watch(atLogin: Bool, seconds: Double, untilWindow: Bool) -> (Launch, Seen) 
   return (launch, seen)
 }
 
+/// A call the app doesn't know, listening and playing
+/// (integration_test/login_call_helper.swift, the second argument when the
+/// runner has a microphone): the call watcher must notice it and the meeting
+/// control ask about it, in its own panel. [label] names the case in every
+/// line; [windowAllowed] is whether the app's window may be on screen.
+func callCheck(_ label: String, windowAllowed: Bool) {
+  let helperURL = URL(fileURLWithPath: CommandLine.arguments[2])
+  let helperLog = NSTemporaryDirectory() + "kapy-call-helper.log"
+  try? FileManager.default.removeItem(atPath: helperLog)
+  // The control comes up as the panel above the menu bar's level.
+  func panels() -> [[String: Any]] {
+    onScreen().filter { !isMainWindow($0) && number($0, kCGWindowLayer) != statusLayer }
+  }
+  func helperSaid() -> String {
+    (try? String(contentsOfFile: helperLog, encoding: .utf8)) ?? ""
+  }
+  let panelsBefore = panels().count
+  let configuration = NSWorkspace.OpenConfiguration()
+  configuration.activates = false
+  configuration.addsToRecentItems = false
+  configuration.arguments = ["40", helperLog]
+  let helper = Launch()
+  NSWorkspace.shared.openApplication(at: helperURL, configuration: configuration) { app, error in
+    DispatchQueue.main.async {
+      helper.app = app
+      helper.error = error?.localizedDescription
+    }
+  }
+  let start = Date()
+  var asked: Int?
+  var windowDuringCall = false
+  var listening: Int?
+  // macOS asks whether the call may use the microphone, and the grant the
+  // script writes doesn't spare it on every runner: Allow is pressed here,
+  // as a person would, and the 25 s for the question count from the moment
+  // the call has the microphone.
+  var allowed: Int?
+  var lastLook = -1000
+  var toldOwners = false
+  var deadline = 25_000
+  while Int(Date().timeIntervalSince(start) * 1000) < deadline {
+    let ms = Int(Date().timeIntervalSince(start) * 1000)
+    if onScreen().contains(where: isMainWindow) { windowDuringCall = true }
+    if listening == nil && helperSaid().contains("listening and playing") {
+      listening = ms
+      deadline = max(deadline, ms + 25_000)
+    }
+    if listening == nil && allowed == nil && ms - lastLook >= 500 {
+      lastLook = ms
+      if let answer = allowQuestion(about: "CallHelper") {
+        say("macOS asked whether the call may use the microphone (shown by \(answer.by)); Allow \(answer.pressed ? "pressed" : "NOT pressed, trying again") at \(ms) ms")
+        if answer.pressed { allowed = ms }
+      } else if !toldOwners && ms > 3000 && helperSaid().contains("started") {
+        toldOwners = true
+        let owners = Set(
+          (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? [])
+            .compactMap { $0[kCGWindowOwnerName as String] as? String })
+        say("no question about the call's microphone found yet; windows on screen belong to: \(owners.sorted().joined(separator: ", "))")
+      }
+    }
+    if helperSaid().contains("no input") || helperSaid().contains("couldn't start") { break }
+    if panels().count > panelsBefore {
+      asked = ms
+      break
+    }
+    spin(0.05)
+  }
+  let said = helperSaid().split(separator: "\n").map { $0.split(separator: " ", maxSplits: 1).last ?? "" }
+  if let error = helper.error {
+    fail("\(label): the call couldn't open: \(error)")
+  } else if said.contains("no input") {
+    say("SKIP \(label): the call found no microphone on this runner")
+  } else if let asked {
+    let from = listening.map { ", \(asked - $0) ms after the call began" } ?? ""
+    say("\(label): the control asked about it at \(asked) ms\(from)")
+    spin(1)
+    if let panel = panels().first, let id = number(panel, kCGWindowNumber) {
+      try? FileManager.default.createDirectory(
+        atPath: "build/screenshots", withIntermediateDirectories: true)
+      let capture = Process()
+      capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+      capture.arguments = ["-x", "-o", "-l\(id)", "build/screenshots/\(label.replacingOccurrences(of: " ", with: "-"))-asked.png"]
+      try? capture.run()
+      capture.waitUntilExit()
+      say("picture: build/screenshots/\(label.replacingOccurrences(of: " ", with: "-"))-asked.png")
+    }
+  } else {
+    let waited = Int(Date().timeIntervalSince(start) * 1000)
+    let microphone = listening.map {
+      "the call had the microphone from \($0) ms and was watched \(waited - $0) ms after that"
+    } ?? "the call never had the microphone\(allowed.map { " (Allow pressed at \($0) ms)" } ?? " (no question from macOS found to allow)")"
+    fail(
+      "\(label): no question in \(waited) ms; \(microphone); the call said \(said.isEmpty ? "nothing" : said.joined(separator: ", "))")
+    // What the app and the call logged meanwhile, for whoever looks next.
+    let logs = Process()
+    let pipe = Pipe()
+    logs.executableURL = URL(fileURLWithPath: "/usr/bin/log")
+    logs.arguments = [
+      "show", "--style", "compact", "--last", "\(waited / 1000 + 15)s", "--predicate",
+      "process == \"\(appName)\" OR process == \"CallHelper\"",
+    ]
+    logs.standardOutput = pipe
+    try? logs.run()
+    let text = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    logs.waitUntilExit()
+    let lines = text.split(separator: "\n").filter {
+      $0.contains("KapyNotes") || $0.contains("flutter") || $0.contains("CallHelper") || $0.contains("TCC")
+    }
+    say("the app's and the call's log lines meanwhile: \(lines.count)")
+    for line in lines.suffix(60) { say("  log: \(line)") }
+    try? FileManager.default.createDirectory(
+      atPath: "build/screenshots", withIntermediateDirectories: true)
+    let capture = Process()
+    capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+    capture.arguments = ["-x", "build/screenshots/\(label.replacingOccurrences(of: " ", with: "-"))-not-asked.png"]
+    try? capture.run()
+    capture.waitUntilExit()
+    say("picture: build/screenshots/\(label.replacingOccurrences(of: " ", with: "-"))-not-asked.png")
+  }
+  if windowDuringCall && !windowAllowed { fail("\(label): the window came on screen") }
+  helper.app?.terminate()
+  let end = Date().addingTimeInterval(10)
+  while helper.app?.isTerminated == false && Date() < end { spin(0.1) }
+  helper.app?.forceTerminate()
+  if asked != nil {
+    let gone = Date()
+    while panels().count > panelsBefore && Date().timeIntervalSince(gone) < 20 { spin(0.1) }
+    if panels().count > panelsBefore {
+      fail("\(label): the question was still up 20 s after the call ended")
+    } else {
+      say("\(label): the question went \(Int(Date().timeIntervalSince(gone) * 1000)) ms after the call ended")
+    }
+  }
+  if !windowAllowed && onScreen().contains(where: isMainWindow) {
+    fail("\(label): the window came on screen")
+  }
+}
+
 say(
   mayUseAccessibility
     ? "this process may use accessibility"
@@ -249,6 +435,26 @@ if let first = ordinarySeen.firstWindow {
 // The first run gets to finish starting, as a person's would, before it quits.
 spin(10)
 say("ordinary launch: the app marked \(marks().joined(separator: ", "))")
+// The same call, as a control for the one after the login launch: first
+// with the window open, then with it closed and the app kept in the menu
+// bar, as people who keep it running have it.
+if CommandLine.arguments.count > 2, ordinary.app?.isTerminated == false {
+  callCheck("call with the window open", windowAllowed: true)
+  spin(3)
+  if let pid = ordinary.app?.processIdentifier, closeMainWindow(pid) {
+    let gone = Date()
+    while onScreen().contains(where: isMainWindow) && Date().timeIntervalSince(gone) < 10 { spin(0.1) }
+    if onScreen().contains(where: isMainWindow) {
+      fail("closing the window: it was still on screen 10 s later")
+    } else {
+      say("closing the window: it went, and the app keeps running: \(ordinary.app?.isTerminated == false)")
+      spin(5)
+      callCheck("call with the window closed", windowAllowed: false)
+    }
+  } else {
+    fail("closing the window: found no close button to press")
+  }
+}
 quitAll()
 
 let loginSeconds = max(20, 2 * Double(ordinarySeen.firstWindow ?? 0) / 1000)
@@ -280,97 +486,9 @@ if pid == nil || login.app?.isTerminated == true {
 }
 
 // A call while the app runs from its login launch, with no window, as most
-// people will have it when a call starts (KAP-1009): the call watcher must
-// notice it and the meeting control ask about it, in its own panel, while
-// the window stays off screen. The call is an app Kapy Notes doesn't know,
-// listening and playing (integration_test/login_call_helper.swift), given
-// as the second argument when the runner has a microphone.
+// people will have it when a call starts (KAP-1009).
 if CommandLine.arguments.count > 2, pid != nil, login.app?.isTerminated == false {
-  let helperURL = URL(fileURLWithPath: CommandLine.arguments[2])
-  let helperLog = NSTemporaryDirectory() + "kapy-call-helper.log"
-  try? FileManager.default.removeItem(atPath: helperLog)
-  // The control comes up as the panel above the menu bar's level.
-  func panels() -> [[String: Any]] {
-    onScreen().filter { !isMainWindow($0) && number($0, kCGWindowLayer) != statusLayer }
-  }
-  func helperSaid() -> String {
-    (try? String(contentsOfFile: helperLog, encoding: .utf8)) ?? ""
-  }
-  let panelsBefore = panels().count
-  let configuration = NSWorkspace.OpenConfiguration()
-  configuration.activates = false
-  configuration.addsToRecentItems = false
-  configuration.arguments = ["40", helperLog]
-  let helper = Launch()
-  NSWorkspace.shared.openApplication(at: helperURL, configuration: configuration) { app, error in
-    DispatchQueue.main.async {
-      helper.app = app
-      helper.error = error?.localizedDescription
-    }
-  }
-  let start = Date()
-  var asked: Int?
-  var windowDuringCall = false
-  var listening: Int?
-  while Date().timeIntervalSince(start) < 25 {
-    let ms = Int(Date().timeIntervalSince(start) * 1000)
-    if onScreen().contains(where: isMainWindow) { windowDuringCall = true }
-    if listening == nil && helperSaid().contains("listening and playing") { listening = ms }
-    if helperSaid().contains("no input") || helperSaid().contains("couldn't start") { break }
-    if panels().count > panelsBefore {
-      asked = ms
-      break
-    }
-    spin(0.05)
-  }
-  let said = helperSaid().split(separator: "\n").map { $0.split(separator: " ", maxSplits: 1).last ?? "" }
-  if let error = helper.error {
-    fail("call after the login launch: the call couldn't open: \(error)")
-  } else if said.contains("no input") {
-    say("SKIP call after the login launch: the call found no microphone on this runner")
-  } else if let asked {
-    let from = listening.map { ", \(asked - $0) ms after the call began" } ?? ""
-    say("call after the login launch: the control asked about it at \(asked) ms\(from)")
-    spin(1)
-    if let panel = panels().first, let id = number(panel, kCGWindowNumber) {
-      try? FileManager.default.createDirectory(
-        atPath: "build/screenshots", withIntermediateDirectories: true)
-      let capture = Process()
-      capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-      capture.arguments = ["-x", "-o", "-l\(id)", "build/screenshots/login-launch-call-asked.png"]
-      try? capture.run()
-      capture.waitUntilExit()
-      say("picture: build/screenshots/login-launch-call-asked.png")
-    }
-  } else {
-    fail(
-      "call after the login launch: no question in 25 s; the call said \(said.isEmpty ? "nothing" : said.joined(separator: ", "))")
-    try? FileManager.default.createDirectory(
-      atPath: "build/screenshots", withIntermediateDirectories: true)
-    let capture = Process()
-    capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-    capture.arguments = ["-x", "build/screenshots/login-launch-call-not-asked.png"]
-    try? capture.run()
-    capture.waitUntilExit()
-    say("picture: build/screenshots/login-launch-call-not-asked.png")
-  }
-  if windowDuringCall { fail("call after the login launch: the window came on screen") }
-  helper.app?.terminate()
-  let end = Date().addingTimeInterval(10)
-  while helper.app?.isTerminated == false && Date() < end { spin(0.1) }
-  helper.app?.forceTerminate()
-  if asked != nil {
-    let gone = Date()
-    while panels().count > panelsBefore && Date().timeIntervalSince(gone) < 20 { spin(0.1) }
-    if panels().count > panelsBefore {
-      fail("call after the login launch: the question was still up 20 s after the call ended")
-    } else {
-      say("call after the login launch: the question went \(Int(Date().timeIntervalSince(gone) * 1000)) ms after the call ended")
-    }
-  }
-  if onScreen().contains(where: isMainWindow) {
-    fail("call after the login launch: the window came on screen")
-  }
+  callCheck("call after the login launch", windowAllowed: false)
 }
 
 if let pid, login.app?.isTerminated == false {

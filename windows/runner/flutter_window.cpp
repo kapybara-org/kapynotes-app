@@ -1,5 +1,7 @@
 #include "flutter_window.h"
 
+#include <commctrl.h>
+
 #include <cwchar>
 #include <optional>
 
@@ -48,6 +50,31 @@ bool StartedInBackground() {
   }
   ::LocalFree(arguments);
   return background;
+}
+
+// The Flutter view's own paint until the first frame: the paper, where
+// Windows would show white whatever the look.
+constexpr UINT_PTR kPaperSubclassId = 0x9a9e5;
+
+LRESULT CALLBACK PaperProc(HWND view, UINT message, WPARAM wparam,
+                           LPARAM lparam, UINT_PTR id, DWORD_PTR) {
+  switch (message) {
+    case WM_ERASEBKGND:
+      if (Win32Window::PaintPaper(view, reinterpret_cast<HDC>(wparam))) {
+        return 1;
+      }
+      break;
+    case WM_PAINT: {
+      HDC dc = ::GetDC(view);
+      Win32Window::PaintPaper(view, dc);
+      ::ReleaseDC(view, dc);
+      break;
+    }
+    case WM_NCDESTROY:
+      ::RemoveWindowSubclass(view, PaperProc, id);
+      break;
+  }
+  return ::DefSubclassProc(view, message, wparam, lparam);
 }
 
 }  // namespace
@@ -108,10 +135,15 @@ bool FlutterWindow::OnCreate() {
   // Before the first keystroke can arrive: the engine's window is where key
   // messages land, and those that other programs send need mending first.
   RepairSyntheticKeys(flutter_controller_->view()->GetNativeWindow());
+  const HWND view = flutter_controller_->view()->GetNativeWindow();
+  ::SetWindowSubclass(view, PaperProc, kPaperSubclassId, 0);
 
   const bool background = StartedInBackground();
-  flutter_controller_->engine()->SetNextFrameCallback([this, background]() {
+  flutter_controller_->engine()->SetNextFrameCallback([this, background,
+                                                       view]() {
     startup_log::Mark("first-frame");
+    Win32Window::PaperDone();
+    ::RemoveWindowSubclass(view, PaperProc, kPaperSubclassId);
     if (!background) {
       this->Show();
     }
