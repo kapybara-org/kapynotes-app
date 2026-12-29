@@ -398,7 +398,7 @@ String withRewrites(
   final lines = [
     for (final line in rewritten.replaceAll('\r\n', '\n').split('\n'))
       if (line.trim().isNotEmpty)
-        line.trim().replaceFirst(RegExp(r'^[-*•\d.)\s]+'), ''),
+        line.trim().replaceFirst(RegExp(r'^(?:[-*•]\s+|\d+[.)]\s+)'), ''),
   ];
   if (lines.length != sentences.length) return post;
   final stems = noteStems(note);

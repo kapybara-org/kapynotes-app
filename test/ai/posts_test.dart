@@ -176,6 +176,31 @@ void main() {
       expect(withRewrites(post, flagged, 'one\ntwo', _good), post);
       expect(withRewrites(post, flagged, ':::page Hi', _good), post);
     });
+
+    test('a list\'s mark comes off a rewrite, and a number it opens with '
+        'stays', () {
+      final flagged = notInNote(post, _good);
+      for (final mark in ['- ', '* ', '• ', '1. ', '1) ']) {
+        expect(
+          withRewrites(post, flagged, '${mark}It took three weeks.', _good),
+          'Finally shipped the new onboarding today. It took three weeks.',
+        );
+      }
+      const note = '3 weeks of work, and today I shipped the release.';
+      const grind =
+          'After endless grinding nights, I finally shipped the release.';
+      final added = notInNote(grind, note);
+      expect(added, hasLength(1));
+      expect(
+        withRewrites(
+          grind,
+          added,
+          '3 weeks of work, then I shipped the release.',
+          note,
+        ),
+        '3 weeks of work, then I shipped the release.',
+      );
+    });
   });
 
   group('Another post', () {

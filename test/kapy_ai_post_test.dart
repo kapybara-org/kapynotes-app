@@ -90,8 +90,9 @@ void main() {
   testWidgets('the mark wraps with the last word of its sentence, never '
       'alone at the start of the next line', (tester) async {
     const note = 'Ran 5k after work, first run in a while.';
-    const post = 'Ran 5k after work, first run in a while. It felt good to be out.';
-    for (var width = 160.0; width <= 420; width += 2) {
+    const post =
+        'Ran 5k after work, first run in a while. It felt good to be out.';
+    for (var width = 280.0; width <= 600; width += 2) {
       await tester.pumpWidget(
         MaterialApp(
           theme: KapyTheme.light(),

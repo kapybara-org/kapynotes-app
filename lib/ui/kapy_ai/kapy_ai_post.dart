@@ -202,14 +202,12 @@ class PostNetworkChoice extends StatelessWidget {
   }
 }
 
-/// Holds a sentence's last word and its [NotInNoteMark] on one line, so the
-/// mark never starts a line where it would read as the next sentence's.
-const String _wordJoiner = '\u2060';
-
 /// A post's words, as plain text: its Markdown as words, a link as its
 /// words alone, as Copy has them. Each sentence its note doesn't hold
 /// ([notInNote]) is underlined and followed by [notInNoteWords], so it is
-/// seen before the post goes anywhere; nothing is dropped or changed.
+/// seen before the post goes anywhere; nothing is dropped or changed. The
+/// sentence's last word and the label are one piece, so the label never
+/// starts a line where it would read as the next sentence's.
 class KapyPostText extends StatelessWidget {
   const KapyPostText(this.text, {super.key, required this.style, this.note});
 
@@ -231,26 +229,37 @@ class KapyPostText extends StatelessWidget {
     final spans = <InlineSpan>[];
     var at = 0;
     for (final sentence in flagged) {
-      spans.add(TextSpan(text: words.substring(at, sentence.start)));
-      spans.add(
-        TextSpan(
-          text: words.substring(sentence.start, sentence.end),
-          style: TextStyle(
-            decoration: TextDecoration.underline,
-            decorationStyle: TextDecorationStyle.dotted,
-            decorationColor: mark,
-            decorationThickness: 2,
-            backgroundColor: mark.withValues(alpha: 0.10),
-          ),
-        ),
+      final said = words.substring(sentence.start, sentence.end);
+      final last = said.lastIndexOf(RegExp(r'\s')) + 1;
+      final flaggedStyle = TextStyle(
+        decoration: TextDecoration.underline,
+        decorationStyle: TextDecorationStyle.dotted,
+        decorationColor: mark,
+        decorationThickness: 2,
+        backgroundColor: mark.withValues(alpha: 0.10),
       );
-      spans.add(const TextSpan(text: _wordJoiner));
+      spans.add(TextSpan(text: words.substring(at, sentence.start)));
+      spans.add(TextSpan(text: said.substring(0, last), style: flaggedStyle));
       spans.add(
         WidgetSpan(
-          alignment: PlaceholderAlignment.middle,
-          child: Padding(
-            padding: const EdgeInsets.only(left: 6),
-            child: NotInNoteMark(color: mark),
+          alignment: PlaceholderAlignment.baseline,
+          baseline: TextBaseline.alphabetic,
+          child: MediaQuery.withNoTextScaling(
+            child: Text.rich(
+              TextSpan(
+                style: style,
+                children: [
+                  TextSpan(text: said.substring(last), style: flaggedStyle),
+                  WidgetSpan(
+                    alignment: PlaceholderAlignment.middle,
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 6),
+                      child: NotInNoteMark(color: mark),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
       );
