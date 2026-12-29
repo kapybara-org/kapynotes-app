@@ -42,7 +42,7 @@ name: Mac open check
 on:
   push:
     branches:
-      - kapy116/mac-check-140-rel
+      - kapy116/mac-check-140-a
 
 permissions:
   actions: read
@@ -840,7 +840,7 @@ jobs:
       matrix:
         # A: Settings opened and its Download pressed first (Offline summaries, 2.6 GB, on a runner
         # where Offline speech is "Not available"). B: a fresh app, nothing opened or downloaded.
-        variant: [A-settings-download, B-fresh]
+        variant: [A-settings-download]
     runs-on: xcode-27
     timeout-minutes: 80
     steps:
