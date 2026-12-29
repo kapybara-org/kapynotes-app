@@ -1150,7 +1150,7 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
                 child: const Text('Copy message'),
               ),
               TonalButton(
-                weight: AppWeight.medium,
+                weight: _buttonWeight,
                 key: const ValueKey('share-copy-addresses'),
                 neutral: true,
                 onPressed: () => _copyMailPart(email.to.join(', ')),
@@ -3917,7 +3917,7 @@ class _LinkRow extends StatelessWidget {
             ],
           ),
           trailing: TonalButton(
-            weight: AppWeight.medium,
+            weight: _buttonWeight,
             key: const ValueKey('share-link-copy'),
             neutral: true,
             onPressed: enabled ? onCopy : null,
@@ -4177,7 +4177,7 @@ class _PageRow extends StatelessWidget {
           trailing: page != null && page.link == null
               ? null
               : TonalButton(
-                  weight: AppWeight.medium,
+                  weight: _buttonWeight,
                   key: const ValueKey('share-link-copy'),
                   neutral: true,
                   onPressed: enabled ? onCopy : null,
@@ -4209,6 +4209,11 @@ class _PageRow extends StatelessWidget {
     );
   }
 }
+
+/// Share's buttons are medium on a Mac or a PC, as on the board; a phone's
+/// keep the regular weight that lets its row of three fit.
+double get _buttonWeight =>
+    AppPlatform.hasPointer ? AppWeight.medium : AppWeight.regular;
 
 /// A few underlined words in a row's small line that do something: Switch
 /// off, Update, Change.
@@ -4275,7 +4280,7 @@ class _SignInLine extends StatelessWidget {
           ),
           const SizedBox(width: 12),
           TonalButton(
-            weight: AppWeight.medium,
+            weight: _buttonWeight,
             key: const ValueKey('share-sign-in-button'),
             onPressed: onSignIn,
             label: 'Sign in',
@@ -4380,7 +4385,7 @@ class _SendLine extends StatelessWidget {
         for (final button in standing)
           Builder(
             builder: (context) => TonalButton(
-              weight: AppWeight.medium,
+              weight: _buttonWeight,
               key: button.key,
               neutral: true,
               icon: phone ? null : button.icon,
@@ -4442,7 +4447,7 @@ class _MoreOut extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Builder(
     builder: (context) => TonalButton(
-      weight: AppWeight.medium,
+      weight: _buttonWeight,
       key: const ValueKey('share-out-more'),
       neutral: true,
       opensMenu: true,
@@ -4474,7 +4479,7 @@ class _PostRow extends StatelessWidget {
       title: 'For LinkedIn or X$credit',
       trailing: quiet
           ? TonalButton(
-              weight: AppWeight.medium,
+              weight: _buttonWeight,
               key: const ValueKey('share-post-button'),
               neutral: true,
               onPressed: post,
@@ -4563,7 +4568,7 @@ class _PictureRows extends StatelessWidget {
         Row(
           children: [
             TonalButton(
-              weight: AppWeight.medium,
+              weight: _buttonWeight,
               key: const ValueKey('share-save-picture'),
               neutral: true,
               icon: KapyIcons.downloadRounded,
@@ -4572,7 +4577,7 @@ class _PictureRows extends StatelessWidget {
             ),
             const Spacer(),
             TonalButton(
-              weight: AppWeight.medium,
+              weight: _buttonWeight,
               key: const ValueKey('share-copy-picture'),
               icon: KapyIcons.copyRounded,
               label: 'Copy picture',
@@ -4586,7 +4591,7 @@ class _PictureRows extends StatelessWidget {
             alignment: Alignment.centerLeft,
             child: Builder(
               builder: (button) => TonalButton(
-                weight: AppWeight.medium,
+                weight: _buttonWeight,
                 key: const ValueKey('share-other-apps'),
                 neutral: true,
                 icon: KapyIcons.shareRounded,
