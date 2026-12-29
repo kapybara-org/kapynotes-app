@@ -54,6 +54,20 @@ void main() {
         'Users aged 25-35, pages 3-5.',
       );
       expect(
+        withoutDashes('He said "no" — and left.'),
+        'He said "no", and left.',
+      );
+      expect(
+        withoutDashes('He said "no" -- and left.'),
+        'He said "no", and left.',
+      );
+      expect(
+        withoutDashes("The kids' — all three — came."),
+        "The kids', all three, came.",
+      );
+      expect(withoutDashes('("see" — later)'), '("see", later)');
+      expect(withoutDashes('Done ("— maybe")'), 'Done ("maybe")');
+      expect(
         withoutDashes('Two things:\n— sources\n– owners'),
         'Two things:\n- sources\n- owners',
       );
@@ -83,6 +97,10 @@ void main() {
         'Nobody caught it\nnot me.',
       );
       expect(withoutDashes('"Is this working —"'), '"Is this working"');
+      expect(
+        withoutDashes('She wrote " — fine" back.'),
+        'She wrote "fine" back.',
+      );
       expect(withoutDashes('It was done —'), 'It was done');
     });
 
@@ -95,9 +113,16 @@ void main() {
   group('DashFilter', () {
     const whole =
         'We shipped it — finally.\nUsers aged 25–35 — all salaried.\n— a '
-        'list mark\nA well-paid job -- done —\nRooms 2 - 3\n|---|---|\nend';
+        'list mark\nA well-paid job -- done —\nRooms 2 - 3\n|---|---|\nHe said '
+        '"no" — and left. The kids\' — all three — came. Done ("— maybe")\nend';
 
     test('pieces split anywhere come out as withoutDashes of the whole', () {
+      expect(
+        withoutDashes(whole),
+        contains(
+          'He said "no", and left. The kids\', all three, came. Done ("maybe")',
+        ),
+      );
       for (var size = 1; size <= 7; size++) {
         final filter = DashFilter();
         final shown = StringBuffer();

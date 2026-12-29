@@ -18,7 +18,8 @@ final _pause = RegExp(
 );
 final _closing = RegExp('[)\\]}\'"”’,.;:!?।]');
 final _stop = RegExp('[,.;:!?।]');
-final _opening = RegExp('[(\\[{\'"“‘]');
+final _opening = RegExp('[(\\[{“‘]');
+final _beforeOpening = RegExp('[\\s(\\[{“‘]');
 
 /// [text] with every dash used as a pause taken out, in any language:
 /// - between two numbers an en or em dash, or a spaced "-", is a range,
@@ -45,7 +46,15 @@ String withoutDashes(String text) => text
       }
       if (_closing.hasMatch(after)) return '';
       if (_stop.hasMatch(before)) return ' ';
-      if (_opening.hasMatch(before)) return '';
+      // A straight quote opens only at the start, or after a space or an
+      // opening bracket or quote; otherwise it closes, and the pause is a
+      // comma after it.
+      if (_opening.hasMatch(before) ||
+          ((before == '"' || before == "'") &&
+              (match.start < 2 ||
+                  _beforeOpening.hasMatch(all[match.start - 2])))) {
+        return '';
+      }
       return ', ';
     });
 
@@ -80,7 +89,10 @@ class DashFilter {
     final context = _last;
     var shown = withoutDashes(context + ready).substring(context.length);
     if (last) shown = shown.replaceFirst(RegExp(r'[ \t]+$'), '');
-    if (shown.isNotEmpty) _last = shown[shown.length - 1];
+    if (shown.isNotEmpty) {
+      final all = context + shown;
+      _last = all.substring(all.length < 2 ? 0 : all.length - 2);
+    }
     return shown;
   }
 }
