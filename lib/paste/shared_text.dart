@@ -238,11 +238,17 @@ String _plain(String line) => line
     .replaceAll(RegExp(r'\s+'), ' ')
     .trim();
 
-/// [name] cut to [SharedWords.nameMax] characters, whole ones.
+/// [name] cut to [SharedWords.nameMax] characters, whole ones, at the last
+/// space that fits, or mid-word only when nothing before has a space.
 String _clip(String name) {
   final chars = name.trim().characters;
   if (chars.length <= SharedWords.nameMax) return name.trim();
-  return '${chars.take(SharedWords.nameMax - 1).toString().trimRight()}…';
+  final kept = chars.take(SharedWords.nameMax).toString();
+  final space = kept.lastIndexOf(RegExp(r'\s'));
+  final cut = space > 0
+      ? kept.substring(0, space)
+      : chars.take(SharedWords.nameMax - 1).toString();
+  return '${cut.trimRight()}…';
 }
 
 /// What makes a line more than plain words to a note: a quote, an item, a

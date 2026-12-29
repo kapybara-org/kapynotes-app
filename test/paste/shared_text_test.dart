@@ -196,11 +196,22 @@ void main() {
           'שלום עולם, זו רשימת קניות ארוכה מאוד שנמשכת והולכת עוד ועוד';
       final shared = _read('$hebrew 👩‍👩‍👧‍👦\nחלב');
       expect(shared.words, '$hebrew 👩‍👩‍👧‍👦\nחלב');
-      expect(shared.name.characters.length, SharedWords.nameMax);
-      expect(shared.name, endsWith('…'));
+      expect(shared.name, '$hebrew…');
       final family = _read('👩‍👩‍👧‍👦' * 80);
       expect(family.name.characters.first, '👩‍👩‍👧‍👦');
       expect(family.name.characters.length, SharedWords.nameMax);
+    });
+
+    test('is named by its first words, cut at a space', () {
+      final shared = _read(
+        'This domain is for use in documentation examples without needing '
+        'permission. This is not a service.',
+      );
+      expect(
+        shared.name,
+        'This domain is for use in documentation examples without…',
+      );
+      expect(shared.name.characters.length, lessThan(SharedWords.nameMax));
     });
 
     test('is named without the quote marks around a quote', () {
