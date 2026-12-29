@@ -27,8 +27,9 @@ struct _MyApplication {
   SystemRegion* region;
   SystemShutdown* shutdown;
   TitleBar* title_bar;
-  // The light paper, for the moment between the window appearing and Flutter
-  // drawing into it.
+  // The page's colour, for the moment between the window appearing and
+  // Flutter drawing into it: the light paper until Dart names the look it is
+  // about to draw (title_bar.h).
   GdkRGBA paper;
   // Whether Flutter has drawn into the view yet.
   gboolean drawn;
@@ -60,6 +61,15 @@ static gboolean view_draw_cb(GtkWidget* view, cairo_t* cr,
   gdk_cairo_set_source_rgba(cr, &self->paper);
   cairo_paint(cr);
   return TRUE;
+}
+
+// Dart names the page's colour before it shows the window, so the view's
+// paper is already the look the first frame wears.
+static void paper_cb(const GdkRGBA* paper, gpointer user_data) {
+  MyApplication* self = MY_APPLICATION(user_data);
+  self->paper = *paper;
+  fl_view_set_background_color(self->view, &self->paper);
+  gtk_widget_queue_draw(GTK_WIDGET(self->view));
 }
 
 // The icon an X11 window manager and the Alt+Tab switcher draw. An installed
@@ -154,7 +164,8 @@ static void my_application_activate(GApplication* application) {
   self->clipboard = rich_clipboard_new(messenger);
   self->region = system_region_new(messenger);
   self->shutdown = system_shutdown_new(messenger, application, window);
-  self->title_bar = title_bar_new(messenger, use_header_bar);
+  self->title_bar =
+      title_bar_new(messenger, use_header_bar, paper_cb, self);
   self->meeting_control =
       meeting_control_panel_new(messenger, fl_view_get_engine(view));
 
